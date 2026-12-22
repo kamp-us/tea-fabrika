@@ -46,7 +46,7 @@ const world = Effect.fnUntraced(function* (
   crash: Crash,
   around: Parameters<typeof watched>[1] = (work) => work,
   lost = false,
-  spoil?: (stream: string) => void,
+  spoil?: Parameters<typeof watched>[3],
 ) {
   let decided: Effect.Effect<boolean> = Effect.succeed(false);
   const c = crashing(
@@ -86,6 +86,11 @@ const world = Effect.fnUntraced(function* (
   const to = { name, id: answer.id, room, computer: f.computer };
   const healthy = yield* f.start(registry, nameOf("other"), c.other);
   const stream = "processes/" + name;
+  const send = (key: string) =>
+    p.submit(to, delivery(key), "boom").pipe(
+      Effect.provideService(SendDoor, sendDoor),
+      Effect.tap((sent) => Effect.sync(() => expect(sent._tag).toBe("accepted"))),
+    );
   return {
     ...f,
     seen: c.seen,
@@ -94,10 +99,8 @@ const world = Effect.fnUntraced(function* (
     healthy,
     registry,
     rows: read(f.ledger, stream),
-    send: p.submit(to, delivery("work"), "boom").pipe(
-      Effect.provideService(SendDoor, sendDoor),
-      Effect.tap((sent) => Effect.sync(() => expect(sent._tag).toBe("accepted"))),
-    ),
+    send: send("work"),
+    sendAgain: send("again"),
     outcome: p.find().pipe(
       Effect.provideService(SendDoor, sendDoor),
       Effect.map((sent) => sent[0]?.outcome?._tag),
@@ -318,26 +321,30 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
-      for (const kind of kinds) {
-        const heard: string[] = [];
-        let spoiled = false;
-        const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
-        yield* Effect.gen(function* () {
-          const crash = { kind, waits: [draw.wait], dies: 0 };
-          const w = yield* world(draw, crash, undefined, false, (stream) => {
-            if (spoiled && stream === "processes/svc") throw new Error("broken record");
-          });
-          yield* settle;
-          spoiled = true;
-          const ask = job(w.to, draw.order ? "stop" : "kill", id());
-          expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ending");
-          yield* stopHealthy(w);
-          expect(heard).toContain("broken record");
-          expect((yield* w.rows).at(-1)?.type).toBe("stopping");
-          spoiled = false;
-          expect((yield* ends(w.ledger, w.to.name)).at(-1)?.type).toBe("released");
-        }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
-      }
+      for (const kind of kinds)
+        for (const how of ["body", "row"] as const) {
+          const heard: string[] = [];
+          let spoiled = false;
+          const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+          yield* Effect.gen(function* () {
+            const crash = { kind, waits: [draw.wait], dies: 0 };
+            const w = yield* world(draw, crash, undefined, false, (stream) =>
+              spoiled && stream === "processes/svc" ? how : undefined,
+            );
+            yield* settle;
+            spoiled = true;
+            const ask = job(w.to, draw.order ? "stop" : "kill", id());
+            expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+            yield* stopHealthy(w);
+            // The report names the job and the record.
+            expect(
+              heard.some((text) => text.includes(w.to.id) && text.includes("os/endings")),
+            ).toBe(true);
+            expect((yield* w.rows).at(-1)?.type).toBe("stopping");
+            spoiled = false;
+            expect((yield* ends(w.ledger, w.to.name)).at(-1)?.type).toBe("released");
+          }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+        }
     }),
   depth,
 );
@@ -347,59 +354,127 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
-      for (const kind of kinds) {
-        const heard: string[] = [];
-        let spoiled = false;
-        const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
-        yield* Effect.gen(function* () {
-          const crash = { kind, waits: [draw.wait], dies: 1 };
-          const w = yield* world(draw, crash, undefined, false, (stream) => {
-            if (spoiled && stream === "processes/svc") throw new Error("broken record");
-          });
-          w.seen.crashed = Effect.sync(() => {
-            spoiled = true;
-          });
-          yield* w.send;
-          yield* settle;
-          yield* TestClock.adjust(draw.wait);
-          yield* settle;
-          expect(w.seen.runs).toBe(1);
-          expect(heard).toContain("broken record");
-          spoiled = false;
-          yield* TestClock.adjust("10 seconds");
-          yield* settle;
-          expect(w.seen.runs).toBe(2);
-        }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
-      }
+      for (const kind of kinds)
+        for (const how of ["body", "row"] as const) {
+          const heard: string[] = [];
+          let spoiled = false;
+          const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+          yield* Effect.gen(function* () {
+            const crash = { kind, waits: [draw.wait], dies: 1 };
+            const w = yield* world(draw, crash, undefined, false, (stream) =>
+              spoiled && stream === "processes/svc" ? how : undefined,
+            );
+            w.seen.crashed = Effect.sync(() => {
+              spoiled = true;
+            });
+            yield* w.send;
+            yield* settle;
+            yield* TestClock.adjust(draw.wait);
+            yield* settle;
+            expect(w.seen.runs).toBe(1);
+            // The report names the job and the record.
+            expect(
+              heard.some((text) => text.includes(w.to.id) && text.includes("processes/svc")),
+            ).toBe(true);
+            spoiled = false;
+            yield* TestClock.adjust("10 seconds");
+            yield* settle;
+            expect(w.seen.runs).toBe(2);
+          }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+        }
     }),
   depth,
 );
 
+/** The two writes of a new life: its admission, then its ready fact, lost or kept with no reply. */
+const writes = [
+  ["os/lives", "admitted", "lost"],
+  ["processes/svc", "started", "lost"],
+  ["processes/svc", "started", "kept"],
+] as const;
+/** The writes that save a crash. A restart needs them too, and `"wait"` is an outage that starts while the restart waits. */
+const crashes = [
+  ["processes/svc", "exited", "lost"],
+  ["processes/svc", "exited", "kept"],
+  ["processes/svc", "owed", "lost"],
+  ["processes/svc", "owed", "kept"],
+  ["processes/svc", "wait", "lost"],
+] as const;
+/** Storage is out from one of those writes on, until it is mended. */
+const outage = ([stream, type, how]: (typeof writes | typeof crashes)[number]) => {
+  const state = { armed: false, down: false };
+  const around: Parameters<typeof watched>[1] = (work, at, row) =>
+    Effect.suspend(() => {
+      const out = Effect.fail(new StorageFailed({ cause: Redacted.make("outage") }) as never);
+      if (state.down) return out;
+      if (!state.armed || at !== stream || row !== type) return work;
+      state.down = true;
+      return how === "kept" ? Effect.andThen(work, out) : out;
+    });
+  const spoil: Parameters<typeof watched>[3] = (at, row) => {
+    if (!state.armed || at !== stream || row !== type) return undefined;
+    state.down = true;
+    return "outage";
+  };
+  return { state, around, spoil };
+};
+const ran = Effect.fnUntraced(function* (w: World, runs: number) {
+  for (let i = 0; i < 100 && w.seen.runs < runs; i++) yield* settle;
+  expect(w.seen.runs).toBe(runs);
+});
+
 it.effect.prop(
-  "F9 an outage while a reopened job writes that it is ready fails the open, and the next open runs its work",
+  "F9 an outage while a reopened job writes its new life fails the open, and the next open runs its work",
   cases,
   (draw) =>
     Effect.gen(function* () {
-      for (const kind of kinds) {
-        let armed = false;
-        let down = false;
-        const crash = { kind, waits: [draw.wait], dies: 0 };
-        const w = yield* world(draw, crash, (work, stream, type) =>
-          Effect.suspend(() => {
-            if (armed && stream === "processes/svc" && type === "started") down = true;
-            return down
-              ? Effect.fail(new StorageFailed({ cause: Redacted.make("outage") }) as never)
-              : work;
-          }),
-        );
-        yield* settle;
-        armed = true;
-        expect(Exit.isFailure(yield* Effect.exit(w.reopen))).toBe(true);
-        expect(down).toBe(true);
-        armed = down = false;
-        yield* w.reopenWith(Effect.andThen(w.send, settle));
-        expect(w.seen.runs).toBe(1);
-      }
+      for (const kind of kinds)
+        for (const write of writes) {
+          const { state, around, spoil } = outage(write);
+          const w = yield* world(draw, { kind, waits: [draw.wait], dies: 0 }, around, false, spoil);
+          yield* settle;
+          state.armed = true;
+          expect(Exit.isFailure(yield* Effect.exit(w.reopen))).toBe(true);
+          expect(state.down).toBe(true);
+          state.armed = state.down = false;
+          yield* w.reopenWith(Effect.andThen(w.send, ran(w, 1)));
+        }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 an outage from a crash to its new life ends no job: it runs its work once storage is back",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds)
+        for (const write of [...crashes, ...writes]) {
+          const { state, around, spoil } = outage(write);
+          const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, around, false, spoil);
+          w.seen.crashed = Effect.sync(() => {
+            state.armed = true;
+          });
+          yield* w.send;
+          yield* settle;
+          if (write[1] === "wait") state.down = true;
+          yield* TestClock.adjust(draw.wait);
+          yield* settle;
+          expect(state.down).toBe(true);
+          if (draw.order) yield* TestClock.adjust("1 minute");
+          state.armed = state.down = false;
+          yield* TestClock.adjust("10 seconds");
+          // The step that crashed runs before the ready write, so it may have run already.
+          yield* ran(w, 2);
+          yield* w.sendAgain;
+          yield* ran(w, 3);
+          const rows = yield* w.rows;
+          // The same restart goes on. The outage costs it neither a life nor a wait.
+          const exits = rows.filter((row) => row.type === "exited").length;
+          // A flow writes its crash once and restarts without it, so an outage may lose that row.
+          expect(exits === 1 || (kind === "flow" && exits === 0)).toBe(true);
+          expect(rows.filter((row) => row.type === "started")).toHaveLength(2);
+        }
     }).pipe(Effect.scoped),
   depth,
 );

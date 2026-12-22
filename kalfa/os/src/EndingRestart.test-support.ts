@@ -1,7 +1,7 @@
-import { type Ledger } from "@kalfa/ledger";
+import { BadRow, type Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { version } from "./Pack.test-support.ts";
@@ -54,28 +54,47 @@ type Around = <A, E>(
   stream?: string,
   type?: string,
 ) => Effect.Effect<A, E>;
-/** Every Ledger call of the runner passes `around`. `lost` drops the consumer's wake. `spoil` may
- * throw when one of its transactions reads a stream. */
+/** Every Ledger call of the runner passes `around`. `lost` drops the consumer's wake. `spoil` breaks a
+ * transaction at one read or append: by a wrong body, a row that is no JSON, or an outage. */
 export const watched = (
   ledger: Store,
   around: Around,
   lost = false,
-  spoil: (stream: string) => void = () => {},
+  spoil: (stream: string, type?: string) => "body" | "row" | "outage" | undefined = () => undefined,
 ): Store => ({
   ...ledger,
   append: (stream, id, entry, options) =>
     around(ledger.append(stream, id, entry, options), stream, entry.type),
   transaction: (step) =>
     around(
-      ledger.transaction((tx) =>
-        step({
-          ...tx,
-          read: (stream, ...rest) => {
-            spoil(stream);
-            return tx.read(stream, ...rest);
-          },
-        }),
-      ),
+      Effect.suspend(() => {
+        let bad: ReturnType<typeof spoil>;
+        return ledger
+          .transaction((tx) =>
+            step({
+              ...tx,
+              append: (stream, id, entry) => {
+                bad ??= spoil(stream, entry.type);
+                if (bad) throw new Error("broken record");
+                return tx.append(stream, id, entry);
+              },
+              read: (stream, ...rest) => {
+                bad ??= spoil(stream);
+                if (bad) throw new Error("broken record");
+                return tx.read(stream, ...rest);
+              },
+            }),
+          )
+          .pipe(
+            Effect.catchDefect((cause): Effect.Effect<never, BadRow | StorageFailed> =>
+              bad === "row"
+                ? Effect.fail(new BadRow({ cause: Redacted.make(cause) }))
+                : bad === "outage"
+                  ? Effect.fail(new StorageFailed({ cause: Redacted.make(cause) }))
+                  : Effect.die(cause),
+            ),
+          );
+      }),
     ),
   read: (stream, after, options) =>
     Stream.unwrap(
