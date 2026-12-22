@@ -68,8 +68,9 @@ export interface RedeliveryOptions {
  *
  * A pass asks once for each delivery that is one of the six `events`, that GitHub marks as failed and that was never tried again. It keeps in
  * memory how far it got, so a later pass reads only what is new; made anew, it reads the whole window, and what GitHub lists as tried again
- * stays done. A pass that fails gives its error, and the next one covers all of it again. A delivery that GitHub refuses to send holds up no
- * other, but the pass still fails with that refusal at its end. Run one pass at a time.
+ * stays done. A pass that fails gives its error, and the next one covers all of it again. A refusal to send one delivery again, for any reason
+ * but `login`, is not such a failure: it is that delivery's answer. The pass logs a warning with the reason, goes on, and does not ask for it
+ * again while the memory lasts; `requested` counts only what GitHub accepted. Run one pass at a time.
  *
  * **Gotchas**
  *
@@ -132,7 +133,6 @@ export const redeliverer = Effect.fnUntraced(function* (
       .toReversed();
 
     let requested = 0;
-    let refused: HostRefused | undefined;
     for (const [n, attempt] of wanted.entries()) {
       // Past 2^53 the number read here may be another delivery's.
       if (!Number.isSafeInteger(attempt.id)) {
@@ -141,17 +141,17 @@ export const redeliverer = Effect.fnUntraced(function* (
       }
       if (n > 0) yield* Effect.sleep(options.pause);
       const answer = yield* Effect.result(ask(attempt.id));
-      if (Result.isSuccess(answer)) {
-        asked.set(attempt.guid, at(attempt));
-        requested += 1;
-        continue;
+      if (Result.isSuccess(answer)) requested += 1;
+      else {
+        const { failure } = answer;
+        if (!Schema.is(HostRefused)(failure) || failure.reason === "login")
+          return yield* Effect.fail(failure);
+        yield* Effect.logWarning(
+          `A webhook delivery will not be asked for again: GitHub refused it (${failure.reason})`,
+        );
       }
-      const { failure } = answer;
-      if (!Schema.is(HostRefused)(failure) || failure.reason === "login")
-        return yield* Effect.fail(failure);
-      refused = failure;
+      asked.set(attempt.guid, at(attempt));
     }
-    if (refused !== undefined) return yield* Effect.fail(refused);
     mark = began;
     return { requested };
   }).pipe(Effect.provideService(GitHub.GitHub, github));

@@ -68,7 +68,9 @@ failed one again, under its own delivery id. It gives how many it asked for, or 
 - **How far it looks:** `window` back the first time, then from `overlap` before the last pass that ended well. That
   mark is only in memory: keep one `redeliverer` for as long as the app runs.
 - **Failure:** a page or a request that fails, or takes longer than `timeout`, ends the pass, and the next one covers all
-  of it. A delivery GitHub refuses to send does not hold up the others, but the pass fails at its end.
+  of it. One request is different: when GitHub refuses to send one delivery again, for any reason but `login`, that is
+  the delivery's answer. The pass logs a warning with the reason, goes on and ends well, and does not ask for it again
+  while the memory lasts. `requested` counts only what GitHub accepted. A refused list still fails the pass.
 - **Pace:** requests to send again are at least `pause` apart. Run one pass at a time.
 
 An App has one webhook URL, so a pass covers every repository the App is installed in. It can ask for a delivery about a
