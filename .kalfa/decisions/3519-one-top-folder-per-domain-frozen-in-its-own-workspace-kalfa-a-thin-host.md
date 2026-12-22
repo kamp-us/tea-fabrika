@@ -1,5 +1,5 @@
 ---
-status: amended by ADR-3549 and ticket 4129
+status: amended by ADR-3549 and tickets 4129 and 4124
 ---
 
 # One top folder per domain and kalfa as a thin host
@@ -7,12 +7,15 @@ status: amended by ADR-3549 and ticket 4129
 The root's pnpm workspace once held every package. A Turbo graph of 77 tasks reran in full for an edit in one package.
 CI used hand-written filters to omit the 15 packages that people ran daily. We gave each domain one top folder and
 moved the daily-use version to a separate workspace. Its [pinned sources](https://github.com/kamp-us/tea-fabrika/tree/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen) remain available after
-[its retirement](https://github.com/kamp-us/tea-fabrika/issues/4129#issuecomment-7937479171). The root workspace holds these folders:
+[its retirement](https://github.com/kamp-us/tea-fabrika/issues/4129#issuecomment-7937479171).
+The later [fabrika/ tree](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika)
+(earlier `next/`) retired when [Fabrika became a Kalfa pack](https://github.com/kamp-us/tea-fabrika/issues/3686#issuecomment-7835362634).
+The root workspace holds these folders:
 
 ```text
 kalfa/          @kalfa/* libraries, and the kalfa command's host
-fabrika/        apps/ packages/ programs/ (formerly next/)
 fabrikalfa/     a folder of packages, including app/ for this repo's work
+.kalfa/packs/   the project's reviewed programs
 .agents/  .github/  scripts/  patches/      tooling
 ```
 

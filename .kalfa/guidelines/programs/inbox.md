@@ -7,8 +7,7 @@ summary: The inbox, where a person answers the questions the machine puts to the
 The inbox: where a person answers the questions the machine puts to them, most of them in one key, and how the inbox
 learns from the picks. Its two views, the glance in the top bar and its pane, and its Messages group are on
 [customization](../patterns/customization.md); this page does not repeat them. The words are the
-[Tracker](../../../kalfa/tracker/GLOSSARY.md) glossary's: question, pick, rec, note, settled, snooze. Each rule says
-**Built** when `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet.
+[Tracker](../../../kalfa/tracker/GLOSSARY.md) glossary's: question, pick, rec, note, settled, snooze. The rules are designed. [The retired implementation](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/programs/inbox) records the earlier behavior.
 
 ```text
 one sitting, traced (designed; tickets made up)
@@ -36,8 +35,7 @@ o            every pick, numbered: 1 more, 2 stop
 
 ### The program
 
-- **Built.** The inbox is its own program, `fabrika/inbox`. Today it holds notice rows the brain sends it and draws
-  nothing yet (`fabrika/programs/inbox/src/program.ts`).
+- **Designed.** The inbox is its own program, `fabrika/inbox`. The retired program held notice rows from the brain and drew nothing ([retired program](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/programs/inbox/src/program.ts)).
 
 ### The queue
 
@@ -114,4 +112,4 @@ o            every pick, numbered: 1 more, 2 stop
 - Whether kinds are narrow enough for any to reach 30 blind agreements. Two weeks of blind questions tell.
 - How much a blind question slows a person, and whether `n` is read as "no" whatever the rec.
 - Whether `y` from the small glance is pressed too fast on a plan. The unfolded parts on each pick show it.
-- The look was built in today's app; `fabrika/`'s inbox draws nothing yet, and no screen reader has run.
+- The former daily app showed this design. The later inbox drew nothing. No screen reader has run.

@@ -7,6 +7,7 @@ import { Arbitrary, DateTime, Duration, Effect, Schema } from "effect";
 
 import {
   fresh,
+  type Heard,
   type Limits,
   type Listening,
   type Msg,
@@ -22,6 +23,7 @@ import {
   at,
   between,
   type Call,
+  cancel,
   canonical,
   catchUp,
   emitted,
@@ -33,6 +35,7 @@ import {
   Interval,
   limits,
   MINUTE,
+  newLife,
   only,
   OTHER,
   pick,
@@ -331,7 +334,7 @@ const armsAt = (calls: ReadonlyArray<Call>) => only(calls, "arm").map((call) => 
 // LW5. Plant: re-arm the catch-up in the `catch_up` input too, and the input arms a second timer; or arm a deadline when its read
 // is asked, and the deadline is a fixed rate from the ask, not from the answer.
 it.effect.prop(
-  "LW5 property: one catch-up timer exists at any time, armed at start plus `catch-up-every` and re-armed only by its own timeout; each pass asks one read per idle watch and none for one already reading; the `catch_up` input reads the same and arms nothing; an early watch's deadline is its read's ask plus `every` after a success, and the failure's time plus `every` after a failure",
+  "LW5 property: one catch-up timer exists at any time, armed at start plus `catch-up-every` and re-armed only by its own timeout; each pass asks one read per idle watch and none for one already reading; the `catch_up` input reads the same and arms nothing; an early watch's deadline is its read's ask plus `every` after a success, and the failure's time plus `every` after a first read's failure",
   {
     bounds: limits,
     plans: Arbitrary.array(
@@ -691,7 +694,7 @@ it.effect.prop(
 
 /** One drawn move, read against the listener as it is when its turn comes. */
 const Move = Arbitrary.all({
-  kind: pick(["watch", "cancel", "catchUp", "timeout", "reply", "fail"] as const),
+  kind: pick(["watch", "cancel", "catchUp", "newLife", "timeout", "reply", "fail"] as const),
   n: between(0, 1000),
   interval: pick(Interval),
   extra: between(0, MINUTE),
@@ -708,7 +711,7 @@ const Move = Arbitrary.all({
 
 // LW11. Plants: each plant above; this law draws the sequences the fixed laws do not.
 it.effect.prop(
-  "LW11 property: for any drawn sequence of watches, cancels, catch-ups, timeouts and replies over four watch ids, 25 to 60 moves long, after every step no watch is both live and ended, the saved timers are exactly the ones the ports armed, did not disarm and did not fire, and each watch's `answered` events are the first counted answer and then each counted answer that differs from the one before",
+  "LW11 property: for any drawn sequence of watches, cancels, catch-ups, new lives, timeouts and replies over four watch ids, 25 to 60 moves long, after every step no watch is both live and ended, the saved timers are exactly the ones the ports armed, did not disarm and did not fire, each catch-up asks once for the failed deliveries, and each watch's `answered` events are the first counted answer and then each counted answer that differs from the one before",
   { bounds: limits, moves: Arbitrary.array(Move, { minLength: 25, maxLength: 60 }) },
   ({ bounds, moves }) =>
     Effect.gen(function* () {
@@ -753,7 +756,8 @@ it.effect.prop(
       for (const move of moves) {
         now += move.advance;
         const watch = pool[move.n % pool.length]!;
-        const msg: Msg | undefined = (() => {
+        const before = listener.model().catchUp;
+        const msg: Heard | undefined = (() => {
           switch (move.kind) {
             case "watch":
               return watchMsg(
@@ -763,9 +767,11 @@ it.effect.prop(
                 everyOf(move.interval, bounds, move.extra),
               );
             case "cancel":
-              return { _tag: "Cancel", id: watch };
+              return cancel(watch, `cancel${now}-${move.n}`, now);
             case "catchUp":
               return catchUp(`in${now}-${move.n}`, now);
+            case "newLife":
+              return newLife(`life${now}-${move.n}`, now);
             case "timeout": {
               // (a disarmed timer may still fire once: its timeout can already sit in the mailbox)
               const armed = [...armedEver].filter((ref) => !fired.has(ref));
@@ -823,6 +829,15 @@ it.effect.prop(
               ? [{ step: msg.id, watch: msg.id }]
               : []
             : expect.anything(),
+        );
+        expect(
+          only(calls, "redeliver").length,
+          "each catch-up asks for the failed deliveries once, and nothing else does",
+        ).toBe(
+          msg._tag === "CatchUp" ||
+            (msg._tag === "Timeout" && before._tag === "armed" && before.timer === msg.ref)
+            ? 1
+            : 0,
         );
         expect(after.catchUp._tag, "the catch-up timer is always armed").toBe("armed");
         const both = Object.keys(after.watches).filter((one) =>

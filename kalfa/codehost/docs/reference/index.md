@@ -25,7 +25,7 @@ The root exports namespaces: `import { CodeHost, Read, Write } from "@kalfa/code
 | -------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `@kalfa/codehost/memory`         | [The memory host](memory.md)         | A host as a plain value, its controls and layers, for tests.                                                           |
 | `@kalfa/codehost/github`         | [GitHub](github.md)                  | The layers over `@kalfa/github`, every route each call sends, and how GitHub's answers map.                            |
-| `@kalfa/codehost/github/webhook` | [GitHub webhooks](github-webhook.md) | The events a watch wakes on, and what one checked delivery describes.                                                  |
+| `@kalfa/codehost/github/webhook` | [GitHub webhooks](github-webhook.md) | The events a watch wakes on, what one checked delivery describes, and asking for the failed ones again.                |
 | `@kalfa/codehost/local`          | [The local host](local.md)           | The layer over Git repositories and one SQLite file, its patch sets, its ref rules, its merge queue and its stand-ins. |
 
 ## The rules every entry point shares

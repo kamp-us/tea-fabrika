@@ -1,13 +1,12 @@
 ---
-summary: The rules to read before a change to what a person sees or uses in either version, such as a window, a screen or a mockup.
+summary: The rules to read before a change to what a person sees or uses, such as a window, a screen or a mockup.
 ---
 
 **Approved 2026-12-06.** Moved from the guidelines skill unchanged, so every agent and skill reads one copy.
 
 # Changing the product
 
-Read this before a change to what a person sees or uses, in either version: a window, a screen, a
-mockup.
+Read this before a change to what a person sees or uses, such as a window, a screen or a mockup.
 
 - **The daily moment comes first.** Cut scope by deferring, never by making the daily flow clunky.
   An outside tool that "works fine" is no reason to skip an in-app feature, and a design that needs
@@ -30,7 +29,7 @@ mockup.
 - **No extra containers.** If something already draws an edge, a second line, box or background
   goes. A selected row is a full-row fill and stronger text; a colored bar on one side is an extra
   container.
-- **"Like Tuval" means read how Tuval solved the whole feature** before you design. Old code is
+- **"Like Tuval" means read how [Tuval](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/packages/tuval) solved the whole feature** before you design. Old code is
   evidence, not a target.
 - **Mockups use the real thing:** real tickets, steps, programs and fact names, with a "made up"
   list for anything that isn't.
@@ -53,9 +52,9 @@ mockup.
   the owner picks one.
 - **Show it running.** A PR that adds or changes a program's window carries screenshots from the
   real built app, attached and never committed. The step that shoots keeps them out of git, and the
-  lead attaches them, each with alt text. Take them the way the app's own end-to-end test drives
-  it: Playwright on Electron, with `FABRIKA_HOME` set to a test home of its own in a temp folder,
-  so your real home stays untouched. Look at each shot, and say in the PR what looks broken, empty
+  lead attaches them, each with alt text. Use the built app's own end-to-end test setup with an isolated test home. The
+  [retired app's tests](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/apps/fabrika/e2e) used Playwright on Electron with `FABRIKA_HOME` set to a
+  temporary folder. Look at each shot, and say in the PR what looks broken, empty
   or wrong.
 - **Shoot more than one layout.** A window that looks right in one wide tile can break at half or a
   quarter. Mockups and PR shots show each key state in at least: one tile filling the window, two
