@@ -5,6 +5,7 @@ import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import {
   Arbitrary,
+  Clock,
   Context,
   Deferred,
   Effect,
@@ -13,6 +14,7 @@ import {
   Option,
   Queue,
   Result,
+  Scheduler,
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -514,6 +516,137 @@ for (const owed of ["openRoom", "exportRoom"] as const)
         }).pipe(Effect.scoped),
       depth,
     );
+
+for (const next of ["read", "submit"] as const)
+  it.effect.prop(
+    "E13 a " + next + " after an unsent export was canceled takes no longer than without it",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const ends = [];
+        for (const queued of [false, true]) {
+          const { f, a, A, host, third } = yield* network(draw);
+          const release = yield* Deferred.make<void>();
+          const sent: string[] = [];
+          const socket = yield* wire({
+            ...host,
+            exchange: (binding, op) =>
+              Effect.suspend(() => {
+                sent.push(op._tag);
+                return sent.length === 2 ? Deferred.await(release) : Effect.void;
+              }).pipe(Effect.andThen(host.exchange(binding, op))),
+          });
+          const prepared = yield* a.home.saved;
+          const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
+          const { posts } = A.remote(link);
+          const pin = yield* posts.open("/public");
+          yield* Effect.forkScoped(Effect.result(posts.open("/public")));
+          yield* Effect.repeat(Effect.yieldNow, { until: () => sent.length === 2 });
+          const save = queued ? yield* Effect.forkScoped(posts.exportRoom(pin, choice)) : undefined;
+          yield* TestClock.adjust("11 seconds");
+          if (save) yield* Fiber.interrupt(save);
+          const work = { to: third.to, local: f.local, message: { work: draw.word } };
+          const following: Effect.Effect<unknown, unknown> =
+            next === "read" ? posts.open("/public") : link.submit(work);
+          const waiting = yield* Effect.forkScoped(Effect.result(following));
+          let seconds = 0;
+          for (; seconds < 40; seconds++) {
+            yield* Effect.repeat(Effect.yieldNow, { times: 200 });
+            // A submit has no limit of its own, so let the reply come at last.
+            if (next === "submit" && seconds === 15) {
+              yield* Deferred.succeed(release, undefined);
+              yield* Fiber.await(waiting);
+            }
+            if (waiting.pollUnsafe()) break;
+            yield* TestClock.adjust("1 second");
+          }
+          ends.push(seconds + " s " + (yield* Fiber.join(waiting))._tag);
+          expect(sent).not.toContain("exportRoom");
+        }
+        expect(ends[1]).toBe(ends[0]);
+        expect(ends[0]).toBe(next === "read" ? "10 s Failure" : "15 s Success");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.live("E13 a cancel at any step around the owed reply loses no reply", () =>
+  Effect.gen(function* () {
+    const { a, A, host } = yield* network({ id: 0, word: 0, order: false });
+    const prepared = yield* a.home.saved;
+    const signer = yield* a.home.signer(prepared);
+    // Hold the export's own instructions, and run them one at a time.
+    const tasks: (() => void)[] = [];
+    let held = false;
+    const single: Scheduler.Scheduler = {
+      executionMode: "async",
+      shouldYield: (fiber) => fiber.currentOpCount >= 1,
+      makeDispatcher: () => ({
+        scheduleTask: (task) => void (held ? tasks.push(task) : setImmediate(task)),
+        flush: () => {},
+      }),
+    };
+    const settle = Effect.repeat(Effect.yieldNow, { times: 50 });
+    const trial = Effect.fnUntraced(function* (order: "cancel" | "reply", steps: number) {
+      const release = yield* Deferred.make<void>();
+      const limit = yield* Deferred.make<void>();
+      const sent: string[] = [];
+      const socket = yield* wire({
+        ...host,
+        exchange: (binding, op) =>
+          Effect.suspend(() => {
+            sent.push(op._tag);
+            return sent.length === 2 ? Deferred.await(release) : Effect.void;
+          }).pipe(Effect.andThen(host.exchange(binding, op))),
+      });
+      const link = yield* connect(socket, prepared, signer);
+      const { posts } = A.remote(link);
+      const pin = yield* posts.open("/public");
+      const clock = yield* Clock.Clock;
+      const slow = yield* Effect.forkScoped(
+        Effect.result(posts.open("/public")).pipe(
+          Effect.provideService(Clock.Clock, { ...clock, sleep: () => Deferred.await(limit) }),
+        ),
+      );
+      yield* Effect.repeat(Effect.yieldNow, { until: () => sent.length === 2 });
+      yield* Deferred.succeed(limit, undefined);
+      yield* Fiber.join(slow);
+      const save = yield* Effect.forkScoped(
+        posts.exportRoom(pin, choice).pipe(Effect.provideService(Scheduler.Scheduler, single)),
+      );
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      held = true;
+      const reply = Deferred.succeed(release, undefined);
+      const cancel = Fiber.interrupt(save);
+      const pending = yield* Effect.forkScoped(order === "cancel" ? cancel : reply);
+      yield* Effect.repeat(Effect.yieldNow, { until: () => tasks.length > 0 });
+      let ran = 0;
+      while (ran < steps && tasks.length) {
+        tasks.shift()!();
+        ran++;
+        if (!tasks.length) yield* settle;
+      }
+      const last = yield* Effect.forkScoped(order === "cancel" ? reply : cancel);
+      yield* settle;
+      held = false;
+      for (const task of tasks.splice(0)) setImmediate(task);
+      yield* Fiber.join(pending);
+      yield* Fiber.join(last);
+      const next = yield* posts.open("/public").pipe(Effect.timeoutOption("2 seconds"));
+      expect(Option.getOrUndefined(next), order + " first, then " + steps + " steps").toEqual(pin);
+      return { sent: sent.includes("exportRoom"), done: ran < steps };
+    }, Effect.scoped);
+    // Stop once the export has gone out, or has no instruction left to run.
+    let steps = 0;
+    while (!(yield* trial("reply", steps)).sent) steps++;
+    expect(steps).toBeGreaterThan(5);
+    for (steps = 0; ; steps++) {
+      const result = yield* trial("cancel", steps);
+      expect(result.sent).toBe(false);
+      if (result.done) break;
+    }
+    expect(steps).toBeGreaterThan(5);
+  }),
+);
 
 for (const next of ["read", "submit"] as const)
   it.effect.prop(

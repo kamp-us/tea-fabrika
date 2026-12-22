@@ -3,9 +3,11 @@ import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import { ConnectWait } from "@kalfa/transport";
 import {
-  type Cause,
+  Cause,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -23,6 +25,7 @@ import { connect } from "./Connection.ts";
 import { delivery } from "./node.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { network, wire } from "./Routing.test-support.ts";
+import type { SendFailed } from "./Send.ts";
 import { inTerminal, type Update } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -276,6 +279,120 @@ it.effect.prop(
   depth,
 );
 
+/** One signed-in person's terminal, joined to the room, over the connection it really uses. */
+const joined = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+  const { f, a, b, A, B, open, host } = yield* network(draw);
+  const release = yield* Deferred.make<void>();
+  const sent: string[] = [];
+  const wait: { held?: string } = {};
+  const prepared = yield* a.home.saved;
+  const link = yield* connect(
+    yield* wire({
+      ...host,
+      exchange: (binding, op) =>
+        Effect.suspend(() => {
+          if (op._tag === "exportRoom") sent.push(op.choice.format + op.choice.includeMine);
+          if (op._tag !== wait.held) return Effect.void;
+          delete wait.held;
+          return Deferred.await(release);
+        }).pipe(Effect.andThen(host.exchange(binding, op))),
+    }),
+    prepared,
+    yield* a.home.signer(prepared),
+  );
+  const served = yield* Effect.forkScoped(Effect.result(link.serve));
+  const asked: string[] = [];
+  const remote = A.remote({
+    ...link,
+    exchange: (op) =>
+      Effect.suspend(() => {
+        asked.push(op._tag);
+        return link.exchange(op);
+      }),
+  });
+  const peer = B.remote(yield* open(b)).posts;
+  const pin = yield* peer.open("/public");
+  const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
+  const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
+  const updates = yield* Queue.unbounded<Update>();
+  const output: string[] = [];
+  yield* Queue.offer(sizes, { columns: 240, rows: 8 });
+  const fiber = yield* f
+    .run(inTerminal(f.p.fabsh({ remote }), "/public", Stream.fromQueue(updates)))
+    .pipe(
+      Effect.provideService(
+        Terminal.Terminal,
+        Terminal.make({
+          rows: Effect.succeed(8),
+          columns: Effect.succeed(240),
+          size: Effect.succeed(sizes),
+          readInput: Effect.succeed(keys),
+          readLine: Effect.die("unexpected second reader"),
+          display: (bytes) => Effect.sync(() => void output.push(bytes)),
+        }),
+      ),
+      Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
+        canPrompt: true,
+        canColor: false,
+        canAnimate: true,
+      }),
+      Effect.forkScoped,
+    );
+  const until = (done: () => boolean) =>
+    Effect.repeat(Effect.yieldNow, { until: done }).pipe(
+      Effect.raceFirst(Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal ended early")))),
+    );
+  // Look only at what the screen shows from here on.
+  const see = Effect.fnUntraced(function* (part: string, from = output.length) {
+    yield* until(() => output.slice(from).some((frame) => frame.includes(part)));
+    return output.at(-1)!;
+  });
+  const press = Effect.fnUntraced(function* (part: string, ...typed: Terminal.UserInput[]) {
+    const from = output.length;
+    yield* Queue.offerAll(keys, typed);
+    return yield* see(part, from);
+  });
+  yield* see("> ", 0);
+  yield* press("Join for updates", key("pageup"));
+  yield* press("Joined for updates", type("j"));
+  // Hold the next answer to this operation until `release`.
+  const hold = (op: string) => {
+    wait.held = op;
+  };
+  const caught = until(() => wait.held === undefined);
+  const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
+  const clean = () => !readdirSync(dir).some((name) => name.startsWith(".history-"));
+  const save = Effect.fnUntraced(function* (path: string) {
+    yield* press("JSON Lines", type("e"));
+    yield* press("[x] Include", toggle);
+    yield* press("Save as", type("t"));
+    yield* press("Saving history", type(path), enter);
+    yield* until(() => asked.includes("exportRoom"));
+  });
+  return {
+    link,
+    peer,
+    pin,
+    dir,
+    keys,
+    updates,
+    output,
+    fiber,
+    served,
+    release,
+    sent,
+    until,
+    see,
+    press,
+    hold,
+    caught,
+    settle,
+    clean,
+    save,
+  };
+});
+
 // The connection waits ten seconds for a reply. `at` is when this one comes.
 const arrivals = { before: 9, at: 10, after: 11, never: undefined };
 const exits = {
@@ -299,106 +416,21 @@ for (const [exit, pressed] of Object.entries(exits))
           for (const [when, at] of Object.entries(arrivals)) {
             // A reply before the limit leaves no failure to follow.
             if (stage === "failed" && when === "before") continue;
-            const { f, a, b, A, B, open, host } = yield* network(draw);
-            const release = yield* Deferred.make<void>();
-            const sent: string[] = [];
-            let held: string | undefined;
-            const prepared = yield* a.home.saved;
-            const link = yield* connect(
-              yield* wire({
-                ...host,
-                exchange: (binding, op) =>
-                  Effect.suspend(() => {
-                    if (op._tag === "exportRoom")
-                      sent.push(op.choice.format + op.choice.includeMine);
-                    if (op._tag !== held) return Effect.void;
-                    held = undefined;
-                    return Deferred.await(release);
-                  }).pipe(Effect.andThen(host.exchange(binding, op))),
-              }),
-              prepared,
-              yield* a.home.signer(prepared),
-            );
-            const served = yield* Effect.forkScoped(Effect.result(link.serve));
-            let asked = 0;
-            const remote = A.remote({
-              ...link,
-              exchange: (op) =>
-                Effect.suspend(() => {
-                  if (op._tag === "exportRoom") asked++;
-                  return link.exchange(op);
-                }),
-            });
-            const peer = B.remote(yield* open(b)).posts;
-            const pin = yield* peer.open("/public");
-            const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-            const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
-            const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
-            const updates = yield* Queue.unbounded<Update>();
-            const output: string[] = [];
-            yield* Queue.offer(sizes, { columns: 240, rows: 8 });
-            const fiber = yield* f
-              .run(inTerminal(f.p.fabsh({ remote }), "/public", Stream.fromQueue(updates)))
-              .pipe(
-                Effect.provideService(
-                  Terminal.Terminal,
-                  Terminal.make({
-                    rows: Effect.succeed(8),
-                    columns: Effect.succeed(240),
-                    size: Effect.succeed(sizes),
-                    readInput: Effect.succeed(keys),
-                    readLine: Effect.die("unexpected second reader"),
-                    display: (bytes) => Effect.sync(() => void output.push(bytes)),
-                  }),
-                ),
-                Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
-                  canPrompt: true,
-                  canColor: false,
-                  canAnimate: true,
-                }),
-                Effect.forkScoped,
-              );
-            const until = (done: () => boolean) =>
-              Effect.repeat(Effect.yieldNow, { until: done }).pipe(
-                Effect.raceFirst(
-                  Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal ended early"))),
-                ),
-              );
-            // Look only at what the screen shows from here on.
-            const see = Effect.fnUntraced(function* (part: string, from = output.length) {
-              yield* until(() => output.slice(from).some((frame) => frame.includes(part)));
-              return output.at(-1)!;
-            });
-            const press = Effect.fnUntraced(function* (
-              part: string,
-              ...typed: Terminal.UserInput[]
-            ) {
-              const from = output.length;
-              yield* Queue.offerAll(keys, typed);
-              return yield* see(part, from);
-            });
-            yield* see("> ", 0);
-            yield* press("Join for updates", key("pageup"));
-            yield* press("Joined for updates", type("j"));
-
+            const s = yield* joined(draw);
+            const { link, peer, pin, dir, keys, updates, output, fiber, served, release, sent } = s;
+            const { see, press, settle, clean } = s;
             const out = join(dir, "out");
             const lost = () => (existsSync(out) ? ["out"] : []);
-            const clean = () => !readdirSync(dir).some((name) => name.startsWith(".history-"));
+            s.hold(stage === "queued" ? "openRoom" : "exportRoom");
             if (stage === "queued") {
-              held = "openRoom";
               yield* Effect.forkScoped(
                 Effect.result(link.exchange({ _tag: "openRoom", path: "/public" })),
               );
-              yield* until(() => held === undefined);
-            } else held = "exportRoom";
-            yield* press("JSON Lines", type("e"));
-            yield* press("[x] Include", toggle);
-            yield* press("Save as", type("t"));
-            yield* press("Saving history", type(out), enter);
-            yield* until(() => asked === 1);
-            if (stage !== "queued") yield* until(() => held === undefined);
+              yield* s.caught;
+            }
+            yield* s.save(out);
+            yield* s.caught;
             const leave = pressed === "end" ? Queue.end(keys) : Queue.offerAll(keys, pressed);
-            const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
             const asking = output.length;
             if (stage === "saving") {
               yield* Deferred.succeed(release, undefined);
@@ -493,3 +525,96 @@ for (const [exit, pressed] of Object.entries(exits))
       // Each run walks four joined sessions, and the draw only changes the words.
       { arbitrary: { runs: 1 } },
     );
+
+const second = TestClock.adjust("1 second");
+const tag = (exit: Exit.Exit<unknown, unknown> | undefined) => {
+  if (!exit) return "running";
+  if (Exit.isSuccess(exit)) return "clean";
+  const cause = Cause.findErrorOption(exit.cause);
+  const why = Option.getOrUndefined(cause) as SendFailed | undefined;
+  return why?.reason + "/" + why?.connection?.reason;
+};
+/** Seconds from the held request to the end, with the way it ended. */
+const ending = Effect.fnUntraced(function* (
+  s: Effect.Success<ReturnType<typeof joined>>,
+  events: Record<number, Effect.Effect<unknown>>,
+) {
+  for (let now = 0; ; now++) {
+    yield* s.settle;
+    const event = events[now];
+    if (event) yield* Effect.andThen(event, s.settle);
+    const exit = s.fiber.pollUnsafe();
+    if (exit || now === 90) {
+      yield* Deferred.succeed(s.release, undefined);
+      return now + " s " + tag(exit);
+    }
+    yield* second;
+  }
+});
+
+for (const [at, escapes] of [
+  [1, false],
+  [5, false],
+  [11, false],
+  [14, false],
+  [1, true],
+  [11, true],
+] as const)
+  it.effect.prop(
+    "E21 an export never sent delays the end only while it is still wanted, " +
+      (escapes ? "canceled" : "closed") +
+      " at " +
+      at +
+      " s",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const ends = [];
+        for (const queued of [false, true]) {
+          const s = yield* joined(draw);
+          s.hold("membership");
+          yield* Queue.offer(s.updates, undefined);
+          yield* s.caught;
+          if (queued) yield* s.save(join(s.dir, "out"));
+          const close = Queue.end(s.keys);
+          const leave = queued ? Queue.offer(s.keys, escape) : Effect.void;
+          ends.push(yield* ending(s, escapes ? { [at]: leave, [at + 1]: close } : { [at]: close }));
+          expect(s.sent).toEqual([]);
+          expect(readdirSync(s.dir)).toEqual([]);
+        }
+        // The export's turn starts when the held read runs out of time, and ends when it is
+        // canceled. The next read gets its own limit from there.
+        const limit = Duration.toSeconds(yield* ConnectWait);
+        const wanted = Math.max(0, at - limit);
+        const plain = Number.parseInt(ends[0]!, 10);
+        expect(ends).toEqual([plain, plain + wanted].map((n) => n + " s unavailable/temporary"));
+        expect(plain).toBe((at < limit ? 2 : 3) * limit);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { arbitrary: { runs: 1 } },
+  );
+
+it.effect.prop(
+  "E22 closing during a sent export waits for its reply, and for two limits at most",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const limit = Duration.toSeconds(yield* ConnectWait);
+      const late = limit + 1;
+      for (const [answer, end] of [
+        [late, late + " s clean"],
+        [undefined, 2 * limit + " s unavailable/temporary"],
+      ] as const) {
+        const s = yield* joined(draw);
+        s.hold("exportRoom");
+        yield* s.save(join(s.dir, "out"));
+        yield* s.caught;
+        const reply = Deferred.succeed(s.release, undefined);
+        const events = { 1: Queue.end(s.keys), ...(answer ? { [answer]: reply } : {}) };
+        expect(yield* ending(s, events)).toBe(end);
+        yield* s.settle;
+        expect(readdirSync(s.dir)).toEqual([]);
+        expect(s.sent).toEqual(["texttrue"]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { arbitrary: { runs: 1 } },
+);
