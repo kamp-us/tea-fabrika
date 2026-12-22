@@ -33,15 +33,29 @@ it.effect.prop(
           }),
       };
       const tab = key("tab");
-      const pipe = yield* open(undefined, { canPrompt: false }, ui);
+      const pipe = yield* open(undefined, { canPrompt: false }, {}, ui);
       yield* pipe.send(tab, key("right"), enter);
       yield* pipe.end;
       yield* Fiber.join(pipe.fiber);
       expect(pipe.output.join("")).not.toContain("marker");
       const size = { columns: 90 + n, rows: 18 };
-      const term = yield* open(() => Effect.die("private answer submitted as line"), { size }, ui);
-      yield* term.send(type("draft"));
-      expect(yield* term.until("draft")).not.toContain("marker");
+      const term = yield* open(
+        () => Effect.die("private answer submitted as line"),
+        { size },
+        {},
+        ui,
+      );
+      yield* term.show({
+        refresh: Effect.succeed({
+          actors: new Map(),
+          programs: new Map(),
+          taken: new Set<string>(),
+          imports: new Map([["/work", ["land"]]]),
+        }),
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+      yield* term.send(type("from /work use la"), tab);
+      expect(yield* term.until("from /work use land")).not.toContain("marker");
       yield* term.send(clear, tab);
       const preview = yield* term.until("marker");
       expect(preview).toContain("original");

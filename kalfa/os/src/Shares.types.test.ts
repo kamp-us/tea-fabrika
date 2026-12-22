@@ -51,7 +51,10 @@ it("S8 existing terminal shells require no worker, private operations or new fai
   expectTypeOf<Parameters<typeof import("./node.ts").terminal>["length"]>().toEqualTypeOf<3>();
   expectTypeOf<Pick<ProjectHost, "ledger" | "bind">>().toExtend<ProjectHost>();
   expectTypeOf<
-    Extract<"agentLedger" | "installShares" | "take" | "bindShares" | "contribution", keyof Runner<[]>>
+    Extract<
+      "agentLedger" | "installShares" | "take" | "bindShares" | "contribution",
+      keyof Runner<[]>
+    >
   >().toBeNever();
   expectTypeOf<Effect.Error<ReturnType<typeof import("./node.ts").terminal>>>().toEqualTypeOf<
     import("./Send.ts").SendFailed | import("effect").PlatformError.PlatformError
