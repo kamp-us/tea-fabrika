@@ -9,7 +9,7 @@ import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { answerLine, parse, read } from "./internal/read.ts";
 import { after, counts, type Reminder, type Reminders } from "./internal/Reminders.ts";
-import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
+import { safe, format, Row, type Spoken, stepLine } from "./internal/Rows.ts";
 import { fit, screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
@@ -356,7 +356,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       receipts.delete(row.id);
       if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
       if (Row.guards.line(row)) history.set(row.id, row);
-      const text = Row.guards.talk(row) ? "#" + row.text : row.text;
+      const text = Row.guards.talk(row)
+        ? "#" + row.text
+        : Row.guards.step(row)
+          ? stepLine(row).join("")
+          : row.text;
       output.append(
         {
           id: row.id,
