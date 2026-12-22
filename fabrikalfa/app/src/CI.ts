@@ -139,14 +139,17 @@ interface Waiting {
 export const ciServices = ({
   name,
   version,
+  program,
+  project,
+  computer,
   repository,
   values,
   poll,
   why,
-  ...local
 }: {
   readonly name: string;
   readonly version: ProgramVersion;
+  readonly program: Program.Any;
   readonly project: ProjectId;
   readonly computer: typeof Process.Place.Type;
   readonly repository: Build.Repository;
@@ -361,7 +364,7 @@ export const ciServices = ({
         const held = yield* builds.read(work);
         if (Option.isNone(held)) {
           const paused = yield* ledger.transaction((tx) =>
-            waitingOnPause(tx, { id: recipient, name: stored.process }, local),
+            waitingOnPause(tx, { id: recipient, name: stored.process }, { project, computer }),
           );
           if (paused === false) return Wait.Closing();
           if (paused !== undefined) return Wait.Paused();
@@ -476,6 +479,16 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
-  const services = ciServices({ name, version, project, computer, repository, values, poll, why });
+  const services = ciServices({
+    name,
+    version,
+    program,
+    project,
+    computer,
+    repository,
+    values,
+    poll,
+    why,
+  });
   return { program, version, services };
 });

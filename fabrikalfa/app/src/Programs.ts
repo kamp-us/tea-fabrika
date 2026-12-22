@@ -6,6 +6,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Build, Settings } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Setting, SettingGroup } from "@kalfa/config";
+import * as ci from "@kalfa/fabrika/ci";
 import * as Git from "@kalfa/git/process";
 import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
@@ -16,7 +17,8 @@ import {
   ProjectRefused,
   settingsRefused,
 } from "@kalfa/os/command";
-import { Effect, Layer, Schema } from "effect";
+import { Program } from "@kalfa/program";
+import { Effect, Layer, Result, Schema } from "effect";
 
 import { ciServices, whyBytes } from "./CI.ts";
 
@@ -90,8 +92,11 @@ export const programs: ProjectPrograms<ProjectPlace> = {
         ),
       ),
     );
+    const name = "/packs/fabrika/ci";
     return yield* ciServices({
-      name: "/packs/fabrika/ci",
+      name,
+      // The pack's own program, to read what its processes have saved.
+      program: Result.getOrThrow(Program.bind(ci, { name })),
       version: file.version,
       project: place.project,
       computer: place.computer,
