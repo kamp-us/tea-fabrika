@@ -2,7 +2,7 @@ import { Context, Effect, type Schema } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Ticket } from "./deferred.ts";
-import type { Id, Name } from "./schemas.ts";
+import type { Id, Name, Pid } from "./schemas.ts";
 
 export interface Waiting {
   readonly _tag: "waiting";
@@ -22,6 +22,8 @@ interface Handoff {
 export interface Guard {
   readonly timer: (origin: Effect.Effect<Metadata | "init" | undefined>) => Effect.Effect<Metadata>;
   readonly parked: Effect.Effect<void>;
+  /** Save one new life before it runs anything, or refuse it once the job's end is decided. */
+  readonly begin?: (pid: Pid) => Effect.Effect<boolean>;
   readonly reply?: (message: Parameters<Guard["input"]>[0]) => Effect.Effect<boolean>;
   readonly input: (
     message: {

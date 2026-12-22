@@ -151,6 +151,10 @@ interface Entry {
   ended: Deferred.Deferred<void>;
   /** Outstanding cleanup after a failed write, or a retained root awaiting an explicit stop. */
   resume?: Effect.Effect<void>;
+  /** The run ended on a fault and left its registration in place. Only a final decision may finish it here. */
+  lost?: Effect.Effect<void>;
+  /** The host refused this start another life. It runs nothing and waits for its end. */
+  halted?: boolean;
   fiber: Fiber.Fiber<unknown, unknown> | undefined;
   /** Whether its program lists the exit message among its inputs. */
   readonly traps: boolean;
@@ -672,9 +676,15 @@ export const makeRegistry = (
                 remaining: saved?.registration.remaining,
                 established: () => ready,
                 save: (pid, reason, decision) =>
-                  restarts
-                    .save(registration, pid, reason, decision)
-                    .pipe(Effect.onError(ErrorReporter.report), Effect.orDie),
+                  restarts.save(registration, pid, reason, decision).pipe(
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        entry.sent = undefined;
+                      }),
+                    ),
+                    Effect.onError(ErrorReporter.report),
+                    Effect.orDie,
+                  ),
                 resume: (pending) =>
                   restarts
                     .resume(registration, pending)
@@ -683,20 +693,45 @@ export const makeRegistry = (
             : undefined;
         const owed = local?.remaining?.pending;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
+        // The job's end is decided. End a life that was admitted but never became ready, then wait
+        // for the consumer of that decision to finish this start.
+        const halt = Effect.fnUntraced(function* (pid?: Pid) {
+          yield* stopReceiver;
+          yield* locked(
+            Effect.suspend(() => {
+              entry.halted = true;
+              return pid === undefined ? Effect.void : exited(entry, pid, { _tag: "killed" });
+            }),
+          );
+          yield* tellEnd(pid, { _tag: "killed" });
+          if (entry.closed) return yield* Effect.interrupt;
+          yield* (yield* Guard)?.parked ?? Effect.void;
+          return yield* Effect.never;
+        });
+        const admits = Effect.fnUntraced(function* (pid: Pid) {
+          const guard = yield* Guard;
+          return guard?.begin ? yield* guard.begin(pid) : true;
+        });
         const hooks: Hooks = {
           ...(local ? { local } : {}),
           name: child.name,
           journal,
           link,
+          // Every life starts here, the first and each restart. The saved admission decides.
           begin: (pid) =>
-            locked(
-              Effect.suspend(() => {
-                if (entry.closed) return Effect.interrupt;
-                entry.current = pid;
-                pids.set(pid, { entry, links: new Set() });
-                return Effect.void;
-              }),
-            ).pipe(Effect.andThen(Effect.uninterruptible(receive(pid)))),
+            Effect.flatMap(admits(pid), (admitted) => (admitted ? Effect.void : halt())).pipe(
+              Effect.andThen(
+                locked(
+                  Effect.suspend(() => {
+                    if (entry.closed) return Effect.interrupt;
+                    entry.current = pid;
+                    pids.set(pid, { entry, links: new Set() });
+                    return Effect.void;
+                  }),
+                ),
+              ),
+              Effect.andThen(Effect.uninterruptible(receive(pid))),
+            ),
           stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
           resume: exclusive
             ? (revision) => {
@@ -722,6 +757,12 @@ export const makeRegistry = (
                 ? Effect.map(restarts.publish(registration, fact), Option.some)
                 : facts.started(fact);
             }).pipe(
+              // A decision after the admission refuses the ready fact. That is an end, not a crash.
+              Effect.catchCause((cause) =>
+                Effect.flatMap(admits(pid), (admitted) =>
+                  admitted ? Effect.failCause(cause) : halt(pid),
+                ),
+              ),
               Effect.catch((error) => {
                 // No new pid may start while the first ready write remains unconfirmed.
                 entry.closed = true;
@@ -768,7 +809,7 @@ export const makeRegistry = (
               Effect.andThen(
                 Effect.suspend(() => {
                   if (!local || !ready) return tellEnd(pid, reason, ready);
-                  entry.sent = undefined;
+                  // `save` tells this end with its decision.
                   delete entry.linked;
                   return Effect.void;
                 }),
@@ -841,7 +882,7 @@ export const makeRegistry = (
          */
         // This finalizer runs in the registry scope, also when a kill interrupts the parent.
         // Mark closing first. Join children without the lock so each can settle its own pid.
-        const settle = (exit: Exit.Exit<unknown, unknown>) =>
+        const settle = (exit: Exit.Exit<unknown, unknown>): Effect.Effect<void> =>
           Effect.gen(function* () {
             // Losing the host or an uncertain write leaves the journal in charge of the step.
             if (
@@ -859,6 +900,11 @@ export const makeRegistry = (
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
+              if (!detaching)
+                entry.lost = Effect.andThen(
+                  Exit.isFailure(exit) ? ErrorReporter.report(exit.cause) : Effect.void,
+                  settle(exit),
+                );
               return;
             }
             const reason = yield* locked(
@@ -869,7 +915,17 @@ export const makeRegistry = (
             );
             yield* stopReceiver;
             const pid = entry.current;
+            const last = entry.life;
+            // A next life that never became ready leaves the name with its crashed pid.
+            const waited =
+              (last._tag === "down" || last._tag === "restarting") &&
+              (pid === undefined || entry.sent !== pid)
+                ? last
+                : undefined;
             if (reason._tag === "taken_over") yield* tellTakenOver(pid);
+            else if (waited && entry.sent === waited.last)
+              // The crash was not saved yet, so this end tells it.
+              yield* tellEnd(waited.last, waited.reason);
             else yield* tellEnd(pid, reason);
             yield* locked(
               Effect.gen(function* () {
@@ -893,6 +949,8 @@ export const makeRegistry = (
               if (reason._tag === "taken_over") return;
               if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: entry.life.last });
+              } else if (entry.final && waited && !entry.exhausted) {
+                yield* tellDecided({ _tag: "ended", pid: waited.last });
               }
               yield* endChildren(pid);
               if (registrations !== undefined) {
@@ -1168,6 +1226,15 @@ export const makeRegistry = (
     const ask = (entry: Entry, from: Pid | undefined, signal?: "kill") =>
       Effect.gen(function* () {
         if (entry.released) return;
+        if (entry.final && entry.lost !== undefined) {
+          if (registrations !== undefined) yield* Effect.orDie(registrations.close(entry.start));
+          const settle = entry.lost;
+          delete entry.lost;
+          entry.ended = yield* Deferred.make<void>();
+          entry.asked = true;
+          yield* Effect.forkIn(settle, scope);
+          return;
+        }
         if (entry.resume !== undefined) {
           const cleanup = entry.resume;
           delete entry.resume;
@@ -1191,7 +1258,8 @@ export const makeRegistry = (
           yield* deliver(entry, { _tag: "exit", signal: "shutdown" }, from);
         }
         yield* Queue.end(entry.mailbox);
-        const waiting = entry.life._tag === "down" || entry.life._tag === "restarting";
+        const waiting =
+          entry.halted || entry.life._tag === "down" || entry.life._tag === "restarting";
         yield* Effect.forkIn(
           waiting && entry.fiber !== undefined ? Fiber.interrupt(entry.fiber) : stop(entry),
           scope,
@@ -1522,7 +1590,7 @@ export const makeRegistry = (
             )
               return Effect.void;
             entry.final = true;
-            if (!entry.asked || entry.resume)
+            if (!entry.asked || entry.resume || entry.lost)
               yield* Effect.uninterruptible(
                 ask(entry, undefined, action === "kill" ? "kill" : undefined),
               );

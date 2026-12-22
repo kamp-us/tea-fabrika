@@ -148,12 +148,16 @@ export const runSupervised = (
       });
 
       let first = true;
-      const life = (): Stream.Stream<Labelled, unknown, unknown> =>
+      const life = (
+        restarted: Effect.Effect<void> = Effect.void,
+      ): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
           Effect.gen(function* () {
             const pid = pending?.next ?? (yield* mintPid);
             pending = undefined;
             yield* hooks.begin(pid);
+            // A life the host refused is no restart.
+            yield* restarted;
             watch.begin();
             const current =
               first || restore === undefined ? options : { ...options, args: yield* restore };
@@ -236,7 +240,6 @@ export const runSupervised = (
                         "kalfa.program.defect": reason.class,
                       },
                     }),
-                    Effect.as(life()),
                   );
 
                 return commit(
@@ -251,7 +254,7 @@ export const runSupervised = (
                       pending && local ? local.resume(pending) : Effect.sleep(wait),
                     ),
                   ),
-                  Effect.andThen(record),
+                  Effect.as(life(record)),
                 );
               },
               onFailure: (failed) =>

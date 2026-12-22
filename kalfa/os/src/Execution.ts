@@ -14,7 +14,18 @@ import {
 } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Equal, FiberMap, Option, Result, Schedule, Schema } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Equal,
+  ErrorReporter,
+  FiberMap,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
@@ -39,6 +50,7 @@ type Job = Guard["owner"];
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const refusal = "os/refusals";
 const handoffs = "os/handoffs";
+const lives = "os/lives";
 const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 
 // An unreadable entry must keep its place. Never advance the cursor on a failed proof.
@@ -322,7 +334,19 @@ export function guardFor(
       });
     const retry: Guard["retry"] = (metadata) =>
       loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
-    return { owner: job, timer, input, reply, handoff, retry, parked };
+    // The one point where a life is admitted. A final decision marks the job on its own draft,
+    // so either it finds this life already saved, or this life finds the mark and never runs.
+    const begin: Guard["begin"] = (pid) =>
+      ledger
+        .transaction((tx) => {
+          const { holder, life } = registration(tx, job);
+          if (holder?.id !== job.id || life.stopping) return false;
+          const body = { job: { ...job }, pid };
+          Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
+          return true;
+        })
+        .pipe(checked);
+    return { owner: job, begin, timer, input, reply, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,
@@ -367,7 +391,10 @@ export function guardFor(
         reason._tag === "RevisionConflict"
           ? Effect.sleep(recheck)
           : Effect.die(error);
-      const poll = Effect.gen(function* () {
+      // One defect must not end the work for every other job. Report it, then the next read tries again.
+      const retry = (defect: unknown) =>
+        Effect.andThen(ErrorReporter.report(Cause.die(defect)), Effect.sleep(recheck));
+      return yield* Effect.gen(function* () {
         const { work, revision } = yield* ledger.transaction((tx) => ({
           work: pending(tx).map(({ choice }) => ({
             start: registration(tx, choice.target).original!,
@@ -382,6 +409,7 @@ export function guardFor(
             operation,
             finish(start, operation, action).pipe(
               Effect.catch((error) => recover(error, error.reason)),
+              Effect.catchDefect(retry),
             ),
             { onlyIfMissing: true },
           );
@@ -389,11 +417,8 @@ export function guardFor(
         yield* ledger.wait(endings, revision).pipe(Effect.timeoutOption(recheck));
       }).pipe(
         Effect.catch((error) => recover(error)),
+        Effect.catchDefect(retry),
         Effect.forever,
-      );
-      return yield* Effect.raceFirst(
-        poll,
-        FiberMap.join(running).pipe(Effect.andThen(Effect.never)),
       );
     }).pipe(Effect.scoped);
   return {
