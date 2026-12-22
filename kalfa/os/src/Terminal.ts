@@ -2,6 +2,7 @@ import { NodeTerminal } from "@effect/platform-node";
 import { read as readLine } from "@kalfa/fabsh";
 import {
   runWithCompletion,
+  type Reminder,
   type RoomFrame,
   type Row,
   type Preferences,
@@ -23,6 +24,7 @@ import {
   Stream,
   Terminal,
 } from "effect";
+import { TerminalCapabilities } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
@@ -246,6 +248,50 @@ function next(
   return { _tag: "updates", read, join: state.join, after, head };
 }
 
+type Unread = NonNullable<Display["unread"]>;
+type Action = NonNullable<Parameters<Unread>[0]>;
+// A choice waits here, unchanged, until the project confirms or refuses it.
+const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<unknown>) {
+  const shown = yield* Queue.unbounded<Reminder | undefined>();
+  const actions: Action[] = [];
+  let recovering = false;
+  let last: Reminder | undefined;
+  const ask = Effect.fnUntraced(function* () {
+    const action = actions[0];
+    const now = yield* unread(action, recovering);
+    recovering = false;
+    if (action) actions.shift();
+    if (!now) actions.length = 0;
+    last = now && {
+      unread: now.unread,
+      mentions: now.mentions,
+      mode: now.mode,
+      flagged: now.flags.length > 0,
+      alert: now.alerts > 0,
+      waiting: actions.length > 0,
+      gap: now.missed,
+    };
+    yield* Queue.offer(shown, last);
+  });
+  return {
+    changes: Stream.fromQueue(shown),
+    act: (action: Action) =>
+      Effect.suspend(() => {
+        if (!Equal.equals(actions.at(-1), action)) actions.push(action);
+        return Effect.asVoid(wake);
+      }),
+    /** Part of each checked refresh, so this never adds a second request to a slow line. */
+    check: Effect.gen(function* () {
+      do yield* ask();
+      while (actions.length);
+    }),
+    /** What a lost connection missed is catch-up, not news. */
+    lost: Effect.sync(() => {
+      recovering = true;
+    }),
+  };
+});
+
 export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
@@ -259,6 +305,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     membership,
     change,
     page,
+    unread,
     read,
     resolve,
     answered,
@@ -387,6 +434,10 @@ export const inTerminal = Effect.fnUntraced(function* (
       temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
     ),
   );
+  const { canPrompt } = yield* TerminalCapabilities.TerminalCapabilities;
+  // Piped output shows no count and must not use up an alert.
+  const reminders =
+    unread && canPrompt ? yield* remind(unread, Queue.offer(refresh, undefined)) : undefined;
   type Frame = RoomFrame<SendFailed, SendDoor>;
   type Completion = { invalidate: true } | { refresh: ReturnType<Display["refresh"]> };
   const frames = yield* Queue.unbounded<Frame | Completion>();
@@ -542,9 +593,13 @@ export const inTerminal = Effect.fnUntraced(function* (
     Stream.mapEffect((update) =>
       Queue.offer(frames, { invalidate: true }).pipe(
         Effect.andThen(refreshRows(update, false)),
-        Effect.catchTag("SendFailed", (cause) =>
-          temporary(cause) ? Effect.void : Effect.fail(cause),
-        ),
+        // A join or leave is settled by now, so the count follows it.
+        Effect.andThen(reminders?.check ?? Effect.void),
+        Effect.catchTag("SendFailed", (cause) => {
+          if (!temporary(cause)) return Effect.fail(cause);
+          // Losing a race to another prompt is no break in the connection.
+          return cause.connection && reminders ? reminders.lost : Effect.void;
+        }),
       ),
     ),
     Stream.drain,
@@ -553,6 +608,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     {
       ...options,
       frames: Stream.fromQueue(frames),
+      ...(reminders ? { reminders } : {}),
       ...(opened ? { membership: status(opened.state) } : {}),
       roomAction: Effect.fnUntraced(function* (action, revision) {
         if (action === "history") requested = true;
