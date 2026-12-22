@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Cause, Effect, ErrorReporter, Exit, Fiber, Option, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
 
 import { Process, Program, State, Tool } from "./index.ts";
 import { pick, SEED } from "./laws/support.test-support.ts";
@@ -20,6 +21,7 @@ const starter = { sender: "starter" };
 const hosting = (
   ledger: RemoteLedger["Service"],
   admits: (delivery: string) => boolean,
+  again: (sender: Program.Metadata) => boolean,
 ): ProcessLedger.InstallationGuard => ({
   forJob: (owner, parked) => ({
     owner,
@@ -27,7 +29,7 @@ const hosting = (
     timer: (origin) =>
       Effect.map(origin, (from) => (from === "init" ? starter : (from ?? { sender: "nobody" }))),
     input: () => Effect.succeed(true),
-    retry: () => Effect.succeed(true),
+    retry: (metadata) => Effect.succeed(again(metadata)),
     handoff: ({ id }) => Effect.succeed(admits(id)),
   }),
   claim: (_owner, stream, key, entry, revision) =>
@@ -58,6 +60,7 @@ const world = Effect.fnUntraced(function* <const P extends readonly Program.Any[
   programs: P,
   guarded = true,
   admits: (delivery: string) => boolean = () => true,
+  again: (sender: Program.Metadata) => boolean = () => true,
 ) {
   const ledger = yield* RemoteLedger;
   const outer = yield* Effect.scope;
@@ -66,7 +69,7 @@ const world = Effect.fnUntraced(function* <const P extends readonly Program.Any[
     const p = yield* ProcessLedger.recover({
       place,
       programs,
-      ...(guarded && { guard: hosting(ledger, admits) }),
+      ...(guarded && { guard: hosting(ledger, admits, again) }),
     }).pipe(Scope.provide(scope));
     return { p, close: Scope.close(scope, Exit.void) };
   });
@@ -637,6 +640,51 @@ it.effect.each(everyWrap)(
         );
         yield* settle;
         expect(asked).toEqual(["first 1", "second 1", "second 2"]);
+      }),
+    ),
+);
+
+// PD7. Plants: check nothing before the next try; or refuse every next try.
+it.effect.each(
+  (["plain", "quick", "later"] as const).flatMap((way) =>
+    (["may", "may not", "no host"] as const).map((sender) => [way, sender] as const),
+  ),
+)(
+  "PD7: a request that is still pending is tried again only while its sender may make it, and else the step is refused and the next input taken: %s, %s",
+  ([way, sender]) =>
+    run(
+      Effect.gen(function* () {
+        const asked: number[] = [];
+        const { desk, log } = refusing(way, {}, (n) =>
+          Program.retryWhile(
+            () => Effect.sync(() => (asked.push(n) === 1 ? -1 : n)),
+            (answer): answer is never => answer < 0,
+          ),
+        );
+        const senders: unknown[] = [];
+        const { open, tell } = yield* world([desk], sender !== "no host", undefined, (from) => {
+          senders.push(from);
+          return sender === "may";
+        });
+        const { p } = yield* open;
+        const name = nameOf("desk");
+        ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
+        yield* tell(name, "one", 1);
+        yield* tell(name, "two", 2);
+        yield* settle;
+        expect(asked).toEqual([1]);
+        yield* TestClock.adjust("1 second");
+        yield* untilEffect(
+          Effect.sync(() => log.includes("done 2")),
+          (is) => is,
+          "the next input is taken",
+        );
+        const refused = sender === "may not";
+        expect({ asked, senders, done: log.includes("done 1") }).toEqual({
+          asked: refused ? [1, 2] : [1, 1, 2],
+          senders: sender === "no host" ? [] : [{ sender: "one" }],
+          done: !refused,
+        });
       }),
     ),
 );
