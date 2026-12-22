@@ -25,16 +25,10 @@ export interface Operation {
   readonly age?: Age;
 }
 
-/** The host found no provider for the call's role now, or none it may reach. The same call may be tried again. */
-export interface Unavailable {
-  readonly _tag: "BindingUnavailable";
-  readonly role: string;
-}
-
 /** What the host supplies for the same operation contract the program declares. */
 export interface Provider<C extends Operation> {
   readonly contract: C;
-  readonly call: (input: C["input"]["Type"]) => Effect.Effect<C["answer"]["Type"], Unavailable>;
+  readonly call: (input: C["input"]["Type"]) => Effect.Effect<C["answer"]["Type"]>;
 }
 
 /** One operation a program can serve to a role's users. A need's own contract object fits here as it is. */
@@ -88,7 +82,7 @@ export type MatchingNeeds<D extends Options> = [
 /** The schemas, actions and service requirements of a program, before it has handlers. */
 export type Declaration<Name extends string = string, Spec extends Options = Options> = {
   readonly name: Name;
-  readonly provides: ReadonlyArray<Offer>;
+  readonly provides?: ReadonlyArray<Offer>;
 } & Readonly<Pick<Spec, Exclude<keyof Options, "provides">>>;
 
 /** A public refusal, with only the reason and the path of the rejected item. */
@@ -141,7 +135,8 @@ export interface Description {
   readonly outputs: Readonly<Record<string, DescribedType>>;
   readonly startup: { readonly actions: ReadonlyArray<string> };
   readonly needs: ReadonlyArray<DescribedOperation>;
-  readonly provides: ReadonlyArray<DescribedOffer>;
+  /** Left out when the author listed none. */
+  readonly provides?: ReadonlyArray<DescribedOffer>;
 }
 
 interface CheckedNeed extends Requirement {
@@ -306,8 +301,10 @@ const checkOffer = (offer: unknown, index: number): Result.Result<Offer, Invalid
   );
 };
 
-const checkOffers = (value: unknown): Result.Result<ReadonlyArray<Offer>, InvalidProgram> => {
-  if (value === undefined) return Result.succeed(Object.freeze([]));
+const checkOffers = (
+  value: unknown,
+): Result.Result<ReadonlyArray<Offer> | undefined, InvalidProgram> => {
+  if (value === undefined) return Result.succeed(undefined);
   if (!Array.isArray(value)) return Result.fail(invalid("declaration", "provides"));
   const offers: Array<Offer> = [];
   for (const [index, item] of value.entries()) {
@@ -404,8 +401,9 @@ const checkDeclaration = (
     serviceKeys.add(checked.success.service.key);
     needs.push(checked.success);
   }
-  const provides = checkOffers(own(options, "provides"));
-  if (Result.isFailure(provides)) return Result.fail(provides.failure);
+  const offers = checkOffers(own(options, "provides"));
+  if (Result.isFailure(offers)) return Result.fail(offers.failure);
+  const provides = offers.success;
 
   return Result.succeed({
     declaration: Object.freeze({
@@ -415,7 +413,7 @@ const checkDeclaration = (
       needs: Object.freeze(
         needs.map(({ service, contract }) => Object.freeze({ service, contract })),
       ),
-      provides: provides.success,
+      ...(provides && { provides }),
     }),
     description: {
       name,
@@ -433,7 +431,7 @@ const checkDeclaration = (
       outputs: describeFields(maps.outputs),
       startup,
       needs: needs.map(({ contract }) => describeOperation(contract)),
-      provides: provides.success.map(describeOffer),
+      ...(provides && { provides: provides.map(describeOffer) }),
     },
     needs,
   });

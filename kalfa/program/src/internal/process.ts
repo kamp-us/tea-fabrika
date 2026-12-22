@@ -37,7 +37,7 @@ import {
 } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { Pid } from "./schemas.ts";
-import { type Hooks, rawHooks, type Self } from "./self.ts";
+import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
 import {
   bufferContext,
   isTyped,
@@ -717,9 +717,18 @@ export const bootLife = (
           }
           const retry = retries.shift();
           if (retry !== undefined) {
-            if (guard && !(yield* guard.handoff(retry.cmd.request, retry.cmd.request.source)))
-              continue;
-            const failure = yield* retry.run;
+            const { request } = retry.cmd;
+            const { id, source } = request;
+            if (guard && !(yield* guard.handoff(request, source))) continue;
+            // The step that handed this off is over, so its delivery and its sender come from the request.
+            const failure = yield* retry.run.pipe(
+              Effect.provideService(Step, { id, metadata: source ?? {} }),
+              Effect.provideService(SelfKey, {
+                ...lived.self,
+                ...(source && { source }),
+                delivery: id,
+              }),
+            );
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;
           }

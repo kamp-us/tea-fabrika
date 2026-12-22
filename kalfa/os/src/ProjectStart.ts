@@ -1,11 +1,12 @@
 import { serves } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { type Declarations, KnownPrograms } from "./Bindings.ts";
 import {
   type Choice,
   type Decision,
@@ -14,7 +15,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, review } from "./StartFile.ts";
+import { type Definition, File, type Installation, review } from "./StartFile.ts";
 import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
 import { installation as installed } from "./Versions.ts";
@@ -139,6 +140,16 @@ function capabilities(host: Host) {
   }
   return context;
 }
+/** Every installed program's declaration by its exact version, so a script can check what a process it uses serves. */
+const declarationsOf = ({ programs, versions }: Installation): Declarations => {
+  const known = new Map(
+    programs.map((program) => {
+      const { name, declaration } = Program.binding(program);
+      return [JSON.stringify([name, versions.get(program)]), declaration];
+    }),
+  );
+  return (program, version) => known.get(JSON.stringify([program, version]));
+};
 type Missing = Extract<Decision, { _tag: "refused" | "pending" }>;
 type Outcome = Start | Missing | { readonly dispatch: Choice };
 function choose(
@@ -297,7 +308,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       runner: ledger,
       programs: installation.programs,
       versions: installation.versions,
-      services: capabilities(host),
+      services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
     })
     .pipe(
       Effect.mapError(history),

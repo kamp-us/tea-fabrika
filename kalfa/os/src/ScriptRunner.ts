@@ -19,7 +19,8 @@ import {
   BindingRecheck,
   BindingRefused,
   BindingWait,
-  Borrowed,
+  type Borrowed,
+  BorrowedList,
   childName,
   chosen,
   type Declarations,
@@ -82,7 +83,7 @@ export const Launch = Schema.Struct({
       read: Schema.Json,
     }),
   ),
-  borrowed: Schema.Array(Borrowed),
+  borrowed: BorrowedList,
 });
 /** A runner's wait for a provider to come back, and what is left of an earlier one. */
 const Waiting = Schema.Struct({
@@ -351,7 +352,7 @@ const hear = Effect.fnUntraced(function* (
   yield* save(state, "idle");
 });
 
-const isLaunch = Schema.is(Launch);
+const launchOf = Schema.decodeUnknownOption(Launch);
 type Starting = NonNullable<
   Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>["holder"]
 >;
@@ -363,7 +364,7 @@ function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Sta
     const { process, id } = current.parent;
     const read = ProcessLedger.registration(tx, Process.Name.make(process), id);
     const holder = Result.isSuccess(read) ? read.success.holder : undefined;
-    if (!holder || holder.id !== id || !isLaunch(holder.args)) break;
+    if (!holder || holder.id !== id || Option.isNone(launchOf(holder.args))) break;
     root = { name: holder.process, id, room: holder.room ?? "", computer: holder.place };
     current = holder;
   }

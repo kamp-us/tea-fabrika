@@ -4,7 +4,7 @@ import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Option, Result, Schema } from "effect";
 
-import { Borrowed } from "./Bindings.ts";
+import { Borrowed, BorrowedList } from "./Bindings.ts";
 
 /** A role the caller supplies: for a program only its name, for a process what its launch saved for it. */
 const Role = Schema.Struct({ role: Schema.NonEmptyString, chosen: Schema.optionalKey(Borrowed) });
@@ -56,7 +56,6 @@ const inputs = {
 const startup = { actions: ["read"] };
 const Refused = Schema.Struct(refused).annotate({ final: true });
 /** The provider answers each call at once, so only one that is away is tried again. */
-const never = (_answer: unknown): _answer is never => false;
 
 const depsAnswer = State.make("deps", {
   schema: Schema.NullOr(DepsAnswer),
@@ -80,10 +79,7 @@ export const deps = Result.getOrThrow(
           Program.gen(function* () {
             const { metadata } = yield* Program.Step;
             const provider = yield* InspectDeps;
-            const answer = yield* Program.retryWhile(
-              () => provider.call({ target, metadata }),
-              never,
-            );
+            const answer = yield* provider.call({ target, metadata });
             yield* depsAnswer.set(answer);
             yield* DepsAnswer.match(answer, {
               listed: ({ uses }) => Program.emit(depsProgram, "listed", { uses }),
@@ -121,10 +117,7 @@ export const help = Result.getOrThrow(
           Program.gen(function* () {
             const { metadata } = yield* Program.Step;
             const provider = yield* InspectHelp;
-            const answer = yield* Program.retryWhile(
-              () => provider.call({ target, metadata }),
-              never,
-            );
+            const answer = yield* provider.call({ target, metadata });
             yield* helpAnswer.set(answer);
             yield* HelpAnswer.match(answer, {
               described: ({ name, description, roles }) =>
@@ -159,7 +152,7 @@ export interface InspectHost {
 }
 
 const refuse = (reason: Refusal["reason"]): Refusal => ({ _tag: "refused", reason });
-const isLaunch = Schema.is(Schema.Struct({ borrowed: Schema.Array(Borrowed) }));
+const launched = Schema.decodeUnknownOption(Schema.Struct({ borrowed: BorrowedList }));
 const json = Schema.decodeUnknownSync(Schema.Json);
 
 /** The answers before they are encoded: exactly one target, read access on its room, then the checker's plan or the saved launch. */
@@ -211,7 +204,10 @@ export function answers(host: InspectHost) {
     const start = yield* process(target.process!, metadata);
     if (start._tag === "refused") return start;
     // A script's launch keeps the ids it chose, whoever holds those names now.
-    const chosen = isLaunch(start.args) ? start.args.borrowed : [];
+    const chosen = Option.match(launched(start.args), {
+      onNone: () => [],
+      onSome: (launch) => launch.borrowed,
+    });
     return {
       _tag: "described",
       name: start.process,

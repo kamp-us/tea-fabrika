@@ -3,7 +3,16 @@ import { serves, type Step, type Traced } from "@kalfa/fabsh";
 import type { Ledger, Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  SchemaTransformation,
+} from "effect";
 
 import { ProgramVersion } from "./version.ts";
 
@@ -29,6 +38,25 @@ export const Borrowed = Schema.TaggedUnion({
   sibling: { role: Schema.NonEmptyString, name: Process.Name, version: ProgramVersion },
 });
 export type Borrowed = typeof Borrowed.Type;
+
+/**
+ * A launch's borrowed list. A process is saved flat, with its role, as launches saved it before a step of the enclosing script could
+ * be an entry, so a job started then opens again: recovery takes only args that are saved again exactly as they were.
+ */
+export const BorrowedList = Schema.Array(
+  Schema.Union([
+    Schema.Struct({ ...To.fields, role: Schema.NonEmptyString }).pipe(
+      Schema.decodeTo(
+        Schema.toType(Borrowed.cases.process),
+        SchemaTransformation.transform({
+          decode: ({ role, ...to }) => ({ _tag: "process" as const, role, to }),
+          encode: ({ role, to }) => ({ ...to, role }),
+        }),
+      ),
+    ),
+    Borrowed.cases.sibling,
+  ]),
+);
 
 /** Why a role's provider is refused: none was given, its id never held its name, or it was started as another program. */
 export type RefusedCause = "missing" | "unknown" | "program";
@@ -90,13 +118,15 @@ export function resolve(
   const current = holder.id === entry.to.id ? entry.to : to;
   if (!("need" in use)) return { _tag: "ready", to: current };
   const { version, program: registration } = holder;
-  const declaration = version === undefined ? undefined : declarations(registration, version);
-  // The start checked the saved process, and an id keeps its program and version for good, so only a declaration known here can speak
-  // against it.
-  const checked = holder.id === entry.to.id && declaration === undefined;
-  const good =
-    version !== undefined && Result.isSuccess(serves(use, { declaration, registration, version }));
-  return good || checked ? { _tag: "ready", to: current } : { _tag: "waiting", role };
+  // Only a program started without a version stands on its start's own check: it has none to look up.
+  if (version === undefined)
+    return holder.id === entry.to.id ? { _tag: "ready", to: current } : { _tag: "waiting", role };
+  // What a version serves must be known, the saved process's as much as a replacement's.
+  return Result.isSuccess(
+    serves(use, { declaration: declarations(registration, version), registration, version }),
+  )
+    ? { _tag: "ready", to: current }
+    : { _tag: "waiting", role };
 }
 
 /**
@@ -188,12 +218,6 @@ export const BindingExpired = { _tag: "defect", class: "BindingExpired" } as con
 /** How a job ends when a role it was started with can never be served. The log says which role and why. */
 export const BindingRefused = { _tag: "defect", class: "BindingRefused" } as const;
 
-/** A role's provider is not there now, or the caller may not reach it. It fails the call, which can be tried again. */
-export class BindingUnavailable extends Schema.TaggedError<BindingUnavailable>()(
-  "BindingUnavailable",
-  { role: Schema.String },
-) {}
-
 /** What `capabilities` reads and calls. */
 export interface CapabilityHost {
   readonly ledger: Pick<Ledger["Service"], "transaction">;
@@ -210,7 +234,7 @@ export type Plans = ReadonlyMap<string, Shape>;
 
 const Launched = Schema.Struct({
   registration: Schema.String,
-  borrowed: Schema.Array(Borrowed),
+  borrowed: BorrowedList,
 });
 const launched = Schema.decodeUnknownOption(Launched);
 const slotOf = (name: string, owner: Id) => {
@@ -264,6 +288,8 @@ const providerFor = (tx: Reads, plans: Plans, declarations: Declarations, key: s
 /**
  * The services the steps of scripts need. Each call reads its caller's start, its script's launch and the binding for that
  * path, resolves the provider, and checks the caller's current permission on the provider's room. The binding grants nothing.
+ * While no provider is there, or the caller may not reach it, the call waits and looks again with `Program.retryWhile`, so a paused
+ * job looks for none, and a sender who lost access ends the step.
  */
 export function capabilities(host: CapabilityHost, plans: Plans) {
   let context = Context.empty();
@@ -278,20 +304,25 @@ export function capabilities(host: CapabilityHost, plans: Plans) {
         const name = yield* ProcessLedger.RecipientName;
         const step = yield* Effect.serviceOption(Program.Step);
         const metadata = Option.match(step, { onNone: () => ({}), onSome: (s) => s.metadata });
-        if (!id || !name) return yield* new BindingUnavailable({ role: contract.role });
-        const found = yield* host.ledger
-          .transaction((tx) =>
-            providerFor(tx, plans, host.declarations, service.key)(Process.Name.make(name), id),
-          )
-          .pipe(Effect.orDie);
-        if (found?.resolved._tag !== "ready")
-          return yield* new BindingUnavailable({ role: contract.role });
-        const { to } = found.resolved;
-        if (!(yield* host.verify(metadata, to.room)))
-          return yield* new BindingUnavailable({ role: contract.role });
-        const provider = host.supply(to, found.contract);
-        if (provider?.contract !== found.contract)
-          return yield* new BindingUnavailable({ role: contract.role });
+        const find = Effect.gen(function* () {
+          const found =
+            id &&
+            name &&
+            (yield* host.ledger.transaction((tx) =>
+              providerFor(tx, plans, host.declarations, service.key)(Process.Name.make(name), id),
+            ));
+          // Only a step of a script has a choice for its role, and its start never changes, so waiting would never find one.
+          if (!found) return yield* Effect.die(new Error("no binding for role " + contract.role));
+          if (found.resolved._tag !== "ready") return;
+          const { to } = found.resolved;
+          if (!(yield* host.verify(metadata, to.room))) return;
+          const provider = host.supply(to, found.contract);
+          return provider?.contract === found.contract ? provider : undefined;
+        }).pipe(Effect.orDie);
+        const provider = yield* Program.retryWhile(
+          () => find,
+          (none): none is undefined => none === undefined,
+        );
         return yield* provider.call(input);
       });
       context = Context.add(context, service, { contract, call });
