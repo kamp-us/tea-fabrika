@@ -372,3 +372,122 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "U4 a range may end at the reader's own reply or at a post erased while the mark waits",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { client, peer, pin, send, revision } = yield* room(draw);
+      const tab = view(client, pin);
+      const one = yield* send("first", draw.text);
+      const two = yield* send("second", draw.text);
+      const reply = yield* post(client, pin, "reply", draw.text);
+      expect(yield* tab()).toMatchObject({ unread: 2 });
+      const end = draw.order ? reply : two;
+      expect(yield* tab(choose(revision, end, end))).toMatchObject({ unread: 2, gap: true });
+      const last = yield* send("later", draw.text);
+      if (!draw.order)
+        yield* peer.remove(pin.room, { issuer: peer.issuer, local: delivery("second") });
+      const all = draw.order ? [one, two, reply] : [one, two];
+      expect(yield* tab(choose(revision, end, ...all))).toMatchObject({ unread: 1, gap: false });
+      const other = view(client, pin);
+      expect(yield* other()).toMatchObject({ unread: 1 });
+      expect(yield* other(choose(revision, last, last))).toMatchObject({ unread: 0, gap: false });
+      // A later reply keeps nothing new unread, and moves nothing on its own.
+      yield* post(client, pin, "again", draw.text);
+      expect(yield* tab()).toMatchObject({ unread: 0 });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U5 leaving in another prompt during a refresh is not a lost read",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { client, pin, send, A, link, revision } = yield* room(draw);
+      let during: Effect.Effect<unknown, unknown> = Effect.void;
+      const tab = view(
+        A.remote({
+          ...link,
+          exchange: (op) =>
+            op._tag !== "page"
+              ? link.exchange(op)
+              : draw.order
+                ? Effect.andThen(Effect.orDie(during), link.exchange(op))
+                : Effect.tap(link.exchange(op), () => Effect.orDie(during)),
+        }).posts,
+        pin,
+      );
+      yield* send("first", draw.text);
+      expect(yield* tab()).toMatchObject({ unread: 1 });
+      yield* send("second", draw.text);
+      during = client.change({
+        ...join(pin, draw.id),
+        _tag: "leave",
+        local: delivery("leave"),
+        expected: Revision.make(revision),
+      });
+      expect((yield* Effect.flip(tab())).reason).toBe("unavailable");
+      during = Effect.void;
+      expect(yield* tab()).toBeUndefined();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U6 a live post still alerts once after a lost race or another prompt opening first",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { client, peer, pin, send, A, link } = yield* room(draw);
+      yield* send("old", draw.text);
+      const other = view(client, pin);
+      yield* other({ mode: "all" });
+      let during: Effect.Effect<unknown, unknown> = Effect.void;
+      const tab = view(
+        A.remote({
+          ...link,
+          exchange: (op) =>
+            op._tag !== (draw.order ? "membership" : "page")
+              ? link.exchange(op)
+              : Effect.gen(function* () {
+                  const answer = yield* link.exchange(op);
+                  const race = during;
+                  during = Effect.void;
+                  yield* Effect.orDie(race);
+                  return answer;
+                }),
+        }).posts,
+        pin,
+      );
+      expect(yield* tab()).toMatchObject({ unread: 1, alerts: 0 });
+      // The connection holds. Only the answer was overtaken, by a prompt or a removal.
+      if (draw.order)
+        during = send("race", draw.text).pipe(
+          Effect.andThen(other()),
+          Effect.tap((seen) => Effect.sync(() => expect(seen).toMatchObject({ alerts: 1 }))),
+        );
+      else {
+        yield* send("live", draw.text);
+        during = peer.remove(pin.room, { issuer: peer.issuer, local: delivery("old") });
+      }
+      expect((yield* Effect.flip(tab())).connection).toBeUndefined();
+      if (draw.order) yield* send("live", draw.text);
+      expect(yield* tab()).toMatchObject({ alerts: 1 });
+      expect(yield* other()).toMatchObject({ alerts: 0 });
+      yield* send("next", draw.text);
+      // A prompt that opens now shows the post without an alert. The open one still has it.
+      const late = view(client, pin);
+      expect(yield* late()).toMatchObject({ alerts: 0 });
+      expect(yield* tab()).toMatchObject({ alerts: 1 });
+      for (const prompt of [other, late, tab]) expect(yield* prompt()).toMatchObject({ alerts: 0 });
+      // The setting of a new prompt settles earlier posts for every prompt.
+      yield* other({ mode: "quiet" });
+      yield* send("hushed", draw.text);
+      yield* view(client, pin)({ mode: "all" });
+      expect(yield* tab()).toMatchObject({ alerts: 0 });
+    }).pipe(Effect.scoped),
+  depth,
+);
