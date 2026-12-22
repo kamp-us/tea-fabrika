@@ -39,7 +39,8 @@ type Entry = typeof Action.cases.entered.Type & {
   kind: Line["_tag"] | undefined;
 };
 
-export const run = Effect.fnUntraced(function* <E, R>(
+/** The host serializes changes to visible names with the rows they belong to. */
+export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
   rows: Stream.Stream<
     Row | { refresh: Effect.Effect<Visible | undefined, never, R> } | { invalidate: true },
@@ -341,3 +342,9 @@ export const run = Effect.fnUntraced(function* <E, R>(
     ),
   );
 }, Effect.scoped);
+
+/** Keep the public row stream usable by adapters that inspect Parameters<typeof run>. */
+export const run: <E, R>(
+  options: Options<E, R>,
+  rows: Stream.Stream<Row, E, R>,
+) => ReturnType<typeof runWithCompletion<E, R>> = runWithCompletion;

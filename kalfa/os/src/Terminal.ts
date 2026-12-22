@@ -1,6 +1,6 @@
 import { NodeTerminal } from "@effect/platform-node";
 import { read as readLine } from "@kalfa/fabsh";
-import { run, type Row, type Preferences } from "@kalfa/fabsh/terminal";
+import { runWithCompletion, type Row, type Preferences } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -175,7 +175,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
-  yield* run(
+  yield* runWithCompletion(
     {
       preferences,
       project: pin.project,
