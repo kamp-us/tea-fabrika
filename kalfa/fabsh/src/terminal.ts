@@ -31,6 +31,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly reader: string;
   readonly submit: Submit;
   readonly inspect?: (job?: string) => Effect.Effect<readonly Selection[], E, R>;
+  readonly readPosts?: Effect.Effect<readonly Row[], E, R>;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
@@ -161,7 +162,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       // A new state or narrower view supersedes the old text in look-back.
       if (previous !== undefined) output.remove(row.id);
       mentions.set(row.id, row.text);
-      output.append({ id: row.id, text: row.text }, render(row));
+      output.append({ id: row.id, text: row.text, post: true }, render(row));
       return true;
     }
     if (Row.guards.removed(row)) {
@@ -198,6 +199,34 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     }
     return true;
   };
+  // Only the post read may revalidate post content. A final read releases pending events.
+  const recheck = Effect.fnUntraced(function* (item: Selection) {
+    if (item.local) return item;
+    if (item.post) {
+      if (!options.readPosts) return item;
+      const posts = yield* options.readPosts;
+      if (
+        posts.some(
+          (row) =>
+            row.id === item.id &&
+            (Row.guards.talk(row)
+              ? "#" + row.text === item.text
+              : Row.guards.mention(row) && row.text === item.text),
+        )
+      )
+        return item;
+      output.remove(item.id);
+      return;
+    }
+    if (!options.inspect) return options.readPosts ? undefined : item;
+    const fresh = yield* options.inspect();
+    return fresh.find(
+      (entry) =>
+        entry.source === item.source &&
+        entry.text === item.text &&
+        (entry.id === item.id || entry.occurrences?.includes(item.id)),
+    );
+  });
   let waiting = 0;
   let ended = false;
   yield* events.pipe(
@@ -277,11 +306,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           if (why) {
             const fields = { room, project, id, at };
             output.append(
-              { id, text: source, source },
+              { id, text: source, source, local: true },
               render({ ...fields, _tag: "line", senders, text: source }),
             );
             output.append(
-              { id, text: why },
+              { id, text: why, local: true },
               render({ ...fields, _tag: "refusal", text: why, reader }),
             );
             failed = latest === id;
@@ -306,23 +335,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               let item = look.selected();
               if (look.inspecting() && options.inspect)
                 item = look.show(yield* options.inspect(look.job()), true);
-              else if (options.inspect) {
-                const fresh = yield* options.inspect();
-                if (!fresh.length) item = undefined;
-                if (item?.post && options.finalRead) {
-                  const id = item.id;
-                  const posts = yield* options.finalRead;
-                  if (
-                    !posts.some(
-                      (row) =>
-                        Row.guards.talk(row) && row.id === id && "#" + row.text === item?.text,
-                    )
-                  ) {
-                    output.remove(id);
-                    item = undefined;
-                  }
-                }
-              }
+              else if (item) item = yield* recheck(item);
               if (item && action === "copy" && look.copy())
                 yield* display(
                   "\x1b]52;c;" + Schema.encodeSync(Schema.StringFromBase64)(look.copy()) + "\x07",
@@ -334,7 +347,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                   text: item.source,
                 })).edit;
                 warning = item.warning;
-                reused = look.inspecting() ? item : undefined;
+                reused = item;
               }
             }
             yield* display(
@@ -342,11 +355,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             );
             return true;
           }
-          if (event._tag === "enter" && reused && options.inspect) {
+          if (event._tag === "enter" && reused) {
             const old = reused;
-            const fresh = (yield* options.inspect()).find(
-              (item) => item.id === old.id && item.source === old.source,
-            );
+            const fresh = yield* recheck(old);
             if (!fresh || fresh.binding !== old.binding) {
               if (fresh) reused = fresh;
               warning = fresh ? "name changed" : "unavailable";

@@ -24,7 +24,7 @@ type Details = {
   taken: Map<string, View["inputs"][number]>;
 };
 const unavailable = () => failure("unavailable");
-const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
+export const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
   digest(["event", source, turn, index]);
 const StepState = Schema.Struct({ children: Saved.fields.children, choice: Saved.fields.choice });
 const see = Effect.fnUntraced(function* (source: Source, mode: true | "history") {

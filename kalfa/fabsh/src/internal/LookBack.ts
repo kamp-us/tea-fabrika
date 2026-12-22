@@ -12,6 +12,8 @@ export interface Selection {
   readonly warning?: string;
   readonly binding?: string;
   readonly post?: boolean;
+  readonly local?: boolean;
+  readonly occurrences?: readonly string[];
 }
 type Printed = { display: string; selection?: Selection };
 const width = CliOutput.displayWidth;

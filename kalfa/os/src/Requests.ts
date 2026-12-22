@@ -6,7 +6,7 @@ import { type Array as Arrays, Effect, Equal, Option, Result, Schema, Stream } f
 
 import { readersOf } from "./Access.ts";
 import { capture, frozen, Revoked, type Source } from "./FollowLedger.ts";
-import { project } from "./FollowSteps.ts";
+import { eventKey, project } from "./FollowSteps.ts";
 import { declaration as Launch } from "./InterpreterBuild.ts";
 import { publicName, registration, waiting } from "./Pause.ts";
 import { Input } from "./programs/Flow.ts";
@@ -50,6 +50,7 @@ const Item = Schema.Struct({
     refused: { reason: Schema.String },
   }),
   outcome: Schema.optionalKey(ProcessLedger.Event),
+  occurrences: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 type Item = typeof Item.Type;
 const child = Schema.Struct({
@@ -467,12 +468,21 @@ export function inspection(
         const denied = snapshot.denied.has(keyOf(send));
         if (denied && taken) return yield* failure("unavailable");
         const holder = current.get(name);
+        const events =
+          id && taken
+            ? (picture?.all.get(id)?.view.events.filter((e) => e.turn === taken.input.id) ?? [])
+            : [];
         const outcome =
           result?._tag === "started"
             ? step?.ending
-            : taken
-              ? picture?.all.get(id!)?.view.events.find((e) => e.turn === taken.input.id)?.event
-              : undefined;
+            : events.find(({ event }) => !ProcessLedger.Event.guards.event(event))?.event;
+        // Join only this permitted turn. A second identical command has different occurrences.
+        const occurrences =
+          source === undefined
+            ? []
+            : yield* Effect.forEach(events, (event) =>
+                eventKey(event.source, event.turn, event.index),
+              );
         const operation =
           start?.start.program.name ?? Option.getOrUndefined(op(record.message))?._tag ?? "input";
         team.push({
@@ -490,6 +500,7 @@ export function inspection(
                 ? { _tag: "taken", entry: decision.entry }
                 : { _tag: "unknown" })),
           ...(outcome ? { outcome } : {}),
+          ...(occurrences.length ? { occurrences } : {}),
         });
       }
       const check = yield* lookup;

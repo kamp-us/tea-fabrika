@@ -137,6 +137,9 @@ function requests({ local, team, jobs, available }: Snapshot) {
       ],
       ...(source !== undefined ? { source } : {}),
       ...(current ? { binding: current } : {}),
+      ...(item.occurrences
+        ? { occurrences: item.occurrences.map((key) => JSON.stringify([job, key])) }
+        : {}),
       ...(changed ? { warning: "name changed" } : {}),
     };
   };
@@ -272,6 +275,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       label: path.split("/").at(-1) || "/",
       reader: identity(pin),
       ...(inspect ? { inspect: (job?: string) => Effect.map(inspect(job), requests) } : {}),
+      readPosts: permitted,
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
       submit: (source, id) =>
