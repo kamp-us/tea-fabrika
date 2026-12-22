@@ -23,7 +23,6 @@ import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
-import { summoned } from "./StartLedger.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -289,19 +288,6 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
-  /** The first of these project names that a script cannot count on, and why. */
-  const unsupplied = (names: readonly (typeof Process.Name.Type)[]) =>
-    ledger
-      .transaction((tx) => {
-        for (const name of names) {
-          const why = summoned(tx, { computer: options.computer, root }, name);
-          if (why !== "ready") return { name, why };
-        }
-      })
-      .pipe(
-        Effect.mapError((cause) => failure("unavailable", cause)),
-        Effect.catchDefect(unavailable),
-      );
   const local = (room: string, alias: string) =>
     ledger
       .transaction((tx) => {
@@ -531,7 +517,6 @@ export function roomHost<P extends readonly Program.Any[]>(
     current,
     local,
     publicActor,
-    unsupplied,
     resolve,
     recover,
     availability,
@@ -551,7 +536,6 @@ export type Rooms = Pick<
   | "resolve"
   | "local"
   | "publicActor"
-  | "unsupplied"
   | "matches"
   | "step"
 >;
