@@ -105,6 +105,9 @@ const publisher =
 export interface ProjectHost {
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
+}
+/** What an installer is given: a project host that can also publish. */
+export interface PublishingHost extends ProjectHost {
   /**
    * `Publications` on the runner's Ledger. The Ledger itself is not returned, but the installer's own host services run
    * with it in their context. The sender and the request in the binding are believed, so they must come from `bind`.
@@ -112,7 +115,7 @@ export interface ProjectHost {
   readonly publish: ReturnType<typeof publisher>;
 }
 type Services<P extends Programs, R> = (
-  host: ProjectHost,
+  host: PublishingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,

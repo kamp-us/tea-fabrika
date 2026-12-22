@@ -3,7 +3,7 @@ import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Ref from "@kalfa/git/Ref";
 import { EntryId } from "@kalfa/ledger";
 import { BranchHosts, type BranchSettings, ChangeHosts, Pack, PackRefused } from "@kalfa/os";
-import type { ProjectHost } from "@kalfa/os/node";
+import type { PublishingHost } from "@kalfa/os/node";
 import { type Process, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Option, Schedule, Schema } from "effect";
@@ -47,7 +47,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
   if (!Pack.matches(loaded, changerequest)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
-  const services = Effect.fnUntraced(function* (host: ProjectHost) {
+  const services = Effect.fnUntraced(function* (host: PublishingHost) {
     const scope = yield* Effect.scope;
     const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
       Context.add(ChangeHosts, yield* ChangeHosts),
@@ -60,9 +60,10 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         (yield* ProcessLedger.registrationsOn(host.ledger)).find(
           (known) => known.holder !== undefined && known.holder.id === recipient,
         ) ?? {};
+      // A process still starting has no life saved yet, and reads as gone too.
       if (
         !holder?.room ||
-        life?.fate._tag === "gone" ||
+        (life?.started && life.fate._tag === "gone") ||
         holder.program !== name ||
         holder.version !== version
       ) {
@@ -82,7 +83,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     const publish = Effect.fnUntraced(function* (
       { args, id, change, message }: Input,
       { process, room }: { readonly process: typeof Process.Name.Type; readonly room: string },
-      { recipient, senders }: Effect.Success<ReturnType<ProjectHost["bind"]>>,
+      { recipient, senders }: Effect.Success<ReturnType<PublishingHost["bind"]>>,
     ) {
       if (args.repository !== repository) return refused("denied");
       if (!Schema.is(Ref.BranchName)(args.branch)) return refused("host");
