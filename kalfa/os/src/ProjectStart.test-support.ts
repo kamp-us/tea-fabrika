@@ -1,0 +1,346 @@
+// One project with rooms and a start file on one Ledger: the rooms' own recovery and guard, real membership and the
+// real start-up. `node.ts` joins the two in the same way over SQLite, which ProjectStart.integration.test.ts runs.
+import type { Sender } from "@kalfa/identity";
+import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
+import { Journal, Process, Program } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
+import { type Array as Arrays, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+
+import { SendDoor } from "./index.ts";
+import { copy, delivery } from "./node.test-support.ts";
+import { build, native, version } from "./Pack.test-support.ts";
+import { roomHost, shared } from "./RoomFlow.ts";
+import { id, read } from "./Send.test-support.ts";
+import { commands, ScriptHost } from "./Send.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+import { fixture } from "./Tree.test-support.ts";
+import { rules, stamped } from "./Writers.ts";
+
+export const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 30 }) } };
+export const nameOf = Process.Name.make;
+export const packed = "/packs/sample/";
+export const leafName = nameOf("leaf-child");
+const Work = Schema.Struct({ n: Schema.Int });
+
+/** What a program does without being asked. */
+export const acts = ["send", "child", "follow", "output"] as const;
+/** Its init, or a timer its init set. */
+export const causes = ["init", "timer"] as const;
+interface Own {
+  readonly what: (typeof acts)[number];
+  readonly by: (typeof causes)[number];
+  readonly peer: typeof Process.Name.Type;
+  readonly child: typeof Process.Name.Type;
+}
+
+const contractOf = (role: string) => ({
+  role,
+  operation: "check",
+  path: [],
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Void,
+  events: {},
+});
+type Contract = ReturnType<typeof contractOf>;
+class First extends Context.Service<First, Program.Provider<Contract>>()("test/start/First") {}
+class Second extends Context.Service<Second, Program.Provider<Contract>>()("test/start/Second") {}
+/** Two needs a program can have. */
+export const needs = [
+  { service: First, contract: contractOf("ci") },
+  { service: Second, contract: contractOf("board") },
+] as const;
+type Need = (typeof needs)[number];
+
+type Id = typeof Process.Id.Type;
+/** What the programs did, across every open. */
+export interface Seen {
+  readonly inits: string[];
+  /** Each use of a need: who answered it, the role, the process that asked and its number. */
+  readonly calls: Array<{ by: string; role: string; process: Id | undefined; n: number }>;
+  readonly work: Array<{ process: Id | undefined; n: number; metadata: Program.Metadata }>;
+  readonly own: string[];
+}
+
+const outcome = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isSuccess(exit) ? JSON.stringify(exit.value ?? null) : "failed";
+const common = { args: {}, events: {}, startup: { actions: [] }, needs: [] };
+
+/** The files of one pack. `names` all have the drawn needs, and only the first acts on its own. */
+export const files = (
+  seen: Seen,
+  names: readonly string[],
+  mine: readonly Need[] = [],
+  own?: Own,
+) => {
+  const installed: { leaf?: Program.Any } = {};
+  const act = Effect.gen(function* () {
+    if (!own) return;
+    const context = yield* Effect.context<never>();
+    const process = Option.getOrThrow(Context.getOption(context, Process));
+    const journal = Option.getOrThrow(Context.getOption(context, Journal));
+    const inStep = Option.isSome(Context.getOption(context, Program.Step));
+    const message = { _tag: "work", data: { n: -1 } };
+    const run = Effect.gen(function* () {
+      if (own.what === "output") return;
+      if (own.what === "send")
+        return yield* inStep
+          ? Process.send(own.peer, message)
+          : process.send(own.peer, message, { id: "own" });
+      if (own.what === "child") {
+        const child = {
+          name: own.child,
+          program: installed.leaf!,
+          version: version(90),
+          room: "public",
+        };
+        const answer = yield* inStep
+          ? Process.startChild(child)
+          : process.startChild(child, { id: "own" });
+        return answer._tag;
+      }
+      const target = Option.getOrThrow(yield* process.whereis(own.peer)).id!;
+      const follow = Option.getOrThrow(Context.getOption(context, Program.Follow));
+      const request = { id: delivery("own"), target, name: own.peer };
+      return (yield* follow.call({ _tag: "open", ...request }))._tag;
+    }).pipe(Effect.provideService(Process, process), Effect.provideService(Journal, journal));
+    seen.own.push(outcome(yield* Effect.exit(run)));
+  });
+  const leafDeclaration = Program.make("leaf", { ...common, inputs: {}, outputs: {} });
+  const leaf = {
+    declaration: leafDeclaration,
+    implementation: Program.implement(leafDeclaration, {
+      init: () =>
+        Effect.sync(() => {
+          seen.inits.push("leaf");
+        }),
+      inputs: {},
+    }),
+  };
+  const made = names.map((name, index) => {
+    const declaration = Program.make(name, {
+      ...common,
+      inputs: { work: Work.annotate({ actions: [] }) },
+      outputs: { seen: Schema.Int },
+      needs: [...mine],
+    });
+    const acting = index === 0 && own;
+    const handlers = {
+      outputs: () => Effect.succeed({ seen: index }),
+      inputs: {
+        work: ({ n }: typeof Work.Type) =>
+          Effect.gen(function* () {
+            const process = yield* ProcessLedger.Recipient;
+            seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
+            for (const need of mine) yield* (yield* need.service).call(n);
+          }),
+      },
+    };
+    const began = Effect.sync(() => {
+      seen.inits.push(name);
+    });
+    const implementation =
+      acting && acting.by === "timer"
+        ? Program.implement(declaration, {
+            ...handlers,
+            init: () => Effect.andThen(began, Effect.asVoid(Process.startTimer(10))),
+            timeout: () => act,
+          })
+        : Program.implement(declaration, {
+            ...handlers,
+            init: () => (acting ? Effect.andThen(began, act) : began),
+          });
+    return native(name, { declaration, implementation }, version(index + 1));
+  });
+  return { files: [...made, native("leaf", leaf, version(90))], installed };
+};
+
+type Draw = Parameters<typeof fixture>[0];
+export const lab = Effect.fnUntraced(function* (
+  draw: Draw,
+  options: {
+    readonly names: readonly string[];
+    readonly needs?: readonly Need[];
+    /** The roles the project itself answers. */
+    readonly supplied?: readonly string[];
+    readonly own?: Own;
+    /** The programs that can answer a need when a line names one of their processes. */
+    readonly serving?: readonly string[];
+    /** Only the project's owner may use the programs' room. */
+    readonly limited?: boolean;
+  },
+) {
+  const seen: Seen = { inits: [], calls: [], work: [], own: [] };
+  const mine = options.needs ?? [];
+  const made = files(seen, options.names, mine, options.own);
+  const pack = yield* build(made.files);
+  const installation = yield* prepareStartup({
+    packs: [pack],
+    changes: [],
+    direct: [],
+    restart: ProcessLedger.restartAfter([0, 0]),
+  });
+  made.installed.leaf = installation.entries.get(packed + "leaf")!.program;
+  const packs = new Map([["sample", installation.packs?.[0] ?? pack]]);
+  const all = [...installation.programs, shared.program];
+  const f = yield* fixture(draw, all);
+  for (const change of pack.changes)
+    yield* f.change(
+      options.limited && change.entry.kind === "room" ? { ...change, access: "own" } : change,
+    );
+  const { room } = installation.entries.get(packed + "leaf")!.source;
+  if (options.limited) yield* f.setup(room);
+  // A project host opens a Ledger that holds its members already, with its own writing rules alone.
+  const admitted = rules(all);
+  const base = yield* Layer.build(
+    Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
+  );
+  const ledger = Context.get(base, Ledger);
+  yield* copy(f.ledger, ledger);
+  const root = id();
+  const computer = { _tag: "project", project: f.project, place: f.computer } as const;
+  const state = { available: true };
+  const provider = (by: string, contract: Contract) => ({
+    contract,
+    call: (n: number) =>
+      Effect.gen(function* () {
+        const process = yield* ProcessLedger.Recipient;
+        seen.calls.push({ by, role: contract.role, process, n });
+      }),
+  });
+  const supplies = mine
+    .filter(({ contract }) => options.supplied?.includes(contract.role))
+    .reduce(
+      (context, { service, contract }) =>
+        Context.add(context, service, provider("project", contract)),
+      Context.empty() as Context.Context<never>,
+    );
+  const open = Effect.fnUntraced(function* (
+    opener: Arrays.NonEmptyReadonlyArray<Sender> = [f.guest],
+    source = ledger,
+  ) {
+    const raw = Context.make(Ledger, source);
+    const { runner } = yield* stamped(raw, opener);
+    const rooms = roomHost(
+      {
+        computer: { place: f.computer, project: f.project },
+        programs: installation.programs,
+        versions: installation.versions,
+      },
+      runner,
+      root,
+      raw,
+    );
+    const connect = Effect.fnUntraced(function* (senders: Arrays.NonEmptyReadonlyArray<Sender>) {
+      const { runner } = yield* stamped(raw, senders);
+      const place = { project: f.project, place: f.computer };
+      const p = commands(
+        runner,
+        place,
+        senders,
+        rooms.programs,
+        root,
+        raw,
+        rooms,
+        rooms.executable,
+      );
+      const { sendDoor } = yield* f.bind(senders, source);
+      const allow = Effect.provideService(SendDoor, sendDoor);
+      const line = Effect.fnUntraced(function* (text: string, key: string) {
+        const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
+        for (const name of options.names)
+          yield* prompt.line("from /packs/sample use " + name).pipe(allow);
+        return yield* prompt.line(text, delivery(key)).pipe(allow);
+      });
+      const work = (to: { name: typeof Process.Name.Type; id: Id; room: string }, n: number) =>
+        Effect.result(
+          p
+            .submit(
+              { name: to.name, id: to.id, room: to.room, computer: f.computer },
+              delivery("work" + n),
+              { _tag: "work", data: { n } },
+            )
+            .pipe(allow),
+        );
+      return { p, line, work };
+    });
+    const caller = yield* connect(opener);
+    const provided = yield* Layer.build(
+      Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
+        Layer.provide(Layer.succeed(RemoteLedger, runner)),
+      ),
+    );
+    const services = Context.merge(supplies, provided).pipe(
+      Context.add(Scope.Scope, yield* Effect.scope),
+      Context.add(ScriptHost, caller.p.scripts),
+      Context.add(Program.Follow, caller.p.observer),
+    );
+    const startup = yield* openStartup.pipe(
+      Effect.provideService(StartupHost, {
+        computer,
+        root,
+        installation,
+        ledger: source,
+        services,
+        contracts: new Map(mine.map(({ service, contract }) => [service.key, contract])),
+        available: () => state.available,
+        authorize: () => true,
+        grants: (_, project, path, actions) =>
+          project === f.project && (path === "root" ? actions.join() === "start" : !actions.length),
+        supply: (choice, contract) => {
+          const bound = choice.bindings.find(({ role }) => role === contract.role);
+          const need = mine.find((n) => n.contract === contract);
+          return bound && need && options.serving?.includes(bound.name.split("-")[0]!)
+            ? provider(bound.id, need.contract)
+            : undefined;
+        },
+        registry: ({ runner, services: chosen }) =>
+          rooms
+            .recover(caller.p.sendFrom, caller.p.scripts, runner)
+            .pipe(Effect.provideContext(Context.merge(services, chosen))),
+      }),
+    );
+    const stop = (target: { name: typeof Process.Name.Type; id: Id }) =>
+      startup.registry.terminateChild(target, {
+        root,
+        id: "stop" + target.id,
+        caller: { name: "root", pid: Process.Pid.make("caller") },
+      });
+    /** One started room job of the program, by the name the line gave it. */
+    const job = Effect.fnUntraced(function* (program: string, alias: string) {
+      const reply = yield* caller.line(program + " as " + alias, alias);
+      if (reply._tag !== "accepted") return yield* Effect.die(reply);
+      const sent = (yield* f
+        .bind(opener, source)
+        .pipe(
+          Effect.flatMap(({ sendDoor }) =>
+            Effect.provideService(caller.p.find(), SendDoor, sendDoor),
+          ),
+        )).find((row) => row.decision._tag === "accepted" && row.decision.entry === reply.entry)!;
+      const { sendDoor } = yield* f.bind(opener, source);
+      const step = yield* Effect.repeat(
+        caller.p.step(sent.send).pipe(Effect.provideService(SendDoor, sendDoor)),
+        { until: (value) => !!value },
+      );
+      if (step?.result._tag !== "started") return yield* Effect.die(step);
+      return step.result.to;
+    });
+    return { ...startup, ...caller, connect, rooms, job, stop };
+  });
+  /** A start file that names each program once more: `lines` are its summon lines. */
+  const file = (request: string, lines: readonly string[]) => ({
+    request: EntryId.make(request),
+    deploy: request,
+    source: ["from /packs/sample use " + [...options.names, "leaf"].join(", "), ...lines].join(
+      "\n",
+    ),
+  });
+  const rowsOf = (name: string) => read(ledger, ProcessLedger.streamOf(nameOf(name)));
+  return { ...f, ledger, room, installation, seen, state, open, file, rowsOf, root, packs };
+});
+/** What a reported line is now, by the name the line gave it. */
+export const statuses = (
+  reports: Effect.Success<ReturnType<Effect.Success<typeof openStartup>["deploy"]>>,
+) => new Map(reports.flatMap((r) => (r.name ? [[r.name, r] as const] : [])));

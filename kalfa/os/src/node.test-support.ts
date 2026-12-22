@@ -19,8 +19,10 @@ export const disk = Effect.fnUntraced(function* (file: string) {
   return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
 });
 
-export const seed = Effect.fnUntraced(function* (file: string, source: Ledger["Service"]) {
-  const ledger = yield* disk(file);
+export const copy = Effect.fnUntraced(function* (
+  source: Ledger["Service"],
+  ledger: Ledger["Service"],
+) {
   for (const stream of yield* Stream.runCollect(source.streams("")))
     for (const row of yield* Stream.runCollect(source.read(stream, Revision.make(0))))
       yield* ledger.append(stream, row.id, {
@@ -28,7 +30,9 @@ export const seed = Effect.fnUntraced(function* (file: string, source: Ledger["S
         body: row.body,
         metadata: row.metadata,
       });
-}, Effect.scoped);
+});
+export const seed = (file: string, source: Ledger["Service"]) =>
+  Effect.flatMap(disk(file), (ledger) => copy(source, ledger)).pipe(Effect.scoped);
 export const delivery = Program.DeliveryId.make;
 export const started = Schema.decodeUnknownSync(
   Schema.TaggedStruct("started", { id: Process.Id, pid: Process.Pid }),
