@@ -8,6 +8,21 @@ import { inputs, slots, world } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { lab } from "./Pause.test-support.ts";
+import {
+  answered,
+  cross,
+  each,
+  every,
+  kinds,
+  reopen,
+  type Scene,
+  scene,
+  still,
+  stop,
+  times as cases,
+  until,
+  ways,
+} from "./ProviderCalls.test-support.ts";
 import { scriptStart } from "./Script.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { read } from "./Send.test-support.ts";
@@ -65,7 +80,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.forEach(
-      [guarded, { wait, recheck, owned: true }],
+      [guarded, { wait, recheck, owned: true, guarded: false }],
       (options) =>
         Effect.gen(function* () {
           const f = yield* world(draw, options);
@@ -614,4 +629,93 @@ it.effect.prop(
       { discard: true },
     ),
   times,
+);
+
+// B10, moved from 3966 as O24. Plant: skip the pause check for a call that was saved, and it leaves again from a held job.
+it.effect.prop(
+  "B10 property: a held job makes no call, whether the pause came before its first look, during a wait, with a restart, or after its call was saved, and makes exactly one once it is resumed",
+  draws,
+  (draw) =>
+    each(
+      [
+        ...kinds.map((kind) => ["first look", kind] as const),
+        ...cross(["waiting", "restart", "saved"] as const, ways),
+      ],
+      ([when, kind]) =>
+        Effect.gen(function* () {
+          const why = JSON.stringify({ when, kind });
+          const point = yield* stop;
+          const s = yield* scene(draw, kind, {
+            onCall: () => (when === "saved" ? point.here : Effect.void),
+          });
+          const early = when === "saved" ? 1 : 0;
+          if (when === "first look") s.before(() => s.hold("pause"));
+          if (when === "waiting" || when === "restart") s.before(() => s.leave);
+          yield* s.ask();
+          yield* still;
+          if (when !== "first look") yield* s.hold("pause");
+          if (when === "waiting" || when === "restart") yield* s.come();
+          if (when === "restart" || when === "saved") expect(yield* reopen(s.f), why).toBe("open");
+          yield* until(every * 2);
+          expect(s.f.calls, why).toHaveLength(early);
+          yield* s.hold("resume");
+          expect(yield* answered(s.f, early + 1), why).toBe("called");
+          yield* until(every * 4);
+          expect({ calls: s.f.calls.length, reasons: yield* s.reasons }, why).toEqual({
+            calls: early + 1,
+            reasons: [],
+          });
+        }),
+    ),
+  cases,
+);
+
+// B11. Plants: read the job in a step of its own, before or after the provider, and a stop saved between the two is missed.
+it.effect.prop(
+  "B11 property: no call leaves after a stop or a pause was saved, wherever it comes: before the look, between two ledger reads of it, or during a wait",
+  draws,
+  (draw) =>
+    each(
+      cross(cross(["stop", "pause"] as const, ["first read", "next read", "wait"] as const), ways),
+      ([[what, when], way]) =>
+        Effect.gen(function* () {
+          const why = JSON.stringify({ what, when, way });
+          let armed = -1;
+          let said = false;
+          const late: number[] = [];
+          const s: Scene = yield* scene(draw, way, {
+            onCall: ({ n }) =>
+              Effect.sync(() => {
+                if (said) late.push(n);
+              }),
+            // The leaf reads the ledger next. `armed` counts its reads down to the one the stop comes before.
+            reading: () => (armed-- === 0 ? Effect.orDie(says) : Effect.void),
+          });
+          const says: Effect.Effect<unknown, unknown> = Effect.andThen(
+            what === "stop" ? Effect.orDie(s.stopping) : Effect.orDie(s.hold("pause")),
+            Effect.sync(() => {
+              said = true;
+            }),
+          );
+          s.before(() =>
+            when === "wait"
+              ? s.leave
+              : Effect.sync(() => {
+                  armed = when === "first read" ? 0 : 1;
+                }),
+          );
+          yield* s.ask();
+          yield* still;
+          if (when === "wait") {
+            yield* until(5000);
+            yield* says;
+            yield* s.come();
+          }
+          yield* until(every * 2);
+          expect(late, why).toEqual([]);
+          if (when !== "next read")
+            expect({ said, calls: s.f.calls }, why).toEqual({ said: true, calls: [] });
+        }),
+    ),
+  cases,
 );

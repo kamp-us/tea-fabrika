@@ -2,10 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { Membership, readOrigin } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Option, Result, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Exit, Option, Result, Schema, Stream } from "effect";
 
 import { depth, draws, fixture } from "./Host.test-support.ts";
-import { Host } from "./index.ts";
+import { Host, SendDoor } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
+import { answered, saved, scene } from "./ProviderCalls.test-support.ts";
+import { Operation } from "./RoutingLedger.ts";
+import { draws as jobs } from "./Tree.test-support.ts";
 import { provider, writer } from "./Writers.ts";
 
 const refresh = { _tag: "refresh" };
@@ -194,6 +198,91 @@ it.effect.prop(
             });
           }
         }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// B19. Plants: leave either stream out of the runner's list, and any member of the project can write there.
+it.effect.prop(
+  "B19 property: only the runner writes a job's deadline or what was sent to a provider: any other writer is refused, with a stamp or without one, and a neighbor of the streams' names is not",
+  { ...draws, call: Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z0-9:]{1,40}$/u))) },
+  ({ call, ...draw }) =>
+    Effect.gen(function* () {
+      const {
+        installed: { caller },
+      } = yield* fixture(draw);
+      const { runner, client } = yield* provider([watch], [caller]);
+      const identity = { _tag: "stamped", senders: [caller] };
+      const entry = {
+        type: "sent",
+        body: { deadline: draw.id },
+        metadata: { writer: { _tag: "runner" }, identity },
+      };
+      for (const stream of ["os/binding-deadlines", "os/provider-calls/" + call]) {
+        const id = EntryId.make("1");
+        expect((yield* Effect.flip(client.append(stream, id, entry)))._tag, stream).toBe(
+          "AdmissionRefused",
+        );
+        expect(
+          (yield* Effect.flip(client.transaction((tx) => tx.append(stream, id, entry))))._tag,
+          stream,
+        ).toBe("AdmissionRefused");
+        for (const metadata of [
+          {},
+          { identity },
+          { writer: { _tag: "runner" } },
+          { writer: { _tag: "client" }, identity },
+        ])
+          expect(Result.isFailure(writer({ stream, id, ...entry, metadata }, false)), stream).toBe(
+            true,
+          );
+        expect(yield* rows(client, stream)).toEqual([]);
+        yield* runner.append(stream, id, entry);
+        expect(yield* rows(client, stream)).toHaveLength(1);
+      }
+      for (const near of [
+        "os/binding-deadlines/" + call,
+        "os/provider-call",
+        "x/os/provider-calls/" + call,
+      ])
+        yield* client.append(near, EntryId.make("1"), entry);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "B19 property: what was sent to a provider is saved with its input, and nothing a member can ask of the host names those rows, not even for a member who may use the job",
+  jobs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, ask, job } = yield* scene(draw, "call");
+      yield* ask(draw.word);
+      expect(yield* answered(f, 1)).toBe("called");
+      const [row] = yield* saved(f);
+      expect(row?.body["input"]).toBe(draw.word);
+      const { id } = job().to;
+      for (const [i, name] of [row!.stream, "os/binding-deadlines"].entries()) {
+        const asked = {
+          _tag: "open",
+          id: delivery("read" + i),
+          target: id,
+          name: Process.Name.make(name),
+        } as const;
+        const answer = yield* Effect.exit(
+          f.p.follow(asked).pipe(Effect.provideService(SendDoor, f.check)),
+        );
+        expect(Exit.isFailure(answer) || answer.value._tag === "ended", name).toBe(true);
+        for (const operation of ["inspect", "receive", "follow", "openRoom"])
+          expect(
+            Result.isFailure(
+              Schema.decodeUnknownResult(Operation, { onExcessProperty: "error" })({
+                _tag: operation,
+                stream: name,
+              }),
+            ),
+            operation,
+          ).toBe(true);
       }
     }).pipe(Effect.scoped),
   depth,
