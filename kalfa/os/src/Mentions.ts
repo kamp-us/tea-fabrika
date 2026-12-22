@@ -8,7 +8,8 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { continuity, membership, resources, scopeOf } from "./MentionAccess.ts";
+import { continuity, membership, resources } from "./Continuity.ts";
+import { scopeOf } from "./MentionAccess.ts";
 import type { Content } from "./PostContent.ts";
 import { projectRoom, records, transaction, unavailable } from "./PostLedger.ts";
 import type { Rooms } from "./RoomFlow.ts";

@@ -31,6 +31,8 @@ const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error
 export const projectOf = ({ identity, writer }: Program.Metadata) =>
   Option.filter(isProject(identity), () => Option.exists(readWriter(writer), Writer.guards.runner));
 
+/** Only the project saves its own records. A stream named here has an admission of its own, which says who may write it. */
+const open = new Set(["os/tree"]);
 export const writer = (
   { stream, body, metadata, type }: LedgerAdmission.Incoming,
   down: boolean,
@@ -40,6 +42,7 @@ export const writer = (
   if (
     Option.isSome(projectOf(metadata)) &&
     (internal ||
+      stream === "os/binding-deadlines" ||
       stream === "os/code" ||
       stream === "os/handoffs" ||
       stream === "os/refusals" ||
@@ -50,31 +53,7 @@ export const writer = (
     return Result.void;
   if (internal) return Result.fail("only the project runner may record startup");
   const inbox = stream.startsWith("inbox/");
-  if (
-    !inbox &&
-    stream !== "os/code" &&
-    stream !== "os/sends" &&
-    stream !== "os/files" &&
-    stream !== "os/shares" &&
-    !stream.startsWith("os/follows/") &&
-    stream !== "os/steps" &&
-    stream !== "os/controls" &&
-    stream !== "os/pauses" &&
-    stream !== "os/refusals" &&
-    stream !== "os/handoffs" &&
-    stream !== "os/branch-writes" &&
-    stream !== "os/branch-dispatches" &&
-    stream !== "os/branch-outcomes" &&
-    stream !== "os/deliveries" &&
-    !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
-    !stream.startsWith("os/rooms/") &&
-    !stream.startsWith("os/post-") &&
-    stream !== "os/room-membership" &&
-    stream !== "os/pending" &&
-    !stream.startsWith("processes/") &&
-    !stream.startsWith("outputs/") &&
-    !stream.startsWith("supervisor/")
-  )
+  if (!inbox && (open.has(stream) || !/^(?:os|processes|outputs|supervisor)\//u.test(stream)))
     return Result.void;
   if (Option.getOrUndefined(readOrigin(metadata.identity)) !== "stamped")
     return Result.fail("a stamped sender is required");

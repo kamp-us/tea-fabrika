@@ -61,7 +61,7 @@ interface Connection {
   }[];
   readonly canAnswer?: (question: Question) => boolean;
 }
-interface Options extends Omit<Connection, "paths"> {
+export interface Options extends Omit<Connection, "paths"> {
   readonly existing?: readonly Connection[];
 }
 
@@ -1384,14 +1384,14 @@ function check(paths: Paths, options: Options, work: Work) {
   });
 }
 
-export function inspectPaths(script: Script, work: Work) {
+export function inspectPaths(script: Script, work: Work, options: Options = {}) {
   return Result.gen(function* () {
     for (const slot of script.slots) if (!sameChoice(slot)) return yield* invalid(slot.start.range);
     for (const role of script.roles) if (!sameChoice(role)) return yield* invalid(role.alias.range);
     const questions = yield* questionsOf(work, script);
     const rest = { ...work };
     const paths: Paths = { ...script, questions, rest };
-    const checked = yield* checkWithin(paths, {}, work);
+    const checked = yield* checkWithin(paths, options, work);
     Object.assign(rest, work);
     scripts.set(script.declaration, paths);
     return { paths, questions, ...checked };

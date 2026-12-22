@@ -433,7 +433,7 @@ export const world = Effect.fnUntraced(function* (
     const heads = yield* store.transaction(
       (tx) => new Map(streams.map((stream) => [stream, tx.head(stream).revision])),
     );
-    return { said: event || review ? "work" : blocked ? "blocked" : "nothing", heads };
+    return { said: event || review ? "work" : blocked ? "blocked" : "nothing", blocked, heads };
   });
   /** Wait until the room is done with one message. */
   const ended = Effect.fnUntraced(function* (step: Program.DeliveryId) {

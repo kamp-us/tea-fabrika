@@ -270,7 +270,7 @@ export function installation(
             );
             if (decided) continue;
             const input = Schema.decodeUnknownSync(Input, strict)(message);
-            if (Input.guards.edge(input)) continue;
+            if (!Input.guards.start(input)) continue;
             const { program } = input.start;
             const registration = program.source.registration;
             const selected = input.selections.find(

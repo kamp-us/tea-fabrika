@@ -452,7 +452,7 @@ it.effect("W2 a room that owes a send never says nothing is left, and sends it o
     yield* t.say("ada", a);
     for (let i = 0; i < 2; i++) {
       yield* f.look();
-      expect((yield* f.peek()).said).toBe("blocked");
+      expect(yield* f.peek()).toMatchObject({ said: "blocked", blocked: "owed " + b[0].id });
     }
     expect(yield* f.sends).toEqual([]);
     f.away();

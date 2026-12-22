@@ -9,19 +9,21 @@ import {
   type Transaction,
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { KnownPrograms } from "./Bindings.ts";
+import { connect, foresee, outside, type Room } from "./Connections.ts";
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
+import { look, type Rooming } from "./RoomTurn.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
-import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
+import { failure, keyOf, deliveryOf, type SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -287,6 +289,25 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
+  /** The newest process that had this name in the room and is gone, with what it declared. */
+  const last = (room: string, alias: string) =>
+    ledger
+      .transaction((tx) => {
+        const flow = choice(tx, room)?.to;
+        const name = flow && stepName(flow.id, alias);
+        if (!name || !tx.head(ProcessLedger.streamOf(name)).revision) return;
+        const { holder, starts } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+        const start = holder ? undefined : starts.at(-1)?.start;
+        const program = start && installed.executable(start);
+        const declaration = program && Program.binding(program).declaration;
+        if (!start?.version || !declaration) return;
+        const to = { ...flow, name, id: start.id };
+        return { to, registration: start.program, declaration, version: start.version };
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
   const local = (room: string, alias: string) =>
     ledger
       .transaction((tx) => {
@@ -323,8 +344,27 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.mapError((cause) => failure("unavailable", cause)),
         Effect.catchDefect(unavailable),
       );
-  const steps = (scripts: ScriptHost["Service"]): FlowSteps["Service"] =>
+  const wiring: Room = {
+    ledger,
+    project: options.computer.project,
+    executable: installed.executable,
+  };
+  /** Why a typed connection would not hold in this room now. */
+  const unwired = Effect.fnUntraced(
+    function* (room: string, message: Schema.Json) {
+      const { _tag, ...edge } = yield* Schema.decodeUnknownEffect(Input.cases.edge)(message);
+      const flow = yield* ledger.transaction((tx) => choice(tx, room)?.to);
+      return flow ? yield* foresee(wiring, flow, edge) : outside;
+    },
+    Effect.mapError((cause) => failure("unavailable", cause)),
+    Effect.catchDefect(unavailable),
+  );
+  const steps = (scripts: Rooming): FlowSteps["Service"] =>
     Effect.fnUntraced(function* (input, step) {
+      if (Input.guards.look(input)) {
+        yield* look(wiring, scripts);
+        return;
+      }
       const route = Schema.decodeUnknownSync(Route, strict)(step.metadata.flow);
       const { to, send } = route;
       const registration = yield* ProcessLedger.Recipient;
@@ -332,7 +372,17 @@ export function roomHost<P extends readonly Program.Any[]>(
       const senders = yield* deliveryOf(ledger, route, step, input, options.computer).pipe(
         Effect.orDie,
       );
-      if (Input.guards.edge(input)) return;
+      if (Input.guards.edge(input)) {
+        const { _tag, ...edge } = input;
+        const entry = EntryId.make(step.id);
+        const mail = yield* ledger
+          .transaction((tx) => tx.get(InboxLedger.streamOf(to.name), entry))
+          .pipe(Effect.orDie);
+        const { position: since } = Option.getOrThrow(mail);
+        const { runner } = yield* Effect.scoped(stamped(raw, senders));
+        yield* connect(wiring, runner, { ...route, entry, since, contributors: senders }, edge);
+        return;
+      }
       const {
         start: { program, args, bindings },
         alias,
@@ -415,7 +465,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   let launch: StartRoom["Service"] | undefined;
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
-    scripts: ScriptHost["Service"],
+    scripts: Rooming,
   ) {
     yield* installed.load(ledger);
     const registry = yield* ProcessLedger.recoverOn(
@@ -505,6 +555,8 @@ export function roomHost<P extends readonly Program.Any[]>(
     bindDoor: doors.bind,
     matches,
     step,
+    unwired,
+    last,
     current,
     local,
     publicActor,
@@ -523,6 +575,8 @@ export type Rooms = Pick<
   | "resolveChild"
   | "executable"
   | "current"
+  | "unwired"
+  | "last"
   | "resolve"
   | "local"
   | "publicActor"

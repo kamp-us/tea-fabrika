@@ -39,8 +39,10 @@ import type { PostClient } from "./Posts.ts";
 import { access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { ScriptAction } from "./ScriptDecision.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
 export { ScriptHost };
+import type { Rooming } from "./RoomTurn.ts";
 import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -808,6 +810,28 @@ export function commands(
   });
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  /** Send what a script or a room chose, as the people behind it. */
+  const sendAs = Effect.fnUntraced(function* (
+    issuer: typeof Process.Id.Type,
+    { to, local, message, metadata }: typeof ScriptAction.Type,
+    mode: Mode,
+  ) {
+    const chain = chainOf(metadata);
+    if (!chain || (!raw && !Equal.equals(chain, senders)))
+      return yield* Effect.die(failure("unauthenticated"));
+    return yield* execute(
+      issuer,
+      to,
+      local,
+      message,
+      SendDoor.bound(project, home, chain),
+      chain,
+      false,
+      undefined,
+      true,
+      mode,
+    ).pipe(Effect.orDie);
+  });
   const scripts = ScriptHost.of({
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
@@ -834,25 +858,16 @@ export function commands(
           append(tx, refusals, keyOf(mail.send), "refused", { ...mail, reason: "denied" });
         })
         .pipe(Effect.orDie),
-    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
-      const chain = chainOf(metadata);
-      if (!chain || (!raw && !Equal.equals(chain, senders)))
-        return yield* Effect.die(failure("unauthenticated"));
-      const reply = yield* execute(
-        issuer,
-        to,
-        local,
-        message,
-        SendDoor.bound(project, home, chain),
-        chain,
-        false,
-        undefined,
-        true,
-        "step",
-      ).pipe(Effect.orDie);
+    dispatch: Effect.fnUntraced(function* (issuer, action) {
+      const reply = yield* sendAs(issuer, action, "step");
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
   });
+  const offer: Rooming["offer"] = (issuer, action, refused) =>
+    Effect.map(
+      sendAs(issuer, action, refused ? "private" : "route"),
+      (reply) => reply._tag !== "pending",
+    );
   const inspect = inspection(ledger, computer, senders, executable);
   const starts = startReader(ledger, computer, senders, executable);
   const shell = (options: Fabsh) =>
@@ -1028,7 +1043,7 @@ export function commands(
     step,
     follow,
     observer,
-    scripts,
+    scripts: { ...scripts, offer },
     bind,
     prepare,
     fabsh: client,
