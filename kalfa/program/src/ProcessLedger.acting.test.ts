@@ -461,6 +461,49 @@ const wraps = {
     ),
   "no interrupts": (one: Asking) =>
     Effect.uninterruptible(Effect.catchCause(one, () => Effect.succeed(-1))),
+  // Below, a fiber that cannot be interrupted waits for another one that asks.
+  "two at once, no interrupts": (one: Asking) =>
+    Effect.uninterruptible(Effect.as(Effect.all([one, Effect.void], { concurrency: 2 }), -1)),
+  "an acquire of two at once": (one: Asking) =>
+    Effect.scoped(
+      Effect.acquireRelease(Effect.all([one, Effect.void], { concurrency: 2 }), () => Effect.void),
+    ).pipe(Effect.as(-1)),
+  "a joined child, no interrupts": (one: Asking) =>
+    Effect.uninterruptible(Effect.flatMap(Effect.forkChild(one), Fiber.join)),
+  "a time limit, no interrupts": (one: Asking) =>
+    Effect.uninterruptible(Effect.as(Effect.timeoutOption(one, "1 minute"), -1)),
+  "a child of a child, no interrupts": (one: Asking) =>
+    Effect.uninterruptible(
+      Effect.flatMap(
+        Effect.forkChild(Effect.flatMap(Effect.forkChild(one), Fiber.join), {
+          uninterruptible: true,
+        }),
+        Fiber.join,
+      ),
+    ),
+  "a detached child, no interrupts": (one: Asking) =>
+    Effect.uninterruptible(
+      Effect.as(
+        Effect.flatMap(Effect.forkDetach(one), (fiber) => Fiber.await(fiber)),
+        -1,
+      ),
+    ),
+  "a child that cannot be interrupted either": (one: Asking) =>
+    Effect.uninterruptible(
+      Effect.as(
+        Effect.flatMap(
+          Effect.forkChild(
+            Effect.catchCause(one, () => Effect.succeed(-1)),
+            { uninterruptible: true },
+          ),
+          Fiber.join,
+        ),
+        -1,
+      ),
+    ),
+  "a finalizer": (one: Asking) => Effect.as(Effect.ensuring(Effect.void, one), -1),
+  "a finalizer of two at once": (one: Asking) =>
+    Effect.as(Effect.ensuring(Effect.void, Effect.all([one, Effect.void], { concurrency: 2 })), -1),
 } as const;
 /** A refusal has no error type, so this is all that a program knows of its request. */
 type Asking = Effect.Effect<number>;
@@ -525,9 +568,9 @@ const cases: ReadonlyArray<readonly ["plain" | "quick" | "later", Around]> = [
   ]),
 ];
 
-// PD3. Plant: make the refusal an ordinary failure again.
+// PD3. Plants: make the refusal an ordinary failure again; or interrupt only the step, not the fiber that asked.
 it.effect.each(cases)(
-  "PD3: whatever a program writes around a refused request, the request is made once, the step is refused and keeps nothing, it has closed before the next input starts, and that one is taken: %s %o",
+  "PD3: whatever a program writes around a refused request, the request is made once, the step is refused and keeps nothing, it has closed before the next input starts, that one is taken, and the host can close: %s %o",
   ([way, around]) =>
     run(
       Effect.gen(function* () {
@@ -539,7 +582,7 @@ it.effect.each(cases)(
           }),
         );
         const { open, tell, journal } = yield* world([desk]);
-        const { p } = yield* open;
+        const { p, close } = yield* open;
         const name = nameOf("desk");
         const { id } = ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
         yield* tell(name, "one", 1);
@@ -554,6 +597,12 @@ it.effect.each(cases)(
           asked: [1, 2],
           log: ["starts 1 with 0", "closed 1", "starts 2 with 0", "closed 2", "done 2"],
         });
+        const closed = yield* Effect.forkChild(close);
+        yield* untilEffect(
+          Effect.sync(() => closed.pollUnsafe() !== undefined),
+          (is) => is,
+          "the host closes",
+        );
         const ends = (yield* journal(name, id)).filter(
           (row) => row.id === "one" && ["answered", "returned", "step_ok"].includes(row._tag ?? ""),
         );

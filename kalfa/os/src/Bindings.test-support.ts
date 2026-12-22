@@ -113,8 +113,8 @@ interface Options {
   readonly earlier?: () => { readonly name: string; readonly id: string } | undefined;
   /** Give the host a service of its own for the role, which records each number it is asked for. */
   readonly own?: number[];
-  /** Whether this host can read the shape of a script. */
-  readonly shaped?: () => boolean;
+  /** Whether this host can read the shape of a script, and whether that shape has the uses of its steps. */
+  readonly shaped?: () => boolean | "no use";
   /** What the ledger transactions of a process see, by its id. */
   readonly seeing?: (id: string, tx: Transaction) => Transaction;
   /** Runs before the ledger reads of a process, with its id and how many of them came before. */
@@ -445,7 +445,11 @@ export const world = Effect.fnUntraced(function* (
         ? undefined
         : client(to, supplied === true ? contract : { ...contract });
     },
-    shapeOf: (start) => (options.shaped?.() === false ? undefined : shapes.get(start.program)),
+    shapeOf: (start) => {
+      const shaped = options.shaped?.() ?? true;
+      const shape = shaped ? shapes.get(start.program) : undefined;
+      return shape && shaped === "no use" ? { ...shape, uses: [] } : shape;
+    },
     declarations,
     needs: [{ service: Watch, contract: watch }],
     services: options.own
@@ -540,6 +544,7 @@ export const world = Effect.fnUntraced(function* (
     serves: boolean | Program.Any = true,
     at = room,
     role?: "root",
+    args?: unknown,
   ) {
     const program = typeof serves !== "boolean" ? serves : serves ? servingProgram : idleProgram;
     const child = {
@@ -548,7 +553,8 @@ export const world = Effect.fnUntraced(function* (
       program,
       version: versions.get(program)!,
       ...(role && { role }),
-    };
+      ...(args !== undefined && { args }),
+    } as Parameters<typeof registry.start>[0];
     const answer = started(
       yield* (
         registry
@@ -557,7 +563,7 @@ export const world = Effect.fnUntraced(function* (
           .pipe(Effect.provideContext(services))
       ),
     );
-    return { name: child.name, room: at, id: answer.id!, computer };
+    return { name: Process.Name.make(name), room: at, id: answer.id!, computer };
   });
   /** Start an extra program under a name with its args. */
   const run = Effect.fnUntraced(function* (name: string, program: Program.Any, args: unknown) {

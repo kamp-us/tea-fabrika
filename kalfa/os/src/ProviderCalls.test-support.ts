@@ -132,9 +132,10 @@ export const scene = Effect.fnUntraced(function* (
   {
     far = false,
     two = false,
+    chosen = true,
     service,
     ...options
-  }: Options & { far?: boolean; two?: boolean; service?: Program.Any } = {},
+  }: Options & { far?: boolean; two?: boolean; chosen?: boolean; service?: Program.Any } = {},
 ) {
   /** Run what the world does from the test, not from inside the body that asks: what a body starts is that body's own. */
   const test = yield* Effect.context();
@@ -173,7 +174,7 @@ export const scene = Effect.fnUntraced(function* (
   const place = far ? "far" : "public";
   const svc =
     kind === "own" ? undefined : yield* f.start("svc", service ?? true, place, service && "root");
-  const launch = f.launch(svc ? [{ _tag: "process", role: "changes", to: svc }] : []);
+  const launch = f.launch(svc && chosen ? [{ _tag: "process", role: "changes", to: svc }] : []);
   const started = Effect.gen(function* () {
     job = yield* launch;
     return job;

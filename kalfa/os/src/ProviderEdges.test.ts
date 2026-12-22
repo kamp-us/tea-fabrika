@@ -2,11 +2,12 @@
 // the host cannot read. ProviderCalls and ProviderDeadline hold the rules that these laws take to their ends.
 import { expect, it } from "@effect/vitest";
 import { EntryId, type Transaction } from "@kalfa/ledger";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Clock, Context, Effect, Result, Schema } from "effect";
 
-import { blank, served, Watch } from "./Bindings.test-support.ts";
+import { blank, room, served, Watch } from "./Bindings.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import {
   answered,
   away,
@@ -334,90 +335,177 @@ it.effect.prop(
   times,
 );
 
-/** What the host finds of the script above a step. */
-const unread = ["shape", "launch", "runner"] as const;
+/** What the host finds of the script above a step, and what the job ends with. */
+const unread = {
+  shape: ["BindingRefused"],
+  launch: ["BindingRefused"],
+  "no use": ["BindingRefused"],
+  runner: [],
+} as const;
 
-// B29. Plants: ask the host's own service for a script that cannot be read; or for one whose runner is gone.
+// B29. Plants, one for each row: ask the host's own service for a shape or a launch that cannot be read, for a need that the script has no use
+// for, or for a step whose runner is gone; and know a script by its flow role alone, and one from the start file is none.
 it.effect.prop(
-  "B29 property: a step whose script the host cannot read never reaches the host's own service: the job ends with BindingRefused, or is over when its runner is gone",
+  "B29 property: a step whose script the host cannot read, or that has no use for its need, never reaches the host's own service: the job ends with BindingRefused, or is over when its runner is gone, for a script a room started and one from the start file",
   draws,
   (draw) =>
-    each(cross(unread, ways), ([what, way]) =>
-      Effect.gen(function* () {
-        const why = JSON.stringify({ what, way });
-        const own: number[] = [];
-        let broken = false;
-        const change = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
-        const seeing = (id: string, tx: Transaction): Transaction => {
-          // Only the leaf finds its script like this. Its runner reads its own registration as it is.
-          if (!broken || what === "shape" || id === s.job().to.id) return tx;
-          const runner = ProcessLedger.streamOf(s.job().to.name);
-          return {
-            ...tx,
-            read: (stream, after, options) => {
-              const page = tx.read(stream, after, options);
-              if (stream !== runner) return page;
-              const entries = page.entries.map((entry) => {
-                const body = change(entry.body);
-                if (what === "launch")
-                  return { ...entry, body: "args" in body ? { ...body, args: {} } : body };
-                return {
-                  ...entry,
-                  body: JSON.parse(JSON.stringify(body).replaceAll(s.job().to.id, "another")),
-                };
-              });
-              return { ...page, entries };
-            },
+    each(
+      cross(
+        cross(Object.keys(unread) as ReadonlyArray<keyof typeof unread>, ["flow", "root"] as const),
+        ways,
+      ),
+      ([[what, role], way]) =>
+        Effect.gen(function* () {
+          const why = JSON.stringify({ what, role, way });
+          const own: number[] = [];
+          let broken = false;
+          const change = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
+          const seeing = (id: string, tx: Transaction): Transaction => {
+            // Only the leaf finds its script like this. Its runner reads its own registration as it is.
+            if (!broken || id === s.job().to.id) return tx;
+            const runner = ProcessLedger.streamOf(s.job().to.name);
+            return {
+              ...tx,
+              read: (stream, after, options) => {
+                const page = tx.read(stream, after, options);
+                if (stream !== runner) return page;
+                const entries = page.entries.map((entry) => {
+                  const body = change(entry.body);
+                  const text = JSON.stringify(body);
+                  if (what === "runner")
+                    return {
+                      ...entry,
+                      body: JSON.parse(text.replaceAll(s.job().to.id, "another")),
+                    };
+                  if (!("args" in body)) return entry;
+                  return {
+                    ...entry,
+                    body: { ...body, role, ...(what === "launch" && { args: {} }) },
+                  };
+                });
+                return { ...page, entries };
+              },
+            };
           };
-        };
-        const s: Scene = yield* scene(draw, way, {
-          own,
-          seeing,
-          shaped: () => !broken,
-        });
-        s.before(() =>
-          Effect.sync(() => {
-            broken = true;
-          }),
-        );
+          const s: Scene = yield* scene(draw, way, {
+            own,
+            seeing,
+            shaped: () => !broken || (what === "no use" ? "no use" : what !== "shape"),
+          });
+          s.before(() =>
+            Effect.sync(() => {
+              broken = true;
+            }),
+          );
+          yield* s.ask();
+          yield* until(every + 1000);
+          expect({ own, calls: s.f.calls, reasons: yield* s.reasons }, why).toEqual({
+            own: [],
+            calls: [],
+            reasons: unread[what],
+          });
+        }),
+    ),
+  times,
+);
+
+// B30. Plant: refuse a role with no entry in the start.
+it.effect.prop(
+  "B30 property: a step whose script names no provider for its role asks the host's own service, however it asks, and the job goes on",
+  draws,
+  (draw) =>
+    each(ways, (way) =>
+      Effect.gen(function* () {
+        const own: number[] = [];
+        const s = yield* scene(draw, way, { own, chosen: false });
         yield* s.ask();
-        yield* until(every + 1000);
-        expect({ own, calls: s.f.calls, reasons: yield* s.reasons }, why).toEqual({
-          own: [],
+        yield* until(1000);
+        // A deferred tool has no later answer, and nothing opened the host again.
+        expect({ own, calls: s.f.calls, reasons: yield* s.reasons }, way).toEqual({
+          own: [1],
           calls: [],
-          reasons: what === "runner" ? [] : ["BindingRefused"],
+          reasons: [],
         });
+        if (way === "init") return;
+        yield* s.ask(2);
+        yield* until(2000);
+        expect({ own, rows: yield* saved(s.f) }, way).toEqual({ own: [1, 2], rows: [] });
       }),
     ),
   times,
 );
 
+/** A program that asks its service for one number when it starts. */
+const lone = Program.make("lone", {
+  ...blank,
+  args: { n: Schema.Int },
+  needs: [{ service: Watch, contract: served[0]! }] as const,
+});
+const loneProgram = Result.getOrThrow(
+  Program.bind({
+    declaration: lone,
+    implementation: Program.implement(lone, {
+      init: ({ args }) => Effect.flatMap(Watch, (w) => Effect.asVoid(w.call(args.n))),
+      inputs: {},
+    }),
+  }),
+);
+const startLone = (n: number) =>
+  Process.startChild({
+    name: Process.Name.make("kid"),
+    program: loneProgram,
+    // The first extra program of a world has this version.
+    version: version(9),
+    room,
+    args: { n },
+    // The registry that runs the caller has what a start needs, and a declaration cannot say so.
+  }).pipe(Effect.asVoid) as Effect.Effect<void>;
+/** An ordinary program with an argument of a name that a script's saved start has too. It starts the program above. */
+const lister = Program.make("lister", {
+  ...blank,
+  args: { owned: Schema.Array(Schema.String) },
+  inputs: { go: Schema.Int.annotate({ actions: [] }) },
+});
+const listerProgram = Result.getOrThrow(
+  Program.bind({
+    declaration: lister,
+    implementation: Program.implement(lister, {
+      inputs: { go: startLone },
+    }),
+  }),
+);
+const alone = { programs: [loneProgram, listerProgram], services: Context.empty() };
+
+// B31. Plants: refuse a process with no script; take any argument named `owned` for a script's; or take a step for a script.
 it.effect.prop(
-  "B29 property: a program with no script above it asks the host's own service",
+  "B31 property: a process that no script started asks the host's own service: one a person started, one that an ordinary program with an argument named owned started, from the start file or not, and one that a script's step started itself",
   draws,
   (draw) =>
-    Effect.gen(function* () {
-      const own: number[] = [];
-      const declaration = Program.make("lone", {
-        ...blank,
-        inputs: { go: Schema.Int.annotate({ actions: [] }) },
-        needs: [{ service: Watch, contract: served[0]! }] as const,
-      });
-      const lone = Result.getOrThrow(
-        Program.bind({
-          declaration,
-          implementation: Program.implement(declaration, {
-            inputs: { go: (n) => Effect.flatMap(Watch, (w) => Effect.asVoid(w.call(n))) },
+    each(["a person", "a program", "the start file", "a step"] as const, (by) =>
+      Effect.gen(function* () {
+        const own: number[] = [];
+        const s = yield* scene(draw, "call", {
+          own,
+          extra: alone,
+          ...(by === "a step" && {
+            asks: { before: () => startLone(3) },
           }),
-        }),
-      );
-      const s = yield* scene(draw, "call", {
-        own,
-        extra: { programs: [lone], services: Context.empty() },
-      });
-      yield* s.f.tell(yield* s.f.start("lone", lone), { _tag: "go", data: 3 });
-      yield* until(1000);
-      expect({ own, calls: s.f.calls }).toEqual({ own: [3], calls: [] });
-    }).pipe(Effect.scoped),
+        });
+        if (by === "a person") yield* s.f.start("kid", loneProgram, undefined, undefined, { n: 3 });
+        else if (by === "a step") yield* s.ask();
+        else {
+          const role = by === "the start file" ? "root" : undefined;
+          const to = yield* s.f.start("lists", listerProgram, undefined, role, { owned: ["a"] });
+          yield* s.f.tell(to, { _tag: "go", data: 3 });
+        }
+        yield* until(1000);
+        expect({ own, calls: whose(s), reasons: yield* s.reasons }, by).toEqual({
+          own: [3],
+          // The step's own request still goes to the provider its script chose.
+          calls: by === "a step" ? ["first"] : [],
+          reasons: [],
+        });
+      }),
+    ),
   times,
 );
