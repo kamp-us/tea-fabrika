@@ -21,6 +21,7 @@ import { TestClock } from "effect/testing";
 
 import { readersOf } from "./Access.ts";
 import { type Fabsh, Script, SendDoor, Tree } from "./index.ts";
+import { appendChecked } from "./JobAdmission.ts";
 import { delivery } from "./node.test-support.ts";
 import { build, native, root as packs, script } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
@@ -446,6 +447,31 @@ export const world = Effect.fnUntraced(function* (
   /** No life of the step follows the last one. It was never told to stop. */
   const over = (step: { readonly name: typeof Process.Name.Type }) =>
     fact(step, (pid) => ({ _tag: "ended", pid }));
+  /** Mark a step as one that a confirmed stop is ending. The stop itself is not ours to test. */
+  const stopping = Effect.fnUntraced(function* (step: {
+    readonly name: typeof Process.Name.Type;
+    readonly id: typeof Process.Id.Type;
+  }) {
+    const { runner } = yield* stamped(Context.make(Ledger, store), people.noor);
+    const identity = { _tag: "stamped", senders: people.noor };
+    const body = {
+      _tag: "stopping",
+      process: step.name,
+      id: step.id,
+      operation: "stop" + serial++,
+    };
+    yield* runner.transaction((tx) =>
+      appendChecked(
+        store,
+        tx,
+        ProcessLedger.streamOf(step.name),
+        EntryId.make("stopping:" + step.id),
+        { type: "stopping", body },
+        identity,
+        () => true,
+      ),
+    );
+  });
   /** What the host's watcher will ask: the room's own answer, without a turn. */
   const peek = Effect.fnUntraced(function* () {
     const to = yield* flow;
@@ -587,6 +613,7 @@ export const world = Effect.fnUntraced(function* (
     away,
     back,
     over,
+    stopping,
     watched,
     ended,
     told,

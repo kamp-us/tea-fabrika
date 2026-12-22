@@ -449,11 +449,18 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* world(draw);
       const t = track(f);
-      const cases = reach("alone", "behind one that stays away", "after two breaks", "gone");
+      const cases = reach(
+        "alone",
+        "behind one that stays away",
+        "after two breaks",
+        "gone",
+        "stopping",
+      );
       const a = [yield* f.step("box", "a"), "a"] as const;
       const b = [yield* f.step("box", "b"), "b"] as const;
       const c = [yield* f.step("box", "c"), "c"] as const;
       const d = [yield* f.step("box", "d"), "d"] as const;
+      type Named = readonly [Step, string];
       const got = (step: Step) =>
         [...new Map(f.heard.map((one) => [one.child + one.id, one])).values()]
           .filter(({ child }) => child === step.id)
@@ -513,17 +520,35 @@ it.effect.prop(
       expect(yield* receives(first[0], ["", "", "", ""])).toHaveLength(4);
       const late = yield* f.type("noor", `@a: said -> @${second[1]}.note { why: commit }`);
       expect(late._tag).toBe("refused");
-      const slipped = yield* f.post({
-        _tag: "edge",
-        from: { actor: "a", id: a[0].id, event: "failed" },
-        to: { _tag: "send", actor: second[1], id: second[0].id, input: "check" },
+      const slip = Effect.fnUntraced(function* (from: Named, to: Named) {
+        const { send } = yield* f.post({
+          _tag: "edge",
+          from: { actor: from[1], id: from[0].id, event: "failed" },
+          to: { _tag: "send", actor: to[1], id: to[0].id, input: "check" },
+        });
+        return (yield* f.answered(send)).result;
       });
-      expect((yield* f.answered(slipped.send)).result).toEqual({
-        _tag: "refused",
-        reason: "NoProcess",
-      });
+      expect(yield* slip(a, second)).toEqual({ _tag: "refused", reason: "NoProcess" });
       expect(got(second[0])).toEqual(["c1", "c2"]);
       cases.hit("gone");
+      // A step that somebody is stopping takes nothing more, and nothing new may start with it.
+      yield* f.away(d[0]);
+      yield* t.say("noor", a);
+      expect(yield* f.watched()).toBe("blocked");
+      yield* f.stopping(d[0]);
+      expect(yield* f.watched()).toBe("nothing");
+      const stopped = yield* f.type("noor", "@a: failed -> @d.check");
+      expect(stopped._tag).toBe("refused");
+      expect(yield* slip(a, d)).toEqual({ _tag: "refused", reason: "NoProcess" });
+      expect(yield* receives(first[0], ["", "", "", "", ""])).toHaveLength(5);
+      expect(got(d[0])).toEqual(["c1", "c2", "c3"]);
+      // What a source said before it is stopped still arrives.
+      yield* t.say("ada", a);
+      yield* f.stopping(a[0]);
+      expect(yield* slip(a, first)).toEqual({ _tag: "refused", reason: "ended" });
+      expect(yield* f.watched()).toBe("nothing");
+      expect(yield* receives(first[0], ["", "", "", "", "", ""])).toHaveLength(6);
+      cases.hit("stopping");
       cases.all();
     }).pipe(Effect.scoped),
   depth,
