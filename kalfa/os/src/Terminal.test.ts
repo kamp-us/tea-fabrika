@@ -1,13 +1,32 @@
 import { expect, it } from "@effect/vitest";
-import { type Cause, Deferred, Effect, Fiber, Option, Queue, Stream, Terminal } from "effect";
+import { ActorName } from "@kalfa/fabsh";
+import { ProjectId } from "@kalfa/identity";
+import {
+  type Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  Option,
+  type PlatformError,
+  Queue,
+  Schema,
+  Stream,
+  Terminal,
+} from "effect";
 import { TerminalCapabilities } from "effect/cli";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 
 import { connect } from "./Connection.ts";
+import { setup as setupShell } from "./Fabsh.test-support.ts";
 import { projectHost } from "./Gateway.ts";
+import * as HostSettings from "./HostSettings.ts";
+import { SendDoor, type SendFailed } from "./index.ts";
 import { setup } from "./Mentions.test-support.ts";
+import { terminal } from "./node.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
+import { storage } from "./ProjectFile.ts";
 import { missingReply } from "./Requests.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
@@ -26,6 +45,7 @@ const screen = Effect.fnUntraced(function* (
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
+  preferences: Parameters<typeof inTerminal>[3] = {},
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -33,6 +53,7 @@ const screen = Effect.fnUntraced(function* (
   const frames = yield* Queue.unbounded<string>();
   const log: string[] = [];
   const output: string[] = [];
+  let last = "";
   yield* Queue.offer(sizes, { columns: 100, rows: 6 });
   const terminal = Terminal.make({
     rows: Effect.succeed(6),
@@ -43,11 +64,12 @@ const screen = Effect.fnUntraced(function* (
     display: (frame) =>
       Effect.gen(function* () {
         output.push(frame);
+        last = frame;
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
       }),
   });
-  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates))).pipe(
+  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
       canPrompt: interactive,
@@ -71,6 +93,7 @@ const screen = Effect.fnUntraced(function* (
     log,
     output,
     resize: (columns: number, rows: number) => Queue.offer(sizes, { columns, rows }),
+    latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,
     fiber,
@@ -427,6 +450,143 @@ it.effect.prop(
   depth,
 );
 
+it.effect.prop(
+  "C2 public declarations follow the prompt selection and never load handlers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      const path = "/packs/demo" + draw.id;
+      yield* f.add("packs", "demo", "demo" + draw.id);
+      yield* f.installEntry(path, "demo", "child", { ["other" + draw.word]: Schema.String });
+      const target = path + "/child";
+      const saved = f.direct.get(target)!;
+      const s = yield* screen(
+        f,
+        f.shell({
+          actorNames: () => ["after", "missing"],
+          packs: new Map([["sample", { ...f.pack, resolve: () => Effect.die("unexpected load") }]]),
+        }),
+        "/public",
+        true,
+        { open: "word" },
+      );
+      yield* s.send(type("child --"));
+      expect(yield* s.latest).toContain("--ticket");
+      const clear = key("c", undefined, true);
+      const builtin = f.direct.get("/bin/child")!;
+      yield* s.send(key("tab"), type(" 7"));
+      expect(yield* s.latest).toContain("child --ticket 7");
+      f.direct.delete("/bin/child");
+      yield* s.send(enter);
+      yield* s.see("to you");
+      expect(f.routeCalls).toEqual([]);
+      f.direct.set("/bin/child", builtin);
+      yield* s.send(clear, type("from " + path + " use child"), enter, type("child --"));
+      expect(yield* s.latest).toContain("--other" + draw.word);
+      for (const changed of [
+        { ...saved, version: saved.version + draw.id },
+        { ...saved, room: "bin" },
+        { ...saved, declaration: f.pair.declaration },
+      ]) {
+        f.direct.set(target, changed);
+        yield* s.wake();
+        expect(yield* s.latest).not.toMatch(/--ticket|--other/u);
+      }
+      f.direct.set(target, saved);
+      yield* s.send(clear, type("from /gone use child"), enter, type("child --"));
+      yield* s.see("to you");
+      expect(yield* s.latest).not.toMatch(/--ticket|--other/u);
+      yield* s.send(clear, type("@after ch"));
+      expect(yield* s.latest).toContain("check");
+      yield* s.send(clear, type("stop @"));
+      expect(yield* s.latest).toContain("@after");
+      expect(yield* s.latest).not.toContain("@missing");
+      expect(f.calls).toEqual([]);
+      expect(yield* f.mail()).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C6 pin and recheck each line while keeping guesses off the wire and ledgers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, b, A, B, open, third } = yield* network(draw);
+      const sent: string[] = [];
+      const link = interrupt(yield* open(a), "post", false);
+      const remote = A.remote(link.link);
+      const pin = yield* remote.posts.open("/public");
+      const second = yield* B.remote(yield* open(b)).posts.open("/public");
+      const s = yield* screen(
+        f,
+        f.p.fabsh({
+          remote,
+          control: (line) =>
+            Effect.sync(() => {
+              sent.push(line.source);
+              return {
+                _tag: "refused",
+                fault: {
+                  code: "unknown-actor",
+                  explanation: "missing",
+                  range: { start: 5, end: line.source.length },
+                  related: [],
+                },
+              };
+            }),
+        }),
+      );
+      const source = "stop @test" + draw.id;
+      const update = {
+        read: pin,
+        reply: {
+          _tag: "updated",
+          id: f.local,
+          target: third.to.id,
+          through: f.local,
+          steps: [],
+          changes: [
+            {
+              _tag: "event",
+              source: third.to.id,
+              occurrence: "job",
+              event: { _tag: "event", name: "passed", data: "job" },
+            },
+          ],
+        },
+        describe: () =>
+          ({
+            kind: "line",
+            at: 0,
+            senders: [{ name: "user", id: "other" }],
+            text: source,
+          }) as const,
+      } as const;
+      for (const read of [
+        { ...pin, readers: second.readers },
+        { ...pin, project: ProjectId.make(f.project + "x") },
+        { ...pin, room: f.room },
+      ]) {
+        yield* s.wake({ ...update, read, describe: () => expect.fail("different reader") });
+      }
+      yield* s.wake(update);
+      yield* s.see(">  " + source);
+      const draft = source.slice(0, -1);
+      yield* s.send(type(draft));
+      expect(yield* s.see("> " + draft)).toContain("user");
+      expect(sent).toEqual([]);
+      for (const ledger of [f.ledger, a.ledger])
+        expect(JSON.stringify(yield* history(ledger))).not.toContain(draft);
+      expect(JSON.stringify(link.sent)).not.toContain(draft);
+      yield* s.send(enter);
+      yield* s.see("to you");
+      expect(sent).toEqual([draft]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 const connected = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<typeof setup>>) {
   const host = yield* projectHost(
     f.ledger,
@@ -610,6 +770,169 @@ it.effect.prop(
       expect(s.log.filter((line) => line.includes("#  @ready @missing"))).toHaveLength(1);
       expect(s.sent.some((op) => op._tag === "post")).toBe(false);
       expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C4 Right rechecks room and accepted own aliases on every binding change",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      const { pin } = yield* f.run((yield* f.prompt()).display);
+      let occupied = true;
+      const own = "own" + draw.id;
+      const s = yield* screen(
+        f,
+        f.shell({
+          local: (room, name) =>
+            occupied && room === "public" && (name === "after" || name === own)
+              ? f.binding
+              : undefined,
+        }),
+      );
+      const source = "child --ticket 7 as after";
+      const summon = "summon " + f.name + " as " + own;
+      yield* s.wake({
+        read: pin,
+        reply: {
+          _tag: "updated",
+          id: f.local,
+          through: f.local,
+          target: f.actor.to.id,
+          steps: [],
+          changes: [
+            {
+              _tag: "event",
+              source: f.actor.to.id,
+              occurrence: "job",
+              event: { _tag: "event", name: "passed", data: "job" },
+            },
+          ],
+        },
+        describe: () => ({
+          kind: "line",
+          at: 0,
+          senders: [{ name: "user", id: "other" }],
+          text: source,
+        }),
+      });
+      yield* s.see(">  " + source);
+      const clear = key("c", undefined, true);
+      yield* s.send(type(summon), enter, type("sum"));
+      yield* s.see("mon " + f.name);
+      yield* s.latest;
+      expect(yield* f.mail("root")).toHaveLength(1);
+      for (const taken of [true, false, true]) {
+        occupied = taken;
+        yield* s.wake();
+        yield* s.latest;
+        for (const word of [source, summon]) {
+          yield* s.send(clear, type(word.slice(0, 3)), key("right"));
+          const result = taken ? word.slice(0, word.lastIndexOf(" ")) : word;
+          expect((yield* s.latest).split("> ").at(-1)).toBe(result);
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "C6 the Node terminal carries a settings failure through SendFailed before opening a prompt",
+  () =>
+    Effect.gen(function* () {
+      const connection = storage();
+      const setting = vi
+        .spyOn(HostSettings, "settings", "get")
+        .mockReturnValue(Effect.fail(connection));
+      const shell = { prompt: () => Effect.die("unexpected prompt") };
+      const call: Effect.Effect<void, PlatformError.PlatformError | SendFailed, SendDoor> =
+        terminal(shell, "/work", Stream.empty);
+      const failure = yield* call.pipe(
+        Effect.provideService(SendDoor, () => expect.fail("unexpected admission")),
+        Effect.flip,
+        Effect.ensuring(Effect.sync(() => setting.mockRestore())),
+      );
+      expect(failure).toMatchObject({ _tag: "SendFailed", reason: "unavailable", connection });
+    }),
+);
+
+it.effect.prop(
+  "C6 the previous three-argument terminal accepts a display without a projection",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      const current = f.shell();
+      const legacy = {
+        prompt: (path: string) =>
+          current.prompt(path).pipe(
+            Effect.map((prompt) => ({
+              ...prompt,
+              display: Effect.map(prompt.display, ({ pin, read, issuer, answered }) => ({
+                pin,
+                read,
+                issuer,
+                answered,
+              })),
+            })),
+          ),
+      };
+      for (const shell of [current, legacy]) {
+        const call: Effect.Effect<void, PlatformError.PlatformError | SendFailed, SendDoor> =
+          terminal(shell, "/public", Stream.empty);
+        expect(Effect.isEffect(call)).toBe(true);
+      }
+      const s = yield* screen(f, legacy);
+      const post = "sent" + draw.id;
+      yield* s.send(type("# " + post), enter);
+      expect(yield* s.see("#   " + post)).toContain("public> ");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C2 generic ActorName lists every visible binding in a mixed room",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      yield* f.installEntry("/bin", "bin", "land", {
+        ticket: Schema.Int,
+        builder: ActorName,
+        note: Schema.String,
+      });
+      const visible = ["scout", "forge", "t7", "t8", "t9"];
+      const hidden = "hidden" + draw.id;
+      const s = yield* screen(
+        f,
+        f.shell({
+          actorNames: () => [...visible, hidden],
+          local: (room, name) =>
+            name === hidden
+              ? { ...f.binding, to: { ...f.binding.to, room: "other" } }
+              : room === "public" && visible.includes(name)
+                ? f.binding
+                : undefined,
+        }),
+        "/public",
+        true,
+        { open: "at" },
+      );
+      const clear = key("c", undefined, true);
+      yield* s.send(type("land --ticket 7 --builder @"));
+      const frame = yield* s.latest;
+      expect(frame).toContain("@forge  @scout  @t7  @t8  @t9  (5)");
+      expect(frame).not.toContain(hidden);
+      yield* s.send(clear, type("stop @t"));
+      expect(yield* s.latest).toContain("@t7  @t8  @t9  (3)");
+      yield* s.send(clear, type("land --ticket 7 --note @"));
+      expect(yield* s.latest).not.toContain("@forge");
+      expect(f.routeCalls).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
