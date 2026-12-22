@@ -591,3 +591,30 @@ it.effect.prop(
   }, Effect.scoped),
   depth,
 );
+
+// Plant: let a process with no start line ask by any program's need of that service, and the project answers "board" too.
+it.effect.prop(
+  "L26 property: a room's copy gets the project's service by its own program's contract, never by another program's",
+  { ...draws, first: Arbitrary.schema(Schema.Boolean) },
+  Effect.fnUntraced(function* ({ first, ...draw }) {
+    const f = yield* lab(draw, {
+      names: ["ci", "board"],
+      needs: [needs[0]],
+      supplied: ["ci"],
+      apart: true,
+    });
+    const p = yield* f.open([f.host]);
+    for (const [n, name] of (first ? ["ci", "board"] : ["board", "ci"]).entries()) {
+      const copy = yield* p.job(name, "copy-" + name);
+      expect((yield* p.work(copy, n))._tag).toBe("accepted");
+      yield* Effect.repeat(TestClock.adjust(1), {
+        until: () => f.seen.work.some((work) => work.process === copy.id),
+      });
+      yield* TestClock.adjust(recheck);
+      expect(f.seen.calls.splice(0)).toEqual(
+        name === "ci" ? [{ by: "project", role: "ci", process: copy.id, n }] : [],
+      );
+    }
+  }, Effect.scoped),
+  depth,
+);

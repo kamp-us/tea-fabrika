@@ -61,8 +61,8 @@ const both = lines(
 const project = Effect.fnUntraced(function* (
   n: number,
   offered: Readonly<Record<string, unknown>> | undefined,
-  /** The members of the project's own service, when it has one. */
-  own?: ReadonlyArray<Part>,
+  /** The members of the project's own service, when it has one. No program lists `my_part`. */
+  own?: ReadonlyArray<Part | "my_part">,
   /** What the installed programs say they need, when it is not what the lab gave them. */
   needing: (entries: Entries) => Entries = (entries) => entries,
 ) {
@@ -79,7 +79,7 @@ const project = Effect.fnUntraced(function* (
     hangs: false,
   };
   let services: Context.Context<never> | undefined;
-  const ownOf = (keys: ReadonlyArray<Part>) => {
+  const ownOf = (keys: ReadonlyArray<Part | "my_part">) => {
     const one = (who: string, contract: Program.Operation) => ({
       contract,
       call: (input: unknown) =>
@@ -88,7 +88,9 @@ const project = Effect.fnUntraced(function* (
           return input;
         }),
     });
-    const members = keys.map((key) => [key, one(key, parts[key])] as const);
+    const members = keys.map(
+      (key) => [key, one(key, key === "my_part" ? contract : parts[key])] as const,
+    );
     return Object.assign(one("call", contract), Object.fromEntries(members));
   };
   const open = openStartup.pipe(
@@ -503,6 +505,25 @@ it.effect.prop(
       for (const use of uses)
         expect(Exit.isFailure(yield* p.as(copy!.actual!.id, use.call(1)))).toBe(true);
       expect(p.seen).toEqual([]);
+    }),
+  ),
+  depth,
+);
+
+// SO8. Plant: leave out whether the project's own service fits the program, for a process no line started.
+it.effect.prop(
+  "SO8 property: a room's copy gets no answer from the project's own service while that has a part no program lists",
+  some,
+  each(
+    () => [true, false],
+    Effect.fnUntraced(function* ({ id, bits, turn }, extra) {
+      const listed = chosen(bits);
+      const p = yield* project(id, undefined, extra ? [...listed, "my_part"] : listed);
+      yield* p.open;
+      const service = p.watch();
+      for (const use of [service, ...listed.map((key) => service[key]!)])
+        expect(Exit.isSuccess(yield* p.as(newId(), use.call(turn)))).toBe(!extra);
+      expect(p.seen).toHaveLength(extra ? 0 : listed.length + 1);
     }),
   ),
   depth,
