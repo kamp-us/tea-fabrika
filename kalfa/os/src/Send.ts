@@ -306,11 +306,6 @@ function decide(
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
   if (mode === "private") return refuse("denied");
-  const large = oversize(message, limit);
-  if (large !== undefined)
-    return mode === "normal" || mode === "answer"
-      ? Result.fail(tooLarge(large))
-      : refuse("invalid");
   const recipient = current(tx, claim.to);
   if (!recipient) {
     // A held process may come back for this one answer. A saved refusal would stand for good.
@@ -336,6 +331,12 @@ function decide(
   const canUse = Result.isSuccess(gate.check(to.room, "use"));
   // Use may come back, and the program still waits for this one answer. A saved refusal would stand for good.
   const deny = () => (mode === "answer" ? Result.fail(failure("denied")) : refuse("denied"));
+  // Only a sender with use hears about the size.
+  const large = canUse ? oversize(message, limit) : undefined;
+  if (large !== undefined)
+    return mode === "normal" || mode === "answer"
+      ? Result.fail(tooLarge(large))
+      : refuse("invalid");
   const target = rooms?.executable(holder);
   if (life.fate._tag === "down" || (rooms && !target)) {
     // A send that already waits keeps waiting. Its use is checked again once the job can take it.

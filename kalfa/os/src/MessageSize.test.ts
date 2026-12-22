@@ -264,8 +264,19 @@ it.effect.prop(
   ({ over, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const prompt = yield* f.prompt();
-      yield* f.grant("public", "user", f.them, "Delete");
+      const room = "team" + draw.word;
+      yield* f.add("public", room, room, "own");
+      yield* f.setup(room);
+      yield* f.grant(room, "reader");
+      yield* f.grant(room, "user");
+      const { to } = yield* f.register("team", f.pair.registration, room);
+      const local = (at: string, alias: string) =>
+        at === room && alias === "after" ? { ...f.binding, to } : undefined;
+      const prompt = yield* f.prompt("/public/" + room, { local });
+      expect(yield* prompt.line("@after check --commit c1", delivery("may"))).toMatchObject({
+        _tag: "accepted",
+      });
+      yield* f.grant(room, "user", f.them, "Delete");
       const before = yield* history(f.ledger);
       const line = (size: number) => sized((x) => "@after check --commit c" + x, size, "x");
       // The second line fits, and the message it makes does not.
