@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
 
 # A newer push can replace a waiting run on its ref, and its tree holds the replaced commit. A run in progress always
-# finishes, so every commit on main is in a full run that ends (ticket 4359). One finished run per push would take
+# finishes unless a person stops it, so every push is in a full run that ends (ticket 4359). One finished run per push would take
 # about 6 of the 20 machines GitHub gives us: 91 pushes in 18 hours, 14 to 66 minutes a run. Daily runs have their own
 # group so a landing cannot displace the fresh check. Manual runs still share their ref's group with pushes.
 concurrency:

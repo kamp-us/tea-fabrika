@@ -106,7 +106,7 @@ jobs:
       # `--most 8`: the most test jobs one run starts (ticket 3552); its estimate put 8 and 10 jobs within 15 s of each
       # other, so 8 spends fewer runners. `--per-job 4`: the uncached tasks one job aims for, which sets how many jobs
       # a run starts. Each task once weighed a 60 s guess against an aim of 240 s, so 4 keeps the same jobs. The merge
-      # queue aims for 1, so its two integration tasks run side by side and their times never add up.
+      # queue aims for 1, so its two integration tasks run side by side, unless more than 8 tasks miss the cache.
       - id: split
         name: split the tests
         env:
@@ -243,7 +243,7 @@ jobs:
           pnpm exec turbo run typecheck --force
 
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
-  # zizmor has its own config file, .github/zizmor.yml; actionlint has none. Any finding fails the job.
+  # Each has its own config file, .github/zizmor.yml and .github/actionlint.yaml. Any finding fails the job.
   workflows:
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest

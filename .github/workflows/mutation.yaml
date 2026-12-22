@@ -32,10 +32,10 @@ jobs:
     # waiting in order, where the default drops all but the newest. A waiting job holds no machine.
     concurrency:
       group: >-
-        mutation-slot-${{ (endsWith(github.event.pull_request.number, '1') || endsWith(github.event.pull_request.number, '6')) && '1'
-        || (endsWith(github.event.pull_request.number, '2') || endsWith(github.event.pull_request.number, '7')) && '2'
-        || (endsWith(github.event.pull_request.number, '3') || endsWith(github.event.pull_request.number, '8')) && '3'
-        || (endsWith(github.event.pull_request.number, '4') || endsWith(github.event.pull_request.number, '9')) && '4'
+        mutation-slot-${{ (endsWith(github.event.number, '1') || endsWith(github.event.number, '6')) && '1'
+        || (endsWith(github.event.number, '2') || endsWith(github.event.number, '7')) && '2'
+        || (endsWith(github.event.number, '3') || endsWith(github.event.number, '8')) && '3'
+        || (endsWith(github.event.number, '4') || endsWith(github.event.number, '9')) && '4'
         || '5' }}
       queue: max
     runs-on: ubuntu-latest

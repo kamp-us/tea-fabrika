@@ -38,23 +38,29 @@ it("G2: a mutation run stops when its pull request closes or gets a newer push, 
 });
 
 it("G3: every pull request's mutation job waits in one of 5 slots, and a slot drops none that wait", () => {
-  // Plant: drop a digit's `endsWith`; or give two slots one number; or drop `queue: max`; or cancel in the slot.
-  const [, slot = "", rest] =
+  // Plant: drop a digit's `endsWith`; or give two slots one number; or put the pull request's number before the
+  // expression, so each has its own group; or join two slots with `&&`; or drop `queue: max`; or cancel in the slot.
+  const [, lines = "", rest] =
     /^ {4}concurrency:\n {6}group: >-\n((?: {8}.+\n)+)((?: {6}.+\n)*)/mu.exec(
       read("mutation.yaml"),
     ) ?? [];
-  const pairs = [
-    ...slot.matchAll(
-      /\(endsWith\(github\.event\.pull_request\.number, '(\d)'\) \|\| endsWith\(github\.event\.pull_request\.number, '(\d)'\)\) && '(\d)'/gu,
-    ),
-  ];
+  // YAML folds the lines into one, with a space between them.
+  const group = lines
+    .trim()
+    .split(/\n {8}/u)
+    .join(" ");
+  const pair =
+    /\(endsWith\(github\.event\.number, '(\d)'\) \|\| endsWith\(github\.event\.number, '(\d)'\)\) && '(\d)' \|\| /gu;
+  const pairs = [...group.matchAll(pair)];
   const slots = new Map(pairs.flatMap(([, a, b, to]) => [[a, to] as const, [b, to] as const]));
-  const [, last] = /\|\| '(\d)' \}\}\n$/u.exec(slot) ?? [];
+
+  // The pairs taken out, only the last slot is left: nothing else is in the group's name.
+  const [, last] = /^mutation-slot-\$\{\{ '(\d)' \}\}$/u.exec(group.replaceAll(pair, "")) ?? [];
   const used = Array.from({ length: 10 }, (_, digit) => slots.get(String(digit)) ?? last);
 
+  expect(last, group).toBeDefined();
   expect(slots.size).toBe(pairs.length * 2);
   expect(new Set(used).size).toBe(5);
-  expect(used).not.toContain(undefined);
 
   // Two digits to a slot, so no slot takes more pull requests than another.
   for (const each of new Set(used)) {

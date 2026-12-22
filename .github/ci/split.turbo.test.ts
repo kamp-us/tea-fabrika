@@ -54,10 +54,10 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
 const OS = "@kalfa/os#test:integration";
 const APP = "@kampus/fabrikalfa#test:integration";
 
-it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the app's too for a merge queue group, each in its own job there, neither for any other event, and only the fast-times label plans tasks the change does not reach", () => {
+it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the app's too for a merge queue group, apart there while other tests are cached, neither for any other event, and only the fast-times label plans tasks the change does not reach", () => {
   // Plant: drop $INTEGRATION from either command; or give a task to every event; or drop either task from
   // `merge_group`; or drop `--affected` from the unlabeled command; or give it to the labeled one; or give the queue the
-  // pull request's `--per-job`; or add a third planning command, as an `elif` of its own or as a line that overwrites
+  // pull request's `--per-job`; or lower `--most` to 1; or add a third planning command, as an `elif` of its own or as a line that overwrites
   // dry.json before split.ts.
   const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
   const [, labeled = "", other = ""] =
@@ -71,6 +71,9 @@ it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the a
   const [, queuePerJob, perJob] =
     /PER_JOB: \$\{\{ github\.event_name == 'merge_group' && (\d+) \|\| (\d+) \}\}/.exec(workflow) ??
     [];
+  const most = [...workflow.matchAll(/split\.ts --dry .+ --most (\d+) /g)].map(([, jobs]) =>
+    Number(jobs),
+  );
   const plain = dry(["test"])
     .tasks.filter((each) => each.command !== NONE)
     .map((each) => each.taskId);
@@ -93,7 +96,7 @@ it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the a
     [onQueue, queuePerJob, [OS, APP]],
     ["", perJob, []],
   ] as const) {
-    for (const plan of [labeled, other]) {
+    for (const [at, plan] of [labeled, other].entries()) {
       // The shell drops an empty word.
       const args = plan
         .replace("$INTEGRATION", integration)
@@ -107,14 +110,18 @@ it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the a
       expect(ids.toSorted(), args.join(" ")).toEqual([...plain, ...wanted].toSorted());
 
       // With every plain test cached, as after a green pull request, only the integration tasks weigh. In the queue no
-      // job holds two of them, so their times never add up.
+      // job holds two of them then. With more uncached tasks than `--most` jobs, two can still share one.
       const cached = {
         tasks: real.tasks.map((each) => ({
           ...each,
           cache: { status: wanted.some((id) => id === each.taskId) ? "MISS" : "HIT" },
         })),
       };
-      const spread = split(cached, { most: 8, perJob: Number(size), ignoreCache: false });
+      const spread = split(cached, {
+        most: most[at] ?? 0,
+        perJob: Number(size),
+        ignoreCache: false,
+      });
 
       expect(
         spread._tag === "split" ? Math.max(...spread.jobs.map((job) => job.weight)) : undefined,
