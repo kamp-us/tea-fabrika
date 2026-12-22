@@ -17,6 +17,10 @@ export const factsIn = (
   let released: facts.Starting | undefined;
   const read: Array<facts.RegisteredFact> = [];
   const starts: Array<{ start: facts.Starting; position: number; revision: number }> = [];
+  const selections = new Map<
+    string,
+    { fact: typeof facts.Selected.Type; position: number; revision: number }
+  >();
   const answers = new Map<string, StartAnswer>();
   let life = facts.empty;
   let first: number | undefined;
@@ -36,6 +40,10 @@ export const factsIn = (
     const { holder } = life;
     life = facts.advance(life, fact);
     switch (fact._tag) {
+      case "selected":
+        if (selections.has(fact.change)) return Result.fail("duplicate selection");
+        selections.set(fact.change, { fact, position: entry.position, revision: entry.revision });
+        break;
       case "starting":
         starts.push({ start: fact, position: entry.position, revision: entry.revision });
         if (fact.id === known) original = fact;
@@ -105,6 +113,14 @@ export const factsIn = (
     original,
     released,
     starts,
+    selections,
+    effective: (start: facts.Starting) => {
+      let current = start;
+      for (const { fact } of selections.values())
+        if (fact.id === start.id)
+          current = { ...current, version: fact.version, waits: fact.waits };
+      return current;
+    },
     answers,
     life,
     first,
