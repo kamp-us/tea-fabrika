@@ -14,6 +14,11 @@ import { isKey, verifies } from "./ed25519.ts";
 /** The most facts one memory keeps. A log with more changes than this pays for the curve again. */
 const MOST = 4096;
 
+/** The lengths of an Ed25519 public key and signature, in bytes. */
+const KEY = 32;
+
+const SIGNATURE = 64;
+
 /** The longest message a signature is remembered for, in bytes. A membership change is a few hundred, and a longer one is checked each time. */
 const LONGEST = 2048;
 
@@ -42,6 +47,10 @@ export const memory = (most: number) => {
   };
 };
 
+/** Bytes of exactly this length. Anything else goes to the plain check and is never made a text, whatever its size. */
+const sized = (bytes: Uint8Array, length: number): boolean =>
+  bytes instanceof Uint8Array && bytes.length === length;
+
 /** One character for each byte, so two texts are equal only when their bytes are. */
 const textOf = (bytes: Uint8Array): string => String.fromCharCode(...bytes);
 
@@ -50,9 +59,13 @@ const points = memory(MOST);
 const signatures = memory(MOST);
 
 /** `isKey`, checked once for each key that is a point. */
-export const isKnownKey = (bytes: Uint8Array): boolean => points(textOf(bytes), () => isKey(bytes));
+export const isKnownKey = (bytes: Uint8Array): boolean =>
+  sized(bytes, KEY) ? points(textOf(bytes), () => isKey(bytes)) : isKey(bytes);
 
-/** `verifies`, checked once for each signature that is good. The lengths keep a byte from moving between the three parts. */
+/**
+ * `verifies`, checked once for each signature that is good. Only a signature and a key of their own lengths are remembered, so no byte can move between the
+ * three parts and pass as the same fact.
+ */
 export const verifiesOnce = (
   signature: Uint8Array,
   bytes: Uint8Array,
@@ -60,10 +73,10 @@ export const verifiesOnce = (
 ): boolean => {
   const check = () => verifies(signature, bytes, publicKey);
 
-  return bytes.length > LONGEST
-    ? check()
-    : signatures(
-        `${signature.length}:${publicKey.length}:${textOf(signature)}${textOf(publicKey)}${textOf(bytes)}`,
-        check,
-      );
+  return sized(signature, SIGNATURE) &&
+    sized(publicKey, KEY) &&
+    bytes instanceof Uint8Array &&
+    bytes.length <= LONGEST
+    ? signatures(textOf(signature) + textOf(publicKey) + textOf(bytes), check)
+    : check();
 };

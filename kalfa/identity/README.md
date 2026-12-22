@@ -432,6 +432,7 @@ again. After 8 lost races in a row the log is broken, and the call dies: no rule
 A host that replays the whole log on each read does not pay for the curve each time. `src/internal/proven.ts` remembers which signatures
 and key points already passed, each under all its exact bytes. It remembers no project and no refusal, so every replay still reads,
 decodes and applies each change. It lives in memory only, up to 4,096 signatures and as many keys; the oldest goes first.
+A replay reads in order, so a log with more than 4,096 changes finds none of them remembered and pays for every check on each read.
 
 A kept change that the project refuses is a broken row: `IdentityUnavailable` with reason `BadRow`, and the good part before it stays
 held. A log whose `append` answers another revision than the one expected breaks its contract, and the call dies naming both.

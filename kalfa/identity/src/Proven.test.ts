@@ -8,7 +8,7 @@ import { flipped, kept, sceneTexture } from "./History.test-support.ts";
 import { KeyId, publicKey } from "./Ids.ts";
 import * as Curve from "./internal/ed25519.ts";
 import { Held } from "./internal/held.ts";
-import { memory, verifiesOnce } from "./internal/proven.ts";
+import { isKnownKey, memory, verifiesOnce } from "./internal/proven.ts";
 import type { Kept } from "./Kept.ts";
 import { between, bytes, pairs, SEED } from "./Keys.test-support.ts";
 import { walksFor } from "./Ledger.test-support.ts";
@@ -97,7 +97,7 @@ it.effect.prop(
   { arbitrary: { runs: 5, seed: SEED } },
 );
 
-// V2. Plant: leave the key out of the fact; leave the lengths out of it (a byte moved from the signature to the key passes); keep a refusal.
+// V2. Plant: remember a key by its first 31 bytes; leave the key out of the fact; leave the lengths out of it (a byte moved from the signature to the key passes); keep a refusal.
 it.effect.prop(
   "V2 a remembered signature is good for its own signature, message and key alone: each changed part, and each byte moved between two parts, is refused as an unremembered check refuses it, and every refusal is checked again",
   { pair: pairs, other: pairs, message: bytes(24), at: between(0, 63), bit: between(0, 7) },
@@ -138,6 +138,12 @@ it.effect.prop(
         }
       }
 
+      for (const [index, byte] of key.entries()) {
+        const near = Uint8Array.from(key);
+        near[index] = byte ^ (1 << bit);
+        expect(isKnownKey(near), `a key with byte ${index} changed`).toBe(Curve.isKey(near));
+      }
+
       const long = new Uint8Array(2049).fill(at);
       const longSignature = yield* pair.sign(long);
       verifies.mockClear();
@@ -146,6 +152,71 @@ it.effect.prop(
       expect(verifies, "a long message is not remembered").toHaveBeenCalledTimes(2);
     }),
 );
+
+/** Lengths around each part's own, around the longest message remembered, and far past what one call can take as arguments. */
+const lengths = Arbitrary.all({
+  near: between(0, 130),
+  long: between(2040, 2056),
+  far: between(200_000, 300_000),
+});
+
+// V5. Plant: drop the length check of a key, or of either part in `verifiesOnce` (a RangeError escapes); drop the check that a part is bytes.
+it.effect.prop(
+  "V5 a key, a signature or a message of any length, or of no bytes at all, gets the plain check's answer and never throws, in a key id's decoding too",
+  { pair: pairs, message: bytes(24), length: lengths, fill: between(0, 255) },
+  ({ pair, message, length, fill }) =>
+    Effect.gen(function* () {
+      const signature = yield* pair.sign(message);
+      const key = publicKey(pair.key);
+      const same = (sig: Uint8Array, text: Uint8Array, by: Uint8Array, what: string) =>
+        expect(verifiesOnce(sig, text, by), what).toBe(Curve.verifies(sig, text, by));
+
+      // The good one is remembered first, so a value that only looks like it would find it.
+      same(signature, message, key, "the good one");
+
+      for (const size of Object.values(length)) {
+        const odd = new Uint8Array(size).fill(fill);
+        same(odd, message, key, `a signature of ${size}`);
+        same(signature, odd, key, `a message of ${size}`);
+        same(signature, message, odd, `a key of ${size}`);
+        expect(isKnownKey(odd), `a key point of ${size}`).toBe(Curve.isKey(odd));
+        const text = `ed25519:${Buffer.from(odd).toString("base64url")}`;
+        const id = Schema.decodeUnknownOption(KeyId)(text, { errors: "all" });
+        expect(Option.isSome(id), `a key id of ${size}`).toBe(Curve.isKey(odd));
+      }
+
+      // Past the types: a list of the very same numbers is no signature, no message and no key.
+      const list = (part: Uint8Array): Uint8Array => Reflect.apply(Array.from, Array, [part]);
+      same(list(signature), message, key, "a list for a signature");
+      same(signature, list(message), key, "a list for a message");
+      same(signature, message, list(key), "a list for a key");
+      expect(isKnownKey(list(key)), "a list for a key point").toBe(Curve.isKey(list(key)));
+    }),
+);
+
+it("V6 scenario: the memory of signatures holds 4,096 and then lets the oldest go", () => {
+  // scenario: the one limit the product sets; no drawn input says what it is. The curve is stood in for, since only what is asked counts here.
+  const signature = new Uint8Array(64);
+  const key = new Uint8Array(32);
+  const ask = (n: number) => {
+    verifies.mockClear();
+    verifiesOnce(signature, Uint8Array.of(n >> 8, n & 255), key);
+
+    return verifies.mock.calls.length;
+  };
+  verifies.mockReturnValue(true);
+
+  try {
+    for (let n = 0; n <= 4096; n++) {
+      expect(ask(n), `fact ${n} is new`).toBe(1);
+    }
+
+    expect(ask(1), "the oldest of the newest 4,096 is held").toBe(0);
+    expect(ask(0), "the one before it is not").toBe(1);
+  } finally {
+    verifies.mockRestore();
+  }
+});
 
 // V3. Plant: call `verifies` for either signature in `Project.ts`, or `isKey` in `Ids.ts`.
 it.effect.prop(
