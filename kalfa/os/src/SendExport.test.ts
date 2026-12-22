@@ -454,9 +454,11 @@ const saved = (ledger: Ledger["Service"], stream: string, rows: readonly Entry[]
         : tx.read(name, after, options),
     head: (name) => {
       const last = entries.at(-1);
-      return name === stream && last
-        ? { revision: last.revision, position: last.position }
-        : tx.head(name);
+      if (name !== stream) return tx.head(name);
+      return {
+        revision: last?.revision ?? Revision.make(0),
+        position: last?.position ?? Position.make(0),
+      };
     },
   }));
 };
@@ -669,7 +671,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: call a refusal beside a take broken history, and the file is unavailable. Let the saved step win, and it reads as answered.
+// Plants: call a refusal beside a take broken history, or one with no take, and the file is unavailable. Let the saved step win, and it reads as answered.
 it.effect.prop(
   "E28 a message a script took and then set aside reads as refused, whether its step was saved before or after that",
   draws,
@@ -684,7 +686,14 @@ it.effect.prop(
       const next = yield* f.settled(to, "two", two);
       const take = (yield* read(f.ledger, "os/takes"))[0]!;
       // This job's program is no script, so the refusal is written by hand. A held message is set aside after its step.
-      for (const at of [take.position + 1, next.position + 1]) {
+      const none = saved(f.ledger, "os/takes", []);
+      for (const [at, history] of [
+        [take.position + 1, f.ledger],
+        [next.position + 1, f.ledger],
+        // An earlier version saved no take. The job's own journal says that it took the message.
+        [step.position, none],
+        [next.position + 1, none],
+      ] as const) {
         const refusal = {
           ...take,
           stream: "os/refusals",
@@ -692,9 +701,22 @@ it.effect.prop(
           position: Position.make(at),
           body: { ...json(take.body), reason: "denied" },
         };
-        const reader = yield* f.reader([f.guest], saved(f.ledger, "os/refusals", [refusal]));
+        const reader = yield* f.reader([f.guest], saved(history, "os/refusals", [refusal]));
         check(yield* reader.files(), [f.place(refused("one"), one, refusal), next]);
         expect(yield* reader.results).toEqual(["refused", "answered"]);
+      }
+      // A refusal from before the job took the message is not a script's, so nothing of this sender's is shown.
+      const receipt = (yield* read(f.ledger, "os/sends"))[0]!;
+      const early = {
+        ...take,
+        stream: "os/refusals",
+        type: "refused",
+        position: Position.make(receipt.position + 1),
+        body: { ...json(take.body), reason: "denied" },
+      };
+      for (const history of [f.ledger, none]) {
+        const reader = yield* f.reader([f.guest], saved(history, "os/refusals", [early]));
+        yield* Effect.flip(reader.files());
       }
       expect(step.text).toBe("Your input one was answered.");
     }).pipe(Effect.scoped),
@@ -1140,6 +1162,8 @@ for (const [link, group] of Object.entries(links))
           "refusal before its take": patch("os/refusals", denial.id, (row) => ({
             ...row,
             id: lost.id,
+            // Between the receipt and the take, so only the order of these two is wrong.
+            position: Position.make(lost.position - 1),
             body: { ...json(lost.body), reason: "denied" },
           })),
           "refusal end": tail("os/refusals"),

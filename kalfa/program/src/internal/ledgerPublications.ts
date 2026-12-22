@@ -375,7 +375,7 @@ export function deliveryResult(
           throw new Error("invalid delivery evidence");
         return true;
       };
-      const taken = inputs.some(
+      const taking = inputs.find(
         (taking) =>
           same(taking.input, taking.position) &&
           shown(taking) &&
@@ -387,7 +387,8 @@ export function deliveryResult(
       const rejected = failures.filter(({ input, position }) => same(input, position));
       if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
       return Option.some({
-        taken,
+        taken: !!taking,
+        takenAt: taking?.position,
         answered: answers.find(shown)?.position,
         refused: rejected.find(shown)?.position,
         exited: !!exit,
