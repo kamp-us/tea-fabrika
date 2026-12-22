@@ -23,6 +23,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
+import { RoomPublication } from "./ExportRows.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -1276,7 +1277,7 @@ const spoken = (kind: (typeof Told.Type)["kind"], text: string) => {
 /** One job tells these events between two posts. Gives its rows in both files, and what the export logged. */
 const tell = Effect.fnUntraced(function* (
   draw: Parameters<typeof lab>[0],
-  events: readonly (typeof Told.Type | "no words")[],
+  events: readonly (typeof Told.Type | typeof RoomPublication.Type | "no words")[],
 ) {
   const f = yield* withJob(draw);
   f.telling.push(...events, { kind: "notice", text: "job-is-done" });
@@ -1392,6 +1393,40 @@ it.effect.prop(
       }
       for (const body of bodies) expect(body).not.toContain("quiet");
       expect(logged).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// A program's own words are never blank. A publication may be, and one saved earlier must not cost the room its file.
+// Plant: take the text of a publication from `RoomWords`; put the space after a result that has no text.
+it.effect.prop(
+  "E27 a publication with an empty or blank text keeps its row in both files, and a step then reads as its result alone",
+  {
+    ...inputs,
+    blank: Schema.Literals(["", " ", "\n", " \t"]),
+    result: RoomPublication.cases.step.fields.result,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const { blank, result } = draw;
+      const steps = [...new Set(["", blank])].map((text) => ({
+        _tag: "step" as const,
+        at: 5,
+        result,
+        text,
+      }));
+      const others = [
+        { _tag: "notice", at: 6, text: blank },
+        { _tag: "question", at: 7, question: "q1", text: blank },
+      ] as const;
+      // A program could not even save one that does not fit, and then nothing would ever come to wait for.
+      for (const one of [...steps, ...others])
+        expect(Schema.is(RoomPublication)(one), JSON.stringify(one)).toBe(true);
+      const { f, json, text } = yield* tell(draw, [...steps, ...others]);
+      expect(json).toMatchObject([...steps, ...others]);
+      expect(text).toHaveLength(json.length);
+      const end = "started by " + f.owner + ": " + result;
+      for (const [i] of steps.entries()) expect(String(text[i]!.line).slice(-end.length)).toBe(end);
     }).pipe(Effect.scoped),
   depth,
 );

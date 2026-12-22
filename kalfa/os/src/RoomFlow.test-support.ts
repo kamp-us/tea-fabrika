@@ -56,7 +56,7 @@ export const programFor = Effect.fnUntraced(function* (
   const starts: number[] = [];
   const inputs: unknown[] = [];
   const outputs: number[] = [];
-  const telling: (typeof Told.Type | "no words")[] = [];
+  const telling: (typeof Told.Type | typeof RoomPublication.Type | "no words")[] = [];
   const delivered = yield* Queue.unbounded<void>();
   const received = Effect.fnUntraced(function* (count: number) {
     while (inputs.length < count) yield* Queue.take(delivered);
@@ -126,6 +126,7 @@ export const programFor = Effect.fnUntraced(function* (
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
+              else if ("_tag" in one) yield* runtime.Program.emit(declaration, "published", one);
               else yield* runtime.Program.emit(declaration, "told", one);
         }),
     },
