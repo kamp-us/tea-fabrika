@@ -1,0 +1,468 @@
+import { expect, it } from "@effect/vitest";
+import { InboxLedger } from "@kalfa/program/ledger";
+import { Effect } from "effect";
+
+import {
+  type Answer,
+  flowAnswers,
+  flowReads,
+  flowSaves,
+  reach,
+  stepExits,
+  track,
+  world,
+} from "./Connections.test-support.ts";
+import { delivery } from "./node.test-support.ts";
+import { read } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+it.effect.prop(
+  "L1 a connection takes only what its source saved after the line, however late the room hears it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const cases = reach(
+        "just before",
+        "while undecided",
+        "before a newer line",
+        "a look before the line",
+        "last word",
+        "finished before",
+      );
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const c = [yield* f.step("box", "c"), "c"] as const;
+      const [first, second] = draw.order ? [b, c] : [c, b];
+      const before = yield* t.say("ada", a);
+      // The room is busy: the line is saved, the source speaks, and only then does the room answer the line.
+      const busy = yield* f.pause(flowSaves);
+      const reply = yield* f.type("ada", `@a: said -> @${first[1]}.check`);
+      if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+      yield* busy.reached;
+      const during = yield* t.say("noor", a);
+      yield* busy.release;
+      const { send } = yield* f.mail(reply.position);
+      const answer = yield* f.answered(send);
+      expect(answer).toMatchObject({ since: reply.position, result: { _tag: "connected" } });
+      expect(before).toBeLessThan(answer.since);
+      expect(during).toBeGreaterThan(answer.since);
+      expect(during).toBeLessThan(answer.position);
+      t.line("ada", a[0], "said", first[0], "check", answer.since);
+      cases.hit("just before");
+      cases.hit("while undecided");
+      if (draw.word % 2) yield* t.drain();
+      yield* t.say("ada", a);
+      yield* t.wire("noor", a, second);
+      cases.hit("before a newer line");
+      yield* t.say("noor", a);
+      if (draw.word % 3 === 0) yield* f.reopen;
+      expect((yield* t.drain()).sent).toBe(4);
+      expect(yield* f.told("ada", send)).toBe(
+        `connected @a: said -> @${first[1]}.check · starts with the next said`,
+      );
+      // A look stands before a line that stands before a word. The look leaves that word, or the line's connection would lose it.
+      const queue = yield* f.pause(flowSaves);
+      const early = yield* f.post({ _tag: "look" });
+      const next = yield* f.type("noor", `@a: said -> @${first[1]}.note { why: commit }`);
+      if (next._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(next)));
+      yield* queue.reached;
+      yield* t.say("ada", a);
+      yield* queue.release;
+      yield* f.ended(early.step);
+      yield* f.answered((yield* f.mail(next.position)).send);
+      t.line("noor", a[0], "said", first[0], "note", next.position);
+      cases.hit("a look before the line");
+      expect((yield* t.drain()).sent).toBe(7);
+      // The last word of a step is an event like any other. A line after it comes too late, and its sender hears so.
+      yield* t.wire("ada", a, second, "note", "done");
+      const exit = yield* f.pause(stepExits);
+      yield* t.say("noor", a, "end");
+      cases.hit("last word");
+      const late = yield* f.wire("noor", `@a: done -> @${first[1]}.check`);
+      const heard = yield* f.told("noor", late.send);
+      yield* exit.release;
+      expect(late.result).toEqual({ _tag: "refused", reason: "ended" });
+      const over =
+        "not connected · @a already finished. To check that commit, type " +
+        `@${first[1]} check --commit <commit>`;
+      expect(heard).toBe(over);
+      yield* f.until(
+        "the end of the source",
+        Effect.map(f.type("ada", "@a say --commit gone"), (r) =>
+          r._tag === "accepted" ? undefined : r,
+        ),
+      );
+      expect(yield* f.type("noor", `@a: done -> @${first[1]}.check`)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "ended", explanation: over },
+      });
+      cases.hit("finished before");
+      expect((yield* t.drain()).sent).toBe(8);
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L2 equal lines of two people make one connection, by whoever's line was saved first",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const [one, two] = draw.order ? (["ada", "noor"] as const) : (["noor", "ada"] as const);
+      const person = { ada: f.guest.actsFor, noor: f.host.actsFor };
+      const busy = yield* f.pause(flowSaves);
+      const text = "@a: said -> @b.check";
+      const replies = [yield* f.type(one, text), yield* f.type(two, text)];
+      yield* busy.reached;
+      yield* busy.release;
+      const [won, lost] = yield* Effect.forEach(replies, (reply) =>
+        reply._tag === "accepted"
+          ? Effect.flatMap(f.mail(reply.position), ({ send }) => f.answered(send))
+          : Effect.die(new Error(JSON.stringify(reply))),
+      );
+      expect(won!.since).toBeLessThan(lost!.since);
+      expect(won!.result).toMatchObject({ _tag: "connected" });
+      expect(lost!.result).toEqual({ _tag: "present", connection: won!.number });
+      expect(yield* f.told(two, lost!.send)).toBe(`${person[one]} already connected ${text}`);
+      t.line(one, a[0], "said", b[0], "check", won!.since);
+      // The same work with another mapping or limit is not a second connection.
+      for (const other of [
+        text + " { commit: commit }",
+        text + " max 2 then -> @b.note { why: commit }",
+      ]) {
+        const answer = yield* f.wire(two, other);
+        expect(answer.result).toEqual({ _tag: "overlap", connection: won!.number });
+        expect(yield* f.told(two, answer.send)).toBe(
+          `not connected · already connected as ${text}, by ${person[one]}. That one stays.`,
+        );
+      }
+      const pair = yield* f.wire(one, "@a: failed -> @b.pair { one: commit, two: commit }");
+      expect(
+        (yield* f.wire(two, "@a: failed -> @b.pair { two: commit, one: commit }")).result,
+      ).toEqual({
+        _tag: "present",
+        connection: pair.number,
+      });
+      yield* t.say(two, a);
+      expect((yield* t.drain()).sent).toBe(1);
+      // The first one is removed while the room checks the next equal line. Nothing is there any more, so that one connects.
+      const checking = yield* f.pause(flowSaves);
+      const again = yield* f.type(two, text);
+      if (again._tag !== "accepted") return yield* Effect.die(new Error("not accepted"));
+      yield* checking.reached;
+      const reading = yield* f.pause(flowReads);
+      yield* checking.release;
+      yield* reading.reached;
+      yield* t.remove({ ...won!, at: won!.since });
+      yield* reading.release;
+      const { send } = yield* f.mail(again.position);
+      const next = yield* f.answered(send);
+      expect(next.result).toMatchObject({ _tag: "connected" });
+      t.line(two, a[0], "said", b[0], "check", next.since);
+      yield* t.say(one, a);
+      expect((yield* t.drain()).sent).toBe(2);
+      // The same words, about another process.
+      yield* f.type("noor", "@b quit");
+      const newer = [yield* f.renew("box", "b"), "b"] as const;
+      yield* t.wire(one, a, newer);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L3 a removed connection stays removed, and only a new line starts another",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const who = draw.order ? "ada" : "noor";
+      const text = "@a: said -> @b.check";
+      const key = delivery("once");
+      yield* t.say(who, a);
+      const first = yield* f.wire(who, text, key);
+      t.line(who, a[0], "said", b[0], "check", first.at);
+      yield* t.say(who, a);
+      expect((yield* t.drain()).sent).toBe(1);
+      const heard = draw.word % 2 === 0;
+      // A word it did not hear before it was removed is not sent either.
+      if (heard) yield* t.say(who, a);
+      yield* t.remove(first);
+      const saved = yield* f.record;
+      expect(yield* f.wire(who, text, key)).toEqual(first);
+      yield* f.reopen;
+      expect(yield* f.wire(who, text, key)).toEqual(first);
+      expect(yield* f.record).toEqual(saved);
+      yield* t.say(who, a);
+      expect((yield* t.drain()).sent).toBe(1);
+      const again = yield* t.wire(who, a, b);
+      expect(again.number).toBeGreaterThan(first.number);
+      expect(again.since).toBe(again.at);
+      expect((yield* t.drain()).sent).toBe(1);
+      yield* t.say(who, a);
+      expect((yield* t.drain()).sent).toBe(2);
+      // The host stops before the room knows it answered. The connection is removed before the line runs again.
+      const row = yield* f.pause(flowAnswers);
+      const lost = yield* f.type(who, "@a: said -> @b.note { why: commit }");
+      if (lost._tag !== "accepted") return yield* Effect.die(new Error("not accepted"));
+      yield* row.reached;
+      const [{ number }] = (yield* f.answers).slice(-1) as [Answer];
+      yield* f.close;
+      yield* f.remove(number);
+      yield* f.open;
+      yield* t.say(who, a);
+      expect((yield* t.drain()).sent).toBe(3);
+      expect((yield* f.answers).filter((one) => one.since === lost.position)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L4 a room stopped at any place answers a line once and sends each event once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const cases = reach("line", "check", "row", "choice", "send", "busy source");
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const targets = [
+        [yield* f.step("box", "b"), "b"],
+        [yield* f.step("box", "c"), "c"],
+      ] as const;
+      const spots = ["line", "check", "row"] as const;
+      const turn = draw.word % 3;
+      for (const spot of [...spots.slice(turn), ...spots.slice(0, turn)]) {
+        const to = targets[spot === "check" ? 1 : 0];
+        const input = spot === "row" ? "note" : "check";
+        const line = yield* f.pause(flowSaves);
+        const text =
+          `@a: said -> @${to[1]}.${input}` + (input === "note" ? " { why: commit }" : "");
+        const reply = yield* f.type("ada", text);
+        if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+        yield* line.reached;
+        if (spot !== "line") {
+          const at = yield* f.pause(spot === "row" ? flowAnswers : flowReads);
+          yield* line.release;
+          yield* at.reached;
+        }
+        yield* t.say("noor", a);
+        yield* f.reopen;
+        const { send } = yield* f.mail(reply.position);
+        const answer = yield* f.answered(send);
+        expect(answer).toMatchObject({ since: reply.position, result: { _tag: "connected" } });
+        t.line("ada", a[0], "said", to[0], input, reply.position);
+        cases.hit(spot);
+      }
+      yield* t.drain();
+      const { id } = yield* f.flow;
+      for (const [spot, place] of [
+        ["choice", "os/handoffs"],
+        ["send", "os/sends"],
+      ] as const) {
+        yield* t.say("ada", a);
+        const stop = yield* f.pause((stream, type) => stream === place && type !== "read");
+        const { step } = yield* f.post({ _tag: "look" });
+        yield* stop.reached;
+        yield* f.reopen;
+        yield* f.ended(step);
+        yield* t.drain();
+        cases.hit(spot);
+      }
+      expect(id).toBe((yield* f.flow).id);
+      // The source speaks inside every read of the check, and says its last word there.
+      const line = yield* f.pause(flowSaves);
+      const reply = yield* f.type("ada", `@a: done -> @b.check`);
+      if (reply._tag !== "accepted") return yield* Effect.die(new Error("not accepted"));
+      yield* line.reached;
+      let gate = yield* f.pause(flowReads);
+      yield* line.release;
+      for (const verb of ["say", "say", "say", "end"] as const) {
+        yield* gate.reached;
+        yield* t.say("noor", a, verb);
+        if (verb === "end") break;
+        const next = yield* f.pause(flowReads);
+        yield* gate.release;
+        gate = next;
+      }
+      yield* gate.release;
+      const { send } = yield* f.mail(reply.position);
+      expect((yield* f.answered(send)).result).toMatchObject({ _tag: "connected" });
+      t.line("ada", a[0], "done", targets[0][0], "check", reply.position);
+      cases.hit("busy source");
+      yield* t.drain();
+      const inbox = yield* read(f.ledger, InboxLedger.streamOf((yield* f.flow).name));
+      expect(new Set(inbox.map((row) => row.id)).size).toBe(inbox.length);
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L5 a new process under an old name takes no part in the old one's connection",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const c = [yield* f.step("box", "c"), "c"] as const;
+      yield* t.wire("ada", a, b);
+      yield* t.wire("noor", c, b, "note");
+      yield* t.say("noor", a);
+      yield* t.say("ada", c);
+      expect((yield* t.drain()).sent).toBe(2);
+      const newA = [yield* f.renew("box", "a"), "a"] as const;
+      yield* t.say("ada", newA);
+      if (draw.order) yield* f.reopen;
+      expect((yield* t.drain()).sent).toBe(2);
+      yield* t.wire("ada", newA, b);
+      yield* t.say("ada", newA);
+      expect((yield* t.drain()).sent).toBe(3);
+      const newB = [yield* f.renew("box", "b"), "b"] as const;
+      yield* t.say("noor", newA);
+      yield* t.say("noor", c);
+      // Both sends name the process that is gone. The new one hears nothing.
+      for (let i = 0; i < 3; i++) yield* f.look();
+      const [, , , ...last] = yield* f.sends;
+      expect(last.map(({ to }) => to.id)).toEqual([b[0].id, b[0].id]);
+      expect(last.every(({ decision }) => decision._tag !== "accepted")).toBe(true);
+      yield* t.wire(draw.order ? "ada" : "noor", c, newB);
+      yield* t.say("ada", c);
+      yield* f.look();
+      const got = yield* f.until(
+        "a word at the new process",
+        Effect.sync(() => f.heard.filter(({ child }) => child === newB[0].id).at(0)),
+      );
+      expect(got).toMatchObject({ input: "check", commit: "c6" });
+      expect(f.heard.filter(({ child }) => child === newB[0].id)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L6 a break in use ends a contributor's connection for good, and only the one send of an event's sender",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const cases = reach("author", "pressed Enter", "before the answer", "sender");
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const c = [yield* f.step("box", "c"), "c"] as const;
+      const d = [yield* f.step("box", "d"), "d"] as const;
+      // Ada is the only author of one line, and stands first or second behind another.
+      yield* t.wire("ada", a, b);
+      yield* t.wire(draw.order ? "byAda" : "byNoor", a, b, "note");
+      yield* t.wire("noor", a, c);
+      yield* t.say("noor", a);
+      yield* t.say("ada", a);
+      expect(yield* t.drain()).toEqual({ sent: 6, refused: 0 });
+      // Whatever was said and not heard before the break ends with it, and so does everything after.
+      yield* t.say("noor", a);
+      yield* t.say("ada", a);
+      yield* t.lose;
+      const back = draw.word % 2 === 0;
+      if (back) yield* f.regain;
+      if (draw.word % 3 === 0) yield* f.reopen;
+      yield* t.say("noor", a);
+      expect(yield* t.drain()).toEqual({ sent: 8, refused: 1 });
+      cases.hit("author");
+      cases.hit("pressed Enter");
+      cases.hit("sender");
+      if (!back) yield* f.regain;
+      yield* t.say("ada", a);
+      yield* t.say("noor", a);
+      expect(yield* t.drain()).toEqual({ sent: 10, refused: 1 });
+      // A line is a new choice. A break before the room answers it refuses that line.
+      yield* t.wire("ada", a, d);
+      const busy = yield* f.pause(flowSaves);
+      const reply = yield* f.type("ada", "@a: said -> @d.note { why: commit }");
+      if (reply._tag !== "accepted") return yield* Effect.die(new Error("not accepted"));
+      yield* busy.reached;
+      yield* t.lose;
+      yield* f.regain;
+      yield* busy.release;
+      const { send } = yield* f.mail(reply.position);
+      expect((yield* f.answered(send)).result).toEqual({ _tag: "refused", reason: "denied" });
+      cases.hit("before the answer");
+      yield* t.say("ada", a);
+      expect(yield* t.drain()).toEqual({ sent: 11, refused: 1 });
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W1 while the room says nothing is left, one of the streams it names grows with everything that can change that",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      const who = draw.order ? "ada" : "noor";
+      const grows = Effect.fnUntraced(function* <A, E, R>(
+        change: Effect.Effect<A, E, R>,
+        said: string,
+      ) {
+        const { said: first, heads } = yield* f.peek();
+        expect(first).toBe("nothing");
+        const saved = yield* change;
+        const next = yield* f.peek();
+        expect([...heads].some(([name, revision]) => next.heads.get(name) !== revision)).toBe(true);
+        expect(next.said).toBe(said);
+        return saved;
+      });
+      const first = yield* grows(t.wire(who, a, b), "nothing");
+      for (let i = 0; i <= draw.word % 2; i++) {
+        yield* grows(t.say("noor", a), "work");
+        yield* t.drain();
+      }
+      yield* grows(t.lose, "nothing");
+      yield* grows(f.regain, "nothing");
+      yield* grows(t.remove(first), "nothing");
+      if (draw.order) yield* t.wire(who, a, b);
+      // A word that no connection takes is no work, and a line for it starts with the next one.
+      yield* t.say("noor", a, "fail");
+      yield* grows(t.wire("noor", a, b, "check", "failed"), "nothing");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect("W2 a room that owes a send never says nothing is left, and sends it once", () =>
+  Effect.gen(function* () {
+    const f = yield* world({ id: 3, word: 2, order: true });
+    const t = track(f);
+    const a = [yield* f.step("box", "a"), "a"] as const;
+    const b = [yield* f.step("box", "b"), "b"] as const;
+    yield* t.wire("ada", a, b);
+    f.away(b[0].id);
+    yield* t.say("ada", a);
+    for (let i = 0; i < 2; i++) {
+      yield* f.look();
+      expect((yield* f.peek()).said).toBe("blocked");
+    }
+    expect(yield* f.sends).toEqual([]);
+    f.away();
+    yield* f.until(
+      "the end of what the room owes",
+      Effect.andThen(
+        f.look(),
+        Effect.map(f.peek(), ({ said }) => (said === "nothing" ? true : undefined)),
+      ),
+    );
+    expect(yield* t.drain()).toEqual({ sent: 1, refused: 0 });
+  }).pipe(Effect.scoped),
+);

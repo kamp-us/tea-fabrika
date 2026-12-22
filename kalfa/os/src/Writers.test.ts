@@ -1,3 +1,6 @@
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Membership, readOrigin } from "@kalfa/identity";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
@@ -9,6 +12,20 @@ import { Host } from "./index.ts";
 import { joined } from "./Startup.test-support.ts";
 import { fixture as projectFixture } from "./Tree.test-support.ts";
 import { projectWriter, provider, writer } from "./Writers.ts";
+
+/** Every stream name under `os/` in the product code of this repo, read from the code itself. */
+const repo = join(import.meta.dirname, "../../..");
+const named = new Set(
+  ["kalfa/*/src/**/*.ts", "fabrikalfa/*/src/**/*.ts"]
+    .flatMap((pattern) => globSync(pattern, { cwd: repo }))
+    .filter((file) => !/\.test(-support)?\.ts$/u.test(file))
+    .flatMap((file) => [
+      ...readFileSync(join(repo, file), "utf8").matchAll(/["'`](os\/[a-z][a-z-]*)/gu),
+    ])
+    .map(([, name]) => name!),
+);
+/** These say themselves who may write a row, with an admission of their own. A new one is named here on purpose. */
+const open = ["os/tree"];
 
 const refresh = { _tag: "refresh" };
 const watch = Program.make("watch").pipe(
@@ -130,6 +147,40 @@ it.effect.prop(
           expect(Result.isFailure(writer({ ...incoming, metadata: slots }, false))).toBe(true);
         }
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L10 only the project saves its own records, in every stream the code names",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        installed: { caller },
+      } = yield* fixture(draw);
+      const { runner, client } = yield* provider([watch], [caller]);
+      const streams = [...named].filter((name) => !open.includes(name));
+      // The names come from the code, so the law first shows that it found the ones it is about.
+      expect(streams).toEqual(expect.arrayContaining(["os/connections", "os/sends", "os/steps"]));
+      expect([...named]).toEqual(expect.arrayContaining(open));
+      for (const name of [...streams, "os/new" + draw.id])
+        for (const stream of [name, `${name}/a${draw.name}`]) {
+          const key = EntryId.make(stream.replaceAll("/", ":"));
+          for (const type of ["decision", "removed"]) {
+            const entry = { type, body: null, metadata: { writer: { _tag: "runner" } } };
+            const answer = yield* Effect.result(client.append(stream, key, entry));
+            expect([stream, answer._tag]).toEqual([stream, "Failure"]);
+            const inside = yield* Effect.result(
+              client.transaction((tx) => Result.getOrThrow(tx.append(stream, key, entry))),
+            );
+            expect([stream, inside._tag]).toEqual([stream, "Failure"]);
+          }
+          expect(yield* rows(client, stream)).toEqual([]);
+          if (stream.startsWith("os/startup")) continue;
+          yield* runner.append(stream, key, { type: "decision", body: null });
+          expect(yield* rows(client, stream)).toHaveLength(1);
+        }
     }).pipe(Effect.scoped),
   depth,
 );

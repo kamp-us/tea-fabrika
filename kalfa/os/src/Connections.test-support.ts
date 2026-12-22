@@ -1,0 +1,739 @@
+import { expect } from "@effect/vitest";
+import type { Sender } from "@kalfa/identity";
+import { type Entry, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { STREAM as grants } from "@kalfa/permissions/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import {
+  type Array,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import { readersOf } from "./Access.ts";
+import { type Fabsh, Script, SendDoor, Tree } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
+import { build, native, root as packs, script } from "./Pack.test-support.ts";
+import { roomName } from "./Pause.ts";
+import { facts, mailOf } from "./RoomFlow.test-support.ts";
+import { roomHost } from "./RoomFlow.ts";
+import { oldest } from "./RoomTurn.ts";
+import { promptStarts, startRow } from "./ScriptStarts.ts";
+import { id, read } from "./Send.test-support.ts";
+import { commands, digest, keyOf, placeMail, ScriptHost } from "./Send.ts";
+import { fixture } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+type Draw = Parameters<typeof fixture>[0];
+type Chain = Array.NonEmptyReadonlyArray<Sender>;
+const Row = Schema.Struct({
+  send: ProcessLedger.Addressed.fields.send,
+  since: Schema.Int,
+  contributors: Schema.Json,
+  result: Schema.JsonObject,
+});
+/** A saved answer to a line, read as plain data and never by the code under test. */
+export type Answer = typeof Row.Type & { readonly number: number; readonly position: number };
+const Sent = Schema.Struct({
+  send: ProcessLedger.Addressed.fields.send,
+  to: Schema.Struct({ id: Schema.String }),
+  senders: Schema.Json,
+  decision: Schema.Struct({ _tag: Schema.String }),
+});
+
+/** `box` says what it is told to say. `retry` passes one word on, and spends one of its rounds for each word that failed. */
+const programs = Effect.fnUntraced(function* (rounds: number) {
+  const heard: { child: string; id: string; input: string; commit: string; senders: unknown }[] =
+    [];
+  const word = Schema.Struct({ commit: Schema.String });
+  const none = Schema.Struct({});
+  const declaration = Program.make("box", {
+    args: {},
+    inputs: {
+      say: word.annotate({ actions: [] }),
+      fail: word.annotate({ actions: [] }),
+      end: word.annotate({ actions: [] }),
+      quit: none.annotate({ actions: [] }),
+      crash: none.annotate({ actions: [] }),
+      check: word.annotate({ actions: [] }),
+      pass: word.annotate({ actions: [] }),
+      review: word.annotate({ actions: ["review"] }),
+      note: Schema.Struct({ why: Schema.String }).annotate({ actions: [] }),
+      pair: Schema.Struct({ one: Schema.String, two: Schema.String }).annotate({ actions: [] }),
+    },
+    events: {
+      said: word,
+      failed: word,
+      done: word.annotate({ final: true }),
+      stopped: none.annotate({ final: true }),
+    },
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const hear = Effect.fnUntraced(function* (input: string, commit: string) {
+    const { id, metadata } = yield* Program.Step;
+    const child = (yield* ProcessLedger.Recipient)!;
+    heard.push({ child, id, input, commit, senders: metadata.identity });
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      say: (data) => Program.emit(declaration, "said", data),
+      fail: (data) => Program.emit(declaration, "failed", data),
+      end: (data) => Program.emit(declaration, "done", data),
+      quit: () => Program.emit(declaration, "stopped", {}),
+      crash: () => Effect.die("crashed"),
+      check: ({ commit }) => hear("check", commit),
+      review: ({ commit }) => hear("review", commit),
+      note: ({ why }) => hear("note", why),
+      pair: ({ one }) => hear("pair", one),
+      pass: (data) =>
+        Effect.andThen(hear("pass", data.commit), Program.emit(declaration, "said", data)),
+    },
+  });
+  const pack = yield* build([
+    native("box", { declaration, implementation }),
+    script(
+      "relay",
+      [
+        "from . use box",
+        "inputs go inner.pass",
+        "outputs over {}",
+        "box as inner",
+        "@inner: said -> told",
+        "@inner: failed -> told",
+        "@inner: done -> told",
+        "@inner: stopped -> over!",
+      ].join("\n"),
+    ),
+    script(
+      "retry",
+      [
+        "from . use box",
+        "inputs go inner.pass",
+        "       fail inner.fail",
+        "outputs over {}",
+        "box as inner",
+        "@inner: said -> told",
+        `@inner: failed -> @inner.check max ${rounds} then -> told`,
+        "@inner: done -> told",
+        "@inner: stopped -> over!",
+      ].join("\n"),
+    ),
+    script("catalog", "from . use box, relay, retry"),
+  ]);
+  return { pack, heard };
+});
+
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+/** Wait for saved work, never for time. A wait that sees nothing says what it missed. */
+const until = Effect.fnUntraced(function* <A, E, R>(
+  what: string,
+  look: Effect.Effect<A | undefined, E, R>,
+) {
+  for (let turn = 0; turn < 3000; turn++) {
+    const found = yield* look;
+    if (found !== undefined) return found;
+    yield* Effect.yieldNow;
+    // A script reads its steps on the recheck clock. The room does not.
+    if (turn % 100 === 99) yield* TestClock.adjust(recheck);
+  }
+  return yield* Effect.die(new Error("never saw " + what));
+});
+
+/** One room with real steps, two people and an agent. Each look is asked for by hand, as the host's watcher will ask for it. */
+export const world = Effect.fnUntraced(function* (
+  draw: Draw,
+  /** A ledger of its own for each host, on one file. Without it, every host shares the one in memory. */
+  file?: (
+    seeded: Ledger["Service"],
+    executable: (start: ProcessLedger.Starting) => Program.Any | undefined,
+  ) => Effect.Effect<Ledger["Service"], never, Scope.Scope>,
+) {
+  const rounds = 1 + (draw.word % 3);
+  const { pack, heard } = yield* programs(rounds);
+  let current: ReturnType<typeof roomHost> | undefined;
+  const f = yield* fixture(draw, [], undefined, (start) => current?.executable(start));
+  const people = {
+    ada: [f.guest],
+    noor: [f.host],
+    // A line can have an author and somebody else who pressed Enter.
+    byAda: [f.guest, f.host],
+    byNoor: [f.host, f.guest],
+  } as const;
+  const roomId = "room" + draw.id;
+  const path = "/public/" + f.name;
+  yield* f.add("public", roomId, f.name, "own");
+  for (const who of [f.me, f.them])
+    for (const relation of ["reader", "writer", "user"]) yield* f.grant(roomId, relation, who);
+  yield* f.seal(roomId, f.me);
+  for (const change of pack.changes) yield* f.change(change);
+  const tree = yield* f.browser([f.host]);
+  const plan = yield* Script.prepare(pack, packs, "catalog").pipe(
+    Effect.provideService(Tree, tree),
+  );
+  const options: Fabsh = {
+    packs: new Map([["sample", pack]]),
+    script: ({ name }) => Effect.succeed(plan.imports.get(packs + "/" + name)!.declaration),
+  };
+  const computer = { project: f.project, place: f.computer };
+  const root = id();
+  let store = f.ledger;
+  /** A step no message can reach now. It has not ended. */
+  let away: string | undefined;
+  interface Pause {
+    readonly match: (stream: string, type: string) => boolean;
+    readonly reached: Deferred.Deferred<void>;
+    readonly gate: Deferred.Deferred<void>;
+  }
+  let pauses: Pause[] = [];
+  const at = Effect.fnUntraced(function* (stream: string, type: string) {
+    const found = pauses.find(({ match }) => match(stream, type));
+    if (!found) return;
+    yield* Deferred.succeed(found.reached, undefined);
+    yield* Deferred.await(found.gate);
+    pauses = pauses.filter((one) => one !== found);
+  });
+  /** Every write of the host passes here. A law can stop the host just before a row, or just after a transaction. */
+  const source = Ledger.of({
+    append: (stream, key, entry, settings) =>
+      Effect.andThen(
+        at(stream, entry.type),
+        Effect.suspend(() => store.append(stream, key, entry, settings)),
+      ),
+    transaction: (step) =>
+      Effect.suspend(() => {
+        const passed: [string, string][] = [];
+        return store
+          .transaction((tx) => {
+            passed.length = 0;
+            return step({
+              ...tx,
+              read: (stream, ...rest) => {
+                passed.push([stream, "read"]);
+                return tx.read(stream, ...rest);
+              },
+              append: (stream, key, entry, ...rest) => {
+                passed.push([stream, entry.type]);
+                return tx.append(stream, key, entry, ...rest);
+              },
+            });
+          })
+          .pipe(Effect.tap(() => Effect.forEach(passed, ([stream, type]) => at(stream, type))));
+      }),
+    read: (...args) => store.read(...args),
+    wait: (...args) => store.wait(...args),
+    follow: (...args) => store.follow(...args),
+    streams: (...args) => store.streams(...args),
+  });
+  const raw = Context.make(Ledger, source);
+  const connect = Effect.fnUntraced(function* (rooms: ReturnType<typeof roomHost>, chain: Chain) {
+    const { runner } = yield* stamped(raw, chain);
+    const reachable: typeof rooms = {
+      ...rooms,
+      executable: (from) => (from.id === away ? undefined : rooms.executable(from)),
+    };
+    const p = commands(runner, computer, chain, rooms.programs, root, raw, reachable);
+    const { sendDoor } = yield* f.bind(chain, source);
+    return { p, runner, sendDoor };
+  });
+  const seeded = f.ledger;
+  const start = Effect.fnUntraced(function* () {
+    if (file) store = yield* file(seeded, (from) => current?.executable(from));
+    const { runner } = yield* stamped(raw, people.noor);
+    const rooms = roomHost(
+      { programs: plan.programs, versions: plan.versions, computer },
+      runner,
+      root,
+      raw,
+    );
+    current = rooms;
+    const { p } = yield* connect(rooms, people.noor);
+    const tree = yield* f.browser(people.noor, source);
+    yield* rooms
+      .recover(p.sendFrom, p.scripts)
+      .pipe(
+        Effect.provideService(ScriptHost, p.scripts),
+        Effect.provideService(Tree, tree),
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, runner),
+      );
+    return rooms;
+  });
+  const outer = yield* Effect.scope;
+  type Who = keyof typeof people;
+  let scope = yield* Scope.fork(outer);
+  let rooms = yield* start().pipe(Scope.provide(scope));
+  const close = Effect.suspend(() => {
+    pauses = [];
+    return Scope.close(scope, Exit.void);
+  });
+  const open = Effect.gen(function* () {
+    scope = yield* Scope.fork(outer);
+    // A step cut short runs again before the host is up. One that never ends must fail its law, not hold it.
+    const host = yield* start().pipe(Scope.provide(scope), Effect.forkIn(outer));
+    rooms = yield* Effect.flatten(
+      until(
+        "the host up again",
+        Effect.sync(() => host.pollUnsafe()),
+      ),
+    ).pipe(Effect.onInterrupt(() => Fiber.interrupt(host)));
+  });
+  /** A person's prompt stays open while the host restarts. */
+  const prompts = new Map<Who, Effect.Success<ReturnType<typeof newPrompt>>>();
+  const promptAs = Effect.fnUntraced(function* (who: Who) {
+    const prompt = prompts.get(who) ?? (yield* newPrompt(who));
+    prompts.set(who, prompt);
+    return prompt;
+  });
+  const newPrompt = Effect.fnUntraced(function* (who: Who) {
+    const { p, sendDoor } = yield* connect(rooms, people[who]);
+    const prompt = yield* p
+      .fabsh(options)
+      .prompt(path)
+      .pipe(Effect.provideService(SendDoor, sendDoor), Scope.provide(outer));
+    yield* prompt.line("from /packs/sample use box, relay, retry");
+    return prompt;
+  });
+  /** Type a line. The reply is the prompt's own. */
+  const type = Effect.fnUntraced(function* (who: Who, line: string, key?: Program.DeliveryId) {
+    const prompt = yield* promptAs(who);
+    return yield* prompt.line(line, key);
+  });
+  const starting = Effect.map(
+    Effect.suspend(() => facts(store)),
+    (rows) => rows.filter((e) => e.type === "starting"),
+  );
+  const flowId = Effect.map(starting, (rows) =>
+    rows
+      .flatMap((e) =>
+        e.stream === ProcessLedger.streamOf(roomName(roomId))
+          ? [Schema.decodeUnknownSync(Schema.Struct({ id: Process.Id }))(e.body).id]
+          : [],
+      )
+      .at(0),
+  );
+  let steps = 0;
+  /** Start a step and wait for the room's answer. It gives the new process. */
+  const step = Effect.fnUntraced(function* (program: "box" | "relay" | "retry", alias: string) {
+    const reply = yield* type("noor", `${program} as ${alias}`);
+    if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+    steps++;
+    const rows = yield* until(
+      "the start of the step",
+      Effect.map(read(store, "os/steps"), (all) =>
+        all.length >= steps ? all.map(({ body }) => body) : undefined,
+      ),
+    );
+    const { result } = Schema.decodeUnknownSync(
+      Schema.Struct({
+        result: Schema.Struct({ to: Schema.Struct({ name: Process.Name, id: Process.Id }) }),
+      }),
+    )(rows.at(-1));
+    return result.to;
+  });
+  /** Start a step under a name that another process had, as soon as that one is gone. */
+  const renew = Effect.fnUntraced(function* (program: "box" | "relay" | "retry", alias: string) {
+    yield* until(
+      "the name to be free",
+      Effect.map(type("noor", `@${alias} quit`), (reply) =>
+        reply._tag === "accepted" ? undefined : reply,
+      ),
+    );
+    return yield* step(program, alias);
+  });
+  const flow = Effect.gen(function* () {
+    const owner = yield* until("the room's flow", flowId);
+    return { name: roomName(roomId), id: owner, computer: f.computer, room: roomId };
+  });
+  const record = Effect.flatMap(flow, (to) => read(store, "os/connections/" + to.id));
+  const answers = Effect.map(record, (rows) =>
+    rows.flatMap((row): Answer[] =>
+      row.type === "decision"
+        ? [
+            {
+              ...Schema.decodeUnknownSync(Row)(row.body),
+              number: row.revision,
+              position: row.position,
+            },
+          ]
+        : [],
+    ),
+  );
+  /** Wait for the room's answer to one accepted line. */
+  const answered = Effect.fnUntraced(function* (send: { issuer: string; local: string }) {
+    return yield* until(
+      "the room's answer to the line",
+      Effect.map(answers, (rows) =>
+        rows.find((r) => r.send.issuer === send.issuer && r.send.local === send.local),
+      ),
+    );
+  });
+  const mail = Effect.fnUntraced(function* (position: number) {
+    const to = yield* flow;
+    const rows = yield* read(store, InboxLedger.streamOf(to.name));
+    return mailOf(rows.find((row) => row.position === position)!);
+  });
+  /** Type a connection, and give the saved answer once the room has it. */
+  const wire = Effect.fnUntraced(function* (who: Who, line: string, key?: Program.DeliveryId) {
+    const reply = yield* type(who, line, key);
+    if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+    const { send } = yield* mail(reply.position);
+    return { ...(yield* answered(send)), at: reply.position };
+  });
+  let serial = 0;
+  /** Put one message in the room's inbox as a host does, past every check of a prompt. */
+  const post = Effect.fnUntraced(function* (message: Schema.Json) {
+    const to = yield* flow;
+    const senders = people.noor;
+    const readers = readersOf(senders);
+    const send = { issuer: root, local: delivery("raw" + serial++) };
+    const request = {
+      send,
+      project: f.project,
+      home: f.computer,
+      requester: readers[0],
+      senders: readers,
+      to,
+    };
+    const claim = { ...request, fingerprint: yield* digest({ ...request, message }) };
+    const { runner } = yield* stamped(Context.make(Ledger, store), senders);
+    const { entry, position } = yield* runner.transaction((tx) => {
+      const decision = placeMail(tx, claim, to, message, { flow: { send, to } });
+      const body = { ...claim, decision };
+      Result.getOrThrow(tx.append("os/sends", keyOf(send), { type: "decision", body }));
+      return decision;
+    });
+    return { send, step: Program.DeliveryId.make(entry), position };
+  });
+  /** The seam the host's watcher replaces: one empty message, and the end of the step it starts. */
+  const look = Effect.fnUntraced(function* () {
+    const { step, position } = yield* post({ _tag: "look" });
+    yield* ended(step);
+    return position;
+  });
+  /** What the host's watcher will ask: the room's own answer, without a turn. */
+  const peek = Effect.fnUntraced(function* () {
+    const to = yield* flow;
+    const { project } = f;
+    const executable = (from: ProcessLedger.Starting) => rooms.executable(from);
+    const { blocked, event, review, streams } = yield* oldest(
+      { ledger: store, project, executable },
+      to,
+    );
+    const heads = yield* store.transaction(
+      (tx) => new Map(streams.map((stream) => [stream, tx.head(stream).revision])),
+    );
+    return { said: event || review ? "work" : blocked ? "blocked" : "nothing", heads };
+  });
+  /** Wait until the room is done with one message. */
+  const ended = Effect.fnUntraced(function* (step: Program.DeliveryId) {
+    const to = yield* flow;
+    yield* until(
+      "the end of the look",
+      store
+        .transaction((tx) => ({
+          end: ProcessLedger.readStepPosition(tx, to.name, to.id, step),
+        }))
+        .pipe(
+          Effect.flatMap(({ end }) => end),
+          Effect.map(Option.getOrUndefined),
+        ),
+    );
+  });
+  /** What the sender of one line reads, once the room has answered it. */
+  const told = Effect.fnUntraced(function* (who: Who, send: Answer["send"]) {
+    const { p, sendDoor } = yield* connect(rooms, people[who]);
+    const { read: pin } = yield* (yield* f.browser(people[who], source)).open(path);
+    // As a prompt does: it remembers its own line, reads the answer and hands its window one row that only this reader sees.
+    const to = yield* flow;
+    const rows = yield* Effect.map(read(store, InboxLedger.streamOf(to.name)), (all) =>
+      all.map(mailOf),
+    );
+    const { message } = rows.find(({ send: { local } }) => local === send.local)!;
+    const starts = promptStarts();
+    const request = {
+      source: "",
+      range: { start: 0, end: 0 },
+      room: pin,
+      message,
+      selections: [],
+      endpoints: [],
+      shared: true as const,
+      to,
+    };
+    starts.remember(p.starts, send, request);
+    const [report] = yield* starts.read(pin, false).pipe(Effect.provideService(SendDoor, sendDoor));
+    const row = report && startRow(pin, who, report);
+    return row?._tag === "refusal" && row.reader === JSON.stringify(pin.readers)
+      ? row.text
+      : undefined;
+  });
+  /** The sends the room's connections chose, with each one's sender chain and whether it was accepted. */
+  const sends = Effect.gen(function* () {
+    const to = yield* flow;
+    const rows = yield* read(store, "os/sends");
+    return rows.flatMap((row) => {
+      const sent = Schema.decodeUnknownSync(Sent)(row.body);
+      return sent.send.issuer === to.id ? [{ ...sent, position: row.position }] : [];
+    });
+  });
+  /** What a step said, with the place of each word in the project's order. */
+  const events = Effect.fnUntraced(function* (of: { name: string; id: string }, count: number) {
+    const rows = yield* until(
+      `${count} saved words`,
+      Effect.map(read(store, `journal/${of.name}#${of.id}`), (all) => {
+        const said = all.flatMap(wordsIn);
+        return said.length >= count ? said : undefined;
+      }),
+    );
+    return rows;
+  });
+  const access = (operation?: "Delete") =>
+    Effect.gen(function* () {
+      yield* f.grant(roomId, "user", f.them, operation);
+      return (yield* read(f.ledger, grants)).at(-1)!.position;
+    });
+  /** Ada loses use of the room, or has it again. Noor owns it. */
+  const lose = access("Delete");
+  const regain = access();
+  /** The second row a removal saves. The room's own line for it comes later, so the law writes it as the flow will. */
+  const remove = Effect.fnUntraced(function* (number: number) {
+    const to = yield* flow;
+    const send = { issuer: root, local: delivery("remove" + serial++) };
+    const { runner } = yield* stamped(Context.make(Ledger, store), people.noor);
+    yield* runner.append("os/connections/" + to.id, keyOf(send), {
+      type: "removed",
+      body: {
+        send,
+        to,
+        entry: EntryId.make(send.local),
+        contributors: people.noor,
+        connection: number,
+      },
+    });
+  });
+  // A law that fails while the host stands still must not leave it there.
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach(pauses, ({ gate }) => Deferred.succeed(gate, undefined)),
+  );
+  return {
+    ...f,
+    people,
+    rounds,
+    heard,
+    roomId,
+    type,
+    promptAs,
+    step,
+    renew,
+    flow,
+    record,
+    answers,
+    wire,
+    answered,
+    mail,
+    post,
+    look,
+    peek,
+    away: (step?: string) => {
+      away = step;
+    },
+    ended,
+    told,
+    sends,
+    events,
+    lose,
+    regain,
+    remove,
+    close,
+    open,
+    reopen: Effect.andThen(close, open),
+    until,
+    /** Stop the host at one row of its own, until it is released or closed. */
+    pause: Effect.fnUntraced(function* (match: Pause["match"]) {
+      const one = {
+        match,
+        reached: yield* Deferred.make<void>(),
+        gate: yield* Deferred.make<void>(),
+      };
+      pauses.push(one);
+      return {
+        reached: until(
+          "the place to stop at",
+          Effect.map(Deferred.isDone(one.reached), (done) => done || undefined),
+        ),
+        release: Deferred.succeed(one.gate, undefined),
+      };
+    }),
+  };
+});
+export type World = Effect.Success<ReturnType<typeof world>>;
+export type Step = Effect.Success<ReturnType<World["step"]>>;
+type Who = keyof World["people"];
+type Heard = "check" | "note";
+
+/** Every person behind a line or a word, in order. Only Ada can lose access here. */
+const names = { ada: ["ada"], noor: ["noor"], byAda: ["ada", "noor"], byNoor: ["noor", "ada"] };
+/**
+ * What must be sent, by a short walk over the places the Ledger gave: for each word a step said, in order, every connection that was
+ * there first and still stands. It knows nothing of how the room works that out.
+ */
+export const track = (f: World) => {
+  const lines: { at: number; who: Who; from: string; event: string; to: Step; input: Heard }[] = [];
+  const words: { at: number; who: Who; from: string; event: string; commit: string }[] = [];
+  const breaks: number[] = [];
+  const removed = new Set<number>();
+  const said = new Map<string, number>();
+  const sent: { to: string; input: Heard; commit: string; who: string[] }[] = [];
+  const refused: string[] = [];
+  let taken = 0;
+  let serial = 0;
+  const broken = (who: Who, after: number) =>
+    names[who].includes("ada") && breaks.some((at) => at > after);
+  const line = (who: Who, from: Step, event: string, to: Step, input: Heard, at: number) =>
+    lines.push({ at, who, from: from.id, event, to, input });
+  return {
+    line,
+    wire: Effect.fnUntraced(function* (
+      who: Who,
+      [from, a]: readonly [Step, string],
+      [to, b]: readonly [Step, string],
+      input: Heard = "check",
+      event = "said",
+    ) {
+      const map = input === "note" ? " { why: commit }" : "";
+      const answer = yield* f.wire(who, `@${a}: ${event} -> @${b}.${input}${map}`);
+      expect(answer.result).toMatchObject({ _tag: "connected" });
+      line(who, from, event, to, input, answer.at);
+      return answer;
+    }),
+    /** A step says one word, and its place is read back. */
+    say: Effect.fnUntraced(function* (
+      who: Who,
+      [from, a]: readonly [Step, string],
+      verb: "say" | "fail" | "end" = "say",
+    ) {
+      const commit = "c" + serial++;
+      const reply = yield* f.type(who, `@${a} ${verb} --commit ${commit}`);
+      expect(reply).toMatchObject({ _tag: "accepted" });
+      const count = (said.get(from.id) ?? 0) + 1;
+      said.set(from.id, count);
+      const word = (yield* f.events(from, count))[count - 1]!;
+      expect(word.data).toEqual({ commit });
+      words.push({ at: word.position, who, from: from.id, event: word.name, commit });
+      return word.position;
+    }),
+    lose: Effect.map(f.lose, (at) => breaks.push(at)),
+    remove: Effect.fnUntraced(function* ({ at, number }: Answer & { at: number }) {
+      yield* f.remove(number);
+      removed.add(at);
+    }),
+    /** Look until nothing is left, then compare every send there ever was. */
+    drain: Effect.fnUntraced(function* () {
+      const open = words.slice(taken).toSorted((a, b) => a.at - b.at);
+      for (let i = 0; i <= open.length; i++) yield* f.look();
+      taken = words.length;
+      for (const word of open)
+        for (const one of lines)
+          if (
+            one.at < word.at &&
+            one.from === word.from &&
+            one.event === word.event &&
+            !removed.has(one.at) &&
+            !broken(one.who, one.at)
+          ) {
+            if (broken(word.who, word.at)) refused.push(one.to.id);
+            else
+              sent.push({
+                to: one.to.id,
+                input: one.input,
+                commit: word.commit,
+                who: [...new Set([...names[word.who], ...names[one.who]])],
+              });
+          }
+      const chosen = yield* f.sends;
+      const accepted = chosen.filter(({ decision }) => decision._tag === "accepted");
+      expect(chosen.filter((row) => !accepted.includes(row)).map(({ to }) => to.id)).toEqual(
+        refused,
+      );
+      expect(accepted.map(({ to }) => to.id).toSorted()).toEqual(
+        sent.map(({ to }) => to).toSorted(),
+      );
+      const got = yield* f.until(
+        "every accepted send at its step",
+        Effect.sync(() => {
+          const once = new Map(f.heard.map((one) => [one.child + one.id, one]));
+          return once.size >= sent.length ? [...once.values()] : undefined;
+        }),
+      );
+      const human = { [f.guest.actsFor]: "ada", [f.host.actsFor]: "noor" };
+      const Identity = Schema.Struct({
+        senders: Schema.Array(Schema.Struct({ actsFor: Schema.String })),
+      });
+      const plain = (one: (typeof sent)[number]) => JSON.stringify(one);
+      expect(
+        got
+          .map(({ child, input, commit, senders }) =>
+            plain({
+              to: child,
+              input: input as Heard,
+              commit,
+              who: Schema.decodeUnknownSync(Identity)(senders).senders.map(
+                ({ actsFor }) => human[actsFor]!,
+              ),
+            }),
+          )
+          .toSorted(),
+      ).toEqual(sent.map(plain).toSorted());
+      return { sent: sent.length, refused: refused.length };
+    }),
+  };
+};
+/** Each law names the cases it has to reach. One that is missing fails the law. */
+export const reach = (...cases: string[]) => {
+  const left = new Set(cases);
+  return {
+    hit: (name: string) => expect(left.delete(name) || cases.includes(name)).toBe(true),
+    all: () => expect([...left]).toEqual([]),
+  };
+};
+
+/** The room's flow is about to save that it heard a message, or what a message came to. */
+export const flowSaves = (stream: string) => stream.startsWith("journal/rooms/");
+export const flowReads = (stream: string, type: string) =>
+  stream.startsWith("os/connections/") && type === "read";
+export const flowAnswers = (stream: string, type: string) =>
+  stream.startsWith("os/connections/") && type === "decision";
+export const stepExits = (stream: string, type: string) =>
+  stream.startsWith("processes/steps/") && type === "exited";
+const Word = Schema.Struct({ name: Schema.String, data: Schema.JsonObject });
+const Success = Schema.Struct({
+  record: Schema.Struct({
+    msg: Schema.Struct({
+      value: Schema.Struct({
+        // A script's word also carries the sender behind it.
+        events: Schema.Array(Schema.Union([Word, Schema.Struct({ event: Word })])),
+      }),
+    }),
+  }),
+});
+const said = Schema.decodeUnknownOption(Success);
+const wordsIn = (row: Entry) =>
+  Option.match(said(row.body), {
+    onNone: () => [],
+    onSome: ({ record }) =>
+      record.msg.value.events.map((word) => ({
+        ...("event" in word ? word.event : word),
+        position: row.position,
+      })),
+  });
