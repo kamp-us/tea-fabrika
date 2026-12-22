@@ -320,7 +320,7 @@ it.effect.prop(
       const mixed = yield* f.session([f.guest, f.host]);
       const contributor = yield* f.session([f.host]);
       const stranger = yield* f.session([yield* f.summon]);
-      const { request, remove } = yield* mixed.post("@scoped @unknown" + draw.text);
+      const { request } = yield* mixed.post("@scoped @unknown" + draw.text);
       const exportBoth = (session: typeof mixed, includeMine = true) =>
         session.run(
           Effect.gen(function* () {
@@ -379,7 +379,7 @@ it.effect.prop(
           }
         }
       }
-      yield* remove;
+      yield* f.run(f.client.remove(request.room, request.send));
       for (const file of yield* exportBoth(f))
         expect(file.body).not.toMatch(/@scoped|@unknown|unique-sentinel/u);
     }).pipe(Effect.scoped),
