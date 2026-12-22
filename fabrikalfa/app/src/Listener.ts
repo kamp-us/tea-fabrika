@@ -1,13 +1,16 @@
 /**
  * Answers the Fabrika listener's reads over the project's code host. Each read the listener asks is read once, then its answer is offered
  * until the project host takes it, so no read is left waiting. It also hands the listener the webhook deliveries its receiver checked, and
- * tells it which of its messages those are.
+ * tells it which of its messages those are. When a delivery was missed, it asks GitHub to send it again, and it tells each new life of the
+ * listener to catch up.
  */
 import { CodeHost, type Errors, Subject } from "@kalfa/codehost";
+import * as CodeHostGitHub from "@kalfa/codehost/github";
 import { describe } from "@kalfa/codehost/github/webhook";
 import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
-import { child, EntryId, EntryName, type Ledger } from "@kalfa/ledger";
+import { GitHub } from "@kalfa/github";
+import { child, EntryId, EntryName, type Ledger, Revision } from "@kalfa/ledger";
 import { Pack, PackRefused, SendDoor } from "@kalfa/os";
 import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
@@ -23,6 +26,8 @@ import {
   Result,
   Schedule,
   Schema,
+  Semaphore,
+  Stream,
 } from "effect";
 import { Digest } from "effect/crypto";
 
@@ -63,8 +68,42 @@ export const answerBytes = Setting.make(
   ),
 );
 
+/** How far back the first pass over GitHub's failed deliveries looks, once the app has started. */
+export const redeliverWindow = Setting.make("listener.redeliver-window", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("3 days")),
+  Setting.withDescription(
+    "How far back the first look for failed webhook deliveries goes after the app starts. GitHub sends one again for 3 days.",
+  ),
+);
+
+/** How far a later pass goes back past the one before it. */
+export const redeliverOverlap = Setting.make(
+  "listener.redeliver-overlap",
+  Setting.DurationText,
+).pipe(
+  Setting.withDefault(Setting.DurationText.make("1 minute")),
+  Setting.withDescription(
+    "How far before the last look for failed webhook deliveries the next one starts, for a delivery GitHub listed late.",
+  ),
+);
+
+/** The least time between two requests to send a delivery again. */
+export const redeliverPause = Setting.make("listener.redeliver-pause", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("1 second")),
+  Setting.withDescription(
+    "How long to wait between two requests to GitHub to send a webhook delivery again. GitHub asks for at least a second.",
+  ),
+);
+
 /** The listener's settings, for an app to join into its own group. */
-export const settings = [readTimeout, answerRetry, answerBytes] as const;
+export const settings = [
+  readTimeout,
+  answerRetry,
+  answerBytes,
+  redeliverWindow,
+  redeliverOverlap,
+  redeliverPause,
+] as const;
 export type Values = SettingGroup.Values<typeof settings>;
 
 /** What one read came to: the answer, or why there is none. */
@@ -229,9 +268,117 @@ export const hearing = Effect.fnUntraced(function* (
   };
 });
 
+/**
+ * Tells the process that holds `name` to catch up each time a life of it begins, for as long as the scope is open: after the project host opens,
+ * and after its supervisor started it again. A life may have missed deliveries and may have left reads unfinished, which `again` says.
+ *
+ * It only follows the facts the project host writes, so it starts and wakes nothing: a process that ended has no new life to tell. The message
+ * carries the life's own id, so telling a life twice is one message.
+ */
+export const catchingUp = Effect.fnUntraced(function* (
+  runner: Pick<Runner<readonly []>, "send">,
+  ledger: Ledger["Service"],
+  name: typeof Process.Name.Type,
+  values: Pick<Values, "answerRetry">,
+) {
+  const door = yield* SendDoor;
+  const facts = ProcessLedger.streamOf(name);
+  const spaced = Schedule.spaced(span(values.answerRetry));
+  const started = Schema.decodeUnknownOption(ProcessLedger.Started);
+  let after = Revision.make(0);
+
+  const tell = Effect.fnUntraced(function* (body: Schema.Json) {
+    const life = Option.getOrUndefined(started(body));
+    if (life?.id === undefined) return;
+    yield* runner
+      .send({ name, id: life.id }, Program.DeliveryId.make("life:" + life.pid), {
+        _tag: "catch_up",
+        data: { again: true },
+      })
+      .pipe(
+        Effect.provideService(SendDoor, door),
+        Effect.tapError(({ reason }) =>
+          Effect.logWarning("The listener was not told to catch up", reason),
+        ),
+        Effect.retry({ while: ({ reason }) => reason === "unavailable", schedule: spaced }),
+        // (any other refusal is for good: the process ended, or this sender may not tell it)
+        Effect.ignore,
+      );
+  });
+
+  const follow = Effect.gen(function* () {
+    // Of the lives that began before this look, only the newest can still run.
+    const missed = yield* Stream.runCollect(ledger.read(facts, after));
+    const newest = missed.findLast(({ body }) => Option.isSome(started(body)));
+    if (newest !== undefined) yield* tell(newest.body);
+    after = missed.at(-1)?.revision ?? after;
+    yield* ledger.follow(facts, after).pipe(
+      Stream.runForEach(({ body, revision }) =>
+        Effect.andThen(
+          tell(body),
+          Effect.sync(() => {
+            after = revision;
+          }),
+        ),
+      ),
+    );
+  });
+  yield* follow.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("The listener's lives could not be followed", cause),
+    ),
+    Effect.repeat(spaced),
+    Effect.forkScoped,
+  );
+});
+
+/**
+ * Has the App's failed deliveries sent again, in the background. One pass runs at a time and at most one more waits, since a pass that has not
+ * begun covers all that a later request could want. How far the passes got is kept here, so it outlives the listener's own lives.
+ */
+const redelivering = Effect.fnUntraced(function* (github: GitHub["Service"], values: Values) {
+  const scope = yield* Effect.scope;
+  const { pass } = yield* CodeHostGitHub.redeliverer({
+    window: span(values.redeliverWindow),
+    overlap: span(values.redeliverOverlap),
+    pause: span(values.redeliverPause),
+    timeout: span(values.readTimeout),
+  }).pipe(Effect.provideService(GitHub, github));
+  const turn = Semaphore.makeUnsafe(1);
+  let waiting = false;
+  const run = Effect.suspend(() => {
+    waiting = false;
+    return pass;
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "The failed webhook deliveries were not all asked for again",
+        Option.match(Cause.findErrorOption(cause), {
+          onNone: () => "a defect",
+          onSome: ({ _tag }) => _tag,
+        }),
+      ),
+    ),
+  );
+  return {
+    contract: listener.redeliver,
+    call: () =>
+      Effect.suspend(() => {
+        if (waiting) return Effect.void;
+        waiting = true;
+        return turn.withPermits(1)(run).pipe(Effect.forkIn(scope), Effect.asVoid);
+      }),
+  } satisfies Program.Provider<typeof listener.redeliver>;
+});
+
+/**
+ * The listener's program for a project host, and what it needs from this one. `github` is the App's own login, or an installation's: with it, a
+ * catch-up also has the App's failed webhook deliveries sent again.
+ */
 export const installListener = Effect.fn("fabrikalfa.listener.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   values: Values,
+  github?: GitHub["Service"],
 ) {
   const loaded = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "listener"));
   if (!Pack.matches(loaded, listener)) return yield* new PackRefused({ reason: "mismatch" });
@@ -245,6 +392,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     /** The tokens of the reads in work here. The project host sends a waiting read again on each wake. */
     const working = new Set<string>();
     const names = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+    const redeliver = github && (yield* redelivering(github, values));
 
     const nameOf = Effect.fnUntraced(function* (id: typeof Process.Id.Type) {
       const known = names.get(id);
@@ -316,6 +464,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
           );
         }),
       origin: root === undefined ? noReceiver : fromReceiver({ root, ledger }),
+      ...(redeliver === undefined ? {} : { redeliver }),
     });
   });
   return { program, version, services };
