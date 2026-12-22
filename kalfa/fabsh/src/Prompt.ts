@@ -3,7 +3,7 @@ import { Context, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect"
 import { Digest, SecureRandom } from "effect/crypto";
 
 import { fault } from "./internal/location.ts";
-import { read } from "./internal/read.ts";
+import { answerLine, read } from "./internal/read.ts";
 import { Fault, Line, Range } from "./Syntax.ts";
 
 const Submission = Schema.Struct({
@@ -231,7 +231,8 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
         ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.orDie)
       : source;
     const prior = key === undefined ? undefined : attempts.get(key);
-    const question = prior ? prior.question : (decoded.value.question ?? offers.get(source));
+    const line = answerLine(parsed);
+    const question = prior ? prior.question : (decoded.value.question ?? offers.get(line));
     if (
       (decoded.value.question && prior && question !== decoded.value.question) ||
       (prior && prior.source !== reference) ||
@@ -271,9 +272,14 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     );
     const { reply } = yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))));
     if (reply._tag === "confirmationRequired" && reply.question)
-      offers.set(reply.question.line, reply.question.id);
-    else if (question && reply._tag !== "pending" && offers.get(source) === question)
-      offers.delete(source);
+      offers.set(answerLine(read(reply.question.line, entry)), reply.question.id);
+    else if (
+      question &&
+      reply._tag !== "pending" &&
+      !(reply._tag === "refused" && reply.fault.code === "offline") &&
+      offers.get(line) === question
+    )
+      offers.delete(line);
     return reply;
   });
   // The caller's retry key is prompt-local. The room knows the post's own id.

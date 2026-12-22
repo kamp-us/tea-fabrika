@@ -10,6 +10,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Equal, Layer, Option, Result, Schema } from "effect";
 
 import { descendants, member } from "./Job.ts";
+import { rows } from "./TreeLedger.ts";
 
 type Reads = Pick<Transaction, "get" | "read" | "head">;
 type Check = (tx: Reads) => boolean;
@@ -39,23 +40,31 @@ export function jobRules(prior: ProcessLedger.MayStop) {
       admit: (entry, tx) => {
         if (
           entry.stream.startsWith("processes/") &&
-          (entry.type === "started" || entry.type === "owed")
+          (entry.type === "started" || entry.type === "owed" || entry.type === "released")
         ) {
-          const name = Process.Name.make(entry.stream.slice("processes/".length));
-          const start = Option.getOrUndefined(
-            Schema.decodeUnknownOption(ProcessLedger.Started)(entry.body),
-          );
-          const read = ProcessLedger.registration(tx, name, start?.id);
-          if (Result.isFailure(read) || read.success.life.stopping || read.success.released)
-            return Result.fail("denied");
-        }
-        if (entry.stream.startsWith("processes/") && entry.type === "released") {
+          // The writer handles ordinary facts. A stop or release also fences off the old registration.
+          const history = rows(tx, entry.stream);
+          if (Result.isFailure(history)) return Result.fail("denied");
+          if (!history.success.some((e) => e.type === "stopping" || e.type === "released"))
+            return Result.void;
           const name = Process.Name.make(entry.stream.slice("processes/".length));
           const read = ProcessLedger.registration(tx, name);
           if (Result.isFailure(read)) return Result.fail("denied");
           const { life, holder, claimed } = read.success;
-          if (life.stopping && (!holder || descendants(tx, member(holder, claimed)).owned.length))
-            return Result.fail("denied");
+          if (!holder) return Result.fail("denied");
+          if (entry.type === "released") {
+            if (life.stopping && descendants(tx, member(holder, claimed)).owned.length)
+              return Result.fail("denied");
+          } else if (life.stopping) return Result.fail("denied");
+          else if (entry.type === "started") {
+            const start = Schema.decodeUnknownOption(ProcessLedger.Started)(entry.body);
+            if (!Option.exists(start, (s) => s.id === holder.id && s.process === name))
+              return Result.fail("denied");
+          } else {
+            const owed = Schema.decodeUnknownOption(ProcessLedger.Owed)(entry.body);
+            if (!Option.exists(owed, (o) => o.pid === life.started?.pid))
+              return Result.fail("denied");
+          }
         }
         if (
           entry.stream === "os/endings" ||

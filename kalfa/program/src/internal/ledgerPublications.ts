@@ -222,6 +222,11 @@ function capture(copy: Copy, name: Name, id: Id) {
     const failures: { input: Pick<Input, "id" | "message" | "metadata">; position: Position }[] =
       [];
     const owed = new Map<number, unknown>();
+    // Older journal entries lack the answer number. The saved command must still match.
+    const wasOwed = (answerTo: number | undefined, cmd: unknown) =>
+      answerTo === undefined
+        ? [...owed.values()].some((effect) => Equal.equals(effect, cmd))
+        : Equal.equals(owed.get(answerTo), cmd);
     const applied: Saved[] = [];
     const inputs: Array<{ input: Input; position: Position; revision: Revision }> = [];
     const busy = new Set<string>();
@@ -253,21 +258,11 @@ function capture(copy: Copy, name: Name, id: Id) {
         }
       }
       if ("msg" in record && record.msg._tag === "step_err" && record.msg.cmd._tag === "step") {
-        if (
-          record.answerTo === undefined ||
-          !Equal.equals(owed.get(record.answerTo), record.msg.cmd)
-        )
-          return Option.none();
+        if (!wasOwed(record.answerTo, record.msg.cmd)) return Option.none();
         failures.push({ input: record.msg.cmd, position: row.position });
       }
       if ("msg" in record && Schema.is(Success)(record.msg)) {
-        const cmd = record.msg.cmd;
-        if (
-          record.answerTo === undefined
-            ? ![...owed.values()].some((effect) => Equal.equals(effect, cmd))
-            : !Equal.equals(owed.get(record.answerTo), cmd)
-        )
-          return Option.none();
+        if (!wasOwed(record.answerTo, record.msg.cmd)) return Option.none();
         pending.set(record.id, {
           answer: record.msg,
           position: row.position,

@@ -132,6 +132,14 @@ export function read(source: string, entry: Entry, handle?: SourceHandle): Readi
   return reading;
 }
 
+/** Only a complete stop or kill answer can match a question. Keep the submitted text for retries. */
+export function answerLine({ nodes, faults, source }: Reading) {
+  const node = nodes[0];
+  return !faults.length && nodes.length === 1 && node?._tag === "control" && node.yes
+    ? node.action + " @" + node.actor.text + " --yes"
+    : source;
+}
+
 export function submittedStart(start: UnnamedStart): Result.Result<UnnamedStart, Fault> {
   const submission = submissions.get(start);
   if (submission !== undefined) {

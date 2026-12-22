@@ -3,6 +3,7 @@ import { Clock, Effect, Equal, Match, Queue, Stream, Terminal } from "effect";
 import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import { answerLine, read } from "./internal/read.ts";
 import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
@@ -82,6 +83,30 @@ export const run = Effect.fnUntraced(function* <E, R>(
       output.append(id, render({ project, room, id, at, senders, _tag: "question", text }));
   };
   let selected: Offer | undefined;
+  let painted: Offer | undefined;
+  let withdrawn: string | undefined;
+  const answer = () => {
+    if (!offers.size) return;
+    const line = answerLine(read(edit.text, "prompt"));
+    if (selected?.line === line) return selected;
+    return [...offers.values()].find((offer) => offer.line === line);
+  };
+  const remove = Effect.fnUntraced(function* (offer: Offer) {
+    const bound = answer()?.id === offer.id;
+    offers.delete(offer.id);
+    const source = sourceOf.get(offer.id);
+    if (source) output.remove(source.id);
+    sourceOf.delete(offer.id);
+    if (bound) {
+      selected = undefined;
+      withdrawn = undefined;
+      edit = (yield* change({ _tag: "clear" })).edit;
+    } else if (selected?.id === offer.id) {
+      // Keep the draft, but completing a partial edit cannot turn it into a fresh yes.
+      selected = undefined;
+      withdrawn = offer.line;
+    }
+  });
   const visible = (offer: Offer) =>
     canPrompt &&
     !("offset" in edit.focus) &&
@@ -90,9 +115,11 @@ export const run = Effect.fnUntraced(function* <E, R>(
       (line) => CliOutput.displayWidth(safe(line)) < edit.columns,
     );
   const held = () => {
+    painted = undefined;
     const offer = selected ?? offers.values().next().value;
     if (!offer || edit.rows < 2) return [];
     if (!visible(offer)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
+    painted = offer;
     const list = [...offers.values()];
     const count = Math.min(3, edit.rows - offer.details.length - 1);
     const first = Math.max(0, list.indexOf(offer) - count + 1);
@@ -151,11 +178,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
           const current = yield* options.recovered;
           for (const [key, offer] of offers) {
             if (sourceOf.has(key) || current.some((item) => item.id === key)) continue;
-            offers.delete(key);
-            if (edit.text === offer.line) {
-              selected = undefined;
-              edit = (yield* change({ _tag: "clear" })).edit;
-            }
+            yield* remove(offer);
           }
           for (const offer of current) {
             offers.set(offer.id, offer);
@@ -173,13 +196,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
               if (selected?.id === key) selected = fresh.question;
               continue;
             }
-            offers.delete(key);
-            sourceOf.delete(key);
-            output.remove(source.id);
-            if (edit.text === offer.line) {
-              selected = undefined;
-              edit = (yield* change({ _tag: "clear" })).edit;
-            }
+            yield* remove(offer);
           }
         }
         if ("row" in event) {
@@ -248,14 +265,26 @@ export const run = Effect.fnUntraced(function* <E, R>(
             output.append(id, render({ ...fields, _tag: "line", senders, text: source }));
             output.append(id, render({ ...fields, _tag: "refusal", text: why, reader }));
             failed = latest === id;
-            if (!ended && "fault" in reply && reply.fault.code === "offline")
-              edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
+            if (
+              !ended &&
+              "fault" in reply &&
+              reply.fault.code === "offline" &&
+              edit.revision === revision
+            ) {
+              // Restore an answer only with its original, still authorized question.
+              const original = event.entry.question;
+              if (!original || offers.has(original)) {
+                selected = original ? offers.get(original) : undefined;
+                edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
+              }
+            }
           }
         } else {
           if (ended) return true;
           let input = event;
-          const offered = selected ?? [...offers.values()].find((q) => q.line === edit.text);
+          const offered = event._tag === "enter" ? answer() : undefined;
           if (event._tag === "tab" && !("offset" in edit.focus) && (!edit.text || selected)) {
+            withdrawn = undefined;
             const items = [...offers.values()];
             const index = selected ? items.indexOf(selected) : event.back ? items.length : -1;
             selected = items[index + (event.back ? -1 : 1)];
@@ -263,12 +292,24 @@ export const run = Effect.fnUntraced(function* <E, R>(
           } else if (event._tag === "escape" && selected && !("offset" in edit.focus)) {
             selected = undefined;
             input = { _tag: "clear" };
-          } else if (event._tag === "enter" && offered && !visible(offered)) {
+          } else if (
+            event._tag === "enter" &&
+            withdrawn &&
+            withdrawn === answerLine(read(edit.text, "prompt"))
+          ) {
+            input = { _tag: "clear" };
+          } else if (event._tag === "enter" && offered && !Equal.equals(painted, offered)) {
+            selected = offered;
             input = { _tag: "tab", back: false };
           }
           const frame = yield* change(input);
           edit = frame.edit;
-          if (selected && edit.text !== selected.line) selected = undefined;
+          if (!edit.text) {
+            selected = undefined;
+            withdrawn = undefined;
+          } else if (event._tag === "insert" || event._tag === "backspace") {
+            selected = answer() ?? selected;
+          }
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
             if (offered) {
