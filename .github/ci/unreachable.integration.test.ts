@@ -222,8 +222,9 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
 
   // Law 2. The pattern hides test support only: an export in a product file that nothing uses, no
   // test and no product file, is still `dead`, beside a test-support file in the same folder.
-  // Plant: an over-wide group in node-kinds.json, `"testSupportFilePatterns": {"plant": ["\\.ts$"]}`.
-  // Each dead export is then withheld as test support, and the law fails.
+  // Plant: an over-wide entry group in node-kinds.json, `"entryFilePatterns": {"plant": ["\\.ts$"]}`.
+  // Each dead export is then withheld as an entry, and the law fails. An over-wide group in
+  // `testSupportFilePatterns` hides nothing here: with the local patch it withholds only a used export.
   it.effect.prop(
     "an export nothing uses is still flagged as dead beside test support",
     { folder: Folder, deads: Names, base: Segment },
