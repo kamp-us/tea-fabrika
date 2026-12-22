@@ -1,4 +1,5 @@
 import type { ScriptFile } from "@kalfa/fabsh";
+import type { PauseRequest } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
@@ -26,9 +27,13 @@ import {
   KnownPrograms,
   type Shape,
 } from "./Bindings.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
+import { guardFor } from "./Execution.ts";
 import { Script, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
+import { command, request } from "./Pause.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 
@@ -99,6 +104,10 @@ interface Options {
   };
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
+  /** Run the host as the project's owner, so the guest who uses it can lose access while it runs. */
+  readonly owned?: boolean;
+  /** Open an owned host's processes under pause's installed guard, as a real host does. */
+  readonly guarded?: boolean;
   /** More programs to install, and the services they need. */
   readonly extra?: {
     readonly programs: ReadonlyArray<Program.Any>;
@@ -231,11 +240,16 @@ export const world = Effect.fnUntraced(function* (
   ]);
   const f = yield* lab(draw, programs);
   for (const change of pack.changes) yield* f.change(change);
-  const { runner, ledger, computer, project, guest } = f;
+  const { ledger, computer, project } = f;
+  // The project's owner, a second sender beside the guest who starts the job.
+  const second = yield* f.install([f.host]);
+  const owned = options.owned || options.guarded;
+  const opener = owned ? { ...second, sender: f.host } : { ...f, sender: f.guest };
+  const { runner } = opener;
   const p = commands(
     runner,
     { place: computer, project },
-    [guest],
+    [opener.sender],
     programs,
     f.root,
     Context.make(Ledger, ledger),
@@ -285,11 +299,25 @@ export const world = Effect.fnUntraced(function* (
         );
       }),
   });
+  const home = { project, place: computer };
+  // An installed host's top processes name its root, which the guard follows them to.
+  const installed = options.guarded
+    ? {
+        call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
+        recovery: { root: f.root, guard: guardFor(runner, home, f.root) },
+      }
+    : { call: {}, recovery: {} };
+  const book = approvals();
+  const control = (yield* controls(home, [opener.sender], book.authority)).forRunner(
+    runner,
+    f.root,
+  );
   const open = ProcessLedger.recover({
     programs,
     place: computer,
     versions,
     sendFrom: p.sendFrom,
+    ...installed.recovery,
   }).pipe(
     Effect.provideService(ScriptHost, {
       ...p.scripts,
@@ -328,7 +356,9 @@ export const world = Effect.fnUntraced(function* (
       program: serves ? servingProgram : idleProgram,
       version: serves ? version(7) : version(8),
     };
-    const answer = started(yield* registry.start(child, { id: name + "-" + count++ }));
+    const answer = started(
+      yield* registry.start(child, { ...installed.call, id: name + "-" + count++ }),
+    );
     return { name: child.name, room: at, id: answer.id!, computer };
   });
   /** Start an extra program under a name with its args. */
@@ -342,11 +372,12 @@ export const world = Effect.fnUntraced(function* (
     };
     const answer = started(
       yield* registry.start(child as Parameters<typeof registry.start>[0], {
+        ...installed.call,
         id: name + "-" + count++,
       }),
     );
     const to = { name: child.name, room, id: answer.id!, computer };
-    yield* f.run(p.submit(to, delivery("ask-" + count++), { ...wake, data: {} }));
+    yield* opener.run(p.submit(to, delivery("ask-" + count++), { ...wake, data: {} }));
     return to;
   });
   const observe = <A, E>(stream: string, check: Effect.Effect<A, E>, ready: (a: A) => boolean) =>
@@ -370,7 +401,7 @@ export const world = Effect.fnUntraced(function* (
   /** Stop a project process and wait until its name is free. */
   const stop = Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
     const before = (yield* rows(name)).filter((row) => row.type === "released").length;
-    yield* registry.terminateChild(name, { id: "stop-" + name + "-" + count++ });
+    yield* registry.terminateChild(name, { ...installed.call, id: "stop-" + name + "-" + count++ });
     yield* observe(
       ProcessLedger.streamOf(name),
       rows(name),
@@ -378,17 +409,15 @@ export const world = Effect.fnUntraced(function* (
     );
   });
   const job = Process.Name.make("job" + draw.id);
-  // The project's owner, a second sender beside the guest who starts the job.
-  const second = yield* f.install([f.host]);
   let sent = 0;
   const launch = Effect.fnUntraced(function* (borrowed: readonly Borrowed[]) {
     const spec = Result.getOrThrow(plan.spec(job, room, {}, borrowed));
-    const { id } = started(yield* registry.start(spec, { id: "launch" }));
+    const { id } = started(yield* registry.start(spec, { ...installed.call, id: "launch" }));
     const to = { name: job, id: id!, room, computer };
     const submit = (message: Schema.Json, by: "guest" | "owner" = "guest") => {
       const local = delivery("send-" + sent++);
       return by === "guest"
-        ? f.run(p.submit(to, local, message))
+        ? f.run((owned ? f.p : p).submit(to, local, message))
         : second.run(second.p.submit(to, local, message));
     };
     yield* submit(wake);
@@ -439,6 +468,12 @@ export const world = Effect.fnUntraced(function* (
         return tags.lastIndexOf("step_ok") > tags.lastIndexOf("fired");
       }),
     );
+  /** Pause or resume a public job. */
+  const hold = Effect.fnUntraced(function* (to: PauseRequest["to"], action: "pause" | "resume") {
+    const ask = request(to, action, "hold-" + count++);
+    const answer = yield* control(command(ask), "exec", ask);
+    if (answer._tag !== "accepted") return yield* Effect.die(new Error("refused " + action));
+  });
   /** Wait until `total` calls reached a provider. */
   const called = (total: number) =>
     Effect.gen(function* () {
@@ -469,6 +504,7 @@ export const world = Effect.fnUntraced(function* (
     fail,
     failed,
     handled,
+    hold,
     restart,
     launch,
     job,
