@@ -19,6 +19,7 @@ import { projectHost } from "./Gateway.ts";
 import { command } from "./InstalledBindings.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
+import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -58,6 +59,8 @@ interface Installation<P extends Programs> extends Local {
   readonly authorityHome?: string;
   readonly deployment?: string;
   readonly computer: typeof Computer.Type;
+  /** The most bytes one message may hold as saved: 200,000 when left out. */
+  readonly messageBytes?: number;
   readonly programs: P;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly authority?: ControlAuthority;
@@ -131,6 +134,8 @@ export interface ProjectHost {
   readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
+  /** The most bytes one message may hold as saved. */
+  readonly messageBytes?: number;
 }
 /** The host an installer is given: with the id the project itself sends as. */
 export interface RootedHost extends ProjectHost {
@@ -237,6 +242,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     root,
     raw,
   );
+  const limited = {
+    project: computer.project,
+    place: computer.place,
+    messageBytes: options.messageBytes ?? messageBytes,
+  };
   const content = Computer.guards.project(computer)
     ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
     : undefined;
@@ -250,12 +260,13 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           content,
           shell,
           rooms,
+          limited.messageBytes,
         ).client
     : undefined;
   const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
     commands(
       runner,
-      computer,
+      limited,
       senders,
       rooms.programs,
       root,
@@ -270,7 +281,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const host = Computer.guards.project(computer)
     ? yield* projectHost(
         ledger,
-        computer,
+        limited,
         root,
         programs,
         {
@@ -289,6 +300,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ledger,
         bind,
         publish: publisher(runner, computer),
+        messageBytes: limited.messageBytes,
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
           : {}),
@@ -358,7 +370,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ),
       );
   });
-  const route = { ledger, computer, root, senders, programs, rooms, build };
+  const route = { ledger, computer: limited, root, senders, programs, rooms, build };
   const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
     if (
       !personal ||

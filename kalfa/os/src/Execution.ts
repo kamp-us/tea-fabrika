@@ -14,10 +14,12 @@ import {
 } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
+import { Clock, Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
+import { scriptStart } from "./Script.ts";
+import { endsWait } from "./ScriptRunner.ts";
 import {
   authenticate,
   canonical,
@@ -111,7 +113,9 @@ export function guardFor(
       throw permission.failure;
     return Result.isSuccess(permission);
   }
-  const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
+  const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked, program) => {
+    // Whether an installed script runner runs here: the program itself, as the host runs it. A name in a record or a message says nothing.
+    const scripted = !!program && scriptStart(program) !== undefined;
     const wait = (after: Wait) => (typeof after === "number" ? wake(ledger, after) : after.wake);
     // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
     function initial(owner: Job, before = Infinity): Effect.Effect<Program.Metadata | undefined> {
@@ -180,7 +184,7 @@ export function guardFor(
       }
     });
     const input: Guard["input"] = Effect.fnUntraced(function* (message, outstanding) {
-      const { id, inbox, metadata } = message;
+      const { id, inbox, metadata, due } = message;
       const stream = InboxLedger.streamOf(job.name);
       const receive =
         outstanding &&
@@ -218,8 +222,14 @@ export function guardFor(
           yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
         });
       const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
-      if (inbox === undefined)
-        return yield* check((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
+      // Only a timer has no inbox row, and it carries no authority. For a sender who lost access the host still ends a wait
+      // when the program it runs here is an installed script runner and that runner's saved wait is over: only on this wait's own timer.
+      if (inbox === undefined) {
+        const over = scripted && !!due && endsWait(due, yield* Clock.currentTimeMillis);
+        return yield* check(
+          (tx) => waiting(tx, job, scope, root) ?? (over || allowed(tx, job, metadata)),
+        );
+      }
       const key = EntryId.make(id);
       const mail = yield* ledger
         .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))

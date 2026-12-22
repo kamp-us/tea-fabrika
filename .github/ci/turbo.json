@@ -10,7 +10,6 @@
         "$TURBO_ROOT$/**/turbo.json",
         "$TURBO_ROOT$/**/package.json",
         "$TURBO_ROOT$/**/.oxlintrc.json",
-        "$TURBO_ROOT$/fabrika/**/*.tsx",
         "!$TURBO_ROOT$/**/node_modules/**"
       ]
     }

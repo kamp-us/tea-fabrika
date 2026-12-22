@@ -1,9 +1,11 @@
 ---
-where: "fabrika/"
+where: "Effect code"
 when: "Doing something differently from Effect's own module or guide"
 ---
 
 # Where we differ from Effect on purpose, the reason sits beside the code
+
+[The Ledger contract explains why its plain transaction step runs synchronously](../../kalfa/ledger/src/Ledger.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart LR
@@ -52,9 +54,7 @@ Rules:
   ([doc-comments.md](./doc-comments.md)).
 - **A comment says why, never what the code says again.**
 
-## Kept differences
-
-Each of these differs from Effect's habit, and each reason is recorded.
+## Differences recorded in the retired tree
 
 | Ours                                                | Effect's habit                                        | Reason, and where it is written                                                                                                                    |
 | --------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -67,11 +67,11 @@ Each of these differs from Effect's habit, and each reason is recorded.
 
 ## Where it applies
 
-Every place in `fabrika/` that does not do what Effect does: a hand-built part where an Effect module
+Every place in Kalfa and its callers that differs from Effect: a hand-built part where an Effect module
 exists, a platform edge, a choice a decision made against Effect's guide. Stops at a plain
 difference of taste with no cost either way; that needs no comment.
 
-## Not yet
+## Gaps in the retired tree
 
 - `fabrika/packages/libfabrika/src/runtime/Runner.ts:1-5` says what a turn does, but not why the
   runner is not Effect's `cluster/internal/entityManager.ts`.

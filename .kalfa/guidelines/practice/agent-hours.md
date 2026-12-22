@@ -6,9 +6,7 @@ summary: What an agent hour is, how a ticket's size is estimated in them, and ho
 
 What an agent hour is, how a ticket's size is estimated in them, and how the real size is worked out. The root map
 says to size work in files, lines and agent hours; this page says what the unit means. The words are the
-[Tracker](../../../kalfa/tracker/GLOSSARY.md) glossary's, and "run" means an agent run only. Each rule says **Built**
-when `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. `fabrika/` has no tracker yet, so every
-rule here is designed.
+[Tracker](../../../kalfa/tracker/GLOSSARY.md) glossary's, and "run" means an agent run only. Every rule here is designed.
 
 ```text
 one ticket, traced (designed; numbers made up)

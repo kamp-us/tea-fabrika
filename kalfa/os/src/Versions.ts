@@ -108,6 +108,7 @@ export function installation(
       version: child.version,
       program,
       declaration,
+      ...(child.uses ? { uses: child.uses } : {}),
       ...(script ? { choice: script.choice, nested: script.spec, validate: script.validate } : {}),
     };
   };

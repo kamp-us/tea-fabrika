@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ tests and lead tooling tests"
+where: "Effect tests that record service calls"
 when: "A law needs to see which calls code made on a service, in what order and with what args, or a test layer keeps its own call log"
 ---
 
 # A law watches a service's calls with a `Recorder`
+
+[Quality's Recorder tests wrap a service and observe its calls](../../kalfa/quality/src/vitest/Recorder.test.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 sequenceDiagram
@@ -140,7 +142,7 @@ built context alive until the law has read it, and closes it after.
 
 ## Where it applies
 
-Any law in `fabrika/` or our tooling that checks which calls code made on an Effect service. It stops
+A law that checks calls to an Effect service can use [Quality's Recorder](../../kalfa/quality/src/vitest/Recorder.ts). It stops
 at what a call record is: method and args. The record keeps no answer, since the law wrote the
 implementation. A stateful fake, such as `PushesTest`'s remote branches, stays in its service's own
 test layer, beside the service, and the Recorder wraps it. A plain function argument, a

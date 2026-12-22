@@ -8,7 +8,12 @@ import { ProgramVersion } from "./version.ts";
 
 export const version = (n: number) => ProgramVersion.make(n.toString(16).padStart(64, "0"));
 
-export const source = (name: string, label: string, calls: unknown[]) => {
+export const source = (
+  name: string,
+  label: string,
+  calls: unknown[],
+  provides: NonNullable<Program.Declaration["provides"]> = [],
+) => {
   const spec = {
     args: {},
     inputs: { accept: Schema.Int.annotate({ actions: [] }) },
@@ -16,6 +21,7 @@ export const source = (name: string, label: string, calls: unknown[]) => {
     events: {},
     startup: { actions: [] },
     needs: [],
+    provides,
   };
   const declaration = Program.make(name, spec);
   const setup = {

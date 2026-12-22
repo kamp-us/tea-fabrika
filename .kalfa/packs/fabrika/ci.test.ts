@@ -44,7 +44,11 @@ it.effect("O1 type: only observation says unchecked, and a cancel names an accou
 
 it.effect.prop(
   "L1 only a checked delivery calls its declared operation with the commit and delivery id",
-  { id: Program.DeliveryId, commit: Schema.NonEmptyString, reverse: Schema.Boolean },
+  {
+    id: Program.DeliveryId,
+    commit: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)),
+    reverse: Schema.Boolean,
+  },
   ({ id, commit, reverse }) =>
     Effect.gen(function* () {
       const description = yield* Effect.fromResult(Program.inspect(ci.declaration));

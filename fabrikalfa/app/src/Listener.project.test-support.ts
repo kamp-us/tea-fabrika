@@ -9,13 +9,13 @@ import { Setting } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import type { GitHub } from "@kalfa/github";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, LedgerMiddleware, type StorageFailed } from "@kalfa/ledger";
+import { EntryId, LedgerMiddleware, Revision, type StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
+import { Context, type Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -115,7 +115,7 @@ const Event = Schema.Struct({
 export const values = {
   readTimeout: Setting.DurationText.make("500 millis"),
   answerRetry: Setting.DurationText.make("20 millis"),
-  answerBytes: 200_000,
+  answerBytes: 198_000,
   redeliverWindow: Setting.DurationText.make("3 days"),
   redeliverOverlap: Setting.DurationText.make("1 minute"),
   redeliverPause: Setting.DurationText.make("20 millis"),
@@ -124,6 +124,8 @@ export const values = {
 /** What a law may give the project past its file: the App's GitHub, how often a dead listener starts again, and a read's time limit. */
 export interface Given {
   readonly github?: GitHub["Service"];
+  /** The code host the listener reads in place of the local one, for a law about the size of an answer. */
+  readonly host?: CodeHost.CodeHost["Service"];
   /** With this the listener is supervised, by the policy a flow has: this many restarts at once, then it ends for good. */
   readonly restarts?: number;
   readonly readTimeout?: typeof Setting.DurationText.Type;
@@ -143,7 +145,7 @@ export const scene = Effect.fnUntraced(function* (
     basename(file) + "-authorities",
   );
   const local = yield* localHost;
-  const host = gated(local.host);
+  const host = gated(given.host ?? local.host);
   /** Installs the listener as an app does. With `other`, the pack gives it the name or the version of another program of the pack. */
   const install = (other?: "name" | "version") =>
     Effect.gen(function* () {
@@ -183,6 +185,7 @@ export const scene = Effect.fnUntraced(function* (
     other?: "name" | "version",
     checking: Checking = { call: (check) => check, read: Effect.void },
     giving: Giving = "an app",
+    messageBytes?: number,
   ) {
     const selected = yield* install(other);
     const { version } = selected;
@@ -202,6 +205,7 @@ export const scene = Effect.fnUntraced(function* (
         versions: new Map([[program, version]]),
         senders,
         authorityHome,
+        ...(messageBytes === undefined ? {} : { messageBytes }),
       },
       (opened) => {
         trusted = opened;
@@ -358,6 +362,18 @@ export const scene = Effect.fnUntraced(function* (
     /** Waits until an event of this name came. */
     const event = (app: Started, name: string) =>
       waiting(app, (now) => now.events.find((one) => one.name === name));
+    /** The bodies of the listener's own journal after its first `after` rows, in order, as the Ledger holds them. */
+    const journal = Effect.fnUntraced(function* ({ target: { name, id } }: Started, after = 0) {
+      const rows = (stream: string, from = 0) =>
+        Stream.runCollect(ledger.read(stream, Revision.make(from))).pipe(
+          Effect.map((all) => [...all].map(({ body }) => body)),
+        );
+      const started = (yield* rows(ProcessLedger.streamOf(name)))
+        .filter(Schema.is(ProcessLedger.Started))
+        .find((row) => row.id === id);
+      if (!started) return yield* Effect.die("missing process journal");
+      return yield* rows("journal/" + started.journal, after);
+    });
     /** Hands the provider a read again, as the project host does on a wake. */
     const hand = (id: typeof Process.Id.Type, input: Asked) =>
       provider.call(input).pipe(Effect.provideService(ProcessLedger.Recipient, id));
@@ -395,6 +411,7 @@ export const scene = Effect.fnUntraced(function* (
       told,
       due,
       event,
+      journal,
       hand,
       close,
     };

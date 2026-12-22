@@ -9,6 +9,12 @@ export interface Waiting {
   readonly wake: Effect.Effect<void>;
 }
 
+/** The saved timer that woke the process, and the process's saved states then. */
+interface Due {
+  readonly ref: string;
+  readonly states: Readonly<Record<string, Schema.Json>>;
+}
+
 interface Handoff {
   readonly id: DeliveryId;
   readonly key: string;
@@ -28,6 +34,8 @@ export interface Guard {
       metadata: Metadata;
       message: Schema.Json;
       inbox?: number;
+      /** Set by the process itself for its own timer, never read from a message. */
+      due?: Due;
     },
     outstanding?: {
       readonly after: number;
@@ -38,7 +46,12 @@ export interface Guard {
   readonly handoff: (work: Handoff, metadata?: Metadata) => Effect.Effect<boolean>;
   readonly owner: { name: Name; id: Id };
 }
-export type GuardFor = (job: { name: Name; id: Id }, parked: Effect.Effect<void>) => Guard;
+/** `program` is the installed program this life runs, as the host gave it, never a name a record says. */
+export type GuardFor = (
+  job: { name: Name; id: Id },
+  parked: Effect.Effect<void>,
+  program?: object,
+) => Guard;
 export const Guard = Context.Reference<Guard | undefined>("@kalfa/program/Guard", {
   defaultValue: () => undefined,
 });

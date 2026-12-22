@@ -1,10 +1,12 @@
+import { serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { type Declarations, KnownPrograms } from "./Bindings.ts";
 import {
   type Choice,
   type Decision,
@@ -13,7 +15,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, review } from "./StartFile.ts";
+import { type Definition, File, type Installation, review } from "./StartFile.ts";
 import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
 import { installation as installed } from "./Versions.ts";
@@ -138,6 +140,16 @@ function capabilities(host: Host) {
   }
   return context;
 }
+/** Every installed program's declaration by its exact version, so a script can check what a process it uses serves. */
+const declarationsOf = ({ programs, versions }: Installation): Declarations => {
+  const known = new Map(
+    programs.map((program) => {
+      const { name, declaration } = Program.binding(program);
+      return [JSON.stringify([name, versions.get(program)]), declaration];
+    }),
+  );
+  return (program, version) => known.get(JSON.stringify([program, version]));
+};
 type Missing = Extract<Decision, { _tag: "refused" | "pending" }>;
 type Outcome = Start | Missing | { readonly dispatch: Choice };
 function choose(
@@ -179,6 +191,7 @@ function choose(
     let waiting: Missing | undefined;
     const plan = host.installation.entries.get(def.program)?.plan;
     const borrowed = [];
+    const chosen: string[] = [];
     for (const need of needs) {
       const provider = resolve(need.name);
       if ("_tag" in provider) {
@@ -189,25 +202,47 @@ function choose(
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
       const actor = plan?.actors.get(need.role);
-      if (
+      const differs =
         actor &&
-        (actor.registration !== target.program ||
-          actor.room !== target.room ||
-          actor.version !== target.version)
-      )
-        return refused(name, "Incompatible borrowed service.");
+        (actor.registration !== target.program
+          ? "program"
+          : actor.room !== target.room
+            ? "room"
+            : actor.version !== target.version && "version");
+      // A script's own role means the project's program, unless the line's `with` chose another one.
+      if (differs && !need.chosen)
+        return refused(
+          name,
+          `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
+        );
+      if (differs) chosen.push(need.role);
+      // Every operation a nested step needs of this role, before anything starts.
+      const { program: registration, version } = target;
+      const declaration = host.installation.entries.get(registration)?.declaration;
+      for (const use of plan?.uses ?? []) {
+        if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
+          continue;
+        const served = serves(use, { declaration, registration, version });
+        if (Result.isFailure(served))
+          return refused(name, unserved(use, need.name, served.failure));
+      }
       if ("dispatch" in provider) {
         first ??= provider.dispatch;
         continue;
       }
       if (status(tx, provider) !== "running") waiting ??= { _tag: "pending", name: need.name };
-      bindings.push({ ...need, id: provider.id });
-      if (actor)
+      bindings.push({ role: need.role, name: need.name, id: provider.id });
+      // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
+      if (plan)
         borrowed.push({
-          ...need,
-          id: provider.id,
-          room: provider.room,
-          computer: host.computer.place,
+          _tag: "process" as const,
+          role: need.role,
+          to: {
+            name: need.name,
+            id: provider.id,
+            room: provider.room,
+            computer: host.computer.place,
+          },
         });
     }
     visiting.delete(name);
@@ -220,7 +255,7 @@ function choose(
         strict,
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
-      const spec = plan.spec(name, def.room, args.success, borrowed);
+      const spec = plan.spec(name, def.room, args.success, borrowed, chosen);
       if (Result.isFailure(spec)) return refused(name, "Invalid script arguments.");
       launch = spec.success.args;
     }
@@ -283,7 +318,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       runner: ledger,
       programs: installation.programs,
       versions: installation.versions,
-      services: capabilities(host),
+      services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
     })
     .pipe(
       Effect.mapError(history),
