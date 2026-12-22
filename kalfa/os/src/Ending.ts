@@ -235,10 +235,9 @@ export function validate(tx: Transaction, row: Entry) {
   };
 }
 
-export function pending(tx: Transaction) {
-  return Result.getOrThrow(rows(tx, endings))
-    .map((row) => validate(tx, row))
-    .filter((e) => e.remaining.length > 0);
+/** Every ending with work left, of all that are saved or of the given rows. */
+export function pending(tx: Transaction, saved = Result.getOrThrow(rows(tx, endings))) {
+  return saved.map((row) => validate(tx, row)).filter((e) => e.remaining.length > 0);
 }
 
 /** What each job with a saved stop or kill still owes, for the guard of a registry that opens. A child of a killed job is only stopped. */

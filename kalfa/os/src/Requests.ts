@@ -382,6 +382,7 @@ function details(
           (key) =>
             !denied.has(key) &&
             !taken.has(key) &&
+            !view.ignored.has(source.inbox.get(key)!.row.revision) &&
             !view.inputs.some((input) => input.input.id === String(source.inbox.get(key)!.row.id)),
         ).length + view.busy.size;
     if (!script) continue;

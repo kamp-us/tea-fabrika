@@ -148,12 +148,15 @@ export const runSupervised = (
       });
 
       let first = true;
+      // A life that met an outage while it booted. It boots again and is no new restart.
+      let same: Pid | undefined;
       const life = (
         restarted: Effect.Effect<void> = Effect.void,
       ): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const pid = pending?.next ?? (yield* mintPid);
+            const pid = same ?? pending?.next ?? (yield* mintPid);
+            same = undefined;
             pending = undefined;
             yield* hooks.begin(pid);
             // A life the host refused is no restart.
@@ -175,14 +178,20 @@ export const runSupervised = (
                   return takenOver(cause, pid);
                 }
 
-                if (!Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
-                  return Stream.failCause(cause);
-                }
-
+                if (!Cause.hasDies(cause) || feed.failed()) return Stream.failCause(cause);
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
-
                 return Stream.unwrap(
-                  Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)),
+                  Effect.gen(function* () {
+                    if (
+                      yield* hooks.again?.(pid, cause, watch.started > 0) ?? Effect.succeed(false)
+                    ) {
+                      same = pid;
+                      return life();
+                    }
+                    if (hooks.stopping?.()) return Stream.failCause(cause);
+                    yield* hooks.down(pid, reason);
+                    return yield* restartAfter(cause, pid, reason);
+                  }),
                 );
               }),
             );

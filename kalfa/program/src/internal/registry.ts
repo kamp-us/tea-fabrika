@@ -638,6 +638,10 @@ export const makeRegistry = (
 
         let receiver: Fiber.Fiber<void> | undefined;
         let admitted: Deferred.Deferred<void> | undefined;
+        // The last life whose ready fact is written.
+        let live: Pid | undefined;
+        // How often the next life repeated a step whose result was not saved.
+        let repeats = 0;
         const stopReceiver = Effect.suspend(() => {
           const running = receiver;
           receiver = undefined;
@@ -666,6 +670,20 @@ export const makeRegistry = (
             );
           });
 
+        // Writes again after each outage the guard waits out. `ended` runs once the job's end is decided.
+        const lasting = <A>(
+          write: Effect.Effect<A, unknown>,
+          patient: () => boolean,
+          ended?: Effect.Effect<never>,
+        ): Effect.Effect<A, unknown> =>
+          Effect.catchCause(write, (cause) =>
+            Effect.gen(function* () {
+              const guard = yield* Guard;
+              const next = guard ? yield* guard.unsaved(cause, patient()) : "failed";
+              if (next === "again") return yield* lasting(write, patient, ended);
+              return yield* next === "ended" && ended ? ended : Effect.failCause(cause);
+            }),
+          );
         const waits = registration.waits ?? waitsOf(policy);
         const local =
           registration.role === "root" && registration.version && restarts && waits
@@ -676,7 +694,7 @@ export const makeRegistry = (
                 remaining: saved?.registration.remaining,
                 established: () => ready,
                 save: (pid, reason, decision) =>
-                  restarts.save(registration, pid, reason, decision).pipe(
+                  lasting(restarts.save(registration, pid, reason, decision), () => true).pipe(
                     Effect.andThen(
                       Effect.sync(() => {
                         entry.sent = undefined;
@@ -686,9 +704,10 @@ export const makeRegistry = (
                     Effect.orDie,
                   ),
                 resume: (pending) =>
-                  restarts
-                    .resume(registration, pending)
-                    .pipe(Effect.onError(ErrorReporter.report), Effect.orDie),
+                  lasting(restarts.resume(registration, pending), () => true).pipe(
+                    Effect.onError(ErrorReporter.report),
+                    Effect.orDie,
+                  ),
               } satisfies NonNullable<Hooks["local"]>)
             : undefined;
         const owed = local?.remaining?.pending;
@@ -708,9 +727,15 @@ export const makeRegistry = (
           yield* (yield* Guard)?.parked ?? Effect.void;
           return yield* Effect.never;
         });
+        // Nobody waits for a restart, or for a reopened job once its open has returned. Dying there
+        // would leave a dead job that still takes sends, so such a life waits for storage.
+        const patient = () =>
+          ready ||
+          owed !== undefined ||
+          (saved !== undefined && Deferred.isDoneUnsafe(saved.parked));
         const admits = Effect.fnUntraced(function* (pid: Pid) {
           const guard = yield* Guard;
-          return guard?.begin ? yield* guard.begin(pid) : true;
+          return guard ? yield* guard.begin(pid, patient()) : true;
         });
         const hooks: Hooks = {
           ...(local ? { local } : {}),
@@ -719,7 +744,14 @@ export const makeRegistry = (
           link,
           // Every life starts here, the first and each restart. The saved admission decides.
           begin: (pid) =>
-            Effect.flatMap(admits(pid), (admitted) => (admitted ? Effect.void : halt())).pipe(
+            admits(pid).pipe(
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  // No other pid may try in its place. The start fails.
+                  entry.closed = true;
+                }),
+              ),
+              Effect.flatMap((admitted) => (admitted ? Effect.void : halt())),
               Effect.andThen(
                 locked(
                   Effect.suspend(() => {
@@ -732,14 +764,25 @@ export const makeRegistry = (
               ),
               Effect.andThen(Effect.uninterruptible(receive(pid))),
             ),
+          again: Effect.fnUntraced(function* (pid, cause, ran) {
+            const guard = yield* Guard;
+            if (!guard || live === pid || detaching || entry.closed || !patient()) return false;
+            // Storage that takes no write cannot save a crash or an end either, so the life goes on. A
+            // step that ran runs again then, so each repeat waits twice as long as the one before.
+            const next = yield* guard.unsaved(cause, true, ran ? repeats : 0);
+            if (next === "failed") return false;
+            if (ran) repeats++;
+            yield* stopReceiver;
+            return next === "ended" ? yield* halt(pid) : true;
+          }),
           stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
           resume: exclusive
             ? (revision) => {
                 cursor = revision;
               }
             : undefined,
-          ready: (pid) =>
-            Effect.suspend(() => {
+          ready: (pid) => {
+            const write = Effect.suspend(() => {
               // Marked before the append: a life ended while the append is out, or after one that failed but was kept, still owes its end.
               entry.sent = pid;
 
@@ -756,13 +799,9 @@ export const makeRegistry = (
               return local && restarts && (first !== undefined || ready)
                 ? Effect.map(restarts.publish(registration, fact), Option.some)
                 : facts.started(fact);
-            }).pipe(
-              // A decision after the admission refuses the ready fact. That is an end, not a crash.
-              Effect.catchCause((cause) =>
-                Effect.flatMap(admits(pid), (admitted) =>
-                  admitted ? Effect.failCause(cause) : halt(pid),
-                ),
-              ),
+            });
+            // A decision after the admission refuses the ready fact. That is an end, not a crash.
+            return lasting(write, patient, halt(pid)).pipe(
               Effect.catch((error) => {
                 // No new pid may start while the first ready write remains unconfirmed.
                 entry.closed = true;
@@ -773,6 +812,8 @@ export const makeRegistry = (
                 locked(
                   Effect.suspend(() => {
                     ready = true;
+                    live = pid;
+                    repeats = 0;
 
                     return Effect.andThen(
                       move(entry, { _tag: "live", pid }),
@@ -787,7 +828,8 @@ export const makeRegistry = (
                 ),
               ),
               Effect.asVoid,
-            ),
+            );
+          },
           // The pid ended on a defect: its reason is written now, before the policy is asked, and its end is told. Before its first ready
           // life a name stays `starting`, whatever its init's deaths and its policy's answers.
           down: (pid, reason) =>
