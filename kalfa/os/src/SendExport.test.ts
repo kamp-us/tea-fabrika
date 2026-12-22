@@ -1162,7 +1162,7 @@ for (const [link, group] of Object.entries(links))
           "refusal before its take": patch("os/refusals", denial.id, (row) => ({
             ...row,
             id: lost.id,
-            // Between the receipt and the take, so only the order of these two is wrong.
+            // The moved row also breaks the order of its own stream. E28 holds the order against the take alone.
             position: Position.make(lost.position - 1),
             body: { ...json(lost.body), reason: "denied" },
           })),

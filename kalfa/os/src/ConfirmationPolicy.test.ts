@@ -340,7 +340,7 @@ const prepareYes = Effect.fnUntraced(function* (
   return client.admit(local, routed);
 });
 
-// Plants: read who may act before the transaction that saves the end, or let a computer that is out ask again.
+// Plant: drop the check of the laptop in `Read.ts` and the one that runs when a row is saved. Two separate checks hold this, so one fault alone stays green.
 it.effect.prop(
   "F26 a laptop removed while its yes is on the way ends the job whole or not at all, and never after its removal",
   draws,
