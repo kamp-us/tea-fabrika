@@ -33,7 +33,7 @@ export const Told = Schema.Struct({
   text: Schema.String,
 });
 /** The words for one event. The bad ones are past the types, as a program's own mistake would be. */
-const wordsOf = ({ kind, text }: typeof Told.Type): never => {
+export const wordsOf = ({ kind, text }: typeof Told.Type): never => {
   if (kind === "throws") throw new Error(text);
   return {
     "whole line": { _tag: "step", result: "failed", text: "failed to land: " + text },
@@ -70,6 +70,7 @@ export const programFor = Effect.fnUntraced(function* (
       verify: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
       crash: Schema.Struct({}).annotate({ actions: [] }),
+      refuse: Schema.Struct({}).annotate({ actions: [] }),
     },
     events: {
       progress: Schema.Struct({}),
@@ -100,6 +101,7 @@ export const programFor = Effect.fnUntraced(function* (
         }),
       finish: () => runtime.Process.finish,
       crash: () => Effect.die("crashed"),
+      refuse: () => Effect.die(Object.assign(new Error("refused-sentinel"), { name: "Refused" })),
       verify: (_, { args }) =>
         Effect.gen(function* () {
           yield* runtime.Program.emit(declaration, "progress", {});

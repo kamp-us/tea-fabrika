@@ -789,16 +789,18 @@ const rowsOf = (file: File): readonly Schema.JsonObject[] => {
 };
 const lost =
   "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
+/** What is done to the job, and the line its end leaves when no event of its own says so. */
 const states = {
-  running: undefined,
-  paused: "pause @after",
-  finished: "@after finish",
-  crashed: "@after crash",
-  stopped: "shutdown",
-  killed: "kill",
+  running: [],
+  paused: ["pause @after"],
+  finished: ["@after finish", "ended (normal)"],
+  crashed: ["@after crash", "ended (defect)"],
+  refused: ["@after refuse", "ended without an answer"],
+  stopped: ["shutdown", "ended (shutdown)"],
+  killed: ["kill", "ended (killed)"],
 } as const;
 
-for (const [state, act] of Object.entries(states))
+for (const [state, [act, end]] of Object.entries(states))
   it.effect.prop(
     "E17 a " + state + " job without its version leaves one row in its place, for its readers only",
     inputs,
@@ -820,9 +822,21 @@ for (const [state, act] of Object.entries(states))
         expect(rowsOf(whole[0]!).map((row) => row.text)).toEqual([
           "first",
           "second",
+          "running",
           "failed job-words",
           "third",
+          ...(end ? [end] : []),
         ]);
+        // The joined prompt ends with the same line. It tells only a person who could read the job since it started.
+        const pin = yield* member.run(member.client().open(f.path));
+        const query = { read: pin, follow: delivery("prompt"), history: true } as const;
+        const { rows } = yield* member.run(member.client().followJobs(query));
+        expect(rows.map((row) => row.text)).toEqual([
+          "running",
+          "failed job-words",
+          ...(end ? [end] : []),
+        ]);
+        expect(JSON.stringify([whole, rows])).not.toContain("sentinel");
         yield* f.grant("vault", "reader", f.them, "Delete");
         const hidden = yield* reader.files();
         for (const build of ["updated", "missing"]) {
@@ -838,12 +852,12 @@ for (const [state, act] of Object.entries(states))
             job: job.id,
             starter: f.owner,
           };
-          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "failed job-words");
+          const keep = rowsOf(whole[0]!).filter((row) => row.job === undefined);
           const [first, ...rest] = keep;
           expect(rowsOf(json!), build).toEqual([first, gap, ...rest]);
           const row = rowsOf(json!)[1]!;
           const line = [row.occurrence, row.at, "gap", "after", job.id, "started by " + f.owner];
-          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "failed job-words");
+          const lines = rowsOf(whole[1]!).filter((item) => !String(item.line).includes(job.id));
           expect(rowsOf(text!)).toEqual([
             lines[0],
             { line: line.join(" · ") + ": " + lost, text: lost },
@@ -1000,7 +1014,7 @@ it.effect.prop(
       const posts = ["first", "second", "third"];
       const without = [same(posts), same(posts)];
       const whole = [
-        same(["first", "second", "failed job-words", "third"]),
+        same(["first", "second", "running", "failed job-words", "third"]),
         same(["first", lost, ...posts.slice(1)]),
       ];
       const kept: string[] = [];
@@ -1018,7 +1032,10 @@ it.effect.prop(
           yield* drop(room);
         }
         for (const room of ["vault", "vault2"]) yield* f.grant(room, "reader");
-        expect(yield* files(), state + ", both").toEqual(whole);
+        const ended = state === "finished" ? [same(["ended (normal)"]), same([])] : [];
+        expect(yield* files(), state + ", both").toEqual(
+          whole.map((pair, i) => pair.map((rows, k) => [...rows, ...(ended[i]?.[k] ?? [])])),
+        );
         for (const [i] of formats.entries())
           for (const room of ["vault", "vault2"]) {
             let checks = 0;
@@ -1177,7 +1194,9 @@ it.effect.prop(
           expect(yield* files(ledger), build + ", private").toEqual(both(posts));
         yield* f.grant("vault", "reader");
         const own =
-          build === "installed" ? ["first", "second", "failed job-words", "third"] : posts;
+          build === "installed"
+            ? ["first", "second", "running", "failed job-words", "third"]
+            : posts;
         expect(yield* files(side), build + ", other folder private").toEqual(both(own));
         yield* f.grant("side", "reader");
         const open = build === "installed" ? own : ["first", lost, "second", "third"];
@@ -1242,7 +1261,13 @@ it.effect.prop(
           yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
             until: (rows) => rows.some((row) => row.type === "released"),
           });
-          expect(yield* host.files()).toEqual(seen);
+          // The end is one more row, and what was there before stays as it was.
+          const after = yield* host.files();
+          for (const [i, file] of after.entries()) {
+            const rows = rowsOf(file);
+            expect(rows.slice(0, -1)).toEqual(rowsOf(seen[i]!));
+            expect(rows.at(-1)).toMatchObject({ text: "ended (normal)" });
+          }
         }
         for (const [build, rooms] of Object.entries(builds(f, memory, job.id)))
           if (!Equal.equals(yield* guest.files(rooms), before))
@@ -1315,11 +1340,9 @@ const tell = Effect.fnUntraced(function* (
   return { f, json: json!, text: text!, bodies, logged, at };
 });
 
-// Until the joined prompt and this file share one reader (part 2 of ticket 4255), an event with no words, or with broken words, leaves no
-// row. Part 2 shows its bare name instead, and changes this law openly.
-// Plant: let the error of a words function out; log or show its text.
+// Plant: let the error of a words function out; log or show its text; leave out an event with no words.
 it.effect.prop(
-  "W2 broken words never stop a file or leak: the event leaves no row, the other rows stay, and the host logs the program and the event by name",
+  "W2 broken words never stop a file or leak: the event shows its bare name, as one with no words does, and the host logs the program and the event by name",
   { ...inputs, told },
   (draw) =>
     Effect.gen(function* () {
@@ -1335,12 +1358,17 @@ it.effect.prop(
       ];
       const { json, text, bodies, logged } = yield* tell(draw, events);
       const expected = events.flatMap((event) => {
-        const said = event === "no words" ? undefined : spoken(event.kind, event.text);
-        return said ? [said] : [];
+        const bare = (text: string) => [{ row: { _tag: "notice", text }, line: text }];
+        if (event === "no words") return bare("progress");
+        if (event.kind === "quiet") return [];
+        const said = spoken(event.kind, event.text);
+        return said ? [said] : bare("told");
       });
       expect(json).toMatchObject(expected.map(({ row }) => row));
       expect(json).toHaveLength(expected.length);
       expect(text).toHaveLength(expected.length);
+      for (const [i, { line }] of expected.entries())
+        if (line === "told" || line === "progress") expect(text[i]).toMatchObject({ text: line });
       for (const body of bodies) expect(body).not.toContain("sentinel");
       const bad = events.filter(
         (event) => event !== "no words" && broken.some((kind) => kind === event.kind),
@@ -1354,7 +1382,8 @@ it.effect.prop(
   depth,
 );
 
-// Plant: treat a quiet event as one with no words that is then logged or shown; put a colon back after the result.
+// Plant: treat a quiet event as one with no words that is then logged or shown; put a colon back after the result; leave out the result
+// before a longer word that begins like it.
 it.effect.prop(
   "W11 a quiet event leaves no row in either file, also between rows that show, and each step reads on from its result",
   { ...inputs, told },
@@ -1364,6 +1393,8 @@ it.effect.prop(
       const quiet = { kind: "quiet", text: "quiet-sentinel" } as const;
       const events = [
         quiet,
+        // It only begins like the result, so the result still goes before it.
+        { kind: "result apart", text: "passedthrough ok" } as const,
         ...shows.flatMap((kind) => [{ kind, text: "told" }, quiet]),
         ...draw.told.map(({ kind, end }, i) =>
           shows.some((each) => each === kind) ? { kind, text: "told " + i + end } : quiet,

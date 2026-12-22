@@ -20,6 +20,7 @@ import {
   Stream,
   type Exit,
 } from "effect";
+import { TestClock } from "effect/testing";
 
 import { acquire, owner } from "./Computer.ts";
 import { connect } from "./Connection.ts";
@@ -183,6 +184,25 @@ const scripted = Effect.fnUntraced(function* (
           posts.exportRoom(pin, { format: "jsonl", includeMine: true }).pipe(Effect.result),
           { until: (file) => Result.isSuccess(file) && file.success.body.includes(words[name]) },
         );
+        // Each script the word passes through says so in its own event.
+        let seen = 0;
+        yield* Effect.repeat(
+          Effect.suspend(() =>
+            // A script hears of its step's events a moment later, by the clock.
+            Effect.andThen(
+              TestClock.adjust("1 second"),
+              posts.followJobs({
+                read: pin,
+                follow: delivery("wait-" + name + seen++),
+                history: true,
+              }),
+            ),
+          ),
+          {
+            until: ({ rows }) =>
+              rows.filter((row) => row.text.endsWith("seen-" + name)).length === (inner ? 2 : 1),
+          },
+        );
       }
       yield* posts.submit(pin, delivery("two"), "last");
     }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
@@ -256,16 +276,29 @@ it.effect.prop(
       const job = { starter: f.owner, author: "job", job: child };
       const gap = { ...job, _tag: "gap", text: lost };
       const whole = yield* files(f.host, programs);
-      const [first, , last] = whole;
+      // The script's own rows: its first work, and its own event by its bare name.
+      const own = whole.filter((row) => row.job === outer.id);
+      expect(own).toMatchObject([
+        { starter: f.owner, author: "after", text: "running" },
+        { starter: f.owner, author: "after", text: "seen-worker" },
+      ]);
+      const [begun, seen] = own;
+      const first = whole[0];
+      const last = whole.at(-1);
       expect(whole).toMatchObject([
         { text: "first" },
+        begun!,
+        { ...job, text: "running" },
         { ...job, text: "nested-words" },
+        seen!,
         { text: "last" },
       ]);
       const worker = root + "/tools/worker";
       expect(yield* files(f.host, without(worker))).toEqual([
         first,
         { ...gap, at: inner!.arrivedAt, occurrence: expect.any(String) },
+        begun,
+        seen,
         last,
       ]);
       const covered = { ...gap, author: "after", job: outer.id, at: started!.arrivedAt };
@@ -277,7 +310,11 @@ it.effect.prop(
         ]);
       // This reader may not open the nested step's folder.
       for (const held of [programs, without(worker), without(root + "/task"), []])
-        expect(yield* files(f.guest, held)).toEqual([first, last]);
+        expect(yield* files(f.guest, held)).toEqual(
+          held.some((program) => Program.binding(program).name === root + "/task")
+            ? [first, begun, seen, last]
+            : [first, last],
+        );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
@@ -315,22 +352,38 @@ it.effect.prop(
           }),
         ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
       });
+      const ran = (name: keyof typeof words) => ({ author: jobOf[name], text: "running" });
       const row = (name: keyof typeof words) => ({ author: jobOf[name], text: words[name] });
+      const own = (text: string) => ({ author: "after", text });
       const gap = (name: keyof typeof words) => ({ _tag: "gap", author: jobOf[name], text: lost });
       const [first, last] = [{ text: "first" }, { text: "last" }];
       const tools = (name: string) => root + "/tools/" + name;
-      for (const [programs, rows] of [
-        [without(tools("worker")), [gap("worker"), row("helper")]],
-        [without(tools("helper")), [gap("helper"), row("worker")]],
-        [without(tools("worker"), tools("helper")), [gap("worker"), gap("helper")]],
-        [without(root + "/task"), [{ ...gap("worker"), author: "after" }]],
-        [options.programs, [row("worker"), row("helper")]],
+      for (const [programs, held] of [
+        [without(tools("worker")), { worker: false, helper: true }],
+        [without(tools("helper")), { worker: true, helper: false }],
+        [without(tools("worker"), tools("helper")), { worker: false, helper: false }],
+        [options.programs, { worker: true, helper: true }],
       ] as const) {
-        expect(yield* reopened(f.guest, programs)).toMatchObject([first, last]);
-        const seen = yield* reopened(f.host, programs);
-        expect(seen).toMatchObject([first, ...rows, last]);
-        expect(seen).toHaveLength(rows.length + 2);
+        // The script itself stays. A gap stands where its step started, before any work.
+        const begun = own("running");
+        const names = ["worker", "helper"] as const;
+        const seen = names.map((name) => own("seen-" + name));
+        expect(yield* reopened(f.guest, programs)).toEqual(
+          [first, begun, ...seen, last].map((row) => expect.objectContaining(row)),
+        );
+        const gaps = names.filter((name) => !held[name]).map(gap);
+        const told = names.flatMap((name) => [
+          ...(held[name] ? [ran(name), row(name)] : []),
+          own("seen-" + name),
+        ]);
+        expect(yield* reopened(f.host, programs)).toEqual(
+          [first, ...gaps, begun, ...told, last].map((row) => expect.objectContaining(row)),
+        );
       }
+      const alone = without(root + "/task");
+      expect(yield* reopened(f.guest, alone)).toMatchObject([first, last]);
+      const whole = [first, { ...gap("worker"), author: "after" }, last];
+      expect(yield* reopened(f.host, alone)).toMatchObject(whole);
       yield* reopened(f.host, without(tools("worker")), "@after help");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
@@ -358,20 +411,35 @@ it.effect.prop(
           ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
         });
         const [first, last] = [{ text: "first" }, { text: "last" }];
-        const step = { author: "job", text: words.worker };
+        const own = (author: string, text: string) => ({ author, text });
+        const outer = [own("after", "running")];
+        const seen = own("after", "seen-worker");
+        const step = [
+          own("sub", "running"),
+          own("job", "running"),
+          own("job", words.worker),
+          own("sub", "seen-worker"),
+        ];
         const gap = { _tag: "gap", author: "sub", text: lost };
-        for (const [programs, row] of [
-          [options.programs, step],
-          [without(root + "/inner"), gap],
-          [without(root + "/inner", root + "/tools/worker"), gap],
+        for (const [programs, inside] of [
+          [options.programs, [...outer, ...step]],
+          [without(root + "/inner"), [gap, ...outer]],
+          [without(root + "/inner", root + "/tools/worker"), [gap, ...outer]],
         ] as const)
           for (const [sender, sees] of [
             [f.host, true],
             [f.guest, readable],
           ] as const) {
             const rows = yield* files(sender, programs);
-            expect(rows).toMatchObject(sees ? [first, row, last] : [first, last]);
-            expect(rows).toHaveLength(sees ? 3 : 2);
+            // The outer script and the one inside it are readable. Only the step's own folder is not.
+            const shown = sees
+              ? inside
+              : programs === options.programs
+                ? inside.filter((row) => row.author !== "job")
+                : outer;
+            expect(rows).toEqual(
+              [first, ...shown, seen, last].map((row) => expect.objectContaining(row)),
+            );
           }
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -399,6 +467,16 @@ const faults = [
   "inbox stamp",
 ] as const;
 type Fault = (typeof faults)[number];
+/** The ones about the link from an answer to its question. */
+const answers: readonly Fault[] = [
+  "same turn",
+  "already queued",
+  "reuse",
+  "wrong question",
+  "wrong head",
+  "lost head",
+  "second answer",
+];
 
 function changePublication(
   event: Schema.Json,
@@ -470,7 +548,7 @@ function changeJournal(row: Entry, fault: Fault, question: string, name: "publis
 
 // The same rows and the same faults for both ways to declare them. Words put on an event with `say` name no sender and carry no time: the
 // answer's name comes from the saved input, and the time is when the project saved the event.
-// Plant: take the answer's name from the words; skip the check of the question for `say`.
+// Plant: take the answer's name from the words; skip the check of the question for `say`; skip it for the prompt.
 for (const [way, name] of [
   ["RoomPublication", "published"],
   ["W10 Program.say", "said"],
@@ -690,6 +768,7 @@ for (const [way, name] of [
                 );
               expect(rows).toMatchObject([
                 ...(live ? [{ _tag: "post", text: words, author: f.owner }] : []),
+                { ...job, _tag: "notice", text: "running" },
                 {
                   ...job,
                   _tag: "step",
@@ -698,6 +777,8 @@ for (const [way, name] of [
                   at: when(0, at),
                   text: "old failure",
                 },
+                // Its bare name, and nothing of its data.
+                { ...job, _tag: "notice", at: times[0], text: "internal" },
                 ...links.map((link) => ({
                   ...job,
                   _tag: "question",
@@ -753,6 +834,24 @@ for (const [way, name] of [
               return [jsonl, text];
             });
             yield* trace(true);
+            const prompted = (posts: typeof localPosts, key: string) =>
+              posts
+                .followJobs({
+                  read: pin,
+                  follow: delivery("prompt-" + key.replaceAll(" ", "-")),
+                  history: true,
+                })
+                .pipe(Effect.provideService(SendDoor, sendDoor));
+            // The joined prompt names the same person, from the same saved input. The name in the words of an event is never read.
+            const shown = yield* prompted(localPosts, "whole");
+            expect(shown.rows.map((row) => row.text)).toEqual([
+              "running",
+              "old failure",
+              "internal",
+              ...links.map(() => "Proceed?"),
+              ...links.map(() => f.owner + ": Yes"),
+              "later success",
+            ]);
             const inbox = "inbox/" + step.result.to.name;
             const [ask, reply] = yield* read(ledger, inbox);
             // A reply submitted before the question can be taken after it. Move the inbox
@@ -829,6 +928,11 @@ for (const [way, name] of [
                   .pipe(Effect.provideService(SendDoor, sendDoor), Effect.result);
                 if (Result.isSuccess(attempt)) accepted.push(fault + " " + format);
                 else expect(attempt.failure.reason).toBe("unavailable");
+              }
+              // A job whose answer cannot be checked tells the prompt nothing, as the file is not given.
+              if (answers.some((one) => one === fault)) {
+                const { rows } = yield* prompted(broken, fault);
+                if (rows.length) accepted.push(fault + " prompt");
               }
             }
             expect(accepted, accepted.join(", ")).toEqual([]);

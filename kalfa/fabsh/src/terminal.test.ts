@@ -400,6 +400,24 @@ it.effect.prop(
   depth,
 );
 
+// Plant: color the name or the rest too; take the color off behind a step's name.
+it.effect.prop(
+  "W12 the color of a result stays on its one word, also behind the name of a nested step",
+  { name: identifier, whole: Schema.Boolean },
+  ({ name, whole }) =>
+    Effect.gen(function* () {
+      const s = yield* open(undefined, { canPrompt: true, canColor: true });
+      const row = { ...notice("a", (whole ? "failed " : "") + "tests"), _tag: "step" } as const;
+      yield* s.show({ ...row, result: "failed", step: name }, notice("finish"));
+      yield* s.until("finish");
+      const line = s.output.join("").split(/\r?\n/u)[0]!;
+      const [front, word, rest] = line.split(/\x1b\[38;2;255;149;146m|\x1b\[0m(?= tests)/u);
+      expect(front!.endsWith("!  " + name + ": ")).toBe(true);
+      expect([word, rest]).toEqual(["failed", " tests"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "T9 end, write failure and interruption release every reader and discard drafts",
   { name: identifier },
