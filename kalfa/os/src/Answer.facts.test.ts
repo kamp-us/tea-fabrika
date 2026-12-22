@@ -592,7 +592,7 @@ it.effect.prop(
       yield* f.report(to, 1, "failed", "c5");
       expect(yield* ada.ask(fix)).toMatchObject({
         _tag: "refused",
-        fault: { explanation: "2 questions take @t7 fix." },
+        fault: { explanation: "2 questions take @t7 fix. Press Tab to choose one." },
       });
       const two = yield* run(fix);
       const choices = two.lines.filter((line) => line.startsWith(fix));

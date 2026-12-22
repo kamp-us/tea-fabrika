@@ -31,7 +31,7 @@ import { canonical } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
 /** Whether these senders may answer a question. The permission starts off for agents, wherever one stands in the chain. */
-const mayAnswer = (senders: readonly Sender[]) => !senders.some(Sender.guards.agent);
+export const mayAnswer = (senders: readonly Sender[]) => !senders.some(Sender.guards.agent);
 
 type Id = typeof Process.Id.Type;
 type Reads = Pick<Transaction, "read" | "head" | "get">;
@@ -393,7 +393,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const [first, ...others] = chosen.map(shape);
     return others.length
       ? {
-          ...refused(`${chosen.length} questions take ${line}.`),
+          ...refused(`${chosen.length} questions take ${line}. Press Tab to choose one.`),
           questions: [first!.shown, ...others.map(({ shown }) => shown)],
         }
       : first;
