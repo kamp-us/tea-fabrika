@@ -10,7 +10,7 @@ import { Effect, Equal, Match, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
-import { isFinal } from "./declaration.ts";
+import { answersOnce, isFinal } from "./declaration.ts";
 import * as facts from "./facts.ts";
 import { priorTimer } from "./journal.ts";
 import { framed } from "./ledger.ts";
@@ -18,7 +18,7 @@ import { factsIn, processesOf, unavailable } from "./ledgerFacts.ts";
 import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
-import { type Id, type Name } from "./schemas.ts";
+import { type Id, type Name, refusedEnd } from "./schemas.ts";
 import { bufferContext, Event, Names, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
@@ -202,8 +202,12 @@ const projection = Effect.fnUntraced(function* (
   );
 });
 
-function valid(parts: Parts, event: typeof Event.Type) {
-  if (Event.guards.ended(event)) return parts.committed !== undefined;
+function valid(parts: Parts, event: typeof Event.Type, refused: boolean) {
+  // A flow ends with any reason. A program that answers once has just the bare end of a refused step.
+  if (Event.guards.ended(event))
+    return parts.committed !== undefined
+      ? !refused
+      : refused && answersOnce(parts.declaration) && Equal.equals(event, refusedEnd);
   const fields = parts.declaration?.events;
   const field = fields && Object.hasOwn(fields, event.name) ? fields[event.name] : undefined;
   return (
@@ -359,7 +363,7 @@ export function deliveryResult(
 ) {
   const snapshot = capture((stream) => rows(tx, stream), name, id);
   if (!snapshot) return Effect.succeedNone;
-  const { exit, settled } = snapshot;
+  const { start, exit, settled } = snapshot;
   // The new place can take or answer an input after the release. The result given there stays.
   const shown = ({ position }: { position: Position }) => !settled || position < settled;
   return Effect.map(
@@ -386,11 +390,15 @@ export function deliveryResult(
       );
       const rejected = failures.filter(({ input, position }) => same(input, position));
       if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
+      const saved = answers.find(shown);
+      // A refused step of a program that answers once is saved as its ending. To its sender it is a refusal, with the reason if it has one.
+      const ended = saved?.answer.value.refused;
       return Option.some({
         taken: !!taking,
         takenAt: taking?.position,
-        answered: answers.find(shown)?.position,
-        refused: rejected.find(shown)?.position,
+        answered: ended ? undefined : saved?.position,
+        refused: ended ? saved?.position : rejected.find(shown)?.position,
+        refusal: ended && { program: start.program, ...ended },
         exited: !!exit,
         ending: exit?.position ?? settled,
       });
@@ -535,7 +543,7 @@ function project(
         if ("event" in publication && !parts.committed) return false;
         const { event, metadata } =
           "event" in publication ? publication : { event: publication, metadata: cmd.metadata };
-        if (terminal || !valid(parts, event)) return false;
+        if (terminal || !valid(parts, event, value.refused !== undefined)) return false;
         terminal = !Event.guards.event(event);
         if (terminal && !value.finish) return false;
         events.push({

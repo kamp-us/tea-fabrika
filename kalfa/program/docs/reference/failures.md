@@ -9,12 +9,29 @@ A failed step drops its writes and any request to finish. It shows nothing.
 If the journal kept a successful last step but lost its confirmation, the handler runs again.
 A typed error on that retry is reported, but the saved success still supplies the final output.
 
-| How it failed                                                                                                        | What happens                                                                                                                                                                                          |
-| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A **typed error**, an error in the step's type                                                                       | It is reported to Effect's `ErrorReporter`, with the step's `Program.Step` in the reporting fiber's context, and the process goes on. The next message starts from the values before the failed step. |
-| A **defect**: `Effect.die`, a throw, a write its schema cannot encode                                                | The process ends. The stream fails with the step's reasons, in order, and nothing is reported.                                                                                                        |
-| A typed error **beside a defect** in one `Cause`                                                                     | A defect too: it becomes a defect that holds the same error value, as `Effect.orDie` does.                                                                                                            |
-| A step that **interrupts itself**: an `Effect.interrupt` in its body, or a child fiber it joins that was interrupted | A defect. The stream ends with `program <program>: a step interrupted itself`, an `Error` whose `cause` is the step's `Cause`.                                                                        |
+| How it failed                                                                                                        | What happens                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A **typed error**, an error in the step's type                                                                       | It is reported to Effect's `ErrorReporter`, with the step's `Program.Step` in the reporting fiber's context, and the process goes on, unless it [answers once](#a-program-that-answers-once). The next message starts from the values before the failed step. |
+| A **defect**: `Effect.die`, a throw, a write its schema cannot encode                                                | The process ends. The stream fails with the step's reasons, in order, and nothing is reported.                                                                                                                                                                |
+| A typed error **beside a defect** in one `Cause`                                                                     | A defect too: it becomes a defect that holds the same error value, as `Effect.orDie` does.                                                                                                                                                                    |
+| A step that **interrupts itself**: an `Effect.interrupt` in its body, or a child fiber it joins that was interrupted | A defect. The stream ends with `program <program>: a step interrupted itself`, an `Error` whose `cause` is the step's `Cause`.                                                                                                                                |
+
+### A program that answers once
+
+A declared program **answers once** when it declares at least one event and every event is final. A typed error of a step
+ends such a program, since nothing else would. The package reads this from the declaration. There is nothing to switch on.
+
+- The journal keeps one record: the end, and no write, timer, output or event of the step. The error is still reported.
+- Its only event is `{ _tag: "ended", reason: { _tag: "defect", class: "Refused" } }`. It is the same for every error, so whoever
+  follows the program learns that it ended, never why.
+- When the error is [`Program.Refused`](./Program.md#ask), the same record keeps its reason for whoever sent the message.
+  `ProcessLedger.deliveryResult` gives it to a host, which shows it to that sender alone.
+- **Who can end it this way:** anyone whose message it takes, with a message that fails. That is the job's own sender, or
+  another member who may use its room. A message that works ends it too, and use of the room also allows a stop.
+- A program with an event that is not final, one with no event, a script and a program made with `Program.inputs` go on after a
+  typed error, as the table says.
+
+### What the stream and the reporter see
 
 - The stream's error is the input's and the init's, never a step's. So the stream's `Cause` holds no typed error of a
   step, and a `Stream.mapError` or `Stream.tapError` on it never sees one.

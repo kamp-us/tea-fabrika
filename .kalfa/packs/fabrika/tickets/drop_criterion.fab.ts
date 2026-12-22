@@ -41,10 +41,6 @@ const results = {
   rejected: rejected.fields,
 };
 const Answer = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
-const failed = { reason: TicketFailure.fields.reason };
 export const drop = {
   role: "tracker",
   path: [],
@@ -56,7 +52,7 @@ export const drop = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class DropCriterion extends Program.Service<DropCriterion, Program.Provider<typeof drop>>()(
   "@kalfa/fabrika/tickets/DropCriterion",
@@ -79,9 +75,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* DropCriterion).call({ args, id, metadata });
-        if (drop.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* DropCriterion;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Answer.match(result, {
           closed: ({ close }) => Program.emit(declaration, "closed", { close }),

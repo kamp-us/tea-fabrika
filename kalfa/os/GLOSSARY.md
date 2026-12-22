@@ -260,3 +260,8 @@ setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait
 still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
+
+**Ask wait**:
+How long a step asks a service that is not reachable again before the step is refused: one minute. No host reads the
+`scripts.ask-wait` setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A restart starts it again.
+_Avoid_: timeout, recovery deadline (that one is the job's, and is saved)

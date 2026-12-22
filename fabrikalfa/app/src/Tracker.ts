@@ -20,10 +20,13 @@ import {
   type Checked,
   decide,
   history,
+  type History,
   Job,
   ticketOf,
   idOf,
   Mutation,
+  type Brief,
+  type Saved,
   Scope,
   stream,
   strict,
@@ -90,6 +93,8 @@ const accessFailure = (cause: TreeRefused) =>
   cause.reason === "unavailable" ? unavailable(cause) : denied(cause);
 const failed = ({ reason }: TicketFailure) => ({ _tag: "failed", reason }) as const;
 const reject = (why: string) => ({ _tag: "rejected", why }) as const;
+const landingFailed = (why: string) =>
+  ({ _tag: "landing", answer: { _tag: "failed", why } }) as const;
 
 const contributor = (sender: Sender): Checked["senders"][number] =>
   Sender.guards.agent(sender)
@@ -116,8 +121,27 @@ const authenticate = (tx: Transaction, door: SendDoor["Service"], binding: typeo
           yield* Result.mapError(who.gate.check(room, action), accessFailure);
         }
       });
-    return { checked, allow };
+    /**
+     * The ticket as this asker may see it. One in a room they may not use and read is not there for them, so no caller can tell it from a
+     * ticket that is missing. The same room checks run both times.
+     */
+    const seen = ({ tickets }: Pick<History, "tickets">, ticket: number) =>
+      Result.gen(function* () {
+        const found = tickets.get(ticket);
+        const room = found?.room ?? binding.room;
+        const checks = (["use", "read"] as const).map((action) => who.gate.check(room, action));
+        for (const check of checks)
+          if (Result.isFailure(check)) {
+            const failure = accessFailure(check.failure);
+            if (failure.reason === "unavailable") return yield* Result.fail(failure);
+            return undefined;
+          }
+        return found;
+      });
+    return { checked, allow, seen };
   });
+
+const absent = "No local ticket";
 
 const session = Effect.gen(function* () {
   const ledger = yield* Ledger;
@@ -182,9 +206,14 @@ export function tracker() {
       ? yield* ProcessLedger.Recipient
       : undefined;
     const delivery = recipient ? yield* ProcessLedger.currentDelivery : undefined;
-    return yield* run(bound, (tx, { checked, allow }) =>
+    return yield* run(bound, (tx, { checked, allow, seen }) =>
       Result.gen(function* () {
         const state = yield* history(tx, bound);
+        // An `assign` also gives the ticket as it left it. The saved result holds only the numbers.
+        const answer = ({ mutation, result }: Saved, brief: Brief | undefined) =>
+          Mutation.guards.assign(mutation) && result._tag === "assigned" && brief
+            ? { ...result, brief }
+            : result;
         const id = idOf(bound.request);
         const saved = state.receipts.get(id);
         if (saved) {
@@ -202,13 +231,13 @@ export function tracker() {
             !Equal.equals(saved.mutation, mutation)
           )
             return reject("Request changed");
-          return saved.result;
+          return answer(saved, state.revisions.get(saved.ticket)?.get(saved.revision));
         }
-        const current = state.tickets.get(ticketOf(state, mutation));
-        const room = current?.room;
-        if (Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation))
-          yield* allow("read", room);
-        yield* allow("write", room);
+        const filing = Mutation.guards.file(mutation);
+        // A new ticket goes to the job's own room. Any other change reads the ticket first.
+        if (!filing) yield* allow("read");
+        const current = filing ? undefined : yield* seen(state, ticketOf(state, mutation));
+        yield* allow("write", current?.room);
         let starter: Checked["senders"][number] | undefined;
         if (Mutation.guards.if_empty(mutation)) {
           const owner = yield* ownerOf(tx, checked, mutation.job, mutation.brief);
@@ -225,6 +254,9 @@ export function tracker() {
         }
         if (Mutation.guards.drop(mutation) && Sender.guards.agent(bound.senders[0]))
           return yield* Result.fail(denied());
+        // Nothing is saved, so the same request works once the ticket is there for this asker.
+        if (!filing && !current)
+          return Mutation.guards.if_empty(mutation) ? landingFailed(absent) : reject(absent);
         const next = decide(state, checked, mutation, starter);
         if (!next) return reject("Ticket or criterion changed");
         if (Mutation.guards.meet(mutation)) {
@@ -252,7 +284,7 @@ export function tracker() {
           body: next.saved,
           metadata: {},
         });
-        return next.saved.result;
+        return answer(next.saved, next.ticket.brief);
       }),
     );
   });
@@ -419,14 +451,14 @@ export function tracker() {
         if (!Activation.guards.read_ticket(activation) || !Equal.equals(expected, input))
           return Effect.succeed(failed(denied()));
         const ticket = activation.args.ticket;
-        return run(bound, (tx, { allow }) =>
+        return run(bound, (tx, { allow, seen }) =>
           Result.gen(function* () {
             const state = yield* history(tx, bound);
-            const found = state.tickets.get(ticket);
-            yield* allow("read", found?.room);
+            yield* allow("read");
+            const found = yield* seen(state, ticket);
             return found
               ? ({ _tag: "found", brief: found.brief } as const)
-              : ({ _tag: "missing", why: "No local ticket" } as const);
+              : ({ _tag: "missing", why: absent } as const);
           }),
         ).pipe(Effect.catchTag("TicketFailure", (error) => Effect.succeed(failed(error))));
       },
@@ -437,22 +469,23 @@ export function tracker() {
       contract: assign,
       call: (input) => {
         const landing = assign.input.fields.change.guards.if_empty(input.change);
-        const refusal = landing
-          ? ({ _tag: "landing", answer: refused } as const)
-          : reject("Request refused");
+        const refusal = failed(denied());
         if (!Activation.guards.assign_ticket(activation) || !Equal.equals(input, expected))
           return Effect.succeed(refusal);
         const { job, change: edit } = activation;
         if (landing !== !!job) return Effect.succeed(refusal);
         const mutation = Assignment.guards.if_empty(edit) ? { ...edit, job: job! } : edit;
         return change(run, bound, mutation).pipe(
-          Effect.map((answer) =>
-            Schema.is(assign.answer)(answer) && assign.answer.guards.landing(answer) === landing
+          Effect.map((answer) => {
+            // A changed request is told in the form of the input that made it.
+            if (landing && answer._tag === "rejected") return landingFailed(answer.why);
+            return Schema.is(assign.answer)(answer) &&
+              assign.answer.guards.landing(answer) === landing
               ? answer
-              : refusal,
-          ),
+              : failed(unavailable());
+          }),
           Effect.catchTag("TicketFailure", (error) =>
-            Effect.succeed(error.reason === "unavailable" ? unknown : refusal),
+            Effect.succeed(error.reason === "unavailable" ? unknown : failed(error)),
           ),
         );
       },

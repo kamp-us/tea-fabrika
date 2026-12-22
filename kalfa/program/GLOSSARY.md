@@ -86,8 +86,12 @@ _Avoid_: Output (what is true now), message (one value from the input stream), s
 
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
-keeps going.
+keeps going, unless its program answers once.
 _Avoid_: Exception
+
+**Answers once**:
+A declared program whose events are all final, at least one of them. An **error** ends it.
+_Avoid_: one-shot, single-use
 
 **Defect**:
 A failure no type expects, a step that interrupts itself among them. It stops the process. A typed error beside a defect is a defect too.

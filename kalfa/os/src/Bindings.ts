@@ -1,7 +1,7 @@
 import { Setting, SettingGroup } from "@kalfa/config";
 import { actorOf, serves, type Step, type Traced } from "@kalfa/fabsh";
 import type { Transaction } from "@kalfa/ledger";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   Context,
@@ -208,19 +208,28 @@ const wait = Setting.make("scripts.binding-wait", Setting.DurationText).pipe(
   ),
 );
 const duration = Schema.decodeSync(Schema.DurationFromString);
-const group = SettingGroup.make("kalfa", wait);
+const ask = Setting.make("scripts.ask-wait", Setting.DurationText).pipe(
+  Setting.withDefault("1 minute"),
+  Setting.withDescription(
+    "How long a step asks a service that is not reachable again before it ends.",
+  ),
+);
+const group = SettingGroup.make("kalfa", wait, ask);
 
 /** How long a blocked job waits for a serving replacement: the `scripts.binding-wait` setting, whose default this is. */
 export const BindingWait = Context.Reference<Duration.Duration>("@kalfa/os/BindingWait", {
   defaultValue: () => duration(Option.getOrThrow(wait.default)),
 });
 
-/** The `scripts.binding-wait` setting: its group, and the layer that gives its value to `BindingWait`. */
+/** The `scripts.binding-wait` and `scripts.ask-wait` settings: their group, and the layer that gives them to `BindingWait` and `AskWait`. */
 export const BindingSettings = {
   group,
-  layer: Layer.effect(
-    BindingWait,
-    Effect.map(group, (values) => duration(values.bindingWait)),
+  layer: Layer.effectContext(
+    Effect.map(group, (values) =>
+      Context.make(BindingWait, duration(values.bindingWait)).pipe(
+        Context.add(Program.AskWait, duration(values.askWait)),
+      ),
+    ),
   ),
 };
 

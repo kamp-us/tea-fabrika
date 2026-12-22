@@ -30,6 +30,9 @@ const counter = Program.make("counter").pipe(
 );
 ```
 
+A declared program whose events are all final ends instead, since it could never answer. See
+[A program that answers once](../reference/failures.md#a-program-that-answers-once).
+
 ## Hear each typed error
 
 A step's typed error goes to Effect's `ErrorReporter`, never to the stream. Provide the reporters your app uses:

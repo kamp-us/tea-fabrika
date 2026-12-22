@@ -133,6 +133,24 @@ const picture = yield * reader.call({ _tag: "open", id, target, name });
   retires this follow alone. An ended reply discards the picture after leaving, losing access or
   losing required history. A new follow starts with a fresh opening.
 
+## `ask`
+
+```ts
+const host = yield * ReadTicket;
+const result = yield * Program.ask(() => host.call({ args, id, metadata }));
+```
+
+- Declare a provider's refusal in its contract with `failed: Program.refusal`. Its `reason` is `denied`, `invalid` or
+  `unavailable`.
+- `ask` gives back the program's own results. Both forms of "not now", `failed` with `unavailable` and a bare `unavailable`,
+  are taken out of the type, so a program that calls the provider without `ask` still has them to handle.
+- While the provider is unavailable it is asked again: after 0.1 seconds, then more slowly, up to every 5 seconds. The last
+  try comes at the limit, `Program.AskWait`, one minute by default. A restart of the process starts the wait again.
+- Each try must be the same request with the same delivery id. Access is checked before each try after the first.
+- `denied` and `invalid` at once, and `unavailable` at the limit, fail with `Program.Refused { reason, waited? }`. `waited` is
+  the limit in milliseconds, when it was reached. That error ends a program that
+  [answers once](./failures.md#a-program-that-answers-once).
+
 ## `Step`
 
 `Context.Service` keyed `@kalfa/program/Step`. Inside a step, its delivery:

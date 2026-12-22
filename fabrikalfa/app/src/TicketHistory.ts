@@ -86,14 +86,14 @@ const Saved = Schema.Struct({
   }),
   pending: Schema.optionalKey(Schema.TaggedUnion({ create: effect, update: effect })),
 });
-type Saved = typeof Saved.Type;
+export type Saved = typeof Saved.Type;
 const decode = Schema.decodeUnknownResult(Saved, strict);
-type Brief = typeof brief.Type;
+export type Brief = typeof brief.Type;
 interface Ticket {
   readonly room: string;
   readonly brief: Brief;
 }
-interface History {
+export interface History {
   readonly revisions: ReadonlyMap<number, ReadonlyMap<number, Brief>>;
   readonly tickets: ReadonlyMap<number, Ticket>;
   readonly receipts: ReadonlyMap<EntryId, Saved>;
@@ -175,21 +175,7 @@ export function decide(
   if (Mutation.guards.file(mutation)) {
     next = { brief: initial(ticket, mutation.contents), result: { _tag: "filed", ...numbers } };
   } else {
-    if (!current) {
-      if (!Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation)) return;
-      const why = "No local ticket";
-      const saved: Saved = {
-        ...checked,
-        ...(starter ? { starter } : {}),
-        ticket,
-        mutation,
-        revision: 0,
-        result: Mutation.guards.if_empty(mutation)
-          ? { _tag: "landing", answer: { _tag: "failed", why } }
-          : { _tag: "rejected", why },
-      };
-      return { saved, ticket: undefined };
-    }
+    if (!current) return;
     if (Mutation.guards.recordPlan(mutation)) {
       if (previous !== mutation.expected) return;
       next = {

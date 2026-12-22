@@ -14,10 +14,6 @@ const events = {
 };
 const results = { reopened: events.reopened.fields, rejected: rejected.fields };
 const Answer = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
-const failed = { reason: TicketFailure.fields.reason };
 export const reopen = {
   role: "tracker",
   path: [],
@@ -29,7 +25,7 @@ export const reopen = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class ReopenCriterion extends Program.Service<
   ReopenCriterion,
@@ -53,9 +49,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* ReopenCriterion).call({ args, id, metadata });
-        if (reopen.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* ReopenCriterion;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Answer.match(result, {
           reopened: ({ ticket, revision, opening }) =>

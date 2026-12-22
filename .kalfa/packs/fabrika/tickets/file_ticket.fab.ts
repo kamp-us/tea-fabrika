@@ -21,9 +21,6 @@ const events = {
 };
 const results = { filed: events.filed.fields, rejected: events.rejected.fields };
 const Result = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
 export const file = {
   role: "tracker",
   path: [],
@@ -35,7 +32,7 @@ export const file = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed: { reason: TicketFailure.fields.reason } }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class FileTicket extends Program.Service<FileTicket, Program.Provider<typeof file>>()(
   "@kalfa/fabrika/tickets/FileTicket",
@@ -58,9 +55,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* FileTicket).call({ args, id, metadata });
-        if (file.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* FileTicket;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Result.match(result, {
           filed: ({ ticket, revision }) => Program.emit(declaration, "filed", { ticket, revision }),

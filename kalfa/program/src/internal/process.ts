@@ -17,6 +17,7 @@ import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit } from "../Program.ts";
 import { DeliveryId, type Metadata, Step } from "../Step.ts";
+import { answersOnce } from "./declaration.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
@@ -31,12 +32,14 @@ import {
   arrival,
   cursorOf,
   dropped,
+  type Ended,
   Fired,
   logged,
   machine,
 } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
-import { Pid } from "./schemas.ts";
+import { privately } from "./refused.ts";
+import { Pid, refusedEnd } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
 import {
   bufferContext,
@@ -379,26 +382,45 @@ export const bootLife = (
             { span: "program.step", recovered: again, link: cmd.link, request: cmd.request },
           ),
         ),
-        Effect.flatMap((exit) => {
-          if (Exit.isSuccess(exit)) {
-            ended ??= { _tag: "ok", delivery };
+        Effect.flatMap(
+          (exit): Effect.Effect<Ended, typeof dropped & { readonly refusal?: string }> => {
+            if (Exit.isSuccess(exit)) {
+              ended ??= { _tag: "ok", delivery };
 
-            return Effect.succeed(replay ? { ...exit.value, replayed: true as const } : exit.value);
-          }
+              return Effect.succeed(
+                replay ? { ...exit.value, replayed: true as const } : exit.value,
+              );
+            }
 
-          if (isTyped(exit.cause)) {
-            ended ??= { _tag: "refused", delivery, cause: exit.cause };
+            if (isTyped(exit.cause)) {
+              ended ??= { _tag: "refused", delivery, cause: exit.cause };
 
-            const tag = replay?.tag ?? lived.refusal;
-            return ErrorReporter.report(exit.cause).pipe(
-              Effect.provideService(Step, delivery),
-              Effect.andThen(Effect.fail(tag ? { ...dropped, refusal: tag(exit.cause) } : dropped)),
-            );
-          }
+              const heard = ErrorReporter.report(exit.cause).pipe(
+                Effect.provideService(Step, delivery),
+              );
+              // Nothing else could ever end this program, so its failed step does. The end and the reason are one record, and none of the step's
+              // writes, timers or events is in it.
+              if (!names.flow && answersOnce(parts.declaration))
+                return Effect.as(heard, {
+                  writes: {},
+                  finish: true as const,
+                  events: [refusedEnd],
+                  refused: privately(Cause.findErrorOption(exit.cause)),
+                  ...(replay ? { replayed: true as const } : {}),
+                });
 
-          lived.died?.(delivery.id, exit.cause);
-          return Effect.die(new StepFailed({ cause: exit.cause }));
-        }),
+              const tag = replay?.tag ?? lived.refusal;
+              return heard.pipe(
+                Effect.andThen(
+                  Effect.fail(tag ? { ...dropped, refusal: tag(exit.cause) } : dropped),
+                ),
+              );
+            }
+
+            lived.died?.(delivery.id, exit.cause);
+            return Effect.die(new StepFailed({ cause: exit.cause }));
+          },
+        ),
       );
     };
 
@@ -534,7 +556,8 @@ export const bootLife = (
           return Effect.andThen(committed, outputs(last.delivery.id));
         case "refused":
           // A lost confirmation can replay a successful last step. Its saved answer still owns the output.
-          if (live.getState().finished === last.delivery.id) return outputs(last.delivery.id);
+          if (live.getState().finished === last.delivery.id && !live.getState().refused)
+            return outputs(last.delivery.id);
           return Effect.succeed([
             { _tag: "refused", answers: last.delivery.id, cause: last.cause } as const,
           ]);

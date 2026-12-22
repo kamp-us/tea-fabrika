@@ -181,3 +181,21 @@ export class SendConflict extends Schema.TaggedError<SendConflict>()("SendConfli
 }) {}
 export const SendError = Schema.Union([NoProcess, SendConflict]);
 export type SendError = typeof SendError.Type;
+
+/** Why a provider gave no answer. `denied` never says whether what was asked for exists. */
+export const Reason = Schema.Literals(["denied", "invalid", "unavailable"]);
+export type Reason = typeof Reason.Type;
+
+/** The `failed` case of a provider's answer, as a contract declares it: `failed: Program.refusal`. */
+export const refusal = { reason: Reason };
+
+/** The one ending a refused step leaves where others read it. It is the same for every reason. */
+export const refusedEnd = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } } as const;
+
+/** What the journal keeps for whoever asked. A typed error of another kind has no reason to give. */
+export const Private = Schema.Struct({
+  reason: Schema.optionalKey(Reason),
+  /** The milliseconds `ask` tried for, when the provider was still unavailable at its limit. */
+  waited: Schema.optionalKey(Schema.Finite),
+});
+export type Private = typeof Private.Type;
