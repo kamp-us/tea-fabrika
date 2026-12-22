@@ -354,16 +354,13 @@ it.effect.prop(
         const sent = (yield* s.sent).slice(before);
         expect(sent.filter((r) => r.route === Host.Routes.CreateRef.route)).toEqual([]);
         expect(watch.spans.filter((span) => span.name === "ci.github.start")).toHaveLength(starts);
-        // One held build is looked up once, when CI opens: its branch, then the runs of that branch. No wake adds a read by branch.
+        // One held build is looked up once, when CI opens, by its branch's ref. Its run is on the first poll's page, so it is then read by its id. No wake
+        // looks it up again.
         expect(
-          sent
-            .filter(
-              (r) =>
-                r.route === Host.Routes.GetRef.route ||
-                (r.route === Host.Routes.ListRuns.route && r.query["branch"] !== undefined),
-            )
-            .map((r) => r.route),
-        ).toEqual([Host.Routes.GetRef.route, Host.Routes.ListRuns.route]);
+          sent.filter(
+            (r) => r.route === Host.Routes.GetRef.route || r.query["branch"] !== undefined,
+          ),
+        ).toHaveLength(1);
         yield* s.cancel(ciBranch(build));
         yield* wake;
         yield* settle;

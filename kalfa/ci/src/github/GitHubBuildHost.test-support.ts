@@ -253,7 +253,6 @@ const toWire = (run: StandRun, sendsStart: boolean) => ({
 
 /** The route texts the stand-in answers, as GitHub writes them. */
 const ROUTES = {
-  getCommit: "GET /repos/{owner}/{repo}/commits/{ref}",
   createRef: "POST /repos/{owner}/{repo}/git/refs",
   getRef: "GET /repos/{owner}/{repo}/git/ref/{ref}",
   deleteRef: "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
@@ -425,10 +424,6 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     const answers: Readonly<
       Record<keyof typeof ROUTES, (request: GitHub.Request) => GitHub.Reply>
     > = {
-      getCommit: ({ params }) =>
-        commits.has(params["ref"] ?? "")
-          ? reply(200, { sha: params["ref"] ?? "" })
-          : reply(422, { message: `No commit found for SHA: ${params["ref"]}` }),
       createRef: (request) => {
         const body = decodeRefBody(request.body);
 
