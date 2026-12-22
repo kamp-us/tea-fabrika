@@ -233,9 +233,13 @@ for (const room of ["source", "settings", "program"])
           yield* f.grant(roomId, "useRole", role, "Delete");
           for (const relation of ["reader", "user", "agentReader", "agentUser"]) {
             const who = relation.startsWith("agent") ? subject : f.them;
+            const complete = yield* preview;
             const lost = yield* preview;
+            expect(complete.offer).not.toBe(lost.offer);
             yield* f.grant(roomId, relation, who, "Delete");
             const restored = yield* f.grant(roomId, relation, who);
+            // The first answer must see the whole gap, without a prior refusal to replay.
+            expect(yield* s.choose(complete.offer, shares)).toEqual(ended);
             const cut = (revision: number) =>
               wrap(f.ledger, (tx) => ({
                 ...tx,
