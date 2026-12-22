@@ -83,6 +83,7 @@ it.effect.prop(
       yield* term.until("Closed");
       expect(answers).toEqual(["first-share"]);
       yield* term.send(tab, key("left"), enter);
+      yield* term.until("Enter to Cancel");
       yield* term.until("Closed");
       expect(answers).toEqual(["first-share", "second-cancel"]);
     }).pipe(Effect.scoped),
