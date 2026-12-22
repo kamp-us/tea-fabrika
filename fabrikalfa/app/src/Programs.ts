@@ -53,47 +53,54 @@ const refuse = (reason: string) => () => new ProjectRefused({ reason });
 
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
-  install: Effect.fnUntraced(
-    function* (place, host) {
-      const {
-        lookEvery,
-        whyBytes: why,
-        ...values
-      } = yield* group.pipe(
-        Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
-        Effect.mapError(settingsRefused),
-      );
-      const file = packs
-        .find(({ name }) => name === "fabrika")
-        ?.files.find(({ path }) => path === "ci.fab.ts");
-      if (!file || !("version" in file))
-        return yield* refuse("The Fabrika pack in this kalfa has no ci program.")();
-      const database = yield* Effect.acquireRelease(
-        // The build host, a process of its own, writes to this file too.
-        Effect.try({
-          try: () => new DatabaseSync(join(place.settings, "builds.db"), { timeout: 5_000 }),
-          catch: refuse("The project's builds could not be opened."),
-        }),
-        (db) => Effect.sync(() => db.close()),
-      );
-      const poll = Schema.decodeSync(Schema.DurationFromString)(lookEvery);
-      const builds = yield* Layer.build(
-        Local.layer({ database: fromNodeSqlite(database), poll }).pipe(
-          Layer.provide(Git.layer({ path: place.git, settings: git })),
+  install: Effect.fnUntraced(function* (place, host) {
+    const {
+      lookEvery,
+      whyBytes: why,
+      ...values
+    } = yield* group.pipe(
+      Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
+      Effect.mapError(settingsRefused),
+    );
+    const file = packs
+      .find(({ name }) => name === "fabrika")
+      ?.files.find(({ path }) => path === "ci.fab.ts");
+    if (!file || !("version" in file))
+      return yield* refuse(
+        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
+      )();
+    const database = yield* Effect.acquireRelease(
+      // The build host, a process of its own, writes to this file too.
+      Effect.try({
+        try: () => new DatabaseSync(join(place.settings, "builds.db"), { timeout: 5_000 }),
+        catch: refuse(
+          "The project's builds could not be opened. Stop any other kalfa and run this again.",
         ),
-      ).pipe(Effect.mapError(refuse("The project's Git folder or builds could not be opened.")));
-      return yield* ciServices({
-        name: "/packs/fabrika/ci",
-        version: file.version,
-        project: place.project,
-        computer: place.computer,
-        repository: yield* Schema.decodeUnknownEffect(Build.Repository)(place.repository),
-        values,
-        poll,
-        why,
-      })(host).pipe(Effect.provideContext(builds));
-    },
-    Effect.provide(NodeServices.layer),
-    Effect.catchTag("SchemaError", refuse("The project's repository has no name that ci can use.")),
-  ),
+      }),
+      (db) => Effect.sync(() => db.close()),
+    );
+    const poll = Schema.decodeSync(Schema.DurationFromString)(lookEvery);
+    const builds = yield* Layer.build(
+      Local.layer({ database: fromNodeSqlite(database), poll }).pipe(
+        Layer.provide(Git.layer({ path: place.git, settings: git })),
+      ),
+    ).pipe(
+      Effect.mapError(
+        refuse(
+          "The project's Git folder or builds could not be opened. Stop any other kalfa and run this again.",
+        ),
+      ),
+    );
+    return yield* ciServices({
+      name: "/packs/fabrika/ci",
+      version: file.version,
+      project: place.project,
+      computer: place.computer,
+      // Every repository path is such a name.
+      repository: Build.Repository.make(place.repository),
+      values,
+      poll,
+      why,
+    })(host).pipe(Effect.provideContext(builds));
+  }, Effect.provide(NodeServices.layer)),
 };

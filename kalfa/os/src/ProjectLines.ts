@@ -25,6 +25,6 @@ export const lines = {
   unfinished: `The project's setup is not finished. Run: ${usage}`,
   noPrograms:
     "This kalfa holds no programs for the start file. Use the one that was built with them.",
-  notLoaded: "The programs in this kalfa do not load.",
-  notStarted: "The start file could not be started.",
+  notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",
+  notStarted: `The start file could not be started. Run kalfa ${computer} serve again.`,
 } as const;

@@ -84,6 +84,15 @@ function allowed(tx: Transaction, host: Host, c: Choice) {
     entry.declaration.needs.every((need) => providerOf(host, c, need))
   );
 }
+const denied = "The project may not start this program here.";
+/** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
+const barred = (tx: Transaction, host: Host, name: Name, { program }: Choice) =>
+  refused(
+    name,
+    permitted(tx, host, program)
+      ? 'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.'
+      : denied,
+  );
 function status(tx: Transaction, start: Start) {
   const { life, holder } = registration(tx, start.name, start.id);
   if (holder?.id !== start.id || life.closing) return "stopped";
@@ -226,19 +235,19 @@ function choose(
     if (known && (operation === "deploy" || status(tx, known) !== "stopped"))
       return operation === "deploy" || allowed(tx, host, known)
         ? known
-        : refused(name, "Startup denied.");
+        : barred(tx, host, name, known);
     if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
       return refused(
         name,
         "This program works for the person who starts it. Nobody stands behind a line here.",
       );
-    if (!granted(tx, host, def)) return refused(name, "Startup denied.");
+    if (!granted(tx, host, def)) return refused(name, denied);
     const claim = saved.pending.get(name);
     if (claim) {
       const answer = evidence(tx, host, claim.choice, claim.position);
       if (answer === "starting" || host.available(readOnly(tx)) !== true)
         return { _tag: "pending", name };
-      if (!allowed(tx, host, claim.choice)) return refused(name, "Startup denied.");
+      if (!allowed(tx, host, claim.choice)) return barred(tx, host, name, claim.choice);
       return { dispatch: claim.choice };
     }
     const read = registration(tx, name);
@@ -343,7 +352,8 @@ function choose(
     const unmet = declared.find((need) => !providerOf(host, choice, need))?.contract.role;
     const bound = bindings.find(({ role }) => role === unmet);
     if (bound) return refused(name, `@${bound.name} does not serve the role "${bound.role}".`);
-    if (!allowed(tx, host, choice)) return refused(name, "Startup denied.");
+    // Every reason a person can mend was answered above.
+    if (!allowed(tx, host, choice)) throw fail("invalid")();
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
     return { dispatch: choice };
   };
