@@ -33,7 +33,7 @@ export const Told = Schema.Struct({
   text: Schema.String,
 });
 /** The words for one event. The bad ones are past the types, as a program's own mistake would be. */
-const wordsOf = ({ kind, text }: typeof Told.Type): never => {
+export const wordsOf = ({ kind, text }: typeof Told.Type): never => {
   if (kind === "throws") throw new Error(text);
   return {
     "whole line": { _tag: "step", result: "failed", text: "failed to land: " + text },
@@ -52,6 +52,8 @@ export const programFor = Effect.fnUntraced(function* (
   runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
   registration = "/bin/ci",
   once = false,
+  /** Only events that end it, as a ticket program has. A refusal then ends it. */
+  answersOnce = false,
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
@@ -62,6 +64,11 @@ export const programFor = Effect.fnUntraced(function* (
     while (inputs.length < count) yield* Queue.take(delivered);
     expect(inputs).toHaveLength(count);
   });
+  const talk = {
+    progress: Schema.Struct({}),
+    published: RoomPublication,
+    told: runtime.Program.say(Told, wordsOf),
+  };
   const declaration = runtime.Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
@@ -70,11 +77,10 @@ export const programFor = Effect.fnUntraced(function* (
       verify: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
       crash: Schema.Struct({}).annotate({ actions: [] }),
+      refuse: Schema.Struct({}).annotate({ actions: [] }),
     },
     events: {
-      progress: Schema.Struct({}),
-      published: RoomPublication,
-      told: runtime.Program.say(Told, wordsOf),
+      ...(answersOnce ? ({} as typeof talk) : talk),
       done: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }),
     },
     outputs: { current: Schema.Int },
@@ -100,6 +106,8 @@ export const programFor = Effect.fnUntraced(function* (
         }),
       finish: () => runtime.Process.finish,
       crash: () => Effect.die("crashed"),
+      refuse: () =>
+        runtime.Program.ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
       verify: (_, { args }) =>
         Effect.gen(function* () {
           yield* runtime.Program.emit(declaration, "progress", {});
@@ -202,10 +210,20 @@ const install = Effect.fnUntraced(function* <
     rootAvailable = Effect.succeed(true),
     source = f.ledger,
     operator: Array.NonEmptyReadonlyArray<Sender> = chain,
+    build?: string,
   ) {
     const raw = Context.make(Ledger, source);
-    const { runner, client } = yield* stamped(raw, operator);
-    const rooms = roomHost({ ...installed, rootAvailable }, runner, root, raw);
+    const { runner, client } = yield* stamped(
+      raw,
+      operator,
+      build === undefined ? undefined : { registration: "/bin/runner", version: build },
+    );
+    const rooms = roomHost(
+      { ...installed, rootAvailable, ...(build ? { build } : {}) },
+      runner,
+      root,
+      raw,
+    );
     const connect = Effect.fnUntraced(function* (senders: Array.NonEmptyReadonlyArray<Sender>) {
       const { runner } = yield* stamped(raw, senders);
       const p = commands(runner, place, senders, rooms.programs, root, raw, rooms);
@@ -249,13 +267,18 @@ export const setup = Effect.fnUntraced(function* (
   flow = shared,
   folder?: string,
   // Let a test stop or kill a job by hand, and let a crash end it at once.
-  { mayStop, once }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean } = {},
+  {
+    mayStop,
+    once,
+    answersOnce,
+  }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean; answersOnce?: boolean } = {},
 ) {
   const testProgram = yield* programFor(
     init,
     undefined,
     folder === undefined ? undefined : "/public/" + folder + "/ci",
     once,
+    answersOnce,
   );
   const f = yield* fixture(draw, [testProgram.program, flow.program], mayStop);
   const agent = yield* f.summon;

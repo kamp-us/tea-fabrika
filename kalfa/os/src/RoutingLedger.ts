@@ -169,6 +169,8 @@ const JobRow = Schema.Struct({
   text: Schema.String,
   // Only a program that declares its own room text can say these.
   result: Schema.optionalKey(Schema.Literals(["running", "passed", "failed", "canceled"])),
+  // The nested step a result belongs to. Its name goes before the result. Any other row has it in its text.
+  step: Schema.optionalKey(Schema.NonEmptyString),
   question: Schema.optionalKey(Schema.Literal(true)),
 });
 export type JobRow = typeof JobRow.Type;

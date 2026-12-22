@@ -401,19 +401,23 @@ function details(
   const first = picture.steps[0]!;
   const { life, released } = Result.getOrThrow(ProcessLedger.registration(frozen(facts), name, id));
   const live = life.started?.id === id && !released;
+  // Out of restarts: it keeps its work and takes no input until it is given another life.
+  const held = live && life.final === false && life.fate._tag === "gone";
   const last = facts.findLast((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
   const pid = last && Schema.decodeUnknownSync(ProcessLedger.Started)(last.body).pid;
   const restart = live ? (life.decision ?? life.local) : undefined;
   const state =
     released || first.activity === "ended"
       ? "ended"
-      : live && life.closing
+      : live && (life.closing || (held && life.stopping))
         ? "stopping"
         : live && ["down", "owed"].includes(life.fate._tag)
           ? "restarting"
-          : paused
-            ? "paused"
-            : first.activity;
+          : held
+            ? "exhausted"
+            : paused
+              ? "paused"
+              : first.activity;
   const children = picture.steps.slice(1).map(({ name, id, program, version, activity }) => ({
     name,
     id,
