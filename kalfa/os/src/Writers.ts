@@ -65,7 +65,7 @@ export const writer = (
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
-    !/^os\/(?:confirmations|children|endings|lives|takes|bindings|remote-controls|outgoing-controls)$/u.test(
+    !/^os\/(?:confirmations|children|endings|lives|restarts|takes|bindings|remote-controls|outgoing-controls)$/u.test(
       stream,
     ) &&
     stream !== "os/pauses" &&
