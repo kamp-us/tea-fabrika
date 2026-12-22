@@ -10,8 +10,11 @@ import { Pack, PackRefused } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import {
+  Array as Arr,
   Context,
+  Data,
   type Duration,
   Effect,
   Equal,
@@ -24,7 +27,7 @@ import {
 } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
-import { Stored, storedMessages } from "./StoredMessage.ts";
+import { Stored, storedMessages, unavailable } from "./StoredMessage.ts";
 import { Judged, judge, select, size } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
@@ -66,6 +69,15 @@ const Sent = Schema.TaggedUnion({
   observe: { data: Schema.Struct({ commit: Schema.String }) },
 });
 
+/** Why an observe has no answer yet. */
+type Wait = Data.TaggedEnum<{
+  /** A check of this commit is at work and has not saved its choice. */
+  Unsaved: {};
+  /** A saved check can still ask: its process is not gone for good, or its work goes on. */
+  Coming: { readonly recipients: ReadonlyArray<typeof Process.Id.Type> };
+}>;
+const Wait = Data.taggedEnum<Wait>();
+
 /** One input this process is answering. */
 interface Waiting {
   readonly operation: "check" | "observe";
@@ -74,6 +86,8 @@ interface Waiting {
   saved: boolean;
   /** What its build's evidence last showed. */
   seen: Judged | undefined;
+  /** Why it last had no answer. */
+  why: Wait | undefined;
 }
 
 export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
@@ -99,16 +113,32 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
     const choices = "ci-inputs/" + repository;
     const results = "ci-results/" + repository;
     const facts = "ci/" + repository;
-    /** The build that answers an observe, none once absence is confirmed, or undefined while a check may still bring one. */
+    /** Says whether a process is gone for good: it holds no name, or its shutdown is on record. One that is only down or exited may ask again. */
+    const goneForGood = ProcessLedger.registrationsOn(ledger).pipe(
+      Effect.map((registrations) => {
+        const closing = new Map(
+          registrations.flatMap(({ holder, life }) =>
+            holder ? [[holder.id, life.closing === true] as const] : [],
+          ),
+        );
+        return (id: typeof Process.Id.Type) => closing.get(id) ?? true;
+      }),
+      Effect.mapError(unavailable),
+      Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+    );
+    /** The build that answers an observe, none once absence is confirmed, or why the observe waits. */
     const find = Effect.fnUntraced(function* (commit: CommitId) {
       // A check sent before this look has a place in `waiting`, then a saved choice, then a build in
       // `slots`. Reading them in that order never misses one on its way from one to the next.
       for (const other of waiting.values())
-        if (other.operation === "check" && other.commit === commit && !other.saved) return;
-      const slots = yield* service.get(Read.Read.slots);
-      const found = select(slots, commit, values.jobs);
+        if (other.operation === "check" && other.commit === commit && !other.saved)
+          return Wait.Unsaved();
+      const followed = Effect.map(service.get(Read.Read.slots), (slots) =>
+        select(slots, commit, values.jobs),
+      );
+      const found = yield* followed;
       if (Option.isSome(found)) return found;
-      const coming = yield* ledger.read(choices, Revision.make(0)).pipe(
+      const saved = yield* ledger.read(choices, Revision.make(0)).pipe(
         Stream.mapEffect((row) => Schema.decodeUnknownEffect(Selection, strict)(row.body)),
         Stream.filter(
           ({ operation, commit: head, rule }) =>
@@ -118,9 +148,20 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
             // already in `slots` ran today's jobs, so `select` has found it above.
             Equal.equals(rule.jobs, values.jobs),
         ),
-        Stream.runHead,
+        Stream.runCollect,
       );
-      return Option.isNone(coming) ? Option.none() : undefined;
+      if (Arr.isReadonlyArrayNonEmpty(saved)) {
+        // `bind` refuses a process that is gone for good, so its check gets no new fiber past there.
+        // One already past it outlives the process, so `waiting` is read after the life, never before.
+        const gone = yield* goneForGood;
+        const coming = saved.filter(
+          ({ recipient, token }) => !gone(recipient) || waiting.has(token),
+        );
+        if (Arr.isReadonlyArrayNonEmpty(coming))
+          return Wait.Coming({ recipients: Arr.dedupe(coming.map((check) => check.recipient)) });
+      }
+      // A request that landed since the first read is on CI's record before its build can start.
+      return yield* followed;
     });
     const run = Effect.fnUntraced(function* (input: Input, self: Waiting) {
       const { operation } = self;
@@ -155,7 +196,13 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         let jobs = values.jobs;
         if (operation === "observe") {
           const found = yield* find(commit);
-          if (!found) return false;
+          if (!Option.isOption(found)) {
+            if (!Equal.equals(found, self.why)) {
+              self.why = found;
+              yield* Effect.logInfo("CI observe waits", { commit, why: found });
+            }
+            return false;
+          }
           request = null;
           if (Option.isSome(found)) {
             const { build } = found.value;
@@ -269,7 +316,13 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       Effect.gen(function* () {
         const key = input.token.id;
         if (waiting.has(key)) return;
-        const self: Waiting = { operation, commit: input.commit, saved: false, seen: undefined };
+        const self: Waiting = {
+          operation,
+          commit: input.commit,
+          saved: false,
+          seen: undefined,
+          why: undefined,
+        };
         waiting.set(key, self);
         yield* run(input, self).pipe(
           Effect.catch((error) =>
