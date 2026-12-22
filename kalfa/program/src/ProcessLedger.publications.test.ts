@@ -44,6 +44,19 @@ it.effect.prop(
             type: tag,
             body: { _tag: tag, ...data },
           });
+        // An earlier process had this name and is released. Its rows say nothing about this one.
+        const earlier = Process.Id.make(crypto.randomUUID());
+        const old = { ...life, id: earlier, journal: name + "#" + earlier };
+        yield* append("starting", earlier, {
+          ...old,
+          version,
+          shutdown: 1,
+          request: JSON.stringify([owner, "earlier"]),
+          ...(role ? { role } : {}),
+        });
+        yield* append("started", "old", { ...old, pid: "old" });
+        yield* append("exited", "old", { pid: "old", reason: { _tag: "normal" } });
+        yield* append("released", earlier, { id: earlier, process: name });
         yield* append("starting", id, {
           ...life,
           version,
