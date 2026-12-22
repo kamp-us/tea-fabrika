@@ -156,7 +156,7 @@ export const world = Effect.fnUntraced(function* (
     root: top,
     actors: named = {},
   } = options.scripts ?? { root: "outer", files: { outer, inner } };
-  const { pack, tree } = yield* install(draw, [
+  const { pack, ...source } = yield* install(draw, [
     ...Object.entries(files).map(([name, text]) => script(name, text)),
     native("listener", {
       declaration: listener,
@@ -197,6 +197,9 @@ export const world = Effect.fnUntraced(function* (
       }),
     }),
   ]);
+  const owned = options.owned || options.guarded;
+  // A saved read belongs to who made it, so the host that resumes the plan's sources also reads them first.
+  const tree = owned ? yield* source.browser([source.host]) : source.tree;
   // Processes in the project the caller can borrow: one serves `changes`, the other serves nothing.
   const serving = Program.make("svc-listener", { ...blank, inputs: probe, provides: [watch] });
   const idle = Program.make("svc-other", { ...blank, inputs: probe });
@@ -243,7 +246,6 @@ export const world = Effect.fnUntraced(function* (
   const { ledger, computer, project } = f;
   // The project's owner, a second sender beside the guest who starts the job.
   const second = yield* f.install([f.host]);
-  const owned = options.owned || options.guarded;
   const opener = owned ? { ...second, sender: f.host } : { ...f, sender: f.guest };
   const { runner } = opener;
   const p = commands(
@@ -336,7 +338,7 @@ export const world = Effect.fnUntraced(function* (
     Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
     Effect.provideService(KnownPrograms, declarations),
     Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
-    Effect.provideService(Tree, yield* f.browser()),
+    Effect.provideService(Tree, yield* f.browser([opener.sender])),
     Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
     Effect.provideService(RemoteLedger, runner),
   );
