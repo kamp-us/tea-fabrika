@@ -38,6 +38,15 @@ export const scene = Effect.fnUntraced(function* (
   const { caller } = yield* mounted(path, pack, true);
   const senders = [caller] as const;
   const host = tracker();
+  /** What stands between the programs and those they ask, and how often each was asked. */
+  const outside = {
+    /** Comes between Tracker's saved answer and the program that waits for it. */
+    answer: Effect.void as Effect.Effect<void>,
+    /** Whether nobody can say now who gets the work. */
+    away: false,
+    filing: 0,
+    reserving: 0,
+  };
   const store = yield* Ledger.pipe(
     Effect.provide(
       Memory.layer(undefined, [TicketAdmission]).pipe(
@@ -125,7 +134,10 @@ export const scene = Effect.fnUntraced(function* (
             const { filing } = yield* host
               .bind({ ...bound, _tag: "file_ticket", args })
               .pipe(Effect.provide(live));
-            return yield* filing.call({ args, ...delivery });
+            const answer = yield* filing.call({ args, ...delivery });
+            outside.filing++;
+            yield* outside.answer;
+            return answer;
           }).pipe(Effect.orDie),
       }),
     ).pipe(
@@ -151,7 +163,11 @@ export const scene = Effect.fnUntraced(function* (
         Reserve,
         Reserve.of({
           contract: reserve,
-          call: ({ brief }) => Effect.succeed({ _tag: "held", brief }),
+          call: ({ brief }) =>
+            Effect.sync(() => {
+              outside.reserving++;
+              return outside.away ? { _tag: "unavailable" } : { _tag: "held", brief };
+            }),
         }),
       ),
     );
@@ -229,5 +245,5 @@ export const scene = Effect.fnUntraced(function* (
     store.transaction((tx) => tx.head("tracker/" + project).revision),
     Number,
   );
-  return { open, filed };
+  return { open, filed, outside };
 });

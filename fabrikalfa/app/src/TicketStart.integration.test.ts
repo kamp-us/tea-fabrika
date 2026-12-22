@@ -1,9 +1,9 @@
-// TS1 to TS3: a person types a ticket program's line in a room, and it does its work. No law here sends it a message.
+// TS1 to TS5: a person types a ticket program's line in a room, and it does its work. No law here sends it a message.
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer } from "effect";
+import { Deferred, Effect, FileSystem, Layer, Schedule } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -78,6 +78,79 @@ it.effect(
           ],
         });
         expect(yield* f.filed).toBe(1);
+      }),
+    ),
+);
+
+// Plant, for both: wait in the open for the step that runs again. Then the second open never ends.
+const reaches = (what: string, check: () => boolean) =>
+  Effect.sync(check).pipe(
+    Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("5 millis") }),
+    Effect.timeoutOrElse({
+      duration: "20 seconds",
+      orElse: () => Effect.die(new Error("never: " + what)),
+    }),
+  );
+const opens = <A, E, R>(open: Effect.Effect<A, E, R>) =>
+  open.pipe(
+    Effect.timeoutOrElse({
+      duration: "10 seconds",
+      orElse: () => Effect.die(new Error("the project stays closed")),
+    }),
+  );
+
+it.effect(
+  "TS4 scenario: a ticket that arrived while its answer was lost keeps nothing closed, and is filed once",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        f.outside.answer = Effect.never;
+        const target = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* f.open;
+            const { target } = yield* host.type(FILE, line, "one");
+            yield* reaches("the ticket is filed", () => f.outside.filing === 1);
+            return target;
+          }),
+        );
+        expect(yield* f.filed).toBe(1);
+        const answer = yield* Deferred.make<void>();
+        f.outside.answer = Deferred.await(answer);
+        const host = yield* opens(f.open);
+        yield* reaches("the same request again", () => f.outside.filing === 2);
+        // Tracker knows the request by its id, so it gives the answer it saved.
+        yield* Deferred.succeed(answer, undefined);
+        expect((yield* host.look(FILE, target)).events).toEqual([
+          { _tag: "ending", name: "filed", data: { ticket: 1, revision: 1 } },
+        ]);
+        expect(yield* f.filed).toBe(1);
+      }),
+    ),
+);
+
+it.effect(
+  "TS5 scenario: a project opens while nobody can say who gets the work, and its pickup goes on once somebody can",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        f.outside.away = true;
+        const target = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* f.open;
+            const filing = yield* host.type(FILE, line, "one");
+            expect((yield* host.look(FILE, filing.target)).events).toHaveLength(1);
+            const { target } = yield* host.type(PICKUP, "pickup --ticket 1 as job", "two");
+            yield* reaches("the host is asked", () => f.outside.reserving > 0);
+            return target;
+          }),
+        );
+        const asked = f.outside.reserving;
+        const host = yield* opens(f.open);
+        yield* reaches("the host is asked again", () => f.outside.reserving > asked);
+        f.outside.away = false;
+        expect((yield* host.look(PICKUP, target)).events).toMatchObject([
+          { name: "held", data: { brief: { ticket: 1, title: "Help link" } } },
+        ]);
       }),
     ),
 );

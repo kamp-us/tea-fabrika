@@ -19,6 +19,8 @@ import {
   Stream,
 } from "effect";
 
+import { job as jobOf, line as control } from "./Confirmation.test-support.ts";
+import { controls } from "./Control.ts";
 import { Script, SendDoor } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { build, native, script, version } from "./Pack.test-support.ts";
@@ -288,22 +290,30 @@ export const lab = Effect.fnUntraced(function* (
   const ledger = yield* cut(f.ledger);
   const root = id();
   const computer = { _tag: "project", project: f.project, place: f.computer } as const;
-  const state = { available: true };
+  const state = {
+    available: true,
+    /** The roles that the project supplied before and does not supply at the next open. */
+    gone: new Set<string>(),
+    /** What a host does with the number 99 before it answers. */
+    hold: Effect.void as Effect.Effect<void>,
+  };
   const provider = (by: string, role: string) => ({
     call: (input: unknown) =>
       Effect.gen(function* () {
         const n = Schema.decodeUnknownSync(Schema.Int)(input);
         const process = yield* ProcessLedger.Recipient;
         seen.calls.push({ by, role, process, n });
+        if (n === 99) yield* Effect.suspend(() => state.hold);
       }),
   });
-  const supplies = mine
-    .filter(({ contract }) => options.supplied?.includes(contract.role))
-    .reduce(
-      (context, { service, contract }) =>
-        Context.add(context, service, { ...provider("project", contract.role), contract }),
-      Context.empty() as Context.Context<never>,
-    );
+  const supplies = () =>
+    mine
+      .filter(({ contract: { role } }) => options.supplied?.includes(role) && !state.gone.has(role))
+      .reduce(
+        (context, { service, contract }) =>
+          Context.add(context, service, { ...provider("project", contract.role), contract }),
+        Context.empty() as Context.Context<never>,
+      );
   /** Another build of this kalfa, with these programs, some in another version. */
   const another = Effect.fnUntraced(function* (
     names: readonly string[],
@@ -349,8 +359,10 @@ export const lab = Effect.fnUntraced(function* (
       const allow = Effect.provideService(SendDoor, sendDoor);
       const line = Effect.fnUntraced(function* (text: string, key: string) {
         const packs = new Map([["sample", installed.packs[0]!]]);
-        const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
-        for (const name of options.names)
+        const load = ({ name }: { readonly name: string }) =>
+          Effect.succeed(installed.entries.get(packed + name)!.declaration);
+        const prompt = yield* p.fabsh({ packs, script: load }).prompt("/public").pipe(allow);
+        for (const name of [...options.names, ...(options.script ? [options.script] : [])])
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
         return yield* prompt.line(text, delivery(key)).pipe(allow);
       });
@@ -370,9 +382,10 @@ export const lab = Effect.fnUntraced(function* (
         Layer.provide(Layer.succeed(RemoteLedger, runner)),
       ),
     );
-    const services = Context.merge(supplies, provided).pipe(
+    const services = Context.merge(supplies(), provided).pipe(
       Context.add(Scope.Scope, yield* Effect.scope),
       Context.add(ScriptHost, caller.p.scripts),
+      Context.add(Tree, (yield* f.bind(opener, source)).tree),
       Context.add(Program.Follow, caller.p.observer),
     );
     /** The services every process of this project is given. */
@@ -427,6 +440,19 @@ export const lab = Effect.fnUntraced(function* (
         id: "stop" + target.id,
         caller: { name: "root", pid: Process.Pid.make("caller") },
       });
+    /** End a job as the project's own person does, by the name they know it by. */
+    const end = Effect.fnUntraced(function* (
+      { name, id, room }: { name: typeof Process.Name.Type; id: Id; room: string },
+      action: "stop" | "kill",
+      known: string = name,
+    ) {
+      const { runner } = yield* stamped(raw, [f.host]);
+      const place = { project: f.project, place: f.computer };
+      const submit = (yield* controls(place, [f.host])).forRunner(runner, root);
+      const to = { name, id, room, computer: f.computer };
+      const ask = { ...jobOf(to, action, action + id), name: Process.Name.make(known) };
+      return yield* submit(control(ask), "prompt", ask);
+    });
     /** One started room job of the program, by the name the line gave it. */
     const job = Effect.fnUntraced(function* (program: string, alias: string) {
       const reply = yield* caller.line(program + " as " + alias, alias);
@@ -446,7 +472,7 @@ export const lab = Effect.fnUntraced(function* (
       if (step?.result._tag !== "started") return yield* Effect.die(step);
       return step.result.to;
     });
-    return { ...startup, ...caller, connect, rooms, job, stop, given: () => given };
+    return { ...startup, ...caller, connect, rooms, job, end, stop, given: () => given };
   });
   /** A start file that names each program once more: `lines` are its summon lines. */
   const file = (request: string, lines: readonly string[]) => ({

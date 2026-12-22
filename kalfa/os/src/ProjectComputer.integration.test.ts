@@ -2,6 +2,7 @@
 // makes its rooms from its approved file. L9, L12, M1 and the installed run, over real processes and a real `git`. Each case is fixed: it is one path through one installation.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -9,6 +10,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
@@ -260,6 +262,48 @@ it("the installed project starts its program once, and a second project runs fro
     ["ready", undefined, undefined],
   ]);
   await third.stop();
+  // A room's job, as it was saved while this project still had a host for `mail`. It is told before `ready`, and all else runs.
+  const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  const { registration, version } = JSON.parse(
+    String(
+      history
+        .prepare(
+          "SELECT body FROM ledger_entries WHERE stream = 'os/code' AND body LIKE '%/mail\"%'",
+        )
+        .get()!["body"],
+    ),
+  ) as { registration: string; version: string };
+  const [two] = reports;
+  const [id, room] = [randomUUID(), randomUUID()];
+  const name = "steps/" + room + "/" + Buffer.from("letter").toString("hex");
+  history.function("moved", (text) =>
+    String(text)
+      .replaceAll(String(two!["id"]), id)
+      .replaceAll(String(two!["version"]), version)
+      .replaceAll(String(two!["program"]), registration)
+      .replaceAll(/(?<=processes\/|journal\/|")two(?=#|"|$)/gu, name),
+  );
+  history.exec(`INSERT INTO ledger_entries
+    SELECT position + (SELECT max(position) FROM ledger_entries), moved(stream), revision, moved(id), arrived_at, type,
+      moved(body), metadata
+    FROM ledger_entries WHERE stream = 'processes/two' OR stream LIKE 'journal/two#%'`);
+  history.close();
+  const fourth = run(home, ...serve);
+  const waits = await fourth.upTo("ready");
+  expect(waits.map((line) => [line.state, line["name"], line["status"]])).toEqual([
+    ["program", "two", "running"],
+    ["program", undefined, "refused"],
+    ["program", "one", "removed"],
+    ["program", "letter", "waiting"],
+    ["ready", undefined, undefined],
+  ]);
+  expect(waits[3]).toMatchObject({
+    id,
+    program: registration,
+    reason:
+      'mail needs "mail", and this project does not supply it. The job waits and goes on once the project does. A stop ends it for good.',
+  });
+  await fourth.stop();
 
   const other = await paired("two");
   await give(other, { "start.fab": start("own"), "kalfa.toml": settings("sample/two") });
