@@ -104,6 +104,11 @@ export const validate = Effect.fnUntraced(function* ({ hostname, bind, port, nam
     address: `wss://${hostname}:${port || 1}/`,
   }).pipe(Effect.mapError(trust));
 });
+/** What Node's server runs for each request that is no connection: the page's door, and no span that keeps its answers. */
+export const mounted = Effect.fnUntraced(function* (door: Parameters<typeof approvalPage>[0]) {
+  const scope = yield* Effect.scope;
+  return yield* untraced(NodeHttpServer.makeHandler(approvalPage(door), { scope }));
+});
 const listen = Effect.fnUntraced(function* (
   host: ProjectHost,
   ca: typeof Private.Type,
@@ -141,8 +146,7 @@ const listen = Effect.fnUntraced(function* (
   if (page) {
     const opened = yield* withPage(host, { ...page, name, ledger: host.ledger });
     served = opened.host;
-    const door = approvalPage({ ...page, pages: opened.pages });
-    server.on("request", yield* untraced(NodeHttpServer.makeHandler(door, { scope })));
+    server.on("request", yield* mounted({ ...page, pages: opened.pages }));
   }
   const accept = Effect.fnUntraced(
     function* (ws: WebSocket) {
