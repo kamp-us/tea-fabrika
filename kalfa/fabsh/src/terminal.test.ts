@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Queue, type Terminal } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Queue, type Stream, type Terminal } from "effect";
 import { TestClock } from "effect/testing";
 
 import { identifier, integer, from } from "./Line.test-support.ts";
@@ -710,6 +710,30 @@ it.effect.prop(
       }
       for (const view of ["normal", "pending", "history"] as const)
         expect(frames[0]![view]).not.toBe(frames[1]![view]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it("R1 type: a generic writer can forward its row stream unchanged", () => {
+  function adapt<E, R>(...args: Parameters<typeof run<E, R>>) {
+    const rows: Stream.Stream<Row, E, R> = args[1];
+    return run(args[0], rows);
+  }
+  expectTypeOf(adapt).toEqualTypeOf(run);
+});
+
+it.effect.prop(
+  "R3 a notice with extra membership metadata is still a row",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const s = yield* open();
+      const extra = { ...notice("status", "status" + name), membership: "member" };
+      const row: Row = extra;
+      yield* s.show(row);
+      expect(yield* s.until("status")).toContain("status" + name);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Deferred, Effect, Fiber, Schema, Stream } from "effect";
+import { Deferred, Effect, Fiber, Schema } from "effect";
 
 import { room, status } from "./Fabsh.test-support.ts";
 import { type Fabsh } from "./Fabsh.ts";
@@ -257,10 +257,6 @@ function record(sent: unknown[]): NonNullable<Fabsh["remote"]> {
       issuer: id(),
       sync: Effect.void,
       lookup: () => Effect.die("post"),
-      membership: () => Effect.die("post"),
-      change: () => Effect.die("post"),
-      page: () => Effect.die("post"),
-      pages: () => Stream.die("post"),
       open: () => Effect.fail(new SendFailed({ reason: "unavailable" })),
       read: () => Effect.die("post"),
       submit: () => Effect.die("post"),

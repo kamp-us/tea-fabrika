@@ -979,3 +979,83 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R3 a separate snapshot shell keeps initial history and personal outcomes without peer updates",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { reader, shell, post, view } = yield* readers(draw);
+      const separate = {
+        prompt: (path: string) =>
+          Effect.map(shell.prompt(path), (prompt) => ({
+            ...prompt,
+            display: Effect.map(prompt.display, ({ pin, issuer, answered, read }) => ({
+              pin,
+              issuer,
+              answered,
+              read,
+            })),
+          })),
+      };
+      const earlier = "earlier" + draw.id;
+      const later = "later" + draw.word;
+      const mine = "mine" + draw.id;
+      yield* post(earlier);
+      const tab = yield* screen(reader, separate);
+      yield* tab.see(earlier);
+      yield* post(later);
+      yield* tab.wake();
+      yield* tab.send(type("# " + mine), enter);
+      yield* tab.see("#   " + mine);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(tab.log.join("")).not.toContain(later);
+      expect((yield* reader.run(view.read)).map((row) => row.words)).toEqual([
+        earlier,
+        later,
+        " " + mine,
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R3 a remote with only the original post operations can still open, read and post",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, b, A, B, open } = yield* network(draw);
+      const remote = A.remote(yield* open(a));
+      const { issuer, lookup, open: enterRoom, read, submit, remove, sync } = remote.posts;
+      const shell = f.p.fabsh({
+        remote: {
+          ...remote,
+          posts: { issuer, lookup, open: enterRoom, read, submit, remove, sync },
+        },
+      });
+      const peer = B.remote(yield* open(b)).posts;
+      const pin = yield* peer.open("/public");
+      const earlier = "earlier" + draw.id;
+      const later = "later" + draw.word;
+      const mine = "mine" + draw.id;
+      yield* peer.submit(pin, delivery("earlier"), earlier);
+      const tab = yield* screen(f, shell);
+      yield* tab.see(earlier);
+      yield* peer.submit(pin, delivery("later"), later);
+      yield* tab.wake();
+      yield* tab.send(type("# " + mine), enter);
+      yield* tab.see("#   " + mine);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(tab.log.join("")).not.toContain(later);
+      const prompt = yield* f.run(shell.prompt("/public"));
+      const view = yield* f.run(prompt.display);
+      expect((yield* f.run(view.read)).map((row) => row.words)).toEqual([
+        earlier,
+        later,
+        " " + mine,
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
