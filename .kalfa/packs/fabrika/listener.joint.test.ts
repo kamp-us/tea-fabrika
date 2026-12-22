@@ -846,7 +846,7 @@ it.effect.prop(
   check(100, 800),
 );
 
-// JR5. Plant: group the watches with no number, or always ask the joint read, and a host with no such member, or one of another contract, gets no read at all.
+// JR5. Plants: group the watches with no number, and they are asked together; or always ask the joint read, and a host with no such member, or one of another contract, gets no read at all.
 it.effect.prop(
   "JR5 scenario: the real program asks one joint read of two watches of a host that can answer one; of a host that has no such member, or one of another contract, it asks two single reads, and so it does of any host for watches that do not say who asked",
   {

@@ -781,6 +781,8 @@ it.effect.prop(
   "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask, with one that a joint read's reply asks again alone counted once; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
   {
     first: between(18, 30),
+    /** Whether the run starts with every watch answered and a catch-up, so with full joint reads in flight. */
+    settled: flip,
     moves: Arbitrary.array(
       Arbitrary.all({
         kind: pick([
@@ -799,7 +801,7 @@ it.effect.prop(
           "repository",
           "closing again",
           "short reply",
-          "joint reply",
+          "short reply",
           "joint reply",
         ] as const),
         n: between(0, 1000),
@@ -809,7 +811,7 @@ it.effect.prop(
     ),
     count: between(20, 90),
   },
-  ({ first, moves, count }) =>
+  ({ first, settled, moves, count }) =>
     Effect.gen(function* () {
       const f = yield* started({
         repo: REPO,
@@ -858,7 +860,13 @@ it.effect.prop(
         next += 1;
         const room = live.size + closing.size < 30;
         if (room) live.add(w);
-        const msg = watchMsg(w, reviews(1 + (next % 9)), next, undefined, next % 4 || undefined);
+        const msg = watchMsg(
+          w,
+          reviews(1 + (next % 9)),
+          next,
+          undefined,
+          next % 8 ? 1 + (next % 2) : undefined,
+        );
         return send(msg, room ? ["read"] : ["emit"]);
       };
       for (let n = 0; n < first; n += 1) yield* open();
@@ -870,6 +878,13 @@ it.effect.prop(
         how === "answer"
           ? answer(read, step, next, id(step))
           : failure(read, next, "unavailable", id(step));
+      if (settled) {
+        for (const read of owed.values()) {
+          owed.delete(read.watch);
+          yield* send(ended(read, "answer", `first-${read.watch}`));
+        }
+        yield* send(catchUp("first", next));
+      }
       for (const [k, { kind, n, how }] of moves.slice(0, count).entries()) {
         const step = `s${k}`;
         if (kind === "watch") yield* open();
