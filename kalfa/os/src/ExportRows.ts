@@ -1,0 +1,266 @@
+import { Sender } from "@kalfa/identity";
+import type { RoomDoor } from "@kalfa/kernel";
+import type { Transaction } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Equal, Option, Result, Schema } from "effect";
+
+import { readersOf } from "./Access.ts";
+import type { Source } from "./FollowLedger.ts";
+import { observations } from "./FollowSteps.ts";
+import { resources, scopeOf } from "./MentionAccess.ts";
+import { mentionRows } from "./MentionRows.ts";
+import { projectMentions } from "./Mentions.ts";
+import { unavailable, type projectRoom, type records } from "./PostLedger.ts";
+import { access, proof, type Read } from "./Read.ts";
+import {
+  fingerprint,
+  PostDecision,
+  type ExportChoice,
+  type ExportFile,
+  type PostAttempt,
+} from "./RoutingLedger.ts";
+import { keyOf, stamp } from "./Send.ts";
+import { strict } from "./TreeLedger.ts";
+
+const at = Schema.Int;
+const words = { at, text: Schema.String };
+const head = Schema.optionalKey(Schema.NonEmptyString);
+const question = { ...words, question: Schema.NonEmptyString, head };
+const step = {
+  ...words,
+  head,
+  result: Schema.Literals(["running", "passed", "failed", "canceled"]),
+};
+// Only a declaration in the selected executable can opt an event into room history.
+// An echo has no second copy of the words. Resolve it against the original room post.
+export const RoomPublication = Schema.TaggedUnion({
+  step,
+  notice: words,
+  question,
+  answer: question,
+  line: {
+    at,
+    submission: Schema.Struct({
+      send: ProcessLedger.Addressed.fields.send,
+      content: Schema.NonEmptyString,
+    }),
+  },
+});
+const facts = { author: Schema.NonEmptyString, occurrence: Schema.NonEmptyString };
+const job = { ...facts, job: Schema.NonEmptyString, starter: Schema.NonEmptyString };
+const Row = Schema.TaggedUnion({
+  post: { ...words, ...facts },
+  reply: { ...words, occurrence: facts.occurrence },
+  step: { ...step, ...job },
+  question: { ...question, ...job },
+  answer: { ...question, ...job },
+  line: { ...words, ...job },
+  notice: { ...words, ...job },
+});
+type Row = typeof Row.Type;
+type Occurrence = { position: number; index: number; row: Row };
+const author = (s: Sender) =>
+  Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
+const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
+type Posts = ReturnType<typeof projectRoom>["visible"];
+
+export function postRows(
+  items: ReturnType<typeof records>,
+  visible: Posts,
+  read: Read,
+  includeMine: boolean,
+  through: number,
+) {
+  const rows: Occurrence[] = [];
+  for (const { request, decision, position } of items.values()) {
+    if (request.room !== read.room || !decision || position > through) continue;
+    const { send, senders, sentAt: at } = request;
+    const occurrence = opaque(["post", send]);
+    if (PostDecision.guards.posted(decision)) {
+      const post = visible.get(keyOf(send));
+      if (!post) throw unavailable();
+      if (post.words !== undefined)
+        rows.push({
+          position: decision.position,
+          index: 0,
+          row: { _tag: "post", occurrence, at, author: author(post.author), text: post.words },
+        });
+    } else if (includeMine && Equal.equals(readersOf(senders), read.readers)) {
+      const text = PostDecision.guards.refused(decision)
+        ? "Posting denied."
+        : "Message not posted.";
+      rows.push({ position, index: 0, row: { _tag: "reply", at, text, occurrence } });
+    }
+  }
+  return rows;
+}
+
+// Use the same recipient and redaction decisions as the installed terminal.
+// A waiting mention has no reply yet. A settled reply belongs at its own Ledger position.
+export function privateReplies(
+  tx: Transaction,
+  gate: RoomDoor["Service"],
+  senders: PostAttempt["senders"],
+  read: Read,
+  items: ReturnType<typeof records>,
+  visible: Posts,
+  decisions: number,
+  through: number,
+) {
+  const rows: Occurrence[] = [];
+  const details = new Map<string, Read>();
+  let state: Result.Result.Success<ReturnType<typeof access>> | undefined;
+  for (const post of visible.values()) {
+    if (post._tag !== "posted") continue;
+    const { request, position } = items.get(keyOf(post.send))!;
+    if (position > decisions || !request.mentions.length) continue;
+    const report = projectMentions(tx, gate, senders, post, request, position);
+    const lines = mentionRows(report);
+    for (const [i, item] of (report.mentions ?? []).entries()) {
+      if (("state" in item ? item.state : item.result._tag) === "waiting") continue;
+      const reply = Option.getOrThrow(tx.get("os/post-mentions", keyOf(item.send)));
+      if (reply.position > through) continue;
+      if ("target" in item && item.target._tag === "found") {
+        const scope = scopeOf(tx, read.project, item.target, post.position);
+        for (const room of resources(item.target.to, scope)) {
+          if (details.has(room)) continue;
+          state ??= Result.getOrThrow(access(tx, read.project, senders));
+          details.set(
+            room,
+            Result.getOrThrow(proof(state, room, read.project, read.computer, read.readers)),
+          );
+        }
+      }
+      rows.push({
+        position: reply.position,
+        index: 0,
+        row: {
+          _tag: "reply",
+          occurrence: opaque(["mention", item.send]),
+          at: post.sentAt,
+          text: lines[i]!.text,
+        },
+      });
+    }
+  }
+  return { rows, details: [...details.values()] };
+}
+
+export const jobRows = Effect.fnUntraced(function* (
+  source: Source,
+  starter: Sender,
+  read: Read,
+  posts: Posts,
+) {
+  const rows: Occurrence[] = [];
+  const details = yield* observations(
+    source,
+    { project: read.project, place: read.computer },
+    "history",
+  );
+  if (!details) return rows;
+  const events = Program.binding(source.program).declaration?.events;
+  const questions = new Map<string, { position: number; head: string | undefined } | "answered">();
+  const job = source.start.id;
+  for (const { turn, index, position, event, metadata } of details.view.events) {
+    if (ProcessLedger.Event.guards.ended(event) || events?.[event.name] !== RoomPublication)
+      continue;
+    const publication = Schema.decodeUnknownSync(RoomPublication, strict)(event.data);
+    const base = {
+      job,
+      starter: author(starter),
+      author: source.label,
+      occurrence: opaque(["job", job, turn, index]),
+    };
+    if (RoomPublication.guards.line(publication)) {
+      const {
+        submission: { send, content },
+        at,
+      } = publication;
+      const post = posts.get(keyOf(send));
+      if (
+        !post ||
+        !Equal.equals(post.send, send) ||
+        post.room !== read.room ||
+        !("position" in post) ||
+        post.position >= position
+      )
+        return yield* unavailable();
+      if (post.removed !== undefined) continue;
+      if (post.words === undefined || fingerprint([send, post.words]) !== content)
+        return yield* unavailable();
+      rows.push({
+        position,
+        index,
+        row: { ...base, _tag: "line", at, text: post.words, author: author(post.author) },
+      });
+      continue;
+    }
+    if (RoomPublication.guards.question(publication)) {
+      if (questions.has(publication.question)) return yield* unavailable();
+      questions.set(publication.question, { position, head: publication.head });
+    }
+    if (RoomPublication.guards.answer(publication)) {
+      const asked = questions.get(publication.question);
+      const delivery = Array.from(details.taken).find(([, t]) => t.input.id === turn);
+      if (!asked || asked === "answered" || asked.head !== publication.head || !delivery)
+        return yield* unavailable();
+      const [key, taken] = delivery;
+      // A queued input can arrive before the question. Receipts already bind its
+      // inbox entry to a later taken input, whose turn must emit this answer.
+      const entry = source.inbox.get(key);
+      const chain = Option.getOrUndefined(stamp(metadata.identity));
+      if (
+        !entry ||
+        entry.row.position <= asked.position ||
+        !chain ||
+        taken.position >= position ||
+        !Equal.equals(taken.input.metadata, metadata)
+      )
+        return yield* unavailable();
+      questions.set(publication.question, "answered");
+      base.author = author(chain.senders[0]);
+    }
+    rows.push({ position, index, row: { ...base, ...publication } });
+  }
+  return rows;
+});
+
+const safe = (text: string) =>
+  JSON.stringify(text)
+    .slice(1, -1)
+    .replace(
+      /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,
+      (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+    );
+function plain(row: Row) {
+  const fields = [row.occurrence, String(row.at), row._tag];
+  if ("author" in row) fields.push(row.author);
+  if ("job" in row) fields.push(row.job, "started by " + row.starter);
+  if ("question" in row) fields.push(row.question);
+  if (Row.guards.step(row)) fields.push(row.result);
+  if ("head" in row && row.head) fields.push(row.head);
+  return fields.map(safe).join(" · ") + ": " + safe(row.text);
+}
+
+export function formatHistory(
+  room: string,
+  format: (typeof ExportChoice.Type)["format"],
+  rows: Occurrence[],
+): typeof ExportFile.Type {
+  const unique = new Map<string, Row>();
+  for (const { row } of rows.sort((a, b) => a.position - b.position || a.index - b.index)) {
+    const prior = unique.get(row.occurrence);
+    if (prior && !Equal.equals(prior, row)) throw unavailable();
+    unique.set(row.occurrence, row);
+  }
+  const values = Array.from(unique.values());
+  const last = values.at(-1);
+  const through = last ? last.occurrence + " at " + last.at : "empty history";
+  const lines =
+    format === "text"
+      ? [safe(room) + " · through " + through, ...values.map(plain)]
+      : values.map((row) => JSON.stringify(row));
+  return { room, through, format, body: lines.map((line) => line + "\n").join("") };
+}

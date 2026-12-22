@@ -139,7 +139,7 @@ export function capture(
   target: typeof Process.Id.Type,
   executable: Rooms["executable"] | undefined,
   previous?: Boundary,
-  replay?: Boundary,
+  replay?: Pick<Boundary, "sources">,
 ) {
   const { project, place, readers } = scope;
   const state = Result.getOrThrow(access(tx, project, senders));

@@ -103,6 +103,16 @@ const receipts = Effect.fnUntraced(function* (
   }
 });
 
+export const observations = Effect.fnUntraced(function* (
+  source: Source,
+  boundary: Pick<Boundary, "project" | "place">,
+  mode: true | "history",
+) {
+  const details = yield* see(source, mode);
+  if (details) yield* receipts(details, boundary);
+  return details;
+});
+
 function matched(action: Action, destination: Details, owner: Id) {
   const key = keyOf({ issuer: owner, local: action.local });
   const delivery = destination.source.inbox.get(key);
@@ -250,14 +260,13 @@ export const project = Effect.fnUntraced(function* (
       version: start.version!,
       ...(point.owner ? { owner: point.owner } : {}),
     };
-    const details = yield* see(source, mode);
+    const details = yield* observations(source, boundary, mode);
     if (!details) {
       steps.push({ ...base, worked: false, activity: "starting", outputs: {} });
       finished = false;
       continue;
     }
     all.set(id, details);
-    yield* receipts(details, boundary);
     const { view } = details;
     const first = Array.from(details.taken.values()).sort((a, b) => a.position - b.position)[0];
     if (first && from && first.revision > from.journal)

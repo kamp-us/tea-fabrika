@@ -4,6 +4,7 @@ import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
 import { Action, Change, graphemes, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import { exportMenu, type Save } from "./internal/Export.ts";
 import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { answerLine, parse, read } from "./internal/read.ts";
@@ -38,6 +39,7 @@ type Notice = typeof Row.cases.notice.Type;
 type Checked = readonly { id: string; actor: string; text: string }[];
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
+  readonly saveHistory?: Save;
   readonly destination?: string;
   readonly frames?: Stream.Stream<RoomFrame<E, R> | Completion<R>, E, R>;
   readonly membership?: Membership;
@@ -91,6 +93,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         )
       : Effect.void;
   const change = yield* openEditor;
+  const files = yield* exportMenu(canPrompt ? options.saveHistory : undefined);
   const key = keyboard();
   const keys = yield* terminal.readInput;
   const sizes = yield* terminal.size;
@@ -463,7 +466,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const events = Stream.merge(
     Stream.merge(
       Stream.merge(updates ? Stream.merge(updates, input) : input, checks),
-      Stream.merge(results, Stream.fromQueue(snapshots)),
+      Stream.merge(results, Stream.merge(Stream.fromQueue(snapshots), files.replies)),
     ),
     ready ? Stream.unwrap(Effect.as(Deferred.await(ready), incoming)) : incoming,
   );
@@ -566,6 +569,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         retain,
         "detail" in privateView ? privateView.detail : undefined,
         warning,
+        files.controls(),
       ),
     );
     const written =
@@ -589,6 +593,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           queued.delete(notice.id);
           const next = queued.values().next().value;
           if (next) yield* Queue.offer(check, next);
+          return true;
+        }
+        if ("saved" in event) {
+          if (!ended && files.complete(event)) yield* paint(false);
           return true;
         }
         if ("frame" in event) {
@@ -781,6 +789,15 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
+          if (
+            "offset" in edit.focus &&
+            !look.filtering() &&
+            !look.inspecting() &&
+            (yield* files.handle(event))
+          ) {
+            yield* paint(false);
+            return true;
+          }
           if (questions) {
             // Traverse the job answers, then the private previews. Reverse
             // traversal starts at the last preview. A draft is never a choice.
@@ -836,7 +853,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             "offset" in edit.focus &&
             !["escape", "resize", "close", "clear", "eof"].includes(event._tag)
           ) {
-            const action = look.move(event, output.historyRows(edit, membership?.joined));
+            const action = look.move(
+              event,
+              output.historyRows(edit, membership?.joined, files.controls()),
+            );
             if (action === "inspect")
               look.show(
                 options.inspect
@@ -948,7 +968,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           } else
             input = next(
               Change.guards.history(event)
-                ? { ...event, rows: output.historyRows(edit, membership?.joined) }
+                ? { ...event, rows: output.historyRows(edit, membership?.joined, files.controls()) }
                 : event,
             );
           const frame = yield* change(input);
