@@ -1,0 +1,18 @@
+
+ RUN  v5.1.2 t3344-stop/kalfa/os
+
+LA busy answer-first stop trap | places 18 | answer taken at 11 places | k=0..6 answer:not-taken send:accepted exit:1/1 released [asked,hold,hold-done,EXIT,EXIT-done] ; k=7..17 answer:TAKEN send:accepted exit:1/1 released [asked,hold,hold-done,ANSWER,EXIT,EXIT-done]
+LA busy answer-first stop plain | places 18 | answer taken at 11 places | k=0..6 answer:not-taken send:accepted exit:0/0 released [asked,hold,hold-done] ; k=7..17 answer:TAKEN send:accepted exit:0/0 released [asked,hold,hold-done,ANSWER]
+LA busy answer-first kill trap | places 18 | answer taken at 11 places | k=0..6 answer:not-taken send:accepted exit:0/0 released [asked,hold,hold-done] ; k=7..17 answer:TAKEN send:accepted exit:0/0 released [asked,hold,hold-done,ANSWER]
+LA busy answer-first kill plain | places 18 | answer taken at 11 places | k=0..6 answer:not-taken send:accepted exit:0/0 released [asked,hold,hold-done] ; k=7..17 answer:TAKEN send:accepted exit:0/0 released [asked,hold,hold-done,ANSWER]
+LA busy stop-first stop trap | places 21 | answer taken at 0 places | k=0..20 answer:not-taken send:refused exit:1/1 released [asked,hold,hold-done,EXIT,EXIT-done]
+LA busy stop-first stop plain | places 13 | answer taken at 0 places | k=0..12 answer:not-taken send:refused exit:0/0 released [asked,hold,hold-done]
+LA busy stop-first kill trap | places 15 | answer taken at 0 places | k=0..14 answer:not-taken send:refused exit:0/0 released [asked,hold,hold-done]
+LA busy stop-first kill plain | places 15 | answer taken at 0 places | k=0..14 answer:not-taken send:refused exit:0/0 released [asked,hold,hold-done]
+
+ Test Files  1 passed (1)
+      Tests  8 passed | 2 skipped (10)
+   Start at  08:05:50
+   Duration  65.42s (tests 96%, import 2%, transform 1%)
+
+JSON report written to t3344-stop/kalfa/os/.turbo/test-report.json

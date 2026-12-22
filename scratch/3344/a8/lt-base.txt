@@ -1,0 +1,18 @@
+
+ RUN  v5.1.2 t3344-stop/kalfa/os
+
+LA base idle trap | calls 7 | events timer-set,TIMEOUT | answer taken: true | send: due | paused: none | takes: m-timer | facts: starting started
+LAcalls idle trap 0:tx | 1:append journal/job903604#1d5b6f60-ff80-49d7-84a9-823ba67856f0 message | 2:append journal/job903604#1d5b6f60-ff80-49d7-84a9-823ba67856f0 applied | 3:read journal/job903604#1d5b6f60-ff80-49d7-84a9-823ba67856f0 | 4:append journal/job903604#1d5b6f60-ff80-49d7-84a9-823ba67856f0 message | 5:append journal/job903604#1d5b6f60-ff80-49d7-84a9-823ba67856f0 applied | 6:append journal/job903604#1d5b6f60-ff80-49d7-84a9-823ba67856f0 confirmed
+LA base idle plain | calls 7 | events timer-set,TIMEOUT | answer taken: true | send: due | paused: none | takes: m-timer | facts: starting started
+LAcalls idle plain 0:tx | 1:append journal/job903604#bf850663-d246-4f47-83da-fc5074d293a7 message | 2:append journal/job903604#bf850663-d246-4f47-83da-fc5074d293a7 applied | 3:read journal/job903604#bf850663-d246-4f47-83da-fc5074d293a7 | 4:append journal/job903604#bf850663-d246-4f47-83da-fc5074d293a7 message | 5:append journal/job903604#bf850663-d246-4f47-83da-fc5074d293a7 applied | 6:append journal/job903604#bf850663-d246-4f47-83da-fc5074d293a7 confirmed
+LA base busy trap | calls 12 | events timer-set,hold,hold-done,TIMEOUT | answer taken: true | send: due | paused: none | takes: m-timer,m-hold | facts: starting started
+LAcalls busy trap 0:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 message | 1:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 applied | 2:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 confirmed | 3:tx | 4:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 message | 5:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 applied | 6:read journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 | 7:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 message | 8:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 applied | 9:append journal/job903604#3d4a8759-a37f-4580-85c6-0b768f6eda01 confirmed | 10:read inbox/job903604 | 11:wait inbox/job903604
+LA base busy plain | calls 12 | events timer-set,hold,hold-done,TIMEOUT | answer taken: true | send: due | paused: none | takes: m-timer,m-hold | facts: starting started
+LAcalls busy plain 0:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d message | 1:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d applied | 2:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d confirmed | 3:tx | 4:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d message | 5:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d applied | 6:read journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d | 7:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d message | 8:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d applied | 9:append journal/job903604#70c9eef1-7d39-4227-aab5-18c0ad1cdb3d confirmed | 10:read inbox/job903604 | 11:wait inbox/job903604
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  08:19:43
+   Duration  4.57s (import 42%, tests 37%, transform 16%, setup 6%)
+
+JSON report written to t3344-stop/kalfa/os/.turbo/test-report.json

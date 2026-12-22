@@ -1,0 +1,53 @@
+diff --git a/kalfa/program/src/internal/ledgerPublications.ts b/kalfa/program/src/internal/ledgerPublications.ts
+index bc3ac19..ee77e44 100644
+--- a/kalfa/program/src/internal/ledgerPublications.ts
++++ b/kalfa/program/src/internal/ledgerPublications.ts
+@@ -90,6 +90,13 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
+   return undefined;
+ }
+ 
++// SCRATCH B: a flow's ending is told at its release, after its steps ended.
++function toldAt(entries: readonly Entry[], id: Id, role: string | undefined, exit: Occurrence | undefined) {
++  if (!exit || role !== "flow") return exit;
++  const row = entries.find((e) => e.type === "released" && e.id === "released:" + id);
++  return row ? { ...exit, position: row.position, revision: row.revision } : undefined;
++}
++
+ // Let tea validate its own sequence, answer ids and saved transitions. Keep the Ledger
+ // positions alongside tea's sequence numbers, which do not count ownership records.
+ export function journal(stream: string, entries: readonly Entry[]) {
+@@ -212,6 +219,7 @@ function capture(copy: Copy, name: Name, id: Id) {
+   );
+   if (!ready) return;
+   const exit = permanent(entries, id);
++  const told = toldAt(entries, id, start.role, exit);
+   const key = "journal/" + start.journal;
+   const all = copy(key);
+   if (all[0]?.type !== "opened" || !all.every(framed)) return;
+@@ -284,7 +292,7 @@ function capture(copy: Copy, name: Name, id: Id) {
+       handoff: handoffs.size > 0 || returning.size > 0,
+     });
+   });
+-  return { start, exit, read };
++  return { start, exit, told, read };
+ }
+ 
+ /** The position of the successful answer, including a quiet step. Its application only confirms it. */
+@@ -396,7 +404,7 @@ function project(
+   const { parts } = runnableOf(program);
+   const snapshot = capture(copy, name, id);
+   if (!snapshot) return Effect.succeedNone;
+-  const { start, exit, read } = snapshot;
++  const { start, exit, told, read } = snapshot;
+   if (
+     start.version !== version ||
+     start.program !== (selection ?? parts.name) ||
+@@ -459,7 +467,7 @@ function project(
+       if (!matches(saved.answer, model) || !collect(saved)) return Option.none();
+       applied.push(saved);
+     }
+-    if (exit && !terminal && (before === undefined || exit.position < before)) events.push(exit);
++    if (told && !terminal && (before === undefined || told.position < before)) events.push(told);
+     // Request history needs only saved events and turns. An output projection invokes user code.
+     const outputs =
+       follow === "history" ? {} : yield* projection(parts, start, model?.states ?? {});

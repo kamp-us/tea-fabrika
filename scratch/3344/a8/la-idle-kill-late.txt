@@ -1,0 +1,12 @@
+
+ RUN  v5.1.2 t3344-stop/kalfa/os
+
+LA idle stop-first kill trap | places 10 | answer taken at 0 places | k=0..9 answer:not-taken send:refused exit:0/0 released [asked]
+LA idle stop-first kill plain | places 10 | answer taken at 0 places | k=0..9 answer:not-taken send:refused exit:0/0 released [asked]
+
+ Test Files  1 passed (1)
+      Tests  2 passed | 2 skipped (4)
+   Start at  08:24:57
+   Duration  10.29s (tests 77%, import 15%, transform 6%, setup 2%)
+
+JSON report written to t3344-stop/kalfa/os/.turbo/test-report.json

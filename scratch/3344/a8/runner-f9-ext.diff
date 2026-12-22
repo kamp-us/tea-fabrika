@@ -1,0 +1,160 @@
+diff --git a/kalfa/program/src/cloudflare/internal/runner.ts b/kalfa/program/src/cloudflare/internal/runner.ts
+index c45c2d65a..bf655efec 100644
+--- a/kalfa/program/src/cloudflare/internal/runner.ts
++++ b/kalfa/program/src/cloudflare/internal/runner.ts
+@@ -192,8 +192,21 @@ type Ran =
+       readonly taken: number;
+       readonly cursor: number;
+       readonly earliest: number | undefined;
++      /** SCRATCH F9: a stop was found before the next take. Holds the stop's operation. */
++      readonly halted?: string;
+     };
+ 
++// SCRATCH F9 switches, set by the scratch laws. check: where the stop is looked for before each take.
++// skip: which inbox entries ahead of a trapped exit are passed over. every: check before every n-th take.
++// pending: whether a due timer and a resend of outstanding work are held to the same check.
++type F9 = {
++  check?: "fact" | "wake" | "none";
++  skip?: "before" | "all" | "jump" | "none";
++  every?: number;
++  pending?: "gate" | "first-drain" | "gate-keep-exit" | "none";
++};
++const f9 = (): F9 => (globalThis as { __f9?: F9 }).__f9 ?? {};
++
+ /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
+ const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
+ 
+@@ -369,16 +382,82 @@ export const makeRunner = (
+           }
+           yield* outputs.catchUp(Math.max(row.cursor, floor), life, answered);
+           let taken = 0;
++          // SCRATCH F9: the stop's fact for this id on the process stream, or the wake entry (the plant).
++          const start = row.registration;
++          const mode = f9();
++          const stopSeen =
++            !start?.parent || (mode.check ?? "none") === "none"
++              ? Effect.succeed<string | undefined>(undefined)
++              : mode.check === "wake"
++                ? Effect.map(shutdown(ledger, start), (found) => found?.request)
++                : Effect.map(
++                    unavailableOf(
++                      Stream.runCollect(
++                        ledger.read(processesOf(row.process), Revision.make(0), {
++                          types: ["stopping"],
++                        }),
++                      ),
++                    ),
++                    (entries) =>
++                      (
++                        entries.findLast(
++                          (e) => (e.body as { id?: string } | undefined)?.id === start.id,
++                        )?.body as { operation?: string } | undefined
++                      )?.operation,
++                  );
++          // SCRATCH F9: a due timer, and the resend of outstanding work at the first pull, start work too.
++          // So the same read comes before each of them, and nothing of the kind starts beside a trapped exit.
++          const gate = mode.pending ?? "none";
++          let haltedBy: string | undefined;
++          let firstPull = true;
++          let drains = 0;
++          const pendingGated = Effect.gen(function* () {
++            drains += 1;
++            for (;;) {
++              if (stop !== undefined && gate !== "gate-keep-exit") return;
++              if (stop === undefined && !(gate === "first-drain" && drains > 1)) {
++                const now = yield* Clock.currentTimeMillis;
++                const due = Option.match(life.earliest(), {
++                  onNone: () => false,
++                  onSome: (at) => at <= now,
++                });
++                if (due || (firstPull && life.waiting())) {
++                  const operation = yield* stopSeen;
++                  if (operation !== undefined) {
++                    haltedBy = operation;
++                    return;
++                  }
++                }
++              }
++              firstPull = false;
++              const next = yield* Stream.runHead(life.pending);
++              if (Option.isNone(next)) return;
++              yield* outputs.write(next.value);
++            }
++          });
+           const drain = Effect.gen(function* () {
+-            yield* Stream.runForEach(life.pending, outputs.write);
++            if (gate === "none") yield* Stream.runForEach(life.pending, outputs.write);
++            else yield* pendingGated;
++            if (haltedBy !== undefined) return false;
+             // Leave the previous live hints until cleanup is durable. Otherwise the next wake could park.
+             if (life.finished() !== undefined) return true;
+             yield* written;
+             return false;
+           });
++          const haltedRun = (): Ran => ({
++            _tag: "live",
++            scanned: 0,
++            taken,
++            cursor: Math.max(floor, life.cursor()),
++            earliest: Option.getOrUndefined(life.earliest()),
++            halted: haltedBy!,
++          });
+           if ((yield* drain) || (stop !== undefined && life.cursor() >= stop))
+             return { _tag: "finished", taken } satisfies Ran;
+-
++          if (haltedBy !== undefined) return haltedRun();
++          let checks = 0;
++          // SCRATCH F9: with "jump" the read starts just before the trapped exit, so waiting mail is never read.
++          if (stop !== undefined && mode.skip === "jump") floor = Math.max(floor, stop - 1);
+           // A foreign entry spends one scan slot without starting a step.
+           let scanned = 0;
+           while (scanned < budget) {
+@@ -397,10 +476,33 @@ export const makeRunner = (
+                 floor = entry.revision;
+                 continue;
+               }
++              // SCRATCH F9: mail ahead of the trapped exit is passed over, never taken.
++              if (
++                stop !== undefined &&
++                ((mode.skip === "before" && entry.revision < stop) ||
++                  (mode.skip === "all" && entry.revision <= stop))
++              ) {
++                floor = entry.revision;
++                continue;
++              }
++              // SCRATCH F9: the admission read. No stop on the Ledger now means this entry is taken.
++              if (stop === undefined && checks++ % (mode.every ?? 1) === 0) {
++                const operation = yield* stopSeen;
++                if (operation !== undefined)
++                  return {
++                    _tag: "live",
++                    scanned: scanned - 1,
++                    taken,
++                    cursor: Math.max(floor, life.cursor()),
++                    earliest: Option.getOrUndefined(life.earliest()),
++                    halted: operation,
++                  } satisfies Ran;
++              }
+               yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
+               taken += 1;
+               if ((yield* drain) || (stop !== undefined && life.cursor() >= stop))
+                 return { _tag: "finished", taken } satisfies Ran;
++              if (haltedBy !== undefined) return { ...haltedRun(), scanned } as Ran;
+             }
+           }
+ 
+@@ -581,6 +683,14 @@ export const makeRunner = (
+         );
+ 
+         counts.taken += ran.taken;
++        const holder = row.registration;
++        if (ran._tag === "live" && ran.halted !== undefined && holder) {
++          // SCRATCH F9: keep the cursor, write the wake entry if it is missing, and serve the stop in this wake.
++          row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null };
++          yield* rows.put(row);
++          yield* shutdown(ledger, holder, ran.halted);
++          return yield* serveLive(row, counts, previous);
++        }
+         if (ran._tag === "finished") {
+           if (work.stop !== undefined) return yield* end({ _tag: "shutdown" });
+           const finished: Finished = { ...row, _tag: "finished" };

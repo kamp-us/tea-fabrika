@@ -1,0 +1,26 @@
+
+ RUN  v5.1.2 t3344-stop/kalfa/os
+
+LA idle answer-first stop trap | places 9 | answer taken at 8 places | k=0 timer:not-taken send:due exit:1/1 released [timer-set,EXIT,EXIT-done] ; k=1..8 timer:TAKEN send:due exit:1/1 released [timer-set,TIMEOUT,EXIT,EXIT-done]
+LA idle answer-first stop plain | places 9 | answer taken at 8 places | k=0 timer:not-taken send:due exit:0/0 released [timer-set] ; k=1..8 timer:TAKEN send:due exit:0/0 released [timer-set,TIMEOUT]
+LA idle answer-first kill trap | places 9 | answer taken at 8 places | k=0 timer:not-taken send:due exit:0/0 released [timer-set] ; k=1..8 timer:TAKEN send:due exit:0/0 released [timer-set,TIMEOUT]
+LA idle answer-first kill plain | places 9 | answer taken at 8 places | k=0 timer:not-taken send:due exit:0/0 released [timer-set] ; k=1..8 timer:TAKEN send:due exit:0/0 released [timer-set,TIMEOUT]
+LA idle stop-first stop trap | places 16 | answer taken at 0 places | k=0..15 timer:not-taken send:due exit:1/1 released [timer-set,EXIT,EXIT-done]
+LA idle stop-first stop plain | places 8 | answer taken at 0 places | k=0..7 timer:not-taken send:due exit:0/0 released [timer-set]
+LA idle stop-first kill trap | places 10 | answer taken at 0 places | k=0..9 timer:not-taken send:due exit:0/0 released [timer-set]
+LA idle stop-first kill plain | places 10 | answer taken at 0 places | k=0..9 timer:not-taken send:due exit:0/0 released [timer-set]
+LA busy answer-first stop trap | places 14 | answer taken at 10 places | k=0..3 timer:not-taken send:due exit:1/1 released [timer-set,hold,hold-done,EXIT,EXIT-done] ; k=4..13 timer:TAKEN send:due exit:1/1 released [timer-set,hold,hold-done,TIMEOUT,EXIT,EXIT-done]
+LA busy answer-first stop plain | places 14 | answer taken at 10 places | k=0..3 timer:not-taken send:due exit:0/0 released [timer-set,hold,hold-done] ; k=4..13 timer:TAKEN send:due exit:0/0 released [timer-set,hold,hold-done,TIMEOUT]
+LA busy answer-first kill trap | places 14 | answer taken at 10 places | k=0..3 timer:not-taken send:due exit:0/0 released [timer-set,hold,hold-done] ; k=4..13 timer:TAKEN send:due exit:0/0 released [timer-set,hold,hold-done,TIMEOUT]
+LA busy answer-first kill plain | places 14 | answer taken at 10 places | k=0..3 timer:not-taken send:due exit:0/0 released [timer-set,hold,hold-done] ; k=4..13 timer:TAKEN send:due exit:0/0 released [timer-set,hold,hold-done,TIMEOUT]
+LA busy stop-first stop trap | places 21 | answer taken at 0 places | k=0..20 timer:not-taken send:due exit:1/1 released [timer-set,hold,hold-done,EXIT,EXIT-done]
+LA busy stop-first stop plain | places 13 | answer taken at 0 places | k=0..12 timer:not-taken send:due exit:0/0 released [timer-set,hold,hold-done]
+LA busy stop-first kill trap | places 15 | answer taken at 0 places | k=0..14 timer:not-taken send:due exit:0/0 released [timer-set,hold,hold-done]
+LA busy stop-first kill plain | places 15 | answer taken at 0 places | k=0..14 timer:not-taken send:due exit:0/0 released [timer-set,hold,hold-done]
+
+ Test Files  1 passed (1)
+      Tests  16 passed | 4 skipped (20)
+   Start at  08:19:53
+   Duration  85.25s (tests 97%, import 2%, transform 1%)
+
+JSON report written to t3344-stop/kalfa/os/.turbo/test-report.json

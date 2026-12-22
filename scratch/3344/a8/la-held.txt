@@ -1,0 +1,22 @@
+
+ RUN  v5.1.2 t3344-stop/kalfa/os
+
+LA base held trap | calls 17 | events asked,ANSWER | answer taken: true | send: accepted | paused: accepted | takes: m-ask,m-reply | facts: starting started
+LAcalls held trap 0:tx | 1:tx | 2:tx | 3:tx | 4:tx | 5:tx writes os/takes:taken | 6:read journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b | 7:append journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b message | 8:append journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b applied | 9:read journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b | 10:append journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b message | 11:append journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b applied | 12:append journal/job903604#f5fe2314-c1a4-47d0-8f8d-20c14ced1e4b confirmed | 13:tx | 14:tx | 15:tx | 16:wait os/pauses
+LA base held plain | calls 17 | events asked,ANSWER | answer taken: true | send: accepted | paused: accepted | takes: m-ask,m-reply | facts: starting started
+LAcalls held plain 0:tx | 1:tx | 2:tx | 3:tx | 4:tx | 5:tx writes os/takes:taken | 6:read journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 | 7:append journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 message | 8:append journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 applied | 9:read journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 | 10:append journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 message | 11:append journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 applied | 12:append journal/job903604#924b3249-5c2e-44d8-99b1-dec0954d6c75 confirmed | 13:tx | 14:tx | 15:tx | 16:wait os/pauses
+LA held answer-first stop trap | places 19 | answer taken at 13 places | k=0..5 answer:not-taken send:accepted exit:1/1 released [asked,EXIT,EXIT-done] ; k=6..18 answer:TAKEN send:accepted exit:1/1 released [asked,ANSWER,EXIT,EXIT-done]
+LA held answer-first stop plain | places 19 | answer taken at 13 places | k=0..5 answer:not-taken send:accepted exit:0/0 released [asked] ; k=6..18 answer:TAKEN send:accepted exit:0/0 released [asked,ANSWER]
+LA held answer-first kill trap | places 19 | answer taken at 13 places | k=0..5 answer:not-taken send:accepted exit:0/0 released [asked] ; k=6..18 answer:TAKEN send:accepted exit:0/0 released [asked,ANSWER]
+LA held answer-first kill plain | places 19 | answer taken at 13 places | k=0..5 answer:not-taken send:accepted exit:0/0 released [asked] ; k=6..18 answer:TAKEN send:accepted exit:0/0 released [asked,ANSWER]
+LA held stop-first stop trap | places 19 | answer taken at 0 places | k=0..18 answer:not-taken send:refused exit:1/1 released [asked,EXIT,EXIT-done]
+LA held stop-first stop plain | places 13 | answer taken at 0 places | k=0..12 answer:not-taken send:refused exit:0/0 released [asked]
+LA held stop-first kill trap | places 15 | answer taken at 0 places | k=0..14 answer:not-taken send:refused exit:0/0 released [asked]
+LA held stop-first kill plain | places 15 | answer taken at 0 places | k=0..14 answer:not-taken send:refused exit:0/0 released [asked]
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  08:07:13
+   Duration  65.35s (tests 96%, import 2%, transform 1%)
+
+JSON report written to t3344-stop/kalfa/os/.turbo/test-report.json
