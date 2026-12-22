@@ -93,7 +93,7 @@ _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Ag
 **Question**:
 What a **flow** asks a person or a permitted agent to answer through a public **input**, such as what to fix
 after review. In a **script**, `-> ? -> @step.input` names the step input that sets the fields the answer needs,
-even after `then`.
+even after `then`. Its id stays the same after a restart, and each event that asks makes a new one.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:

@@ -74,7 +74,12 @@ export const declaration = Program.make("unassign_ticket", {
   events,
   outputs: { answer },
   startup: { actions: [] },
-  inputs: { unassign: Schema.Struct(field).annotate({ actions: ["unassign_ticket"] }) },
+  inputs: {
+    unassign: Schema.Struct(field).annotate({
+      actions: ["unassign_ticket"],
+      description: "Take the assignee off a ticket.",
+    }),
+  },
   needs: [{ service: UnassignTicket, contract: unassign }],
 });
 export const implementation = Program.implement(declaration, {

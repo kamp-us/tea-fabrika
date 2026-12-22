@@ -400,8 +400,8 @@ const ended = Tool.make("changerequest.outcome", {
 export const declaration = Program.make("changerequest", {
   args,
   inputs: {
-    propose: Propose.annotate({ actions: ["propose"] }),
-    push: Push.annotate({ actions: ["push"] }),
+    propose: Propose.annotate({ actions: ["propose"], description: "Open a pull request." }),
+    push: Push.annotate({ actions: ["push"], description: "Push a commit." }),
     "@published": published.answer.annotate({ actions: [] }),
   },
   events,

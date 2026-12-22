@@ -156,8 +156,11 @@ export class Follow extends Program.Service<Follow, Program.Provider<typeof foll
 export const declaration = Program.make("deliver", {
   args: {},
   inputs: {
-    ready: CommitBody.annotate({ actions: ["ready"] }),
-    observe: CommitBody.annotate({ actions: ["observe"] }),
+    ready: CommitBody.annotate({ actions: ["ready"], description: "Queue this commit for merge." }),
+    observe: CommitBody.annotate({
+      actions: ["observe"],
+      description: "Watch this commit's merge.",
+    }),
     "@followed": followed.answer.annotate({ actions: [] }),
   },
   events,

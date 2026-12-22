@@ -144,7 +144,12 @@ export const declaration = Program.make("check_plan", {
   events,
   outputs: { answer },
   startup: { actions: [] },
-  inputs: { check: Schema.Struct({ brief }).annotate({ actions: ["check_plan"] }) },
+  inputs: {
+    check: Schema.Struct({ brief }).annotate({
+      actions: ["check_plan"],
+      description: "Check a plan against its ticket.",
+    }),
+  },
   needs: [{ service: CheckPlan, contract: check }],
 });
 export const implementation = Program.implement(declaration, {
