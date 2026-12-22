@@ -1,0 +1,98 @@
+# @kalfa/container
+
+Run a program in an Apple container of its own, and only after a test shows that it cannot reach this computer. Words:
+[GLOSSARY.md](./GLOSSARY.md).
+
+It is private. It imports no other kalfa package and needs Effect's `ChildProcessSpawner`, such as `NodeServices.layer`
+gives. It was written for Apple's `container` 1.8.0 on macOS 26 or newer.
+
+```ts
+import * as Container from "@kalfa/container";
+import { Duration, Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  const containers = yield* Container.make(); // once for a process
+  const spec = Container.Spec.make({
+    name: "job-7",
+    labels: { "example.job": "7" }, // what marks the container, the volume and the network as yours
+    image: "example/agent:1@sha256:…", // built on this computer, never pulled
+  });
+  yield* containers.make(spec); // makes what is missing, starts nothing
+  const guest = yield* containers.open(spec); // restarts it, sets the rules, tests them
+  return yield* guest.read(["git", "--version"], { bytes: 1000, time: Duration.seconds(5) });
+}).pipe(Effect.scoped); // the container stops here, and its volume stays
+```
+
+`guest.spawner` is a `ChildProcessSpawner` for programs that talk while they run. A program runs as the agent's user, in
+`/session`, the one folder that is kept.
+
+| Call           | What it does                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| `find(labels)` | The containers that have all of these labels.                                                           |
+| `make(spec)`   | Makes the network, the volume and the container that are missing.                                       |
+| `open(spec)`   | Gives a guest. It never makes a volume: use it alone, without `make`, when there must be files already. |
+| `remove(spec)` | Deletes the container, then the volume with its files, then the network. Run it again after a crash.    |
+
+In one process these wait for each other on one name, and an open guest holds its name until its scope closes. So do not
+open one name twice in one scope. Two processes do not wait: the later open stops the earlier one's guest.
+
+## The image
+
+[`Containerfile`](./Containerfile) is the image. Build it on this computer, and give the digest that `image inspect` shows:
+
+```sh
+container build --tag example/agent:1 --file Containerfile .
+container image inspect example/agent:1
+```
+
+## What a refusal means
+
+A refused open started no program of yours. If it had started the container, it stopped it again. The error's `detail`
+says what was seen.
+
+| Reason      | What to do                                                                                                                  |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `missing`   | Install the `container` tool, or give its path as the `tool` setting.                                                       |
+| `image`     | Build the image again, or give the digest it has now.                                                                       |
+| `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                |
+| `lost`      | The volume is gone, and the files with it. To start empty, `remove` and then `make`.                                        |
+| `mounted`   | The container has a mount or a network that is not its own. Do not use this version of the tool.                            |
+| `rights`    | The agent's user has rights it must not have. Do not use this image or this version of the tool.                            |
+| `unproven`  | The container did not reach this computer before the rules, so there was nothing to test. Look at this computer's firewall. |
+| `rules`     | The rules did not load, or are gone since the container was restarted by someone else. Open again.                          |
+| `reachable` | The rules do not hold, or a stranger called during the test. Open again. If it stays, do not use it.                        |
+| `failed`    | The tool or a guest's program failed, took too long or printed too much, or the spec is wrong.                              |
+
+## What holds, and what does not
+
+On every open the package restarts the container, reads the agent's user's rights, lets that user reach a listener on
+this computer, loads the rules, and has the same call refused by them. The listener is open to the local network for
+that time, says one random word and reads nothing. An open takes a few seconds, one of them for the refused call alone.
+
+- **Open on purpose:** the public internet, and DNS on the container network's gateway. A guest can send out whatever
+  it can read.
+- **A changed address.** The rules close every private range for good, and the networks this computer is on when the
+  container starts. If the computer gets another **public** address while a guest runs, a service on that address is
+  not closed to the guest until the next open, which reads the addresses and tests again. Private addresses may change
+  freely.
+- **The rules are inside the container.** A guest that becomes root through a fault in its own Linux kernel could
+  remove them and reach the local network. It would still be in its own virtual machine, with no folder of this
+  computer.
+- **vsock is not covered.** It is a direct channel from a virtual machine to the computer under it, and no firewall rule
+  sees it. A guest can open one. What answers there is up to the `container` service, and the start test does not try
+  it.
+- **The account that runs the `container` service can enter every container.** Containers keep guests apart from each
+  other and from this computer's files. They hide nothing from that account.
+- **Ending a program's caller does not end the program.** It may run on inside until the guest's scope closes, which
+  stops the container.
+- **Give a secret over stdin.** An argument shows in the process list, so the package refuses environment variables.
+
+## Tests
+
+The plain tests run a scripted command. They prove order, refusals and arguments. The integration file runs the
+package's own code in a real Linux container, through a stand-in that turns the tool's arguments into Docker's. That says
+nothing about Apple's tool. On a Mac, run the same file with the real one:
+
+```sh
+KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.config.ts
+```
