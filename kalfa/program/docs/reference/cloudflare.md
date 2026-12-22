@@ -20,6 +20,9 @@ The entry imports `effect`, `@kalfa/ledger`, `@kalfa/ledger/cloudflare` and the 
 `@kalfa/ledger/cloudflare` loads `@kalfa/transport`, so an app installs it beside the package. Its types read
 `@cloudflare/workers-types`, an optional peer of the package.
 
+Where the platform's module does not load, as in Node, the entry still loads, so a deploy tool can read a Worker that
+uses it. Making an object of either runner class there throws an error with the load's failure as its cause.
+
 ## `RunnerObject(options)`
 
 Gives the class an app extends, exports and binds as a SQLite Durable Object.

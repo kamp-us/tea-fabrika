@@ -263,12 +263,14 @@ it.effect.prop(
         }
         yield* until(20_000);
         const seen = { calls: s.f.calls.length, reasons: yield* s.reasons };
-        // The runner still waits for its init, so it runs its own first check again, and that refuses a sender who may not (O15).
+        expect(seen, why).toEqual({ calls: early, reasons: [] });
+        // The runner still waits for its init, so it runs its own first check again. That sets its sender's message aside, and ends the init (O52).
         if (stage === "replay" && way === "init") {
-          expect(seen, why).toEqual({ calls: early, reasons: ["BindingRefused"] });
+          yield* s.regain;
+          yield* until(limit + 1000);
+          expect({ calls: s.f.calls.length, reasons: yield* s.reasons }, why).toEqual(seen);
           return;
         }
-        expect(seen, why).toEqual({ calls: early, reasons: [] });
         if (back) yield* s.regain;
         yield* until(limit + 1000);
         expect({ calls: s.f.calls.length, reasons: yield* s.reasons }, why).toEqual(
@@ -328,11 +330,11 @@ it.effect.prop(
         if (what !== "there" && what !== "denied") expect(yield* reopen(s.f), what).toBe("open");
         yield* until(3000);
         if (what === "denied, then a crash") {
-          // The runner runs its first check again, and that refuses a sender who may not (O15).
+          // The runner runs its first check again. That sets its sender's message aside, and ends the init (O52).
           yield* until(limit + 1000);
           expect({ calls: s.f.calls, reasons: yield* s.reasons }).toEqual({
             calls: [],
-            reasons: ["BindingRefused"],
+            reasons: [],
           });
           return;
         }

@@ -5,7 +5,7 @@ import { binding } from "./build-binding.ts";
 import { compile, failure, type Build } from "./build-compiler.ts";
 import { checkBindings, loadModule, writeOutput } from "./build-output.ts";
 import { input, services } from "./build-proof.ts";
-import { snapshot } from "./build-snapshot.ts";
+import { capture } from "./build-snapshot.ts";
 
 const invalid = (message: string) => failure("build", new Error(message));
 
@@ -73,7 +73,7 @@ const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const root = path.dirname(import.meta.dirname);
   const dist = path.join(root, "dist/host");
-  const before = yield* snapshot();
+  const before = yield* capture();
   const { plugin, versions, define } = yield* binding("package");
   const targets = yield* entries;
   // A single graph keeps one script registry across the host entry points.
@@ -108,7 +108,7 @@ const build = Effect.gen(function* () {
     },
     versions,
   );
-  if ((yield* snapshot()) !== before)
+  if ((yield* capture()) !== before)
     return yield* input(new Error("Host inputs changed during packaging"));
 });
 await Effect.runPromise(

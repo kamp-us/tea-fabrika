@@ -1,6 +1,6 @@
 /**
  * The local host's reads: change requests over the store and Git's patch sets, reviews and checks in the order they were set, and
- * the patch set read.
+ * the patch set read and the ref rule read.
  *
  * **Details**
  *
@@ -9,11 +9,13 @@
  * commit it does not hold for its checks are `HostRefused` with `missing`. The local host keeps none of the host settings, so their read
  * is `HostRefused` with `denied`: it never guesses. It holds no issues: their reads answer none and the empty list, which is true.
  */
+import type * as Ref from "@kalfa/git/Ref";
 import { Array as Arr, Effect, Option } from "effect";
 
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import { HostRefused, HostUnavailable, HostUnreadable } from "../Errors.ts";
 import type * as Read from "../Read.ts";
+import type { RepositoryPath } from "../RepositoryPath.ts";
 import { catchUp } from "./PatchSets.ts";
 import { changeOf, type Row } from "./Store.ts";
 import { type Held, repositoryOf } from "./Writes.ts";
@@ -92,5 +94,12 @@ export const reads = (held: Held) => {
     return Option.isNone(row) ? Option.none() : Option.some(yield* setsOf(row.value));
   });
 
-  return { reads: found, patchSets };
+  /** The host's rule for a target branch, or none. */
+  const rule = Effect.fnUntraced(function* (repository: RepositoryPath, target: Ref.BranchName) {
+    yield* repositoryOf(held, repository);
+
+    return yield* held.store.rule(repository, target);
+  });
+
+  return { reads: found, patchSets, rule };
 };

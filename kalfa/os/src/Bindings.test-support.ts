@@ -118,6 +118,14 @@ interface Options {
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name. */
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
+  /** Runs after a runner checked a sender's access to this room. */
+  readonly afterVerify?: (room: string) => Effect.Effect<void>;
+  /** Runs once a runner has put a message it set aside on record. */
+  readonly afterAside?: Effect.Effect<void>;
+  /** Runs once the installed guard has allowed a process's tool, before the tool runs. */
+  readonly afterHandoff?: (process: string, tool: string) => Effect.Effect<void>;
+  /** Runs once a fact of the process with this name is saved, such as `started`, before whoever waits for it hears. */
+  readonly afterFact?: (name: string, type: string) => Effect.Effect<void>;
   /**
    * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
    * script uses itself: the pack's own listener, the project's, an older version of it, or one of the extra programs by its place.
@@ -368,13 +376,19 @@ export const world = Effect.fnUntraced(function* (
       });
     }),
   });
-  /** What a process writes, held back while the test wants it to be. */
-  const held: RemoteLedger["Service"] = {
+  /** What a process writes, with what the test does before it or after its facts. */
+  const watched: RemoteLedger["Service"] = {
     ...runner,
     append: (stream, id, entry, how) =>
       Effect.andThen(
         options.writing?.(stream, entry.type) ?? Effect.void,
         runner.append(stream, id, entry, how),
+      ).pipe(
+        Effect.tap(() =>
+          stream.startsWith("processes/")
+            ? (options.afterFact?.(stream.slice("processes/".length), entry.type) ?? Effect.void)
+            : Effect.void,
+        ),
       ),
   };
   const home = { project, place: computer };
@@ -382,7 +396,25 @@ export const world = Effect.fnUntraced(function* (
   // An installed host's top processes name its root, which the guard follows them to.
   const installed = {
     call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
-    recovery: { root: f.root, ...(guarded && { guard }) },
+    recovery: {
+      root: f.root,
+      ...(guarded && {
+        guard: {
+          ...guard,
+          forJob: (...given: Parameters<typeof guard.forJob>) => {
+            const job = guard.forJob(...given);
+            return {
+              ...job,
+              handoff: (...work: Parameters<typeof job.handoff>) =>
+                Effect.tap(
+                  job.handoff(...work),
+                  () => options.afterHandoff?.(job.owner.name, work[0].tool) ?? Effect.void,
+                ),
+            };
+          },
+        },
+      }),
+    },
   };
   const services = boundCalls({
     ledger: flaky,
@@ -437,8 +469,13 @@ export const world = Effect.fnUntraced(function* (
         ledger: flaky,
         verify: (metadata, at) => {
           const answer = options.verify?.(metadata, at);
-          return answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer);
+          return Effect.tap(
+            answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer),
+            () => options.afterVerify?.(at) ?? Effect.void,
+          );
         },
+        setAside: (to, id) =>
+          Effect.andThen(p.scripts.setAside(to, id), options.afterAside ?? Effect.void),
         dispatch: (issuer, action) =>
           Effect.andThen(
             options.beforeDispatch?.(action.to.name) ?? Effect.void,
@@ -472,7 +509,7 @@ export const world = Effect.fnUntraced(function* (
           }),
       }),
       Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-      Effect.provideService(RemoteLedger, options.writing ? held : runner),
+      Effect.provideService(RemoteLedger, watched),
     );
   let scope = yield* Scope.fork(yield* Effect.scope);
   let registry = yield* open(programs, versions).pipe(Scope.provide(scope));
@@ -556,19 +593,21 @@ export const world = Effect.fnUntraced(function* (
   });
   const job = Process.Name.make("job" + draw.id);
   let sent = 0;
-  const launch = Effect.fnUntraced(function* (borrowed: readonly Borrowed[]) {
-    const spec = Result.getOrThrow(plan.spec(job, room, {}, borrowed));
+  /** Start the job, and send it nothing yet. */
+  const register = Effect.fnUntraced(function* (borrowed: readonly Borrowed[], at = room) {
+    const spec = Result.getOrThrow(plan.spec(job, at, {}, borrowed));
     const { id } = started(yield* registry.start(spec, { ...installed.call, id: "launch" }));
-    const to = { name: job, id: id!, room, computer };
+    const to = { name: job, id: id!, room: at, computer };
     const submit = (message: Schema.Json, by: "guest" | "owner" = "guest") => {
       const local = delivery("send-" + sent++);
       return by === "guest"
         ? f.run((owned ? f.p : p).submit(to, local, message))
         : second.run(second.p.submit(to, local, message));
     };
-    yield* submit(wake);
     return { to, submit, step: (slot: number) => Script.childName(id!, slot) };
   });
+  const launch = (borrowed: readonly Borrowed[], at = room) =>
+    Effect.tap(register(borrowed, at), ({ submit }) => submit(wake));
   /** Start the job with these saved args, as an earlier build wrote them, then open the ledger again with this build. */
   const launchSaved = Effect.fnUntraced(function* (borrowed: Schema.Json) {
     const spec = Result.getOrThrow(plan.spec(job, room, {}, []));
@@ -618,6 +657,16 @@ export const world = Effect.fnUntraced(function* (
       const fired = tags.flatMap((tag, i) => (tag === "fired" ? [i] : []));
       return fired.length >= count && tags.slice(fired[count - 1]!).includes("step_ok");
     });
+  const ends = (all: ReadonlyArray<Record<string, unknown>>) =>
+    all.filter((r) =>
+      ["step_ok", "step_err"].includes(String((r["msg"] as { _tag?: string } | undefined)?._tag)),
+    ).length;
+  /** How many steps a runner has saved an end of, whether or not the step was dropped. */
+  const steps = (to: { readonly name: string; readonly id: string }) =>
+    Effect.map(records(to), ends);
+  /** Wait until a runner has saved the ends of this many steps. */
+  const saved = (to: { readonly name: string; readonly id: string }, count: number) =>
+    observe(journal(to), records(to), (all) => ends(all) >= count);
   /** Wait until a runner has no timer that is due and its last step is saved, however many timers that took. */
   const quiet = (to: { readonly name: string; readonly id: string }) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -707,6 +756,9 @@ export const world = Effect.fnUntraced(function* (
     restart,
     down,
     up,
+    steps,
+    saved,
+    register,
     launch,
     launchSaved,
     job,

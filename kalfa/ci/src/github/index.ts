@@ -47,6 +47,12 @@ export {
    */
   layer,
   /**
+   * The GitHub host, its delivery service and its proof of builds, for the same repository.
+   *
+   * @category layers
+   */
+  layerWithBuilds,
+  /**
    * The GitHub host and its delivery service for the same repository.
    *
    * @category layers
