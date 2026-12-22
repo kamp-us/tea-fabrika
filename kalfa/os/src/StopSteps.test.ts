@@ -1,10 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Exit, Scope } from "effect";
+import { TestClock } from "effect/testing";
 
 import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
 import { read } from "./Send.test-support.ts";
+import { lab as startLab, until as eventually } from "./StartActs.test-support.ts";
 import { file, key, lab, name } from "./Startup.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
 
 const source = [
   "from /packs/fabrika/tickets/providers use local",
@@ -70,3 +75,51 @@ for (const action of actions)
           expect((yield* types("board")).at(-1)).toBe("started");
         }).pipe(Effect.scoped),
     );
+
+// Plant: open the project without its saved stops, and the closed one does not open again.
+for (const action of actions)
+  it.effect.prop(
+    `F9 a start file job owed a restart starts no life after ${action}, saved while the project is open or closed`,
+    draws,
+    (draw) =>
+      Effect.forEach(
+        [true, false],
+        (running) =>
+          Effect.gen(function* () {
+            // Its timer's step dies after a second, and the next life waits for a minute.
+            const f = yield* startLab(draw, [60]);
+            const outer = yield* Effect.scope;
+            const scope = yield* Scope.fork(outer);
+            const project = yield* f.open.pipe(Scope.provide(scope));
+            const start = (yield* f.deploy(project, "first", { crasher: "crash" })).get(
+              name("crasher"),
+            )!;
+            const rows = f.rows(ProcessLedger.streamOf(name("crasher")));
+            const has = (type: string) =>
+              eventually(Effect.map(rows, (all) => all.some((row) => row.type === type)));
+            yield* TestClock.adjust("1 second");
+            yield* has("owed");
+            expect((yield* rows).at(-1)?.type).toBe("owed");
+            if (!running) yield* Scope.close(scope, Exit.void);
+            const { place } = f.computer;
+            const bound = yield* controls(f.computer, [f.host], approvals().authority);
+            const to = { name: name("crasher"), id: start.id, room: start.room, computer: place };
+            const ask = jobOf(to, action, "end");
+            const answer = yield* bound.forRunner(f.owner.runner, f.root)(line(ask), "prompt", ask);
+            expect(answer._tag).toBe("ending");
+            if (running) {
+              yield* has("released");
+              yield* Scope.close(scope, Exit.void);
+            }
+            yield* f.open;
+            yield* has("released");
+            yield* TestClock.adjust("2 minutes");
+            yield* Effect.repeat(Effect.yieldNow, { times: 200 });
+            const all = (yield* rows).map((row) => row.type);
+            expect(all.at(-1)).toBe("released");
+            expect(all.filter((type) => type === "started")).toHaveLength(1);
+          }).pipe(Effect.scoped),
+        { discard: true },
+      ),
+    depth,
+  );
