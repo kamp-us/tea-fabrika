@@ -43,7 +43,7 @@ const drawn = {
       ticket: Schema.Literals([ticket, ticket, 8]),
       holds: Schema.Union([
         Schema.NonEmptyArray(Text).check(Schema.isMaxLength(2)),
-        Schema.Literals(["stuck", "open"]),
+        Schema.Literals(["stuck", "open", "refused"]),
       ]),
     }),
   ).check(Schema.isMaxLength(5)),
@@ -105,7 +105,7 @@ it.effect.prop(
       const strangers = commits.filter(({ text }) => held(text).length === 0);
       const wrote = [
         ...commits.flatMap(({ text }) => held(text)),
-        ...edits.filter((each) => each.ticket === ticket),
+        ...edits.filter((each) => each.ticket === ticket && each.holds !== "refused"),
       ].map(({ agent }) => "agent-" + agent);
 
       const found = yield* authorsOf(w, {

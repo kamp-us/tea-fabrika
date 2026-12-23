@@ -217,11 +217,14 @@ it.effect.prop(
       right: choose(checks.right),
       size: choose(checks.size),
     }),
+    refused: Schema.Boolean,
   },
-  ({ broken }: { readonly broken: Broken }) =>
+  ({ broken, refused }: { readonly broken: Broken; readonly refused: boolean }) =>
     local(
       Effect.gen(function* () {
         const w = yield* worldOf(broken.plan !== "no plan");
+        // Nobody was asked to build, so it says nothing of this change.
+        if (refused) yield* w.edit(agents.scout, w.ticket, w.root, "refused");
         const { script } = w;
         yield* w.build();
         const made = yield* w.commit();
@@ -329,8 +332,9 @@ it.effect.prop(
       Object.keys(between) as [keyof typeof between, ...(keyof typeof between)[]],
     ),
     first: Schema.Literals(["approved", "changes", "unclear"]),
+    refused: Schema.Boolean,
   },
-  ({ what, first }) =>
+  ({ what, first, refused }) =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
@@ -348,6 +352,7 @@ it.effect.prop(
           unclear: stuck("unclear"),
         };
         expect(yield* asked(w, "r1", commit)).toEqual(answers[first]);
+        if (refused) yield* w.edit(agents.ranger, w.ticket, w.root, "refused");
         const old = yield* w.checkOf(commit);
         // From here on every bought turn says this.
         script.says = () => ({ _tag: "changes", notes: ["Second."] });
