@@ -20,7 +20,8 @@ import { rest } from "./ProgramTurnStart.test-support.ts";
 const few = { arbitrary: { runs: 4 } };
 const refused = (reason: Refused["reason"]) => new Refused({ reason, detail: "private-detail" });
 /** What the saved row of a session says of its work, or why nobody can say. */
-const Row = Schema.Literals(["no work", "work", "is missing", "project away"]);
+const answers = ["no work", "work", "is missing", "project away"] as const;
+const Row = Schema.Literals(answers);
 
 /** Three agents of two people, where the third has the first one's name. Each has one job, with a home of its own. */
 const world = Effect.fnUntraced(function* (draw: Parameters<typeof apart>[0]) {
@@ -116,60 +117,67 @@ const Fate = Schema.Struct({
   filled: Schema.Boolean,
   lost: Schema.Boolean,
 });
-it.effect.prop(
-  "R1 the home of a stopped agent goes when its session had no work or it never got its files, and every other one stays",
-  { ...inputs, fates: Schema.Tuple([Fate, Fate, Fate]), restart: Schema.Boolean },
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(draw);
-      const old = yield* f.life();
-      const homes = f.mates.map((m, i) => ({ ...m, ...draw.fates[i]! }));
-      f.parts.fill = ({ work }) =>
-        homes.find((m) => m.agent === work.agent)!.filled ? Effect.void : refused("failed");
-      for (const m of homes) {
-        f.rows.set(m.agent, m.row);
-        if (m.filled) yield* f.ended(m);
-        else {
-          const reference = yield* f.send(m);
-          yield* reach("a refusal", () => f.door.told.some((one) => one.reference === reference));
+for (const row of answers)
+  it.effect.prop(
+    "R1 the home of a stopped agent goes when its session had no work or it never got its files, and every other one stays: its row says " +
+      row,
+    { ...inputs, lost: Schema.Boolean, fates: Schema.Tuple([Fate, Fate]), restart: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw);
+        const old = yield* f.life();
+        // The first one is always the case of the title, and the two beside it are any.
+        const fates = [{ stopped: true, row, filled: true, lost: draw.lost }, ...draw.fates];
+        const homes = f.mates.map((m, i) => ({ ...m, ...fates[i]! }));
+        f.parts.fill = ({ work }) =>
+          homes.find((m) => m.agent === work.agent)!.filled ? Effect.void : refused("failed");
+        for (const m of homes) {
+          f.rows.set(m.agent, m.row);
+          if (m.filled) yield* f.ended(m);
+          else {
+            const reference = yield* f.send(m);
+            yield* reach("a refusal", () => f.door.told.some((one) => one.reference === reference));
+          }
         }
-      }
-      for (const m of homes) if (m.stopped) yield* m.stop;
-      // The session of a stopped agent stays for a minute, for a cost that comes late.
-      yield* minute;
-      yield* minute;
-      if (draw.restart) {
-        old.end();
-        yield* f.life();
-      }
-      for (const m of homes) if (m.lost) f.box.lose(m.name);
-      const before = homes.map((m) => f.there(m.name));
-      let back = false;
-      const goes = (m: (typeof homes)[number]) =>
-        m.stopped && (!m.filled || m.row === "no work" || (back && m.row === "project away"));
-      const after = () =>
-        expect(homes.map((m) => f.there(m.name))).toEqual(
-          homes.map((m, i) => (goes(m) ? gone : before[i])),
-        );
-      yield* f.look();
-      after();
-      yield* minute;
-      yield* f.look();
-      after();
-      expect(yield* saved(f, "removed")).toHaveLength(homes.filter(goes).length);
-      // Only kept work is told, and once.
-      const work = homes.filter((m) => m.stopped && m.filled && m.row === "work");
-      expect(f.said).toEqual(work.map(({ name }) => ({ name, why: "work" })));
-      // The project hears no question about an agent that lives, or about a home without files.
-      for (const agent of f.asked)
-        expect(homes.find((m) => m.agent === agent)).toMatchObject({ stopped: true, filled: true });
-      back = true;
-      for (const m of homes) if (m.row === "project away") f.rows.set(m.agent, "no work");
-      yield* f.look();
-      after();
-    }).pipe(Effect.provide(services)),
-  runs,
-);
+        for (const m of homes) if (m.stopped) yield* m.stop;
+        // The session of a stopped agent stays for a minute, for a cost that comes late.
+        yield* minute;
+        yield* minute;
+        if (draw.restart) {
+          old.end();
+          yield* f.life();
+        }
+        for (const m of homes) if (m.lost) f.box.lose(m.name);
+        const before = homes.map((m) => f.there(m.name));
+        let back = false;
+        const goes = (m: (typeof homes)[number]) =>
+          m.stopped && (!m.filled || m.row === "no work" || (back && m.row === "project away"));
+        const after = () =>
+          expect(homes.map((m) => f.there(m.name))).toEqual(
+            homes.map((m, i) => (goes(m) ? gone : before[i])),
+          );
+        yield* f.look();
+        after();
+        yield* minute;
+        yield* f.look();
+        after();
+        expect(yield* saved(f, "removed")).toHaveLength(homes.filter(goes).length);
+        // Only kept work is told, and once.
+        const work = homes.filter((m) => m.stopped && m.filled && m.row === "work");
+        expect(f.said).toEqual(work.map(({ name }) => ({ name, why: "work" })));
+        // The project hears no question about an agent that lives, or about a home without files.
+        for (const agent of f.asked)
+          expect(homes.find((m) => m.agent === agent)).toMatchObject({
+            stopped: true,
+            filled: true,
+          });
+        back = true;
+        for (const m of homes) if (m.row === "project away") f.rows.set(m.agent, "no work");
+        yield* f.look();
+        after();
+      }).pipe(Effect.provide(services)),
+    few,
+  );
 
 const starts = [
   "after making",
@@ -269,55 +277,63 @@ it.effect.prop(
   few,
 );
 
-it.effect.prop(
-  "R4 a home that cannot go yet holds up no other home and no turn, is told once, and goes once it can",
-  {
-    ...inputs,
-    how: Schema.Literals(["it never answers", ...Refused.fields.reason.literals]),
-    at: Schema.Literals(["before stop", "before remove"]),
-    failing: Schema.Literals([0, 1]),
-    times: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 })),
-  },
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(draw);
-      const old = yield* f.life();
-      const [bad, good, living] = [f.mates[draw.failing]!, f.mates[1 - draw.failing]!, f.mates[2]!];
-      for (const m of f.mates.slice(0, 2)) {
-        yield* f.ended(m);
-        yield* m.stop;
-      }
-      old.end();
-      yield* f.life();
-      // It has gone through the removals that were cut, of which there are none.
-      yield* rest;
-      let left: number = draw.times;
-      f.parts.at = (moment, name) => {
-        if (moment !== draw.at || name !== bad.name || left === 0) return Effect.void;
-        left--;
-        if (draw.how !== "it never answers") return refused(draw.how);
-        // The package gives up on a command by itself after 33 seconds.
-        return Effect.andThen(Effect.sleep("33 seconds"), refused("failed"));
-      };
-      for (let nth = 1; nth <= draw.times; nth++) {
-        const looking = yield* Effect.forkDetach(f.look(), { startImmediately: true });
-        yield* rest;
-        yield* f.ended(living, "turn " + nth);
-        if (draw.how === "it never answers") expect(looking.pollUnsafe()).toBeUndefined();
-        yield* minute;
-        yield* Fiber.join(looking);
-        expect(f.there(good.name)).toEqual(gone);
-        expect(f.there(bad.name).box, "look " + nth).toBe(true);
-      }
-      const why = draw.how === "it never answers" ? "failed" : draw.how;
-      expect(f.said).toEqual([{ name: bad.name, why }]);
-      yield* f.look();
-      expect(f.there(bad.name)).toEqual(gone);
-      expect(f.said).toHaveLength(1);
-      expect(f.box.running(living.name)).toBe(true);
-    }).pipe(Effect.provide(services)),
-  runs,
-);
+for (const how of ["the tool refuses", "the tool never answers"] as const)
+  for (const at of ["before stop", "before remove"] as const)
+    it.effect.prop(
+      "R4 a home that cannot go yet holds up no other home and no turn, is told once, and goes once it can: " +
+        how +
+        " " +
+        at,
+      {
+        ...inputs,
+        reason: Refused.fields.reason,
+        failing: Schema.Literals([0, 1]),
+        times: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 })),
+      },
+      (draw) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw);
+          const old = yield* f.life();
+          const [bad, good, living] = [
+            f.mates[draw.failing]!,
+            f.mates[1 - draw.failing]!,
+            f.mates[2]!,
+          ];
+          for (const m of f.mates.slice(0, 2)) {
+            yield* f.ended(m);
+            yield* m.stop;
+          }
+          old.end();
+          yield* f.life();
+          // It has gone through the removals that were cut, of which there are none.
+          yield* rest;
+          let left: number = draw.times;
+          f.parts.at = (moment, name) => {
+            if (moment !== at || name !== bad.name || left === 0) return Effect.void;
+            left--;
+            if (how === "the tool refuses") return refused(draw.reason);
+            // The package gives up on a command by itself after 33 seconds.
+            return Effect.andThen(Effect.sleep("33 seconds"), refused("failed"));
+          };
+          for (let nth = 1; nth <= draw.times; nth++) {
+            const looking = yield* Effect.forkDetach(f.look(), { startImmediately: true });
+            yield* rest;
+            yield* f.ended(living, "turn " + nth);
+            if (how === "the tool never answers") expect(looking.pollUnsafe()).toBeUndefined();
+            yield* minute;
+            yield* Fiber.join(looking);
+            expect(f.there(good.name)).toEqual(gone);
+            expect(f.there(bad.name).box, "look " + nth).toBe(true);
+          }
+          const why = how === "the tool refuses" ? draw.reason : "failed";
+          expect(f.said).toEqual([{ name: bad.name, why }]);
+          yield* f.look();
+          expect(f.there(bad.name)).toEqual(gone);
+          expect(f.said).toHaveLength(1);
+          expect(f.box.running(living.name)).toBe(true);
+        }).pipe(Effect.provide(services)),
+      few,
+    );
 
 const prompts = (f: World) => f.p.calls.filter((c) => c.method === "session/prompt").length;
 for (const has of ["nothing", "an open session", "a session that opens"] as const)
