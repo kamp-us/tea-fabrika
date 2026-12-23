@@ -1,8 +1,8 @@
-// The laws of ticket 4561: a script loads with no program for its roles, and a job uses only the programs its own start saved.
+// The laws of ticket 4561: a script loads with no program for its roles, and a job uses the programs its own start saved.
 import { expect, it } from "@effect/vitest";
 import { type Entry, StorageFailed, type Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Logger, Exit, Option, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Logger, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { Answers } from "./Defaults.ts";
@@ -477,7 +477,11 @@ it.effect.prop(
     updated: Arbitrary.schema(Schema.Literals(["config", "urgent", "listener"])),
   },
   ({ id, broken, updated }) => {
-    const told: { readonly message: unknown; readonly annotations: object }[] = [];
+    const told: {
+      readonly message: unknown;
+      readonly annotations: object;
+      readonly cause: unknown;
+    }[] = [];
     const logger = Logger.map(Logger.formatStructured, (line) => void told.push(line));
     return Effect.gen(function* () {
       const f = yield* lab(id, 0, "default");
@@ -541,8 +545,9 @@ it.effect.prop(
         told.length = 0;
         yield* d.renamed(later);
         // It names the record and says nothing of what is in it.
-        expect(told.filter(({ message }) => message === unread)).toMatchObject([
-          { annotations: { process: name, id: runner } },
+        const lines = told.filter(({ message }) => message === unread);
+        expect(lines.map(({ annotations, cause }) => ({ annotations, cause }))).toEqual([
+          { annotations: { process: name, id: runner }, cause: undefined },
         ]);
         const reports = yield* d.deploy(text, answers);
         const of = (job: string) => {
