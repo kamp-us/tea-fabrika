@@ -1,16 +1,23 @@
 // Ticket 4387: what the project checks before a summon or a stop reaches its agents. The project's gateway is the real
 // one, over a Ledger with the rules of an installed project. Only the desk behind the checks is a stand-in.
 import { expect, it } from "@effect/vitest";
-import { type AgentId, Change, ProjectId, Signed, type Signer } from "@kalfa/identity";
-import { Revision } from "@kalfa/ledger";
+import { AgentId, AgentName, Change, ProjectId, Signed, type Signer } from "@kalfa/identity";
+import { RoomId } from "@kalfa/kernel";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Effect, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { signedPair, standIn } from "./AgentDesk.test-support.ts";
 import { patience } from "./AgentDesk.ts";
+import { agentRooms } from "./AgentRoom.ts";
+import { Operation } from "./AgentWire.ts";
 import { projectHost } from "./Gateway.ts";
 import { membership } from "./MiniMember.ts";
+import { roomName, stepName } from "./Pause.ts";
 import { laptop } from "./Project.test-support.ts";
 import { id } from "./Send.test-support.ts";
 import { interrupted, plainLedger } from "./SignedChange.test-support.ts";
@@ -279,4 +286,155 @@ it.effect.prop(
       expect(desk.calls.map(({ ask }) => ask.id)).toEqual([first.id, first.id]);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
+
+// Main can bring each of these about: only the project's own key makes a folder there, and a person may take their own right away.
+const places = [
+  "free",
+  "nobody owns the folder",
+  "nobody owns the room",
+  "gave up the right",
+] as const;
+it.effect.prop(
+  "S14 a person who may not run in the room their agent would get is refused before it joins, and nothing is saved",
+  { draw: Arbitrary.all(draws), name: part, place: Arbitrary.schema(Schema.Literals(places)) },
+  ({ draw, name, place }) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const host = yield* projectHost(
+        f.ledger,
+        { project: f.project, place: f.computer },
+        id(),
+        [],
+      );
+      const desk = standIn();
+      yield* host.installAgents(desk.desk);
+      const { home } = yield* laptop(f.member);
+      const binding = yield* host.register(yield* home.prepare(f.project, f.member, f.other));
+      const room = agentRooms(f.ledger, { project: f.project, sender: f.host });
+      /** An earlier agent of this name, which left its room behind. */
+      const earlier = Effect.gen(function* () {
+        const agent = { id: AgentId.make("earlier"), name: AgentName.make(name) };
+        yield* f.submit(Change.Joined.make({ project: f.project, agent }), f.other);
+        const own = yield* room(agent.id);
+        yield* f.submit(Change.Left.make({ project: f.project, agent: agent.id }), f.other);
+        return own;
+      });
+      if (place === "nobody owns the folder") yield* f.add("users", "h", f.member, "own");
+      if (place === "nobody owns the room") {
+        yield* f.add("users", "h", f.member, "own");
+        yield* f.grant("h", "owner", f.them, "First");
+        yield* f.add("h", "all", "agents");
+        yield* f.add("all", "one", name, "own");
+      }
+      if (place === "gave up the right") {
+        const own = yield* earlier;
+        for (const relation of ["reader", "writer", "user"])
+          yield* f.grant(own, relation, f.them, "Delete", f.guest);
+      }
+      const rows = Effect.flatMap(Stream.runCollect(f.ledger.streams("")), (streams) =>
+        Effect.forEach(streams, (stream) =>
+          Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
+        ),
+      );
+      const before = yield* rows;
+      const given = yield* signedPair(f.project, "a", name, f.other);
+      const answer = yield* host.exchange(binding, { _tag: "summonAgent", ...given, ...settings });
+      if (place === "free") {
+        expect(answer).toEqual(runs);
+        return;
+      }
+      expect(answer).toEqual(refused);
+      expect(desk.calls).toEqual([]);
+      expect(yield* rows).toEqual(before);
+      // The room itself says the same to an agent that is in already, so a change between the two lets none in.
+      yield* f.submit(
+        Change.Joined.make({ project: f.project, agent: { id: given.id, name: given.name } }),
+        f.other,
+      );
+      expect(yield* Effect.flip(room(given.id))).toMatchObject({ reason: "denied" });
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 16, full: 80 }) } },
+);
+
+const inRoom = Arbitrary.schema(Schema.Literals(["here", "elsewhere"]));
+it.effect.prop(
+  "S9 a look knows a job of this room from every start of the room's flow, and gives no hint of another room's",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    /** Every start of a room's flow, oldest first, and whether it made a step of this name. */
+    flows: Arbitrary.array(Arbitrary.all({ at: inRoom, step: Arbitrary.schema(Schema.Boolean) }), {
+      minLength: 0,
+      maxLength: 4,
+    }),
+    /** Where a process of exactly this name started. */
+    own: Arbitrary.array(inRoom, { minLength: 0, maxLength: 2 }),
+  },
+  ({ draw, name, flows, own }) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      // The same project with no rule on its processes, so that this law can write their past.
+      const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
+      const streams = yield* Stream.runCollect(f.ledger.streams(""));
+      const rows = yield* Effect.forEach(streams, (stream) =>
+        Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
+      );
+      for (const { stream, id, type, body, metadata } of rows
+        .flat()
+        .toSorted((a, b) => a.position - b.position))
+        yield* ledger.append(stream, id, { type, body, metadata });
+      const host = yield* projectHost(ledger, { project: f.project, place: f.computer }, id(), []);
+      yield* host.installAgents(standIn().desk);
+      const { home } = yield* laptop(f.member);
+      const binding = yield* host.register(yield* home.prepare(f.project, f.member, f.other));
+      const { read: pin } = yield* (yield* f.browser([binding.sender], ledger)).open("/public");
+      const start = (
+        process: typeof Process.Name.Type,
+        start: typeof Process.Id.Type,
+        at: string,
+      ) =>
+        ledger.append(ProcessLedger.streamOf(process), EntryId.make(start), {
+          type: "starting",
+          body: ProcessLedger.Starting.make({
+            process,
+            id: start,
+            request: start,
+            program: "p",
+            place: f.computer,
+            journal: start,
+            shutdown: 0,
+            room: at === "here" ? "public" : "other",
+          }),
+        });
+      for (const { at, step } of flows) {
+        const flow = id();
+        yield* start(roomName("public"), flow, at);
+        if (step) yield* start(stepName(flow, name), id(), "elsewhere");
+      }
+      for (const at of own) yield* start(Process.Name.make(name), id(), at);
+      const look = (at?: typeof pin) =>
+        host.exchange(binding, {
+          _tag: "agent",
+          name: AgentName.make(name),
+          ...(at ? { pin: at } : {}),
+        });
+      const had = flows.some(({ at, step }) => step && at === "here") || own.includes("here");
+      expect(yield* look(pin)).toEqual({ _tag: "agentFound", had });
+      expect(yield* look()).toEqual({ _tag: "agentFound", had: false });
+      expect(
+        yield* look({ ...pin, room: RoomId.make("nowhere") }).pipe(Effect.result),
+      ).toMatchObject({ _tag: "Success", success: { _tag: "failed", reason: "denied" } });
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 150, full: 500 }) } },
+);
+
+it.effect.prop(
+  "S2 a project is asked about a name only if a process may have it",
+  { name: Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u))) },
+  ({ name }) =>
+    Effect.sync(() => {
+      const op = { _tag: "agent", name };
+      expect(Schema.is(Operation)(op)).toBe(Schema.is(Process.Name)(name));
+    }),
 );

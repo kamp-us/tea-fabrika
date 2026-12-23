@@ -64,5 +64,5 @@ export const joined = Effect.fnUntraced(function* (
     },
   );
   const calls = yield* runner.attach(binding, []);
-  return { f, rooms, host, binding, link, runner, calls, ledger: ledger! };
+  return { f, rooms, prepared, host, binding, link, runner, calls, ledger: ledger! };
 });

@@ -37,7 +37,7 @@ const number = Arbitrary.schema(
 export const draws = { id: number, word: number, order: Arbitrary.schema(Schema.Boolean) };
 export const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } };
 
-const key = Effect.fnUntraced(function* (name: string) {
+export const key = Effect.fnUntraced(function* (name: string) {
   const label = Sheet.Label.make(name);
   const sheet = yield* Sheet.make(label);
   return Result.getOrThrow(Sheet.signer(sheet.words, label));
