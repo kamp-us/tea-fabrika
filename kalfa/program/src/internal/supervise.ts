@@ -119,6 +119,7 @@ export const runSupervised = (
       let writer = yield* Writer;
       let providers = Context.empty();
       let opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      hooks.opened?.(opened);
       if (pending && local) yield* local.resume(pending);
       const feed = yield* feedOf(input);
       hooks.feed?.(feed);
@@ -156,6 +157,8 @@ export const runSupervised = (
       });
 
       let first = true;
+      // Whether the program itself is at fault in any death since its restarts were last counted from zero.
+      let own = false;
       // A life that met an outage while it booted. It boots again and is no new restart.
       let same = hooks.next;
       const life = (
@@ -184,6 +187,7 @@ export const runSupervised = (
                 self: { name: hooks.name, pid },
                 ready,
                 resume: hooks.resume,
+                broke: hooks.broke,
                 checkOwner: local !== undefined,
                 link: hooks.link,
                 // A version change cannot refill the allowance of an unsettled retry.
@@ -208,6 +212,7 @@ export const runSupervised = (
                     providers = next.providers;
                     restore = next.restore;
                     restarts = 0;
+                    own = false;
                     unknown = false;
                     spent = false;
                     legacy = false;
@@ -221,6 +226,7 @@ export const runSupervised = (
                     opened = yield* Effect.flatMap(Journal, (journal) =>
                       journal.open(hooks.journal),
                     ).pipe(Effect.provideService(Writer, writer), Scope.provide(scope));
+                    hooks.opened?.(opened);
                     reopening = false;
                     return drive(Effect.void);
                   }),
@@ -245,7 +251,7 @@ export const runSupervised = (
                       same = pid;
                       return life();
                     }
-                    if (hooks.stopping?.()) return Stream.failCause(cause);
+                    if (hooks.stopping?.(cause)) return Stream.failCause(cause);
                     yield* hooks.down(pid, reason);
                     return yield* restartAfter(cause, pid, reason);
                   }).pipe(Effect.provideService(Writer, writer)),
@@ -275,7 +281,9 @@ export const runSupervised = (
             unknown = false;
             spent = false;
             restarts = 0;
+            own = false;
           }
+          own ||= !hooks.spared?.(cause);
 
           const at = yield* DateTime.now;
           const last = watch.last;
@@ -326,8 +334,10 @@ export const runSupervised = (
               },
               onFailure: (failed) =>
                 Effect.andThen(hooks.decided(pid, false), Effect.failCause(failed)),
-              onDone: () =>
-                commit(pid, reason, DateTime.toEpochMillis(at)).pipe(
+              onDone: () => {
+                // The restart stays owed, so the next open runs it.
+                if (!own) return Effect.as(hooks.decided(pid, true), Stream.failCause(cause));
+                return commit(pid, reason, DateTime.toEpochMillis(at)).pipe(
                   Effect.andThen(hooks.decided(pid, false)),
                   Effect.andThen(
                     supervisor.record(
@@ -342,7 +352,8 @@ export const runSupervised = (
                     ),
                   ),
                   Effect.as(Stream.failCause(cause)),
-                ),
+                );
+              },
             }),
           );
         });

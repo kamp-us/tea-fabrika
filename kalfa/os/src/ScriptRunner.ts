@@ -919,6 +919,7 @@ export function runner(
             if (!lostAccess(cause)) return Effect.die(cause);
             return Effect.andThen(drop(timer ? undefined : step.id), Effect.fail(cause));
           }),
+          ProcessLedger.hostWork,
         );
       },
     ),
