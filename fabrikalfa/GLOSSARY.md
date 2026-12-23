@@ -35,6 +35,11 @@ _Avoid_: assignment (Tracker's), claim, lease, lock
 The commit of the target branch that a job took the first time it needed the code. It stays the same for the whole job.
 _Avoid_: base, launch commit, head
 
+**Role brief**:
+What the project tells every agent of one role, before any work: one file each for the planner, the builder and the
+reviewer. A job takes all three at its first step and keeps them until it ends. Its version is the SHA-256 of the file.
+_Avoid_: brief alone (the ticket's own), system prompt, prompt, skill, persona
+
 **Accepted edit**:
 The exact commits that one paid turn of a builder left for a job, once they kept every rule the builder was told. They
 stand in one line on the job's **starting commit** and are kept in the project's own repository, where the builder

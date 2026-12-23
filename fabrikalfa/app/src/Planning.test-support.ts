@@ -58,7 +58,8 @@ import { TestClock } from "effect/testing";
 import { turnHosts } from "./AgentTurns.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { connectCriteria } from "./Criteria.test-support.ts";
-import { type Desk, NoBrief, NoPlanner, plannerHost, type Planners } from "./Planning.ts";
+import { type Desk, NoPlanner, plannerHost, type Planners } from "./Planning.ts";
+import { briefs, texts, versionOf } from "./RoleBriefs.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 import {
   help,
@@ -394,12 +395,12 @@ export const scene = Effect.fnUntraced(function* ({
     gone: new Set<string>(),
     /** How often the host asked who may hear an answer. */
     looks: 0,
-    role: { text: "You plan one ticket.", version: "role-1" },
+    /** The role briefs in the build that the next life runs. */
+    briefs,
     inputs: { settings: "s1", harness: "claude", model: "opus", effort: "high" },
     /** How many of the project's own reads fail before one answers. */
     away: 0,
     noAgent: false,
-    noBrief: false,
     /** Git answers no read of a file. */
     gitAway: false,
     /** The repository answers, and has the starting commit no more. */
@@ -596,7 +597,7 @@ export const scene = Effect.fnUntraced(function* ({
         target,
         planners,
         inputs: () => near(Effect.succeed(law.inputs)),
-        role: () => (law.noBrief ? Effect.fail(new NoBrief()) : near(Effect.succeed(law.role))),
+        briefs: law.briefs,
         settings: { bytes: 400, part, choices: 5, files: 5, poll: Duration.seconds(1) },
       },
     ).pipe(
@@ -742,7 +743,7 @@ export const scene = Effect.fnUntraced(function* ({
         agent,
         work: JSON.stringify({ ticket: 1, kind: job.work }),
         reservation: reserved!.version,
-        about: JSON.stringify({ ticket: 1, revision: 1 }),
+        about: JSON.stringify({ ticket: 1, revision: 1, roleBrief: versionOf(texts.planner) }),
       };
       const pay = <A, E>(use: Effect.Effect<A, E, Ledger>) =>
         Effect.provideService(use, Ledger, raw);
@@ -827,6 +828,12 @@ export const scene = Effect.fnUntraced(function* ({
         all.push(...(yield* readAll(raw, stream)));
       return JSON.stringify(all);
     }).pipe(Effect.orDie);
+    /** What each paid turn was asked for, oldest first. */
+    const abouts = Effect.map(Effect.orDie(readAll(raw, "os/turns")), (all) =>
+      all
+        .filter(({ type }) => type === "job")
+        .map(({ body }) => JSON.parse((body as { readonly about: string }).about) as unknown),
+    );
     /** Why the letter's turn does not run yet, in the project's own words. */
     const standing = Effect.fnUntraced(function* (letter: Mail) {
       const asked = Schema.decodeUnknownSync(Schema.Array(Asked))(yield* rows("asked"));
@@ -835,6 +842,10 @@ export const scene = Effect.fnUntraced(function* ({
         .status({ room: ROOM, senders: [asker] }, mine?.reference ?? "none")
         .pipe(Effect.provideService(Ledger, raw));
     });
+    /** The kinds of rows about the files and the role briefs of its sessions. */
+    const held = Effect.map(Effect.orDie(readAll(raw, "session-files/" + project)), (all) =>
+      all.map(({ type }) => type),
+    );
     const sessions = Effect.map(Effect.orDie(readAll(raw, "session-files/" + project)), (all) =>
       all.filter(({ type }) => type === "session").map(({ body }) => body),
     );
@@ -925,7 +936,9 @@ export const scene = Effect.fnUntraced(function* ({
       rows,
       counts,
       everything,
+      abouts,
       standing,
+      held,
       sessions,
       prompts,
       end,

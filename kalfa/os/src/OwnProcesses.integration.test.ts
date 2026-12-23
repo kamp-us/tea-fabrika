@@ -252,7 +252,7 @@ const project = Effect.fnUntraced(function* (
     ready = { installation, changes };
   } else if (!scripted) {
     ready = yield* prepare(
-      { packs: [{ name: "sample", files: [native1] }], hosts: [] },
+      { packs: [{ name: "sample", files: [native1], documents: [] }], hosts: [] },
       { restart },
     );
     for (const change of ready.changes) yield* f.change(change);

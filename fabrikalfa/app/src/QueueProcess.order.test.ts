@@ -34,14 +34,16 @@ const today = [
 ] as const;
 const repository = Build.Repository.make("local/try");
 
-/** What goes wrong with the next call of its kind: it never lands, or it lands and its reply is lost. */
-type Fault = "none" | "down" | "lost";
+/** What goes wrong with the next call of its kind: it never lands, it lands and its reply is lost, or it lands and no reply ever comes. */
+type Fault = "none" | "down" | "lost" | "silent";
 interface Faults {
   readonly tell: Fault;
   readonly save: Fault;
   readonly start: Fault;
+  /** The save of an ending or a cancel. */
+  readonly end: Fault;
 }
-const well: Faults = { tell: "none", save: "none", start: "none" };
+const well: Faults = { tell: "none", save: "none", start: "none", end: "none" };
 
 /** `ci` and the queue process over the same build host file, with the faults and the restarts in the test's hand. */
 const both = Effect.fnUntraced(function* (slots: number) {
@@ -57,6 +59,7 @@ const both = Effect.fnUntraced(function* (slots: number) {
       faults = { ...faults, [call]: "none" };
       if (fault === "down") return yield* Effect.fail(lost);
       const answer = yield* effect;
+      if (fault === "silent") return yield* Effect.never;
       return fault === "lost" ? yield* Effect.fail(lost) : answer;
     });
   const noHost = new Errors.HostError();
@@ -84,12 +87,10 @@ const both = Effect.fnUntraced(function* (slots: number) {
     ...inner,
     append: (stream, id, entry, options) => {
       const append = inner.append(stream, id, entry, options);
+      const cut = new Unreachable({ cause: Redacted.make("cut") });
+      if (entry.type === "Ended" || entry.type === "Canceled") return meet("end", append, cut);
       return entry.type === "Requested"
-        ? meet(
-            "save",
-            ask ? append : Effect.tap(append, () => hear(Build.buildFor(id))),
-            new Unreachable({ cause: Redacted.make("cut") }),
-          )
+        ? meet("save", ask ? append : Effect.tap(append, () => hear(Build.buildFor(id))), cut)
         : append;
     },
   });
@@ -122,6 +123,7 @@ const both = Effect.fnUntraced(function* (slots: number) {
     return { ci: Context.get(context, CI.CI), scope };
   });
   let now = yield* open;
+  let other: typeof now | undefined;
 
   /** The asks that `ci` did not accept yet. Their asker asks again under the same id. */
   let owed: { readonly id: number; readonly ask: Build.BuildRequest }[] = [];
@@ -205,6 +207,33 @@ const both = Effect.fnUntraced(function* (slots: number) {
       yield* Scope.close(now.scope, Exit.void);
       now = yield* open;
     }),
+    /** A second `ci` opens over the same Ledger and file. It asks the build host for news half a second after the first. */
+    second: Effect.gen(function* () {
+      yield* TestClock.adjust("500 millis");
+      other = yield* open;
+    }),
+    /** The first `ci` closes, and the second is the one asked from now on. */
+    leave: Effect.gen(function* () {
+      yield* Scope.close(now.scope, Exit.void);
+      if (other) now = other;
+    }),
+    /** A build ends, and the first `ci` that saves that never hears that it did. */
+    endUnheard: Effect.fnUntraced(function* (canceled: boolean) {
+      faults = { ...well, end: "silent" };
+      yield* end(false, canceled);
+      while (faults.end !== "none") yield* TestClock.adjust("100 millis");
+    }),
+    /** What the build host itself says of each build a worker could take: how often it began, and whether it is over. No call to `start` counts. */
+    workers: Effect.sync(() =>
+      w.builds
+        .run(
+          `SELECT id, sum(state='HostRunning') AS began, max(state IN ('HostEnded','HostCanceled')) AS over
+           FROM (SELECT position, id, json_extract(evidence,'$.state._tag') AS state FROM changes)
+           GROUP BY id HAVING began > 0 OR over ORDER BY min(position)`,
+          [],
+        )
+        .map(({ id, began, over }) => ({ id, began, over: over === 1 })),
+    ),
     /** Long enough for `ci` to try a failed step again and to read what the build host says. */
     settle: Effect.gen(function* () {
       for (let second = 0; second < 4; second++) yield* TestClock.adjust("1 second");
@@ -243,13 +272,20 @@ const both = Effect.fnUntraced(function* (slots: number) {
   };
 });
 
+/** No build has a second worker. One that is over had its one. */
+const oneWorkerEach = Effect.fnUntraced(function* (w: Effect.Success<ReturnType<typeof both>>) {
+  const workers = yield* w.workers;
+  expect(workers.filter(({ began }) => began !== 1)).toEqual([]);
+  return workers;
+});
+
 const fault = pick(["none", "none", "down", "lost"]);
 const steps = Arbitrary.array(
   Arbitrary.all({
     does: pick(["ask", "ask", "ask", "end", "end", "end", "restart", "wait"]),
     commit: pick([0, 0, 1]),
     klass: pick(["high", "normal"]),
-    faults: Arbitrary.all({ tell: fault, save: fault, start: fault }),
+    faults: Arbitrary.all({ tell: fault, save: fault, start: fault, end: pick(["none"]) }),
     red: pick([true, false]),
     canceled: pick([false, false, false, true]),
     settles: pick([true, false]),
@@ -263,7 +299,7 @@ it.effect.prop(
   {
     steps,
     slots: between(1, 2),
-    first: Arbitrary.all({ tell: fault, save: fault, start: fault }),
+    first: Arbitrary.all({ tell: fault, save: fault, start: fault, end: pick(["none"]) }),
   },
   ({ steps, slots, first }) =>
     Effect.gen(function* () {
@@ -271,6 +307,7 @@ it.effect.prop(
       yield* w.queued;
       let merged = false;
       const looks = Effect.gen(function* () {
+        yield* oneWorkerEach(w);
         yield* w.queue.step;
         if (merged || (yield* w.head) === w.base) return;
         merged = true;
@@ -350,3 +387,51 @@ it.effect.each([
       expect((yield* w.says(0)).build).toBe(w.heard.at(-1));
     }).pipe(Effect.scoped),
 );
+
+// Plant: `ci` does not follow its record: "requests", "a seat" and "an ending" red. "a start whose reply was lost" is a control: a build host that
+// forgets a build it has, red.
+for (const left of ["requests", "a seat", "an ending", "a start whose reply was lost"] as const) {
+  it.effect.prop(
+    `K3: a \`ci\` leaves ${left} on record and closes, and the second one over the same Ledger and file finishes it: each build has one worker`,
+    {
+      slots: between(1, 2),
+      others: between(0, 2),
+      commits: Arbitrary.array(pick([0, 1]), { minLength: 5, maxLength: 5 }),
+      canceled: pick([true, false]),
+    },
+    ({ slots, others, commits, canceled }) =>
+      Effect.gen(function* () {
+        const w = yield* both(slots);
+        yield* w.second;
+        const ending = left === "an ending";
+        // An ending needs full slots and one build that waits.
+        const asks = commits.slice(0, 1 + others + (ending ? slots : 0));
+        const faults = {
+          ...well,
+          ...(left === "requests" ? { save: "lost" as const } : {}),
+          ...(left === "a seat" ? { start: "down" as const } : {}),
+          ...(left === "a start whose reply was lost" ? { start: "lost" as const } : {}),
+        };
+        for (const commit of asks) yield* w.ask(commit, "normal", faults);
+        if (ending) {
+          yield* w.settle;
+          yield* w.endUnheard(canceled);
+        }
+        yield* w.leave;
+        yield* w.settle;
+        const fit = Math.min(asks.length, slots + (ending ? 1 : 0));
+        expect(
+          (yield* oneWorkerEach(w)).map(({ id }) => id),
+          "the builds with a worker",
+        ).toEqual(w.heard.slice(0, fit));
+        for (const _ of asks) {
+          yield* w.end(false, false);
+          yield* w.settle;
+        }
+        expect(yield* oneWorkerEach(w)).toEqual(
+          w.heard.map((id) => ({ id, began: 1, over: true })),
+        );
+      }).pipe(Effect.scoped),
+    { arbitrary: { runs: runsFor({ fast: 20, full: 100 }) }, timeout: 60_000 },
+  );
+}

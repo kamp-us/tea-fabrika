@@ -352,8 +352,6 @@ export function ticketSync(append: Append) {
             until: (found) => found !== undefined,
             schedule: Schedule.spaced(pace.look),
           }),
-          // The wait may last for days. A project that opens must not wait with it.
-          (waiting) => Effect.andThen(ProcessLedger.parked, waiting),
           Effect.map((found) => ({ _tag: "due", ...found! }) as const),
           Effect.catchTag("TicketFailure", ({ reason }) =>
             Effect.succeed({ _tag: "failed", reason } as const),
@@ -408,10 +406,7 @@ export function ticketSync(append: Append) {
           });
         return Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) => run(settle(now))),
-          // The program asks again until a person mends the rows. A project that opens must not wait for that.
-          Effect.catchTag("TicketFailure", () =>
-            Effect.as(ProcessLedger.parked, { _tag: "unavailable" } as const),
-          ),
+          Effect.catchTag("TicketFailure", () => Effect.succeed({ _tag: "unavailable" } as const)),
         );
       },
     });

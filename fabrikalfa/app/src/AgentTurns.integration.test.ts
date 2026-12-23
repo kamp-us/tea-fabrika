@@ -37,6 +37,7 @@ import { TestClock } from "effect/testing";
 import { agentTurns, turnFor } from "./AgentTurns.ts";
 import { computer, database, key, place, project, read } from "./CI.test-support.ts";
 import { programs } from "./Programs.ts";
+import { texts, versionOf } from "./RoleBriefs.test-support.ts";
 import { livesOn } from "./Runner.test-support.ts";
 import { history } from "./TicketHistory.ts";
 import type * as Start from "./TicketStart.test-support.ts";
@@ -194,7 +195,7 @@ const take = Effect.fnUntraced(function* (
     recipient,
     moves,
     /** What the step asks to be paid for: the work it holds and the words it accepted. */
-    turn: turnFor(brief, { work: args.work, version: slot.version }),
+    turn: turnFor(brief, { work: args.work, version: slot.version }, versionOf(texts.builder)),
   };
 });
 type Taken = Effect.Success<ReturnType<typeof take>>;

@@ -343,6 +343,14 @@ for (const format of ["current", "earlier"] as const) {
   }
 }
 
+/** The restored process, once its cut step is over. The open does not wait for that. */
+const located = (host: Effect.Success<ReturnType<typeof open>>) =>
+  Effect.promise(() => new Promise<void>((next) => setImmediate(next))).pipe(
+    Effect.andThen(host.whereis(target.name)),
+    Effect.repeat({ until: Option.isSome }),
+    Effect.map(Option.getOrThrow),
+  );
+
 for (const order of ["task", "timer"] as const) {
   it.effect.prop(
     "R7 R8 SQLite resumes an interrupted request with " + order + " first",
@@ -400,6 +408,7 @@ for (const order of ["task", "timer"] as const) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const p = yield* launch;
+            yield* waitFor(() => calls.length > 1);
             expect(calls).toEqual([calls[0], calls[0]]);
             if (order === "timer") {
               yield* Deferred.await(fired);
@@ -458,7 +467,7 @@ it.effect(
       expect(seen).toEqual([]);
       yield* child.kill({ killSignal: "SIGKILL" });
       const next = yield* open(options);
-      expect(Option.getOrThrow(yield* next.whereis(target.name)).id).toBe(first.recipient);
+      expect((yield* located(next)).id).toBe(first.recipient);
       yield* waitFor(() => seen.length > 0);
       expect(seen).toEqual([first]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -527,7 +536,7 @@ it.effect.prop(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const restored = yield* open(cold(b, a));
-          expect(Option.getOrThrow(yield* restored.whereis(target.name)).id).toBe(first.id);
+          expect((yield* located(restored)).id).toBe(first.id);
           yield* Queue.take(progress);
           expect(calls).toEqual(["paused", [a, draw.id, first.id]]);
         }),
