@@ -492,9 +492,9 @@ it.effect.prop(
   depth,
 );
 
-// I5. Plant: answer only for a script whose start is accepted, and this is red.
+// I5. Plant: answer only for a script without a line on a borrowed service, and this is red.
 it.effect.prop(
-  "I5 property: deps and help say the same of a script with an edge on a borrowed service, which the runner cannot start yet, as of one without",
+  "I5 property: deps and help say the same of a script with an edge on a borrowed service as of one without",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -519,8 +519,7 @@ it.effect.prop(
           Effect.provideService(Tree, source.tree),
         );
         const start = plan.spec(Process.Name.make("job"), "public", {}, [lent]);
-        if (name === "plain") expect(start).toMatchObject({ _tag: "Success" });
-        else expect(start).toMatchObject({ _tag: "Failure", failure: { code: "unsupported" } });
+        expect(start).toMatchObject({ _tag: "Success" });
         const { candidates } = installation(plan.programs, plan.versions);
         const inspect = answers(inspectHost({ ledger: f.runner, project: f.project, candidates }));
         const target = {
