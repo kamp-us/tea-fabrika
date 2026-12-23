@@ -74,7 +74,8 @@ export type Decision = typeof Decision.Type;
 export type Unstarted = "queued" | "starting";
 interface Host<D extends Program.Declaration, S> {
   readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
-  /** Authenticate the original delivery, including on an empty wake. */
+  /** Authenticate the original delivery, including on an empty wake. NoSession drops the delivery and saves nothing, so say it
+   * only for one this host did not make. Who may run it is `authorize`'s to say. */
   readonly lookup: (input: Delivery) => Required<Delivery & Origin>;
   /** The project decides which turns start, and hears how each one went. Every call can be
    * repeated, and a lost answer is asked for again under the same attempt. */
@@ -238,8 +239,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       retired.add(id);
       const state = starts.get(id);
       starts.delete(id);
-      // This life starts nothing more even if the row is late. The row holds a later life back too.
-      yield* own.stop(id).pipe(Effect.catchCause(host.failure));
+      // This life starts nothing more even if the row is late. The row holds a later life back too, so it is tried until it is saved.
+      const save = own.stop(id);
+      yield* save.pipe(
+        Effect.catchCause((cause) =>
+          Effect.andThen(
+            host.failure(cause),
+            persist(save).pipe(Effect.catchCause(host.failure), Effect.forkIn(owner)),
+          ),
+        ),
+      );
       if (state) {
         yield* Scope.close(state.scope, Exit.void);
         for (const live of state.workers.values()) {
@@ -260,7 +269,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!Schema.is(Work)(work) || !same(work, origin.work)) return yield* new NoSession();
     return work;
   });
-  const resolve = Effect.fnUntraced(function* (input: Delivery, as?: Unstarted) {
+  /** The issued request behind a delivery that is its own. It says nothing about who may. */
+  const delivered = Effect.fnUntraced(function* (input: Delivery) {
     const { agent, delivery, reference, _tag } = input;
     const saved = yield* log.issued(reference);
     const caller = yield* host.lookup({ agent, delivery, reference, _tag });
@@ -277,7 +287,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       saved.request._tag !== _tag
     )
       return yield* new NoSession();
-    const { started, request } = yield* original(agent).pipe(Effect.provideService(Ledger, shared));
+    return saved;
+  });
+  const resolve = Effect.fnUntraced(function* (input: Delivery, as?: Unstarted) {
+    const saved = yield* delivered(input);
+    const { started, request } = yield* original(input.agent).pipe(
+      Effect.provideService(Ledger, shared),
+    );
     if (started.id !== saved.start) return yield* new NoSession();
     yield* verify(saved, "accept", as);
     return { saved, request };
@@ -448,7 +464,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (receipt && receipt.outcome !== "ended" && receipt.outcome !== "set")
       return { how: receipt.outcome };
     // No step of a stopped start is told how its turn went, so none of its turns gets a reply after the stop.
-    if (!receipt && !(yield* own.stopped(start))) return undefined;
+    if (!receipt && !retired.has(start) && !(yield* own.stopped(start))) return undefined;
     if (!(yield* log.dispatched(reference))) return { how: "refused" };
     const b = yield* log.binding(start, reference);
     const session = yield* log.session(b);
@@ -1247,8 +1263,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         Equal.equals(input.answer, message(receipt).data)
       );
     }
-    const { saved } = yield* resolve(input).pipe(
-      Effect.tapErrorTag("NoSession", () => remember(input)),
+    const saved = yield* resolve(input).pipe(
+      Effect.map((found) => found.saved),
+      Effect.catchTag("NoSession", (error) =>
+        Effect.andThen(
+          remember(input),
+          // Nothing asks for a dropped prompt again, so it still takes its place. The queue looks once more, and saves the
+          // refusal of one that never can run.
+          input._tag === "prompt" ? delivered(input) : Effect.fail(error),
+        ),
+      ),
     );
     const state = yield* group(saved.start);
     const request = saved.request;
