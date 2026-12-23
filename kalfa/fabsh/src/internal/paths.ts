@@ -14,6 +14,7 @@ import {
   overlap,
   routesFor,
   unreachable,
+  type Half,
   type Route,
   type Send,
 } from "./routes.ts";
@@ -36,6 +37,8 @@ interface Script {
   readonly routes: readonly Route[];
   /** Where each line stands that names a role with no program yet. No route stands for it. */
   readonly open: readonly Range[];
+  /** Both ways of every line, also of an open one. */
+  readonly lines: readonly Half[];
 }
 type Path = readonly number[];
 interface Question {
@@ -83,23 +86,26 @@ function sameChoice({ declaration, registration, version, paths }: Selection) {
 function questionsOf(work: Purse, script: Script) {
   return Result.gen(function* () {
     const questions: Question[] = [];
+    const unanswered = (at: Range, slot?: number) =>
+      Result.fail(
+        fault("question", "Expose the input that takes this answer.", at, {
+          related: [...script.slots.entries()].flatMap(([i, { start }]) =>
+            i === slot ? [start.range] : [],
+          ),
+        }),
+      );
     const expose = (
       slot: number,
       inputs: readonly string[],
       q: Omit<Question, "publicInputs" | "emitted">,
-      siblings: readonly Route[],
+      siblings: readonly Half[],
     ) =>
       Result.gen(function* () {
         spend(work, 1 + script.inputs.size * inputs.length + siblings.length + q.path.length);
         const [first, ...rest] = [...script.inputs]
           .filter(([, send]) => send.slot === slot && inputs.includes(send.input))
           .map(([name]) => name);
-        if (!first)
-          return yield* Result.fail(
-            fault("question", "Expose the input that takes this answer.", q.range, {
-              related: script.slots[slot] ? [script.slots[slot].start.range] : [],
-            }),
-          );
+        if (!first) return yield* unanswered(q.range, slot);
         const ending = siblings.find((r) => Target.guards.ending(r.target));
         if (ending && q.path.length) return yield* invalid(ending.target.range, [q.range]);
         const emitted = siblings.flatMap((r) =>
@@ -107,27 +113,29 @@ function questionsOf(work: Purse, script: Script) {
         );
         questions.push({ ...q, publicInputs: [first, ...rest], emitted });
       });
-    for (const route of script.routes) {
+    for (const route of script.lines) {
       const { answer, line, otherwise, target } = route;
-      spend(work, 1 + script.routes.length);
-      if (!answer || unreachable(route)) continue;
+      spend(work, 1 + script.lines.length);
+      if (!Target.guards.question(target) || unreachable(route)) continue;
+      // The answer goes to a role with no program yet, and no input of a script reaches a role.
+      if (!answer) return yield* unanswered(target.range);
       yield* expose(
         answer.slot,
         [answer.input],
         { path: [], line, otherwise, answer, range: target.range },
-        script.routes.filter(
+        script.lines.filter(
           (r) => r.source === route.source && r.event === route.event && overlap(r, route),
         ),
       );
     }
     for (const [slot, child] of script.slots.entries()) {
       for (const q of child.paths?.questions ?? []) {
-        spend(work, 1 + script.routes.length * (1 + q.emitted.length));
+        spend(work, 1 + script.lines.length * (1 + q.emitted.length));
         yield* expose(
           slot,
           q.publicInputs,
           { ...q, path: [slot, ...q.path] },
-          script.routes.filter(
+          script.lines.filter(
             (r) => r.source === slot && q.emitted.includes(r.event) && !unreachable(r),
           ),
         );

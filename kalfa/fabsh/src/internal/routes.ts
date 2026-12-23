@@ -47,6 +47,11 @@ export interface Route {
   readonly answer?: Send;
   readonly mapping: ReadonlyMap<string, string>;
 }
+/** What the script itself says in a line, also in one whose role has no program yet. */
+export type Half = Pick<
+  Route,
+  "source" | "event" | "line" | "target" | "otherwise" | "limit" | "answer"
+>;
 export const invalid = (at: Range, related: readonly Range[] = []) =>
   Result.fail(fault("contract", "The declaration does not cover this use.", at, { related }));
 /** A script has one declaration, whoever starts it. The fields of an event would come from the program of this job alone. */
@@ -187,6 +192,29 @@ function destination(slots: readonly Endpoint[], step: Text, input: Text, work: 
     ? Result.succeed({ slot, range: step.range, input: input.text, schema })
     : invalid(slot < 0 ? step.range : input.range);
 }
+/**
+ * What a line says of its target, whatever its source sends: the fields that the target takes, none when it is a role or a word, and those
+ * that `{ ... }` names. An answer to a question takes no `{ ... }`. A step needs each field it requires, and no field it does not have.
+ */
+function filled(target: Target, send: Send | undefined) {
+  const explicit = "map" in target ? target.map : undefined;
+  if (Target.guards.question(target))
+    return explicit ? invalid(target.range) : Result.succeed({ fields: undefined, explicit });
+  const fields = send && inputFields(send.schema);
+  if (send && (!fields || SchemaAST.toType(send.schema.ast).checks)) return invalid(target.range);
+  if (explicit) {
+    const said = unique(explicit.map((pair) => pair.field));
+    if (Result.isFailure(said)) return Result.fail(said.failure);
+    const names = new Set(explicit.map((pair) => pair.field.text));
+    const required = [...(fields ?? [])].filter(([, type]) => !SchemaAST.isOptional(type.ast));
+    if (
+      (fields && ![...names].every((name) => fields.has(name))) ||
+      !required.every(([name]) => names.has(name))
+    )
+      return invalid(target.range);
+  }
+  return Result.succeed({ fields, explicit });
+}
 const combine = (values: readonly Field[]) =>
   values.length === 1 ? values[0]! : Schema.Union(values);
 export function routesFor(schema: Field, work: Purse): readonly Fields[] | undefined {
@@ -279,6 +307,7 @@ export function connections(
       return JSON.stringify(names.sort(([a], [b]) => (a < b ? -1 : 1)));
     };
     const routes: Route[] = [];
+    const lines: Half[] = [];
     // The place in the file of each line that names a role with no program yet.
     const open = new Map<number, Range>();
     // Roles with no program yet come after every endpoint, each with a number of its own.
@@ -323,7 +352,12 @@ export function connections(
         // The role's program says whether it has the event and what it carries. Until then only the other ends are checked.
         for (const target of targets) {
           if ("event" in target) return yield* borrowedWord(target.event, from.actor);
-          if (!waits(target)) yield* destination(endpoints, target.actor, target.input, work);
+          const send = waits(target)
+            ? undefined
+            : yield* destination(endpoints, target.actor, target.input, work);
+          yield* filled(target, send);
+          const said = { source, event, line, target, otherwise: target !== to };
+          lines.push({ ...said, ...(limit && { limit }), ...(send && { answer: send }) });
         }
         continue;
       }
@@ -351,7 +385,7 @@ export function connections(
         const earlier = conflict(routes, branch, work);
         if (earlier) return yield* invalid(target.range, [earlier.target.range]);
         if (Target.guards.question(target)) {
-          if (target.map || !(send || waits(target))) return yield* invalid(target.range);
+          yield* filled(target, send);
           if (
             source === placeOf(target) &&
             (event === "ended" || Schema.resolveAnnotations(schema)?.final === true)
@@ -360,11 +394,7 @@ export function connections(
           routes.push({ ...branch, mapping: new Map(), ...(send ? { answer: send } : {}) });
           continue;
         }
-        const fields = send && inputFields(send.schema);
-        if (send && (!fields || SchemaAST.toType(send.schema.ast).checks))
-          return yield* invalid(target.range);
-        const explicit = "map" in target ? target.map : undefined;
-        if (explicit) yield* unique(explicit.map((pair) => pair.field));
+        const { fields, explicit } = yield* filled(target, send);
         const implicit =
           output?.fields.map((f) => f.text) ??
           (fields ? [...fields.keys()] : variants.flatMap((variant) => [...variant.keys()]));
@@ -393,9 +423,6 @@ export function connections(
               return yield* invalid(target.range);
             selected.set(key, type);
           }
-          for (const [key, type] of fields ?? [])
-            if (!selected.has(key) && !SchemaAST.isOptional(type.ast))
-              return yield* invalid(target.range);
           if (name) {
             const cases = events.get(name.text) ?? new Map<string, Fields>();
             const key = caseOf(selected);
@@ -423,11 +450,13 @@ export function connections(
       const contract = combine(variants.map((fields) => Schema.Struct(Object.fromEntries(fields))));
       emitted.set(name, final ? contract.annotate({ final: true }) : contract);
     }
+    lines.push(...routes);
     // An open line says its own events above, and has no way to run or be followed until its role has a program.
     return {
       inputs,
       routes: routes.filter(({ line }) => !open.has(line)),
       open: [...open.values()],
+      lines,
       events: Object.fromEntries(emitted),
     };
   });
