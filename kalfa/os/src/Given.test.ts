@@ -486,22 +486,25 @@ const awake = Effect.fnUntraced(function* (
   });
   const job = yield* start("job", Result.getOrThrow(plan.spec(nameOf("job"), "public", args, [])));
   const { sendDoor } = yield* f.bind([f.guest]);
-  /** A message from the person whose job this is. */
-  const send = Effect.fnUntraced(function* (
+  /** A message from the person whose job this is, and what became of it. */
+  const submit = (
     to: { readonly name: typeof Process.Name.Type; readonly id: typeof Process.Id.Type },
     key: string,
     message: Parameters<typeof p.p.submit>[2],
-  ) {
-    const place = { room: "public", computer: f.computer };
-    expect(
-      yield* p.p
-        .submit({ ...place, ...to }, Program.DeliveryId.make(key), message)
-        .pipe(Effect.provideService(SendDoor, sendDoor), around("sender")),
-      key,
-    ).toMatchObject({ _tag: "accepted" });
-  });
+  ) =>
+    p.p
+      .submit(
+        { room: "public", computer: f.computer, ...to },
+        Program.DeliveryId.make(key),
+        message,
+      )
+      .pipe(Effect.provideService(SendDoor, sendDoor), around("sender"));
+  const send = (...given: Parameters<typeof submit>) =>
+    Effect.map(submit(...given), (answer) =>
+      expect(answer, given[1]).toMatchObject({ _tag: "accepted" }),
+    );
   yield* send({ name: nameOf("job"), id: job }, "wake", { _tag: "@wake" });
-  return { f, p, book, start, job: { name: nameOf("job"), id: job }, send, sendDoor };
+  return { f, p, book, start, job: { name: nameOf("job"), id: job }, send, submit, sendDoor };
 });
 
 /** A person's job, and a script with one step that ran. */
@@ -813,7 +816,10 @@ it.effect.prop(
       Effect.gen(function* () {
         for (let i = 0; !(yield* done); i++) {
           if (i === 50) return yield* Effect.die(new Error("not seen: " + what));
-          yield* s.send(s.job, what + i, { _tag: "@wake" });
+          const answer = yield* s.submit(s.job, what + i, { _tag: "@wake" });
+          // The job can end between the look and this wake, and only then is it refused. The next look must still see that end.
+          if (answer._tag !== "accepted")
+            expect(answer, what + i).toEqual({ _tag: "refused", reason: "NoProcess" });
           yield* Effect.repeat(
             Effect.andThen(
               TestClock.adjust(1),
