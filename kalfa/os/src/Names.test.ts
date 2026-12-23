@@ -3,6 +3,7 @@ import type { Reply } from "@kalfa/fabsh";
 import { type ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Schema } from "effect";
 
+import { outside } from "./Connections.ts";
 import {
   type Lab,
   lab,
@@ -468,9 +469,9 @@ it.live.prop(
   depth,
 );
 
-// Plants: check `use` for a start alone; check it for an edge too; take every message called `edge` for a connection.
+// Plants: check `use` for a start alone; take every message called `edge` for a connection.
 it.live.prop(
-  "C1.9 an argument, a binding and an input need the use of the process they name, and the ends of a connection only its name",
+  "C1.9 an argument, a binding and an input need the use of the process they name, and a connection joins no process outside the room",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -493,11 +494,12 @@ it.live.prop(
             const before = yield* f.settled.pipe(Effect.andThen(f.jobs));
             const mail = yield* read(f.ledger, "inbox/" + base.name);
             const reply = yield* prompt.line(line("hidden"));
-            if (may || ends.includes(kind)) {
+            if (may && !ends.includes(kind)) {
               expect(yield* meant(f, reply, at), told).toBe(hidden.id);
               continue;
             }
             expect(reply, told).toMatchObject({ _tag: "refused" });
+            if (ends.includes(kind)) expect(text(reply), told).toBe(outside.text);
             expect(yield* f.settled, told).toEqual(before);
             expect(yield* read(f.ledger, "inbox/" + base.name), told).toEqual(mail);
           }

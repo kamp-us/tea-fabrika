@@ -61,7 +61,8 @@ _Avoid_: quoted step, command string, closure, command substitution
 **Edge**:
 A **line** linking an **event** to an **input**, such as `@ci: passed -> @reviewer.check`, with an optional
 field mapping, **cap** and route once the cap runs out.
-It catches up on matching events saved after it took effect, while acting on earlier events takes an explicit request.
+It catches up on matching events saved from the moment the project saves the line, while acting on earlier events takes
+an explicit request. A removed edge never returns.
 _Avoid_: pipe, wire, rule, handler
 
 **Cap**:

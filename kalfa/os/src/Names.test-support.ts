@@ -210,7 +210,13 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
         })),
       );
     });
-    return { p, run, line, post, host: run(p.prepare(options, f.path)) };
+    return {
+      p,
+      run,
+      line,
+      post,
+      host: run(Effect.flatMap(client.open(f.path), (pin) => p.prepare(options, f.path, pin))),
+    };
   });
   const host = yield* connected([f.host]);
   const registry = yield* rooms.recover(host.p.sendFrom, host.p.scripts).pipe(
