@@ -7,7 +7,7 @@ import { Clock, Duration, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import samples from "./fixtures/container-1.8.0.json" with { type: "json" };
-import { type Guest, Refused } from "./index.ts";
+import { type Guest, Job, Refused } from "./index.ts";
 import * as Answers from "./internal/answers.ts";
 import {
   bytes,
@@ -1024,6 +1024,46 @@ it.effect("C4 every program of the agent's user starts behind the filter", () =>
   }).pipe(Effect.scoped),
 );
 
+const Limit = Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 2 ** 22 }));
+it.effect.prop(
+  "C4 every program of the agent's user has its spec's limit on processes, and a new one makes no new container",
+  { first: Limit, second: Limit },
+  ({ first, second }) =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = spec({ processes: first });
+      const containers = yield* w.make();
+      yield* containers.make(s);
+      for (const processes of [first, second]) {
+        w.calls.length = 0;
+        const now = { ...s, processes };
+        yield* containers.make(now);
+        yield* Effect.gen(function* () {
+          const guest = yield* containers.open(now);
+          yield* guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+          yield* guest.spawner.exitCode(ChildProcess.make("job"));
+        }).pipe(Effect.scoped);
+        const { start } = yield* containers.keep(now, () => Effect.void);
+        w.breakAt((step) => (step === "program" ? { code: 0, out: "started\n" } : undefined));
+        yield* containers.kept(now, start).run(Job.make({ command: ["job"], bytes: 5 }));
+        w.breakAt(undefined);
+        const starts = w.calls.filter(({ args }) => args.includes("/usr/bin/setpriv"));
+        expect(new Set(starts.map(({ step }) => step))).toEqual(
+          new Set(["home", "rights", "reach", "unload", "refused", "program"]),
+        );
+        for (const { step, args } of starts) {
+          // Set by root right before the change of user, soft and hard, so that user cannot raise it.
+          const user = args.indexOf("/usr/bin/setpriv");
+          expect(args.slice(user - 2, user), step).toEqual([
+            "/usr/bin/prlimit",
+            `--nproc=${processes}:${processes}`,
+          ]);
+        }
+        expect(w.steps().filter((step) => /^(create|delete)/.test(step))).toEqual([]);
+      }
+    }),
+);
+
 const AWKWARD = ["--ssh", "/srv/a:/b", "-v", "a=b", "$(id)", "'\";", "", "--publish=1:1", "ü ş"];
 const words = Schema.Union([Schema.Literals(AWKWARD), Schema.String]);
 const SECRET = "s3cret-from-stdin";
@@ -1043,6 +1083,7 @@ it.effect.prop(
         { ...base, size: value },
         { ...base, tmp: value },
         { ...base, cpus },
+        { ...base, processes: cpus },
       ]) {
         const w = world();
         const containers = yield* w.make();
@@ -1109,6 +1150,31 @@ it("C6 vector: 256M of /tmp, which a spec has unless it says other, needs more m
   const { tmp: _, ...rest } = spec();
   expect(() => Spec.make({ ...rest, memory: "256M" })).toThrow();
   expect(Spec.make({ ...rest, memory: "257M" }).tmp).toBe("256M");
+});
+it.effect.prop(
+  "C6 a spec takes 128 processes or more, and refuses any other number before a command runs",
+  {
+    processes: Schema.Union([
+      Schema.Literals([-1, 0, 1, 127, 128, 129, 200.5]),
+      Schema.Number,
+      Schema.Int,
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300 })),
+    ]),
+  },
+  ({ processes }) =>
+    Effect.gen(function* () {
+      const s = { ...spec(), processes };
+      const fits = Number.isSafeInteger(processes) && processes >= 128;
+      expect(Schema.is(Spec)(s)).toBe(fits);
+      const w = world();
+      const made = yield* Effect.exit((yield* w.make()).make(s));
+      expect(made._tag).toBe(fits ? "Success" : "Failure");
+      if (!fits) expect(w.calls).toEqual([]);
+    }),
+);
+it("C6 vector: a spec that names no number of processes has a limit that the tool's smallest machine can hold", () => {
+  // A machine of 256M gives up at about 1,500 by itself, and then its service hangs for every other container.
+  expect(spec().processes).toBeLessThan(1500);
 });
 const FLAGS = [
   "--all",

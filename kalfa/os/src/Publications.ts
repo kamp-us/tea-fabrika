@@ -31,6 +31,7 @@ import {
   get,
   issuerOf,
   keyOf,
+  madeBy,
   nextCommit,
   nextTry,
   ownerOf,
@@ -642,6 +643,7 @@ export const Publications = {
   bind,
   owned,
   pushed: pushedTo,
+  madeBy,
   requests: requestsOf,
   dates: commitDates,
 };
