@@ -54,7 +54,7 @@ it.live.prop(
       ]).pipe(Effect.provide(Digest.layerWebCrypto));
       for (const change of [...pack.changes, ...services.changes]) yield* f.change(change);
       yield* f.grant("packs", "user", f.them);
-      const { tree, sendDoor } = yield* f.bind(f.chain);
+      const { tree, sendDoor } = yield* f.bind([f.guest]);
       const prepare = (name: string) =>
         Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
       const plans = { fills: yield* prepare("fills"), picks: yield* prepare("picks") };
@@ -71,6 +71,7 @@ it.live.prop(
         {
           ...f.installed,
           file,
+          senders: [f.guest],
           programs: [...new Set(all.flatMap((plan) => [...plan.programs]))],
           versions: new Map(all.flatMap((plan) => [...plan.versions])),
           startup: { installation, grants: () => true },

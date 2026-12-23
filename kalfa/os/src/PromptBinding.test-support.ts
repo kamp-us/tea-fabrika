@@ -14,10 +14,11 @@ import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
+import { book } from "./StartLedger.ts";
 import { joined } from "./Startup.test-support.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
-import { projectWriter, stamped } from "./Writers.ts";
+import { projectWriter, stamped, startup } from "./Writers.ts";
 
 const blank = {
   args: {},
@@ -81,17 +82,22 @@ export const lab = Effect.fnUntraced(function* (
     ...Object.entries(named?.called ?? {}).map(([name, source]) => script(name, source)),
     step("push"),
   ]);
-  const service = (name: string, provides: NonNullable<Program.Declaration["provides"]>) => {
+  const service = (
+    name: string,
+    provides: NonNullable<Program.Declaration["provides"]>,
+    go: Effect.Effect<void> = Effect.void,
+    waits: Parameters<typeof ProcessLedger.restartAfter>[0] = [],
+  ) => {
     const declaration = Program.make(name, {
       ...blank,
       events: { told: Schema.Struct({}) },
       provides,
     });
-    const implementation = Program.implement(declaration, { inputs: { go: () => Effect.void } });
+    const implementation = Program.implement(declaration, { inputs: { go: () => go } });
     return {
       declaration,
       program: Program.supervise(Result.getOrThrow(Program.bind({ declaration, implementation })), {
-        restart: ProcessLedger.restartAfter([]),
+        restart: ProcessLedger.restartAfter(waits),
       }),
     };
   };
@@ -101,6 +107,8 @@ export const lab = Effect.fnUntraced(function* (
     newer: { ...service("listener", ages ? [watch, maxAge] : [watch]), version: version(9) },
     other: { ...service("other", []), version: version(8) },
     urgent: { ...service("urgent", [maxAge]), version: version(9) },
+    // It dies of an input and starts again an hour later.
+    frail: { ...service("frail", [watch], Effect.die("frail"), [3_600_000]), version: version(10) },
   };
   const { declaration: listener } = kinds.listener;
   const actor = {
@@ -228,13 +236,17 @@ export const lab = Effect.fnUntraced(function* (
   const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
-  const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });
-  /** Save that a service runs another build from here on, as the project runner does. */
+  const writer = yield* projectWriter(ledger, f.project, {
+    registration: "/bin/runner",
+    version: version(1),
+  });
+  /** Save that a service runs another build from here on, as the project runner does: also in the start history, when its line is there. */
   const select = Effect.fnUntraced(function* (service: Binding, kind: "listener" | "newer") {
-    const { to, registration, version } = service;
+    const { to, registration, version: from } = service;
     const change = "change" + count++;
     const { version: next, declaration } = kinds[kind];
-    yield* writer.transaction((tx) =>
+    yield* writer.transaction((tx) => {
+      const saved = tx.head(startup).revision > 0 ? book(tx, { computer, root: top }) : undefined;
       Result.getOrThrow(
         tx.append(ProcessLedger.streamOf(to.name), EntryId.make("selected:" + change), {
           type: "selected",
@@ -243,15 +255,28 @@ export const lab = Effect.fnUntraced(function* (
             id: to.id,
             program: registration,
             change,
-            from: version,
+            from,
             version: next,
             waits: [],
             journalRevision: tx.head("journal/" + to.name + "#" + to.id).revision,
             inboxRevision: tx.head(InboxLedger.streamOf(to.name)).revision,
           }),
         }),
-      ),
-    );
+      );
+      if (saved?.actual.has(to.name))
+        saved.write({
+          _tag: "changed",
+          answer: {
+            _tag: "selected",
+            request: EntryId.make(change),
+            name: to.name,
+            id: to.id,
+            registration,
+            from,
+            to: next,
+          },
+        });
+    });
     return { ...service, declaration, version: next };
   });
   /** Switch a running service, and answer it as the prompt's host offers it from then on. */

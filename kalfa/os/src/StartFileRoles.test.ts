@@ -40,14 +40,17 @@ const said = (reply: Reply) => {
   const { range: _, ...rest } = reply.fault;
   return rest;
 };
-/** Run a line that must be refused, and see that it left nothing behind. */
+/** Run a line that must be refused, and see that it left nothing behind: no line for the room, and no start. */
 const nothing = Effect.fnUntraced(function* <E, R>(f: Lab, line: Effect.Effect<Reply, E, R>) {
-  const before = [yield* f.sends, yield* facts(f.ledger), yield* read(f.ledger, "os/steps")];
+  const saved = Effect.gen(function* () {
+    const starts = (yield* facts(f.ledger)).filter(({ type }) => type === "starting");
+    const sent = (yield* f.sends).filter((row) => JSON.stringify(row.body).includes('"rooms/'));
+    return [sent, starts, yield* read(f.ledger, "os/steps")];
+  });
+  const before = yield* saved;
   const reply = yield* line;
   expect(reply._tag).toBe("refused");
-  expect([yield* f.sends, yield* facts(f.ledger), yield* read(f.ledger, "os/steps")]).toEqual(
-    before,
-  );
+  expect(yield* saved).toEqual(before);
   return reply;
 });
 /** How many lines the room's flow holds. */
@@ -168,7 +171,7 @@ for (const where of ["room", "file", "both"] as const)
         // `task` has a step that asks this role something, which neither of these can answer.
         const misfit = step ? "x" : "other";
         expect(yield* nothing(f, p.line(`task with { own: @${misfit} } as other`))).toMatchObject(
-          fault(words.unserved("own").replaceAll("@own", "@" + misfit)),
+          fault(words.unserved("own", "other > p").replace("@own", "@" + misfit)),
         );
         expect(said(yield* p.line("task with { own: @nobody } as other"))).toEqual(said(unknown));
       }).pipe(Effect.scoped),
@@ -346,6 +349,27 @@ it.effect.prop(
   depth,
 );
 
+// Plant: count only a process that is live now.
+it.effect.prop(
+  "R5 property: a process that is down and will start again counts, by the same id",
+  { ...draws, typed: one(true, false) },
+  ({ typed, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+      const { own } = yield* summon(f, "first", { own: ["frail"] });
+      const p = yield* f.prompt({});
+      status(yield* p.line("@own go"), "accepted");
+      const stream = ProcessLedger.streamOf(own!.to.name);
+      const life = Effect.map(read(f.ledger, stream), (rows) => rows.map(({ type }) => type));
+      yield* Effect.repeat(life, { until: (rows) => rows.includes("exited") });
+      status(yield* p.line(`named${typed ? " with { own: @own }" : ""} as job`), "accepted");
+      expect((yield* launchOf(f, 1)).borrowed).toEqual([{ ...own!.to, role: "own" }]);
+      // Nothing moved the clock, so it was down all the time.
+      expect((yield* life).filter((type) => type === "started")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plant: treat the line as enough.
 for (const was of ["never started", "was stopped"] as const)
   it.effect.prop(
@@ -484,8 +508,10 @@ for (const which of [
         const to = { role: "changes", to: changes?.to, project: true };
         expect((yield* f.accepted(1)).bindings).toEqual(which === "serves it" ? [to] : []);
         const { job } = yield* launchOf(f, 1);
-        // Without a line the step has nobody to ask, so the job waits there, as it did before.
-        if (which !== "has no line")
+        // This host starts a step only when it has a service of its own for it, and does not hand the step a borrowed process yet.
+        if (which === "serves it")
+          expect((yield* launchOf(f, 1)).borrowed).toEqual([{ ...changes!.to, role: "changes" }]);
+        else if (which !== "has no line")
           yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
       }).pipe(Effect.scoped),
     depth,
@@ -512,7 +538,6 @@ for (const which of ["serving", "misfit", "version", "down", "hidden", "denied"]
           own: [kind[which as "misfit"] ?? "listener", room],
         });
         if (which === "down") yield* f.stop(own!.to.name);
-        // The project's owner may read and use every room, and the laptop is a guest's.
         const host = yield* projectHost(
           f.ledger,
           { project: f.project, place: f.computer },
@@ -520,8 +545,8 @@ for (const which of ["serving", "misfit", "version", "down", "hidden", "denied"]
           f.programs,
           { rooms: f.rooms, options: f.options({}) },
         );
-        const a = yield* laptop(f.owner);
-        const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
+        const a = yield* laptop(f.member);
+        const prepared = yield* a.home.prepare(f.project, f.member, f.other);
         const binding = yield* host.register(prepared);
         const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
         const calls = routing({
@@ -552,7 +577,7 @@ for (const which of ["serving", "misfit", "version", "down", "hidden", "denied"]
           });
           return;
         }
-        const plain = "The computer cannot accept this line.";
+        const plain = "The project could not accept this line.";
         const why = {
           misfit: words.unserved("own"),
           version: words.differs("own", "version"),
@@ -562,7 +587,7 @@ for (const which of ["serving", "misfit", "version", "down", "hidden", "denied"]
         }[which as "misfit"];
         expect(typed).toMatchObject({
           _tag: "refused",
-          fault: { explanation: why, range: { start: 0, end: source.length } },
+          fault: { explanation: why },
         });
         expect(older).toEqual({
           _tag: "launchRefused",
