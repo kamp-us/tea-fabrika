@@ -4,6 +4,7 @@ import type { Any } from "../Program.ts";
 import { DeliveryId } from "../Step.ts";
 import { definitionsOf, replyOf } from "./deferred.ts";
 import { type Parts, runnableOf } from "./parts.ts";
+import { runsPlain } from "./plain.ts";
 import { Id, Name, Place, Down, Exit } from "./schemas.ts";
 import { Timeout } from "./timers.ts";
 import { inputCodec } from "./view.ts";
@@ -28,7 +29,7 @@ export const decode = (parts: Parts, body: Schema.Json) => {
   const codec = inputCodec<unknown>(parts);
   return codec === undefined
     ? Option.none()
-    : Result.getSuccess(Schema.decodeUnknownResult(codec)(body));
+    : Result.getSuccess(runsPlain(() => Schema.decodeUnknownResult(codec)(body)));
 };
 
 /** Run the same input check before a checked send decides between admission and a durable refusal. */

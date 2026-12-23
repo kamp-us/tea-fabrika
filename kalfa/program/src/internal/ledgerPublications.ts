@@ -6,17 +6,7 @@ import {
   Revision,
   type Transaction,
 } from "@kalfa/ledger";
-import {
-  type Context,
-  Effect,
-  Equal,
-  identity,
-  Match,
-  Option,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { type Context, Effect, Equal, Match, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
@@ -28,6 +18,7 @@ import { factsIn, processesOf, unavailable } from "./ledgerFacts.ts";
 import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
+import { runsPlain } from "./plain.ts";
 import { type Id, type Name, refusedEnd } from "./schemas.ts";
 import { bufferContext, Event, Names, runsWith, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
@@ -226,8 +217,10 @@ function valid(parts: Parts, event: typeof Event.Type, refused: boolean) {
     field &&
     isFinal(field) === Event.guards.ending(event) &&
     Result.isSuccess(
-      Schema.decodeUnknownResult(Schema.toCodecJson(field), { onExcessProperty: "error" })(
-        event.data,
+      runsPlain(() =>
+        Schema.decodeUnknownResult(Schema.toCodecJson(field), { onExcessProperty: "error" })(
+          event.data,
+        ),
       ),
     )
   );
@@ -652,8 +645,8 @@ function project(
     const outputs =
       follow === "history"
         ? {}
-        : yield* projection(parts, start, model?.states ?? {}).pipe(
-            services ? runsWith(services) : identity,
+        : yield* (services ? runsWith(services) : Effect.suspend)(() =>
+            projection(parts, start, model?.states ?? {}),
           );
     return Option.some({
       events,

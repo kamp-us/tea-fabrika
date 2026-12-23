@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, type Exit, identity, Option, Schema, Tracer } from "effect";
+import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 
 import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
@@ -300,12 +300,15 @@ export const withoutStep = (context: Context.Context<never>): Context.Context<un
 
 /**
  * Runs this with these services and no others: the code of one program, called by another or by a host. What it leaves to clean up runs right
- * after it, with the same services.
+ * after it, with the same services. It takes a function, since a schema runs its plain checks as soon as it is asked to read or write.
  */
 export const runsWith =
   (services: Context.Context<never>) =>
-  <A, E>(use: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    Effect.updateContext(Effect.scoped(use), (): Context.Context<never> => services);
+  <A, E>(use: () => Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.updateContext(
+      Effect.scoped(Effect.suspend(use)),
+      (): Context.Context<never> => services,
+    );
 
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
@@ -465,13 +468,13 @@ const publish = (
         return yield* Effect.die(new Error("invalid publication"));
       const field = declaration.events[name]!;
       const codec = Schema.toCodecJson(field);
-      const apart = metadata === undefined ? identity : runsWith(Context.empty());
+      const apart = metadata === undefined ? Effect.suspend : runsWith(Context.empty());
       const strict = { onExcessProperty: "error" } as const;
       const value = structuredClone(
-        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie, apart),
+        yield* apart(() => Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie)),
       );
       yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(Effect.orDie);
-      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie, apart);
+      yield* apart(() => Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie));
       if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
       const final = isFinal(field);
       const event: Event = { _tag: final ? "ending" : "event", name, data: value };

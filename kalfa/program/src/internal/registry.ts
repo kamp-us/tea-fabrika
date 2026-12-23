@@ -37,6 +37,7 @@ import { isNewest } from "./journal.ts";
 import type { LocalRestarts, Next, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
+import { runsPlain } from "./plain.ts";
 import { runProcess } from "./process.ts";
 import {
   classOf,
@@ -352,7 +353,7 @@ const SAMPLES: ReadonlyArray<Down> = [
 
 /** Whether a program whose inputs are `input` can read every down message. */
 export const readsDown = (input: Schema.Top | undefined): boolean =>
-  input !== undefined && SAMPLES.every((down) => Schema.is(input)(down));
+  input !== undefined && runsPlain(() => SAMPLES.every((down) => Schema.is(input)(down)));
 
 /** A new monitor's ref: a random UUID, so no two monitors share one. */
 const mintRef: Effect.Effect<Ref> = Effect.sync(() => Ref.make(SecureRandom.uuidV4Unsafe()));

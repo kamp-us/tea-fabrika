@@ -2,6 +2,7 @@
 import { Result, Schema } from "effect";
 
 import type { Declaration } from "./declaration.ts";
+import { runsPlain } from "./plain.ts";
 
 const Text = Schema.String.check(Schema.isPattern(/\S/u));
 const head = Schema.optionalKey(Schema.NonEmptyString);
@@ -58,7 +59,9 @@ export const wordsFrom = (
   if (!words) return "none";
   return Result.getOrElse(
     Result.try(() => {
-      const said = words(Schema.decodeUnknownSync(Schema.toCodecJson(event), strict)(data));
+      const said = runsPlain(() =>
+        words(Schema.decodeUnknownSync(Schema.toCodecJson(event), strict)(data)),
+      );
       return said === "quiet" ? said : Schema.decodeUnknownSync(RoomWords, strict)(said);
     }),
     () => "broken" as const,
