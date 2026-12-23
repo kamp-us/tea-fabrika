@@ -49,7 +49,6 @@ const EditRow = Schema.TaggedUnion({
   accepted: { request: EntryId, edit: Edit },
   stuck: {},
   verified: { request: EntryId, edit: EntryId },
-  failed: {},
 });
 const readEdit = Schema.decodeUnknownResult(EditRow);
 const isSameEdit = Schema.toEquivalence(Edit);

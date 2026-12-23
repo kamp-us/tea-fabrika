@@ -242,16 +242,15 @@ const Row = Schema.TaggedUnion({
   taken: { request: EntryId },
   accepted: { request: EntryId, edit: edit.Edit },
   stuck: { request: EntryId, why: edit.Why },
-  /** How a check ended: one row for each check, saved before anybody is told. */
   verified: { request: EntryId, edit: EntryId },
-  failed: { request: EntryId, why: verify.Why },
 });
+/** A check that said no. */
+const Failed = Schema.TaggedStruct("failed", { request: EntryId, why: verify.Why });
 type Row = typeof Row.Type;
 type Asked = typeof Row.cases.asked.Type;
 type Ended = typeof Row.cases.accepted.Type | typeof Row.cases.stuck.Type;
-type Verdict = typeof Row.cases.verified.Type | typeof Row.cases.failed.Type;
-const isVerdict = Row.isAnyOf(["verified", "failed"]);
 const decode = Schema.decodeUnknownResult(Row, strict);
+const decodeFailed = Schema.decodeUnknownResult(Failed, strict);
 const isSame = Schema.toEquivalence(edit.Edit);
 /** The requests as they are saved, to hold against the ones this use carries. */
 const SentWrite = Schema.TaggedStruct("write", { data: edit.declaration.inputs.write });
@@ -269,21 +268,21 @@ const sameCheck = Schema.toEquivalence(SentCheck);
 
 const WORK = Ref.RefName.make("refs/heads/work");
 const stream = (project: Checked["project"]) => "edits/" + project;
+/** The checks that said no. They stand apart from the edits, so that nobody who reads those can take a no for a yes. */
+const failures = (project: Checked["project"]) => "checks/" + project;
 /** Every saved edit of a project. */
 const saved = (tx: View, project: Checked["project"]) =>
   Result.gen(function* () {
     const asked: Asked[] = [];
     const taken = new Set<string>();
     const ended = new Map<string, Ended>();
-    const checked = new Map<string, Verdict>();
     for (const { body } of yield* entriesOf(tx, stream(project))) {
       const row = yield* Result.mapError(decode(body), unavailable);
       if (Row.guards.asked(row)) asked.push(row);
       else if (Row.guards.taken(row)) taken.add(row.request);
-      else if (isVerdict(row)) checked.set(row.request, row);
-      else ended.set(row.request, row);
+      else if (!Row.guards.verified(row)) ended.set(row.request, row);
     }
-    return { asked, taken, ended, checked };
+    return { asked, taken, ended };
   });
 /**
  * Every agent that was asked to build in a project, for which ticket, and the tree of each commit its turn made once that was accepted. The
@@ -351,23 +350,31 @@ const lastOf = ({ commits }: edit.Edit) => CommitId.make(Array.lastNonEmpty(comm
 /** The commits of an edit that come after this one: all of them, when it stands before the first. */
 const after = ({ commits }: edit.Edit, parent: string | undefined) =>
   commits.slice(commits.findIndex(({ commit }) => commit === parent) + 1);
-/** The id of the row that says how a check ended. */
-const verdictOf = (check: EntryId) => child(EntryName.make("verified"), check);
-/** A request has one row of each kind here, so accepted and stuck share theirs, and so do verified and failed. */
+/** A request has one row of each kind here, so accepted and stuck share theirs. */
 const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: R) =>
   Result.map(
     tx.append(
       stream(project),
-      isVerdict(row)
-        ? verdictOf(row.request)
-        : child(
-            EntryName.make(Row.isAnyOf(["accepted", "stuck"])(row) ? "ended" : row._tag),
-            row.request,
-          ),
+      child(
+        EntryName.make(Row.isAnyOf(["accepted", "stuck"])(row) ? "ended" : row._tag),
+        row.request,
+      ),
       { type: row._tag, body: Schema.encodeSync(Row)(row) },
     ),
     () => row,
   );
+/** How this check ended, if it did: why it said no, or nothing for a yes. It has one row, in one of the two streams. */
+const verdictOf = (tx: Transaction, project: Checked["project"], check: EntryId) =>
+  Option.match(tx.get(failures(project), check), {
+    onSome: ({ body }) =>
+      Result.map(Result.mapError(decodeFailed(body), unavailable), ({ why }) =>
+        Option.some<typeof verify.Why.Type | undefined>(why),
+      ),
+    onNone: () =>
+      Result.succeed(
+        Option.as(tx.get(stream(project), child(EntryName.make("verified"), check)), undefined),
+      ),
+  });
 
 /** What a publish hears of an accepted edit. The program's own words for it say how a commit is written, and leave the tree open. */
 const Named = Schema.Struct({
@@ -856,18 +863,19 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       if (Result.isFailure(line)) return "worktree";
       return line.success ? undefined : "changed";
     });
-    /** How a check ended. Its row is saved first, so a check that is asked again after a restart hears the same, though all may have changed since. */
+    /**
+     * Why the edit is not verified, or nothing once it is. How a check ended is saved before it is told, a no too, so the same check hears the same
+     * after a restart. A new check of the edit looks again.
+     */
     const check = Effect.fnUntraced(function* (
       { id, edit: claimed }: Check,
       step: typeof Process.Id.Type,
     ) {
       const request = EntryId.make(id);
-      /** The row of this check if it has one, the row of this edit while its ticket stands as it was, else what is wrong with it. */
+      /** The saved row of this edit while its ticket stands as it was, else what is wrong with it. */
       const standing = (tx: Transaction) =>
         Result.gen(function* () {
-          const { asked, ended, checked } = yield* saved(tx, project);
-          const before = checked.get(request);
-          if (before) return before;
+          const { asked, ended } = yield* saved(tx, project);
           const row = asked.find((other) => other.request === claimed.request);
           const end = ended.get(claimed.request);
           if (
@@ -889,26 +897,27 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             ? row
             : ("moved" as const);
         });
+      const before = yield* on((tx) => verdictOf(tx, project, request));
+      if (Option.isSome(before)) return before.value;
       const found = yield* on(standing);
-      const why =
-        typeof found === "string"
-          ? found
-          : Row.guards.asked(found)
-            ? yield* changeOf(claimed, found)
-            : undefined;
+      const change = typeof found === "string" ? found : yield* changeOf(claimed, found);
       // The look takes time, and the ticket can change meanwhile. So the row says how the ticket is then.
       return yield* on((tx) =>
         Result.gen(function* () {
+          const ended = yield* verdictOf(tx, project, request);
+          if (Option.isSome(ended)) return ended.value;
           const still = yield* standing(tx);
-          if (typeof still !== "string" && !Row.guards.asked(still)) return still;
-          const no = why ?? (typeof still === "string" ? still : undefined);
-          return yield* save<Verdict>(
-            tx,
-            project,
-            no
-              ? Row.cases.failed.make({ request, why: no })
-              : Row.cases.verified.make({ request, edit: EntryId.make(claimed.request) }),
-          );
+          const why = change ?? (typeof still === "string" ? still : undefined);
+          if (why)
+            yield* tx.append(failures(project), request, {
+              type: "failed",
+              body: Schema.encodeSync(Failed)(Failed.make({ request, why })),
+            });
+          else {
+            const edit = EntryId.make(claimed.request);
+            yield* save(tx, project, Row.cases.verified.make({ request, edit }));
+          }
+          return why;
         }),
       );
     });
@@ -927,9 +936,10 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         const own = (yield* desk.waiting).filter(({ recipient }) => recipient === step);
         const at = own.findIndex((other) => other.id === id);
         const before = own.slice(0, Math.max(0, at)).map((other) => EntryId.make(other.id));
-        const isDone = desk.ledger.transaction((tx) =>
-          before.every(
-            (other) => over.has(other) || Option.isSome(tx.get(stream(project), verdictOf(other))),
+        const isDone = on((tx) =>
+          Result.map(
+            Result.all(before.map((other) => verdictOf(tx, project, other))),
+            Array.every((ended, n) => Option.isSome(ended) || over.has(before[n]!)),
           ),
         );
         // No earlier one is added to the list, but one can leave it. To read it costs far more than these rows, so it is read again now and then.
@@ -1029,12 +1039,12 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             sameCheck(sent, { _tag: "check", data: { edit } }),
           ),
         (input, step, _, over) =>
-          Effect.map(Effect.andThen(inOrder(input.id, step, over), check(input, step)), (row) => ({
+          Effect.map(Effect.andThen(inOrder(input.id, step, over), check(input, step)), (why) => ({
             _tag: "@verified",
             data: Tool.succeed(
               input.token,
-              Row.guards.failed(row)
-                ? { _tag: "failed", why: row.why }
+              why
+                ? { _tag: "failed", why }
                 : { _tag: "verified", edit: input.edit, check: input.id },
             ),
           })),
