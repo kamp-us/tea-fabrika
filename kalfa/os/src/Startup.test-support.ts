@@ -433,6 +433,12 @@ export const lab = Effect.fnUntraced(function* (
         ? Context.add(Context.add(all, Tree, scriptSetup.tree), ScriptHost, {
             ledger: runner,
             place: computer.place,
+            // No script here has a line on a process it borrowed.
+            reading: {
+              executable: () => undefined,
+              contractOf: () => undefined,
+              standingOf: () => "live",
+            },
             verify: () => Effect.succeed(true),
             permits: () => true,
             setAside: () => Effect.void,

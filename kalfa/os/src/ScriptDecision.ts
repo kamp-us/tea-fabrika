@@ -17,6 +17,7 @@ export type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
 export type Occurrence = View["events"][number];
 type Route = Inspected["routes"][number];
+type To = typeof ProcessLedger.Addressed.fields.to.Type;
 type Id = typeof Process.Id.Type;
 const strict = { onExcessProperty: "error" } as const;
 
@@ -89,6 +90,8 @@ export const Saved = Schema.Struct({
       branches: Schema.Array(Branch),
       sends: Schema.Array(ScriptAction),
       skipped: Schema.Array(Program.DeliveryId),
+      /** The event was passed over: whoever caused it may not use this script. No line took it. */
+      passed: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
 });
@@ -126,6 +129,10 @@ function shape(occurrence: Occurrence, route: Route) {
   );
 }
 
+/** The program at one slot of a script's lines: its own steps come first, then the roles its caller fills. */
+const declarationOf = ({ slots, paths }: Inspected, slot: number) =>
+  (slots[slot] ?? paths.roles[slot - slots.length]!).declaration;
+
 function decide(
   owner: Id,
   state: Saved,
@@ -139,7 +146,7 @@ function decide(
   const branches: (typeof Branch.Type)[] = [];
   const send = (to: NonNullable<Route["send"]>, action: typeof ScriptAction.Type) => {
     sends.push(action);
-    const declaration = contract.slots[to.slot]!.declaration;
+    const declaration = declarationOf(contract, to.slot);
     const description = Result.getOrThrow(Program.inspect(declaration));
     if (description.inputs[to.input]!.actions.includes("review")) reviews.push({ step, action });
     else actions.push(action);
@@ -229,11 +236,14 @@ export const choose = Effect.fnUntraced(function* (
   contract: Inspected,
   current: Occurrence,
   slot: number,
+  /** The process at each slot the lines count with. */
+  ends: readonly (To | undefined)[],
+  /** Who is behind what the event starts. None: the event is passed over, once. */
+  metadata: Program.Metadata | undefined,
 ) {
   const { source, event, turn, position, revision, index } = current;
   const point = { source, revision, index, position };
   const progress = [...state.progress.filter((p) => p.source !== source), point];
-  const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
   const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
   const cause: typeof trigger.cases.event.Type = {
     _tag: "event",
@@ -242,6 +252,10 @@ export const choose = Effect.fnUntraced(function* (
     turn,
   };
   const choice = decide(owner, state, contract, (yield* Program.Step).id, cause);
+  if (!metadata) {
+    const next = choice.finish();
+    return yield* save({ ...next, choice: { ...next.choice!, passed: true }, progress }, "again");
+  }
   const questions = [...(state.questions ?? [])];
   const { selected, counts } = select(contract, state, slot, name, choice.branches);
   if (!selected.length && ProcessLedger.Event.guards.ended(event)) {
@@ -262,7 +276,7 @@ export const choose = Effect.fnUntraced(function* (
         branch: route.otherwise ? "otherwise" : "take",
         slot,
         input,
-        recipient: state.children[slot]!.id,
+        recipient: ends[slot]!.id,
         publicInputs,
       });
       continue;
@@ -275,7 +289,7 @@ export const choose = Effect.fnUntraced(function* (
         strict,
       )(fields).pipe(Effect.orDie);
       choice.send(route.send, {
-        to: state.children[target]!,
+        to: ends[target]!,
         local: local("edge-" + source + "-" + index + "-" + i, turn),
         message: { _tag: input, data },
         metadata,

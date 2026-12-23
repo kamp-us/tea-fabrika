@@ -28,12 +28,14 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
+import { pathOf } from "./AccessSetup.ts";
 import { lend } from "./Bindings.ts";
+import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
-import { Boundary } from "./FollowLedger.ts";
+import { Boundary, labelOf } from "./FollowLedger.ts";
 import { oversize } from "./MessageSize.ts";
 import { ownOutcomes } from "./Notices.ts";
 import { waiting as held, pauses } from "./Pause.ts";
@@ -42,6 +44,7 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import { scriptStart } from "./Script.ts";
 import { ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
@@ -527,6 +530,8 @@ export function commands(
         catch: invalid,
       });
       const send = { issuer, local };
+      // A script's line to a process it did not start.
+      const lent = mode === "step" && origin !== undefined && target.id !== issuer;
       const readers = readersOf(source);
       const writer =
         raw && !Equal.equals(source, senders)
@@ -608,8 +613,13 @@ export function commands(
         // The host writes this row: the sender may have no place in the project any more.
         ledger
           .transaction((tx): Result.Result<Decision | Evidence, SendFailed> => {
+            // A lent process can be in another room than the script. The sender needs both.
+            const from = lent ? resolve(tx, origin).holder?.room : undefined;
             const permit = Result.flatMap(access(tx, project, source), ({ gate }) =>
-              gate.check(to.room!, "use"),
+              Result.all([
+                gate.check(to.room!, "use"),
+                ...(from === undefined ? [] : [gate.check(from, "use")]),
+              ]),
             );
             if (Result.isSuccess(permit) || permit.failure.reason === "unavailable")
               return Result.fail(cause);
@@ -659,7 +669,7 @@ export function commands(
               guard,
               checked?.source,
             );
-          }).pipe(Effect.catchIf(() => owned && Schema.is(To)(to), aside));
+          }).pipe(Effect.catchIf(() => (owned || lent) && Schema.is(To)(to), aside));
           if (typeof answer === "number") {
             yield* ProcessLedger.parked;
             yield* writer
@@ -891,6 +901,11 @@ export function commands(
       })
     );
   };
+  const reading: Reading = {
+    executable: (start) => executable?.(start),
+    contractOf: (program) => scriptStart(program)?.contract,
+    standingOf,
+  };
   const watches = watcher(ledger);
   /** Where the wake-up with this id stands. One refused or set aside, since its sender had lost access, leaves its place to the next id. */
   const standing = (tx: Transaction, job: typeof To.Type, first: Program.DeliveryId) => {
@@ -946,6 +961,7 @@ export function commands(
         },
       ),
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
+    reading,
     ledger,
     place: home,
     permits,
@@ -962,7 +978,7 @@ export function commands(
           append(tx, refusals, keyOf(mail.send), "refused", { ...mail, reason: "denied" });
         })
         .pipe(Effect.orDie),
-    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
+    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }, lender) {
       const chain = chainOf(metadata);
       if (!chain || (!raw && !Equal.equals(chain, senders)))
         return yield* Effect.die(failure("unauthenticated"));
@@ -975,8 +991,9 @@ export function commands(
         chain,
         false,
         undefined,
-        true,
+        lender === undefined,
         "step",
+        lender,
       ).pipe(Effect.orDie);
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
@@ -1061,7 +1078,21 @@ export function commands(
       look: Effect.fnUntraced(function* (work, read) {
         const door = yield* SendDoor;
         return yield* ledger
-          .transaction((tx) => Result.map(mayDo(tx, door, work), () => read(tx)))
+          .transaction((tx) =>
+            Result.flatMap(mayDo(tx, door, work), () =>
+              Result.map(
+                Result.mapError(access(tx, project, senders), unavailable),
+                ({ view, gate }) =>
+                  read(tx, reading, (job) => {
+                    const route = view.route(job.room!);
+                    const seen =
+                      route.length > 0 &&
+                      route.every((room) => Result.isSuccess(gate.check(room, "read")));
+                    return seen ? `@${labelOf(job)} in ${pathOf(view, job.room!)}` : undefined;
+                  }),
+              ),
+            ),
+          )
           .pipe(
             Effect.mapError(unavailable),
             Effect.flatMap(Effect.fromResult),

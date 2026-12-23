@@ -23,6 +23,7 @@ import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { loopBeside, type Reading } from "./BorrowedLines.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
@@ -282,10 +283,13 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
-  /** Read something for the sender of this work, once they may do it. */
+  /**
+   * Read something for the sender of this work, once they may do it. `where` is the name and room of a running job, for a sender who may read
+   * that room.
+   */
   readonly look?: <A>(
     work: Work,
-    read: (tx: Transaction) => A,
+    read: (tx: Transaction, reading: Reading, where: Parameters<typeof loopBeside>[4]) => A,
   ) => Effect.Effect<A, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
@@ -669,8 +673,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         }
         let message: Schema.Json;
         let to: To | undefined;
-        /** Why a program this line's `with` chose has no answer for a default the line leaves out. */
-        let unanswerable: ((tx: Transaction) => Fault | undefined) | undefined;
+        /** Why a process this line's `with` chose cannot do what the script asks of it. */
+        let unfit: Parameters<NonNullable<typeof admission.look<Fault | undefined>>>[1] | undefined;
         if (call._tag === "input" && actor) {
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
@@ -693,7 +697,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             if (script && "bindings" in line && line.bindings) {
               const { args } = call.start;
               const pairs = line.bindings;
-              unanswerable = (tx) => {
+              const given = new Map(lent.map(({ role, id }) => [role, id]));
+              unfit = (tx, reading, where) => {
                 for (const { field, value } of pairs) {
                   const { text } = value;
                   const why = unaccepted(
@@ -706,7 +711,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                   );
                   if (why) return faultOf("binding", value.range, why);
                 }
-                return undefined;
+                return loopBeside(tx, reading, script.contract, given, where);
               };
             }
             // A role nobody fills is the project's process of that name, so the start file must have a line for it.
@@ -766,10 +771,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           })),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
-        if (unanswerable && admission.look) {
-          const fault = yield* admission
-            .look(work, unanswerable)
-            .pipe(Effect.provideContext(proof));
+        if (unfit && admission.look) {
+          const fault = yield* admission.look(work, unfit).pipe(Effect.provideContext(proof));
           if (fault) return { _tag: "refused", fault } as const;
         }
         if (shared && admission.resolve) {

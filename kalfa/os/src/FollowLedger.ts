@@ -156,6 +156,17 @@ function folderOf(
   }
   return room;
 }
+/** What a room calls a job: the name its line gave it, else its program's. */
+export const labelOf = ({
+  process: name,
+  program,
+  parent,
+}: Pick<Start, "process" | "program" | "parent">) =>
+  parent?.id && name.startsWith("steps/" + parent.id + "/")
+    ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
+    : name.startsWith("unnamed/")
+      ? program.split("/").at(-1)!
+      : name;
 type Binding = {
   owner: Start;
   choice: Child["choice"];
@@ -344,14 +355,7 @@ export function capture(
           : fresh
             ? { ...point, journal: zero, inbox: zero, facts: point.before }
             : undefined;
-      const alias =
-        parent?.id && name.startsWith("steps/" + parent.id + "/")
-          ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
-          : undefined;
-      const label =
-        binding?.label ??
-        alias ??
-        (name.startsWith("unnamed/") ? start.program.split("/").at(-1)! : name);
+      const label = binding?.label ?? labelOf(start);
       const found = { point, start, label, facts, journal, inbox: deliveries(tx, inbox, id) };
       if (!program) {
         gaps.push(found);

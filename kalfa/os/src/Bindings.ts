@@ -102,6 +102,10 @@ const launched = (read: Registered, { to, change }: Lone) => {
   return { program, version, moved: changes.at(-1)?.change !== change };
 };
 
+/** The version a script chose for the process behind a role. None when it was started without one. */
+export const versionOf = (read: Registered, entry: Borrowed | undefined) =>
+  entry?._tag === "process" ? launched(read, entry)?.version : entry?.version;
+
 /** A process as the provider of a role, with the version it runs now. Call it in the transaction that saves the choice. */
 export const lend = (tx: Reads, role: string, to: To): Lone => {
   const read = ProcessLedger.registration(tx, to.name, to.id);

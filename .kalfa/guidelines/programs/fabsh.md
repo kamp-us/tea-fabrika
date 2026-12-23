@@ -333,7 +333,9 @@ watch_request --request 42 as normal
   100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in
   order, each once. One that opens after the last of them may be missed. At the limit the script ends with
   `BindingExpired` and does not look again, after a pause or a restart too. These times are fixed until a host reads
-  its settings for them ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)).
+  its settings for them ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A process that a line names and
+  that ended for good is not waited for. When it runs another version, the script waits for the chosen one, up to the
+  same limit.
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
@@ -420,9 +422,7 @@ and each of their agents, must be able to open the room of each program and serv
 role alone.
 
 For `--program`, they use the checker's declarations for the version the caller selected. Neither starts that program, reads
-live settings or checks whether a listener is ready. So a listed role does not promise that a start is accepted: the runner
-cannot deliver a borrowed service's events yet, and the prompt refuses a script with such an edge as `unsupported`. `help`
-and `deps` still answer for that script.
+live settings or checks whether a listener is ready. So a listed role does not promise that a start is accepted.
 
 ### When a launch waits
 
@@ -575,7 +575,9 @@ can form a loop together. Check again before saving the connections.
 
 On connection or resume, check the actor's identity, current permissions and where to start listening. A fresh
 listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
-cannot change an existing connection. A name grants no permission.
+cannot change an existing connection. A name grants no permission. The script listens from the place the project gave
+the line that started it. If the process ends for good and no line hears that, the script first handles what the process
+still said and then ends with `BindingRefused`. It never moves to a new process of that name.
 
 At runtime, a well-typed success still needs evidence for the linked issue and must match the exact outstanding
 update. A failed or inconclusive check stays distinct from agreement. A later read can show agreement at that time
@@ -642,8 +644,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   its own: when that runs out, only the printed count is `unknown`, and everything else is still checked.
 - The prompt makes the same check as the room before it saves a start, with the roles the line names. What the room
   would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
-  The runner cannot deliver a line on a borrowed process yet, so a start with such a line, in its own script or in any
-  script it calls, is refused there too, before its worst case is printed.
+  A line on a borrowed process is checked by that process's id, together with the lines of every running job that
+  shares it.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.

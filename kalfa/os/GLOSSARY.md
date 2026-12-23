@@ -91,6 +91,10 @@ else. Each open prompt there reads the room again, with its **access** checked t
 prompt's own look every ten seconds, or at once when the computer's connection comes back.
 _Avoid_: notification, push, event, ping
 
+**Borrowed line**:
+A script's line that starts or ends at a process its caller gave it. It stays on that process's id.
+_Avoid_: lent route, remote edge, subscription
+
 **Watch**:
 What a computer keeps in memory for a script job that waits: it looks every ten seconds whether a step said something the
 job has not handled. A look only reads, so it saves nothing. When there is news, the computer sends the job one more

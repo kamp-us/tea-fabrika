@@ -45,7 +45,7 @@ export const writer = (
     (internal ||
       stream === "os/code" ||
       stream === DEFAULTS ||
-      /^os\/(?:children|handoffs|lives|refusals|takes)$/u.test(stream) ||
+      /^os\/(?:borrowed-lines|children|handoffs|lives|refusals|takes)$/u.test(stream) ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
       stream.startsWith("supervisor/"))
@@ -65,7 +65,7 @@ export const writer = (
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
-    !/^os\/(?:confirmations|children|endings|lives|restarts|takes|bindings|remote-controls|outgoing-controls)$/u.test(
+    !/^os\/(?:confirmations|children|endings|lives|restarts|takes|bindings|borrowed-lines|remote-controls|outgoing-controls)$/u.test(
       stream,
     ) &&
     stream !== "os/pauses" &&
