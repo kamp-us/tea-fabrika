@@ -2,8 +2,10 @@
 // a pass there says nothing about Apple's command, its kernel or its network. Where the machine has no IPv6, the start
 // test finds none, and only the scripted laws cover the other way.
 import { execFile } from "node:child_process";
+import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
@@ -160,6 +162,58 @@ law(
         expect(counted).toBeGreaterThan(0);
         yield* tries(guest, "1.1.1.1", 443);
         expect(yield* packets).toBe(counted);
+      }),
+    ),
+);
+
+/**
+ * The same tool, but once `skips` is there it does not run the step that loads the rules, and says that it went well. It
+ * writes down how each other call ended, and for whom: the agent's user, or the word the tool was called with.
+ */
+const careless = (folder: string) => `#!/bin/bash
+case " $* " in *" /usr/sbin/nft -f - "*)
+  if [ -e '${folder}/skips' ]; then /bin/cat >/dev/null; echo skipped >>'${folder}/log'; exit 0; fi;; esac
+'${tool}' "$@"
+code=$?
+case " $* " in *" --reuid=1000 "*) who=agent;; *) who=$1;; esac
+echo "$who $code" >>'${folder}/log'
+exit $code
+`;
+law(
+  "C3 a tool that says it loaded the rules and did not is refused, and no program runs after",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { containers: plain, spec, name } = yield* place;
+        const folder = yield* Effect.acquireRelease(
+          Effect.promise(() => mkdtemp(join(tmpdir(), "kalfa-careless-"))),
+          (path) => Effect.promise(() => rm(path, { recursive: true })),
+        );
+        const path = join(folder, "tool");
+        yield* Effect.promise(async () => {
+          await writeFile(path, careless(folder));
+          await chmod(path, 0o755);
+        });
+        const log = Effect.promise(async () =>
+          (await readFile(join(folder, "log"), "utf8")).trim().split("\n"),
+        );
+        yield* plain.make(spec);
+        const containers = yield* make({ tool: path });
+        // It passes everything else on, so it opens as long as it loads the rules.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const guest = yield* containers.open(spec);
+            expect(yield* said(guest, "/usr/bin/bash", "-c", "echo here")).toBe("here\n");
+          }),
+        );
+        expect(yield* log).toContain("agent 0");
+        yield* Effect.promise(() => appendFile(join(folder, "skips"), ""));
+        expect(yield* reason(containers.open(spec))).toBe("rules");
+        const calls = yield* log;
+        const after = calls.slice(calls.indexOf("skipped") + 1);
+        // The next one for the agent's user ended in our own check, which starts nothing. Then the container stops.
+        expect(after).toEqual(["agent 97", "stop 0"]);
+        expect((yield* by("inspect", name)).out).toMatch(/"state"\s*:\s*"stopped"/);
       }),
     ),
 );
@@ -361,33 +415,36 @@ standInLaw(
     ),
 );
 
-law("C5 whatever a program leaves in its home, the next open starts and the files are there", () =>
-  run(
-    Effect.gen(function* () {
-      const at = yield* place;
-      const { containers, spec } = at;
-      yield* containers.make(spec);
-      const leave = (script: string) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* said(yield* containers.open(spec), "/usr/bin/bash", "-c", script);
-          }),
-        );
-      // Start files that end a shell, names that look like the look's own output, a link out, and a deep tree.
-      yield* leave(`
-        for file in .bashrc .bash_profile .profile .bash_login .bash_logout; do echo 'echo planted; exit 7' > $file; done
-        for name in $'x\\nwritable /etc\\nlooked 0' $'\\e[2J' '-delete' '*' ' '; do > "$name"; done
-        echo turn > log
-        /usr/bin/perl -e 'symlink "/", "root"; for (1..300) { mkdir "deep"; chdir "deep" } for (1..5000) { open F, ">", $_ }'`);
-      let turns = "turn";
-      for (const mode of ["0000", "0555", "7077"]) {
-        yield* leave(`/usr/bin/chmod ${mode} /session`);
-        turns += " turn";
-        expect(yield* write(at), mode).toBe(`${turns}\n`);
-      }
-    }),
-  ),
-);
+/** Start files that end a shell, names that look like the look's own output, a link out, and a deep tree. */
+const LITTER = `
+  for file in .bashrc .bash_profile .profile .bash_login .bash_logout; do echo 'echo planted; exit 7' > $file; done
+  for name in $'x\\nwritable /etc\\nlooked 0' $'\\e[2J' '-delete' '*' ' '; do > "$name"; done
+  echo turn > log
+  /usr/bin/perl -e 'symlink "/", "root"; for (1..300) { mkdir "deep"; chdir "deep" } for (1..5000) { open F, ">", $_ }'`;
+// A container for each way the home is left, since each open looks through all of it.
+for (const [left, last] of [
+  ["open", ""],
+  ...["0000", "0555", "7077"].map((mode) => [mode, `/usr/bin/chmod ${mode} /session`] as const),
+] as const)
+  law(
+    `C5 whatever a program leaves in its home (${left}), the next open starts and the files are there`,
+    () =>
+      run(
+        Effect.gen(function* () {
+          const at = yield* place;
+          const { containers, spec } = at;
+          yield* containers.make(spec);
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const guest = yield* containers.open(spec);
+              yield* said(guest, "/usr/bin/bash", "-c", `${LITTER}\n${last}`);
+            }),
+          );
+          expect(yield* write(at)).toBe("turn turn\n");
+          expect(yield* write(at), "and once more").toBe("turn turn turn\n");
+        }),
+      ),
+  );
 
 realLaw(
   "C5 (Apple's tool alone) a full volume opens again, and has room once a file is deleted",

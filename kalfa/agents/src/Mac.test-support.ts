@@ -80,7 +80,15 @@ export const points = [
   "after dispatch",
   "after ended",
 ] as const;
-export type Point = (typeof points)[number];
+/** The same for the removal of a home, which begins with `finish`. No start of a turn gets to one of these. */
+export const removals = [
+  "in the judge",
+  "after removing",
+  "before remove",
+  "after remove",
+  "after removed",
+] as const;
+export type Point = (typeof points)[number] | (typeof removals)[number];
 
 /** A process that ends at its point: nothing it calls answers any more, and it cleans nothing up. */
 export const ending = (at: Point | undefined, ended = () => {}) => {
@@ -223,12 +231,14 @@ export const fixture = Effect.fnUntraced(function* (
   const parts: {
     fill: Mac.Sessions["fill"];
     signIn: NonNullable<Mac.Sessions["harnesses"][string]["signIn"]>;
+    unpublished: Mac.Sessions["unpublished"];
     /** Runs as the harness starts. */
     harness: Effect.Effect<void>;
     at: Parameters<typeof box.process>[0];
   } = {
     fill: () => Effect.void,
     signIn: () => Effect.void,
+    unpublished: () => Effect.succeed(undefined),
     harness: Effect.void,
     at: () => Effect.void,
   };
@@ -358,6 +368,11 @@ export const fixture = Effect.fnUntraced(function* (
         yield* put(home, folder + "/second", "more files of " + o.work.job);
         yield* here("after fill");
       }),
+      unpublished: (o, home) =>
+        Effect.andThen(
+          here("in the judge"),
+          Effect.suspend(() => parts.unpublished(o, home)),
+        ),
       current: (o, action) =>
         Effect.gen(function* () {
           yield* here(signIns.length ? "asked again" : "asked first");
@@ -380,7 +395,11 @@ export const fixture = Effect.fnUntraced(function* (
   const host = yield* connect();
   const route = { to: host, moved: Deferred.makeUnsafe<void>() };
   /** One more process on the same computer and book, which gets what the agent asks from now on. It ends at its point. */
-  const life = Effect.fnUntraced(function* (at?: Point, own: Partial<typeof callbacks> = {}) {
+  const life = Effect.fnUntraced(function* (
+    at?: Point,
+    own: Partial<typeof callbacks> = {},
+    book = local,
+  ) {
     const process = ending(at);
     const scope = yield* Scope.make();
     yield* Effect.addFinalizer(() => {
@@ -388,7 +407,7 @@ export const fixture = Effect.fnUntraced(function* (
       return Effect.forkDetach(Scope.close(scope, Exit.void));
     });
     const { here } = process;
-    const next = yield* connect(seen(local, process), sessionsOf(process), {
+    const next = yield* connect(seen(book, process), sessionsOf(process), {
       ...callbacks,
       ...own,
       send: (receipt, message) => Effect.andThen(here(), callbacks.send(receipt, message)),
