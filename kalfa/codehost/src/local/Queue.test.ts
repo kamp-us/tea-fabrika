@@ -1,15 +1,16 @@
-// The laws of the local host's queue: Q3 to Q6, Q8, Q9, Q15 and R3, Q7's in-process half, and QW1 to QW4 for what is taken out, over real host records: `node:sqlite` rows and Git
+// The laws of the local host's queue: Q3 to Q6, Q8, Q9, Q15 and R3, Q7's in-process half, QW1 to QW4 for what is taken out, and QW5 for what can still land, over real host records: `node:sqlite` rows and Git
 // refs, held in memory. The host judges a commit as it queues it and again as it merges it. What must be missing comes from what the law did
 // to a commit its rule allowed, never from `missing`. Q7 with a killed process is in `LocalHost.integration.test.ts`; the judge alone is in
 // `../RefRule.test.ts`.
 import { describe, expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { between, SEED, withMost } from "../CodeHost.test-support.ts";
+import { HostUnavailable } from "../Errors.ts";
 import type { Seed } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import type { Need } from "../RefRule.ts";
@@ -33,6 +34,7 @@ import {
   approve,
   askForChanges,
   askOf,
+  begun,
   breaks,
   BREAKS,
   bytes,
@@ -115,9 +117,17 @@ const callsOf = (scene: typeof fixed, step: "queue" | "merge") =>
     return yield* held.calls;
   }).pipe(Effect.provide(hostAndWorld(scene.world.seed, settings)));
 
-/** Where the host's merge moves the target branch: every call before it comes before the merge is on record. */
+/** Where the host's merge moves the target branch. */
 const moveIndex = (calls: ReadonlyArray<string>) =>
   calls.findIndex((each) => each.startsWith("moveRef refs/heads/"));
+
+/** Where the merge last reads the source branch, as it looks at the change again: a push that is there before this call stops it. */
+const lookIndex = (calls: ReadonlyArray<string>) =>
+  calls.slice(0, moveIndex(calls)).lastIndexOf("readRefs");
+
+/** Where that look begins, with the patch sets: every call before it comes before the merge is on record. */
+const recordIndex = (calls: ReadonlyArray<string>) =>
+  calls.slice(0, lookIndex(calls)).lastIndexOf("readRefs");
 
 // ---------------------------------------------------------------------------------------------------------
 // Queueing
@@ -388,7 +398,7 @@ describe("the local host's queue: asking for it", () => {
     run,
   );
 
-  // Q5. Plant: merge the branch head instead of the entry's commit.
+  // Q5. Plants: merge the branch head instead of the entry's commit; drop the turn's second look; leave its entry as it saved it.
   it.effect(
     "Q5 scenario: a push at any point of an ask or of a merge never merges the pushed commit, though it would be allowed, and one that wins the instant before the entry leaves an entry of the reviewed commit that does not merge",
     () =>
@@ -435,9 +445,13 @@ describe("the local host's queue: asking for it", () => {
             yield* after(cut, breaks.push.run(at));
             const merged = Result.getOrThrow(yield* merge(world));
             const now = yield* targetAt(world);
+            expect(Option.isNone(merged), `merge after ${cut}: stopped by the push`).toBe(
+              cut <= lookIndex(merging),
+            );
 
             if (Option.isNone(merged)) {
               expect(now, `merge after ${cut}: nothing moved`).toBe(world.base);
+              expect((yield* onRecord(at.id)).state, `merge after ${cut}: it waits`).toBe("Queued");
             } else {
               expect(merged.value.mergedAs).toBe(now);
               expect(
@@ -602,20 +616,20 @@ describe("the local host's queue: asking for it", () => {
 // ---------------------------------------------------------------------------------------------------------
 
 describe("the local host's queue: the host's own merge", () => {
-  // Q9. Plant: drop the merge's second judgment; then judge it by the current rule alone; then judge it only as it is saved.
+  // Q9. Plant: drop the merge's second judgment; then judge it by the current rule alone; then judge it only as it is saved;
+  // then drop the look after that. A row that an older move may still land is QW5's.
   it.effect.prop(
-    "Q9 after the entry a dismissed review, a red check, a tighter rule, a looser rule with a dismissal or a push stops the merge, up to the row that holds its commit: nothing moves, the entry stays and one held back from the start makes no commit; undone, but for the push, the same entry merges once; after that row it does not stop it",
+    "Q9 after the entry a dismissed review, a red check, a tighter rule, a looser rule with a dismissal or a push stops the merge, up to the row that holds its commit: nothing moves, the entry stays and one held back from the start makes no commit; undone, but for the push, the same entry merges once; after that row it does not stop it, but for a push, which stops it until the turn has looked again",
     { drawn: queueScene },
     ({ drawn }) =>
       Effect.gen(function* () {
         const scene = queueWorld(drawn);
         const calls = yield* callsOf(scene, "merge");
-        const move = moveIndex(calls);
-        expect(move, "a merge moves the target").toBeGreaterThan(0);
+        const row = recordIndex(calls);
+        expect(row, "a merge moves the target").toBeGreaterThan(0);
 
         for (const name of BREAKS) {
-          // A push in the middle of a merge is Q5's.
-          const cut = name === "push" ? 0 : drawn.at % (move + 1);
+          const cut = drawn.at % ((name === "push" ? lookIndex(calls) : row) + 1);
           count("Q9", `${name}, ${cut === 0 ? "before" : "in the middle"}`);
           yield* Effect.gen(function* () {
             const at = yield* allowed(scene);
@@ -702,9 +716,7 @@ describe("the local host's queue: the host's own merge", () => {
 
   it("Q9 scenario: every break was drawn before the merge and in the middle of it", () => {
     expect(reached("Q9")).toEqual(
-      BREAKS.flatMap((name) =>
-        name === "push" ? [`${name}, before`] : [`${name}, before`, `${name}, in the middle`],
-      ).toSorted(),
+      BREAKS.flatMap((name) => [`${name}, before`, `${name}, in the middle`]).toSorted(),
     );
   });
 
@@ -763,7 +775,7 @@ describe("the local host's queue: the host's own merge", () => {
       }),
   );
 
-  // Q7 in one process, and the end of Q9: the row with the merge's commit is the point of no return. Plant: save m1 only after the move.
+  // Q7 in one process, and the end of Q9: once the turn has looked again after the row with the merge's commit, nothing stops it. Plant: save m1 only after the move.
   it.effect(
     "Q7 scenario: a merge whose move or whose last write is lost says it may have merged, and the next merge finishes it with the same m1 and no second commit, a review dismissed since then included; a move that never happened is judged again",
     () =>
@@ -1953,5 +1965,305 @@ describe("the local host's queue: its rows", () => {
           expect(yield* back(at.id), "ended").toBe("ChangeRequestEnded");
         }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
       }),
+  );
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// What can still land
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * Asks whether a merge of c1 has begun, as often as a law likes, after c2 took its place. From the first no on, no merge of c1 may ever be on
+ * the target branch.
+ */
+const asking = (at: At) => {
+  let isNo = false;
+  const look = Effect.fnUntraced(function* (label: string) {
+    const merges = yield* mergesOf(at.world, at.c1);
+    expect(merges.length, `${label}: at most one merge`).toBeLessThan(2);
+
+    if (isNo) {
+      expect(merges, `${label}: a no is for good`).toEqual([]);
+    }
+
+    return merges.length > 0;
+  });
+
+  return {
+    look,
+    ask: Effect.fnUntraced(function* (label: string) {
+      const { state } = yield* onRecord(at.id);
+      const isBegun = yield* begun(at);
+      const hasLanded = yield* look(label);
+
+      if (state === "Queued" || state === "Withdrawn") {
+        expect(isBegun, `${label}: an entry that only waits has not begun`).toBe(false);
+      }
+
+      if (hasLanded) {
+        expect(isBegun, `${label}: it landed`).toBe(true);
+      }
+
+      isNo ||= !isBegun;
+      count(
+        "QW5",
+        `${String(state)}${hasLanded ? ", landed" : ""}: ${isBegun ? "begun" : "not begun"}`,
+      );
+
+      return isBegun;
+    }),
+  };
+};
+
+describe("the local host's queue: what can still land", () => {
+  const STARTS = ["it waits", "it is on its way"] as const;
+  const ENDS = ["runs on", "is killed", "is asked to take it out"] as const;
+
+  // QW5. Plants: drop the turn's second look; put the entry back always; put it back never; answer yes for an entry that waits; look at the
+  // row and not at the target.
+  it.effect(
+    "QW5 scenario: a merge turn never moves the target for a commit that it could see is no longer the newest, and `begun` says no only when no merge of that commit can land, for a push at every Git call and row of a turn that runs on, is killed, or is asked to take the entry out, a killed turn's move landing at once, late or never",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+
+        for (const start of STARTS) {
+          for (const end of ENDS) {
+            for (const moment of ["before", "after"] as const) {
+              let reachedCuts = 0;
+
+              for (let cut = 1; reachedCuts === cut - 1; cut += 1) {
+                for (const when of ["never", "at once", "last"] as const) {
+                  const label = `${start}, push ${moment} call ${cut}, the turn ${end}, a move lands ${when}`;
+                  let isReached = false;
+                  yield* Effect.gen(function* () {
+                    const held = yield* World;
+                    const at = yield* allowed(fixed);
+                    const { ask, look } = asking(at);
+                    yield* queue(askOf(at));
+
+                    if (start === "it is on its way") {
+                      yield* held.hook({
+                        trouble: Option.some({ _tag: "Unclear", applies: false }),
+                      });
+                      yield* merge(world);
+                      yield* held.hook({ trouble: Option.none() });
+                    }
+
+                    const [older] = yield* onTheirWay;
+                    yield* after(
+                      cut,
+                      Effect.gen(function* () {
+                        isReached = true;
+                        yield* breaks.push.run(at);
+                        yield* ask(label);
+
+                        if (end === "is asked to take it out") {
+                          yield* withdraw(withdrawalOf(at));
+                        }
+
+                        return yield* end === "is killed" ? killed : Effect.void;
+                      }),
+                      moment,
+                    );
+                    yield* Effect.exit(merge(world));
+                    const calls = yield* held.calls;
+                    yield* held.hook({ cut: Option.none() });
+                    // Only a turn killed as it moves the target leaves a move behind, beside the one from before it.
+                    const isMoving = calls.at(-1)?.startsWith("moveRef refs/heads/");
+                    const [newer] = yield* onTheirWay;
+                    const left = older ?? (end === "is killed" && isMoving ? newer : undefined);
+
+                    if (when === "at once" && left !== undefined) {
+                      yield* land(at, left);
+                    }
+
+                    const isStill = yield* ask(label);
+
+                    // With no older move and no kill, a turn that did not merge leaves nothing on its way.
+                    if (older === undefined && end !== "is killed" && !(yield* look(label))) {
+                      expect(isStill, `${label}: nobody waits for it`).toBe(false);
+                      expect((yield* onRecord(at.id)).state, label).toBe(
+                        end === "runs on" ? "Queued" : "Withdrawn",
+                      );
+                    }
+
+                    Result.getOrThrow(yield* merge(world));
+                    yield* ask(label);
+
+                    if (when === "last" && left !== undefined) {
+                      yield* land(at, left);
+                    }
+
+                    yield* ask(label);
+                    yield* pushTarget(world, "moved");
+
+                    if (!(yield* look(label))) {
+                      expect(yield* ask(label), `${label}: the target moved on`).toBe(false);
+                    }
+
+                    Result.getOrThrow(yield* merge(world));
+                    const isMerged = yield* look(label);
+                    expect(yield* ask(label), `${label}: the end`).toBe(isMerged);
+                    expect((yield* change(at.id))._tag, label).toBe(isMerged ? "Merged" : "Open");
+                  }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+
+                  if (when === "last" && isReached) {
+                    reachedCuts += 1;
+                  }
+                }
+              }
+
+              expect(reachedCuts, "the turn was caught in the middle").toBeGreaterThan(5);
+            }
+          }
+        }
+
+        expect(reached("QW5"), "every class was reached").toEqual([
+          "Merged, landed: begun",
+          "Merging, landed: begun",
+          "Merging: begun",
+          "Merging: not begun",
+          "Queued: not begun",
+          "Withdrawn: not begun",
+        ]);
+      }),
+  );
+
+  // QW5, two turns at once. Plants: put the entry back though another turn took it up since, on the same target; the same on one that moved.
+  it.effect(
+    "QW5 scenario: a turn that sees the push while another turn, which looked before it, is still to move the target, where it was or where it moved on to, never makes `begun` say no to a merge that then lands",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const calls = yield* callsOf(fixed, "merge");
+
+        for (const target of ["stays", "moves on"] as const) {
+          let raced = 0;
+          let landings = 0;
+
+          for (let cut = 1; raced === cut - 1; cut += 1) {
+            yield* Effect.gen(function* () {
+              const held = yield* World;
+              const at = yield* allowed(fixed);
+              const { ask, look } = asking(at);
+              const label = `the target ${target}, after ${cut}`;
+              let stood: unknown;
+              yield* queue(askOf(at));
+              const pause = {
+                paused: yield* Deferred.make<void>(),
+                resume: yield* Deferred.make<void>(),
+              };
+              // The first turn has saved its merge, and stops in its second look before it reads the source branch.
+              yield* after(
+                recordIndex(calls) + 1,
+                held.hook({ pause: Option.some(pause) }),
+                "before",
+              );
+              const first = yield* Effect.forkChild(merge(world));
+              yield* Deferred.await(pause.paused);
+
+              if (target === "moves on") {
+                yield* pushTarget(world, "moved");
+              }
+
+              yield* after(
+                cut,
+                Effect.gen(function* () {
+                  raced += 1;
+                  yield* breaks.push.run(at);
+                  yield* Deferred.succeed(pause.resume, undefined);
+                  yield* Fiber.join(first);
+                  const isBegun = yield* ask(label);
+                  stood = { isBegun, state: (yield* onRecord(at.id)).state };
+                }),
+                "before",
+              );
+              yield* merge(world);
+              yield* held.hook({ cut: Option.none() });
+              yield* Deferred.succeed(pause.resume, undefined);
+              yield* Fiber.join(first);
+
+              // The last round is over before its cut, so nobody pushed in it.
+              if ((yield* look(label)) && stood !== undefined) {
+                landings += 1;
+                expect(stood, `${label}: the other turn's entry stays`).toEqual({
+                  isBegun: true,
+                  state: "Merging",
+                });
+              }
+            }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+          }
+
+          expect(raced, `the target ${target}: the turn was caught in the middle`).toBeGreaterThan(
+            5,
+          );
+          expect(landings, `the target ${target}: the other turn landed`).toBeGreaterThan(0);
+        }
+      }),
+  );
+
+  // QW5, no target branch. Plant: answer no while it is gone.
+  it.effect(
+    "QW5 scenario: while the target branch is gone, `begun` says yes for a merge on its way, which lands once the branch is back, and no for an entry that only waits",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+
+        for (const start of STARTS) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(fixed);
+            const { ask, look } = asking(at);
+            yield* queue(askOf(at));
+
+            if (start === "it is on its way") {
+              yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+              yield* merge(world);
+              yield* held.hook({ trouble: Option.none() });
+            }
+
+            const [move] = yield* onTheirWay;
+            const isOnItsWay = move !== undefined;
+            expect(isOnItsWay, start).toBe(start === "it is on its way");
+            yield* breaks.push.run(at);
+            yield* pointBranch(world.repository, world.target, Option.none());
+            expect(yield* ask(`${start}, the target is gone`)).toBe(isOnItsWay);
+            yield* pointBranch(world.repository, world.target, Option.some(world.base));
+
+            if (isOnItsWay) {
+              yield* land(at, move);
+            }
+
+            expect(yield* ask(`${start}, the target is back`)).toBe(isOnItsWay);
+            expect(yield* look(start), `${start}: it landed`).toBe(isOnItsWay);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
+
+  // QW5, no answer from Git. Plants: move the target when the second look fails; leave the entry as the turn saved it.
+  it.effect(
+    "QW5 scenario: a second look that fails moves nothing and leaves the entry waiting, and the next turn merges it",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const calls = yield* callsOf(fixed, "merge");
+        const held = yield* World;
+        const at = yield* allowed(fixed);
+        yield* queue(askOf(at));
+        // The second look reads the patch sets, each one's commit, and then the source branch.
+        yield* after(
+          lookIndex(calls) - 1,
+          held.hook({ trouble: Option.some(new HostUnavailable({})) }),
+        );
+        expect(wordOf(yield* merge(world))).toBe("HostUnavailable");
+        yield* held.hook({ trouble: Option.none() });
+        expect(yield* targetAt(world)).toBe(world.base);
+        expect((yield* onRecord(at.id)).state).toBe("Queued");
+        expect(yield* begun(at)).toBe(false);
+        const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+        expect(yield* targetAt(world), "the next turn").toBe(merged.mergedAs);
+      }).pipe(Effect.provide(hostAndWorld(fixed.world.seed, settings))),
   );
 });
