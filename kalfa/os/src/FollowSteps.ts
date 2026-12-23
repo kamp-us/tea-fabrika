@@ -29,7 +29,7 @@ export const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
   digest(["event", source, turn, index]);
 const StepState = Schema.Struct({ children: Saved.fields.children, choice: Saved.fields.choice });
 const see = Effect.fnUntraced(function* (source: Source, mode: true | "history") {
-  const { start, program, journal, facts } = source;
+  const { start, program, given, journal, facts } = source;
   const ready = facts.some(
     (r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === start.id,
   );
@@ -40,6 +40,7 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       id: start.id,
       name: start.process,
       program,
+      given: given(program),
       version: start.version!,
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
@@ -260,6 +261,13 @@ const routes = Effect.fnUntraced(function* (
           : script.contract.inputs.get(trigger._tag === "input" ? trigger.input : "");
       const action = target && branch.branch !== "refill" ? choice.sends[sent++] : undefined;
       if (target && branch.branch !== "refill" && !action) return yield* unavailable();
+      // A process the script's caller gave it is no part of this picture. It may be in a room this reader may not see.
+      if (action && target && target.slot >= children.length) {
+        const role = script.contract.paths.roles[target.slot - children.length];
+        if (!role || children.some((child) => child.id === action.to.id))
+          return yield* unavailable();
+        continue;
+      }
       const destination = action && all.get(action.to.id);
       if (action && target && !Equal.equals(action.to, children[target.slot]))
         return yield* unavailable();

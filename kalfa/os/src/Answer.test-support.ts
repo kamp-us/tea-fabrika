@@ -27,7 +27,7 @@ import { projectPosts } from "./Posts.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { saves, stream } from "./ScriptOrder.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands } from "./Send.ts";
 import { stamped } from "./Writers.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -383,12 +383,13 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const { runner } = yield* stamped(raw, chain);
     const { sendDoor } = yield* f.bind(chain);
     const installed = noting(yield* controls(computer, chain, authority));
-    const executable = (start: ProcessLedger.Starting) => {
+    const readable = (start: ProcessLedger.Starting) => {
       const version = options.known?.get(start.version ?? "") ?? start.version;
       return start.program === options.absent?.program
         ? undefined
         : rooms.executable(version === undefined ? start : { ...start, version });
     };
+    const executable = Object.assign(readable, { given: rooms.executable.given });
     const p = commands(
       runner,
       computer,
@@ -482,14 +483,14 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const own =
       open ?? roomHost({ build: undefined, programs, versions, computer }, runner, f.root, raw);
     const { p } = yield* as([f.guest], source);
+    const installer = Context.make(Tree, yield* f.browser()).pipe(
+      Context.add(Watch, { contract: watches, call: Effect.succeed }),
+    );
     return yield* own
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, p.scripts, { installer, host: Context.empty() })
       .pipe(
-        Effect.provideService(ScriptHost, p.scripts),
-        Effect.provideService(Tree, yield* f.browser()),
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
-        Effect.provideService(Watch, { contract: watches, call: Effect.succeed }),
       );
   });
   const recover = runs(ledger, rooms);

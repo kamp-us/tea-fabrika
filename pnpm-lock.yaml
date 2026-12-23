@@ -541,6 +541,9 @@ importers:
       '@kalfa/config':
         specifier: workspace:*
         version: link:../../kalfa/config
+      '@kalfa/container':
+        specifier: workspace:*
+        version: link:../../kalfa/container
       '@kalfa/fabrika':
         specifier: workspace:*
         version: link:../../.kalfa/packs/fabrika
@@ -571,6 +574,9 @@ importers:
       '@kalfa/telemetry':
         specifier: workspace:*
         version: link:../../kalfa/telemetry
+      '@kampus/etc':
+        specifier: workspace:*
+        version: link:../../.kalfa/etc
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
@@ -608,6 +614,40 @@ importers:
       ws:
         specifier: 'catalog:'
         version: 8.23.1
+
+  fabrikalfa/measure:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
+      '@kalfa/config':
+        specifier: workspace:*
+        version: link:../../kalfa/config
+      '@kalfa/github':
+        specifier: workspace:*
+        version: link:../../kalfa/github
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/quality':
+        specifier: workspace:*
+        version: link:../../kalfa/quality
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   fabrikalfa/turbo-cache:
     dependencies:
@@ -679,6 +719,9 @@ importers:
       '@kalfa/config':
         specifier: workspace:*
         version: link:../config
+      '@kalfa/container':
+        specifier: workspace:*
+        version: link:../container
       '@kalfa/git':
         specifier: workspace:*
         version: link:../git

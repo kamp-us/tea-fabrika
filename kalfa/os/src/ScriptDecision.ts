@@ -5,6 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result, Schema } from "effect";
 
 import { Pinned } from "./Defaults.ts";
+import { runsWith } from "./RunsWith.ts";
 
 /**
  * Where a message to a step came from, saved beside it by the runner that sent it: a script's own line, by the event it heard,
@@ -38,13 +39,20 @@ export type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
 export type Occurrence = View["events"][number];
 type Route = Inspected["routes"][number];
+type To = typeof ProcessLedger.Addressed.fields.to.Type;
 type Name = { readonly text: string };
-interface Named {
-  readonly start: { readonly alias?: Name; readonly program: Name };
+/** The names of what a script's lines count with: its own steps, then the roles its caller fills. */
+interface Names {
+  readonly slots: readonly {
+    readonly start: { readonly alias?: Name; readonly program: Name };
+  }[];
+  readonly paths?: { readonly roles: readonly { readonly alias: Name }[] };
 }
 /** What a choice reads of a checked script. A room's connections are checked as one too. */
 interface Wiring extends Pick<Inspected, "questions" | "routes"> {
-  readonly slots: readonly (Pick<Inspected["slots"][number], "declaration"> & Named)[];
+  readonly slots: readonly (Pick<Inspected["slots"][number], "declaration"> &
+    Names["slots"][number])[];
+  readonly paths?: Pick<Inspected["paths"], "roles">;
 }
 type Id = typeof Process.Id.Type;
 const strict = { onExcessProperty: "error" } as const;
@@ -92,6 +100,9 @@ const Question = Schema.Struct({
   publicInputs: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
 export type Question = typeof Question.Type;
+/** Why no line took an event: whoever caused it may not use the script's room, or no person is behind it. */
+const Passed = Schema.Literals(["denied", "nobody"]);
+type Passed = typeof Passed.Type;
 export const Saved = Schema.Struct({
   /** What lines sent to an input while a question waited there, in order. The answer goes first. Saved only while something is held. */
   held: Schema.optionalKey(Schema.Array(ScriptAction)),
@@ -124,6 +135,8 @@ export const Saved = Schema.Struct({
       branches: Schema.Array(Branch),
       sends: Schema.Array(ScriptAction),
       skipped: Schema.Array(Program.DeliveryId),
+      /** The event was passed over, for this reason. */
+      passed: Schema.optionalKey(Passed),
     }),
   ),
 });
@@ -153,12 +166,12 @@ export const heldAt = (
       to.id === children[slot]?.id &&
       Schema.is(Schema.Struct({ _tag: Schema.Literal(input) }))(message),
   );
-export const stepAlias = ({ slots }: { readonly slots: readonly Named[] }, slot: number) => {
-  const { alias, program } = slots[slot]!.start;
-  return (alias ?? program).text;
+export const stepAlias = ({ slots, paths }: Names, slot: number) => {
+  const { alias, program } = slots[slot]?.start ?? {};
+  return (alias ?? program ?? paths!.roles[slot - slots.length]!.alias).text;
 };
 type Event = typeof ProcessLedger.Event.Type;
-export const heardAs = (contract: Parameters<typeof stepAlias>[0], slot: number, event: Event) => {
+export const heardAs = (contract: Names, slot: number, event: Event) => {
   const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
   return stepAlias(contract, slot) + " " + name;
 };
@@ -189,10 +202,14 @@ function shape(occurrence: Occurrence, route: Route) {
   );
 }
 
+/** The program at one slot of a script's lines: its own steps come first, then the roles its caller fills. */
+const declarationOf = ({ slots, paths }: Pick<Wiring, "slots" | "paths">, slot: number) =>
+  (slots[slot] ?? paths!.roles[slot - slots.length]!).declaration;
+
 function decide(
   owner: Id,
   state: Saved,
-  contract: Pick<Wiring, "slots">,
+  contract: Pick<Wiring, "slots" | "paths">,
   step: Program.DeliveryId,
   cause: typeof trigger.Type,
 ) {
@@ -203,7 +220,7 @@ function decide(
   let questions = [...(state.questions ?? [])];
   let held = [...(state.held ?? [])];
   const go = (to: Place, action: Action) => {
-    const declaration = contract.slots[to.slot]!.declaration;
+    const declaration = declarationOf(contract, to.slot);
     const description = Result.getOrThrow(Program.inspect(declaration));
     if (description.inputs[to.input]!.actions.includes("review")) reviews.push({ step, action });
     else actions.push(action);
@@ -353,6 +370,8 @@ export const pick = Effect.fnUntraced(function* (
   contract: Wiring & Partial<Pick<Inspected, "declaration" | "events">>,
   current: Occurrence,
   slot: number,
+  /** The process at each slot the lines count with. */
+  ends: readonly (To | undefined)[],
   metadataFor: (route: Route) => Program.Metadata,
   /** Which of the sends of one event this is. A room can take an event more than once, for other lines each time. */
   part: (route: Route, i: number) => number = (_, i) => i,
@@ -389,7 +408,7 @@ export const pick = Effect.fnUntraced(function* (
         branch: route.otherwise ? "otherwise" : "take",
         slot,
         input,
-        recipient: state.children[slot]!.id,
+        recipient: ends[slot]!.id,
         publicInputs,
       });
       continue;
@@ -400,9 +419,13 @@ export const pick = Effect.fnUntraced(function* (
       const data = yield* Schema.encodeUnknownEffect(
         Schema.toCodecJson(schema),
         strict,
-      )(fields).pipe(Effect.orDie);
+      )(fields).pipe(
+        Effect.orDie,
+        // Here and below a step's own code writes or reads the value, with nothing of the script around it.
+        runsWith(),
+      );
       choice.send(route.send, {
-        to: state.children[target]!,
+        to: ends[target]!,
         local: local("edge-" + source + "-" + index + "-" + part(route, i), turn),
         message: { _tag: input, data },
         metadata: {
@@ -416,7 +439,7 @@ export const pick = Effect.fnUntraced(function* (
         const data = yield* Schema.encodeUnknownEffect(
           Schema.toCodecJson(contract.events[emitted]!),
           strict,
-        )(fields).pipe(Effect.orDie);
+        )(fields).pipe(Effect.orDie, runsWith());
         answer = { _tag: "ending", name: emitted, data };
       } else
         yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadataFor(route));
@@ -436,10 +459,17 @@ export const choose = Effect.fnUntraced(function* (
   contract: Inspected,
   current: Occurrence,
   slot: number,
+  ends: readonly (To | undefined)[],
+  /** Who is behind what the event starts, or why it is passed over, once, and fires no line. */
+  metadata: Program.Metadata | Passed,
 ) {
   const { event } = current;
-  const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
-  const choice = yield* pick(owner, state, contract, current, slot, () => metadata);
+  if (typeof metadata === "string") {
+    const none = { ...contract, routes: [] };
+    const passed = (yield* pick(owner, state, none, current, slot, ends, () => ({}))).next();
+    return yield* save({ ...passed, choice: { ...passed.choice!, passed: metadata } }, "again");
+  }
+  const choice = yield* pick(owner, state, contract, current, slot, ends, () => metadata);
   if (!choice.matched && ProcessLedger.Event.guards.ended(event)) {
     yield* save(choice.next(event), "idle");
     return yield* ProcessLedger.propagate(event.reason);
@@ -449,7 +479,7 @@ export const choose = Effect.fnUntraced(function* (
   if (answer) {
     const data = yield* Schema.decodeUnknownEffect(
       Schema.toCodecJson(contract.events[answer.name]!),
-    )(answer.data).pipe(Effect.orDie);
+    )(answer.data).pipe(Effect.orDie, runsWith());
     yield* ProcessLedger.republish(contract.declaration, answer.name, data, metadata);
   }
 });

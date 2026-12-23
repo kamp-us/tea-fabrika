@@ -1,5 +1,5 @@
 import { HumanId } from "@kalfa/identity";
-import { EntryId, type Ledger } from "@kalfa/ledger";
+import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
@@ -63,6 +63,13 @@ export const bind = Effect.fnUntraced(function* (
   );
   if (!ok) return yield* new NoSession();
 }, Effect.withTracerEnabled(false));
+
+/** Whose home this is. */
+export const originOf = (tx: Transaction, id: EntryId): Option.Option<Origin> =>
+  Option.map(
+    Option.flatMap(tx.get(stream, id), ({ body }) => decode(body)),
+    ({ start, work, caller }) => ({ start, work, caller }),
+  );
 
 /** Whether the saved allocation belongs to this start, work and caller. */
 export const owns = Effect.fnUntraced(function* (

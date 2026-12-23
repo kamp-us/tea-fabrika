@@ -142,7 +142,8 @@ const factsOf = (pairs: Iterable<readonly [string, string]>): Facts => {
   return facts;
 };
 
-const pathOf = (view: Directory, id: string): string =>
+/** The path of a room, by the names its folders have now. */
+export const pathOf = (view: Directory, id: string): string =>
   view
     .route(id)
     .slice(1)

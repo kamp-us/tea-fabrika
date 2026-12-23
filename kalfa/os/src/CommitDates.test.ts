@@ -1,23 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
-import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { InboxLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Exit, Result, Schema } from "effect";
 
 import { Publications } from "./index.ts";
-import { draws, outcomes, world, write } from "./Publications.test-support.ts";
+import { draws, outcomes, remove, withMail, world, write } from "./Publications.test-support.ts";
 
-/** This world runs no program, so its inboxes take no mail. The requests are kept beside them, and are read as the inbox here. */
-const asksOf = (stream: string) => stream.replace(/^inbox\//u, "asks/");
-const withMail = (tx: Transaction): Pick<Transaction, "read" | "head"> => ({
-  head: (stream) => tx.head(asksOf(stream)),
-  read: (stream, after, options) => {
-    const page = tx.read(asksOf(stream), after, options);
-    return { ...page, entries: page.entries.map((entry) => ({ ...entry, stream })) };
-  },
-});
 const side = Schema.Literals([0, 1]);
 const move = Arbitrary.schema(
   Schema.TaggedUnion({
@@ -27,7 +17,7 @@ const move = Arbitrary.schema(
     publish: {
       side,
       commits: Schema.Literals([0, 1, 2]),
-      fate: Schema.Literals(["ends", "no open", "no commit", "no reply", "bad path"]),
+      fate: Schema.Literals(["ends", "no open", "no commit", "no reply", "no change"]),
       waits: Schema.Boolean,
       onHand: Schema.Boolean,
     },
@@ -61,7 +51,7 @@ it.effect.prop(
             { _tag: "byHand", side: 0, other: false } as const,
             hand === "found"
               ? ({ ...publish, fate: "ends" } as const)
-              : ({ ...publish, onHand: true, fate: "bad path" } as const),
+              : ({ ...publish, onHand: true, fate: "no change" } as const),
           ]
         : drawn;
       const w = yield* world(draw);
@@ -100,24 +90,16 @@ it.effect.prop(
           const { at } = mine;
           const b = w.bindingOf(at, w.request());
           const sent = ++now;
-          yield* w.runner.append(asksOf(InboxLedger.streamOf(at.name)), b.request, {
-            type: "addressed",
-            body: {
-              to: { name: at.name, id: at.id, computer: w.computer, room: w.room },
-              send: { issuer: w.issuer, local: b.request },
-              senders: [{ _tag: "human", id: "author" }],
-              message: { _tag: "propose" },
-            },
-          });
+          yield* w.send(b);
           if (next.waits) yield* read;
           const moment = ++now;
           // Only a propose may ask for no commits: it opens the change for what is on the branch.
-          const bad = next.fate === "bad path";
+          const bad = next.fate === "no change";
           const count =
             mine.change === undefined && !bad ? next.commits : Math.max(1, next.commits);
           const commits = Array.from({ length: count }, (_, n) => ({
             message: "commit " + moment + n,
-            edit: write(bad ? "made/../x" : "made", moment + "-" + n),
+            edit: bad ? remove("absent") : write("made", moment + "-" + n),
           }));
           const stood = yield* w.headOf(at.branch);
           // A job may go on from what somebody else put on its branch.
@@ -129,8 +111,8 @@ it.effect.prop(
               : w.root);
           const ask =
             own && mine.change !== undefined
-              ? w.push(commits, mine.change, own)
-              : w.propose(commits, base);
+              ? yield* w.push(commits, mine.change, own)
+              : yield* w.propose(commits, base);
           const before = w.movesOf(at.branch).length;
           w.meet(
             next.fate === "ends" || bad
@@ -145,6 +127,9 @@ it.effect.prop(
           cameUp(sent, ...made);
           // Every request names what it goes on from, but a first propose that is refused before anything is saved.
           if (own || (count && !bad)) cameUp(sent, base);
+          // The accepted commits it names are dated once the request is saved. A propose on a branch that moved never is.
+          if (!bad && !(ask._tag === "propose" && answer._tag === "moved"))
+            cameUp(sent, ...ask.commits);
           if (answer._tag === "moved") cameUp(moment, stood);
           if (answer._tag === "pushed") mine.change = answer.change;
           mine.head = made.at(-1) ?? (answer._tag === "moved" ? stood : own);
@@ -199,9 +184,10 @@ const kinds: readonly (readonly [
       title: null,
       branchIs: "new",
       parent: at(1),
-      commits: [],
+      edit: "edit",
+      commits: [{ accepted: at(2), tree: at(3), message: "one" }],
     },
-    [at(1)],
+    [at(1), at(2)],
   ],
   [
     outcomes,

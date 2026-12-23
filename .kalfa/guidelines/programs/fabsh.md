@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the seven words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the eight words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Approved 2026-12-19.**
@@ -204,7 +204,7 @@ line                         it is                 goes to            example
 //                           a quiet comment       nobody             // try the footer first
 from                         names brought in      this prompt        from /bin use join
 use                          refused here          nobody             use @changes
-one of seven words           a fabsh word          see below          pause @t7
+one of eight words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -303,6 +303,19 @@ watch_request --request 42 as normal
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
+- A typed `@x` means the room's own step `x`. If the room has none, it means your own agent `x`, also while nobody can
+  reach it, and then the process the start file's line `x` started.
+  A step has its name as soon as its line is accepted, so until it starts, `@x` is refused as unknown. A choice that cannot
+  be used is refused. It never gives way to another process. A connection such as `@x: done -> @y.check` joins only the
+  room's own steps, so a process of the start file is refused there.
+- A script typed at the prompt gets each role no `with` fills from the start file's process of that name, by its id. A room
+  step or an agent with the same name neither fills the role nor hides it. The process has to be the program, version and room the
+  script was checked with, serve what the steps ask of the role, and be in a room the sender may use. Otherwise the line is
+  refused before anything starts and says why. If the process is not running, that is:
+  `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
+  as running. It keeps running when the job ends.
+- A role that only a step's operation names is filled the same way, unless the project itself answers that step or the
+  start file has no such line.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
@@ -333,7 +346,9 @@ watch_request --request 42 as normal
   100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in
   order, each once. One that opens after the last of them may be missed. At the limit the script ends with
   `BindingExpired` and does not look again, after a pause or a restart too. These times are fixed until a host reads
-  its settings for them ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)).
+  its settings for them ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A process that a line names and
+  that ended for good is not waited for. When it runs another version, the script waits for the chosen one, up to the
+  same limit.
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
@@ -345,6 +360,13 @@ watch_request --request 42 as normal
   ends too, and the log says so.
 - An age that a called script takes from its own project default is known only once that script runs, so it is checked at that
   script's start, before its first step. A watch served by a step of the same script is not checked before the start.
+- After the start, each call checks the age again against the process that runs then, also when a step of the script serves
+  it. If that process checks too rarely, or does not say how often it can check, nothing is sent and the step does not run
+  again. The call waits for one that is fast enough, and at its limit the job ends with `BindingExpired`. The log says the
+  same line as before the start, once each time the reason changes. A step of a script cannot be replaced, so give its
+  watch a longer age, or its listener a shorter minimum. A call that was sent is not checked again, and an answer that
+  came stays the step's answer when it grows older than the age. In the installed product a step's call does not take this
+  path yet ([4043](https://github.com/kamp-us/tea-fabrika/issues/4043)).
 - At the age limit, work that needs the answer waits for a fresh check of that watch. A notification prompts the listener
   to check again. A successful read that confirms the same answer renews that watch without another change event.
   Receiving an old message cannot renew it.
@@ -420,9 +442,7 @@ and each of their agents, must be able to open the room of each program and serv
 role alone.
 
 For `--program`, they use the checker's declarations for the version the caller selected. Neither starts that program, reads
-live settings or checks whether a listener is ready. So a listed role does not promise that a start is accepted: the runner
-cannot deliver a borrowed service's events yet, and the prompt refuses a script with such an edge as `unsupported`. `help`
-and `deps` still answer for that script.
+live settings or checks whether a listener is ready. So a listed role does not promise that a start is accepted.
 
 ### When a launch waits
 
@@ -573,11 +593,33 @@ choice has no fallback. The project may choose `local` during rehearsal.
 
 Before `tracker` starts, the checker verifies the actual program's inputs, events and endings. It resolves names
 to process ids and checks the connections and caps across all affected flows. Two flows that pass separately
-can form a loop together. Check again before saving the connections.
+can form a loop together. Check again before saving the connections. A line typed in a room counts the same way: of a
+script's line and a typed line that loop together, the one that comes second is refused.
+
+A word of `@board` that the project itself caused, with no person behind it, starts nothing. The script saves that it passed
+the word over and why, the log names the role, the event and the reason, and the script goes on.
 
 On connection or resume, check the actor's identity, current permissions and where to start listening. A fresh
 listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
-cannot change an existing connection. A name grants no permission.
+cannot change an existing connection. A name grants no permission. The script listens from the place the project gave
+the line that started it. If the process ends for good and no line hears that, the script first handles what the process
+still said and then ends with `BindingLost`. If the process was over before the script's first turn, a script without such
+a line ends at once: no step starts, and what the process said is not handled. With such a line it starts and handles all
+of it. The line must name how the process ended: one on `ended` hears a stop or a crash, and a process that finishes with
+its own last word, such as `closed`, needs a line on that word. A script with only an `ended` line ends there too.
+While the last word of a process that a person stopped is not saved yet, a script with a line for any of its ends starts,
+and that word then decides.
+
+The right to use the room of `@board` comes first. While the script's person lacks it, the script starts nothing, sends
+nothing and does not say whether `@board` still runs. This is the same for a process that lives, that ran out of restarts
+or that ended. The wait has no deadline, unless the script was already waiting for the process: then that wait's deadline
+stays. When the right is back, a running script goes on from its place. One that had not started yet starts with the next
+input that reaches it. A script with no inputs has to be stopped and started again.
+
+A process that a person stopped or killed has ended for good, also while it
+still closes. One that ran out of restarts has not: the script waits for it up to the same 15 minutes, and what it had
+already chosen for the process is kept and arrives once if a person restarts it. The script never moves to a new process
+of that name.
 
 At runtime, a well-typed success still needs evidence for the linked issue and must match the exact outstanding
 update. A failed or inconclusive check stays distinct from agreement. A later read can show agreement at that time
@@ -645,8 +687,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   its own: when that runs out, only the printed count is `unknown`, and everything else is still checked.
 - The prompt makes the same check as the room before it saves a start, with the roles the line names. What the room
   would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
-  The runner cannot deliver a line on a borrowed process yet, so a start with such a line, in its own script or in any
-  script it calls, is refused there too, before its worst case is printed.
+  A line on a borrowed process is checked by that process's id, together with the lines of every running job that
+  shares it.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.
@@ -741,17 +783,29 @@ a project ticket and need no provider argument. An outside issue is brought into
   The steps it owns end then, last started first, each asked first and then killed. A restart leaves them alone
   ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
-<a name="the-eight-words"></a>
+<a name="the-seven-words"></a>
 <a name="the-nine-words"></a>
 
-### The seven words
+### The eight words
 
-- The [seven words](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) fabsh reserves
-  are `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`.
+- The eight words fabsh reserves are the [first seven](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675),
+  `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`, and
+  [`disconnect`](https://github.com/kamp-us/tea-fabrika/issues/3852#issuecomment-7974619850).
   A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
+  `disconnect` is the one that changes the flow: it takes a connection out.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
   `summon` stays a word and `schedule` is a program in `/bin` ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- `disconnect @ci: passed -> @reviewer.check` removes that connection. Anybody who may start a job in the room may type it,
+  whoever connected it: that is `use` on the room, and in `/etc` and `/packs` no visitor has it. From the moment the project saved the line, the room chooses nothing more for the connection. What was
+  chosen before keeps its fate ([3852](https://github.com/kamp-us/tea-fabrika/issues/3852)).
+- The line is found by its words, so it can still be removed when a step is gone. The newest one goes first. If its map or
+  limit differs, fabsh says what differs and shows the line to copy. Typing the connection again starts a new one.
+- While the room is down the line is refused, and the person types it again. A line that waits always knows its connection.
+- `disconnect` alone lists what is connected, oldest first, each as the line that removes it. It works at a prompt and
+  through `exec`, never in a `.fab` file.
+- The room says who connected and who disconnected each line. When somebody behind a connection loses `use`, it ends
+  for good, and the room says so once.
 - The kernel handles the [process controls](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862193635)
   `pause`, `resume`, `stop` and `kill` with the same permission checks at the prompt and through `exec`. They reach
   named work only. Neither a private step inside a script nor the room's shared flow is a target.
