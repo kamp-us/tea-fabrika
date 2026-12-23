@@ -208,6 +208,7 @@ that is quiet or away. So a process may still be finishing its cut step after th
 - A fault of its own ends it on record. The host's trouble is reported and saves no end, and the step runs again at a
   later open.
 - A saved state is read when the program first asks for it. One that cannot be read there no longer fails the open.
+  It stays as it was saved, for a version that fits. The report names the process and the state, never the value.
 
 Several registries can share one Ledger. `ProcessLedger.recover` takes back only the starts of its own `place`. With a
 `root`, it also leaves the starts that have no parent, and the children of every start it leaves, since another registry

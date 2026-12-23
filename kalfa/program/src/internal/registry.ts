@@ -65,6 +65,7 @@ import { EndOwner, type Hooks, Recipient, Writer } from "./self.ts";
 import { type Change, turn } from "./serviceChange.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { runSupervised, waitsOf } from "./supervise.ts";
+import { reportable } from "./unread.ts";
 
 /** Who calls: a process, by its name and its pid at the call, or the app when left out. */
 interface Caller {
@@ -1022,7 +1023,7 @@ export const makeRegistry = (
             Exit.isFailure(exit) &&
             // It goes on where its journal was opened again. A close or a kill only interrupts, and no reporter hears that.
             !isTakenOver(exit.cause)
-              ? ErrorReporter.report(exit.cause)
+              ? ErrorReporter.report(reportable(child.name, exit.cause))
               : Effect.void,
           );
 
@@ -1059,7 +1060,9 @@ export const makeRegistry = (
               entry.closed = true;
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
-              const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
+              const failure = Exit.isFailure(exit)
+                ? Cause.die(reportable(child.name, exit.cause))
+                : Cause.interrupt();
               // The open goes on beside what is kept and is at fault itself.
               if (parked && kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause))
                 yield* parked;
@@ -1068,7 +1071,9 @@ export const makeRegistry = (
               yield* Deferred.failCause(entry.ended, failure);
               if (!detaching)
                 entry.lost = Effect.andThen(
-                  Exit.isFailure(exit) ? ErrorReporter.report(exit.cause) : Effect.void,
+                  Exit.isFailure(exit)
+                    ? ErrorReporter.report(reportable(child.name, exit.cause))
+                    : Effect.void,
                   settle(exit),
                 );
               return;
