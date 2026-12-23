@@ -1,0 +1,11 @@
+{
+  "extends": "@kalfa/quality/tsconfig",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    // GitHub's GraphQL API through Effect's experimental GraphQL module, used on purpose.
+    "plugins": [
+      { "name": "@effect/language-service", "allowedExperimentalApis": ["effect/graphql"] }
+    ]
+  },
+  "include": ["src", "vitest.config.ts", "vitest.integration.config.ts"]
+}
