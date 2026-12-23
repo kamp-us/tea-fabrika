@@ -74,7 +74,8 @@ const brief = Schema.Struct({
 
 /**
  * One accepted edit of a job: which paid turn made it, and the job's whole line of commits as that turn left it, in the project's own
- * repository. A commit and a tree are full ids, as git prints them. Their form is not written here: a script could not join this to a program with a copy of that check.
+ * repository. A commit and a tree are full ids, as git prints them. A commit has the shared check, since a script could not join this to a
+ * program with a copy of it.
  */
 export const Edit = Schema.Struct({
   /** The job that holds the ticket. */
@@ -84,9 +85,9 @@ export const Edit = Schema.Struct({
   /** The request that asked for the edit. */
   request: Words,
   /** The job's starting commit, on which the whole line stands. */
-  parent: Words,
+  parent: Program.CommitId,
   /** Oldest first. */
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
   /** All the worktree held: the last commit's tree. */
   tree: Words,
 });

@@ -334,6 +334,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           ),
           spec: { image },
           fill: (origin, { folder }) => Effect.sync(() => furnish(origin.work.agent, folder)),
+          unpublished: () => Effect.succeed("unread"),
           harnesses: {
             first: {
               harness: {
