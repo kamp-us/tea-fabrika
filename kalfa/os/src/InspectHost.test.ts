@@ -325,7 +325,7 @@ from . use pull
 args --age = @config.maxAge
 pull --age $age as p`;
       const seconds = 30 + draw.word;
-      const f = yield* promptLab(draw, { source, roles: ["config"], ages: true });
+      const f = yield* promptLab(draw, { source, ages: true });
       yield* f.add("public", "inner", "inner", "own");
       yield* f.grant("inner", "user");
       const accept = yield* accepting(f);

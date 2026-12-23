@@ -112,10 +112,9 @@ for (const shape of ["for a script's own use", "through a called script", "for t
         const f = yield* lab(
           draw,
           shape === "through a called script"
-            ? { ...calls, roles: draw.order ? ["own"] : [] }
+            ? calls
             : {
                 source: names.map((name) => `use @${name}\n`).join("") + direct.slice(9),
-                roles: draw.order ? names : [],
               },
           { switches: true },
         );
@@ -137,7 +136,7 @@ for (const shape of ["for a script's own use", "through a called script", "for t
         const { job, borrowed, chosen } = yield* launchOf(f, nth);
         expect(borrowed).toHaveLength(names.length);
         for (const role of names) expect(borrowed).toContainEqual({ ...services[role]!.to, role });
-        // Nobody chose another program, so the job holds the script to the one it was checked with.
+        // The line has no `with`, so the job names no chosen role.
         expect(chosen).toBeUndefined();
         yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
       }).pipe(Effect.scoped),
@@ -151,7 +150,7 @@ for (const where of ["room", "file", "both"] as const)
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, { source: holds, roles: [] }, { role: "own", switches: true });
+        const f = yield* lab(draw, { source: holds }, { role: "own", switches: true });
         const p = yield* f.prompt({});
         const typed = " with { own: @x } as ";
         const unknown = yield* nothing(f, p.line("named" + typed + "job"));
@@ -193,11 +192,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const uses = draw.order ? "use @own\nuse @second" : "use @second\nuse @own";
-      const f = yield* lab(
-        draw,
-        { source: holds.replace("use @own", uses), roles: [] },
-        { switches: true },
-      );
+      const f = yield* lab(draw, { source: holds.replace("use @own", uses) }, { switches: true });
       const { second } = yield* summon(f, "first", { second: [] });
       const p = yield* f.prompt({});
       status(yield* p.line("push as second"), "accepted");
@@ -220,7 +215,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, { source: holds, roles: [] }, { role: "own", switches: true });
+      const f = yield* lab(draw, { source: holds }, { role: "own", switches: true });
       const { own, x } = yield* summon(f, "first", { own: [], x: [] });
       const mine = yield* f.serve("mine");
       const p = yield* f.prompt({});
@@ -362,46 +357,57 @@ it.effect.prop(
   depth,
 );
 
-// Plant: hold a job once the start file names another program for its role.
-it.effect.prop(
-  "R3 property: a job typed at the prompt goes on with the process it saved, when the start file later names another program for the role, also after a reopen",
-  { ...draws, reopened: one(true, false) },
-  ({ reopened, ...draw }) =>
-    Effect.gen(function* () {
-      const bound: string[] = [];
-      const f = yield* lab(draw, { source: direct }, { switches: true, bound });
-      const { own } = yield* summon(f, "first", { own: [] });
-      status(yield* (yield* f.prompt({})).line("named as job"), "accepted");
-      const { job, borrowed } = yield* launchOf(f, 1);
-      // The job uses the process before the file changes.
-      expect(yield* f.asked(job)).toBe("goes on");
-      yield* Effect.repeat(
-        Effect.andThen(
-          Effect.yieldNow,
-          Effect.sync(() => bound.length),
-        ),
-        { until: (n) => n > 0 },
-      );
-      bound.length = 0;
-      const at = { project: f.project, root: f.root, place: f.computer };
-      yield* activate(f.ledger, at, "second", "from . use rival\nsummon rival as own");
-      if (reopened) yield* f.reopen();
-      status(yield* (yield* f.prompt({})).line("@job go"), "accepted");
-      // The call leaves, or the job saves until when it waits.
-      const waits = Effect.map(f.deadlines(job), ({ size }) => size > 0);
-      yield* Effect.repeat(
-        Effect.andThen(
-          Effect.yieldNow,
-          Effect.map(waits, (waiting) => waiting || bound.length > 0),
-        ),
-        { until: (settled) => settled },
-      );
-      expect(yield* waits, "the job waits").toBe(false);
-      expect(new Set(bound)).toEqual(new Set([own!.to.id]));
-      expect((yield* launchOf(f, 1)).borrowed).toEqual(borrowed);
-    }).pipe(Effect.scoped),
-  depth,
-);
+// Plants: hold a job once the start file names another program for its role; hold it once its process ended, whatever has the name now; let
+// only the same program take over.
+for (const was of ["still runs", "has ended"] as const)
+  it.effect.prop(
+    was === "still runs"
+      ? "R3 property: a job typed at the prompt goes on with the process it saved while that runs, when the start file later names another program for the role, also after a reopen"
+      : "R3 property: once the process a typed job saved has ended, the job's next call goes to the one that took its name and fits, whichever program that is, also after a reopen",
+    { ...draws, reopened: one(true, false), next: one("listener", "newer", "rival") },
+    ({ reopened, next, ...draw }) =>
+      Effect.gen(function* () {
+        const bound: string[] = [];
+        const f = yield* lab(draw, { source: direct }, { switches: true, bound });
+        const { own } = yield* summon(f, "first", { own: [] });
+        status(yield* (yield* f.prompt({})).line("named as job"), "accepted");
+        const { job, borrowed } = yield* launchOf(f, 1);
+        // The job uses the process before anything changes.
+        expect(yield* f.asked(job)).toBe("goes on");
+        yield* Effect.repeat(
+          Effect.andThen(
+            Effect.yieldNow,
+            Effect.sync(() => bound.length),
+          ),
+          { until: (n) => n > 0 },
+        );
+        bound.length = 0;
+        let to = own!.to.id;
+        if (was === "still runs") {
+          const at = { project: f.project, root: f.root, place: f.computer };
+          yield* activate(f.ledger, at, "second", "from . use rival\nsummon rival as own");
+        } else {
+          yield* f.stop(own!.to.name);
+          to = (yield* summon(f, "second", { own: [next] })).own!.to.id;
+          expect(to).not.toBe(own!.to.id);
+        }
+        if (reopened) yield* f.reopen();
+        status(yield* (yield* f.prompt({})).line("@job go"), "accepted");
+        // The call leaves, or the job saves until when it waits.
+        const waits = Effect.map(f.deadlines(job), ({ size }) => size > 0);
+        yield* Effect.repeat(
+          Effect.andThen(
+            Effect.yieldNow,
+            Effect.map(waits, (waiting) => waiting || bound.length > 0),
+          ),
+          { until: (settled) => settled },
+        );
+        expect(yield* waits, "the job waits").toBe(false);
+        expect(new Set(bound)).toEqual(new Set([to]));
+        expect((yield* launchOf(f, 1)).borrowed).toEqual(borrowed);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // Plants: say `denied` for a hidden process; say `unknown-actor` to somebody who may read its room; leave the check of its room out; tell
 // everybody that a stopped one is not running.
@@ -411,7 +417,7 @@ for (const rights of ["neither read nor use", "read", "use", "both"] as const)
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+        const f = yield* lab(draw, { source: direct }, { switches: true });
         const vault = yield* vaultWith(f, draw.id, rights);
         const { own } = yield* summon(f, "first", { own: ["listener", vault] });
         const p = yield* f.prompt({});
@@ -461,7 +467,7 @@ for (const how of ["typed", "filled"] as const)
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+        const f = yield* lab(draw, { source: direct }, { switches: true });
         const shut = yield* vaultWith(f, draw.id, "read");
         // Every member may use what runs in /packs, and start nothing there.
         const { own } = yield* summon(f, "first", {
@@ -501,7 +507,7 @@ for (const how of ["typed", "filled"] as const)
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+        const f = yield* lab(draw, { source: direct }, { switches: true });
         const vault = yield* vaultWith(f, draw.id, "both");
         yield* summon(f, "first", { own: ["listener", vault] });
         const host = yield* f.host({});
@@ -539,7 +545,7 @@ it.effect.prop(
   },
   ({ events, typed, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+      const f = yield* lab(draw, { source: direct }, { switches: true });
       let { own } = yield* summon(f, "first", { own: [] });
       let kind: "listener" | "newer" = "listener";
       let changed = false;
@@ -574,7 +580,7 @@ it.effect.prop(
   { ...draws, typed: one(true, false) },
   ({ typed, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, { source: direct, roles: [] }, { switches: true });
+      const f = yield* lab(draw, { source: direct }, { switches: true });
       const { own } = yield* summon(f, "first", { own: ["frail"] });
       const p = yield* f.prompt({});
       status(yield* p.line("@own go"), "accepted");
@@ -596,8 +602,7 @@ for (const was of ["never started", "was stopped"] as const)
     { ...draws, called: one(true, false) },
     ({ called, ...draw }) =>
       Effect.gen(function* () {
-        const roles = draw.order ? ["own"] : [];
-        const f = yield* lab(draw, called ? { ...calls, roles } : { source: direct, roles }, {
+        const f = yield* lab(draw, called ? calls : { source: direct }, {
           switches: true,
         });
         const at = { project: f.project, root: f.root, place: f.computer };
@@ -620,7 +625,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, { source: direct, roles: ["own"] }, { switches: true });
+      const f = yield* lab(draw, { source: direct }, { switches: true });
       const { own } = yield* summon(f, "first", { own: [] });
       const p = yield* f.prompt({});
       status(yield* p.line("named as one"), "accepted");
@@ -653,7 +658,6 @@ for (const by of ["typed in the line", "left out", "left out of a called script"
           draw,
           {
             ...(called ? { ...calls, called: { inner: asks } } : { source: asks }),
-            roles: ["own"],
             ages: true,
           },
           { switches: true },
@@ -689,7 +693,6 @@ it.effect.prop(
           called: {
             inner: "use @own\nfrom . use pull\nargs --age = @own.maxAge\npull --age $age as p",
           },
-          roles: ["own"],
           ages: true,
         },
         { switches: true },
@@ -721,7 +724,7 @@ for (const which of [
         const bound: string[] = [];
         const f = yield* lab(
           draw,
-          called ? { source: outer, called: { inner }, roles: [] } : { source: inner, roles: [] },
+          called ? { source: outer, called: { inner } } : { source: inner },
           { switches: true, supplies: which.startsWith("is not asked"), bound },
         );
         const { changes } =
@@ -768,7 +771,7 @@ for (const which of [
     depth,
   );
 
-// Plants: refuse another version than the one first installed; drop the reason on the way; send a new reason to a laptop that does not
+// Plants: refuse another version than the one first installed; drop the process or the reason on the way; send a new reason to a laptop that does not
 // know it; look the role up on the laptop.
 for (const which of [
   "serving",
@@ -832,13 +835,11 @@ for (const which of [
         const ask = { ...prepare, pin, line };
         const older = yield* link.exchange({ ...ask, reasons: true, waits: true });
         if (which === "serving" || which === "of a newer version that fits") {
-          expect(typed).toMatchObject({ _tag: "dispatch" });
-          expect(older).toMatchObject({
-            _tag: "prepared",
-            call: {
-              message: { start: { bindings: [{ role: "own", to: own!.to, project: true }] } },
-            },
-          });
+          const call = {
+            message: { start: { bindings: [{ role: "own", to: own!.to, project: true }] } },
+          };
+          expect(typed).toMatchObject({ _tag: "dispatch", request: { routed: { call } } });
+          expect(older).toMatchObject({ _tag: "prepared", call });
           return;
         }
         const plain = "The project could not accept this line.";
@@ -879,8 +880,7 @@ for (const form of ["a binding", "an input", "a connection"] as const)
       Effect.gen(function* () {
         // `named` is a script that the room refuses, as it cannot connect two processes that are lent.
         const source = `${holds.replace("\n", "\nuse @second\n")}\n@own: told -> @second.go {}`;
-        const roles = ["own", "second"];
-        const f = yield* lab(draw, { source, roles }, { role: "own", switches: true });
+        const f = yield* lab(draw, { source }, { role: "own", switches: true });
         const room = yield* vaultWith(f, draw.id, "both");
         const prompt = (actors: Parameters<typeof f.options>[0], host = f.p) =>
           f.run(host.fabsh(f.options(actors)).prompt("/public/" + room));
@@ -975,7 +975,7 @@ for (const form of ["a binding", "an input"] as const)
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, { source: holds, roles: [] }, { role: "own", switches: true });
+        const f = yield* lab(draw, { source: holds }, { role: "own", switches: true });
         const { x } = yield* summon(f, "first", { own: [], x: [] });
         const first = yield* f.prompt({});
         status(yield* first.line("push as x"), "accepted");
@@ -1022,7 +1022,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(
         draw,
-        { source: (draw.order ? holds : direct).replaceAll("@own", "@" + name), roles: [] },
+        { source: (draw.order ? holds : direct).replaceAll("@own", "@" + name) },
         { role: "own", switches: true },
       );
       yield* summon(f, "first", { own: [], x: [] });

@@ -17,7 +17,6 @@ use @b
 inputs go p.go
 pull with { changes: @a } as p
 @a: told -> @b.go {}`,
-  roles: ["a", "b"],
 };
 const refused = [
   // One process under both roles is a loop without a limit.
@@ -94,7 +93,7 @@ ${name(i)} with { a: @a } as p`;
   const called = Object.fromEntries(
     Array.from({ length: levels }, (_, i) => [name(i), i + 1 === levels ? last : calls(i + 1)]),
   );
-  return { source: calls(0), called, roles: ["a"] };
+  return { source: calls(0), called };
 };
 const start = "named with { a: @one } as job";
 // Plant: look for the arrow in the started script alone, and the prompt accepts a job that ends before its first step.

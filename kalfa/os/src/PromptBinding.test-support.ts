@@ -65,8 +65,6 @@ export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   named?: {
     readonly source: string;
-    /** The roles of its own, for the reader alone: a script loads with no program for them. */
-    readonly roles?: readonly string[];
     readonly called?: Readonly<Record<string, string>>;
     /** `pull` takes an age, the serving service answers one too, as `/etc/config` would, and so does a third kind, `urgent`. */
     readonly ages?: boolean;

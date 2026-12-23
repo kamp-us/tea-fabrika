@@ -42,8 +42,8 @@ it.effect.prop(
       const f = yield* lab(
         draw,
         draw.order
-          ? { source: inner, roles: [] }
-          : { source: "from . use inner\ninner as i", called: { inner }, roles: [] },
+          ? { source: inner }
+          : { source: "from . use inner\ninner as i", called: { inner } },
         { switches: true },
       );
       const at = { project: f.project, root: f.root, place: f.computer };
@@ -88,7 +88,7 @@ it.effect.prop(
       const uses = names.map((name) => `use @${name}\n`).join("");
       const f = yield* lab(
         draw,
-        { source: uses + "from . use pull\npull as p", roles: [] },
+        { source: uses + "from . use pull\npull as p" },
         { switches: true },
       );
       const at = { project: f.project, root: f.root, place: f.computer };
@@ -104,7 +104,6 @@ it.effect.prop(
       const filled = yield* lab(draw, {
         source: "from . use pull, quiet\npull as s\nquiet with { own: @s } as i",
         called: { quiet: "use @own\nfrom . use pull\npull as p" },
-        roles: [],
       });
       status(yield* (yield* filled.prompt({})).line("named as job"), "accepted");
     }).pipe(Effect.scoped),
