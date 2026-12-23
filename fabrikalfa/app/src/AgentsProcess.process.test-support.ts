@@ -65,11 +65,13 @@ export const Order = Schema.fromJsonString(
      * before the turn of this number that right is taken away again: between the hand-over and the check who may.
      */
     until: Schema.NullOr(Schema.Literals([1, 2])),
+    /** The project answers this one call of the agents process only once a law lets it: whether a turn may start, or its answer. */
+    gate: Schema.NullOr(Schema.Literals(["admit", "send"])),
     /**
      * The project kills itself this many milliseconds after it saved the answer for the agent, or inside the step in which the
-     * agent takes it.
+     * agent takes it: before the agents process is asked, or right after it said yes.
      */
-    dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literal("taking")])),
+    dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literals(["taking", "taken"])])),
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
   }),
@@ -112,6 +114,17 @@ export const savedOn = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
       }),
     ),
   };
+});
+
+/** Requests of starts that nobody remembers, so whoever reads the whole book of the agents process is busy for a while. */
+export const fillBook = Effect.fnUntraced(function* (ledger: Ledger["Service"], starts: number) {
+  for (let n = 0; n < starts; n++)
+    yield* ledger.append(
+      // Before every start that a law made.
+      "agents/queue/00000000-0000-4000-8000-" + String(n).padStart(12, "0"),
+      EntryId.make(crypto.randomUUID()),
+      { type: "admitted", body: {} },
+    );
 });
 
 const entry = join(import.meta.dirname, "AgentsProcess.agent.test-support.ts");
@@ -217,12 +230,19 @@ const agentsSide = Effect.fnUntraced(function* (
       },
     },
   };
-  yield* agentsProcess(folder, local, { failure, other: Effect.die("another build") });
+  const before = performance.now();
+  yield* agentsProcess(folder, local, {
+    failure,
+    other: Effect.die("another build"),
+    // Short, so that no law waits for a real minute.
+    waits: { over: "1 second", cancel: "1 second", cost: "1 second" },
+  });
+  put(join(folder, "listens"), String(Math.round(performance.now() - before)));
 });
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, restarts, dies, until }: typeof Order.Type,
+  { hold, gate, restarts, dies, until }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -263,6 +283,11 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.sync(() => existsSync(at(name))).pipe(
       Effect.repeat({ until: (there) => there, schedule: Schedule.spaced("10 millis") }),
     );
+  const held = Effect.suspend(() => {
+    put(at("held"), "");
+    return waitFor("free");
+  });
+  const passes = (call: typeof gate) => (gate === call ? held : Effect.void);
   const tickets = tracker();
   const code = yield* sources;
   const before = performance.now();
@@ -284,7 +309,18 @@ const projectSide = Effect.fnUntraced(function* (
         const paid = given.turns(facts);
         const { own } = paid;
         if (!own) return yield* Effect.die("more than one key");
-        const listed = { ...given, turns: { ...paid, own } };
+        const listed: Parameters<typeof agentsHost>[1] = {
+          ...given,
+          turns: {
+            ...paid,
+            own: { ...own, admit: (ask) => Effect.andThen(passes("admit"), own.admit(ask)) },
+          },
+          bind: (...asked) =>
+            Effect.map(given.bind(...asked), (bound) => ({
+              ...bound,
+              answer: (...told) => Effect.andThen(passes("send"), bound.answer(...told)),
+            })),
+        };
         const files = tickets.files({ project, jobOf: given.jobOf });
         const { turns, issue } = yield* agentsHost({ folder, project }, listed, {
           files: {
@@ -293,8 +329,7 @@ const projectSide = Effect.fnUntraced(function* (
             of: (session) =>
               Effect.suspend(() => {
                 if (!hold && !existsSync(at("hold"))) return files.of(session);
-                put(at("held"), "");
-                return Effect.andThen(waitFor("free"), files.of(session));
+                return Effect.andThen(held, files.of(session));
               }),
           },
           version,
@@ -348,9 +383,13 @@ const projectSide = Effect.fnUntraced(function* (
           Context.add(Agent.Turns, {
             ...turns,
             call: (operation) => {
-              if (dies === "taking" && operation._tag === "consume")
-                process.kill(process.pid, "SIGKILL");
-              return turns.call(operation);
+              const die = Effect.sync(() => process.kill(process.pid, "SIGKILL"));
+              const asked = turns.call(operation);
+              if (operation._tag !== "consume") return asked;
+              if (dies === "taking") return Effect.andThen(die, Effect.never);
+              return dies === "taken"
+                ? Effect.andThen(asked, Effect.andThen(die, Effect.never))
+                : asked;
             },
           }),
         );
@@ -485,7 +524,7 @@ const projectSide = Effect.fnUntraced(function* (
     put(at("free"), "");
   });
   yield* turn(1);
-  if (until === 2) yield* Effect.andThen(waitFor("again"), turn(2)).pipe(Effect.forkScoped);
+  if (until !== 1) yield* Effect.andThen(waitFor("again"), turn(2)).pipe(Effect.forkScoped);
 });
 
 if (import.meta.main) {

@@ -14,12 +14,13 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Effect, Schema } from "effect";
 
 import { DOLLARS } from "./AgentsProcess.agent.test-support.ts";
-import { Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
+import { fillBook, Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
 import { database, put } from "./CI.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
 const usual = {
   hold: false,
+  gate: null,
   dies: null,
   restarts: [1000, 1000, 1000, 1000, 1000],
   until: null,
@@ -78,6 +79,7 @@ const world = Effect.gen(function* () {
       over: Effect.promise(() => ended),
       /** It is still there and does nothing more, not even with what already reached it. */
       freeze: Effect.sync(() => child.kill("SIGSTOP")),
+      thaw: Effect.sync(() => child.kill("SIGCONT")),
       kill: Effect.promise(() => {
         child.kill("SIGKILL");
         return ended;
@@ -88,6 +90,23 @@ const world = Effect.gen(function* () {
   const open = (...given: Parameters<typeof start>) => Effect.tap(start(...given), ({ up }) => up);
   /** How often the agent got a prompt, in all its lives. */
   const prompts = () => text("prompts").split("\n").filter(Boolean).length;
+  /** Whether a side saved a row like this one. Its file can be open meanwhile only if it is the agents process's. */
+  const rows = (file: "project.db" | "agents.db", stream: string, body: string) => {
+    const db = new DatabaseSync(at(file), { readOnly: true, timeout: 5000 });
+    try {
+      const query = "SELECT body FROM ledger_entries WHERE stream LIKE ? AND body LIKE ?";
+      return db.prepare(query).all(stream, "%" + body + "%");
+    } finally {
+      db.close();
+    }
+  };
+  const on = <A, E>(file: string, use: (ledger: Ledger["Service"]) => Effect.Effect<A, E>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const db = Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(at(file))));
+        return yield* use(yield* Ledger.pipe(Effect.provide(db)));
+      }),
+    );
   return {
     folder,
     start,
@@ -106,14 +125,19 @@ const world = Effect.gen(function* () {
       until("the agent's cost", () => text("told") !== ""),
     ),
     /** Whether the agents process saved that cost, in one of its streams or in any. */
-    costSaved: (stream = "%") => {
-      const db = new DatabaseSync(at("agents.db"), { readOnly: true, timeout: 5000 });
-      try {
-        const query = "SELECT 1 FROM ledger_entries WHERE stream LIKE ? AND body LIKE ?";
-        return !!db.prepare(query).get(stream, '%"amount":' + DOLLARS + "%");
-      } finally {
-        db.close();
-      }
+    costSaved: (stream = "%") => rows("agents.db", stream, '"amount":' + DOLLARS).length > 0,
+    /** How many prompts the agents process has taken over, and how many turns it saved the end of. */
+    admitted: () => rows("agents.db", "agents/queue/%", '"_tag":"prompt"').length,
+    ended: () => rows("agents.db", "%", '"reason":"end_turn"').length,
+    /** Old starts in the book of the agents process. It may not be open. */
+    old: (starts: number) => on("agents.db", (ledger) => fillBook(ledger, starts)),
+    /** The outcome of each answer that the agent's own steps took. Nobody may have the project open. */
+    taken: () => {
+      const last = /"last":\{"reference":"([^"]+)","outcome":"([a-z]+)"\}/gu;
+      const all = rows("project.db", "journal/%", '"last":{').flatMap(({ body }) =>
+        [...String(body).matchAll(last)].map(([, reference, outcome]) => [reference, outcome]),
+      );
+      return Object.values(Object.fromEntries(all)).sort();
     },
     /** The project was asked who may, in the middle of the agent's step. */
     handing: until("the hand-over", () => existsSync(at("held"))),
@@ -135,14 +159,11 @@ const world = Effect.gen(function* () {
         return now !== "" && is(JSON.parse(now));
       }),
     /** What is in the project's file. Nobody may have it open. */
-    saved: Effect.scoped(
-      Effect.gen(function* () {
-        const db = Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(at("project.db"))));
-        return yield* savedOn(yield* Ledger.pipe(Effect.provide(db)));
-      }),
-    ),
+    saved: on("project.db", savedOn),
     /** How long the last open took, in milliseconds. */
     took: () => Number(text("opened")),
+    /** How long the agents process took until its socket was open, the last time. */
+    listens: () => Number(text("listens")),
   };
 });
 /** Longer than anything that waits looks again, so whatever would come twice has come. */
@@ -405,6 +426,165 @@ it.live(
       yield* agents.kill;
       expect(w.prompts()).toBe(0);
       expect(yield* w.saved).toEqual({ told: [], answers: [] });
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+/** Where one of the two sides, or both, can be killed around one turn. The project is asked at two of them, and gives no answer. */
+const moments = {
+  "before the project says yes": "admit",
+  "while the agent works": null,
+  "after the turn ended and before the project knows": null,
+  "before the project takes the answer": "send",
+} as const;
+type Moment = keyof typeof moments;
+/** T3 and T5 hold the two that are not here. */
+const kills: Record<"the project" | "the agents process" | "both sides", readonly Moment[]> = {
+  "the project": ["before the project says yes", "before the project takes the answer"],
+  "the agents process": Object.keys(moments) as Moment[],
+  "both sides": Object.keys(moments) as Moment[],
+};
+for (const [who, when] of Object.entries(kills))
+  for (const moment of when)
+    it.live(
+      "T10 " +
+        who +
+        " killed " +
+        moment +
+        " and started again: one prompt, one answer that its step takes, one cost, and nobody opens the project once more",
+      () =>
+        Effect.gen(function* () {
+          const w = yield* world;
+          const gate = moments[moment];
+          const working = moment === "while the agent works";
+          let agents = yield* w.open("agents");
+          let project = yield* w.open("project", { gate });
+          if (gate === "admit") yield* w.handing;
+          else yield* w.prompted;
+          if (gate === "send") yield* Effect.andThen(w.answer, w.handing);
+          else if (working) yield* w.until("the saved cost", () => w.costSaved("agents/spending"));
+          else if (!gate) {
+            yield* project.freeze;
+            yield* w.answer;
+            yield* w.until("the saved end", () => w.ended() > 0);
+          }
+          if (who !== "the project") yield* agents.kill;
+          if (who !== "the agents process") yield* project.kill;
+          yield* w.answer;
+          // A project that lives on answers now, and nobody hears that.
+          yield* project.thaw;
+          yield* w.free;
+          if (who !== "the project") agents = yield* w.open("agents");
+          if (who !== "the agents process") project = yield* w.open("project");
+          yield* w.saves("the end", over);
+          yield* looks;
+          yield* project.kill;
+          yield* agents.kill;
+          expect(w.prompts()).toBe(1);
+          const outcome = working && who !== "the project" ? "stuck" : "ended";
+          const { told, answers } = yield* w.saved;
+          expect(answers).toEqual([outcome]);
+          expect(told.filter((one) => one !== "unknown").sort()).toEqual([
+            "cost " + DOLLARS,
+            outcome,
+          ]);
+          expect(w.taken()).toEqual([outcome]);
+        }).pipe(Effect.scoped),
+      90_000,
+    );
+
+for (const dies of ["taking", "taken"] as const)
+  it.live(
+    "T11 the project is killed while the agent's step takes its answer, " +
+      (dies === "taking" ? "before the agents process is asked" : "after it said yes") +
+      ": the step runs again before its agent is up, and takes it",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        const agents = yield* w.open("agents");
+        const project = yield* w.start("project", { dies });
+        yield* w.prompted;
+        yield* w.answer;
+        yield* project.over;
+        expect(w.taken()).toEqual([]);
+        const again = yield* w.open("project");
+        yield* looks;
+        yield* again.kill;
+        yield* agents.kill;
+        expect(w.taken()).toEqual(["ended"]);
+        expect(w.prompts()).toBe(1);
+        expect(yield* w.saved).toEqual(whole);
+      }).pipe(Effect.scoped),
+    90_000,
+  );
+
+it.live(
+  "T12 both sides are killed while one prompt runs and another of the same job waits, and the project asks before the new agents process is there: the waiting prompt runs once",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project");
+      yield* w.prompted;
+      yield* w.again;
+      yield* w.until("the second prompt", () => w.admitted() === 2);
+      yield* agents.kill;
+      yield* project.kill;
+      // It takes a while to read, so a socket that is open too early is asked meanwhile.
+      yield* w.old(3000);
+      yield* w.answer;
+      const after = yield* w.open("project");
+      const next = yield* w.open("agents");
+      yield* w.saves("both answers", ({ answers }) => answers.length > 1);
+      yield* looks;
+      yield* after.kill;
+      yield* next.kill;
+      expect([...(yield* w.saved).answers].sort()).toEqual(["ended", "stuck"]);
+      expect(w.taken()).toEqual(["ended", "stuck"]);
+      expect(w.prompts()).toBe(2);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+for (const busy of [false, true])
+  it.live(
+    "T13 somebody stops an agent and the project dies before the agents process hears of it: its harness ends once the project is back, " +
+      (busy ? "in the middle of a turn" : "after a turn"),
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        const agents = yield* w.open("agents");
+        const project = yield* w.open("project");
+        yield* w.prompted;
+        if (!busy) {
+          yield* w.answer;
+          yield* w.saves("the end", over);
+        }
+        // The call that says so is always lost here.
+        yield* w.stop;
+        yield* project.kill;
+        yield* Effect.sleep("3 seconds");
+        // Nobody can say yet that the agent is gone for good.
+        expect(w.agents()).toHaveLength(1);
+        const again = yield* w.open("project");
+        yield* w.until("the end of the harness", () => w.agents().length === 0);
+        yield* again.kill;
+        yield* agents.kill;
+        expect(w.prompts()).toBe(1);
+      }).pipe(Effect.scoped),
+    90_000,
+  );
+
+it.live(
+  "T14 with an old and big book and no project there, the agents process takes calls within five seconds",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* Effect.flatMap(w.open("agents"), ({ kill }) => kill);
+      yield* w.old(3000);
+      const agents = yield* w.open("agents");
+      expect(w.listens()).toBeLessThan(5000);
+      yield* agents.kill;
     }).pipe(Effect.scoped),
   90_000,
 );
