@@ -5,37 +5,51 @@ import { Arbitrary, Effect, Schema, Stream } from "effect";
 
 import * as deliver from "./deliver.fab.ts";
 
-it.effect("D6 type: the settled inputs and events, and a withdrawal names an account or null", () =>
-  Effect.gen(function* () {
-    const told = yield* Effect.fromResult(Program.inspect(deliver.declaration));
-    expect(told.name).toBe("deliver");
-    expect(Object.keys(told.inputs).sort()).toEqual(["@followed", "observe", "ready"]);
-    expect(told.inputs["@followed"]?.actions).toEqual([]);
-    for (const input of ["ready", "observe"])
-      expect(told.inputs[input]).toMatchObject({
-        fields: { commit: { type: "commit" } },
-        actions: [input],
+it.effect(
+  "D6 type: the settled inputs and events, a withdrawal names an account or null, and a failure one of two reasons",
+  () =>
+    Effect.gen(function* () {
+      const told = yield* Effect.fromResult(Program.inspect(deliver.declaration));
+      expect(told.name).toBe("deliver");
+      expect(Object.keys(told.inputs).sort()).toEqual(["@followed", "observe", "ready"]);
+      expect(told.inputs["@followed"]?.actions).toEqual([]);
+      for (const input of ["ready", "observe"])
+        expect(told.inputs[input]).toMatchObject({
+          fields: { commit: { type: "commit" } },
+          actions: [input],
+        });
+      expect(
+        Object.fromEntries(
+          Object.entries(told.events).map(([name, { fields }]) => [
+            name,
+            Object.keys(fields ?? {}),
+          ]),
+        ),
+      ).toEqual({
+        landed: ["commit"],
+        failed: ["why"],
+        replaced: ["commit"],
+        withdrawn: ["account"],
       });
-    expect(
-      Object.fromEntries(
-        Object.entries(told.events).map(([name, { fields }]) => [name, Object.keys(fields ?? {})]),
-      ),
-    ).toEqual({
-      landed: ["commit"],
-      failed: ["why"],
-      replaced: ["commit"],
-      withdrawn: ["account"],
-    });
-    expect(told.needs.map(({ operation }) => operation)).toEqual(["follow"]);
-    const { withdrawn } = deliver.declaration.events;
-    for (const [account, valid] of [
-      ["noor", true],
-      [null, true],
-      ["", false],
-      [undefined, false],
-    ] as const)
-      expect(Schema.is(withdrawn)({ account }), String(account)).toBe(valid);
-  }),
+      expect(told.needs.map(({ operation }) => operation)).toEqual(["follow"]);
+      const { withdrawn } = deliver.declaration.events;
+      for (const [account, valid] of [
+        ["noor", true],
+        [null, true],
+        ["", false],
+        [undefined, false],
+      ] as const)
+        expect(Schema.is(withdrawn)({ account }), String(account)).toBe(valid);
+      const { failed } = deliver.declaration.events;
+      for (const [why, valid] of [
+        ["conflict", true],
+        ["checks", true],
+        ["the queue refused it", false],
+        ["", false],
+        [undefined, false],
+      ] as const)
+        expect(Schema.is(failed)({ why }), String(why)).toBe(valid);
+    }),
 );
 
 type Look = deliver.Look;
@@ -50,8 +64,19 @@ const looks = (commit: string): readonly Look[] => [
   { _tag: "queued", commit, missing: [] },
   { _tag: "queued", commit, missing: [{ _tag: "proof" }] },
 ];
+/** Each way a delivery is over, with the event it leaves, if any. */
+const ends = (commit: string, account: string | null): readonly (readonly [Look, unknown])[] => [
+  [{ _tag: "landed", commit }, ["landed", { commit }]],
+  [{ _tag: "replaced", commit }, ["replaced", { commit }]],
+  [{ _tag: "withdrawn", account }, ["withdrawn", { account }]],
+  [{ _tag: "failed", why: "conflict" }, ["failed", { why: "conflict" }]],
+  [{ _tag: "failed", why: "checks" }, ["failed", { why: "checks" }]],
+  // The builder's own push said so itself.
+  [{ _tag: "own", commit }, undefined],
+];
 const upTo = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }));
-const kinds = ["ready", "observe", "look", "landed", "another commit", "another request"] as const;
+const overs = ["landed", "replaced", "withdrawn", "conflict", "checks", "own"] as const;
+const kinds = ["ready", "observe", "look", ...overs, "another commit", "another request"] as const;
 /** A move of each kind comes at least once in every run, after a first request. */
 const moves = Schema.Struct({
   kind: Schema.Literals(["look", ...kinds]),
@@ -65,9 +90,9 @@ const draws = {
 };
 const settings = { arbitrary: { seed: 3840, runs: runsFor({ fast: 30, full: 200 }) } };
 
-// Plants: ask again with nothing seen; tell a landed request again; take an answer that names another commit; keep only the newest request.
+// Plants: ask again with nothing seen; leave one end out of `isOver`; tell a request that is over again; tell `own`; take an answer that names another commit; keep only the newest request.
 it.effect.prop(
-  "D6 each look is kept and asked about again, `landed` leaves once for each request, and an answer for another commit or request changes nothing",
+  "D6 each look is kept and asked about again, each end leaves once for each request and our own push leaves nothing, and an answer for another commit or request changes nothing",
   draws,
   ({ first, rest }) =>
     Effect.gen(function* () {
@@ -76,15 +101,28 @@ it.effect.prop(
         Effect.sync(() => {
           did.push([what, body]);
         });
-      const ports = { follow: note("follow"), landed: note("landed") };
+      const ports = {
+        follow: note("follow"),
+        landed: note("landed"),
+        replaced: note("replaced"),
+        withdrawn: note("withdrawn"),
+        failed: note("failed"),
+      };
+      const isOver = ({ seen }: Question) => !!seen && !["waiting", "queued"].includes(seen._tag);
       /** Each request by its id: what was asked, and what it was last told. */
       const model = new Map<Question["id"], Question>();
       let state: ReadonlyArray<Question> = [];
-      const inOrder = [first, ...kinds.map((kind) => ({ ...first, kind })), ...rest];
+      // Each end meets a request that is still followed.
+      const each = kinds.flatMap((kind) => [
+        { ...first, kind: "ready", which: 0 } as const,
+        { ...first, kind, which: 0 },
+      ]);
+      const inOrder = [first, ...each, ...rest];
+      const left = new Set<string>();
       for (const [n, { kind, which, look: drawn, commit: c }] of inOrder.entries()) {
         const id = Program.DeliveryId.make("m" + n);
-        // A landed request is answered too, as a runner that starts again may do.
-        const all = [...model.values()];
+        // A request that is over is answered too, as a runner that starts again may do.
+        const all = [...model.values()].toReversed();
         const of = all[which % Math.max(1, all.length)];
         if (kind === "ready" || kind === "observe" || !of) {
           const _tag = kind === "observe" ? kind : "ready";
@@ -94,9 +132,10 @@ it.effect.prop(
           expect(did.splice(0), kind).toEqual([["follow", { id, message, seen: null }]]);
         } else {
           const { commit } = of.message.data;
-          const merge = { _tag: "landed", commit: commitOf(50 + n) } as const;
           const wrong = kind.startsWith("another");
-          const look = kind === "look" ? looks(commit)[drawn]! : merge;
+          const over = ends(commitOf(50 + n), n % 2 ? "noor" : null);
+          const end = over[wrong ? drawn : overs.findIndex((one) => one === kind)];
+          const look = kind === "look" ? looks(commit)[drawn]! : end![0];
           const before = state;
           state = yield* deliver.step(ports, state, {
             _tag: "Answered",
@@ -104,22 +143,22 @@ it.effect.prop(
             commit: kind === "another commit" ? commitOf(90) : commit,
             look,
           });
-          const isOver = of.seen?._tag === "landed";
-          if (isOver || kind === "another request") {
+          if (isOver(of) || kind === "another request") {
             expect(did.splice(0), kind).toEqual([]);
             expect(state).toEqual(before);
             continue;
           }
           const next = wrong ? of : { ...of, seen: look };
           model.set(of.id, next);
-          expect(did.splice(0), kind).toEqual([
-            kind === "landed" ? ["landed", { commit: merge.commit }] : ["follow", next],
-          ]);
+          const told = isOver(next) ? end![1] : ["follow", next];
+          expect(did.splice(0), kind).toEqual(told ? [told] : []);
+          if (isOver(next)) left.add(kind);
         }
-        const live = [...model.values()].filter(({ seen }) => seen?._tag !== "landed");
-        expect(state.filter(({ seen }) => seen?._tag !== "landed")).toEqual(live);
+        const live = [...model.values()].filter((one) => !isOver(one));
+        expect(state.filter((one) => !isOver(one))).toEqual(live);
         expect(state.at(-1)).toEqual([...model.values()].at(-1));
       }
+      expect([...left].sort()).toEqual([...overs].sort());
     }),
   settings,
 );
@@ -127,8 +166,11 @@ it.effect.prop(
 // Plants: show the first request; leave `seen` out of the question.
 it.effect.prop(
   "D6 the program shows the commit it was asked last and its look, and hands each answer's look back with the next question",
-  { drawn: Arbitrary.array(Arbitrary.schema(upTo(5)), { minLength: 1, maxLength: 6 }) },
-  ({ drawn }) =>
+  {
+    drawn: Arbitrary.array(Arbitrary.schema(upTo(5)), { minLength: 1, maxLength: 6 }),
+    end: Arbitrary.schema(upTo(5)),
+  },
+  ({ drawn, end }) =>
     Effect.gen(function* () {
       const program = yield* Effect.fromResult(
         Program.bind(
@@ -139,7 +181,7 @@ it.effect.prop(
       const calls: Parameters<deliver.Follow["Service"]["call"]>[0][] = [];
       const commit = commitOf(1);
       const message = { _tag: "ready", data: { commit } } as const;
-      const told = [...drawn.map((at) => looks(commit)[at]!), { _tag: "landed", commit } as const];
+      const told = [...drawn.map((at) => looks(commit)[at]!), ends(commit, "noor")[end]![0]];
       const first = { _tag: "observe", data: { commit: commitOf(2) } } as const;
       const shown = yield* Stream.fromIterable([first, null, ...told]).pipe(
         Stream.rechunk(1),

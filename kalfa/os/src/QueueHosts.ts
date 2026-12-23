@@ -6,7 +6,7 @@ import {
   RefRule,
   type RepositoryPath,
 } from "@kalfa/codehost";
-import type { PatchSets, Queue, RefRules } from "@kalfa/codehost/local";
+import type { PatchSets, Queue, RefRules, Withdrawn } from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as MergeCommit from "@kalfa/git/MergeCommit";
 import type * as Ref from "@kalfa/git/Ref";
@@ -24,10 +24,16 @@ type Change = ChangeRequest.ChangeRequest;
 /** Where the host has a change: what waits in its queue, or what it merged. */
 export interface Place {
   readonly change: Change;
-  /** The commit of the entry that waits, or none. */
-  readonly waiting: Option.Option<CommitId>;
+  /** The entry that waits, or none. */
+  readonly waiting: Option.Option<ChangeRequest.QueueEntry>;
   /** The commit the host merged, when it says so. A merged change can hold a later push, so its newest commit is no answer. */
   readonly merged: Option.Option<CommitId>;
+}
+
+/** One patch set of a change. */
+interface PatchSet {
+  readonly patchSet: number;
+  readonly commit: CommitId;
 }
 
 /** What a commit would change on its target branch now. */
@@ -38,7 +44,7 @@ export interface Landing {
 }
 
 /**
- * What asking a host to queue a change needs: reads, and the one writer that queues. It gives no way to review, to set a rule, to
+ * What asking a host to queue a change needs: reads, the one writer that queues and the one that takes out. It gives no way to review, to set a rule, to
  * merge, or to reach the repository, and only `Deliveries` uses it.
  */
 export class QueueHosts extends Context.Service<
@@ -53,11 +59,17 @@ export class QueueHosts extends Context.Service<
       commit: CommitId,
       states: "live" | "merged",
     ) => Effect.Effect<readonly Change[], Errors.ReadError>;
+    /** Every patch set of the change, oldest first, or none when there is no such change. */
+    readonly patchSets: (
+      change: Id,
+    ) => Effect.Effect<Option.Option<readonly PatchSet[]>, Errors.ReadError>;
     readonly rule: (
       repository: Path,
       target: Ref.BranchName,
     ) => Effect.Effect<Option.Option<RefRule.RefRule>, Errors.ReadError>;
     readonly place: (change: Id) => Effect.Effect<Option.Option<Place>, Errors.ReadError>;
+    /** Every entry of the change that was taken out. Read `place` first: an entry that leaves between the two reads still shows. */
+    readonly withdrawn: (change: Id) => Effect.Effect<readonly Withdrawn[], Errors.ReadError>;
     readonly landing: (
       repository: Path,
       target: Ref.BranchName,
@@ -76,6 +88,12 @@ export class QueueHosts extends Context.Service<
       CodeHost.QueueWriter["Service"],
       Errors.HostUnavailable | Errors.HostRefused
     >;
+    readonly withdrawer: (
+      repository: Path,
+    ) => Effect.Effect<
+      CodeHost.WithdrawWriter["Service"],
+      Errors.HostUnavailable | Errors.HostRefused
+    >;
   }
 >()("@kalfa/os/QueueHosts") {
   static readonly local = (
@@ -84,10 +102,14 @@ export class QueueHosts extends Context.Service<
     given: {
       readonly host: CodeHost.CodeHost["Service"];
       readonly patchSets: PatchSets["Service"];
-      readonly queue: Pick<Queue["Service"], "read" | "merged">;
+      readonly queue: Pick<Queue["Service"], "read" | "merged" | "withdrawn">;
       readonly rules: Pick<RefRules["Service"], "read">;
       readonly writer: Effect.Effect<
         CodeHost.QueueWriter["Service"],
+        Errors.HostUnavailable | Errors.HostRefused
+      >;
+      readonly withdrawer: Effect.Effect<
+        CodeHost.WithdrawWriter["Service"],
         Errors.HostUnavailable | Errors.HostRefused
       >;
     },
@@ -99,6 +121,7 @@ export class QueueHosts extends Context.Service<
       git,
       Effect.fail(new Errors.HostRefused({ reason: "grant" })),
     );
+    const elsewhere = Effect.fail(new Errors.HostRefused({ reason: "missing" }));
     const down = { GitUnavailable: unavailable, TimedOut: unavailable } as const;
     /** The last answer for each commit, while its target stands where it was: neither commit can change. */
     const known = new Map<CommitId, { readonly onto: CommitId; readonly landing: Landing }>();
@@ -156,6 +179,11 @@ export class QueueHosts extends Context.Service<
               );
         return yield* Effect.filter(yield* host.get(Read.Read.changeRequests(path, filter)), holds);
       }),
+      patchSets: (id) =>
+        Effect.map(
+          patchSets.read(id),
+          Option.map((sets) => sets.map(({ number, commit }) => ({ patchSet: number, commit }))),
+        ),
       rule: rules.read,
       // The host saves a merged change and its merged entry together, so the entry is read once the change is seen as merged.
       place: Effect.fnUntraced(function* (id) {
@@ -164,13 +192,13 @@ export class QueueHosts extends Context.Service<
         if (Option.isNone(change)) return Option.none();
         const isOver = Schema.is(ChangeRequest.Merged)(change.value);
         const merged = isOver ? yield* queue.merged(id) : Option.none();
-        const commitOf = Option.map(({ commit }: ChangeRequest.QueueEntry) => commit);
         return Option.some({
           change: change.value,
-          waiting: isOver ? Option.none() : commitOf(waiting),
-          merged: commitOf(merged),
+          waiting: isOver ? Option.none() : waiting,
+          merged: Option.map(merged, ({ commit }) => commit),
         });
       }),
+      withdrawn: queue.withdrawn,
       landing: Effect.fnUntraced(function* (path, target, commit) {
         const onto = yield* head(path, target);
         return Option.isSome(onto)
@@ -202,10 +230,8 @@ export class QueueHosts extends Context.Service<
           () => Effect.succeed(false),
         ),
       ),
-      writer: (path) =>
-        path === repository
-          ? given.writer
-          : Effect.fail(new Errors.HostRefused({ reason: "missing" })),
+      writer: (path) => (path === repository ? given.writer : elsewhere),
+      withdrawer: (path) => (path === repository ? given.withdrawer : elsewhere),
     });
   };
 }

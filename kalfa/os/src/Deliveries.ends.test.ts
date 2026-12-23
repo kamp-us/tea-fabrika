@@ -1,0 +1,546 @@
+// How a delivery ends without its own merge: another commit took its place, somebody took it out, or it can no longer merge.
+import { expect, it } from "@effect/vitest";
+import { ChangeRequest, Check, Read } from "@kalfa/codehost";
+import type { CommitId } from "@kalfa/git/CommitId";
+import { EntryId } from "@kalfa/ledger";
+import { Arbitrary, Effect, Option, Result, Schema } from "effect";
+
+import {
+  account,
+  ci,
+  depth,
+  draws,
+  landed,
+  pending,
+  proof,
+  queued,
+  rule,
+  stranger,
+  waiting,
+  world,
+} from "./Deliveries.test-support.ts";
+
+type World = Effect.Success<ReturnType<typeof world>>;
+type Site = Effect.Success<ReturnType<World["site"]>>;
+type Binding = ReturnType<World["bindingOf"]>;
+type Plan = Parameters<World["meet"]>[0];
+type Account = Parameters<World["takeOut"]>[3];
+const replaced = (commit: CommitId) => ({ _tag: "replaced", commit });
+const withdrawn = (name: string | null) => ({ _tag: "withdrawn", account: name });
+const checks = (...names: readonly string[]) => waiting({ _tag: "checks", names });
+const leaving = (commit: CommitId) => ({ ...queued(commit), missing: [proof] });
+
+let files = 0;
+/** An approved change, with a file that a push to `main` can be in conflict with. */
+const allowed = Effect.fnUntraced(function* (w: World) {
+  const file = "clash-" + ++files;
+  const at = yield* w.site({ [file]: "mine\n" });
+  yield* w.approve(at.change, at.c1);
+  return { ...at, file };
+});
+const headOf = (w: World) => Effect.map(w.headOf(w.main), (head) => head!);
+const isMerged = (w: World, commit: CommitId) =>
+  Effect.flatMap(headOf(w), (head) => Effect.orDie(w.git.isAncestor(commit, head)));
+/** Somebody moves `main` on. */
+const move = Effect.fnUntraced(function* (w: World, files: Parameters<World["commit"]>[1]) {
+  yield* w.push(w.main, yield* w.commit([yield* headOf(w)], files));
+});
+/** A push to the change's branch, as a person does it. */
+const pushOn = Effect.fnUntraced(function* (w: World, at: Site, on = at.c1) {
+  const next = yield* w.commit([on], { [`next-${at.n}`]: "next\n" });
+  yield* w.push(at.source, next);
+  return next;
+});
+/** The rows of one delivery, by their kind. */
+const rowsOf = (w: World, { request }: Binding) =>
+  Effect.map(w.rows, (all) =>
+    all
+      .filter(({ body }) => Schema.is(Schema.Struct({ request: Schema.Literal(request) }))(body))
+      .map(({ type }) => type),
+  );
+
+const ends = ["replaced", "own", "conflict", "checks", "closed"] as const;
+type End = (typeof ends)[number];
+/** Makes what ends the delivery happen, and says how it must end, what the host shows from then on, and how a person undoes it. */
+const strike = Effect.fnUntraced(function* (
+  w: World,
+  end: End,
+  at: Effect.Success<ReturnType<typeof allowed>>,
+) {
+  const back = w.push(at.source, at.c1);
+  if (end === "replaced" || end === "own") {
+    const next = yield* pushOn(w, at);
+    if (end === "own") yield* w.publish(at, next, { patchSet: 2 });
+    return { look: { _tag: end, commit: next }, over: {}, undo: back };
+  }
+  if (end === "conflict") {
+    yield* move(w, { [at.file]: "theirs\n" });
+    const undo = move(w, { [at.file]: undefined });
+    return { look: { _tag: "failed", why: end }, over: {}, undo };
+  }
+  if (end === "checks") {
+    yield* w.check(at.c1, "Failed");
+    return { look: { _tag: "failed", why: end }, over: {}, undo: w.check(at.c1) };
+  }
+  // The local host cannot close a change yet, so its answer is changed.
+  const over: NonNullable<Plan["over"]> = (hosts) => ({
+    place: (id) =>
+      Effect.map(
+        hosts.place(id),
+        Option.map((place) => {
+          if (!Schema.is(ChangeRequest.Open)(place.change)) return place;
+          const { _tag, ...fields } = place.change;
+          return { ...place, change: new ChangeRequest.Closed(fields) };
+        }),
+      ),
+  });
+  return { look: withdrawn(null), over: { over }, undo: Effect.void };
+});
+
+const merges = ["none", "whole", "before its move", "after its move", "late"] as const;
+const upTo = (maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
+
+// Plants: tell the end before the entry is out; save no `leaving`; take the reply of a withdrawal for the end; look at the place no more once
+// `leaving` is saved; end a saved `landed` a second time.
+it.effect.prop(
+  "RP2 replaced, a conflict, a red check, a closed change and our own push each end once, whatever is killed or lost, and `landed` is said exactly when c1 merged",
+  { ...draws, cut: upTo(30), step: upTo(30), lost: upTo(2) },
+  ({ cut, step, lost, ...draw }) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const seen = new Map<string, { killed: number; won: number; ended: number }>();
+      let turn = 0;
+      for (const end of ends)
+        for (const merge of merges) {
+          turn++;
+          const at = yield* allowed(w);
+          const b = w.bindingOf(at);
+          const name = `${end}, merge ${merge}, turn ${turn}`;
+          const count = seen.get(end) ?? { killed: 0, won: 0, ended: 0 };
+          seen.set(end, count);
+          w.meet({});
+          expect(yield* w.look(b), name).toEqual(queued(at.c1));
+          if (merge === "whole") expect(yield* w.merge, name).toBeDefined();
+          const half =
+            merge === "none" || merge === "whole"
+              ? undefined
+              : yield* w.mergeHalf(merge === "after its move");
+          const { look, over, undo } = yield* strike(w, end, at);
+          const lose = ([undefined, "landed", "never"] as const)[(lost + turn) % 3];
+          // The host's own process merges beside the look, at one of its calls.
+          let calls = 0;
+          const beside = (step + turn * 5) % 16;
+          const plan = (kill: number): Plan => ({
+            ...over,
+            kill,
+            ...(lose ? { loseOut: lose } : {}),
+            before: () =>
+              merge !== "none" && calls++ === beside ? Effect.asVoid(w.merge) : Effect.void,
+          });
+          // The first kill always lands: no first look ends in fewer calls.
+          for (const kill of [(cut + turn * 3) % 6, (cut + turn * 7) % 23]) {
+            w.meet(plan(kill));
+            if (pending(yield* Effect.exit(w.look(b)))) count.killed++;
+          }
+          if (merge === "late") yield* half!.late;
+          // A merge that is half done is settled once the target has moved on.
+          else if (half) yield* move(w, { ["on-" + at.n]: "on\n" });
+          const looks = [];
+          for (let n = 0; n < 5; n++) {
+            w.meet(over);
+            const shown = yield* w.look(b);
+            looks.push(shown._tag);
+            if (shown._tag !== "queued" && shown._tag !== "waiting") break;
+            // The place in the queue is still open: no end is said before it is known.
+            expect([queued(at.c1), leaving(at.c1)], name).toContainEqual(shown);
+            yield* w.merge;
+          }
+          const won = yield* isMerged(w, at.c1);
+          if (won) count.won++;
+          else count.ended++;
+          const last = yield* w.look(b);
+          expect(looks.at(-1), `${name}: ${looks.join()}`).toBe(last._tag);
+          if (won) expect(last._tag, name).toBe("landed");
+          else expect(last, name).toEqual(look);
+          const rows = yield* rowsOf(w, b);
+          const tally = (type: string) => rows.filter((each) => each === type).length;
+          expect([tally("landed"), tally("left")], name).toEqual(won ? [1, 0] : [0, 1]);
+          expect(tally("leaving"), name).toBeLessThanOrEqual(1);
+          expect(tally("asked"), name).toBe(1);
+          // What ended it is undone, and still nothing merges.
+          yield* undo;
+          w.meet({});
+          for (const _again of [1, 2]) {
+            expect(yield* w.look(b), name).toEqual(last);
+            yield* w.merge;
+          }
+          expect(yield* isMerged(w, at.c1), name).toBe(won);
+          expect([w.sends(), w.outs()], name).toEqual([0, 0]);
+        }
+      for (const [end, { killed, won, ended }] of seen)
+        for (const [what, times] of Object.entries({ killed, won, ended }))
+          expect(times, `${end} ${what}`).toBeGreaterThan(0);
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plants: let `admit` pass over a saved `leaving`; save `leaving` though a new try came; save it on what `madeBy` said before; save `left` beside a
+// `landed`.
+it.effect.prop(
+  "RP2 of two looks at once, no request follows an end, no end forgets a request, and none is told on rows that changed",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      /** Runs this once, just before the `nth` of these calls of the outer look. */
+      const once = (at: string, inner: Effect.Effect<void>, nth = 1) => {
+        let began = false;
+        w.meet({
+          before: (call, times) => {
+            if (began || call !== at || times !== nth) return Effect.void;
+            began = true;
+            return inner;
+          },
+        });
+      };
+      // The outer look is about to ask as the inner one ends the delivery.
+      const one = yield* allowed(w);
+      const b1 = w.bindingOf(one);
+      let next = one.c1;
+      const inner = Effect.gen(function* () {
+        next = yield* pushOn(w, one);
+        expect(yield* Effect.orDie(w.look(b1))).toEqual(replaced(next));
+      });
+      once("writer", inner);
+      expect(pending(yield* Effect.exit(w.look(b1)))).toBe(true);
+      expect(w.sends()).toBe(0);
+      expect(yield* rowsOf(w, b1)).toEqual(["found", "leaving", "left"]);
+      expect(yield* w.look(b1)).toEqual(replaced(next));
+
+      // The outer look is about to end it as the push is undone and the inner one asks.
+      const file = ".github/two.yaml";
+      const two = { ...(yield* w.site({ [file]: "on: push\n" })), file };
+      const b2 = w.bindingOf(two);
+      w.meet({});
+      yield* w.look(b2);
+      yield* pushOn(w, two);
+      yield* w.approve(two.change, two.c1);
+      const asks = Effect.gen(function* () {
+        yield* w.push(two.source, two.c1);
+        expect(yield* Effect.orDie(w.look(b2))).toEqual(queued(two.c1));
+      });
+      once("ledger", asks, 3);
+      expect(pending(yield* Effect.exit(w.look(b2)))).toBe(true);
+      expect(yield* rowsOf(w, b2)).toEqual(["found", "asked", "answered"]);
+      expect(yield* w.look(b2)).toEqual(queued(two.c1));
+      const m2 = yield* w.merge;
+      expect(m2).toBeDefined();
+      expect(yield* w.look(b2)).toEqual(landed(m2));
+
+      // Our own job sends one more push just then: what it pushes is on its way.
+      const three = yield* allowed(w);
+      const b3 = w.bindingOf(three);
+      w.meet({});
+      yield* w.look(b3);
+      const theirs = yield* pushOn(w, three);
+      let own: Effect.Success<ReturnType<World["publish"]>> | undefined;
+      const opens = Effect.gen(function* () {
+        own = yield* w.publish(three, yield* w.commit([theirs], { own: "own\n" }));
+      });
+      once("ledger", opens, 3);
+      expect(pending(yield* Effect.exit(w.look(b3)))).toBe(true);
+      expect(yield* rowsOf(w, b3)).not.toContain("leaving");
+      expect(yield* w.look(b3)).toEqual(waiting({ _tag: "commit" }));
+      yield* own!.answer("moved");
+      expect(yield* w.look(b3)).toEqual(replaced(theirs));
+
+      // The outer look has seen that nothing merged, and then the push is undone and somebody else's entry merges c1.
+      const four = yield* allowed(w);
+      const b4 = w.bindingOf(four, "observe");
+      w.meet({});
+      yield* w.look(b4);
+      yield* pushOn(w, four);
+      let m4: Effect.Success<World["merge"]>;
+      const lands = Effect.gen(function* () {
+        yield* w.push(four.source, four.c1);
+        yield* w.enqueue(four.change, four.c1);
+        m4 = yield* w.merge;
+        expect(yield* Effect.orDie(w.look(b4))).toEqual(landed(m4));
+      });
+      once("ledger", lands, 5);
+      const slower = yield* w.look(b4);
+      expect(m4).toBeDefined();
+      expect(slower).toEqual(landed(m4));
+      expect(yield* rowsOf(w, b4)).toEqual(["found", "leaving", "landed"]);
+    }),
+  depth,
+);
+
+// Plants: leave the entry in the queue; tell a `ready` that was replaced that c1 is back.
+it.effect.prop(
+  "RP3 replaced and then pushed back to c1, nothing merges until a new `ready` asks, and that one lands once",
+  { ...draws, early: Arbitrary.schema(Schema.Boolean) },
+  ({ early, ...draw }) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at);
+      w.meet({});
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      const next = yield* pushOn(w, at);
+      // The push may be undone before the entry is out, but after the end is saved.
+      w.meet(early ? { loseOut: "never" } : {});
+      expect(yield* w.look(b)).toEqual(early ? leaving(at.c1) : replaced(next));
+      yield* w.push(at.source, at.c1);
+      w.meet({});
+      expect(yield* w.look(b)).toEqual(replaced(next));
+      expect(yield* w.merge).toBeUndefined();
+      expect(yield* w.look(b)).toEqual(replaced(next));
+      expect(w.sends()).toBe(0);
+      const again = w.bindingOf(at, "ready", { request: EntryId.make("again" + at.n) });
+      expect(yield* w.look(again)).toEqual(queued(at.c1));
+      expect(w.sends()).toBe(1);
+      const m1 = yield* w.merge;
+      expect(m1).toBeDefined();
+      expect(yield* w.look(again)).toEqual(landed(m1));
+      expect(yield* w.look(b)).toEqual(replaced(next));
+    }),
+  depth,
+);
+
+// Plant: leave a request with no answer out of `out`.
+it.effect.prop(
+  "RP4 a `ready` whose request has no answer is replaced, and the request that arrives after that makes no entry",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at);
+      w.meet({ lose: "never" });
+      for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(waiting(proof));
+      const next = yield* pushOn(w, at);
+      w.meet({});
+      expect(yield* w.look(b)).toEqual(replaced(next));
+      yield* w.push(at.source, at.c1);
+      const answers = yield* w.arrive;
+      expect(answers).toHaveLength(2);
+      for (const answer of answers) expect(String(answer)).toContain("EntryWithdrawn");
+      expect(yield* w.requestOf(at.change)).toBeUndefined();
+      expect(yield* w.merge).toBeUndefined();
+      expect(yield* w.look(b)).toEqual(replaced(next));
+    }),
+  depth,
+);
+
+const bot = account(7, "bot", "bot");
+/** Who takes an entry out, and the name the event gives. */
+const takers: readonly (readonly [string, Account, string | null])[] = [
+  ["a named account", stranger, "stranger"],
+  ["nobody known", stranger, null],
+  ["our own bot, for another job", bot, "bot"],
+  ["an account without a name", account(9, ""), null],
+];
+
+// Plants: tell a withdrawal of our bot's as our own; look at every withdrawal of the change; take the last of them; save no `saw`; read none
+// from `AlreadyQueued`; pass an empty name on.
+it.effect.prop(
+  "RP5 an entry that somebody took out ends each delivery that followed it with who did it or null, and one from before ends nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const [who, by, name] of takers)
+        for (const kind of ["ready", "observe", "ready behind another", "ready beaten"] as const) {
+          const at = yield* allowed(w);
+          const label = `${kind}, ${who}`;
+          // One that was taken out before this delivery began, by someone else.
+          yield* w.enqueue(at.change, at.c1, "old" + at.n);
+          yield* w.takeOut(at.change, at.c1, "old" + at.n, account(5, "old"));
+          const b = w.bindingOf(at, kind === "observe" ? kind : "ready");
+          const out = Effect.gen(function* () {
+            const entry = (yield* w.requestOf(at.change))!;
+            yield* w.takeOut(at.change, at.c1, entry, by);
+            if (who === "nobody known") w.forget(entry);
+          });
+          w.meet({});
+          if (kind === "observe") expect(yield* w.look(b), label).toEqual(waiting());
+          if (kind === "ready beaten") {
+            // Another entry gets there between the look and the request, and is gone before the next look.
+            w.meet({
+              before: (call, nth) =>
+                call === "send"
+                  ? Effect.asVoid(w.enqueue(at.change, at.c1))
+                  : call === "entry" && nth === 2
+                    ? Effect.scoped(out)
+                    : Effect.void,
+            });
+          } else {
+            if (kind !== "ready") yield* w.enqueue(at.change, at.c1);
+            expect(yield* w.look(b), label).toEqual(queued(at.c1));
+            yield* out;
+          }
+          // Another one that this delivery never saw came and went.
+          if (kind !== "ready beaten") {
+            yield* w.enqueue(at.change, at.c1, "unseen" + at.n);
+            yield* w.takeOut(at.change, at.c1, "unseen" + at.n, account(6, "unseen"));
+          }
+          for (const _again of [1, 2]) expect(yield* w.look(b), label).toEqual(withdrawn(name));
+          expect(yield* w.merge, label).toBeUndefined();
+          const asks = { ready: 1, observe: 0, "ready behind another": 0, "ready beaten": 1 };
+          expect(
+            (yield* rowsOf(w, b)).filter((type) => type === "asked"),
+            label,
+          ).toHaveLength(asks[kind]);
+        }
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plant: ask again when the host says that the entry was taken out.
+it.effect.prop(
+  "RP5 a `ready` whose entry was taken out saves no new try at any later look",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at);
+      w.meet({});
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      yield* w.takeOut(at.change, at.c1, (yield* w.requestOf(at.change))!, stranger);
+      const tries = yield* w.tries;
+      for (const _again of [1, 2, 3, 4]) yield* Effect.exit(w.look(b));
+      expect(yield* w.tries).toBe(tries);
+      expect(w.sends()).toBe(1);
+    }),
+  depth,
+);
+
+// Plants: take every check that has not passed for a red one; judge a red check before the queue, or on an entry that is not ours.
+it.effect.prop(
+  "RP7 a check that runs or was never seen is a wait, and a red one ends only a delivery that is queued by its own request",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const extra = Check.CheckName.make("extra");
+      for (const [name, state, red] of [
+        ["running", "Pending", false],
+        ["none", "None", false],
+        ["passed", "Passed", false],
+        ["red", "Failed", true],
+        ["never seen", undefined, false],
+      ] as const) {
+        const become = (at: Site) =>
+          state ? w.check(at.c1, state) : w.setRule({ ...rule, checks: [ci, extra] });
+        // Before the queue.
+        const early = yield* allowed(w);
+        yield* become(early);
+        w.meet({});
+        const wait = state === "Passed" ? queued(early.c1) : checks(state ? ci : extra);
+        for (const _again of [1, 2]) expect(yield* w.look(w.bindingOf(early)), name).toEqual(wait);
+        yield* w.setRule(rule);
+        // In the queue, by our own request, by a person's, and as `observe` sees it.
+        const own = yield* allowed(w);
+        const hand = yield* allowed(w);
+        yield* w.enqueue(hand.change, hand.c1);
+        const all = [
+          [own, w.bindingOf(own), red],
+          [hand, w.bindingOf(hand), false],
+          [own, w.bindingOf(own, "observe"), false],
+        ] as const;
+        for (const [at, b] of all) expect(yield* w.look(b), name).toEqual(queued(at.c1));
+        for (const at of [own, hand]) yield* become(at);
+        // The one that only follows looks first, while the entry is still there.
+        for (const [at, b, ends] of all.toReversed())
+          expect(yield* w.look(b), name).toEqual(
+            ends ? { _tag: "failed", why: "checks" } : queued(at.c1),
+          );
+        yield* w.setRule(rule);
+      }
+    }),
+  depth,
+);
+
+// Plants: judge the first of several; wait for a change whose newest commit is c1; end a delivery that never followed the change.
+it.effect.prop(
+  "RP5 a `ready` or an `observe` that comes after the push is replaced when one open change held its commit, or ends as our own, and waits when two did",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const kind of ["ready", "observe"] as const) {
+        const at = yield* allowed(w);
+        w.meet({});
+        const next = yield* pushOn(w, at);
+        const second = yield* w.site(undefined, at.c1);
+        const other = yield* pushOn(w, second);
+        // The host records each push at its next read.
+        for (const { change } of [at, second])
+          yield* Effect.orDie(w.host.get(Read.Read.changeRequest(change)));
+        expect(yield* w.look(w.bindingOf(at, kind))).toEqual(waiting({ _tag: "commit" }));
+        // One of the two lands with its later commit.
+        yield* w.check(other);
+        yield* w.approve(second.change, other);
+        yield* w.enqueue(second.change, other);
+        expect(yield* w.merge).toBeDefined();
+        expect(yield* w.look(w.bindingOf(at, kind))).toEqual(replaced(next));
+        expect([w.sends(), w.outs()]).toEqual([0, 0]);
+        // The same when our own job pushed. While that push has no answer, nobody can say whose it is.
+        const mine = yield* allowed(w);
+        const later = yield* w.commit([mine.c1], { own: "own\n" });
+        const push = yield* w.publish(mine, later);
+        yield* w.push(mine.source, later);
+        // The host records it at its next read, and c1 is an older patch set by the first look.
+        yield* Effect.orDie(w.host.get(Read.Read.changeRequest(mine.change)));
+        w.meet({});
+        const b = w.bindingOf(mine, kind);
+        for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+        yield* push.answer({ patchSet: 2 });
+        expect(yield* w.look(b)).toEqual({ _tag: "own", commit: later });
+        expect([w.sends(), w.outs()]).toEqual([0, 0]);
+      }
+    }),
+  depth,
+);
+
+// Plants: judge while our own request is open; take a push at its word, for its sender or for this very process.
+it.effect.prop(
+  "RP1 a push of our own job ends the delivery without a word once it is answered, and the entry of c1 comes out",
+  { ...draws, moved: Arbitrary.schema(Schema.Boolean) },
+  ({ moved, ...draw }) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at);
+      w.meet({});
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      const next = yield* w.commit([at.c1], { own: "own\n" });
+      const push = yield* w.publish(at, next);
+      yield* w.push(at.source, next);
+      for (const _again of [1, 2]) {
+        expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+        expect(w.outs()).toBe(0);
+      }
+      yield* push.answer(moved ? "moved" : { patchSet: 2 });
+      expect(yield* w.look(b)).toEqual({ _tag: "own", commit: next });
+      expect(yield* w.requestOf(at.change)).toBeUndefined();
+      expect(w.outs()).toBe(1);
+
+      // A push that names a job is that job's only when its sender sits inside, and ours only when this process does too.
+      for (const isUs of [true, false]) {
+        const other = yield* allowed(w);
+        const c = w.bindingOf(other, "ready", {
+          within: (_view, _job, process) => Result.succeed((process === other.job.id) === isUs),
+        });
+        w.meet({});
+        expect(yield* w.look(c)).toEqual(queued(other.c1));
+        const taken = yield* pushOn(w, other);
+        yield* w.publish(other, taken, { patchSet: 2 });
+        expect(yield* w.look(c)).toEqual(replaced(taken));
+      }
+    }),
+  depth,
+);

@@ -263,6 +263,49 @@ export const pushedTo = (
     return { pushes, first };
   });
 
+/**
+ * Who made the patch set that holds `commit`, by the saved rows: a push of the job that `isOurs` accepts, or somebody outside it. The host
+ * account says nothing, since every job may push as the same one. `sets` are all of the change's, read before the rows: a push of ours has
+ * its `asked` row before it writes. Unsure while such a push on this branch has no answer, and for a commit that no set holds.
+ */
+export const madeBy = <E>(
+  view: View,
+  at: Pick<Place, "project" | "repository" | "branch"> & {
+    readonly change: typeof ChangeRequest.ChangeNumber.Type;
+    readonly sets: readonly { readonly patchSet: number; readonly commit: CommitId }[];
+    readonly commit: CommitId;
+  },
+  isOurs: (job: string, issuer: typeof Process.Id.Type) => Result.Result<boolean, E>,
+) =>
+  Result.gen(function* () {
+    const set = at.sets.findLast(({ commit }) => commit === at.commit);
+    if (!set) return "unsure" as const;
+    const isFirst = at.sets.find(({ commit }) => commit === at.commit) === set;
+    const requests = new Map<string, From & { settled: boolean; answer?: Answer }>();
+    for (const { row, from } of yield* requested(view, at)) {
+      if (row.branch !== at.branch) continue;
+      const key = JSON.stringify([row.name, row.id, row.request]);
+      const one = requests.get(key) ?? { ...from, settled: false };
+      requests.set(key, one);
+      if (Row.guards.settled(row) && row.commit === at.commit) one.settled = true;
+      if (Row.guards.answered(row)) one.answer = row.answer;
+    }
+    let made = false;
+    for (const { job, issuer, settled, answer } of requests.values()) {
+      const isPushed = answer && Answer.guards.pushed(answer);
+      const isMade = isPushed
+        ? answer.change === at.change &&
+          answer.patchSet === set.patchSet &&
+          answer.commit === at.commit
+        : // One that ended early names no set. The commit it left is its own where the change first held it.
+          settled && isFirst;
+      if ((answer && !isMade) || !(yield* isOurs(job, issuer))) continue;
+      if (!answer) return "unsure" as const;
+      made = true;
+    }
+    return made ? ("ours" as const) : ("outside" as const);
+  });
+
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */
 function standing(found: readonly Row[], at: Place) {
   const open = new Set<EntryId>();
