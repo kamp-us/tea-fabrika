@@ -91,7 +91,10 @@ class Watch {
 const defectClass = (cause: Cause.Cause<unknown>): string =>
   classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
-/** Runs a stream with exactly the context `f` makes. `Stream.updateContext` would add it to the one around the stream. */
+/**
+ * Runs a stream with exactly the context `f` makes, and closes its scope with that too. `Stream.updateContext` would add it to the one around
+ * the stream.
+ */
 const within =
   (f: Replacement["goesOnWith"]) =>
   (
@@ -101,7 +104,12 @@ const within =
     const inside = Effect.updateContext(
       f as (life: Context.Context<never>) => Context.Context<unknown>,
     ) as <A, E>(effect: Effect.Effect<A, E, unknown>) => Effect.Effect<A, E, unknown>;
-    return Stream.fromPull(Effect.map(inside(Stream.toPull(stream)), inside));
+    const pulled = Effect.gen(function* () {
+      const scope = yield* Scope.fork(yield* Effect.scope);
+      const pull = yield* Stream.toPull(stream).pipe(Scope.provide(scope));
+      return Effect.onError(pull, (cause) => Scope.close(scope, Pull.doneExitFromCause(cause)));
+    });
+    return Stream.fromPull(Effect.map(inside(pulled), inside));
   };
 
 /**

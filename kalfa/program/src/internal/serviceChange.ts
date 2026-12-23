@@ -184,7 +184,11 @@ export const turn = Effect.fnUntraced(function* (
         const args = yield* restore;
         if (!(yield* fits(parts, next, opened, model, entries, first, start.id, lookup))) return;
         return { args, parts: { ...next, init: undefined }, policy, build, restore, goesOnWith };
-      }).pipe(Effect.provideContext(runtime)),
+      }).pipe(
+        Effect.scoped,
+        // In place of what is around this, which is the version that still runs.
+        Effect.updateContext<never, unknown>(() => runtime),
+      ),
     );
     if (Exit.isFailure(checked)) return false;
     replacement = checked.value;
