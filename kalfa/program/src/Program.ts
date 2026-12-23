@@ -86,10 +86,22 @@ export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 /** Text containing a non-whitespace character. Preserves the text as supplied. */
 export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
 
-/** An actor's name, as a line gives it with `@`: `--by @scribe` is `{ name: "scribe" }`. Plain text does not fit. */
-export const ActorName = Schema.declare(Schema.is(Schema.Struct({ name: Schema.NonEmptyString })), {
-  identifier: "ActorName",
+const Actor = Schema.Struct({
+  name: Schema.NonEmptyString,
+  to: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.NonEmptyString,
+      id: Schema.NonEmptyString,
+      computer: Schema.NonEmptyString,
+      room: Schema.NonEmptyString,
+    }),
+  ),
 });
+/**
+ * An actor's name, as a line gives it with `@`: `--by @scribe` is `{ name: "scribe" }`. Plain text does not fit.
+ * A host that looked the name up adds `to`, the process it meant then.
+ */
+export const ActorName = Schema.declare(Schema.is(Actor), { identifier: "ActorName" });
 
 const retryDelay = Schedule.min([
   Schedule.exponential("100 millis", 1.5),
