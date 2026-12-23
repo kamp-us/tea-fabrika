@@ -3,6 +3,7 @@ import { Ledger, RemoteLedger, StorageFailed, Unreachable, type Entry } from "@k
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
+  Cause,
   Context,
   Deferred,
   Effect,
@@ -193,8 +194,12 @@ export const comes = <A, E, R, E2 = never, R2 = never>(
     for (;;) {
       const found = yield* look;
       if (Option.isSome(found)) return found.value;
-      if (performance.now() > limit)
-        return yield* Effect.die(new Error(`waited 40 seconds for ${what}${yield* seen}`));
+      if (performance.now() > limit) {
+        const there = yield* Effect.catchCause(seen, (cause) =>
+          Effect.succeed("\nand what was there cannot be read: " + Cause.pretty(cause)),
+        );
+        return yield* Effect.die(new Error(`waited 40 seconds for ${what}${there}`));
+      }
       yield* turn;
       yield* Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
     }
