@@ -54,6 +54,8 @@ export interface Paths extends Script {
 interface Connection {
   readonly paths: Paths;
   readonly bindings?: ReadonlyMap<string, string>;
+  /** The program behind each role, where a start may choose another one than the file was checked with. Its lines must fit this one too. */
+  readonly programs?: ReadonlyMap<string, Selection>;
   /** The running process whose lines these are. Another connection may name it as one of its roles. */
   readonly process?: string;
   readonly counts?: readonly {
@@ -547,14 +549,15 @@ function startsOf(connections: readonly Connection[]) {
   const running = new Map(
     connections.flatMap(({ process }, i) => (process === undefined ? [] : [[process, i] as const])),
   );
-  const starts = connections.map(({ process, bindings }, index) => {
+  const starts = connections.map(({ process, bindings, programs }, index) => {
     const key = process === undefined ? root(index) : "process/" + process;
     const roles: Roles = (role) => {
       const id = bindings?.get(role);
       if (id === undefined) return apart(key)(role);
       const at = running.get(id);
       const own = "process/" + id;
-      return { key: own, known: true, roles: at === undefined ? apart(own) : starts[at]!.roles };
+      const inner = at === undefined ? apart(own) : starts[at]!.roles;
+      return { key: own, selected: programs?.get(role), known: true, roles: inner };
     };
     return { key, roles };
   });

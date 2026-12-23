@@ -322,6 +322,21 @@ export const typedIn = (
     return left.length ? room.connections(new Set(left)) : [];
   });
 
+/** The program behind each role as it runs now. A start file may have chosen another one than the script was checked with. */
+const programsOf = (tx: Transaction, host: Reading, borrowed: readonly Borrowed[]) =>
+  new Map(
+    borrowed.flatMap((b) => {
+      if (b._tag !== "process") return [];
+      const found = registered(tx, b.to);
+      const start = found.effective(found.original!);
+      const program = host.executable(start);
+      const declaration = program && Program.binding(program).declaration;
+      if (!declaration) return [];
+      const paths = host.contractOf(program)?.paths;
+      const { program: registration, version = "" } = start;
+      return [[b.role, { registration, version, declaration, ...(paths && { paths }) }] as const];
+    }),
+  );
 /**
  * Save where a script listens and to whom, before its first step starts, or find it saved. The first of two scripts that would make a loop
  * together is saved, and the second one sees it here and is refused.
@@ -343,8 +358,9 @@ export const listen = (
     const near = beside(tx, host, [job, ...lent], start.id);
     const existing = [...near.jobs, ...typedIn(near)];
     const bindings = bindingsOf(borrowed);
-    const checked = checkPaths(paths, { process: start.id, bindings, existing });
-    if (existing.length && Result.isFailure(checked)) return Result.fail(checked.failure);
+    const programs = programsOf(tx, host, borrowed);
+    const checked = checkPaths(paths, { process: start.id, bindings, programs, existing });
+    if (Result.isFailure(checked)) return Result.fail(checked.failure);
   }
   const first = root ? registered(tx, root).original! : start;
   const body = Listening.make({
