@@ -123,12 +123,17 @@ const files = (
     changed = [],
     asks = names[0],
     work = () => Effect.void,
+    first = Effect.void,
+    serve = false,
     build = 0,
   }: {
     /** The programs that have another version in this build. */
     readonly changed?: readonly string[];
     readonly asks?: string | undefined;
     readonly work?: DoesWork | undefined;
+    readonly first?: Effect.Effect<void> | undefined;
+    /** The other programs say that they answer the needs, which a script checks before it takes one. */
+    readonly serve?: boolean;
     readonly build?: number;
   } = {},
 ) => {
@@ -183,6 +188,7 @@ const files = (
       ...common,
       inputs: { work: Work.annotate({ actions: [] }) },
       outputs: { seen: Schema.Int },
+      ...(serve && name !== asks && { provides: mine.map(({ contract }) => contract) }),
       needs:
         name === asks
           ? [...mine]
@@ -214,9 +220,12 @@ const files = (
           }),
       },
     };
-    const began = Effect.sync(() => {
-      seen.inits.push(name);
-    });
+    const began = Effect.andThen(
+      Effect.sync(() => {
+        seen.inits.push(name);
+      }),
+      name === asks ? first : Effect.void,
+    );
     const implementation =
       acting && acting.by !== "init"
         ? Program.implement(declaration, {
@@ -259,6 +268,8 @@ export const lab = Effect.fnUntraced(function* (
     readonly script?: string;
     /** What the first program does with each message, beside the rest. `build` says which installed build did it. */
     readonly work?: DoesWork;
+    /** What the program with the needs does first in its init. */
+    readonly first?: Effect.Effect<void>;
   },
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
@@ -271,6 +282,8 @@ export const lab = Effect.fnUntraced(function* (
     files(seen, names, mine, options.own, options.apart, {
       asks: options.asks,
       work: options.work,
+      first: options.first,
+      serve: options.script !== undefined,
       ...build,
     });
   const made = filesOf();
@@ -336,7 +349,8 @@ export const lab = Effect.fnUntraced(function* (
   const ledger = yield* cut(f.ledger);
   const root = id();
   const computer = { _tag: "project", project: f.project, place: f.computer } as const;
-  const state = { available: true };
+  /** With `more`, a provider that a line names has a part that no program lists. */
+  const state = { available: true, more: false };
   const provider = (by: string, role: string) => ({
     call: (input: unknown) =>
       Effect.gen(function* () {
@@ -443,7 +457,11 @@ export const lab = Effect.fnUntraced(function* (
         supply: (choice, contract) => {
           const bound = choice.bindings.find(({ role }) => role === contract.role);
           return bound && options.serving?.includes(bound.name)
-            ? { ...provider(bound.id, contract.role), contract }
+            ? {
+                ...provider(bound.id, contract.role),
+                contract,
+                ...(state.more && { more: provider(bound.id, contract.role) }),
+              }
             : undefined;
         },
         catalog: rooms.installed,
