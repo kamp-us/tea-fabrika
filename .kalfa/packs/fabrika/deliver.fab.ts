@@ -86,6 +86,35 @@ const Look = Schema.TaggedUnion({
 export type Look = typeof Look.Type;
 export const isSameLook = Schema.toEquivalence(Look);
 
+/** The names of all missing checks, or none of them when one is no plain name: a host can call a check anything. */
+const checkNames = (names: readonly string[]) =>
+  names.length > 0 && names.every((name) => /^[A-Za-z0-9][\w.-]{0,99}$/u.test(name))
+    ? ": " + names.join(", ")
+    : "";
+/**
+ * Each thing as a person reads it after "Waiting for" in the job list. A path, an account or the rule itself can be of a repository that the
+ * reader may not see. A queued commit has no line here: it waits for its turn, and not for a person.
+ */
+const waitWords = (look: Look | null): readonly string[] =>
+  look?._tag === "waiting"
+    ? look.missing.map(
+        Missing.match({
+          rule: () => "a merge rule that names who reviews changes to CI",
+          commit: () => "an open change request whose newest commit is this one",
+          merge: () => "the conflict with the target branch to be fixed",
+          checks: ({ names }) => "required checks to pass" + checkNames(names),
+          review: ({ person }) =>
+            person ? "a review by a person the merge rule names" : "a review the merge rule counts",
+          proof: () => "the code host to confirm what became of this change",
+          permission: () => "the right to queue changes here",
+          other: ({ merged }) =>
+            merged
+              ? "a change request with this commit, since another one merged"
+              : "the queue to finish with another commit of this change",
+        }),
+      )
+    : [];
+
 /** The request in the shape it was sent in. */
 const Message = Schema.TaggedUnion({ ready: { data: CommitBody }, observe: { data: CommitBody } });
 type Message = typeof Message.Type;
@@ -186,8 +215,8 @@ export const declaration = Program.make("deliver", {
     "@followed": followed.answer.annotate({ actions: [] }),
   },
   events,
-  /** The commit asked for last, and where it stands. */
-  outputs: { commit: Schema.NullOr(Commit), look: Schema.NullOr(Look) },
+  /** The commit asked for last, and where it stands, with what it lacks while it waits. */
+  outputs: { commit: Schema.NullOr(Commit), look: Program.sayWait(Schema.NullOr(Look), waitWords) },
   startup: { actions: [] },
   needs: [{ service: Follow, contract: follow }],
 });
