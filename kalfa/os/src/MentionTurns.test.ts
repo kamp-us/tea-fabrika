@@ -841,6 +841,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* talk(draw);
       for (const text of ["one", "two"]) yield* f.ask(text + draw.text);
+      const me = yield* f.reader();
       // The host of the agent's process writes its takes whenever it gets to them.
       const saved = Effect.map(f.everything, (rows) =>
         rows.filter(({ stream }) => stream !== "os/takes"),
@@ -849,7 +850,8 @@ it.effect.prop(
       for (const away of [true, true, false, true, false]) {
         f.link.away = away;
         const line = away ? awayLine : "@scout received";
-        expect(yield* lines(f)).toEqual([line, line]);
+        const { rows } = yield* me.pull("history", f.shared.path);
+        expect(linesOf(rows)).toEqual([line, line]);
       }
       expect(yield* saved).toEqual(before);
     }).pipe(Effect.scoped),
