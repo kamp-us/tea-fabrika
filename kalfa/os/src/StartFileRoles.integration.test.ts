@@ -11,7 +11,7 @@ import { assemble } from "./build-pack.ts";
 import { maxAge, wire as saved } from "./Defaults.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { settings } from "./HostSettings.ts";
-import { Script, SendDoor, Tree } from "./index.ts";
+import { PackRefused, Script, SendDoor, Tree } from "./index.ts";
 import { delivery, fileOf, loopback, scratch, seed } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal } from "./node.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
@@ -69,6 +69,8 @@ it.live.prop(
         // Roles that no script names: this host answers the first one itself, and has nothing for the second.
         script("given", "from . use pull\npull as p"),
         script("needy", "from . use sip\nsip as s"),
+        // The installation cannot load this one, as it imports a program that is not there.
+        script("wrong", "from . use absent\nabsent as a"),
         // Its line leaves the age out, so the project's own value counts.
         script("aged", "use @own\nfrom . use slow\nargs --age = @own.maxAge\nslow --age $age as p"),
         native("slow", { declaration: slow, implementation: Program.implement(slow, inputs) }),
@@ -81,6 +83,10 @@ it.live.prop(
       );
       for (const change of [...pack.changes, ...services.changes]) yield* f.change(change);
       yield* f.grant("packs", "user", f.them);
+      // Here the person who types may read, and start nothing.
+      yield* f.add("public", "closed", "closed", "own");
+      yield* f.setup("closed");
+      yield* f.grant("closed", "reader", f.them);
       const { tree, sendDoor } = yield* f.bind([f.guest]);
       const registration = "/packs/services/listener";
       const room = services.changes.find(({ entry }) => entry.name === "listener")!.parent;
@@ -94,7 +100,10 @@ it.live.prop(
             path.slice(root.length + 1),
             // Only a script that asks the role for an age is checked with the program that answers.
             new Map(path === root + "/aged" ? [["own", own]] : []),
-          ).pipe(Effect.provideService(Tree, tree), Effect.orDie),
+          ).pipe(
+            Effect.provideService(Tree, tree),
+            Effect.mapError(() => new PackRefused({ reason: "missing" })),
+          ),
         changes: [],
         direct: [],
         restart: ProcessLedger.restartAfter([0, 0]),
@@ -152,8 +161,10 @@ it.live.prop(
         const calls = yield* laptop.attach(binding, []);
         const { remote } = yield* calls.connect(connection);
         const ask = Effect.provideService(SendDoor, calls.door);
-        const prompt = yield* ask(laptop.fabsh({ remote }).prompt(f.path));
-        return (...line: Parameters<typeof prompt.line>) => ask(prompt.line(...line));
+        return Effect.fnUntraced(function* (path: string) {
+          const prompt = yield* ask(laptop.fabsh({ remote }).prompt(path));
+          return (...line: Parameters<typeof prompt.line>) => ask(prompt.line(...line));
+        });
       });
       /** Each line, and the role and the process its script gets. */
       const lines = [
@@ -178,14 +189,40 @@ it.live.prop(
               const { id } = reports[i]!.actual!;
               expect((ids[name] ??= id)).toBe(id);
             }
-            const prompt = yield* p.fabsh({}).prompt(f.path);
-            const places = { project: prompt.line, laptop: yield* joined(p) };
-            for (const [place, type] of Object.entries(places))
+            const own = yield* p.fabsh({}).prompt(f.path);
+            const offered = yield* (yield* own.display).refresh([]);
+            expect(offered?.imports.get(root)).toContain("fills");
+            expect(offered?.imports.get(root)).not.toContain("wrong");
+            const laptop = yield* joined(p);
+            const project = Effect.fnUntraced(function* (path: string) {
+              return (yield* p.fabsh({}).prompt(path)).line;
+            });
+            for (const [place, at] of Object.entries({ project, laptop })) {
+              const type = yield* at(f.path);
+              const count = Effect.map(read(ledger, "os/steps"), (rows) => rows.length);
+              const steps = yield* count;
+              // Names of one length, so the answers can be the same to the letter.
+              const answers = Effect.fnUntraced(function* (
+                say: typeof type,
+                line: (name: string) => string,
+                names: readonly string[],
+              ) {
+                const said = yield* Effect.forEach(names, (name) => say(line(name)));
+                for (const one of said) expect(one, `${place} ${line("")}`).toEqual(said[0]);
+                expect(said[0]).toMatchObject({ _tag: "refused" });
+              });
+              const use = (name: string) => "from /packs/sample use " + name;
+              yield* answers(type, use, ["wrong", "ghost"]);
+              const reader = yield* at("/public/closed");
+              for (const name of ["fills", "ghost"]) yield* reader(use(name));
+              yield* answers(reader, (name) => name + " as no", ["fills", "ghost"]);
+              expect(yield* count).toBe(steps);
               for (const [line, lent] of draw.order ? lines : lines.toReversed()) {
                 const typed = `${line}_${open}_${place}`;
-                status(yield* type("from /packs/sample use " + line.split(" ")[0]), "local");
+                const script = line.split(" ")[0]!;
+                status(yield* type("from /packs/sample use " + script), "local");
                 const before = (yield* read(ledger, "os/steps")).length;
-                status(yield* type(typed, delivery(typed)), "accepted");
+                status(yield* type(typed, delivery([script, open, place].join("-"))), "accepted");
                 const { result } = Schema.decodeUnknownSync(Step)(
                   (yield* decisions(ledger, before + 1)).at(-1),
                 );
@@ -202,6 +239,7 @@ it.live.prop(
                 });
                 expect(step!.body, typed).toMatchObject({ args: { age: saved(seconds) } });
               }
+            }
           }).pipe(Effect.provide(ConnectWait.layer((yield* settings).connectWait))),
         );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
