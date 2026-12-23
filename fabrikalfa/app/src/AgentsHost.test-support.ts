@@ -8,7 +8,7 @@ import { Ledger } from "@kalfa/ledger";
 import type { ListedHost } from "@kalfa/os/command";
 import { dial } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
-import { Context, Deferred, type Duration, Effect, Option, Result } from "effect";
+import { Context, Deferred, Effect, Option, Result } from "effect";
 import { Socket } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
@@ -21,8 +21,7 @@ import { unavailable } from "./TicketHistory.ts";
 /** The project's side over its real socket. `takes` is whether an agent takes the answer it is offered. */
 export const world = Effect.fnUntraced(function* ({
   takes = true,
-  ...own
-}: { readonly takes?: boolean; readonly patience?: Duration.Input } = {}) {
+}: { readonly takes?: boolean } = {}) {
   const folder = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const path = mkdtempSync(join(tmpdir(), "host-"));
@@ -71,7 +70,6 @@ export const world = Effect.fnUntraced(function* ({
     version: "1",
     failure: () => Effect.void,
     other: Effect.void,
-    ...own,
   });
   const ask = yield* askProject(Effect.void).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),

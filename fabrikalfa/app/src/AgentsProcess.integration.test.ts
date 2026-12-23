@@ -22,7 +22,6 @@ const usual = {
   hold: false,
   dies: null,
   restarts: [1000, 1000, 1000, 1000, 1000],
-  patience: 1000,
   until: null,
 } satisfies Omit<typeof Order.Type, "side">;
 
@@ -259,10 +258,7 @@ for (const [what, state] of Object.entries(states))
         yield* project.kill;
         if (state) yield* first.kill;
         const silent = state === "silent" ? yield* w.open("agents", { hold: true }) : undefined;
-        // An agents process that is there gets its answers at once, so the step never waits until its time is up.
-        const patience = state ? usual.patience : 15_000;
-        const again = yield* w.open("project", { patience });
-        if (state) expect(w.took()).toBeGreaterThan(patience);
+        const again = yield* w.open("project");
         expect(w.took()).toBeLessThan(6000);
         if (silent) yield* silent.kill;
         const agents = state ? yield* w.open("agents") : first;
@@ -294,7 +290,7 @@ for (const dies of ["taking", 0, 10, 100] as const)
         yield* w.answer;
         yield* project.over;
         expect((yield* w.saved).answers).toEqual(["ended"]);
-        const again = yield* w.open("project", { patience: 15_000 });
+        const again = yield* w.open("project");
         expect(w.took()).toBeLessThan(6000);
         yield* w.saves("the end", over);
         yield* looks;
@@ -317,9 +313,8 @@ it.live(
       yield* w.handing;
       yield* first.kill;
       yield* w.free;
-      // Each life of the step tries for the whole patience, so all of them would be over by now, twice.
-      const all = (restarts.length + 1) * usual.patience + restarts.reduce((sum, ms) => sum + ms);
-      yield* Effect.sleep(2 * all);
+      // Fixed: a step that gave up after a second would have used all its restarts by now, twice.
+      yield* Effect.sleep(6400);
       const agents = yield* w.open("agents");
       yield* w.prompted;
       yield* w.answer;
@@ -342,7 +337,7 @@ it.live(
       const project = yield* w.open("project", { hold: true });
       yield* w.handing;
       yield* agents.kill;
-      yield* Effect.sleep(2 * usual.patience);
+      yield* Effect.sleep(2000);
       // A step that goes on for another reason has five seconds before it is cut.
       expect(yield* w.stop).toBeLessThan(2000);
       yield* project.kill;
@@ -352,13 +347,13 @@ it.live(
 );
 
 it.live(
-  "T9 with no agents process there, a project with a cut hand-over opens in under ten seconds, on the product's own times",
+  "T9 with no agents process there, a project with a cut hand-over opens in under ten seconds",
   () =>
     Effect.gen(function* () {
       const w = yield* world;
       const agents = yield* w.open("agents");
       // The default of `project.restart-after`.
-      const product = { restarts: [1000, 10_000, 60_000], patience: null };
+      const product = { restarts: [1000, 10_000, 60_000] };
       const project = yield* w.start("project", { ...product, hold: true });
       yield* w.handing;
       yield* project.kill;

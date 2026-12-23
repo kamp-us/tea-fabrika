@@ -72,8 +72,6 @@ export const Order = Schema.fromJsonString(
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literal("taking")])),
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
-    /** How long the agent's step tries to reach the agents process, in milliseconds. Null is the product's own time. */
-    patience: Schema.NullOr(Schema.Int),
   }),
 );
 /** The version of both programs. Every start installs the same ones. */
@@ -224,7 +222,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, restarts, patience, dies, until }: typeof Order.Type,
+  { hold, restarts, dies, until }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -300,7 +298,6 @@ const projectSide = Effect.fnUntraced(function* (
               }),
           },
           version,
-          ...(patience === null ? {} : { patience }),
           failure,
           other: Effect.die("another build"),
         }).pipe(Effect.orDie);

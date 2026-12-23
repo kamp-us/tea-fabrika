@@ -8,7 +8,7 @@ import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Cause, Effect, Exit, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Fiber, Result, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { SocketServer } from "effect/socket";
 
@@ -50,73 +50,56 @@ it.live.prop(
   few,
 );
 
-it.live.prop(
-  "H2 with the agents process away a turn is a failure once its time is up, and never a no",
-  { call: every.call },
-  ({ call }) =>
-    Effect.gen(function* () {
-      const w = yield* world({ patience: "1 second" });
-      const before = performance.now();
-      const exit = yield* Effect.exit(
-        w.turns.call(call.input as Parameters<typeof w.turns.call>[0]),
-      );
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-      expect(performance.now() - before).toBeGreaterThan(950);
-      expect(performance.now() - before).toBeLessThan(3000);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
-  few,
-);
+for (const open of [false, true])
+  it.effect.prop(
+    (open ? "H5 once the project is open" : "H2 while the project opens") +
+      ", a turn waits for the agents process however long that is away, and gets there once, by itself",
+    { call: every.call },
+    ({ call }) =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        if (open) yield* w.open();
+        const turn = yield* Effect.forkChild(
+          w.turns.call(call.input as Parameters<typeof w.turns.call>[0]),
+        );
+        // Fixed: longer than the waits before all restarts of the installed agent program, 71 seconds, with all their tries.
+        yield* pass(90);
+        expect(turn.pollUnsafe()).toBeUndefined();
+        const asked: unknown[] = [];
+        const never = () => Effect.die("not asked");
+        yield* serveAgents(
+          {
+            call: (operation) =>
+              Effect.sync(() => {
+                asked.push(operation);
+                return true;
+              }),
+            retire: never,
+            issue: never,
+            resume: never,
+          },
+          () => Effect.void,
+        ).pipe(
+          Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+        );
+        for (let left = 200; left > 0 && !turn.pollUnsafe(); left--) yield* pass(1);
+        expect(turn.pollUnsafe()).toEqual(Exit.succeed(true));
+        yield* pass(5);
+        expect(asked).toEqual([call.input]);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    few,
+  );
 
 it.effect.prop(
-  "H5 once the project is open, a turn waits for the agents process however long that is away, and gets there once, by itself",
-  { call: every.call },
-  ({ call }) =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* w.open();
-      const turn = yield* Effect.forkChild(
-        w.turns.call(call.input as Parameters<typeof w.turns.call>[0]),
-      );
-      // Fixed: longer than the waits before all restarts of the installed agent program, 71 seconds, with all their tries.
-      yield* pass(90);
-      expect(turn.pollUnsafe()).toBeUndefined();
-      const asked: unknown[] = [];
-      const never = () => Effect.die("not asked");
-      yield* serveAgents(
-        {
-          call: (operation) =>
-            Effect.sync(() => {
-              asked.push(operation);
-              return true;
-            }),
-          retire: never,
-          issue: never,
-          resume: never,
-        },
-        () => Effect.void,
-      ).pipe(
-        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
-      );
-      for (let left = 200; left > 0 && !turn.pollUnsafe(); left--) yield* pass(1);
-      expect(turn.pollUnsafe()).toEqual(Exit.succeed(true));
-      yield* pass(5);
-      expect(asked).toEqual([call.input]);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
-  few,
-);
-
-it.live.prop(
-  "H6 a prompt gets its name also when the agents process is only a moment away, and with nobody there it is asked again",
+  "H6 a prompt waits for its name however long the agents process is away",
   { given: every.issue },
   ({ given }) =>
     Effect.gen(function* () {
-      const w = yield* world({ patience: "2 seconds" });
+      const w = yield* world();
       const { origin, request } = given.input as Record<"origin" | "request", never>;
-      expect(yield* Effect.flip(w.issue(origin, request))).toMatchObject({
-        _tag: "AgentsUnavailable",
-      });
       const issued = yield* Effect.forkChild(w.issue(origin, request));
-      yield* Effect.sleep("300 millis");
+      yield* pass(90);
+      expect(issued.pollUnsafe()).toBeUndefined();
       const never = () => Effect.die("not asked");
       const answer = given.answer as { readonly reference: string };
       yield* serveAgents(
@@ -125,7 +108,39 @@ it.live.prop(
       ).pipe(
         Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
       );
-      expect(yield* Fiber.join(issued)).toEqual(answer);
+      for (let left = 200; left > 0 && !issued.pollUnsafe(); left--) yield* pass(1);
+      expect(issued.pollUnsafe()).toEqual(Exit.succeed(answer));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  few,
+);
+
+it.effect.prop(
+  "H7 whoever stops an agent never waits for an agents process that is away, and that process hears of the stop once it is back",
+  { given: every.retire },
+  ({ given }) =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      const { start, how } = given.input as { start: typeof Process.Id.Type; how: "stop" | "kill" };
+      const retired = yield* Effect.forkChild(w.turns.retire(start, how));
+      yield* pass(1);
+      expect(retired.pollUnsafe()).toEqual(Exit.void);
+      yield* pass(90);
+      const heard: unknown[] = [];
+      const never = () => Effect.die("not asked");
+      yield* serveAgents(
+        {
+          call: never,
+          retire: (one) => Effect.sync(() => void heard.push(one)),
+          issue: never,
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      for (let left = 200; left > 0 && !heard.length; left--) yield* pass(1);
+      yield* pass(5);
+      expect(heard).toEqual([given.input]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   few,
 );
