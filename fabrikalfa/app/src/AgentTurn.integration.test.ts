@@ -938,7 +938,8 @@ const editsOn = Effect.gen(function* () {
       builders: {
         find: (_, holder) => Effect.succeed({ agent: w.agent, origin: at.originOf(0, holder) }),
         issue: at.issue,
-        send: (_, reference) => Effect.asVoid(at.send(0, reference)) as never,
+        send: (_, reference) =>
+          Effect.asVoid(Effect.andThen(w.between.send(0), at.send(0, reference))) as never,
         origin: at.origin,
         outcome: at.outcome,
         resume: at.resume,
@@ -1227,3 +1228,53 @@ it.live(
     ),
   60_000,
 );
+
+// Plant: count every turn whose ask the project took in the name of a fresh session.
+for (const crashes of [false, true])
+  it.live(
+    "C7 a write that the project refused once its session was open leaves the builder's one account to the next write" +
+      (crashes ? ", also after the agents process starts again" : ""),
+    () =>
+      run(
+        Effect.gen(function* () {
+          const w = yield* world(["scout"], 20);
+          const brief = yield* filed(w.file, [w.caller]);
+          const { serve } = yield* editsOn;
+          let at = yield* w.life;
+          yield* at.hands.team.add;
+          const step = yield* w.start(at, "after");
+          const job = step.target;
+          Object.assign(w.work, {
+            holder: job.id,
+            about: turnFor(brief, { work: "land", version: 1 }).about,
+          });
+          const write = Effect.gen(function* () {
+            const use = yield* serve(w, at, job, "/packs/fabrika/ci");
+            const ask = use({ _tag: "write", brief, plan: brief.plan! });
+            yield* w.put(at, step, { worker: 0, version: 1, use: ask });
+          });
+          const until = (count: number) =>
+            w.soon(
+              count + " rows",
+              Effect.map(editRows(at), (all) => (all.length >= count ? all : undefined)),
+            );
+
+          // The work moves on between the ask and the prompt, so the project says no at the last moment.
+          w.between.send = () => Effect.sync(() => (w.work.version = 2));
+          yield* write;
+          expect((yield* until(3)).at(-1)).toMatchObject({ _tag: "stuck", why: "refused" });
+          expect(w.harness()).toEqual([["session/new"]]);
+          w.between.send = () => Effect.void;
+          w.work.version = 1;
+          if (crashes) {
+            yield* at.crash;
+            at = yield* w.life;
+          }
+          yield* write;
+          w.finish(yield* w.prompted(), 0.5);
+          expect((yield* until(6)).at(-1)).toMatchObject({ _tag: "stuck", why: "worktree" });
+          expect(w.sent()).toEqual([1]);
+        }),
+      ),
+    60_000,
+  );

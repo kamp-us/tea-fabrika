@@ -828,9 +828,10 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     /** Puts other work in a session of the job, its first one if none is named, as a command there can after the edit was taken. */
     rework: ({ owner }: { readonly owner: Actor }, left: Left, session: string = owner.id) =>
       leave(originOf(session), left),
-    /** The agents process starts again, and every session loses its connection. */
+    /** The agents process starts again, and every session loses its connection. One whose only prompts were refused has none to lose. */
     disconnect: () => {
-      for (const { origin } of turns.values()) closed.add(origin.work.job);
+      for (const { origin, sent, outcome } of turns.values())
+        if (sent && outcome?.how !== "refused") closed.add(origin.work.job);
     },
     resumed,
     looked,

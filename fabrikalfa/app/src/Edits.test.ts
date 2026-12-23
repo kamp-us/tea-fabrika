@@ -1514,8 +1514,8 @@ it.effect.each(ENDS)(
             const stand = accepted ? lastOf(accepted) : world.base;
             const last = why !== "refused" ? "b" : edited ? "w1" : undefined;
             const goesOn = last !== undefined && says !== "no" && says !== "no session";
-            // Its place among the turns whose ask the project took. The others were sent no prompt, so their session is still unused.
-            const place = 1 + (edited ? 1 : 0) + (refused === undefined ? 1 : 0);
+            // Its place among the turns that ran. A refused one was sent no prompt, so its session is still unused.
+            const place = 1 + (edited ? 1 : 0) + (why === "refused" ? 0 : 1);
             world.script.resume.push(...resume);
             Object.assign(world.script, {
               left: accepted ? more(stand, 9) : { ...good, from: stand },
@@ -1573,13 +1573,13 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-// Plant: count every `asked` row in the name of a fresh session.
+// Plants: count every `asked` row in the name of a fresh session; count each one that has a `taken` row.
 it.effect(
   "F1 a session that no prompt was sent to is used by the next request on the same commit, and never again after that",
   () =>
     Effect.gen(function* () {
       for (const cut of ["no turn", "a cut turn", "an edit and a cut turn"] as const)
-        for (const how of ["project", "gone"] as const)
+        for (const how of ["project", "gone", "computer"] as const)
           for (const restarts of [false, true]) {
             const name = JSON.stringify({ cut, how, restarts });
             const world = yield* building;
@@ -1592,12 +1592,15 @@ it.effect(
               world.script.outcome = DONE;
             }
 
-            // This one is asked for, and the project never takes it.
+            // This one is asked for, and its prompt is never sent.
             const start = (id: string) => (cut === "no turn" ? at.startWrite(id) : at.startFix(id));
             if (how === "project") {
               world.script.refusal = "denied";
               expect(yield* at.end(yield* start("b")), name).toEqual(stuck("refused"));
               world.script.refusal = undefined;
+            } else if (how === "computer") {
+              world.script.outcome = { how: "refused" };
+              expect(yield* at.end(yield* start("b")), name).toEqual(stuck("refused"));
             } else {
               world.script.late.set("b", yield* Deferred.make<void>());
               yield* start("b");
