@@ -380,10 +380,32 @@ it("a build host with no container tool starts, says why a job waits when that c
     "lint has not started. The container tool failed or took too long, or its answer was not understood. It is tried again by itself.";
   await until("the next reason", () => host.said.some(({ say }) => say === failed));
   await setTimeout(1_000);
-  expect(host.said.filter(({ say }) => say === MISSING || say === failed)).toEqual([
+  // A service that is down: what the container package says to do comes through, before the line of the build.
+  await writeFile(
+    join(own, "container"),
+    `#!/bin/sh
+case "$1" in
+  list) echo "Connection invalid" >&2; exit 1 ;;
+  system) [ "$2" = status ] && echo '{"status":"unregistered"}'; exit 1 ;;
+esac
+exit 9
+`,
+    { mode: 0o755 },
+  );
+  const down =
+    "lint has not started. The container service on this computer is not running. Kalfa keeps trying to start it.";
+  await until("the service", () => host.said.some(({ say }) => say === down));
+  await setTimeout(1_000);
+  const about = host.said.filter(({ state }) => state === "waiting");
+  const advice = "The container service does not run";
+  expect(about.map((line) => (String(line["say"]).startsWith(advice) ? advice : line))).toEqual([
     { ...waiting, say: MISSING },
     { ...waiting, say: failed },
+    advice,
+    { ...waiting, say: down },
   ]);
+  const told = about.map(({ say }) => String(say)).find((say) => say.startsWith(advice));
+  expect(told, "a command for a person").toMatch(/ run: container system start/u);
   // No job of it runs, so nothing goes on.
   expect(await host.stop()).toEqual({ state: "stopped" });
   expect(JSON.stringify(host.said)).not.toMatch(/secret|\.ts:|Error|"at /u);
@@ -392,9 +414,10 @@ it("a build host with no container tool starts, says why a job waits when that c
 // Plants: call it a clean stop; show the error; go on without the file.
 it("a build host whose file another one took, or that is no such file, ends with a reason and not as a stop", async () => {
   const home = await computer("taken");
+  const taken =
+    "The build host stopped: another one took its place. Stop every other one, then run: " + SERVE;
   const lost =
-    "The build host stopped: another one took its place, or its file builds.db cannot be used. Stop every other one, then run: " +
-    SERVE;
+    "The build host stopped: its file builds.db cannot be used. To try again, run: " + SERVE;
   const host = run(home, "project serve builds");
   await host.sees("ready");
   const db = new DatabaseSync(builds(home), { timeout: 5_000 });
@@ -406,7 +429,7 @@ it("a build host whose file another one took, or that is no such file, ends with
   db.exec("PRAGMA user_version=99");
   db.exec("COMMIT");
   db.close();
-  expect(await host.sees("refused")).toEqual({ state: "refused", reason: lost });
+  expect(await host.sees("refused")).toEqual({ state: "refused", reason: taken });
   expect(await host.ended()).toBe(1);
   expect(host.said.map(({ state }) => state)).toEqual(["ready", "waiting", "refused"]);
 
@@ -637,11 +660,12 @@ it.runIf(able)(
         });
         return text;
       };
-      const asked = (commit: string) =>
-        evidence(home).find(({ request }) => request.commit === commit);
       const check = async (commit: string, ...before: string[]) => {
-        await prompt([...before, "@mine check --commit " + commit], () => !!asked(commit));
-        return asked(commit)!.request.build;
+        const known = evidence(home).map(({ request }) => request.build);
+        const next = () => evidence(home).find(({ request }) => !known.includes(request.build));
+        await prompt([...before, "@mine check --commit " + commit], () => !!next());
+        expect(next()!.request.commit).toBe(commit);
+        return next()!.request.build;
       };
       // C5: the installed project has opened the file already, so it is there.
       expect(existsSync(builds(home))).toBe(true);
@@ -715,7 +739,7 @@ it.runIf(able)(
         ),
       );
       await by("delete", "--force", gone);
-      const words = `The result of lint is lost: its container stopped before the result was read. It is not run again. To close this check, run: kalfa project cancel build ${lost}`;
+      const words = `The result of lint is lost: its container stopped before the result was read. It is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build ${lost}`;
       expect(await third.sees("unknown")).toEqual({ state: "unknown", build: lost, say: words });
       await until("the project's own line", () => serving.text().includes(words));
       const command = words.split("run: kalfa ")[1]!;
@@ -723,7 +747,23 @@ it.runIf(able)(
       const all = await shows("canceled. The code host does not say who did it.");
       expect(stateOf(home, lost)).toBe("HostCanceled");
       expect(all.split(passed).length - 1, "results of the first check in the room").toBe(1);
-      expect(made(), "containers of both checks").toBe(2);
+      // What the line promises: the same check asked for again is a new build, and it gets a result.
+      const again = await check(two);
+      expect(again).not.toBe(lost);
+      const last = await until("the container of the new build", async () =>
+        (await containers()).find((id) => id !== container && id !== gone),
+      );
+      await until("its folder", () =>
+        by("exec", "--user", "1000", last, "/usr/bin/touch", "/session/go").then(
+          () => true,
+          () => false,
+        ),
+      );
+      const both = await shows("passed " + two.slice(0, 7));
+      expect(both.split("canceled. The code host").length - 1, "the first answer stays").toBe(1);
+      expect(stateOf(home, lost)).toBe("HostCanceled");
+      expect(stateOf(home, again)).toBe("HostEnded");
+      expect(made(), "containers of the three builds").toBe(3);
       await until("the last container to go", async () => (await containers()).length === 0);
       expect(await third.stop()).toEqual({ state: "stopped" });
       await serving.kill();

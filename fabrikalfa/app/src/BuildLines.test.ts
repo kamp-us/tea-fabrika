@@ -23,7 +23,23 @@ it("the accepted lines are said word for word", () => {
   });
   expect(noteLine(id, Note.cases.ResultLost.make({ job: lint }))).toEqual({
     state: "unknown",
-    say: "The result of lint is lost: its container stopped before the result was read. It is not run again. To close this check, run: kalfa project cancel build build:7f3a",
+    say: "The result of lint is lost: its container stopped before the result was read. It is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build build:7f3a",
+  });
+  expect(notStarted("service")).toEqual({
+    state: "waiting",
+    say: "lint has not started. The container service on this computer is not running. Kalfa keeps trying to start it.",
+  });
+  expect(noteLine(id, Note.cases.NoAnswer.make({ job: lint, reason: "service" }))).toEqual({
+    state: "waiting",
+    say: "lint was started, and its container has not answered for a while. The container service on this computer is not running. Kalfa keeps trying to start it.",
+  });
+  expect(noteLine(id, Note.cases.NoCommand.make({ job: lint }))).toEqual({
+    state: "waiting",
+    say: "The settings name no command for lint, so nothing more of this build starts. Add one to ci.local.commands, run kalfa project configure, and start the build host again. To give this build up instead, run: kalfa project cancel build build:7f3a",
+  });
+  expect(noteLine(id, Note.cases.Killed.make({ job: lint, signal: "SIGKILL" }))).toEqual({
+    state: "unknown",
+    say: "lint was ended by SIGKILL, and nobody asked for that. It may have used too much memory. This is no result, and it is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build build:7f3a",
   });
 });
 
@@ -46,9 +62,14 @@ it.prop(
       NoAnswer: [" has not answered for a while. ", "It is asked again by itself."],
     }[note._tag] as [string, string];
     expect(say).toContain(first);
-    expect(say.endsWith(last)).toBe(true);
-    const middle = say.slice(say.indexOf(first, note.job.length) + first.length, -last.length);
-    expect(middle).toMatch(/^[A-Z][^\n]+\. $/u);
+    // The one trouble whose own words say what goes on.
+    const own = note.reason === "service";
+    expect(say.endsWith(own ? "Kalfa keeps trying to start it." : last)).toBe(true);
+    const middle = say.slice(
+      say.indexOf(first, note.job.length) + first.length,
+      own ? undefined : -last.length,
+    );
+    expect(middle).toMatch(/^[A-Z][^\n]+\. ?$/u);
     expect(middle).not.toMatch(/NotStarted|NoAnswer|undefined|unproven|rights:/u);
     for (const other of Trouble.literals)
       if (other !== note.reason) {
