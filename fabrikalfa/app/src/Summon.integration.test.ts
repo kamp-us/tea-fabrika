@@ -109,8 +109,8 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
       `Couldn’t open ${own}. Check the path and your access. [os.room]\n`,
     ]);
 
-    // 4. The agent's room is one of the project's, so an import there goes to the project. It has no
-    // program in `/bin` yet, so it says no.
+    // 4. The agent's room is one of the project's, so an import there goes to the project. Its `/bin`
+    // has no `ci`, so it says no.
     room.type("from /bin use ci");
     await room.see("The project could not accept this line.");
     await room.close();

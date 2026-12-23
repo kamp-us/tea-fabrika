@@ -147,7 +147,7 @@ summon agent --harness claude_code --model <model> --effort high as scout
 
 All of this works only on the laptop you set up first. A further laptop of yours has no room prompt, even while `kalfa up` runs there: `kalfa program fabsh` says `Kalfa isn’t running on this computer.`
 
-`kill` works like `stop`. The agent lives in `/users/<you>/agents/scout`, and only you may use that room until you let others in. Another person's `scout` is theirs, and yours reads to them as a name that is not there. If you gave up your own right to run there, the project refuses the summon and saves nothing.
+`kill` works like `stop`. The agent lives in `/users/<you>/agents/scout`, and only you and that agent may use that room until you let others in. The agent may do no more there than you may. Another person's `scout` is theirs, and yours reads to them as a name that is not there. If you gave up your own right to run there, the project refuses the summon and saves nothing.
 
 ## Bring a stopped service back
 
