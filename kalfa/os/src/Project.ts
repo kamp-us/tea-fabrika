@@ -3,7 +3,8 @@
  * this one part, so nothing here, or reached from here, exists only in Node. It takes a Ledger and a recovery, and opens
  * neither.
  */
-import { EntryId } from "@kalfa/ledger";
+import { TreeRefused } from "@kalfa/kernel";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { type Context, Effect, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -11,13 +12,14 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { assemble } from "./build-pack.ts";
 import type { Answers } from "./Defaults.ts";
 import type { ProjectHost } from "./node.ts";
-import type { OpenFailed } from "./OpenFailed.ts";
-import { mismatch, type PackRefused } from "./Pack.ts";
+import { failed, OpenFailed } from "./OpenFailed.ts";
+import { installed as checked, mismatch, type PackRefused } from "./Pack.ts";
 import { lines } from "./ProjectLines.ts";
 import { openStartup } from "./ProjectStart.ts";
 import { prepareWithInterpreter } from "./Script.ts";
 import { StartupHost } from "./Start.ts";
-import { prepareStartup, review } from "./StartFile.ts";
+import { type Entry, prepareStartup, review } from "./StartFile.ts";
+import { heldPrograms, transaction } from "./StartLedger.ts";
 import { Tree } from "./Tree.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import type { ProgramVersion } from "./version.ts";
@@ -66,6 +68,14 @@ export interface Limits {
 }
 
 const registration = "/etc/config";
+const unreadable = failed("storage");
+/** The roles that the packs' scripts ask for an argument that a start leaves out. */
+const askedOf = (packs: readonly Parameters<typeof checked>[0][]) =>
+  packs
+    .flatMap((pack) => [...(checked(pack)?.values() ?? [])].flatMap((room) => [...room.values()]))
+    .flatMap(({ detail }) => (detail._tag === "script" ? detail.reading.nodes : []))
+    .flatMap((line) => (line._tag === "args" ? line.items : []))
+    .flatMap((item) => item.default?.actor.text ?? []);
 /** What loading a pack's scripts takes from the host: the runner it installs, and the start file whose names their roles mean. */
 export interface Scripts {
   readonly interpreter: Parameters<typeof prepareWithInterpreter>[0];
@@ -96,34 +106,57 @@ export const prepare = Effect.fn("os.project.prepare")(
     const answers = (place: Place): Effect.Effect<Answers | undefined, ProjectRefused> =>
       config && installed ? config.answers(place, installed.version) : Effect.succeed(undefined);
     /**
-     * The same programs with the packs' scripts. A role that a script names means the program that the start file starts under that name.
+     * The same programs with the packs' scripts. A role that a script names means the program the project holds under that name, or else the
+     * one that the start file starts under it. So a start file that loses a name takes no script away from a running job. A role that nobody
+     * starts and a script asks for a default means the program that would answer: the line that lacks it can then say which name is missing.
      * A script that cannot be read is left out, and only the lines that name it are refused.
      */
-    const withScripts = Effect.fn("os.project.scripts")(function* ({
-      interpreter,
-      source,
-    }: Scripts) {
-      const tree = yield* Tree;
-      const { definitions } = review({ deploy: "scripts", source }, installation);
-      const actors = new Map(
-        Array.from(definitions.values(), ({ name, program, version, room }) => {
-          const { declaration } = installation.entries.get(program)!;
-          return [name, { registration: program, version, room, declaration }];
-        }),
-      );
-      const load = prepareWithInterpreter(interpreter);
-      return yield* prepareStartup({
-        ...options,
-        script: ({ path }) => {
-          const at = path.lastIndexOf("/");
-          const pack = packs.find((_, i) => path.startsWith(`/packs/${programs.packs[i]!.name}/`))!;
-          return load(pack, path.slice(0, at), path.slice(at + 1), actors).pipe(
-            Effect.mapError(mismatch),
-            Effect.provideService(Tree, tree),
-          );
-        },
-      });
-    }, refuse(lines.notLoaded));
+    const withScripts = Effect.fn("os.project.scripts")(
+      function* ({ interpreter, source }: Scripts) {
+        const tree = yield* Tree;
+        const held = yield* transaction(yield* Ledger, heldPrograms).pipe(
+          Effect.mapError(unreadable),
+        );
+        const { entries } = installation;
+        const { definitions } = review({ deploy: "scripts", source }, installation);
+        const answering = (role: string) =>
+          installed ?? [...entries.values()].find(({ declaration }) => declaration.name === role);
+        const meant = new Map<string, Entry | undefined>(
+          askedOf(packs).map((role) => [role, answering(role)]),
+        );
+        for (const { name, program } of definitions.values()) meant.set(name, entries.get(program));
+        for (const [role, program] of held)
+          if (entries.has(program)) meant.set(role, entries.get(program));
+        const actors = new Map(
+          [...meant].flatMap(([role, entry]) => {
+            if (!entry) return [];
+            const { source, version, declaration } = entry;
+            return [[role, { ...source, version, declaration }] as const];
+          }),
+        );
+        const load = prepareWithInterpreter(interpreter);
+        return yield* prepareStartup({
+          ...options,
+          script: ({ path }) => {
+            const at = path.lastIndexOf("/");
+            const pack = packs.find((_, i) =>
+              path.startsWith(`/packs/${programs.packs[i]!.name}/`),
+            )!;
+            return load(pack, path.slice(0, at), path.slice(at + 1), actors).pipe(
+              Effect.mapError((error) =>
+                Schema.is(TreeRefused)(error) && error.reason === "unavailable"
+                  ? unreadable(error)
+                  : mismatch(error),
+              ),
+              Effect.provideService(Tree, tree),
+            );
+          },
+        });
+      },
+      Effect.mapError((error) =>
+        Schema.is(OpenFailed)(error) ? error : new ProjectRefused({ reason: lines.notLoaded }),
+      ),
+    );
     return { installation, changes, install, answers, withScripts };
   },
   Effect.provide(Digest.layerWebCrypto),

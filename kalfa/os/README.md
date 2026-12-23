@@ -212,7 +212,7 @@ The table `[access]` names every room under `/public` and every right in it.
 - Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and when `serve` changes a room it also prints how many there are, in a line with state `untouched`.
 - A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
 - An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
-- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can, but a line that starts a changed script of a pack is refused.
+- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can, but it refuses a line that starts a script of a pack when that script changed, or when a program that it uses changed.
 
 ## Remove a lost laptop
 

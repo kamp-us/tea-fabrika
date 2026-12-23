@@ -370,6 +370,30 @@ export function book(tx: Transaction, host: Host) {
 }
 
 /**
+ * What the project's scripts mean by a role, whatever its start file says now: the program that a running job took for it, or else the one
+ * that the project started under that name, which keeps the name. The answer is a program's registration.
+ */
+export function heldPrograms(tx: Transaction): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  const roles = new Map<string, string>();
+  for (const { body } of unwrap(rows(tx, startup))) {
+    const { record } = unwrap(decode(body));
+    if (!Record.guards.confirmed(record)) continue;
+    const { name, id, program, bindings, launch } = record.start;
+    names.set(name, program);
+    const { holder, life } = registration(tx, name, id);
+    // Only a script's roles, which its saved launch tells from a program's.
+    if (!launch || holder?.id !== id || life.closing) continue;
+    for (const { role, name } of bindings) {
+      // The provider was started before the job that it is bound to.
+      const provider = names.get(name);
+      if (provider) roles.set(role, provider);
+    }
+  }
+  return new Map([...names, ...roles]);
+}
+
+/**
  * Whether a script may count on the project for this name, from the start history alone: the start file read last has a
  * `summon` line for it, and no other process holds the name. A process that is down still counts, since a run waits for it.
  */

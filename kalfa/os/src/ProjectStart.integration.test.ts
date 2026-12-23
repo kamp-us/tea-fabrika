@@ -193,8 +193,8 @@ for (const copies of [1, 2])
     );
   }
 
-// No pack's `.fab` program starts from a start file yet, so this law sends as such a script would: with the script service its
-// process is given, as the sender of a message it got. It asks for that service in the start file's own process.
+// This law needs no `.fab` program. It sends as a script would: with the script service its process is given, as the sender of a
+// message it got. It asks for that service in the start file's own process.
 it.live.prop(
   "L15 property: beside a start file, a script's send whose sender lost access is set aside on record, by the host's own writer, and the next one is delivered",
   { ...draws, more: Arbitrary.schema(Schema.Literals([1, 2])) },

@@ -388,11 +388,11 @@ export const roomsOf = (closed: Closed) => {
   });
   return {
     tree,
-    /** Runs this on the closed project, whose file it holds meanwhile. */
+    /** Runs this on the closed project, whose file it holds meanwhile. It may read the project's ledger. */
     closed: <A, E, R>(work: Effect.Effect<A, E, R>) =>
       Effect.flatMap(closedLedger(closed), (ledger) => {
         now = ledger;
-        return work;
+        return Effect.provideService(work, Ledger, ledger);
       }).pipe(
         Effect.ensuring(Effect.sync(() => (now = undefined))),
         Effect.provideService(Tree, tree),

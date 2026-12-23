@@ -3,9 +3,10 @@ import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
+import type { OpenFailed } from "./OpenFailed.ts";
 import { installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
@@ -26,7 +27,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   readonly changes: ReadonlyArray<typeof TreeChange.cases.added.Type>;
   readonly direct: readonly Direct[];
   readonly packs: readonly ReturnType<typeof mount>[];
-  readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused>;
+  readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused | OpenFailed>;
   readonly restart: ProcessLedger.Restart;
 }) {
   const { restart } = options;
@@ -82,7 +83,10 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
         if (bound.load) return yield* bound.load;
       }
     });
-    const loaded = Option.getOrUndefined(yield* Effect.option(load));
+    // A program that cannot be read is left out. A project that cannot be read stops everything.
+    const loaded = yield* load.pipe(
+      Effect.catchTag("PackRefused", () => Effect.succeed(undefined)),
+    );
     if (!loaded || loaded.name !== path || loaded.version !== version) continue;
     natives.set(path, loaded.program);
     const program = loaded.supervise({ restart });
