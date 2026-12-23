@@ -74,7 +74,7 @@ export interface Database {
  * @category models
  */
 export interface Options {
-  /** The one SQLite file of the host's change requests, reviews, checks, ref rules and queue entries. */
+  /** The one SQLite file of the host's change requests, reviews and their requests, checks, ref rules and queue entries. */
   readonly database: Database;
   /** The repositories the host holds, each by its path. A path it does not hold is `HostRefused` with `missing`. */
   readonly repositories: ReadonlyMap<RepositoryPath, Repository["Service"]>;
@@ -109,11 +109,27 @@ export class PatchSets extends Context.Service<
 export class Reviews extends Context.Service<
   Reviews,
   {
-    /** Adds a person's answer at one of the change request's patch set commits. */
+    /**
+     * Adds a person's answer at one of the change request's patch set commits, once for each `request`, a name the caller gives one ask. The
+     * same ask under its request again succeeds and adds nothing, also when the answer was taken back or the change request ended since.
+     * Another ask under it is `HostRefused` with `denied`. An account whose newest answer already says the same gets no second one.
+     */
     readonly add: (
       id: ChangeRequest.ChangeRequestId,
       review: Review.Review,
+      request: string,
     ) => Effect.Effect<void, WriteError | NoSuchChangeRequest | ChangeRequestEnded>;
+    /**
+     * What a request to `add` asked for when it was saved, or none when it never was. It says that the ask was saved, not that the review
+     * still stands: it answers the same after a `dismiss`.
+     */
+    readonly saved: (request: string) => Effect.Effect<
+      Option.Option<{
+        readonly change: ChangeRequest.ChangeRequestId;
+        readonly review: Review.Review;
+      }>,
+      ReadError
+    >;
     /**
      * Takes back every answer an account gave on the change request, on every commit, so an older approval cannot count again. An account
      * that gave none is `HostRefused` with `missing`.
@@ -228,7 +244,10 @@ export const layer = (
           Object.freeze({ read: queued.read, merged: queued.merged, merge: queued.merge }),
         ),
         Context.add(RefRules, Object.freeze({ read: read.rule, set: write.setRule })),
-        Context.add(Reviews, Object.freeze({ add: write.addReview, dismiss: write.dismiss })),
+        Context.add(
+          Reviews,
+          Object.freeze({ add: write.addReview, saved: read.saved, dismiss: write.dismiss }),
+        ),
       );
     }),
   );
