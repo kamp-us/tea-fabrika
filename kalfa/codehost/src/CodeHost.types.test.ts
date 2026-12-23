@@ -658,7 +658,13 @@ const postCheckTypes = ({ host, repository }: Parts, commit: CommitId, post: Che
   expectTypeOf<Check.CheckPost>().toEqualTypeOf<{
     readonly name: Check.CheckName;
     readonly state: Check.CheckState;
+    readonly summary?: Check.CheckSummary;
   }>();
+  // A summary someone else wrote may be longer than one we may post, so a read's summary is plain text.
+  expectTypeOf<Check.Check["summary"]>().toEqualTypeOf<string | undefined>();
+  const read: string = "text of a check";
+  // @ts-expect-error a plain text is no summary to post until its size was checked
+  const unchecked: Check.CheckPost = { ...post, summary: read };
   expectTypeOf<Errors.PostCheckError>().toEqualTypeOf<
     Errors.WriteError | Repository.NoSuchCommit
   >();
@@ -682,6 +688,7 @@ const postCheckTypes = ({ host, repository }: Parts, commit: CommitId, post: Che
     Check.postCheck(repository, commit, post).pipe(Effect.provideService(CodeHost.CodeHost, host)),
   ).toEqualTypeOf<Effect.Effect<Check.Check, Errors.PostCheckError, CodeHost.PostCheckWriter>>();
   return [
+    unchecked,
     // @ts-expect-error readers do not write
     host.write(write),
     // @ts-expect-error a check write cannot go to the close writer

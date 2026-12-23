@@ -122,7 +122,10 @@ export const scene = Effect.fnUntraced(function* (
     { file: path, computer, programs: planning.programs, versions: planning.versions, senders },
     (host) => {
       trusted = host;
-      return Effect.as(readBy.pipe(Effect.provideService(Ledger, host.ledger)), services(host));
+      return Effect.as(
+        readBy.pipe(Effect.provideService(Ledger, host.ledger)),
+        Context.add(services(host), Tree, tree),
+      );
     },
   ).pipe(Effect.provideService(Tree, tree));
   const door = SendDoor.bound(project, place, senders);

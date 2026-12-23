@@ -17,6 +17,7 @@ import { JobQuery, type JobReply, type JobRow, type Membership } from "./Routing
 import { authenticate, digest, evidence, failure, SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { waitingOf } from "./Versions.ts";
 
 type Id = typeof Process.Id.Type;
 /** Jobs with news in one reply, so a busy room or a long history answers before the connection gives up. */
@@ -156,7 +157,7 @@ export function jobRows(
               { ...computer, readers: read.readers },
               name,
               id,
-              (start) => executable?.(start, { waiting: true }),
+              executable && waitingOf(executable),
               undefined,
               undefined,
               launchOf(message).launched,

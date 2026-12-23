@@ -39,8 +39,8 @@ import { roomHost, shared } from "./RoomFlow.ts";
 import { oldest } from "./RoomTurn.ts";
 import type { JobQuery } from "./RoutingLedger.ts";
 import { promptStarts, startRow } from "./ScriptStarts.ts";
-import { id, read, wrap } from "./Send.test-support.ts";
-import { commands, digest, keyOf, placeMail, ScriptHost } from "./Send.ts";
+import { id, read } from "./Send.test-support.ts";
+import { commands, digest, keyOf, placeMail } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -321,10 +321,13 @@ export const world = Effect.fnUntraced(function* (
         discard: true,
       });
     yield* rooms
-      .recover(p.sendFrom, { ...p.scripts, attend })
+      .recover(
+        p.sendFrom,
+        { ...p.scripts, attend },
+        // The steps of a script read its files, so the installer hands them out.
+        { installer: Context.make(Tree, tree), host: Context.empty() },
+      )
       .pipe(
-        Effect.provideService(ScriptHost, p.scripts),
-        Effect.provideService(Tree, tree),
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
       );
@@ -648,7 +651,7 @@ export const world = Effect.fnUntraced(function* (
   const peek = Effect.fnUntraced(function* () {
     const to = yield* flow;
     const { project } = f;
-    const executable = (from: ProcessLedger.Starting) => rooms.executable(from);
+    const { executable } = rooms;
     const {
       blocked,
       id: news,
