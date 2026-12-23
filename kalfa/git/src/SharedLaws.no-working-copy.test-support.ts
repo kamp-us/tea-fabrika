@@ -49,7 +49,7 @@ export const noWorkingCopy: Laws = (subject, run) => {
   // let `readText` be a call an adapter writes, so it is in `Raw` too; let a read write an object, so the fingerprint moves: red.
   // Ticket 1938, slice 1: leave `fetch` out of the service: red on the keys. `fetch` is in the keys but in neither list of calls, since it adds objects.
   it.effect.prop(
-    "S10 no working copy: the service has the ten read calls and the six write calls, no list of reads changes the store, and no list of writes, edits, merges, rebases or squashes moves a ref",
+    "S10 no working copy: the service has the eleven read calls and the six write calls, no list of reads changes the store, and no list of writes, edits, merges, rebases or squashes moves a ref",
     { texture: textureArb },
     ({ texture }) =>
       seedEach(subject, everyShape(texture), DEFAULT, (seeded, shape) =>
@@ -66,6 +66,7 @@ export const noWorkingCopy: Laws = (subject, run) => {
             "rangePatchId",
             "readCommit",
             "readFile",
+            "readFiles",
             "readRefs",
             "readText",
             "rebase",
@@ -81,9 +82,9 @@ export const noWorkingCopy: Laws = (subject, run) => {
               ? commitIdFrom(missingId(texture, k, []))
               : idAt(seeded.ids, (texture.nums[k] ?? 0) % n);
 
-          // Each of the ten reads is asked twice, on drawn commits, and the writes, edits and merges six times each: git runs a command for
+          // Each of the eleven reads is asked twice, on drawn commits, and the writes, edits and merges six times each: git runs a command for
           // each, and this law runs over every shape.
-          for (let k = 0; k < 20; k++) {
+          for (let k = 0; k < 22; k++) {
             const x = pick(k);
             const y = pick(k + 24);
 
@@ -103,6 +104,10 @@ export const noWorkingCopy: Laws = (subject, run) => {
               seeded.repository.rangePatchId({ upstream: x, commit: y }),
               seeded.repository.readFile(x, pathFrom(readPath(shape.history, k))),
               seeded.repository.readText(y, pathFrom(readPath(shape.history, k + 1))),
+              seeded.repository.readFiles(
+                x,
+                [k, k + 1].map((i) => pathFrom(readPath(shape.history, i))),
+              ),
             ];
 
             yield* Effect.exit(calls[k % calls.length] ?? Effect.void);

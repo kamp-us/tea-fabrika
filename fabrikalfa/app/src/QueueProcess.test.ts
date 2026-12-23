@@ -549,6 +549,7 @@ const before = {
   commands: new Map([[lint, ["pnpm", "lint", "--old"] as const]]),
   required: [lint],
   rules: new Map([[main, { checks: [], needs: strict.needs }]]),
+  accounts: rows.accounts,
   budget: 0,
 } as const;
 const when = ["never", "old file", "new file"] as const;

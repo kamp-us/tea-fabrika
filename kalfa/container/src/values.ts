@@ -1,4 +1,4 @@
-import { type Array as Arr, type Duration, Effect, Schema, type Scope, type Stream } from "effect";
+import { type Array as Arr, Duration, Effect, Schema, type Scope, type Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
 /** The label this package adds to a container, with what the container was created with. */
@@ -12,6 +12,9 @@ const pattern = (regex: RegExp) => Schema.String.check(Schema.isPattern(regex));
 /** A key that a network's label may have, up to 63 characters, but none of the tool's own marks. */
 const KEY =
   /^(?=.{1,63}$)(?!com\.apple\.container\.)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+
+/** How much a size of `M` or `G` is. */
+const megabytes = (size: string) => Number.parseInt(size, 10) * (size.endsWith("G") ? 1024 : 1);
 
 /** What one container is made from. Its container, volume and network all have the one name and the same labels. */
 export const Spec = Schema.Struct({
@@ -40,8 +43,63 @@ export const Spec = Schema.Struct({
     Schema.withConstructorDefault(Effect.succeed(2)),
   ),
   memory: pattern(/^[1-9][0-9]*[MG]$/).pipe(Schema.withConstructorDefault(Effect.succeed("2G"))),
-});
+  /**
+   * How much `/tmp` may hold. It is in memory, so it has to be below `memory`, and well below is better: a program that
+   * fills it leaves only the rest for the look at a job.
+   */
+  tmp: pattern(/^[1-9][0-9]*[MG]$/).pipe(Schema.withConstructorDefault(Effect.succeed("256M"))),
+}).check(
+  Schema.makeFilter(({ tmp, memory }) => megabytes(tmp) < megabytes(memory), {
+    expected: "a tmp that is below the memory",
+  }),
+);
 export type Spec = typeof Spec.Type;
+
+/**
+ * One start of one container, by the name of its rules. Every start makes another. It is plain text, so a caller may
+ * save it and read it back in another process.
+ */
+export const Start = pattern(/^kalfa_[0-9a-f]{32}$/).pipe(Schema.brand("@kalfa/container/Start"));
+export type Start = typeof Start.Type;
+
+/** The most bytes of a job's output that can be kept. */
+export const MOST = 16 * 1024 * 1024;
+
+const word = pattern(/^[^\0]*$/);
+
+/** One program that runs in a kept container, as the agent's user. */
+export const Job = Schema.Struct({
+  /** The program and its arguments. They show in the process list, so no secret belongs here. */
+  command: Schema.NonEmptyArray(word).check(
+    Schema.makeFilter(([program]) => program !== "" && !program.includes("="), {
+      expected: "a program whose name is not empty and has no =",
+    }),
+  ),
+  cwd: pattern(/^\/[^\0]*$/).pipe(Schema.withConstructorDefault(Effect.succeed(HOME))),
+  /** How many bytes of the end of its output are kept, both streams together. `/tmp` has to have room for them. */
+  bytes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MOST })),
+  /** How long its output is still read once it ended, where a child it left holds that open. */
+  wait: Schema.Duration.pipe(Schema.withConstructorDefault(Effect.succeed(Duration.seconds(1)))),
+});
+export type Job = typeof Job.Type;
+
+/** What is known of the one job of a start. */
+export const JobState = Schema.TaggedUnion({
+  /** The container runs, and no job was started in it. A `run` that is still on its way may yet start one. */
+  Idle: {},
+  Running: {},
+  /** How it ended, and the end of its output. This answer stays the same until the container restarts. */
+  Ended: {
+    status: Schema.TaggedUnion({
+      Exited: { code: Schema.Int },
+      Signaled: { signal: Schema.NonEmptyString },
+    }),
+    log: Schema.Uint8Array,
+  },
+  /** The start is over, or what kept the result died first. Nobody can say how the job ended, or whether it did. */
+  Gone: {},
+});
+export type JobState = typeof JobState.Type;
 
 /** How the container tool is run. */
 export interface Settings {
@@ -50,6 +108,8 @@ export interface Settings {
   readonly time: Duration.Duration;
   /** The most bytes one answer of the tool may hold. */
   readonly bytes: number;
+  /** How long a job that is stopped has to end by itself, before it is killed. */
+  readonly stopWait: Duration.Duration;
 }
 
 const MESSAGES = {
@@ -102,8 +162,8 @@ export interface Found {
 declare const tested: unique symbol;
 
 /**
- * A running container whose rules passed the start test. Only `open` gives one, and it is good until the scope of
- * that `open` closes.
+ * A running container whose rules passed the start test. Only `open` and `keep` give one. It is good until the scope of
+ * that `open` closes, or the `ready` of that `keep` ends.
  *
  * Every program it starts runs as the agent's user, in the volume's folder unless `cwd` names another, and only while
  * the tested rules are loaded: else it exits with 97 before it starts.
@@ -129,9 +189,26 @@ export interface Guest {
   ) => Effect.Effect<Uint8Array, Refused>;
 }
 
+/** The one job of one start. Nothing here starts, stops or changes the container. */
+export interface Kept {
+  /**
+   * Starts the job, and ends once it runs. The job goes on whatever becomes of this process. One start takes one job:
+   * any other `run` of it is refused, also after the job ended. **A refusal does not say that no job started.** The tool
+   * may have been too slow to tell, so `look` before anything else.
+   */
+  readonly run: (job: Job) => Effect.Effect<void, Refused>;
+  /** A tool that gave no clear answer is a refusal, never `Gone`: ask again. */
+  readonly look: Effect.Effect<JobState, Refused>;
+  /**
+   * Asks every program of the agent's user to end, and after the `stopWait` setting kills them. `look` then says how the
+   * job ended. Without a running job of this start it does nothing.
+   */
+  readonly stop: Effect.Effect<void, Refused>;
+}
+
 /**
- * The containers on this computer. In one process, `make`, `open` and `remove` of one name wait for each other, and an
- * open guest holds its name until its scope closes.
+ * The containers on this computer. In one process, `make`, `open`, `keep` and `remove` of one name wait for each other,
+ * and an open guest holds its name until its scope closes.
  */
 export interface Containers {
   /** The containers that have all of these labels. */
@@ -143,6 +220,17 @@ export interface Containers {
    * volume: without the volume it refuses with `lost`. When the scope closes the container stops.
    */
   readonly open: (spec: Spec) => Effect.Effect<Guest, Refused, Scope.Scope>;
+  /**
+   * Opens the container as `open` does, lets `ready` fill it, and leaves it running, with every program `ready` left
+   * there. If `ready` fails or is interrupted the container stops. It restarts one that runs, so an earlier start's job
+   * is gone.
+   */
+  readonly keep: <A, E, R>(
+    spec: Spec,
+    ready: (guest: Guest) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<{ readonly start: Start; readonly value: A }, Refused | E, R>;
+  /** The job of a start that `keep` gave, in this process or in one before it. */
+  readonly kept: (spec: Spec, start: Start) => Kept;
   /** Removes the container, then the volume with its files, then the network. It can run again after a crash. */
   readonly remove: (spec: Spec) => Effect.Effect<void, Refused>;
 }

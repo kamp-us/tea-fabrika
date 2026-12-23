@@ -8,7 +8,7 @@ import type * as Settings from "../Settings.ts";
 import { fit, joined, PAST_THE_CUT, readText } from "./bytes.ts";
 
 // The empty tree, which every merge reads its attributes from: no tree's `.gitattributes` and no `attr.tree` steers a merge. git
-// before 2.43 ignores the variable and reads no tree's attributes in a bare repository.
+// before 2.41 ignores the variable and reads no tree's attributes in a bare repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /**
@@ -147,6 +147,58 @@ export const firstText =
       firstBytes(most + PAST_THE_CUT),
     ).pipe(Effect.map((firsts) => fit(readText(joined(firsts.chunks)), most)));
 
+// What each line of git's advice starts with.
+const HINT = new TextEncoder().encode("hint:");
+
+const LINE_END = 0x0a;
+
+// Where a read of stderr is, at its start: `matched` bytes of a line's `hint:` have come, a hint's line is passed over to its end, or a line that is no hint has
+// begun and all from there on is kept. It holds no text, so a git that never stops its hints costs no memory.
+type Leading =
+  | { readonly _tag: "LineStart"; readonly matched: number }
+  | { readonly _tag: "InHint" }
+  | { readonly _tag: "Past" };
+
+const past = (so: Leading, chunk: Uint8Array): readonly [Leading, ReadonlyArray<Uint8Array>] => {
+  let at = 0;
+  let now = so;
+
+  while (now._tag !== "Past" && at < chunk.length) {
+    if (now._tag === "InHint") {
+      const end = chunk.indexOf(LINE_END, at);
+      at = end === -1 ? chunk.length : end + 1;
+      now = end === -1 ? now : { _tag: "LineStart", matched: 0 };
+    } else if (chunk[at] === HINT[now.matched]) {
+      at += 1;
+      now =
+        now.matched + 1 === HINT.length
+          ? { _tag: "InHint" }
+          : { _tag: "LineStart", matched: now.matched + 1 };
+    } else {
+      // The bytes matched so far are no hint: they may have come in an earlier chunk, so they are given from `HINT`, whose bytes they are.
+      return [{ _tag: "Past" }, [HINT.subarray(0, now.matched), chunk.subarray(at)]];
+    }
+  }
+
+  return [now, now._tag === "Past" ? [chunk] : []];
+};
+
+/**
+ * What a stream says after git's hints at its very start, as `firstText` keeps it: each line there that begins with `hint:` is left out and takes no byte of
+ * `most`, and a line further on stays, whatever it begins with.
+ *
+ * @internal
+ */
+export const firstTextPastHints =
+  (most: number): Keep =>
+  (stream) =>
+    stream.pipe(
+      Stream.mapAccum((): Leading => ({ _tag: "LineStart", matched: 0 }), past, {
+        onHalt: (so) => (so._tag === "LineStart" ? [HINT.subarray(0, so.matched)] : []),
+      }),
+      firstText(most),
+    );
+
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -156,10 +208,12 @@ const child = (
   args: ReadonlyArray<string>,
   input: Uint8Array | undefined,
   fd3: Uint8Array | undefined = undefined,
+  cwd: string | undefined = undefined,
 ) =>
   spawner
     .spawn(
       ChildProcess.make("git", [...start(path), ...args], {
+        cwd,
         extendEnv: false,
         env,
         forceKillAfter: kill,
@@ -179,7 +233,8 @@ export const unreadable = (cause: unknown): Repository.GitUnavailable =>
   unavailable(new Repository.Unreadable({ cause }));
 
 /**
- * One command, in a scope that ends with it. It keeps its stderr as `keep` says, and hands `fd3` to the child on descriptor 3 when it has bytes.
+ * One command, in a scope that ends with it. It keeps its stderr as `keep` says, and hands `fd3` to the child on descriptor 3 when it has bytes. It starts in
+ * `cwd`, or with none in the folder of this process.
  *
  * @internal
  */
@@ -189,12 +244,13 @@ export const exec =
     path: string,
     env: Record<string, string>,
     kill: Duration.Duration,
+    cwd: string | undefined = undefined,
   ) =>
   (keep: Keep, fd3: Uint8Array | undefined = undefined): Run =>
     Effect.fnUntraced(function* (args, input) {
       return yield* Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* child(spawner, path, env, kill, args, input, fd3);
+          const handle = yield* child(spawner, path, env, kill, args, input, fd3, cwd);
 
           const [stdout, stderr, code] = yield* Effect.all(
             [Stream.mkUint8Array(handle.stdout), keep(handle.stderr), handle.exitCode],
@@ -207,7 +263,7 @@ export const exec =
     });
 
 /**
- * One command, as `exec` runs it, with the most stderr the settings keep.
+ * One command, as `exec` runs it, with the most stderr the settings keep, the way `keep` says.
  *
  * @internal
  */
@@ -215,9 +271,11 @@ export const runner = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   path: string,
   env: Record<string, string>,
-  settings: Settings.Settings,
+  settings: { readonly limits: Pick<Settings.Settings["limits"], "bytes"> },
   kill: Duration.Duration,
-): Run => exec(spawner, path, env, kill)(firstText(settings.limits.bytes));
+  cwd: string | undefined = undefined,
+  keep: (most: number) => Keep = firstText,
+): Run => exec(spawner, path, env, kill, cwd)(keep(settings.limits.bytes));
 
 /**
  * What `diff-tree -z` has read so far: its chunks, kept as given and never copied until the one join, and how many NUL bytes they hold.
