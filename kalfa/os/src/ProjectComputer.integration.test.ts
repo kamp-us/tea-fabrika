@@ -1,7 +1,7 @@
 // Tickets 4204 and 4190: a built kalfa, copied away from its checkout, starts a project's programs from its start file and
 // makes its rooms from its approved file. L9, L12, M1 and the installed run, over real processes and a real `git`. Each case is fixed: it is one path through one installation.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
@@ -16,7 +17,7 @@ import { Effect, Option, Schema, Stream } from "effect";
 
 import { Tree } from "./index.ts";
 import { disk } from "./node.test-support.ts";
-import { computer, lines, usage } from "./ProjectLines.ts";
+import { computer, lines, unreadable, usage } from "./ProjectLines.ts";
 
 const os = resolve(import.meta.dirname, "..");
 const Line = Schema.fromJsonString(
@@ -260,6 +261,43 @@ it("the installed project starts its program once, and a second project runs fro
     ["ready", undefined, undefined],
   ]);
   await third.stop();
+  // A job outside the start file and a room, whose records do not read. Both are told before `ready`, and everything else runs.
+  const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  const two = String(reports[0]!["id"]);
+  const broken = { loose: randomUUID(), "rooms/7075626c6963": randomUUID() };
+  for (const [name, id] of Object.entries(broken)) {
+    history.function("renamed", (text) =>
+      String(text)
+        .replaceAll(two, id)
+        .replaceAll("processes/two", "processes/" + name)
+        .replaceAll("journal/two", "journal/" + name)
+        .replaceAll('"two', '"' + name)
+        .replaceAll('\\"two', '\\"' + name),
+    );
+    history.exec(`INSERT INTO ledger_entries
+      SELECT position + (SELECT max(position) FROM ledger_entries), renamed(stream), revision, renamed(id), arrived_at, type,
+        CASE type WHEN 'starting' THEN json_set(renamed(body), '$.args', 1, '$.room', 'public') ELSE renamed(body) END, metadata
+      FROM ledger_entries WHERE stream = 'processes/two' OR stream LIKE 'journal/two#%'`);
+  }
+  history.close();
+  const fourth = run(home, ...serve);
+  const held = await fourth.upTo("ready");
+  expect(held.map((line) => [line.state, line["name"], line["status"]])).toEqual([
+    ["program", "two", "running"],
+    ["program", undefined, "refused"],
+    ["program", "one", "removed"],
+    ["program", "loose", "waiting"],
+    ["room", undefined, "waiting"],
+    ["ready", undefined, undefined],
+  ]);
+  expect(held[3]).toMatchObject({ id: broken.loose, reason: unreadable.job });
+  expect(held[4]).toEqual({
+    state: "room",
+    path: "/public",
+    status: "waiting",
+    reason: unreadable.room,
+  });
+  await fourth.stop();
 
   const other = await paired("two");
   await give(other, { "start.fab": start("own"), "kalfa.toml": settings("sample/two") });

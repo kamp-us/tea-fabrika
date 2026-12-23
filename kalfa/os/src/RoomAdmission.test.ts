@@ -188,6 +188,29 @@ it.effect.prop(
   depth,
 );
 
+// Plants: hold the room for a version that was never here; hold it for one that is here; let a choice that does not read stop the open.
+for (const [name, fault] of Object.entries(faults))
+  it.effect.prop(
+    `AD5 property: a start saved before with ${name}, first met by a new open, is a refused start: the project opens, and the room goes on to its next line`,
+    drawn,
+    ({ n, text, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw);
+        const send = yield* sender(f);
+        const bad = send((start) => fault(start, { n, text }), f.unchecked);
+        expect(yield* bad).toMatchObject({ _tag: "accepted" });
+        expect(yield* held(f)).toEqual([1, 0]);
+        yield* f.reopen();
+        // A room that waits for good fails here, and not on the clock.
+        yield* Effect.repeat(held(f), { until: ([, answers]) => answers! > 0, times: 500 });
+        expect(yield* held(f)).toEqual([1, 1]);
+        expect(yield* results(f, 1)).toEqual([{ _tag: "refused", reason: "invalid" }]);
+        expect(yield* send()).toMatchObject({ _tag: "accepted" });
+        expect((yield* results(f, 2)).at(-1)).toMatchObject({ _tag: "started" });
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 // Plant: ask the check for a line typed on the project's own computer only.
 it.effect.prop(
   "AD3 property: a line prepared on a laptop is refused when the project has another version of its program by then, and accepted when it has not",

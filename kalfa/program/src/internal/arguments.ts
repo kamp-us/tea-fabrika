@@ -6,7 +6,8 @@ import { withoutStep } from "./step.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
 
-export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
+/** The args a job was started with, as this program reads them. A record that it cannot read is a defect. */
+export const savedArgs = Effect.fnUntraced(function* (start: Starting, program: object) {
   const { parts } = runnableOf(program);
   const hasArgs = Object.hasOwn(start, "args");
   if (hasArgs !== (parts.args !== undefined)) return yield* invalid("missing or unexpected args");
@@ -27,6 +28,12 @@ export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program
   }
   if (parts.checkArgs)
     yield* Effect.fromResult(parts.checkArgs(args, hasArgs ? 1 : 0)).pipe(Effect.orDie);
-  if (parts.prepare) yield* parts.prepare({ args, hasArgs }).pipe(Effect.orDie);
+  return args;
+});
+/** The same args, once the program's needs are here too. */
+export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
+  const args = yield* savedArgs(start, program);
+  const { prepare } = runnableOf(program).parts;
+  if (prepare) yield* prepare({ args, hasArgs: Object.hasOwn(start, "args") }).pipe(Effect.orDie);
   return args;
 });

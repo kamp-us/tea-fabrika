@@ -17,6 +17,13 @@ const absent = {
   gone: "this kalfa does not have its program",
 } as const;
 export type Absent = keyof typeof absent;
+const roomWaits = "New jobs in it and the ones started from its prompt wait. Everything else runs.";
+/** Why this open holds a saved job or a room, by what of it does not read. */
+export const unreadable = {
+  job: "This job's record cannot be read, so it does not run. Everything else does. Start it again under a new name.",
+  room: `This room's record cannot be read. ${roomWaits}`,
+  message: `This room has a message that this kalfa cannot read. ${roomWaits} Start the project with the kalfa it had when that message was sent.`,
+} as const;
 const again = ', or give the line a new name after "as"';
 /** Why a start file's program is down, and what to do, for the person who reads the start report. */
 export const down = (name: string, why: Absent, inFile = true) =>

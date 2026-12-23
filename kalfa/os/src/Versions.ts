@@ -14,6 +14,8 @@ import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Start = ProcessLedger.Starting;
+/** A saved job that this open holds, and what of it does not read: its own record, or a message its room has not answered. */
+type Unread = Start & { readonly what: "job" | "room" | "message" };
 const Required = Schema.Struct({
   ...Selection.fields,
   process: Process.Name,
@@ -36,6 +38,8 @@ const Code = Schema.TaggedUnion({
   "code.refused": { ...Required.fields, reason: Schema.NonEmptyString },
 });
 const launchOf = Schema.decodeUnknownOption(Launch, strict);
+const decodeSelection = Schema.decodeUnknownOption(Selection);
+const decodeChoice = Schema.decodeUnknownOption(Choice, strict);
 export const choiceOf = Schema.decodeUnknownSync(Choice);
 const key = (name: string, version?: string) => JSON.stringify([name, version]);
 /** The choices a script saved at its start. They need no installed version. */
@@ -68,6 +72,7 @@ export function installation(
   const byName = new Map<string, Entry[]>();
   const builds = new Map<object, typeof Build.Type>();
   const waiting = new Set<typeof Process.Id.Type>();
+  let broken: readonly Unread[] = [];
   const where = deployment === undefined ? {} : { deployment };
   const candidates = (name: string, version?: string) => byName.get(key(name, version)) ?? [];
   for (const item of entries) {
@@ -143,15 +148,37 @@ export function installation(
       const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
-      for (const { holder: start, life, selections } of histories) {
-        for (const { fact } of selections.values()) changed.add(fact.process);
-        if (!start || life.stopping || foreign?.has(start.id)) continue;
+      const everLoaded = yield* Effect.cached(
+        Stream.runCollect(ledger.read("os/code", Revision.make(0))).pipe(
+          Effect.map((rows) => {
+            const builds = rows.flatMap(({ type, body }) =>
+              type === "code.loaded" ? Option.toArray(decodeSelection(body)) : [],
+            );
+            return new Set(builds.map((build) => key(build.registration, build.version)));
+          }),
+        ),
+      );
+      const unreadable: Unread[] = [];
+      /** The rooms whose messages are being read. */
+      const mail = new Set<typeof Process.Id.Type>();
+      /** The unreadable jobs and what is under them. */
+      const lost = new Set<typeof Process.Id.Type>();
+      /** The args must read as this program saved them. Whether its needs are here is asked when it runs. */
+      const readable = Effect.fnUntraced(function* (start: Start) {
+        const program = blocked.has(start.id) ? undefined : resolve(start);
+        if (program) yield* ProcessLedger.savedArgs(start, program);
+      });
+      const look = Effect.fnUntraced(function* (start: Start) {
         const { process, id, program, version, parent } = start;
+        // What is under a job that nobody can read is not looked at. It waits with it.
+        if (parent?.id && lost.has(parent.id)) {
+          lost.add(id);
+          return;
+        }
         owners.set(id, start);
         const owner = parent?.id && owners.get(parent.id);
         if (
           (start.role === "flow" || start.role === "root") &&
-          start.args !== undefined &&
           !readChoice(start) &&
           (candidates(program, version).some((item) => item.script) ||
             Schema.is(Schema.Struct({ owned: Schema.Unknown }))(start.args))
@@ -190,36 +217,26 @@ export function installation(
             )
           )
             return yield* Effect.die("invalid nested choice");
-          continue;
+          return yield* readable(start);
         }
         if (version === undefined) {
-          if (!resolve(start)) return yield* Effect.die("missing unversioned program");
-          continue;
+          // There is no version to name as missing, but its program may come back all the same.
+          if (!resolve(start)) blocked.add(id);
+          return yield* readable(start);
         }
         const root = Selection.make({
           registration: program,
           version: ProgramVersion.make(version),
         });
         const launch = readChoice(start);
-        const need = (
-          selection: typeof Selection.Type,
-          path: readonly number[],
-          available: boolean,
-        ) => {
-          const item = {
-            process,
-            id,
-            registration: selection.registration,
-            version: selection.version,
-            path,
-          };
-          required.push(item);
-          if (!available) {
-            blocked.add(id);
-            missing.push(item);
-          }
-        };
-        const requireChoice = (selection: typeof Selection.Type, choice?: typeof Choice.Type) => {
+        /** Every version this choice names, and whether it is here. */
+        const needsOf = (selection: typeof Selection.Type, choice?: typeof Choice.Type) => {
+          const needs: { readonly item: Required; readonly available: boolean }[] = [];
+          const need = (
+            { registration, version }: typeof Selection.Type,
+            path: readonly number[],
+            available: boolean,
+          ) => needs.push({ item: { process, id, registration, version, path }, available });
           const check = (
             item: typeof Selection.Type,
             path: readonly number[],
@@ -256,13 +273,23 @@ export function installation(
               owned,
             });
           }
+          return needs;
         };
-        requireChoice(root, launch && choiceOf(launch));
+        const require = (needs: ReturnType<typeof needsOf>) => {
+          for (const { item, available } of needs) {
+            required.push(item);
+            if (available) continue;
+            blocked.add(id);
+            missing.push(item);
+          }
+        };
+        require(needsOf(root, launch && choiceOf(launch)));
         // Between an accepted line and its step decision, the room owns the checked
         // choice. The child might not have a registration of its own yet.
         if (process.startsWith("rooms/") && start.role === "flow") {
           const inbox = InboxLedger.streamOf(process);
           const messages = yield* Stream.runCollect(ledger.read(inbox, Revision.make(0)));
+          mail.add(id);
           for (const row of messages) {
             if (row.type !== "addressed") continue;
             const { to, send, message } = Schema.decodeUnknownSync(
@@ -278,24 +305,50 @@ export function installation(
             if (Input.guards.edge(input)) continue;
             const { program } = input.start;
             const registration = program.source.registration;
+            const root = decodeSelection({ registration, version: program.version });
             const selected = input.selections.find(
               (item) => item.registration === registration,
             )?.choice;
-            const version = ProgramVersion.make(program.version);
-            if (selected === undefined) requireChoice({ registration, version });
-            else {
-              const choice = Schema.decodeUnknownSync(Choice, strict)(selected);
-              if (choice.registration !== registration || choice.version !== version)
-                return yield* Effect.die("invalid pending choice");
-              requireChoice({ registration, version }, choice);
-            }
+            const choice = decodeChoice(selected);
+            // The room answers a start that it cannot make. It waits only for a version that was here once and may come back.
+            if (Option.isNone(root) || (selected !== undefined && Option.isNone(choice))) continue;
+            const needs = needsOf(root.value, Option.getOrUndefined(choice));
+            const unmet = needs.filter(({ available }) => !available);
+            const gone = unmet.filter(
+              ({ item }) => candidates(item.registration, item.version).length === 0,
+            );
+            const loaded = gone.length ? yield* everLoaded : undefined;
+            const may = gone.every(({ item }) => loaded?.has(key(item.registration, item.version)));
+            // With every version here and the start still not possible, nothing that comes back would help.
+            if (!unmet.length || (gone.length && may)) require(needs);
           }
+          mail.delete(id);
         }
         if (!blocked.has(id)) {
           const match = resolve(start);
           if (!match || !complete(match)) return yield* Effect.die("invalid saved program choice");
+          yield* readable(start);
         }
+      });
+      for (const { holder: start, life, selections } of histories) {
+        for (const { fact } of selections.values()) changed.add(fact.process);
+        if (!start || life.stopping || foreign?.has(start.id)) continue;
+        yield* look(start).pipe(
+          // Only this job reads this record, so only this job waits.
+          Effect.catchDefect(() =>
+            Effect.sync(() => {
+              lost.add(start.id);
+              const what = mail.has(start.id)
+                ? "message"
+                : ProcessLedger.isShared(start.process)
+                  ? "room"
+                  : "job";
+              unreadable.push({ ...start, what });
+            }),
+          ),
+        );
       }
+      for (const id of lost) blocked.add(id);
       const report =
         missing.length === 0
           ? Availability.cases.ready.make({ required })
@@ -303,7 +356,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked, changed };
+      return { report, blocked, changed, unreadable };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -352,11 +405,24 @@ export function installation(
     held?: ReadonlySet<typeof Process.Id.Type>,
   ) {
     yield* announce(ledger);
-    const { report, blocked, changed } = yield* inspect(ledger, held);
+    const { report, blocked, changed, unreadable } = yield* inspect(ledger, held);
     for (const id of blocked) waiting.add(id);
+    broken = unreadable;
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });
+    for (const { process, id, program: registration, version } of unreadable) {
+      const selection = decodeSelection({ registration, version });
+      if (Option.isSome(selection))
+        yield* record(ledger, {
+          _tag: "code.refused",
+          ...selection.value,
+          process,
+          id,
+          path: [],
+          reason: "unreadable record",
+        });
+    }
     return changed;
   });
   return {
@@ -372,5 +438,7 @@ export function installation(
     announce,
     load,
     inspect,
+    /** The jobs this open holds because their own record cannot be read. */
+    unreadable: () => broken,
   };
 }

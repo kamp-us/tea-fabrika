@@ -337,6 +337,7 @@ export const endFlow = (reason?: Defect): Effect.Effect<never> =>
   Effect.flatMap(EndOwner, (end) => abandon(end?.(reason) ?? Effect.void));
 
 export { foreignStarts, registrationsOn } from "./internal/ledgerRecovery.ts";
+export { savedArgs } from "./internal/arguments.ts";
 export { canBeHeld, isHeld, isShared, Starting } from "./internal/facts.ts";
 /** The Ledger position of a job's last step that ended, well or with a typed error: 0 when none did. */
 export const settled = (ledger: RemoteLedger["Service"], start: Pick<Starting, "journal">) =>

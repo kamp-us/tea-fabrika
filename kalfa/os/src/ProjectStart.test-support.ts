@@ -282,11 +282,12 @@ export const lab = Effect.fnUntraced(function* (
     source: Ledger["Service"],
     last?: number,
     by: ReturnType<typeof rules> = admitted,
+    bodyOf?: Parameters<typeof copy>[3],
   ) {
     const base = yield* Layer.build(Memory.layer(defaults, by.list).pipe(Layer.provide(by.layer)));
     const ledger = Context.get(base, Ledger);
     by.install(ledger);
-    yield* copy(source, ledger, last);
+    yield* copy(source, ledger, last, bodyOf);
     return ledger;
   });
   const ledger = yield* cut(f.ledger);
@@ -361,8 +362,10 @@ export const lab = Effect.fnUntraced(function* (
       const allow = Effect.provideService(SendDoor, sendDoor);
       const line = Effect.fnUntraced(function* (text: string, key: string) {
         const packs = new Map([["sample", installed.packs[0]!]]);
-        const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
-        for (const name of options.names)
+        const script = ({ name }: { readonly name: string }) =>
+          Effect.succeed(installed.entries.get(packed + name)!.declaration);
+        const prompt = yield* p.fabsh({ packs, script }).prompt("/public").pipe(allow);
+        for (const name of [...options.names, ...(options.script ? [options.script] : [])])
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
         return yield* prompt.line(text, delivery(key)).pipe(allow);
       });
@@ -386,6 +389,7 @@ export const lab = Effect.fnUntraced(function* (
       Context.add(Scope.Scope, yield* Effect.scope),
       Context.add(ScriptHost, caller.p.scripts),
       Context.add(Program.Follow, caller.p.observer),
+      Context.add(Tree, (yield* f.bind(opener, source)).tree),
     );
     /** The services every process of this project is given. */
     let given = Context.empty() as Context.Context<never>;

@@ -368,3 +368,88 @@ it.live(
       yield* Effect.scoped(open);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
+
+it.live(
+  "a project opens without the program of its summoned agent, and the agent goes on under the same id once the program is back, with a version or without one",
+  () =>
+    Effect.gen(function* () {
+      const fabrika = yield* assemble("fabrika", []);
+      const turns = Agent.Turns.of({
+        contract: Agent.operation,
+        call: () => Effect.succeed(true),
+        retire: () => Effect.void,
+      });
+      for (const own of [{ version }, {}]) {
+        const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+        const file = join(home, "project.db");
+        const { caller, device } = yield* mounted(file, fabrika, true);
+        if (!device) return yield* Effect.die("no device");
+        const open = Effect.fnUntraced(function* (programs: readonly (typeof program)[]) {
+          let given: Node.ProjectHost | undefined;
+          const versions = new Map<Program.Any, string>(
+            own.version ? programs.map((one) => [one, own.version]) : [],
+          );
+          const runner = yield* Node.openWith(
+            { file, computer, programs, versions, senders: [caller] },
+            (host) => {
+              given = host;
+              return Effect.succeed(Context.make(Agent.Turns, turns));
+            },
+          );
+          return { runner, ledger: given!.ledger, agents: given!.agents! };
+        });
+        const kite = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { ledger, agents } = yield* open([program]);
+            const { home, services } = yield* agents;
+            const members = yield* Membership.make.pipe(
+              Effect.provide(Identity.layer),
+              Effect.provideService(RemoteLedger, ledger),
+            );
+            return yield* Agent.make({
+              signer: device,
+              error: Schema.Never,
+              program,
+              ...own,
+              home,
+            })
+              .summon(
+                {
+                  name: AgentName.make("kite"),
+                  project,
+                  harness: "first",
+                  model: none,
+                  effort: none,
+                },
+                AgentId.make("kite-1"),
+              )
+              .pipe(
+                Effect.provideContext(
+                  services.pipe(
+                    Context.add(Ledger, ledger),
+                    Context.add(Membership, members),
+                    Context.add(Agent.Turns, turns),
+                  ),
+                ),
+              );
+          }),
+        );
+        expect(kite._tag).toBe("started");
+        for (const _ of [1, 2])
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { runner } = yield* open([]);
+              expect(runner.unreadable).toEqual([]);
+            }),
+          );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { runner, ledger } = yield* open([program]);
+            expect(Option.getOrUndefined(yield* runner.whereis(kite.name))?.id).toBe(kite.id);
+            const rows = yield* read(ledger, ProcessLedger.streamOf(kite.name));
+            expect(rows.filter((row) => row.type === "starting")).toHaveLength(1);
+          }),
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);

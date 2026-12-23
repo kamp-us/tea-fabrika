@@ -21,6 +21,7 @@ import {
 } from "effect";
 
 import { Approval } from "./AccessFile.ts";
+import { roomPath } from "./AccessSetup.ts";
 import { terminal, trust } from "./ApprovalWords.ts";
 import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
@@ -155,7 +156,7 @@ const serve = Effect.fnUntraced(function* (
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
-  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  const { gateway, ledger, startup, unreadable } = yield* host(computer, sender, folder, start);
   if (setup && startup)
     for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {
@@ -163,6 +164,15 @@ const serve = Effect.fnUntraced(function* (
         ...report,
         ...(actual ? { program: actual.program, version: actual.version, id: actual.id } : {}),
       });
+  for (const { what, process: name, room, program, version, id } of unreadable) {
+    const why = { status: "waiting", reason: words.unreadable[what] };
+    if (what === "job" || room === undefined)
+      yield* say("program", { name, program, ...(version ? { version } : {}), id, ...why });
+    else {
+      const path = yield* roomPath(ledger, computer.project, room).pipe(Effect.mapError(storage));
+      yield* say("room", { path, ...why });
+    }
+  }
   const members = yield* membership(ledger);
   const old = yield* saved(ledger, "bindings");
   const earlier = Option.isSome(old)
