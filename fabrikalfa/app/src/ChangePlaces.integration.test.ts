@@ -148,7 +148,7 @@ it.effect(
         // A person's branch, which a writer that is told its name could take over.
         f.bare("branch", "fabrikalfa/help", f.base);
         const begun = yield* f.begins(life, "first_job", false);
-        const refused = { name: "refused", data: { why: "edit", head: null } };
+        const refused = { name: "refused", data: { why: "ticket", head: null } };
         yield* proposes(f, life, begun);
         expect(yield* told(life, begun)).toMatchObject(refused);
         yield* proposes(f, life, begun, { turn: "2", text: "" });

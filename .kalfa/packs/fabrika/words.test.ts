@@ -113,6 +113,7 @@ const publish = {
   stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
+  ticket: "this job does not hold the ticket",
   gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",

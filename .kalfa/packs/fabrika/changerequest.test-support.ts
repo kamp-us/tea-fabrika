@@ -240,6 +240,7 @@ const hostWhys = [
   "mode",
   "stale",
   "edit",
+  "ticket",
   "gone",
 ] as const satisfies readonly Why[];
 
