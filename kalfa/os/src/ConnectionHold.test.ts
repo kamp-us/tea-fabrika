@@ -481,3 +481,46 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "L25 a word nobody can answer for is refused where the people of the line can read it, reaches no step, and the next word is carried",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { a, b, c } = yield* steps(f, ["a", "b", "c"]);
+      const lines = ["@a: said -> @b.check", "@a: said -> @c.review"];
+      const who = draw.word % 2 ? "ada" : "noor";
+      for (const line of draw.order ? lines : lines.toReversed())
+        expect((yield* f.wire(who, line)).result).toMatchObject({ _tag: "connected" });
+      const early = draw.id % 2;
+      if (early) {
+        yield* f.type("noor", "@a say --commit early");
+        yield* f.events(a[0], 1);
+      }
+      // What a step says on its own timer names no sender. https://github.com/kamp-us/tea-fabrika/issues/4470 will name one, and this law
+      // then needs another such word.
+      yield* f.type("noor", "@a later");
+      expect((yield* f.events(a[0], 1 + early)).at(-1)!.data).toEqual({ commit: "timed" });
+      expect(yield* f.watched()).toBe("nothing");
+      const refused = Effect.map(f.seen(who), (all) =>
+        all.flatMap(({ to, decision }) => (decision._tag === "refused" ? [to.id!] : [])).toSorted(),
+      );
+      const both = [b[0].id, c[0].id].toSorted();
+      expect(yield* refused).toEqual(both);
+      if (draw.order) yield* f.reopen;
+      yield* f.type("noor", "@a say --commit next");
+      yield* f.events(a[0], 2 + early);
+      expect(yield* f.watched()).toBe("nothing");
+      const words = [...(early ? ["early"] : []), "next"];
+      for (const [to, input] of [
+        [b, "check "],
+        [c, "review "],
+      ] as const) {
+        const heard = words.map((word) => input + word);
+        yield* hears(f, to, heard);
+      }
+      expect(yield* refused).toEqual(both);
+    }).pipe(Effect.scoped),
+  depth,
+);

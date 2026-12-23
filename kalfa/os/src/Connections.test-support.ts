@@ -69,6 +69,7 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
       end: word.annotate({ actions: [] }),
       quit: none.annotate({ actions: [] }),
       crash: none.annotate({ actions: [] }),
+      later: none.annotate({ actions: [] }),
       check: word.annotate({ actions: [] }),
       pass: word.annotate({ actions: [] }),
       review: word.annotate({ actions: ["review"] }),
@@ -97,6 +98,7 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
       end: (data) => Program.emit(declaration, "done", data),
       quit: () => Program.emit(declaration, "stopped", {}),
       crash: () => Effect.die("crashed"),
+      later: () => Effect.asVoid(Process.startTimer("1 second")),
       check: ({ commit }) => hear("check", commit),
       review: ({ commit }) => hear("review", commit),
       note: ({ why }) => hear("note", why),
@@ -104,6 +106,7 @@ export const programs = Effect.fnUntraced(function* (rounds: number) {
       pass: (data) =>
         Effect.andThen(hear("pass", data.commit), Program.emit(declaration, "said", data)),
     },
+    timeout: () => Program.emit(declaration, "said", { commit: "timed" }),
   });
   const pack = yield* build([
     native("box", { declaration, implementation }),
