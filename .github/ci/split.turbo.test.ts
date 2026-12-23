@@ -105,7 +105,7 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
   }
 });
 
-it("W3: a pull request that reaches @kalfa/os runs its plain and its integration tests in two test jobs, with the settings check.yaml passes", () => {
+it("W3: a pull request that reaches @kalfa/os runs its integration tests and the two halves of its plain tests in three test jobs, with the settings check.yaml passes", () => {
   // Plant: weigh a task turbo keeps no result of as 1; or set `cache` to true on `test:integration` in turbo.json. The
   // plan is pull request 4519's, whose one job held all four and ran out of time.
   const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
@@ -123,7 +123,8 @@ it("W3: a pull request that reaches @kalfa/os runs its plain and its integration
 
   expect(jobs).toEqual([
     ["@kalfa/os#test:integration"],
-    ["@kalfa/os#test:one", "@kalfa/os#test:two", "@kampus/etc#test", "@kampus/fabrikalfa#test"],
+    ["@kalfa/os#test:one", "@kampus/etc#test"],
+    ["@kalfa/os#test:two", "@kampus/fabrikalfa#test"],
   ]);
 });
 
