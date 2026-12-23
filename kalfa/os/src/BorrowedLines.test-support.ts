@@ -156,6 +156,8 @@ export const programs = () => {
   } as never);
   /** Whether a script's own service was there, and the one it declared itself, each time the provider below showed something. */
   const shown: { readonly script: boolean; readonly own: boolean }[] = [];
+  /** While this is on, what it shows never ends. */
+  const stuck = { on: false };
   /** A provider that shows something, so whoever reads what it says runs its code. */
   const showing = Program.make("showing", {
     ...provider,
@@ -171,6 +173,7 @@ export const programs = () => {
       Effect.gen(function* () {
         const script = Option.isSome(yield* Effect.serviceOption(ScriptHost));
         shown.push({ script, own: Option.isSome(yield* Effect.serviceOption(Watch)) });
+        if (stuck.on) return yield* Effect.never;
         return { n: 1 };
       }),
   } as never);
@@ -299,6 +302,7 @@ export const programs = () => {
     noted: { declaration: noted, implementation: notes },
     showing: { declaration: showing, implementation: shows },
     shown,
+    stuck,
     mute: lacking("mute", "synced", "synced"),
     deaf: lacking("deaf", "apply", ""),
   };

@@ -107,6 +107,30 @@ it.effect.prop(
   depth,
 );
 
+// I19. Plant: work out a step's output when the script looks for events.
+it.effect.prop(
+  "I19 a script passes on every word of its steps, once and in order, while another step's output never ends, and neither a look nor a turn begins that output",
+  {
+    ...draws,
+    words: Arbitrary.schema(
+      Schema.Array(Schema.Literals([0, 1])).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+    ),
+  },
+  ({ words, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw, {}, "shows");
+      // The process has worked out its own output by now, and it takes no more steps.
+      f.output.stuck = true;
+      yield* round;
+      const all = words.map((_, i) => "w" + i);
+      for (const [i, slot] of words.entries()) yield* f.says(slot, all[i]!);
+      yield* f.heard(all.length);
+      expect(f.kept).toEqual(all);
+      expect(f.output.begun).toBe(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // I3, I13. Plants: set the watch only after a turn and not when a host opens the job; or wait a recheck before the first look.
 for (const gap of ["event", "before", "after", "send"] as const)
   it.effect.prop(
@@ -180,14 +204,22 @@ it.effect.prop(
 const talk = Effect.fnUntraced(function* (
   draw: Parameters<typeof world>[0],
   options: Omit<NonNullable<Parameters<typeof world>[1]>, "scripts" | "natives" | "guarded"> = {},
-  /** Give it one more step, which needs a service of the project. */
-  borrows = false,
+  /** Give it one more step: `push` needs a service of the project, and `shows` has an output that never ends once `stuck` is on. */
+  more?: "push" | "shows",
 ) {
+  const borrows = more === "push";
+  const output = { stuck: false, begun: 0 };
   const kept: string[] = [];
   const text = Schema.Struct({ text: Schema.String });
   const say = text.annotate({ actions: [] });
   const teller = Program.make("teller", { ...blank, inputs: { say }, events: { said: text } });
   const keeper = Program.make("keeper", { ...blank, inputs: { keep: say } });
+  const shows = Program.make("shows", {
+    ...blank,
+    inputs: { say },
+    events: { said: text },
+    outputs: { n: Schema.Int },
+  });
   const f = yield* world(draw, {
     ...options,
     guarded: true,
@@ -195,14 +227,16 @@ const talk = Effect.fnUntraced(function* (
       root: "talk",
       files: {
         talk: [
-          "from . use teller, keeper" + (borrows ? ", push" : ""),
+          "from . use teller, keeper" + (more ? ", " + more : ""),
           "inputs first a.say",
           "teller as a",
           "teller as b",
           "keeper as k",
           ...(borrows ? ["push as p"] : []),
+          ...(more === "shows" ? ["shows as s"] : []),
           "@a: said -> @k.keep { text: text }",
           "@b: said -> @k.keep { text: text }",
+          ...(more === "shows" ? ["@s: said -> @k.keep { text: text }"] : []),
         ].join("\n"),
       },
     },
@@ -211,6 +245,18 @@ const talk = Effect.fnUntraced(function* (
         declaration: teller,
         implementation: Program.implement(teller, {
           inputs: { say: (data) => Program.emit(teller, "said", data) },
+        }),
+      }),
+      native("shows", {
+        declaration: shows,
+        implementation: Program.implement(shows, {
+          inputs: { say: (data) => Program.emit(shows, "said", data) },
+          outputs: () =>
+            Effect.suspend(() => {
+              if (!output.stuck) return Effect.succeed({ n: 1 });
+              output.begun++;
+              return Effect.never;
+            }),
         }),
       }),
       native("keeper", {
@@ -264,6 +310,7 @@ const talk = Effect.fnUntraced(function* (
     ...f,
     on: job,
     kept,
+    output,
     heard,
     says,
     service,
@@ -383,7 +430,7 @@ for (const when of ["before", "during"] as const)
     (draw) =>
       Effect.gen(function* () {
         const check = Duration.minutes(30);
-        const f = yield* talk(draw, { wait: Duration.hours(3), recheck: check }, true);
+        const f = yield* talk(draw, { wait: Duration.hours(3), recheck: check }, "push");
         yield* f.says(0, "first");
         yield* f.heard(["first"].length);
         expect(f.kept).toEqual(["first"]);

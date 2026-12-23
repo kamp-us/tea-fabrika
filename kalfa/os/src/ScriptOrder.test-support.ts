@@ -288,6 +288,8 @@ export const setup = Effect.fnUntraced(function* (
   const controls = {
     outage,
     missing: "",
+    /** The journal whose next step gets its answer saved, and then fails to save that it is applied. */
+    unapplied: "",
     hold: "",
     dispatch: -1,
     awaitReview: false,
@@ -300,11 +302,19 @@ export const setup = Effect.fnUntraced(function* (
     yield* Deferred.succeed(controls.arrived, undefined);
     yield* Deferred.await(controls.resume);
   });
+  let answered: string | undefined;
   // Stop outside a transaction, on either side of saving the answer.
   const remote = RemoteLedger.of({
     ...runner,
     append: (name, key, entry, options) => {
       const { body } = entry;
+      if (name === controls.unapplied) {
+        if (Schema.is(success)(body)) answered = body.record.id;
+        if (Schema.is(applied)(body) && body.record.sourceId === answered) {
+          controls.unapplied = "";
+          return Effect.fail(new StorageFailed({ cause: Redacted.make("offline") }));
+        }
+      }
       if (!name.startsWith("journal/task") || !Schema.is(success)(body))
         return runner.append(name, key, entry, options);
       const save = runner.append(name, key, { ...entry, body: controls.rewrite(body) }, options);
