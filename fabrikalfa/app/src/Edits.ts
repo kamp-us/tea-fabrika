@@ -897,7 +897,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           if (!isInLine) return "changed";
         } else {
           const line = yield* stands(reference, parent, lastOf(claimed));
-          if (Result.isFailure(line)) return unread.has(line.failure) ? "worktree" : "changed";
+          if (Result.isFailure(line)) return "worktree";
           if (!line.success) return "changed";
         }
       }
