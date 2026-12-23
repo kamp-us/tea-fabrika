@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { BuildHost } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
-import { CodeHost, HostAccount, RepositoryPath, Settings } from "@kalfa/codehost";
+import { CodeHost, RepositoryPath, Settings } from "@kalfa/codehost";
 import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
 import * as Git from "@kalfa/git/process";
@@ -21,7 +21,7 @@ import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { checkHosts, readRows, refuse } from "./LocalSettings.ts";
+import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
 
 /** Where one project's local hosts are. The three processes get the same one. */
@@ -38,8 +38,6 @@ export const Place = Schema.Struct({
    */
   changes: Schema.NonEmptyString,
   repository: RepositoryPath.RepositoryPath,
-  /** The account the project and the queue process write as. */
-  account: HostAccount.HostAccount,
 });
 export type Place = typeof Place.Type;
 
@@ -77,8 +75,12 @@ const open = (path: string) =>
     (db) => Effect.sync(() => db.close()),
   ).pipe(Effect.map(fromNodeSqlite));
 
-/** The local code host with everything it offers. Only this file sees it whole. */
-const changeHost = Effect.fnUntraced(function* (place: Place, repo: Repository["Service"]) {
+/** The local code host with everything it offers, written to as the project's account. Only this file sees it whole. */
+const changeHost = Effect.fnUntraced(function* (
+  place: Place,
+  { accounts }: ProjectRows,
+  repo: Repository["Service"],
+) {
   const settings = yield* changeSettings.pipe(
     Effect.provide(SettingGroup.layer(changeSettings, from(place))),
   );
@@ -88,7 +90,7 @@ const changeHost = Effect.fnUntraced(function* (place: Place, repo: Repository["
       Changes.layer({
         database,
         repositories: new Map([[place.repository, repo]]),
-        writer: place.account,
+        writer: accounts.project,
         settings,
       }),
     ),
@@ -149,7 +151,7 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
   const rows = yield* readRows(place.settings);
   yield* onlyOne(place.changes + ".queue", "queue process", "queue");
   const builds = yield* open(place.builds);
-  const { host, poll } = yield* changeHost(place, yield* repositoryAt(place));
+  const { host, poll } = yield* changeHost(place, rows, yield* repositoryAt(place));
   // The other processes write these files too, and one may hold a file right now.
   const again = retrying(poll);
   const history = yield* again(Builds.history({ database: builds }));
@@ -167,9 +169,9 @@ export const projectHosts = (place: Place) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const rows = yield* readRows(place.settings);
-      const { repository, account } = place;
+      const { repository } = place;
       const repo = yield* repositoryAt(place);
-      const context = yield* (yield* changeHost(place, repo)).host;
+      const context = yield* (yield* changeHost(place, rows, repo)).host;
       const builds = yield* open(place.builds);
       const { commands } = yield* Builds.history({ database: builds });
       const rules = Context.get(context, Changes.RefRules);
@@ -179,7 +181,7 @@ export const projectHosts = (place: Place) =>
         Builds.layer({
           database: builds,
           poll: duration(pollInterval),
-          account: account.name,
+          account: rows.accounts.project.name,
         }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
       );
       const host = Context.get(context, CodeHost.CodeHost);
