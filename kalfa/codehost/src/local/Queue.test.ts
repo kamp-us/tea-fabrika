@@ -2128,7 +2128,6 @@ describe("the local host's queue: what can still land", () => {
           "Withdrawn: not begun",
         ]);
       }),
-    120_000,
   );
 
   // QW5, two turns at once. Plant: put the entry back though another turn took it up on the same target since.
