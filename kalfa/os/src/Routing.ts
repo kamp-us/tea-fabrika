@@ -370,6 +370,7 @@ export function routing(settings: Settings) {
       keep: true,
       reasons: true,
       waits: true,
+      services: true,
       prompt,
       path,
       line,

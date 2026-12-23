@@ -273,6 +273,8 @@ export const Operation = Schema.TaggedUnion({
     reasons: Schema.optionalKey(Schema.Literal(true)),
     /** The computer keeps a launch that has to wait. It knows `selections`, and a `launchRefused` with a reason. */
     waits: Schema.optionalKey(Schema.Literal(true)),
+    /** The computer also knows why a process of the start file cannot be used. Any other gets the plain refusal it knows. */
+    services: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
     path: Schema.NonEmptyString,

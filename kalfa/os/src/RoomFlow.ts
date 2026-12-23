@@ -24,7 +24,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { type Borrowed, KnownPrograms } from "./Bindings.ts";
+import { type Borrowed, KnownPrograms, serving } from "./Bindings.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
@@ -34,9 +34,16 @@ import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { recoverAfter, recovering } from "./Restart.ts";
 import { Selected, startMessage } from "./ScriptRunner.ts";
-import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
+import {
+  current as running,
+  failure,
+  keyOf,
+  deliveryOf,
+  type ScriptHost,
+  type SendFailed,
+} from "./Send.ts";
 import { LineClaim } from "./Start.ts";
-import { summoned } from "./StartLedger.ts";
+import { book, summoned } from "./StartLedger.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -208,6 +215,9 @@ function protectedLedger(
   });
 }
 
+type Holder = NonNullable<
+  Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>["holder"]
+>;
 const isSelections = Schema.is(Schema.Array(Selected));
 /** Whether a step can take this name: the name of its process is made from it. */
 const canName = (alias: string) =>
@@ -310,17 +320,34 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
-  /** The first of these project names that a script cannot count on, why, and the room of the process that has it. */
-  const unsupplied = (names: readonly (typeof Process.Name.Type)[]) =>
+  /** A registered process with the declaration of the program it runs, or none when this project does not have that program. */
+  const describe = (holder: Holder) => {
+    const executable = installed.executable(holder);
+    const found = installed
+      .candidates(holder.program, holder.version)
+      .find((entry) => entry.program === executable);
+    return found?.declaration && found.version && found.version === holder.version
+      ? { registration: holder.program, declaration: found.declaration, version: found.version }
+      : undefined;
+  };
+  /**
+   * The process that the start file's line of this name started, while it can be used: one that is down and will restart can. Otherwise why
+   * not, and the room of the process it is about. That room says who may hear of it. Nothing when there is no such line and none is `required`.
+   */
+  const summonedAs = (name: typeof Process.Name.Type, required: boolean) =>
     ledger
       .transaction((tx) => {
-        for (const name of names) {
-          const why = summoned(tx, { computer: options.computer, root }, name);
-          if (why === "ready") continue;
-          const room = Result.getOrThrow(ProcessLedger.registration(tx, name)).holder?.room;
-          return { lacking: { name, why }, ...(room === undefined ? {} : { room }) };
-        }
-        return undefined;
+        const host = { computer: options.computer, root };
+        const why = summoned(tx, host, name);
+        if (why === "no-line" && !required) return undefined;
+        const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+        if (why !== "ready") return { lacking: { name, why }, room: holder?.room };
+        const to = holder?.room && { name, id: holder.id, computer: place, room: holder.room };
+        const found = to && running(tx, to) && describe(holder);
+        if (found) return { process: { to, ...found } };
+        const { actual, pending } = book(tx, host);
+        const room = holder?.room ?? actual.get(name)?.room ?? pending.get(name)?.choice.room;
+        return { lacking: { name, why: "not-running" as const }, room };
       })
       .pipe(
         Effect.mapError((cause) => failure("unavailable", cause)),
@@ -334,10 +361,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         const name = stepName(flow.id, alias);
         const { holder, life, first } = Result.getOrThrow(ProcessLedger.registration(tx, name));
         if (!holder) return;
-        const executable = installed.executable(holder);
-        const selected = installed
-          .candidates(holder.program, holder.version)
-          .find((entry) => entry.program === executable);
+        const selected = describe(holder);
         if (
           !first ||
           life.closing ||
@@ -346,17 +370,10 @@ export function roomHost<P extends readonly Program.Any[]>(
           holder.parent.process !== flow.name ||
           holder.room !== room ||
           holder.place !== place ||
-          !selected?.declaration ||
-          !selected.version ||
-          selected.version !== holder.version
+          !selected
         )
           throw new Error("invalid named step");
-        return {
-          to: { name, id: holder.id, computer: place, room },
-          registration: holder.program,
-          declaration: selected.declaration,
-          version: selected.version,
-        };
+        return { to: { name, id: holder.id, computer: place, room }, ...selected };
       })
       .pipe(
         Effect.mapError((cause) => failure("unavailable", cause)),
@@ -447,7 +464,7 @@ export function roomHost<P extends readonly Program.Any[]>(
             const change = changes.get(b.role);
             return [{ _tag: "process", role: b.role, to: b.to, ...(change && { change }) }];
           });
-          const roles = lent.map(({ role }) => role);
+          const roles = bindings.flatMap((b) => ("to" in b && !b.project ? [b.role] : []));
           return yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles));
         }),
       );
@@ -472,6 +489,10 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   let launch: StartRoom["Service"] | undefined;
+  let services = Context.empty() as Context.Context<never>;
+  /** Whether the project's own service answers this need of a step. */
+  const supplies = (need: Program.Declaration["needs"][number]) =>
+    serving(Context.getOrUndefined(services, need.service), need);
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
@@ -484,6 +505,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       >;
     },
   ) {
+    services = yield* Effect.context<never>();
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
     if (!startup) yield* installed.load(ledger);
     const guarded = (writer: Ledger["Service"]) =>
@@ -601,7 +623,8 @@ export function roomHost<P extends readonly Program.Any[]>(
     local,
     named,
     publicActor,
-    unsupplied,
+    summonedAs,
+    supplies,
     resolve,
     recover,
     availability,
@@ -624,7 +647,8 @@ export type Rooms = Pick<
   | "local"
   | "named"
   | "publicActor"
-  | "unsupplied"
+  | "summonedAs"
+  | "supplies"
   | "matches"
   | "step"
 >;

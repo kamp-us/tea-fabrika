@@ -161,7 +161,7 @@ export const lab = Effect.fnUntraced(function* (
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
       canStart: () => true,
-      unsupplied: () => Effect.succeed(undefined),
+      summonedAs: () => Effect.succeed(undefined),
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script
