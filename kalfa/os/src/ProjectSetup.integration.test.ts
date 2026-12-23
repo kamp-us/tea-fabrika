@@ -28,7 +28,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { approve, commitOf } from "./AccessFile.test-support.ts";
 import { progress } from "./Progress.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
-import { configure, configured, missingBranches } from "./ProjectSetup.ts";
+import { approved, configure, configured, missingBranches } from "./ProjectSetup.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 40 }) } };
 const part = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,8}$/u));
@@ -101,6 +101,8 @@ const lab = Effect.gen(function* () {
     approval,
     set: Effect.flatMap(approval, (approved) => configure(home, folder, ledger, approved)),
     get: configured(folder, ledger),
+    /** What a process of the app's gets, which cannot read the history while the project runs. */
+    beside: Effect.suspend(() => approved(folder)),
   };
 });
 const shown = (files: Files, folder: string) => ({
@@ -238,6 +240,7 @@ for (const replacing of [false, true])
       Effect.fnUntraced(
         function* ({ first, next }) {
           const outcomes = new Set<string>();
+          const besides = new Set<string>();
           for (let at = 0, done = false; !done; at++)
             yield* Effect.gen(function* () {
               step("cut " + at);
@@ -296,8 +299,22 @@ for (const replacing of [false, true])
                 expect(whole).toContainEqual({ ...seen.success, settings });
                 outcomes.add("whole");
               }
+              // C4: a process beside the project starts on a whole setup alone, so never where the project would not.
+              const beside = yield* Effect.result(f.beside);
+              if (Result.isFailure(beside)) {
+                expect(beside.failure.reason).toBe(
+                  before ? lines.otherCopy(before.revision) : lines.unfinished,
+                );
+                besides.add("refused");
+              } else {
+                expect(beside.success).toEqual(
+                  Result.isSuccess(seen) ? seen.success?.place : "no setup",
+                );
+                besides.add("whole");
+              }
               yield* f.set;
               expect(yield* f.get).toEqual(shown(files, f.folder));
+              expect(yield* f.beside).toEqual(shown(files, f.folder).place);
             }).pipe(Effect.scoped);
           // Only a first setup cut before its first write leaves nothing.
           expect([...outcomes].toSorted()).toEqual([
@@ -305,6 +322,7 @@ for (const replacing of [false, true])
             "refused",
             "whole",
           ]);
+          expect([...besides].toSorted()).toEqual(["refused", "whole"]);
         },
         Effect.provide(NodeServices.layer),
         watch,
@@ -312,6 +330,40 @@ for (const replacing of [false, true])
       { ...depth, timeout: 60_000 },
     );
   }
+
+const spoils = ["start.fab", "kalfa.toml", "repository.git", "approved.json"] as const;
+// Plants: compare the settings alone; read the record without a look at who may write it; take a setup with no record.
+it.effect.prop(
+  "C4 property: a process beside the project refuses a copy that is changed or gone, and a setup from before there was a record, until it is configured again",
+  {
+    files: Arbitrary.schema(Files),
+    spoil: Arbitrary.schema(Schema.Literals(spoils)),
+    how: Arbitrary.schema(Schema.Literals(["gone", "changed", "open"])),
+  },
+  Effect.fnUntraced(function* ({ files, spoil, how }) {
+    const f = yield* lab;
+    expect(reasonOf(yield* Effect.result(f.beside)), "nobody began a setup").toBe(lines.unfinished);
+    yield* f.put(files);
+    const once = yield* earlier(f);
+    yield* configure(f.home, f.folder, f.ledger, once);
+    const { place } = shown(files, f.folder);
+    expect(yield* f.beside).toEqual(place);
+    const path = join(f.folder, ".kalfa", spoil);
+    yield* Effect.promise(async () => {
+      if (how === "gone" || spoil === "repository.git") return fs.rm(path, { recursive: true });
+      if (how === "open") return fs.chmod(path, 0o644);
+      return fs.appendFile(path, spoil === "approved.json" ? "}" : "\n# more\n");
+    });
+    expect(reasonOf(yield* Effect.result(f.beside)), `${spoil} ${how}`).toBe(
+      spoil === "approved.json" ? lines.unfinished : lines.otherCopy(once.revision),
+    );
+    // The same approval again: the saved row is there already, and the record comes back.
+    yield* Effect.promise(() => fs.rm(path, { recursive: true, force: true }));
+    yield* configure(f.home, f.folder, f.ledger, once);
+    expect(yield* f.beside).toEqual(place);
+  }, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
 
 it.effect.prop(
   "F5 property: beside a saved approval, a copy that is gone stops the open and names its commit",

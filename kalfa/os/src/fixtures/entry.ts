@@ -1,11 +1,20 @@
 #!/usr/bin/env node
 // A small project's own command: one pack, and one host that needs a setting from the project's kalfa.toml.
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { Setting, SettingGroup } from "@kalfa/config";
-import { packs, type ProjectPlace, type ProjectPrograms, runCommand, settingsRefused } from "@kalfa/os/command";
+import {
+  packs,
+  type ProjectCancel,
+  type ProjectPlace,
+  type ProjectPrograms,
+  type ProjectProcess,
+  ProjectRefused,
+  runCommand,
+  settingsRefused,
+} from "@kalfa/os/command";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import * as worker from "./sample/worker.fab.ts";
@@ -54,4 +63,33 @@ const programs: ProjectPrograms<ProjectPlace> = {
     },
   ],
 };
-runCommand(process.argv.slice(2), programs);
+
+const refuse = (reason: string) => new ProjectRefused({ reason });
+/** A process beside the project. A law breaks it by the files it puts in the project's folder. */
+const bells: ProjectProcess = {
+  role: "bell",
+  open: ({ repository, settings, git }) =>
+    Effect.gen(function* () {
+      const has = (name: string) => existsSync(join(settings, name));
+      if (has("no-bell")) return yield* refuse("There is no bell.");
+      if (has("swap")) {
+        appendFileSync(join(settings, ".kalfa", "kalfa.toml"), "# another\n");
+        rmSync(join(settings, "swap"));
+      }
+      return {
+        run: ({ ready, line }) =>
+          Effect.gen(function* () {
+            yield* ready;
+            yield* line("ringing", { say: [repository, settings, git].join(" ") });
+            while (!has("crack")) yield* Effect.sleep("20 millis");
+            return yield* refuse("The bell cracked.");
+          }),
+        stopped: Effect.succeed("1 bell goes on."),
+      };
+    }),
+};
+const cancelBell: ProjectCancel = ({ repository }, id) =>
+  id === "one"
+    ? Effect.succeed({ state: "canceled", say: `Bell one is silent in ${repository}.` })
+    : refuse(`There is no bell ${id}.`);
+runCommand(process.argv.slice(2), programs, { bells }, { bell: cancelBell });

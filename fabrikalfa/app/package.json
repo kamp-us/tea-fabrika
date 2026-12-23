@@ -44,6 +44,7 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/container": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",
     "@types/node": "catalog:",
