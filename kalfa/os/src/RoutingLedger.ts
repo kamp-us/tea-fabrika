@@ -7,6 +7,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
+import { operations as agents, Reply as AgentReply } from "./AgentWire.ts";
 import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
 import { Lacking, Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
@@ -263,6 +264,7 @@ export const Operation = Schema.TaggedUnion({
   ...operations,
   ...approvals,
   ...removal,
+  ...agents,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -314,6 +316,7 @@ export const Outcome = Schema.Union([
   ShareReply,
   ApprovalReply,
   RemovalReply,
+  AgentReply,
   RoomOutcome,
   // Why the project refused a typed input or connection. Only a laptop that sends those lines hears it.
   Schema.TaggedStruct("lineRefused", {

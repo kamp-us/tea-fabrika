@@ -7,6 +7,8 @@ import { EntryId, Ledger, RemoteLedger, Revision, type Transaction } from "@kalf
 import { Process, Program } from "@kalfa/program";
 import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from "effect";
 
+import { agentRequests } from "./AgentDesk.ts";
+import { Operation as Agents } from "./AgentWire.ts";
 import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
@@ -219,6 +221,7 @@ export const projectHost = Effect.fnUntraced(function* (
     (binding, signed) => submitSigned(ledger, binding, signed),
     prepared,
   );
+  const agents = agentRequests(ledger, project, prepared);
   const storageFailure = (cause: unknown) => failure("unavailable", cause);
   const check = Effect.fnUntraced(function* (owner: Owner) {
     if (owner.project !== project || owner.root !== root) return yield* failure("denied");
@@ -329,6 +332,7 @@ export const projectHost = Effect.fnUntraced(function* (
       if (Schema.is(Share)(op)) return yield* shares.exchange(binding, op);
       if (op._tag === "computers") return yield* removals.list(binding);
       if (op._tag === "removeComputer") return yield* removals.remove(binding, op);
+      if (Schema.is(Agents)(op)) return yield* agents.exchange(binding, op);
       if (op._tag === "receive") {
         const calls: Call[] = [];
         const forwarded = yield* saved.pending("forward");
@@ -640,6 +644,7 @@ export const projectHost = Effect.fnUntraced(function* (
     bindShares: shares.bindShares,
     installShares: shares.installShares,
     watchShares: shares.watch,
+    installAgents: agents.install,
     root,
     project,
     place: computer.place,

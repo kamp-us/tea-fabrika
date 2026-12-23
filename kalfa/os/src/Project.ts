@@ -3,18 +3,21 @@
  * this one part, so nothing here, or reached from here, exists only in Node. It takes a Ledger and a recovery, and opens
  * neither.
  */
-import { EntryId, type LedgerAdmission } from "@kalfa/ledger";
+import { EntryId, type Ledger, type LedgerAdmission } from "@kalfa/ledger";
+import type { Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 
+import type { AgentDesk } from "./AgentDesk.ts";
 import { assemble } from "./build-pack.ts";
-import type { PayingHost } from "./node.ts";
+import type { AgentHost, PayingHost } from "./node.ts";
 import type { OpenFailed } from "./OpenFailed.ts";
 import { lines } from "./ProjectLines.ts";
 import { openStartup } from "./ProjectStart.ts";
 import { StartupHost } from "./Start.ts";
 import { prepareStartup } from "./StartFile.ts";
+import type { ProgramVersion } from "./version.ts";
 
 type Host = StartupHost["Service"];
 type Build = Parameters<typeof openStartup>[0];
@@ -44,10 +47,25 @@ export interface ProjectHosts<in Place> {
     host: PayingHost,
   ) => Effect.Effect<Context.Context<never>, OpenFailed | ProjectRefused, Scope.Scope>;
 }
+/** The agents that people may summon on a project. No start file or room starts their program, only `desk` does. */
+export interface ProjectAgents<in Place> {
+  /** The program every summoned agent runs. */
+  readonly program: (restart: Limits["restart"]) => Program.Any;
+  /** Raise it when the program changes what it takes or saves. An agent opens again only under the version it started with. */
+  readonly version: ProgramVersion;
+  /** Gives the program its host of turns. It opens with the project's other hosts, before any agent runs. */
+  readonly turns: ProjectHosts<Place>;
+  /** Opened once the project is, since only then the project can start an agent. */
+  readonly desk: (
+    place: Place,
+    host: AgentHost & { readonly ledger: Ledger["Service"] },
+  ) => Effect.Effect<AgentDesk, ProjectRefused>;
+}
 /** The packs a project has and the hosts they need, as one value: nothing can name a program and forget its host. */
 export interface ProjectPrograms<in Place> {
   readonly packs: readonly Pack[];
   readonly hosts: readonly ProjectHosts<Place>[];
+  readonly agents?: ProjectAgents<Place>;
 }
 
 interface Admissions {
@@ -81,14 +99,22 @@ export interface Limits {
 /** Check and load every program of the packs once. The rooms and the start file use the same values. */
 export const prepare = Effect.fn("os.project.prepare")(
   function* <Place>(programs: ProjectPrograms<Place>, limits: Limits) {
-    const admissions = programs.hosts.flatMap((host) => host.admissions);
+    const { agents } = programs;
+    const hosts = [...programs.hosts, ...(agents ? [agents.turns] : [])];
+    const admissions = hosts.flatMap((host) => host.admissions);
     if (isRepeated(admissions.map(({ tag }) => tag.key)))
       return yield* new ProjectRefused({ reason: lines.notLoaded });
     const packs = yield* Effect.forEach(programs.packs, ({ name, files }) => assemble(name, files));
     const installation = yield* prepareStartup({ packs, changes: [], direct: [], ...limits });
     // The project tree lists what the packs bring, so that a member can start it by name.
     const changes = packs.flatMap((pack) => pack.changes);
-    return { installation, changes, admissions, install: installAll(programs.hosts) };
+    return {
+      installation,
+      changes,
+      admissions,
+      install: installAll(hosts),
+      agents: agents && { ...agents, program: agents.program(limits.restart) },
+    };
   },
   Effect.provide(Digest.layerWebCrypto),
   Effect.mapError(() => new ProjectRefused({ reason: lines.notLoaded })),

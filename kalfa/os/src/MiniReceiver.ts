@@ -12,7 +12,7 @@ import { Computer } from "./Computer.ts";
 import { type Binding } from "./Gateway.ts";
 import { settings } from "./HostSettings.ts";
 import { pin, saved, Setup } from "./MiniMember.ts";
-import { openWith, type Runner } from "./node.ts";
+import { openWith, type ProjectHost, type Runner } from "./node.ts";
 import { OpenFailed } from "./OpenFailed.ts";
 import { type Prepared as Laptop } from "./Preparation.ts";
 import { remember } from "./programs/Root.ts";
@@ -114,6 +114,8 @@ export const host = Effect.fnUntraced(function* (
 ) {
   let ledger: Ledger["Service"] | undefined;
   let refused: ProjectRefused | undefined;
+  let opening: ProjectHost["agents"];
+  const agents = start?.prepared.agents;
   const { messageBytes, recoverAfter } = yield* settings;
   const { gateway, startup } = yield* openWith(
     {
@@ -123,7 +125,8 @@ export const host = Effect.fnUntraced(function* (
       recover: recoverAfter,
       authorityHome: join(folder, "authorities"),
       senders: [sender],
-      programs: [],
+      programs: agents ? [agents.program] : [],
+      ...(agents ? { versions: new Map([[agents.program, agents.version]]) } : {}),
       ...(start
         ? {
             access: start.access,
@@ -134,6 +137,7 @@ export const host = Effect.fnUntraced(function* (
     },
     (opened) => {
       ledger = opened.ledger;
+      opening = opened.agents;
       if (!start) return Effect.succeed(Context.empty());
       return start.prepared.install(start.place, opened).pipe(
         Effect.catchTag("ProjectRefused", (error) => {
@@ -144,6 +148,9 @@ export const host = Effect.fnUntraced(function* (
     },
   ).pipe(Effect.mapError((error) => refused ?? error));
   if (!ledger || !gateway) return yield* storage();
+  // The project says how it starts an agent only once it is open. Waiting for that inside its installer never ends.
+  if (start && agents && opening)
+    yield* gateway.installAgents(yield* agents.desk(start.place, { ...(yield* opening), ledger }));
   // The installer's own entries carry no writer, so they need the plain ledger.
   return { gateway, ledger, records: yield* own(ledger, sender), startup };
 });
