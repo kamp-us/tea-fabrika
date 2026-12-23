@@ -8,8 +8,8 @@ import { matrix, split } from "./split.ts";
 // jobs (ticket 3552, laws S1 to S9 of .kalfa/quests/3552-PLAN.md; ticket 3663 weighs a task by count, not by a time;
 // W1 reads the real repo, so it is split.turbo.test.ts). The input is turbo's `--dry=json` as the job reads it and the
 // three settings. The oracle is a model written here: a task's reach by a plain walk, units as the connected pieces of
-// the "reaches a script task" relation, and each task's weight: 0 for a cache hit the run honors, else 1. Plants are in
-// the commit body.
+// the "reaches a script task" relation, and each task's weight: 0 for a cache hit the run honors, a full job (`perJob`)
+// for a task turbo keeps no result of (ticket 4359), else 1. Plants are in the commit body.
 
 const RUNS = runsFor({ fast: 150, full: 400 });
 const OPTIONS = { seed: 3552, numRuns: RUNS };
@@ -22,12 +22,16 @@ const law = <A>(name: string, arbitrary: fc.Arbitrary<A>, check: (input: A) => v
 
 const NONE = "<NONEXISTENT>";
 
-/** One task as drawn: its id, whether its package has the script, its direct dependencies, the cache's word. */
+/**
+ * One task as drawn: its id, whether its package has the script, its direct dependencies, the cache's word, and whether
+ * turbo keeps its result at all.
+ */
 type Spec = {
   readonly id: string;
   readonly script: boolean;
   readonly deps: readonly string[];
   readonly hit: boolean;
+  readonly kept: boolean;
 };
 
 type Settings = { readonly most: number; readonly perJob: number; readonly ignoreCache: boolean };
@@ -51,7 +55,12 @@ const NAMES = ["test", "transit", "low-end:cli", "low-end:git", "typecheck", "ch
 
 // (a) task graphs: 0 to 40 tasks of 1 to 8 packages, with or without a script, each depending only on earlier tasks
 // (turbo refuses a cycle), so chains through script-less tasks, diamonds and script tasks that depend on script tasks
-// all turn up, each a cache hit or a miss.
+// all turn up, each a cache hit or a miss, and some a task turbo keeps no result of, which is always a miss.
+const cached = fc.oneof(
+  { weight: 3, arbitrary: fc.constant({ hit: false, kept: true }) },
+  { weight: 3, arbitrary: fc.constant({ hit: true, kept: true }) },
+  { weight: 1, arbitrary: fc.constant({ hit: false, kept: false }) },
+);
 const specs: fc.Arbitrary<Spec[]> = fc
   .uniqueArray(fc.tuple(fc.constantFrom(...PACKAGES), fc.constantFrom(...NAMES)), {
     maxLength: 40,
@@ -63,7 +72,7 @@ const specs: fc.Arbitrary<Spec[]> = fc
         ...ids.map((_, at) =>
           fc.record({
             script: fc.boolean(),
-            hit: fc.boolean(),
+            cache: cached,
             deps: fc.uniqueArray(fc.integer({ min: 0, max: Math.max(0, at - 1) }), {
               maxLength: at === 0 ? 0 : 4,
             }),
@@ -74,7 +83,7 @@ const specs: fc.Arbitrary<Spec[]> = fc
         rows.map((row, at) => ({
           id: `${ids[at]?.[0]}#${ids[at]?.[1]}`,
           script: row.script,
-          hit: row.hit,
+          ...row.cache,
           deps: row.deps.map((dep) => `${ids[dep]?.[0]}#${ids[dep]?.[1]}`),
         })),
       ),
@@ -90,7 +99,7 @@ const settings: fc.Arbitrary<Settings> = fc.record({
 // (g) flat graphs: independent script tasks, some cache hits that weigh nothing, so a split can open more jobs than it
 // has tasks that weigh anything.
 const flat: fc.Arbitrary<Spec[]> = fc
-  .array(fc.record({ hit: fc.boolean() }), { maxLength: 12 })
+  .array(cached, { maxLength: 12 })
   .map((rows) =>
     rows.map((row, at) => ({ ...row, id: `flat-${at}#test`, script: true, deps: [] })),
   );
@@ -113,11 +122,12 @@ const lopsided: fc.Arbitrary<Drawn> = fc
   .map(({ heavy, free, most, perJob }) => ({
     tasks: [
       ...heavy.flatMap((dependents, unit) => [
-        { id: `heavy-${unit}#test`, script: true, hit: false, deps: [] },
+        { id: `heavy-${unit}#test`, script: true, hit: false, kept: true, deps: [] },
         ...Array.from({ length: dependents }, (_, at) => ({
           id: `heavy-${unit}-${at}#test`,
           script: true,
           hit: false,
+          kept: true,
           deps: [`heavy-${unit}#test`],
         })),
       ]),
@@ -125,6 +135,7 @@ const lopsided: fc.Arbitrary<Drawn> = fc
         id: `free-${at}#test`,
         script: true,
         hit: true,
+        kept: true,
         deps: [],
       })),
     ],
@@ -141,6 +152,7 @@ const dryOf = (tasks: readonly Spec[]) => ({
     command: task.script ? "vitest run" : NONE,
     dependencies: task.deps,
     cache: { local: false, remote: false, status: task.hit ? "HIT" : "MISS", timeSaved: 0 },
+    resolvedTaskDefinition: { cache: task.kept, outputs: [], persistent: false },
   })),
 });
 
@@ -193,7 +205,15 @@ const model = (tasks: readonly Spec[], settings: Settings): Model => {
   const units = [...pieces.values()];
 
   const weights = new Map(
-    scripts.map((id) => [id, byId.get(id)?.hit === true && !settings.ignoreCache ? 0 : 1]),
+    scripts.map((id) => {
+      const task = byId.get(id);
+
+      if (task?.hit === true && !settings.ignoreCache) {
+        return [id, 0];
+      }
+
+      return [id, task?.kept === false ? settings.perJob : 1];
+    }),
   );
 
   const unitWeights = units.map((unit) =>
@@ -353,7 +373,20 @@ law(
   },
 );
 
-// (e) broken inputs: a dry run that does not decode.
+// (e) broken inputs: a dry run that does not decode. A task that reads, with one field broken at a time, so each field is
+// refused for itself.
+const sound = {
+  taskId: "a#test",
+  command: "x",
+  dependencies: [],
+  cache: { status: "MISS" },
+  resolvedTaskDefinition: { cache: true },
+};
+
+/** The sound task with no such key at all, as turbo's JSON would lack it: a key set to `undefined` is still a key. */
+const without = (key: string) =>
+  Object.fromEntries(Object.entries(sound).filter(([name]) => name !== key));
+
 const brokenDry: fc.Arbitrary<unknown> = fc.constantFrom(
   undefined,
   null,
@@ -364,10 +397,11 @@ const brokenDry: fc.Arbitrary<unknown> = fc.constantFrom(
   { tasks: "x" },
   { tasks: {} },
   { tasks: [{}] },
-  { tasks: [{ taskId: 3, command: "x", dependencies: [], cache: { status: "MISS" } }] },
-  { tasks: [{ taskId: "a#test", command: "x", dependencies: "a#b", cache: { status: "MISS" } }] },
-  { tasks: [{ taskId: "a#test", command: "x", dependencies: [], cache: { status: "WARM" } }] },
-  { tasks: [{ taskId: "a#test", dependencies: [], cache: { status: "HIT" } }] },
+  { tasks: [{ ...sound, taskId: 3 }] },
+  ...Object.keys(sound).map((key) => ({ tasks: [without(key)] })),
+  { tasks: [{ ...sound, dependencies: "a#b" }] },
+  { tasks: [{ ...sound, cache: { status: "WARM" } }] },
+  { tasks: [{ ...sound, resolvedTaskDefinition: { cache: "no" } }] },
 );
 
 law(
@@ -376,14 +410,15 @@ law(
   ([dry, setting]) => {
     // Plant: read a broken dry run as zero tasks, so every test is silently skipped.
     expect(split(dry, setting)._tag).toBe("refused");
+    expect(split({ tasks: [sound] }, setting)._tag, "the task they are bent from").toBe("split");
   },
 );
 
 law(
-  "S8: each job's weight is the number of its tasks that miss the cache, or of all its tasks when the cache is ignored",
+  "S8: each job's weight is the number of its tasks that miss the cache, or of all its tasks when the cache is ignored, and a task turbo keeps no result of counts as a full job",
   drawn,
   (input) => {
-    // Plant: weigh an honored hit as 1; or weigh a task by its dependency count.
+    // Plant: weigh an honored hit as 1; or a task turbo keeps no result of as 1; or weigh a task by its dependency count.
     const result = jobsOf(run(input));
     const { weights } = model(input.tasks, input.settings);
 
@@ -422,5 +457,28 @@ law(
     expect(text).toEqual({
       include: first.jobs.map((job) => ({ job: job.job, tasks: job.tasks.join(" ") })),
     });
+  },
+);
+
+law(
+  "S10: with jobs to spare, a task turbo keeps no result of shares its job with no other task that has to run",
+  fc.record({
+    tasks: flat.filter((tasks) => tasks.some((task) => !task.kept)),
+    perJob: fc.integer({ min: 1, max: 20 }),
+    ignoreCache: fc.constant(false),
+  }),
+  ({ tasks, perJob, ignoreCache }) => {
+    // Plant: weigh such a task 1, as the split did when one job held @kalfa/os's plain tests (21 minutes) and its
+    // integration tests (7), and ran out of its 30 minutes with every test green (ticket 4359).
+    const { jobs } = jobsOf(run({ tasks, settings: { most: 1000, perJob, ignoreCache } }));
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+
+    for (const job of jobs) {
+      const running = job.tasks.filter((id) => byId.get(id)?.hit === false);
+
+      if (running.some((id) => byId.get(id)?.kept === false)) {
+        expect(running, `job ${job.job}`).toHaveLength(1);
+      }
+    }
   },
 );

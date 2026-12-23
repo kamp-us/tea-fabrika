@@ -50,7 +50,7 @@
       "pure": false
     },
     "kalfa-container": {
-      "imports": [],
+      "imports": ["kalfa-quality"],
       "pure": false
     },
     "kalfa-github": {

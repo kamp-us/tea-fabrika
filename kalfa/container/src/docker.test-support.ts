@@ -118,7 +118,11 @@ switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : 
       "never",
       "--security-opt",
       "seccomp=unconfined",
-      ...args.slice(1).map((arg, at) => (args[at] === "--tmpfs" ? `${arg}:mode=1777` : arg)),
+      ...args
+        .slice(1)
+        .map((arg, at) =>
+          args[at] === "--tmpfs" ? `${arg}${arg.includes(":") ? "," : ":"}mode=1777` : arg,
+        ),
     );
     break;
   default:

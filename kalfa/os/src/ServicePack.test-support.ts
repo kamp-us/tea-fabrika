@@ -57,6 +57,7 @@ type Answer = { read: Schema.Json; answer: Schema.Json; hash: string };
 type Listener = Parameters<typeof Pack.matches>[1] & {
   readonly Listening: Schema.Top;
   readonly Reader: { readonly key: string };
+  readonly fromAsker: Program.Operation;
   readonly read: Program.Operation & {
     readonly input: Schema.Codec<{
       read: Schema.Json;
@@ -170,6 +171,10 @@ const test = Effect.gen(function* () {
         installation: current,
         replacements,
         contracts: new Map([[a.module.Reader.key, a.module.read]]),
+        // The installed build's own contract: a host names the members it has by it.
+        optional: new Map([
+          [a.module.Reader.key, { fromAsker: (current === a.loaded ? a : b).module.fromAsker }],
+        ]),
         registry: Effect.fnUntraced(function* ({
           runner,
           programs,
@@ -199,12 +204,17 @@ const test = Effect.gen(function* () {
         grants: (_, project, path, actions) =>
           project === computer.project &&
           (path === "root" ? actions.join() === "start" : actions.length === 0),
-        supply: (_, contract) => ({
+        supply: (choice, contract) => ({
           contract,
           call: (value) =>
             Effect.sync(() => {
               attempts.push(value);
             }),
+          // A stand-in: the one asker here cancels its own watch. Each build asks with a contract of its own.
+          fromAsker: {
+            contract: (choice.version === b.entry.version ? b : a).module.fromAsker,
+            call: () => Effect.succeed(true),
+          },
         }),
       }),
     );

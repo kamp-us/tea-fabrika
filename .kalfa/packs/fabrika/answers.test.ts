@@ -9,6 +9,9 @@ const count = runsFor({ fast: 3, full: 12 });
 /** These ask an unavailable provider without an end today: https://github.com/kamp-us/tea-fabrika/issues/4327. */
 const endless = ["check_plan", "reserve", "unassign_ticket", "verify_landing"];
 
+/** Its answer comes later, in a message of its own, and not from the call. Law R6 in `work/read_change_request.test.ts` holds this rule for it. */
+const later = "read_change_request";
+
 type Run = (
   args: unknown,
 ) => (input: Stream.Stream<unknown>) => Stream.Stream<unknown, unknown, Journal>;
@@ -59,6 +62,7 @@ for (const [path, load] of Object.entries(modules))
         false,
       );
       expect(needs).toHaveLength(1);
+      if (name === later) return;
       const { service, contract } = needs[0]!;
       const answer = contract.answer as Schema.TaggedUnion<Record<string, Schema.Struct<{}>>>;
       const program = Result.getOrThrow(
