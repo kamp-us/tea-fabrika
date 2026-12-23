@@ -79,7 +79,7 @@ const put = (tx: Transaction, name: string, id: EntryId, type: string, body: Ent
   const placed = tx.append(name, id, { type, body });
   if (Result.isFailure(placed)) throw placed.failure;
 };
-const every = (tx: Transaction, name: string, from = zero) => {
+export const every = (tx: Transaction, name: string, from = zero) => {
   const rows: Entry[] = [];
   for (let after = Option.some(from); Option.isSome(after);) {
     const page = tx.read(name, after.value);

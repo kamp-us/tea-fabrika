@@ -6,7 +6,7 @@ import { type Containers, type Guest, Refused, type Spec } from "@kalfa/containe
 import { Effect, Semaphore, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-export type Moment = `${"before" | "after"} ${"make" | "open"}`;
+export type Moment = `${"before" | "after"} ${"make" | "open" | "remove"}`;
 export interface Call {
   readonly what: "make" | "open" | "stop" | "read" | "remove";
   readonly name: string;
@@ -108,7 +108,19 @@ export const computer = () => {
         yield* at("after open", name);
         return guest(name, token);
       }),
-      remove: () => Effect.die("nobody removes a container"),
+      /** As the real one: the container goes first, then the volume, and what is gone already is no failure. */
+      remove: Effect.fnUntraced(function* (spec) {
+        const { name } = spec;
+        note("remove", name);
+        yield* Effect.gen(function* () {
+          yield* at("before remove", name);
+          boxes.delete(name);
+          yield* Effect.yieldNow;
+          if (gone()) return yield* Effect.never;
+          volumes.delete(name);
+          return yield* at("after remove", name);
+        }).pipe(Semaphore.withPermit(lock(name)));
+      }),
       keep: () => Effect.die("nobody keeps a container"),
       kept: () => {
         throw new Error("nobody keeps a container");
