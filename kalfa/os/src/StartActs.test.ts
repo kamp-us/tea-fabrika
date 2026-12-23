@@ -382,6 +382,33 @@ it.effect.prop(
   depth,
 );
 
+// Plant: answer for the start line alone, and its process may ask a provider in any room.
+it.effect(
+  "scenario: a start-file process may use the room its start line put it in, and no other, whatever its line allows",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab(fixed);
+      const start = (yield* f.deploy(yield* f.open, "first", { job: "nothing" })).get(job)!;
+      for (const line of [true, false]) {
+        const { allowed } = guardFor(
+          f.owner.runner,
+          f.computer,
+          f.root,
+          undefined,
+          undefined,
+          undefined,
+          () => line,
+        );
+        const answers = yield* f.owner.runner.transaction((tx) =>
+          [undefined, start.room, "public", "nowhere"].map((at) =>
+            allowed(tx, start, stamp(f.project), at),
+          ),
+        );
+        expect(answers).toEqual([line, line, false, false]);
+      }
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "scenario: a guard that does not know the start file waits, and refuses only a child",
   () =>

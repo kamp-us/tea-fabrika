@@ -14,6 +14,10 @@ One working copy of a **repository**, with its own files, **HEAD** and index. Wo
 share its Git objects.
 _Avoid_: clone, branch, sandbox
 
+**Snapshot**:
+What a worktree held at one moment: its commits on a parent, its index and its files.
+_Avoid_: status, archive, backup
+
 **Bare repository**:
 A repository with no working copy: only its commits and refs. Every call here runs on one.
 _Avoid_: server repo, mirror

@@ -119,6 +119,8 @@ export interface Registrations {
     request: string,
     place: Place,
   ) => Effect.Effect<boolean, unknown>;
+  /** What the facts say of this start now, or none once its name is free. */
+  readonly life: (start: Starting) => Effect.Effect<Life | undefined, unknown>;
   readonly close: (start: Starting) => Effect.Effect<void, unknown>;
   readonly finish: (
     start: Starting,
