@@ -31,6 +31,16 @@ import { commands, ScriptHost } from "./Send.ts";
 import { stamped } from "./Writers.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+/** The digests that are out now. Each comes back from another thread, after a time that no number of turns can count. */
+const hashing = new Set<Promise<unknown>>();
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = (...input) => {
+  const out = digest(...input);
+  const back = () => void hashing.delete(out);
+  hashing.add(out);
+  out.then(back, back);
+  return out;
+};
 const notes = Schema.Struct({ notes: Schema.String });
 const commit = Schema.Struct({ commit: Schema.String });
 const Report = Schema.Struct({
@@ -522,22 +532,26 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     yield* f.setup(options.service);
   }
   if (options.service) yield* serve;
-  // A digest comes back from another thread, and no number of turns here waits for one. One that is asked for later comes back later,
-  // so waiting for a few of our own lets the project's come back before the clock moves on without them.
+  /** Wait until nothing can move before the clock does: a whole round of turns went by, and no digest was out at its end. */
   const rest = Effect.gen(function* () {
-    yield* Effect.repeat(Effect.yieldNow, { times: 60 });
-    yield* Effect.promise(() => crypto.subtle.digest("SHA-256", new Uint8Array(1)));
+    for (;;) {
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      if (!hashing.size) return;
+      yield* Effect.promise(() => Promise.allSettled(hashing));
+    }
   });
   const tick = Effect.gen(function* () {
-    yield* Effect.repeat(rest, { times: 4 });
+    yield* rest;
     yield* TestClock.adjust(recheck);
-    yield* Effect.repeat(rest, { times: 4 });
+    yield* rest;
   });
+  /** Look only at rest, so what was seen is still so when the law does its next thing. */
   const settle = Effect.fnUntraced(function* <A, E, R>(
     look: Effect.Effect<A, E, R>,
     done: (value: A) => boolean,
     what: string,
   ) {
+    yield* rest;
     for (let turn = 0; turn < 60; turn++) {
       const value = yield* look;
       if (done(value)) return value;
@@ -705,6 +719,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     rows,
     released,
     crash,
+    rest,
     tick,
     runs,
     serve,

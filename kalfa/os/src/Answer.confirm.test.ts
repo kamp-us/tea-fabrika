@@ -62,6 +62,8 @@ for (const action of ["stop", "kill"] as const)
             yield* s.send(tab);
             yield* until("> " + line);
             yield* news;
+            // A frame without the question may be on the screen while it is read again, and an Enter there rightly confirms nothing.
+            yield* f.rest;
             yield* s.send(enter);
           } else {
             yield* s.send(tab);
