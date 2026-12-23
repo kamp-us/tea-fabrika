@@ -261,7 +261,7 @@ const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: 
     () => row,
   );
 
-/** What a publish hears of an accepted edit. The program's own words for it do not say how a commit is written. */
+/** What a publish hears of an accepted edit. The program's own words for it say how a commit is written, and leave the tree open. */
 const Named = Schema.Struct({
   request: EntryId,
   parent: CommitId,
