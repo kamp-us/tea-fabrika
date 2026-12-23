@@ -37,6 +37,7 @@ const Code = Schema.TaggedUnion({
   "code.failed": { ...Selection.fields, reason: Schema.NonEmptyString },
   "code.refused": { ...Required.fields, reason: Schema.NonEmptyString },
 });
+const loadedOf = Schema.decodeUnknownSync(Code.cases["code.loaded"]);
 const launchOf = Schema.decodeUnknownOption(Launch, strict);
 const decodeSelection = Schema.decodeUnknownOption(Selection);
 const decodeChoice = Schema.decodeUnknownOption(Choice, strict);
@@ -148,14 +149,16 @@ export function installation(
       const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
+      /** What was here at any open. It is the project's own record: a bad row in it refuses the open, whichever job asked. */
       const everLoaded = yield* Effect.cached(
-        Stream.runCollect(ledger.read("os/code", Revision.make(0))).pipe(
+        Stream.runCollect(
+          ledger.read("os/code", Revision.make(0), { types: ["code.loaded"] }),
+        ).pipe(
           Effect.map((rows) => {
-            const builds = rows.flatMap(({ type, body }) =>
-              type === "code.loaded" ? Option.toArray(decodeSelection(body)) : [],
-            );
+            const builds = rows.map(({ body }) => loadedOf(body));
             return new Set(builds.map((build) => key(build.registration, build.version)));
           }),
+          Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
         ),
       );
       const unreadable: Unread[] = [];
@@ -358,7 +361,7 @@ export function installation(
             });
       return { report, blocked, changed, unreadable };
     },
-    Effect.mapError(failed("storage")),
+    Effect.mapError((cause) => (cause._tag === "OpenFailed" ? cause : failed("storage")(cause))),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
   );
   const record = (ledger: Ledger["Service"], body: typeof Code.Type) =>
