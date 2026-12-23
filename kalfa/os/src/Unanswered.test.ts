@@ -22,7 +22,11 @@ import { depth, draws as base } from "./Tree.test-support.ts";
 import { type Session, waitingLab, words } from "./Waiting.test-support.ts";
 
 /** Each run opens a project, a laptop and its prompts. */
-const slow = { ...depth, timeout: 120_000 };
+const slow = {
+  // Few tries for a smaller input: a failed law prints its case before its time is up.
+  arbitrary: { ...depth.arbitrary, maxShrinks: 4 },
+  timeout: 120_000,
+};
 /** A hash or a signature may come later than all other work, as on a slow machine. */
 const draws = { ...base, late: Arbitrary.schema(Schema.Literals([0, 3])) };
 const sending = "sending";
@@ -40,8 +44,8 @@ const statesIn = (frame: string) =>
     });
 const running = (frames: readonly string[], name = "t7") =>
   frames.join("").split(new RegExp(name + " +·  running", "u")).length - 1;
-const started = (frame: string, name = "t7") =>
-  new RegExp("·  " + name + " started\\s", "u").test(frame);
+const started = (frames: readonly string[], name = "t7") =>
+  frames.join("").split(new RegExp("·  " + name + " started\\s", "u")).length - 1;
 type Shown = Effect.Success<ReturnType<typeof screen>>;
 /** What the prompt shows now: its last frame has every row above it. */
 const states = ({ output }: Shown) => statesIn(output.at(-1)!);
@@ -150,7 +154,7 @@ const oneOf = (output: readonly string[], line: string, name = "t7") => {
   let answered = false;
   for (const frame of output) {
     const shown = statesIn(frame).filter((state) => state.endsWith(" · " + line));
-    if (running([frame], name) || started(frame, name)) answered = true;
+    if (running([frame], name) || started([frame], name)) answered = true;
     if (shown.length) seen = true;
     if (seen) expect(shown.length + Number(answered), stripVTControlCharacters(frame)).toBe(1);
   }
@@ -167,7 +171,8 @@ const points = [
   "running is saved and its row is lost",
   "the project said started and running is lost",
 ] as const;
-// Plants: show nothing on `accepted`; treat a receipt as the answer; forget the send when the connection is lost.
+// Plants: show nothing on `accepted`; treat a receipt as the answer; forget the send when the connection is lost;
+// say `started` for any start once the connection is lost; ignore that the project said `started`.
 it.effect.prop(
   "U1 property: wherever the project goes away between Enter and its answer, the line has one state until the answer, and then the answer alone and one start",
   draws,
@@ -187,6 +192,7 @@ it.effect.prop(
             if (at === 7) gates.take = door.wait;
             let committed = false;
             let met = false;
+            let told = false;
             const once = (when: boolean, first: Effect.Effect<unknown, unknown> = Effect.void) =>
               Effect.suspend(() => {
                 if (!when || met) return Effect.void;
@@ -200,6 +206,7 @@ it.effect.prop(
               const first = committed && op._tag === "followJobs";
               if (at === 4) return once(first);
               if (at === 5) return once(first, decided);
+              if (at === 6 && first) return Effect.andThen(decided, w.taken);
               if (at === 7 && first) return decided;
               return Effect.void;
             };
@@ -209,30 +216,34 @@ it.effect.prop(
               if (op._tag === "commit") committed = true;
               return Effect.void;
             };
-            if (at >= 6) {
+            net.alters = (reply) => {
+              if (!committed || reply._tag !== "jobRows") return reply;
               // The project tells the row, and only the way back loses it.
-              net.alters = (reply) => {
-                if (committed && reply._tag === "jobRows" && reply.reply.rows.length)
-                  net.down = true;
-                return reply;
-              };
-            }
+              if (at >= 6 && reply.reply.rows.length) net.down = true;
+              if (!net.down && reply.reply.started?.length) told = true;
+              return reply;
+            };
             yield* shown.send(type(w.launch), enter);
             // The last points come with the prompt's second look for rows.
             yield* still;
-            if (at === 7) yield* door.open;
+            if (at === 7) {
+              expect(told, point).toBe(true);
+              yield* door.open;
+            }
             yield* pass(500);
             yield* until("cut " + point, () => net.down);
             if (at >= 6) yield* w.cut;
             yield* still;
+            expect(told, point).toBe(at === 7);
             const waits = at < 2;
-            const state = waits ? [] : [connection + " · " + w.launch];
+            const state = waits || told ? [] : [connection + " · " + w.launch];
             yield* pass(400);
             expect(states(shown)).toEqual([]);
             if (waits) expect(shown.log.join("\n")).toContain(words.connection("r1"));
             for (const time of [1100, 58_000]) {
               yield* pass(time);
               expect(states(shown), point).toEqual(state);
+              expect(started(shown.output), point).toBe(Number(told));
               expect(shown.output.at(-1)).not.toContain(" pending");
             }
             net.alters = (reply) => reply;
@@ -243,7 +254,11 @@ it.effect.prop(
             yield* pass(30_000);
             expect(running(shown.output)).toBe(1);
             expect(states(shown)).toEqual([]);
-            expect(oneOf(shown.output, w.launch) || waits).toBe(true);
+            expect(oneOf(shown.output, w.launch) || waits || told).toBe(true);
+            if (told) {
+              expect(started(shown.output)).toBe(1);
+              expect(shown.output.flatMap(statesIn)).toEqual([]);
+            }
             expect(w.f.starts).toEqual([draw.id]);
             expect(yield* read(w.f.ledger, "os/steps")).toHaveLength(1);
           }),
