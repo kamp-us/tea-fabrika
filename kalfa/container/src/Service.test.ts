@@ -434,12 +434,13 @@ it.effect.prop(
 
 /**
  * What the tool would get from this text, typed into a shell. Were the folder not quoted, drawn text would run as commands. So
- * this shell is a restricted one that finds no program and writes no file.
+ * this shell is a restricted one that finds no program, writes no file and sends no signal. An empty `PATH` would be the
+ * current folder.
  */
 const typed = (text: string) =>
-  execFileSync("/bin/bash", ["-r", "-c", `container() { printf '%s\\0' "$@"; }\n${text}`], {
+  execFileSync("/bin/bash", ["-r", "-c", `enable -n kill\ncontainer() { printf '%s\\0' "$@"; }\n${text}`], {
     encoding: "utf8",
-    env: { PATH: "" },
+    env: { PATH: "/nowhere" },
   })
     .split("\0")
     .slice(0, -1);
