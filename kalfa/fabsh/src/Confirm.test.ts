@@ -14,7 +14,7 @@ const back = { ...tab, key: { ...tab.key, shift: true } };
 const Move = Schema.Struct({
   name: Schema.Literals([
     ...(["enter", "enter", "enter", "enter", "burst", "tab", "tab", "back"] as const),
-    ...(["paste", "paste", "type", "erase", "escape", "quick"] as const),
+    ...(["other", "other", "paste", "paste", "type", "erase", "escape", "quick"] as const),
     ...(["won", "cost", "payer", "held", "second", "opens", "opens", "down"] as const),
     ...(["raced", "raced", "raced"] as const),
     ...(["stop", "stop", "grows", "over", "stuck", "stuck", "unstuck"] as const),
@@ -90,6 +90,8 @@ const ends = [
   // Plays in which a key came while a frame was held, one frame or several, also behind a slow read and a slow send.
   ...(["key in a frame", "keys in frames", "key in a frame and a read"] as const),
   ...(["key in a frame and a send", "key in a frame that can be seen"] as const),
+  // A line for a row that is not the marked one, on the screen while its question is over.
+  "another row that went away" as const,
 ];
 const reached = new Map<(typeof ends)[number], number>();
 const tally = (name: (typeof ends)[number]) => reached.set(name, (reached.get(name) ?? 0) + 1);
@@ -141,7 +143,7 @@ const play = Effect.fnUntraced(function* (
     return s.send(...keys);
   };
   // What stood on the screen at each Enter that can still lead to a message.
-  let pressed: { frame: string; known: ReadonlySet<string> }[] = [];
+  let pressed: { frame: string; rows: readonly string[]; known: ReadonlySet<string> }[] = [];
   let size = wide;
   let screen = pane(size);
   let drawn = 0;
@@ -154,6 +156,18 @@ const play = Effect.fnUntraced(function* (
       .map((row) => row.trim())
       .join(" ")
       .replaceAll(/\s+/gu, " ");
+  };
+  /** Every question that the list names, also those whose words are not on the screen. */
+  const listed = () =>
+    screen.rows().flatMap((row) => {
+      const [, mark, line] =
+        /^\? +(Tab |<tab>)? *(.+?)(?: {3}.*| \+\d+ more)?$/u.exec(row.trim()) ?? [];
+      return line ? [{ line, marked: !!mark }] : [];
+    });
+  /** Whether a line answers this row. A script's line takes words behind it, and no other does. */
+  const takes = (row: string, source: string) => {
+    const line = source.trim().replaceAll(/ +/gu, " ");
+    return line === row || (/^@t[78] /u.test(row) && lineOf(line) === row);
   };
   const lineOf = (source: string) => /^@\w+ \w+/u.exec(source)?.[0];
   const restart = () =>
@@ -177,15 +191,14 @@ const play = Effect.fnUntraced(function* (
   const leaves = (source: string, question: string | undefined, kind: string | undefined) => {
     sent.push({ source, question, kind });
     const words = question === undefined ? undefined : facts.get(question);
-    const line = lineOf(source);
-    const at = pressed.findIndex(({ frame, known }) =>
+    const at = pressed.findIndex(({ frame, rows, known }) =>
       question === undefined
-        ? !line || !new RegExp(`\\? Tab ${line}(?!\\w)`, "u").test(frame)
+        ? !rows.some((row) => takes(row, source))
         : known.has(question) && words?.every((word) => frame.includes(word)),
     );
     expect(
       at,
-      JSON.stringify([source, question, pressed.map(({ frame }) => frame)]),
+      JSON.stringify([source, question, pressed.map(({ frame, rows }) => [frame, rows])]),
     ).toBeGreaterThanOrEqual(0);
     pressed = pressed.slice(at + 1);
   };
@@ -308,7 +321,8 @@ const play = Effect.fnUntraced(function* (
   const press = (...before: Parameters<typeof send>) => {
     const frame = seen();
     if (frame.includes("Enlarge")) tally("small");
-    pressed.push({ frame, known: new Set(facts.keys()) });
+    const rows = listed().map(({ line }) => line);
+    pressed.push({ frame, rows, known: new Set(facts.keys()) });
     return send(...before, enter);
   };
   const release = Effect.suspend(() => {
@@ -378,7 +392,22 @@ const play = Effect.fnUntraced(function* (
     // Both keys at once, so the Enter is pressed on the frame before the Tab.
     else if (name === "quick") yield* press(tab);
     else if (name === "paste") yield* paste(q?.line);
-    else if (name === "type") yield* send(type(" "));
+    else if (name === "other") {
+      // The question of a row that is not the marked one goes away under a slow frame. Then its line is typed.
+      const others = listed().filter(({ marked }) => !marked);
+      const line = others[n % Math.max(1, others.length)]?.line;
+      yield* hold(n % 3 ? "write" : "written");
+      for (const q of asked.filter((q) => q.line === line)) wins(q);
+      stops = stops.filter((q) => ending(q).line !== line);
+      if (line === "@t9 restart") stuck = undefined;
+      yield* s.show({ invalidate: true });
+      yield* quiet;
+      seen();
+      if (line && listed().some((row) => row.line === line)) slow.add("another row that went away");
+      if (line?.startsWith("@t9") || line?.endsWith("--yes")) yield* send(clear, type(line));
+      else yield* paste(line);
+      yield* press();
+    } else if (name === "type") yield* send(type(" "));
     else if (name === "erase") yield* send(key("backspace"));
     else if (name === "escape") yield* send(escape);
     else if (name === "won" && q) wins(q);
@@ -467,7 +496,7 @@ it.effect.prop(
   "CF1 a message leaves only when the frame on the screen at its Enter showed that same question in full: a script's, its cost, stop, kill and restart",
   { moves, pace: paces },
   ({ moves, pace }) => play(moves, { pace }),
-  { arbitrary: { runs: runsFor({ fast: 150, full: 1000 }) }, timeout: 60_000 },
+  { arbitrary: { runs: runsFor({ fast: 200, full: 1000 }) }, timeout: 60_000 },
 );
 
 it("CF1 the drawn moves reached every way an Enter can end", () => {
@@ -564,6 +593,35 @@ for (const [name, moves, kinds] of cases)
       expect(sent.map(({ kind }) => kind)).toEqual(kinds);
     }),
   );
+
+// Each line here is typed for a row of the list that is not the marked one, and its question leaves under a slow frame.
+const unmarked: typeof cases = [
+  [
+    "a line for another row, which somebody else answered",
+    list(["opens", 0], ["paste", 1], "enter", ["other", 1]),
+    [undefined],
+  ],
+  [
+    "a kill typed for another row, which is over",
+    list(["stop", 0], ["stop", 1], "tab", ["other", 4]),
+    [],
+  ],
+  [
+    "a restart typed for another row, which was taken out",
+    list(["stuck", 0], "escape", ["other", 1]),
+    [],
+  ],
+];
+for (const [name, moves, kinds] of unmarked)
+  for (const notices of [true, false])
+    it.effect(`CF2 ${name}${notices ? "" : ", on a host that cannot check a notice"}`, () =>
+      Effect.gen(function* () {
+        const { sent } = yield* play([...moves, ...list("release", "escape", "escape")], {
+          pace: { frame: "", read: false, send: false, notices },
+        });
+        expect(sent.map(({ kind }) => kind)).toEqual(kinds);
+      }),
+    );
 
 it.effect("CF2 a line under a question that came with the frame being written", () =>
   Effect.gen(function* () {
