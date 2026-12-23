@@ -80,6 +80,7 @@ export const recoverable = Effect.fnUntraced(function* (
   holdOnExhaustion?: (name: Name) => boolean,
   installation?: Installation,
   endedBy?: import("./ledgerRegistration.ts").InstallationGuard["endedBy"],
+  guarded = false,
 ) {
   const catalog = new Map<string, Any>();
   const key = (name: string, version?: string) => JSON.stringify([name, version]);
@@ -190,14 +191,20 @@ export const recoverable = Effect.fnUntraced(function* (
     const pending = first === undefined && !answers.has(start.request);
     const held =
       (life.fate._tag === "down" && life.local?._tag !== "restart") ||
-      (keepOnExhaustion(start, holdOnExhaustion) && exhausted && !life.approval);
+      // A saved approval gives it another life. Ended while a restart of its plan was still due, its restarts did not run out: someone ended it.
+      (keepOnExhaustion(start, holdOnExhaustion) &&
+        exhausted &&
+        !life.approval &&
+        life.local?._tag !== "restart");
     const flow = closing.get(owner);
     const operation = life.stopping && endedBy ? endedBy(life.stopping, start) : undefined;
     if (life.stopping && endedBy && !operation) return yield* invalid("invalid stopping operation");
     if (operation || life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
       const stop: Closing = { start, pending, operation, children: [] };
       (flow?.children ?? release).push(stop);
-      if (operation || start.role === "flow") closing.set(start.id, stop);
+      // What a process started can outlive it. But a guard judges a process by the owners above it, so under one nothing works on once an
+      // owner is gone. This registry ended that owner for good and may have stopped before it ended the rest.
+      if (operation || guarded || start.role === "flow") closing.set(start.id, stop);
       continue;
     }
     const job = yield* jobOf(history, start, held);

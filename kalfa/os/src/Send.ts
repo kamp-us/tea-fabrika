@@ -277,13 +277,14 @@ export function current(tx: Transaction, to: Destination) {
 
 /**
  * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
- * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away.
+ * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
+ * stopped or killed never comes back, though its host may still be closing it.
  */
 export const standingOf = (
   { holder, life }: Pick<ReturnType<typeof resolve>, "holder" | "life">,
   id: typeof Process.Id.Type,
 ) => {
-  if (holder?.id !== id || life.closing) return "gone";
+  if (holder?.id !== id || life.closing || life.stopping) return "gone";
   return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
 };
 
