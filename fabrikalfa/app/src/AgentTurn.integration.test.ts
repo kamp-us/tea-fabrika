@@ -112,13 +112,13 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   });
   const nameOf = (name: string) => Process.Name.make(caller.actsFor + "/" + name);
   /** What the tickets would say. The test moves it by hand, since no installed project holds tickets yet. */
-  const work = { holder: "" as string, version: 1 };
+  const work = { holder: "" as string, version: 1, about: "brief 1" };
   const hosts: TurnHosts = {
     current: (_tx, asked) =>
       Result.succeed({
         reservation: { holder: Process.Id.make(work.holder), version: work.version },
-        about: "brief 1",
-        same: asked.about === "brief 1",
+        about: work.about,
+        same: asked.about === work.about,
       }),
     budget: () => Result.succeed(dollars),
   };
@@ -446,18 +446,35 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         all.some((r) => r._tag === tag) && all.some((r) => r._tag === "cost") ? all : undefined,
       ),
     );
+  /** What the project shows of a turn to whoever asked for it. */
+  const shown = (at: Life, reference: string) =>
+    Effect.suspend(() => {
+      const { request, step } = requests.get(reference)!;
+      return Effect.provideService(
+        at.turns.status(request, reference),
+        ProcessLedger.Recipient,
+        step,
+      );
+    });
   const wait = (at: Life, reference: string, why: string) =>
     soon(
       "waits because " + why,
-      Effect.suspend(() => {
-        const { request, step } = requests.get(reference)!;
-        return Effect.provideService(
-          at.turns.status(request, reference),
-          ProcessLedger.Recipient,
-          step,
-        );
-      }).pipe(Effect.map((now) => (now?._tag === "wait" && now.why === why ? now : undefined))),
+      shown(at, reference).pipe(
+        Effect.map((now) => (now?._tag === "wait" && now.why === why ? now : undefined)),
+      ),
     );
+  /** The step asks for a turn it already asked for, in the same words. */
+  const again = (at: Life, reference: string) => {
+    const { request, step } = requests.get(reference)!;
+    const [order] = [...orders.values()].filter((each) => each.reference === reference);
+    const { agent } = workers[order!.worker]!;
+    const asked = { agent, work: "work", reservation: order!.version, about: "brief 1" };
+    return Effect.provideService(
+      at.turns.ask(request, { reference, ...asked }),
+      ProcessLedger.Recipient,
+      step,
+    );
+  };
   /** The harness has the prompt. */
   const prompted = (worker = 0) =>
     Queue.take(workers[worker]!.prompts).pipe(
@@ -506,6 +523,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     life,
     start,
     ask,
+    again,
+    shown,
     put,
     over,
     wait,
@@ -682,6 +701,44 @@ it.live(
         expect(rows.filter((r) => r.reference === waiting).map((r) => r._tag)).toContain("no");
         expect(yield* w.costOf(at, waiting)).toBe(-1);
         expect(w.refused).toEqual([]);
+      }),
+    ),
+  60_000,
+);
+
+// Plants, in PaidTurns.ts: refuse an ask whose people may not use the room; judge an ask by the facts of now.
+it.live(
+  "C5 the same ask again is no refusal and saves nothing, also after the work and its ticket moved, the budget is spent, the agent was stopped and the asker lost the room",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const w = yield* world(["scout"], 1);
+        let at = yield* w.life;
+        yield* at.hands.team.add;
+        const job = yield* w.start(at, "after");
+        const turn = yield* w.ask(at, job);
+        const wire = yield* w.prompted();
+        const repeat = Effect.fnUntraced(function* (when: string) {
+          expect(yield* Effect.exit(w.again(at, turn)), when).toEqual(Exit.succeed(undefined));
+          const asked = (yield* w.rowsOf(at)).filter(({ _tag }) => _tag === "job");
+          expect(asked, when).toHaveLength(1);
+        });
+        yield* repeat("while it runs");
+        Object.assign(w.work, { holder: "another", version: 2, about: "brief 2" });
+        yield* repeat("the work and its ticket moved");
+        w.finish(wire, 1.5);
+        yield* w.over(at, turn);
+        yield* repeat("the budget is spent");
+        yield* at.dismiss(0);
+        yield* repeat("the agent was stopped");
+        expect(yield* w.shown(at, turn)).toBeDefined();
+        yield* at.hands.team.close;
+        expect(yield* w.shown(at, turn)).toBeUndefined();
+        yield* repeat("the asker lost the room");
+        yield* at.crash;
+        at = yield* w.life;
+        yield* repeat("after a restart");
+        expect(w.sent()).toEqual([1]);
       }),
     ),
   60_000,

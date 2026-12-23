@@ -1,5 +1,3 @@
-// What the laws of `edit` and `verify` share: tickets and jobs on a Ledger in memory, a repository in memory, and a scripted computer that pays,
-// which keeps its own book. All of it outlives the installed service, which a law stops at a chosen call and starts again.
 import { inspect } from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -14,6 +12,9 @@ import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Tree from "@kalfa/git/Tree";
+// What the laws of `edit` and `verify` share: tickets and jobs on a Ledger in memory, a repository in memory, and a scripted computer that pays,
+// which keeps its own book. All of it outlives the installed service, which a law stops at a chosen call and starts again.
+import { AgentId, Sender } from "@kalfa/identity";
 import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Asker, BranchHosts, TurnRefused } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
@@ -235,7 +236,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     /** How the next turns end. `running` never ends. */
     outcome: { how: "ended", reason: "end_turn" } as Outcome | "running",
     refusal: undefined as TurnRefused["reason"] | undefined,
-    builder: true,
+    /** Whom the builder's name finds: the builder, nobody, or an agent that has the name since. */
+    builder: "here" as "here" | "gone" | "another",
     /** Ends the builder for good once its next turn is asked for. Its computer knows, and nothing can be sent to it. */
     stops: false,
     /** What the project's branch host says next, when it is not where the branch is. */
@@ -293,9 +295,15 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
       port(
         "find",
         Effect.suspend(() =>
-          script.builder
-            ? Effect.succeed({ agent, origin: originOf(job) })
-            : Effect.fail(new NoBuilder()),
+          script.builder === "gone"
+            ? Effect.fail(new NoBuilder())
+            : Effect.succeed({
+                agent:
+                  script.builder === "here"
+                    ? agent
+                    : Sender.cases.agent.make({ ...agent, id: AgentId.make("another") }),
+                origin: originOf(job),
+              }),
         ),
       ),
     issue: (origin, request) =>

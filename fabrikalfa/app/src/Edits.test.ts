@@ -260,7 +260,7 @@ it.effect(
       expect(yield* write("ticket", job.step, { args: { ...args, ticket: 2 } })).toEqual(
         stuck("refused"),
       );
-      world.script.builder = false;
+      world.script.builder = "gone";
       expect(yield* write("builder", job.step)).toEqual(stuck("refused"));
       expect(world.issued).toEqual([]);
     }).pipe(Effect.scoped),
@@ -297,32 +297,76 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-// Plants: end a write whose turn the project does not show; give a repeated ask another agent.
+// Plants: look the builder up again when the write starts again; repeat the ask for another agent.
 it.effect(
-  "E3 a write that starts again after its asker lost access goes on with the turn it has",
+  "E3 a write that starts again keeps its paid turn and its edit, also when its asker lost access and the builder's name finds nobody or another agent",
   () =>
     Effect.gen(function* () {
-      const world = yield* building;
-      const job = yield* world.job(20);
-      const work = Effect.gen(function* () {
-        const ask = yield* world.open();
-        return yield* yield* ask({ kind: "write", id: "w1", by: job.step, data: world.data });
-      }).pipe(Effect.scoped);
-      world.script.outcome = "running";
-      const first = yield* Effect.forkChild(work);
-      yield* TestClock.adjust("3 seconds");
-      expect(world.paid).toHaveLength(1);
-      yield* Fiber.interrupt(first);
-      world.script.asker = "Lost";
-      const second = yield* Effect.forkChild(work);
-      yield* TestClock.adjust("3 seconds");
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked"]);
-      for (const turn of world.turns.values()) turn.outcome = { how: "ended", reason: "end_turn" };
-      yield* TestClock.adjust("3 seconds");
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
-      world.script.asker = "Live";
-      expect(yield* inTime(Fiber.join(second))).toMatchObject({ _tag: "edited" });
-      expect(world.paid).toHaveLength(1);
+      for (const asker of ["Live", "Lost"] as const)
+        for (const builder of ["here", "gone", "another"] as const) {
+          const name = `${asker}, ${builder}`;
+          const world = yield* building;
+          const job = yield* world.job(20);
+          const work = Effect.gen(function* () {
+            const ask = yield* world.open();
+            return yield* yield* ask({ kind: "write", id: "w1", by: job.step, data: world.data });
+          }).pipe(Effect.scoped);
+          world.script.outcome = "running";
+          const first = yield* Effect.forkChild(work);
+          yield* TestClock.adjust("3 seconds");
+          expect(world.paid, name).toHaveLength(1);
+          yield* Fiber.interrupt(first);
+          Object.assign(world.script, { asker, builder });
+          const second = yield* Effect.forkChild(work);
+          yield* TestClock.adjust("3 seconds");
+          expect(
+            (yield* world.rows).map(({ _tag }) => _tag),
+            name,
+          ).toEqual(["asked"]);
+          for (const turn of world.turns.values())
+            turn.outcome = { how: "ended", reason: "end_turn" };
+          yield* TestClock.adjust("3 seconds");
+          expect(
+            (yield* world.rows).map(({ _tag }) => _tag),
+            name,
+          ).toEqual(["asked", "accepted"]);
+          world.script.asker = "Live";
+          expect(yield* inTime(Fiber.join(second)), name).toMatchObject({ _tag: "edited" });
+          expect(world.paid, name).toHaveLength(1);
+        }
+    }).pipe(Effect.scoped),
+);
+
+// Plants: take a refused turn for one that ended; do not look at the outcome before the prompt is sent.
+it.effect(
+  "E3 a write that stopped before its turn was asked for, whose builder is gone since, ends as refused and pays for nothing",
+  () =>
+    Effect.gen(function* () {
+      const start = Effect.fnUntraced(function* (world: World) {
+        const { step: by } = yield* world.job(20);
+        return Effect.gen(function* () {
+          const ask = yield* world.open();
+          return yield* yield* ask({ kind: "write", id: "w1", by, data: world.data });
+        }).pipe(Effect.scoped);
+      });
+      const whole = yield* building;
+      const once = yield* start(whole);
+      whole.goOn();
+      yield* once;
+      const at = whole.calls.indexOf("ask") + 1;
+      expect(at).toBeGreaterThan(0);
+      for (const builder of ["gone", "another"] as const) {
+        const world = yield* building;
+        const work = yield* start(world);
+        const hit = yield* world.stopAt(at, "before");
+        yield* Effect.raceFirst(Effect.asVoid(work), hit);
+        expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked"]);
+        world.goOn();
+        // An agent whose name is free has left, so its computer refuses the turn.
+        Object.assign(world.script, { builder, stops: true });
+        expect(yield* inTime(work), builder).toMatchObject({ _tag: "stuck", why: "refused" });
+        expect(world.paid, builder).toEqual([]);
+      }
     }).pipe(Effect.scoped),
 );
 
