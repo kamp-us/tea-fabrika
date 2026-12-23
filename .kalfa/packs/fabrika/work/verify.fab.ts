@@ -67,7 +67,10 @@ export class Check extends Program.Service<Check, Program.Provider<typeof check>
 export const declaration = Program.make("verify", {
   args: {},
   inputs: {
-    check: Schema.Struct({ edit: Edit }).annotate({ actions: ["check"] }),
+    check: Schema.Struct({ edit: Edit }).annotate({
+      actions: ["check"],
+      description: "Check that a builder's edit is still the same.",
+    }),
     "@verified": verified.answer.annotate({ actions: [] }),
   },
   events,

@@ -69,7 +69,12 @@ export class ApplyLocal extends Program.Service<ApplyLocal, Program.Provider<typ
 
 export const declaration = Program.make("local", {
   args: {},
-  inputs: { apply: Schema.Struct({ update: Update }).annotate({ actions: ["apply_local"] }) },
+  inputs: {
+    apply: Schema.Struct({ update: Update }).annotate({
+      actions: ["apply_local"],
+      description: "Save a ticket change on the project's board.",
+    }),
+  },
   events,
   outputs: {},
   startup: { actions: [] },
