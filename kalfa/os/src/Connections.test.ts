@@ -441,6 +441,45 @@ it.effect.prop(
   depth,
 );
 
+// C1. Plants: give a timer's event no asker; take an event with no person behind it as allowed; or ask only whether its asker may use the room now.
+for (const use of ["kept", "lost", "given back"] as const)
+  for (const restart of [false, true])
+    it.effect.prop(
+      `C1 a timer's word goes on as the line's author and whoever asked for the timer, and is refused once where that is nobody or where their use broke (${use}${restart ? ", with a restart" : ""})`,
+      draws,
+      (draw) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw);
+          const t = track(f);
+          // Each asker has a step, and each step a line of each author: every pair of them, for this use and this restart.
+          const asked = [];
+          for (const who of ["ada", "noor", "file"] as const)
+            asked.push([who, [yield* f.step("box", who), who]] as const);
+          const b = [yield* f.step("box", "b"), "b"] as const;
+          const c = [yield* f.step("box", "c"), "c"] as const;
+          const authors = [["ada", b] as const, ["noor", c] as const];
+          for (const [, from] of asked)
+            for (const [author, to] of draw.order ? authors : authors.toReversed())
+              yield* t.wire(author, from, to);
+          const turn = draw.word % asked.length;
+          for (const [who, from] of [...asked.slice(turn), ...asked.slice(0, turn)])
+            yield* t.later(who, from);
+          if (use !== "kept") yield* t.lose;
+          if (use === "given back") yield* f.regain;
+          if (restart) yield* f.reopen;
+          // While Ada keeps her use, her words and Noor's reach both ends. A break ends her lines, and her word on Noor's line.
+          const kept = use === "kept";
+          expect(yield* t.drain()).toEqual({ sent: kept ? 4 : 1, refused: 2 });
+          for (const [, from] of asked) yield* t.say("noor", from);
+          const after = { sent: kept ? 10 : 4, refused: 2 };
+          expect(yield* t.drain()).toEqual(after);
+          if (use === "lost") yield* f.regain;
+          yield* f.reopen;
+          expect(yield* t.drain()).toEqual(after);
+        }).pipe(Effect.scoped),
+      depth,
+    );
+
 it.effect.prop(
   "W1 while the room says nothing is left, one of the streams it names grows with everything that can change that",
   draws,

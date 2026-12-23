@@ -151,6 +151,7 @@ export const programFor = Effect.fnUntraced(function* (
           };
           const words = spoken[data.commit];
           if (words) yield* runtime.Program.emit(declaration, "published", words);
+          if (data.commit === "later") yield* runtime.Process.startTimer(0);
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
@@ -158,6 +159,14 @@ export const programFor = Effect.fnUntraced(function* (
               else yield* runtime.Program.emit(declaration, "told", one);
         }),
     },
+    // What it was asked to say `later`: an answer that no message gives.
+    timeout: (_, { args }) =>
+      runtime.Program.emit(declaration, "published", {
+        _tag: "answer",
+        at: args.ticket,
+        question: "q1",
+        text: "Yes",
+      }),
   });
   const bound = Result.getOrThrow(
     runtime.Program.bind({ declaration, implementation }, { name: registration }),
