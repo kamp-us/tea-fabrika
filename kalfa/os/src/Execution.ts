@@ -36,6 +36,7 @@ import { signalId, writer } from "./ControlAdmission.ts";
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
 import { ownerOf, Unowned } from "./JobOwner.ts";
+import type { Summons } from "./MentionAccess.ts";
 import { pauses, registration, roomName, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
@@ -52,6 +53,7 @@ import {
   type SendFailed,
   stamp,
 } from "./Send.ts";
+import { AgentClaim } from "./Start.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { projectOf } from "./Writers.ts";
@@ -150,6 +152,7 @@ export function guardFor(
   doors = standaloneDoors(),
   operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
   starts?: Starts,
+  summon?: Summons,
 ) {
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
@@ -518,33 +521,36 @@ export function guardFor(
     expected,
     metadata,
   ) =>
-    ledger
-      .transaction<
-        Result.Result<Placed | "denied" | { _tag: "waiting"; wake: Effect.Effect<void> }, Refusal>
-      >((tx) => {
-        const actual = tx.head(stream).revision;
-        if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
-        const after = waiting(tx, job, scope, root);
-        if (after === false) return Result.succeed("denied");
-        if (after !== undefined)
-          return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        // No start line can say yet that its process may start another.
-        const permit = metadata && !byProject(metadata) && allowed(tx, job, metadata);
-        if (!permit) return Result.succeed("denied");
-        if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
-        const placed = tx.append(stream, key, {
-          ...entry,
-          metadata: { ...entry.metadata, initiator: metadata },
-        });
-        if (Result.isSuccess(placed))
-          indexChild(
-            tx,
-            Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body),
-            placed.success.position,
-          );
-        return placed;
-      })
-      .pipe(Effect.flatMap(Effect.fromResult));
+    Effect.flatMap(AgentClaim, (claimed) =>
+      ledger
+        .transaction<
+          Result.Result<Placed | "denied" | { _tag: "waiting"; wake: Effect.Effect<void> }, Refusal>
+        >((tx) => {
+          const actual = tx.head(stream).revision;
+          if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
+          const after = waiting(tx, job, scope, root);
+          if (after === false) return Result.succeed("denied");
+          if (after !== undefined)
+            return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
+          // No start line can say yet that its process may start another.
+          const permit = metadata && !byProject(metadata) && allowed(tx, job, metadata);
+          if (!permit) return Result.succeed("denied");
+          if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
+          const start = { ...entry, metadata: { ...entry.metadata, initiator: metadata } };
+          const placed =
+            summon && claimed === stream
+              ? summon(tx, stream, key, start)
+              : tx.append(stream, key, start);
+          if (Result.isSuccess(placed))
+            indexChild(
+              tx,
+              Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body),
+              placed.success.position,
+            );
+          return placed;
+        })
+        .pipe(Effect.flatMap(Effect.fromResult)),
+    );
   /** Whether the job may go on: false once it is over, and while it is held what to wait for. */
   const held = (tx: Transaction, job: Job) => waiting(tx, job, scope, root);
   const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>

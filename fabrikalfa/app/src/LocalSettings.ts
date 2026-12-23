@@ -1,10 +1,11 @@
 /** The rows of the project's own file that its build host, its queue process and the project all read, and what stops them when they differ. */
 import { Build, Settings } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
-import { Check, RefRule, RefRuleSettings, type RepositoryPath } from "@kalfa/codehost";
+import { Check, HostAccount, RefRule, RefRuleSettings, type RepositoryPath } from "@kalfa/codehost";
 import type { RefRules } from "@kalfa/codehost/local";
-import { SettingGroup } from "@kalfa/config";
+import { Setting, SettingGroup } from "@kalfa/config";
 import * as Ref from "@kalfa/git/Ref";
+import { HumanId } from "@kalfa/identity";
 import { BranchSettings, ciPaths, TurnSettings } from "@kalfa/os";
 import { Array as Arr, Effect, Equal, Option, Schema } from "effect";
 
@@ -18,6 +19,36 @@ class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefused", {
 }) {}
 export const refuse = (message: string) => new HostsRefused({ message });
 
+const AccountRow = Schema.Struct({ id: HostAccount.AccountId, name: Schema.NonEmptyString });
+const AccountTable = Schema.Struct({
+  project: AccountRow,
+  people: Schema.Array(
+    Schema.Struct({
+      ...AccountRow.fields,
+      member: Schema.TemplateLiteralParser(["human:", HumanId]),
+    }),
+  ),
+}).annotate({
+  title: "a table of accounts",
+  description:
+    'Under [codehost.accounts], write project = { id = 2, name = "kalfa" } and people = [{ id = 1, name = "ada", member = "human:ada" }]. Each id is a whole number of its own, and a member is written as in [access].',
+});
+/** `codehost.accounts`: who writes on the local host, and who may review there. It has no default, and only the project's own file may set it. */
+const accounts = Setting.make("codehost.accounts", AccountTable).pipe(
+  Setting.files(["repo"]),
+  Setting.fileOnly,
+  Setting.withDescription(
+    "The accounts of the local code host: the one the project and its queue write as, as project, and the members who may review, as people.",
+  ),
+);
+/** The accounts of the local code host, as the file lists them. */
+interface Accounts {
+  /** The account the project and its queue write as. It opens every change, so its approval never counts. */
+  readonly project: HostAccount.HostAccount;
+  /** The account of each member who may review. */
+  readonly people: ReadonlyMap<HumanId, HostAccount.HostAccount>;
+}
+
 type Commands = ReadonlyMap<Build.JobName, Arr.NonEmptyReadonlyArray<string>>;
 /** What the three processes must agree on. */
 export interface ProjectRows {
@@ -26,6 +57,7 @@ export interface ProjectRows {
   readonly commands: Commands;
   /** The rule of each target branch. */
   readonly rules: ReadonlyMap<Ref.BranchName, RefRule.RefRule>;
+  readonly accounts: Accounts;
   /** The dollars one job may spend on paid turns before its person is asked. At zero no paid turn starts. */
   readonly budget: number;
 }
@@ -35,11 +67,75 @@ const group = SettingGroup.make(
   Settings.jobs,
   Builds.commands,
   RefRuleSettings.rules,
+  accounts,
   BranchSettings.ci,
   TurnSettings.budget,
 );
 
-/** Reads the project's file in this folder. A job without a command, or a command without a job, is refused. */
+/** Gives each row its host account. An id of two rows, or a member of two accounts, is refused. */
+const toAccounts = Effect.fnUntraced(function* ({ project, people }: typeof AccountTable.Type) {
+  const byId = Arr.groupBy([project, ...people], ({ id }) => String(id));
+  for (const [id, rows] of Object.entries(byId))
+    if (rows.length > 1)
+      return yield* refuse(
+        `More than one account under [codehost.accounts] in ${file} has the id ${id}: ${rows.map(({ name }) => name).join(", ")}. Give each account its own id.`,
+      );
+  const byMember = Arr.groupBy(people, ({ member }) => member.join(""));
+  for (const [member, rows] of Object.entries(byMember))
+    if (rows.length > 1)
+      return yield* refuse(
+        `${member} has more than one account under [codehost.accounts] in ${file}: ${rows.map(({ id }) => id).join(", ")}. Keep one of them.`,
+      );
+  return {
+    project: new HostAccount.HostAccount({ ...project, kind: "bot" }),
+    people: new Map(
+      people.map(({ id, name, member: [, human] }) => [
+        human,
+        new HostAccount.HostAccount({ id, name, kind: "person" }),
+      ]),
+    ),
+  } satisfies Accounts;
+});
+
+/** Refuses a rule that no review could ever meet: every change would wait for good. */
+const checkReviews = Effect.fnUntraced(function* (
+  rules: ProjectRows["rules"],
+  { project, people }: Accounts,
+) {
+  const listed = [...people.values()].map(({ id }) => id);
+  const needs = [...rules].flatMap(([branch, rule]) =>
+    rule.needs.map(({ from, approvals }) => ({
+      about: `The rule for ${branch} under [codehost.rules] in ${file}`,
+      from: from === "any" ? from : [...new Set(from)],
+      approvals,
+    })),
+  );
+  // The names first: an id that is not listed is why too few people are left.
+  for (const { about, from } of needs) {
+    if (from === "any") continue;
+    if (from.includes(project.id))
+      return yield* refuse(
+        `${about} asks for a review by account ${project.id}, which is the project's own. The project opens every change, so its approval never counts. Put the id of a person in its place.`,
+      );
+    const strangers = from.filter((id) => !listed.includes(id));
+    if (strangers.length > 0)
+      return yield* refuse(
+        `${about} asks for a review by accounts that are not in people under [codehost.accounts]: ${strangers.join(", ")}. Add each one there, or take it out of the rule.`,
+      );
+  }
+  for (const { about, from, approvals } of needs) {
+    const able = from === "any" ? listed : from;
+    if (approvals > able.length)
+      return yield* refuse(
+        `${about} asks for ${approvals} approvals, but only these accounts can give one: ${able.join(", ")}. Ask for fewer, or ${from === "any" ? "add people under [codehost.accounts]" : "add people to its from list"}.`,
+      );
+  }
+});
+
+/**
+ * Reads the project's file in this folder. A job without a command, a command without a job, and a rule that the listed people can never
+ * meet are refused.
+ */
 export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
   const values = yield* group.pipe(
     Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: folder })),
@@ -70,7 +166,9 @@ export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: st
       RefRuleSettings.toRule(table, terms),
     ]),
   );
-  return { required, commands, rules, budget: values.budget } satisfies ProjectRows;
+  const accounts = yield* toAccounts(values.accounts);
+  yield* checkReviews(rules, accounts);
+  return { required, commands, rules, accounts, budget: values.budget } satisfies ProjectRows;
 });
 
 /** Stops on a build host that runs something else than the file says, and names the jobs it is about. */

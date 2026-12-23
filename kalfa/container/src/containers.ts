@@ -4,15 +4,18 @@ import { ChildProcessSpawner } from "effect/process";
 import * as Answers from "./internal/answers.ts";
 import type { Computer } from "./internal/computer.ts";
 import { asAgent, asRoot, guest, prove, unfiltered } from "./internal/guest.ts";
+import { kept, TEMPORARY } from "./internal/keeper.ts";
 import { runner } from "./internal/tool.ts";
 import {
   type Containers,
   type Found,
   HOME,
+  Job,
   Refused,
   type Settings,
   SETUP,
   Spec,
+  Start,
 } from "./values.ts";
 
 /** The three things that have one name, with the command that lists them all. */
@@ -35,12 +38,12 @@ const lock = (name: string) => {
 };
 
 /** Everything a container is created with but its labels. It names no path of this computer. */
-const setup = ({ name, cpus, memory }: Spec) => [
+const setup = ({ name, cpus, memory, tmp }: Spec) => [
   "--init",
   "--read-only",
   // Never `/run`: `setpriv` and `chown` ask a socket there who user 1000 is, and whoever may write there could answer.
   "--tmpfs",
-  "/tmp",
+  `/tmp:size=${tmp}`,
   "--cap-drop",
   "ALL",
   ...["NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "CHOWN"].flatMap((cap) => ["--cap-add", cap]),
@@ -61,6 +64,7 @@ const defaults: Settings = {
   tool: "container",
   time: Duration.seconds(30),
   bytes: 4 * 1024 * 1024,
+  stopWait: Duration.seconds(5),
 };
 
 /** `make`, with the computer the start test listens on given by the caller. */
@@ -69,7 +73,7 @@ export const makeWith = (
   settings: Partial<Settings> = {},
 ): Effect.Effect<Containers, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
-    const { tool, time, bytes } = { ...defaults, ...settings };
+    const { tool, time, bytes, stopWait } = { ...defaults, ...settings };
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const run = runner(spawner, tool, { time, bytes });
     const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
@@ -110,7 +114,8 @@ export const makeWith = (
         `${key}=${text}`,
       ]);
       if (!files && (container || !newVolume)) return yield* no("lost", "no volume has this name");
-      const made = [...setup(spec), image].join(" ");
+      // The tool cuts a container's label at every `=`, and `/tmp` has one in its size.
+      const made = [...setup(spec), image].join(" ").replaceAll("=", ":");
       if (!newContainer && network && container?.labels[SETUP] === made) return;
       // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
       const [local = "", digest] = image.split("@");
@@ -216,6 +221,48 @@ export const makeWith = (
           Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),
         );
       }),
+      keep: (input, ready) =>
+        Effect.gen(function* () {
+          const spec = yield* checked(input);
+          return yield* Effect.gen(function* () {
+            yield* prepare(spec, {});
+            let closed = false;
+            return yield* Effect.gen(function* () {
+              const name = Start.make(yield* start(spec));
+              const inside = guest(spec.name, name, tool, spawner, run, () => closed);
+              const value = yield* ready(inside);
+              // After `ready`, which may have put anything on the volume.
+              yield* inside.read(["/usr/bin/mkdir", "-p", TEMPORARY], { bytes, time });
+              return { start: name, value };
+            }).pipe(
+              Effect.ensuring(Effect.sync(() => (closed = true))),
+              Effect.onExit((exit) =>
+                Exit.isFailure(exit)
+                  ? ran(["stop", spec.name]).pipe(Effect.ignore({ log: "Warn" }))
+                  : Effect.void,
+              ),
+            );
+          }).pipe(Semaphore.withPermit(lock(spec.name)));
+        }).pipe(Effect.withSpan("container.keep")),
+      kept: (spec, start) => {
+        const job = kept(
+          { name: spec.name, start, run, time, stopWait },
+          look("container", spec),
+          Effect.map(inspect(spec.name), ({ state }) => state),
+        );
+        const right = Effect.andThen(
+          checked(spec),
+          Schema.is(Start)(start) ? Effect.void : no("failed", "no keep gave this start"),
+        );
+        return {
+          run: (input) =>
+            Schema.is(Job)(input)
+              ? Effect.andThen(right, job.run(input))
+              : no("failed", "the job does not fit its schema"),
+          look: Effect.andThen(right, job.look),
+          stop: Effect.andThen(right, job.stop),
+        };
+      },
       remove: Effect.fn("container.remove")(function* (input) {
         const spec = yield* checked(input);
         const { name } = spec;
