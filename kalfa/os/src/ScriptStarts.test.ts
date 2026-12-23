@@ -73,6 +73,28 @@ const begun = (ledger: Ledger["Service"], job: { readonly name: string; readonly
         : Option.none();
     }),
   );
+/**
+ * Answer an open question as a person does: fill its line, then press Enter on it, until the answer is saved. A late line of the room wipes the
+ * question for a moment, and a key in that moment answers nothing: only what is on the screen can be answered. F15 of the prompt holds that.
+ */
+const answer = (
+  tab: Tab,
+  ledger: Ledger["Service"],
+  job: { readonly id: string },
+  line: string,
+) => {
+  const saved = Effect.map(
+    read(ledger, "os/endings"),
+    Option.liftPredicate((rows) => rows.some(({ id }) => id === job.id)),
+  );
+  const press = Effect.gen(function* () {
+    const last = yield* tab.latest;
+    if (last.includes("> " + line)) yield* tab.send(enter);
+    else if (last.includes("? Tab  " + line)) yield* tab.send(key("tab"));
+  });
+  const seen = Effect.map(tab.latest, (last) => "\nthe screen: " + last);
+  return comes("the saved answer to " + line, saved, press, seen);
+};
 const close = (tab: Tab) => Effect.andThen(tab.end, Fiber.join(tab.fiber));
 
 it.effect.prop(
@@ -170,8 +192,8 @@ it.effect.prop(
       yield* f.p.scripts.setAside(job, delivery("news-aside"));
       yield* f.p.scripts.watch(job, start!.metadata);
       yield* asked;
-      yield* tab.send(key("tab"), enter);
-      yield* f.released(job);
+      yield* answer(tab, f.ledger, job, `${action} @${name} --yes`);
+      yield* f.released(job, tab.latest);
       const [ending, ...more] = yield* endings;
       expect(more).toEqual([]);
       expect(ending).toMatchObject({ id: job.id, body: { choice: { owned: [{}] } } });
@@ -207,8 +229,8 @@ it.effect.prop(
       yield* begun(f.ledger, first);
       yield* submit(tab, `${action} @${name}`);
       yield* shows(tab, "the question", (last) => last.includes(`? Tab  ${action} @${name} --yes`));
-      yield* tab.send(key("tab"), enter);
-      yield* f.released(first);
+      yield* answer(tab, f.ledger, first, `${action} @${name} --yes`);
+      yield* f.released(first, tab.latest);
       yield* submit(tab, "task as " + name);
       yield* f.decided(3);
       const second = yield* f.job(name);
