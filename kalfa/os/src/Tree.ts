@@ -74,20 +74,22 @@ export class Tree extends Context.Service<
       Effect.gen(function* () {
         const ledger = yield* Ledger;
         const no = () => Effect.fail(new TreeRefused({ reason: "unauthenticated" }));
-        const tree = Result.match(bound, {
+        const rooms = Result.map(bound, ({ project, computer, senders }) =>
+          reader(ledger, project, computer, senders),
+        );
+        const tree = Result.match(rooms, {
           onFailure: () => Tree.of({ open: no, resume: no, check: no }),
-          onSuccess: ({ project, computer, senders }) =>
-            Tree.of(reader(ledger, project, computer, senders)),
+          onSuccess: Tree.of,
         });
         const door = Door.of({
           check: Effect.fn("os.project.start")(function* ({ room }) {
-            if (Result.isFailure(bound))
+            if (Result.isFailure(bound) || Result.isFailure(rooms))
               return yield* new StartRefused({ reason: "unauthenticated" });
             const { project, senders } = bound.success;
             const command = senders[0];
             if (!Sender.guards.command(command))
               return yield* new StartRefused({ reason: "unauthenticated" });
-            yield* tree.check(room, "use").pipe(
+            yield* rooms.success.run(room).pipe(
               Effect.mapError(
                 (cause) =>
                   new StartRefused({
