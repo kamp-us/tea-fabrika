@@ -48,10 +48,13 @@ import * as Options from "./options.ts";
 import * as Permission from "./permissions.ts";
 import type * as Servers from "./servers.ts";
 
+// The one shape that offers `auth/status`. Any other one offers nothing, and the session opens as before.
+const OffersStatus = Schema.Struct({ status: Schema.Record(Schema.String, Schema.Unknown) });
 const Initialized = Schema.Struct({
   protocolVersion: Schema.Literal(PROTOCOL_VERSION),
   agentCapabilities: Schema.optionalKey(
     Schema.Struct({
+      auth: Schema.optionalKey(Schema.Unknown),
       loadSession: Schema.optionalKey(Schema.Boolean),
       sessionCapabilities: Schema.optionalKey(
         Schema.Struct({
@@ -149,9 +152,9 @@ const tools = () => {
   return { observe, finish };
 };
 
-type Failure = HarnessFailed | NoSession | TurnIdReused;
+type Failure = SignedOut | HarnessFailed | NoSession | TurnIdReused;
 type Reader = Queue.Enqueue<Update | Ended, Failure | Cause.Done>;
-type Outcome = Exit.Exit<Ended, HarnessFailed | NoSession>;
+type Outcome = Exit.Exit<Ended, SignedOut | HarnessFailed | NoSession>;
 
 /** What a host must see in wire order, even when nobody reads the turn. These run inside the
  * connection's own callbacks, so they may only write down what happened. */
@@ -262,6 +265,17 @@ export const connect = Effect.fnUntraced(function* (
   const { agentCapabilities } = yield* request("initialize", Initialized, () =>
     agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION }),
   );
+  // A harness may open a session for someone who is signed out, and fail only at the prompt. So one that can say is asked.
+  if (Schema.is(OffersStatus)(agentCapabilities?.auth)) {
+    // Any other word and any error says nothing, and the open itself will tell.
+    const state = yield* Effect.promise(() =>
+      agent.request(methods.agent.auth.status, {}).then(
+        (answer) => answer.state,
+        () => "unknown",
+      ),
+    );
+    if (state === "unauthenticated") return yield* new SignedOut();
+  }
   const params = { cwd: value.folder, mcpServers };
   const { seed, configOptions } = yield* Effect.gen(function* () {
     if ("input" in setup) {
@@ -437,7 +451,7 @@ export const connect = Effect.fnUntraced(function* (
             // An error is an answer. A closed connection is not.
             (cause: unknown) =>
               settle(
-                Exit.fail(failed()),
+                Exit.fail(signedOut(cause) ? new SignedOut() : failed()),
                 cause instanceof RequestError
                   ? unfit(cause)
                     ? "malformed"
