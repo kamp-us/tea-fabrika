@@ -60,7 +60,7 @@ const chosen = {
   ]),
   size: oneOf(["1K", "10M", "999G", "2T"]),
   cpus: oneOf([1, 2, 64, Number.MAX_SAFE_INTEGER]),
-  memory: oneOf(["1M", "2048M", "1G", "64G"]),
+  memory: oneOf(["257M", "2048M", "1G", "64G"]),
 };
 /** Any text that a file can hold: half of a surrogate pair is none. */
 const written = Arbitrary.filter(
@@ -88,7 +88,7 @@ it.effect.prop(
       const harnesses = Object.fromEntries(
         names.map((name, i) => [name, [`/opt/bin/agent-${i}`, ...more]]),
       );
-      const { size, cpus, memory } = Spec.make({ name: "ab", labels: { a: "b" }, image });
+      const { size, cpus, memory, tmp } = Spec.make({ name: "ab", labels: { a: "b" }, image });
       const file = {
         image: rows.image,
         size: given.size ? rows.size : undefined,
@@ -105,7 +105,7 @@ it.effect.prop(
         harnesses,
       });
       // So a container takes them as they are.
-      expect(Schema.is(Spec)({ ...got, name: "ab", labels: { a: "b" } })).toBe(true);
+      expect(Schema.is(Spec)({ ...got, name: "ab", labels: { a: "b" }, tmp })).toBe(true);
     }),
   { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
 );
@@ -131,6 +131,9 @@ const wrong: ReadonlyArray<readonly [string, Rows]> = [
   ["memory", { memory: "2K" }],
   ["memory", { memory: "0M" }],
   ["memory", { memory: 2 }],
+  // A container keeps its `/tmp` in memory, so it refuses a memory that is not above that.
+  ["memory", { memory: "1M" }],
+  ["memory", { memory: "256M" }],
   ["harnesses", { harnesses: undefined }],
   ["harnesses", { harnesses: {} }],
   ["harnesses", { harnesses: { "": ["/a"] } }],
@@ -143,7 +146,7 @@ const wrong: ReadonlyArray<readonly [string, Rows]> = [
   ["harnesses", { harnesses: { claude: ["/a", ""] } }],
   ["harnesses", { harnesses: { claude: ["/a"], codex: ["b"] } }],
 ];
-// Plants: a default for the image; take a program without its path; skip the empty name.
+// Plants: a default for the image; take a program without its path; skip the empty name; leave out the bound of the memory.
 it.effect.each(wrong)("S1 a wrong or missing %s stops the start and is named: %j", ([key, row]) =>
   Effect.gen(function* () {
     expect(yield* faultOf(textOf(least)), "the good file").toBeUndefined();
@@ -181,6 +184,9 @@ const others = [
   "[codehost.rules.main]",
   "qualified = [12]",
   "needs = []",
+  "[codehost.accounts]",
+  'project = { id = 7, name = "kalfa" }',
+  'people = [{ id = 12, name = "n12", member = "human:m12" }]',
   "",
 ].join("\n");
 // Plant: add the agents' rows to the group that the three other processes read.
