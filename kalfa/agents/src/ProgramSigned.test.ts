@@ -26,7 +26,7 @@ import {
   setup,
   view,
 } from "./Program.test-support.ts";
-import { make, NotSigned, signatures } from "./program.ts";
+import { make, NotSigned, settingsOf, signatures } from "./program.ts";
 
 /** Holds the name an agent asks for. */
 const foreign = Program.make("foreign").pipe(Program.init(() => Effect.void));
@@ -252,6 +252,37 @@ it.effect.prop(
       expect((yield* view).agentsFor(human)).toEqual([]);
       free = true;
       expect((yield* own.summon(request, draw.id))._tag).toBe("started");
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "S3 the settings of a summon are read back by its id once they are saved, and another id has none",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { request, human, book } = yield* setup(draw);
+      const id = AgentId.make("b" + draw.id);
+      const given = yield* pair(request.project, request.name, draw.id, first);
+      expect(yield* settingsOf(draw.id)).toBeUndefined();
+      // Joined, and cut before anything else was saved.
+      yield* using(given)
+        .summon(request, draw.id)
+        .pipe(
+          Effect.provideService(Ledger, { ...book, transaction: () => Effect.die("cut") }),
+          Effect.exit,
+        );
+      expect((yield* view).agentsFor(human)).toMatchObject([{ id: draw.id }]);
+      expect(yield* settingsOf(draw.id)).toBeUndefined();
+
+      yield* using(given).summon(request, draw.id);
+      const saved = { ...request, human, agent: draw.id };
+      expect(yield* settingsOf(draw.id)).toEqual(saved);
+      expect(yield* settingsOf(id)).toBeUndefined();
+      yield* using(given).stop(draw.id);
+      expect(yield* settingsOf(draw.id)).toEqual(saved);
+      // Reading saves nothing.
+      expect(yield* rows("agents/requests")).toHaveLength(1);
     }).pipe(Effect.provide(services)),
   runs,
 );
