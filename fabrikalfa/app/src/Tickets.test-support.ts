@@ -160,6 +160,13 @@ type Asked = Readonly<Record<string, unknown>>;
 interface Answering {
   readonly call: (input: Asked) => Effect.Effect<{ readonly _tag: string }>;
 }
+/** The version of each program these know, by its name. One that is not here gets a version no program has, which the project refuses. */
+export const versionsFrom = (versions: Iterable<readonly [Program.Any, string]>) => {
+  const known = new Map(
+    Array.from(versions, ([program, version]) => [Program.binding(program).name, version]),
+  );
+  return (name: string) => ProgramVersion.make(known.get(name) ?? "0".repeat(64));
+};
 /** The n-th step of a started script, by the order of its lines. */
 export const stepOf = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],

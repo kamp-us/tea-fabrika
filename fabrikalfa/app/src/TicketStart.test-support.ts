@@ -7,7 +7,6 @@ import { Ledger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
-import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Duration, Effect, Schema, type Scope, Stream } from "effect";
@@ -22,7 +21,7 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
-import { repository } from "./Tickets.test-support.ts";
+import { repository, versionsFrom } from "./Tickets.test-support.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { tracker } from "./Tracker.ts";
 
@@ -73,12 +72,10 @@ export const scene = Effect.fnUntraced(function* (
   ]);
   const installed = (name: string) =>
     [...versions].find(([program]) => Program.binding(program).name === name)!;
-  /** A program that is not here gets a version no program has, which the project refuses. */
-  const versionOf = (path: string) =>
-    ProgramVersion.make(installed("/packs/fabrika/" + path)?.[1] ?? "0".repeat(64));
+  const versionOf = versionsFrom(versions);
 
   const tickets = tracker();
-  const hosts = ticketHosts((path) => Effect.succeed(versionOf(path)), tickets);
+  const hosts = ticketHosts((path) => Effect.succeed(versionOf("/packs/fabrika/" + path)), tickets);
   const at = { project, computer: place, repository };
   const services = Effect.fnUntraced(function* (opened: Node.PayingHost) {
     const given = yield* hosts.install(at, opened);

@@ -1,9 +1,7 @@
 // The planner's host inside a real project host: the decided `plan` script typed by a person, over one real project file, with the tickets and
 // the reservation in that same file. Only the agent is a stand-in. It asks to be paid as its owner's computer does, and nothing here costs
-// money. No installed project guards its tickets yet (4206), so this file's host puts the guard on every write itself.
+// money.
 import { NoSession } from "@kalfa/agents";
-import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
-import { Reserve, reserve } from "@kalfa/fabrika/work/reserve";
 import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Change, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
@@ -22,8 +20,7 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Duration, Effect, Option, Result, Schema, Stream } from "effect";
+import { Context, Duration, Effect, Stream } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
 import { turnHosts } from "./AgentTurns.ts";
@@ -32,6 +29,8 @@ import type { buildPacks } from "./Packs.ts";
 import { installPlanning, NoPlanner, type Planners } from "./Planning.ts";
 import { nameScribe, publishedOn } from "./Published.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
+import { repository, versionsFrom } from "./Tickets.test-support.ts";
+import { ticketHosts } from "./Tickets.ts";
 import { tracker } from "./Tracker.ts";
 
 /** The id that the tickets know a request by. */
@@ -184,110 +183,30 @@ export const scene = Effect.fnUntraced(function* (path: string, pack: Pack, says
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
 
   const door = SendDoor.bound(project, place, senders);
-  /** The project's Ledger with the guard that a real one gets from its installation. */
-  const guard = (ledger: Ledger["Service"]) =>
-    Ledger.of({
-      ...ledger,
-      transaction: (step) =>
-        ledger.transaction((tx, before) =>
-          step(
-            {
-              ...tx,
-              append: (stream, id, entry) => {
-                const { body, type, metadata = {} } = entry;
-                const answer = host.admission.admit(
-                  { stream, id, body, type, metadata },
-                  tx,
-                  before,
-                );
-                if (Result.isFailure(answer)) throw new Error(answer.failure);
-                return tx.append(stream, id, entry);
-              },
-            },
-            before,
-          ),
-        ),
-    });
-  /** The saved request of a step of the script, bound as the app's ticket services bind it. */
-  const origin = Effect.fnUntraced(function* (operation: string, id: Program.DeliveryId) {
-    const { ledger } = trusted!;
-    const delivery = yield* ProcessLedger.currentDelivery;
-    const recipient = yield* ProcessLedger.Recipient;
-    if (!delivery || !recipient) return yield* Effect.die("no delivery");
-    const row = yield* ledger.transaction((tx) =>
-      Option.getOrThrow(tx.get(InboxLedger.streamOf(delivery.name), EntryId.make(id))),
-    );
-    const { send, to, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
-    const [, version] = [...prepared.versions].find(
-      ([program]) => Program.binding(program).name === operation,
-    )!;
-    const scope = {
-      project,
-      computer: place,
-      room: to.room,
-      recipient,
-      writer: ProgramVersion.make(version),
-      sentAt: row.arrivedAt,
-      request: { issuer: send.issuer, local: EntryId.make(send.local) },
-    };
-    const tickets = { ...scope, operation: operation.slice(operation.lastIndexOf("/") + 1) };
-    return {
-      bound: { ...scope, senders },
-      id: idOf(scope.request),
-      metadata: { identity: { _tag: "stamped", senders }, tickets },
-      job: yield* trusted!.jobOf([operation, tickets.writer, id, message]),
-      step: delivery.name,
-    } as const;
-  });
+  const versionOf = versionsFrom(prepared.versions);
+  const hosts = ticketHosts((path) => Effect.succeed(versionOf("/packs/fabrika/" + path)), host);
   const trackerOn = <A, E, R>(use: Effect.Effect<A, E, R>) =>
     use.pipe(
-      Effect.provideService(Ledger, guard(trusted!.ledger)),
+      Effect.provideService(Ledger, trusted!.ledger),
       Effect.provideService(SendDoor, door),
       Effect.orDie,
     );
   const services = (opened: Node.PayingHost) =>
-    Effect.map(installed.services({ ...opened, ledger: guard(opened.ledger) }), (services) =>
-      services.pipe(
-        Context.add(ReadTicket, {
-          contract: read,
-          call: ({ args, id: use }) =>
-            trackerOn(
-              Effect.gen(function* () {
-                const { bound, ...given } = yield* origin(
-                  "/packs/fabrika/tickets/read_ticket",
-                  use,
-                );
-                const { reading } = yield* host.bind({ ...bound, _tag: "read_ticket", args });
-                return yield* reading.call({ args, id: given.id, metadata: given.metadata });
-              }),
-            ),
-        }),
-        Context.add(Reserve, {
-          contract: reserve,
-          call: ({ args, brief, id: use }) =>
-            trackerOn(
-              Effect.gen(function* () {
-                const { bound, id, metadata, job, step } = yield* origin(
-                  "/packs/fabrika/work/reserve",
-                  use,
-                );
-                const { ticket, revision } = brief;
-                const { reserving } = yield* host.bind({
-                  ...bound,
-                  _tag: "reserve",
-                  job: { id: job, step, project, ticket, revision },
-                  args,
-                  brief,
-                });
-                return yield* reserving.call({ args, brief, id, metadata });
-              }),
-            ),
-        }),
-      ),
+    Effect.zipWith(
+      hosts.install({ project, computer: place, repository }, opened).pipe(Effect.orDie),
+      installed.services(opened),
+      (tickets, planner) => Context.merge(tickets, planner),
     );
   const versions = new Map<Program.Any, string>(prepared.versions);
   const runner = yield* Node.openWith(
-    { file: path, computer, programs: prepared.programs, versions, senders },
+    {
+      file: path,
+      computer,
+      programs: prepared.programs,
+      versions,
+      senders,
+      admissions: hosts.admissions,
+    },
     (opened) => {
       trusted = opened;
       return Effect.andThen(
