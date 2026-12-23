@@ -25,7 +25,7 @@ import { database, put, Target } from "./CI.test-support.ts";
 /** Each mode that is killed, and the host write it is killed after. */
 export const kills = { branch: "commit 1", later: "commit 2", open: "open 1" } as const;
 /** The modes of O8, and how many events the project has told when each one is done. All but the last stay until the test kills them. */
-export const tells = { opened: 1, told: 2, after: 2 } as const;
+const tells = { opened: 1, told: 2, after: 2 } as const;
 const told = (mode: string) => Object.entries(tells).find(([known]) => known === mode)?.[1];
 export const branch = "fabrikalfa/42-tea";
 
