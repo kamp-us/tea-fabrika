@@ -5,10 +5,11 @@ import type { Builds } from "@kalfa/ci/local";
 import type * as changerequest from "@kalfa/fabrika/changerequest";
 import type * as ci from "@kalfa/fabrika/ci";
 import type * as deliver from "@kalfa/fabrika/deliver";
+import type * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
-import type { projectHosts } from "./LocalHosts.ts";
+import type { Place, projectHosts } from "./LocalHosts.ts";
 import type { localPrograms } from "./LocalPrograms.ts";
 
 // Plant: add `PostCheckWriter` to the layer.
@@ -18,12 +19,22 @@ it("T1 type: the project gets five hosts, none of which writes a check, sets a r
   >();
 });
 
+// Plant: put `account` back in `Place`.
+it("R1 type: no process can be started with an account, since the project's file alone says it", () => {
+  expectTypeOf<Place>().not.toHaveProperty("account");
+});
+
 type Services = ReturnType<Effect.Success<ReturnType<typeof localPrograms>>["services"]>;
 type Ports<A> = A extends Context.Context<infer R> ? R : never;
 // Plant: add the hosts to what the runner is given.
-it("T1 type: a runner gets the ports of the three programs and no host, and needs no host to get them", () => {
+it("T1 type: a runner gets the ports of the four programs and no host, and needs no host to get them", () => {
   expectTypeOf<Ports<Effect.Success<Services>>>().toEqualTypeOf<
-    ci.Observe | ci.Check | changerequest.Publish | changerequest.Outcome | deliver.Follow
+    | ci.Observe
+    | ci.Check
+    | changerequest.Publish
+    | changerequest.Outcome
+    | deliver.Follow
+    | reader.Follow
   >();
   expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
 });

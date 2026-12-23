@@ -17,6 +17,7 @@ _Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local Git
 **Host account**:
 A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
 when their ids are. It holds its account kind when the host said one. Identity says which human or agent is behind it.
+On a local host, the project's own file lists the accounts: the project's own, and one for each member who may review.
 _Avoid_: user, account, login, app, installation
 
 **Account kind**:
