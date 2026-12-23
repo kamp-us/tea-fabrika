@@ -4,6 +4,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { RepositoryPath } from "@kalfa/codehost";
+import * as approve from "@kalfa/fabrika/approve";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
@@ -117,6 +118,7 @@ read_change_request as change
 const packed = (repository: string) =>
   assemble("fabrika", [
     ...Object.entries({
+      approve,
       changerequest,
       ci,
       deliver,
