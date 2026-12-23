@@ -510,8 +510,11 @@ const look = Tool.make("changerequest.outside", {
 export const declaration = Program.make("changerequest", {
   args,
   inputs: {
-    propose: Propose.annotate({ actions: ["propose"] }),
-    push: Push.annotate({ actions: ["push"] }),
+    propose: Propose.annotate({
+      actions: ["propose"],
+      description: "Push commits and open a pull request.",
+    }),
+    push: Push.annotate({ actions: ["push"], description: "Push a commit." }),
     "@published": published.answer.annotate({ actions: [] }),
     "@wake": Schema.Record(Schema.String, Schema.Never).annotate({ actions: [] }),
   },

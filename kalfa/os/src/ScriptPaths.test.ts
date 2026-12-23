@@ -196,7 +196,10 @@ it.effect.prop(
       expect(saves(yield* f.ready("stable")).at(-1)?.state).toMatchObject({
         questions,
         counts: [{ line: 0, remaining: 0 }],
+        held: [{ message: { _tag: "check" }, metadata: { origin: { words: "right passed" } } }],
       });
+      // The question takes only its saved answer, so the typed line is set aside.
+      expect(yield* f.inbox(2)).toHaveLength(count);
       for (let i = 0; i < 2; i++) yield* f.publish(1, "refill", value, 1, "reset");
       yield* f.publish(0, "next", value);
       yield* f.submit("last");
@@ -212,9 +215,19 @@ it.effect.prop(
         { line: 0, branch: "take", reason: "remaining", before: count, after: count - 1 },
       ]);
       expect(history.at(-1)?.state.questions).toEqual(questions);
+      // The refilled line spent its cap as it always did. What it sent waits behind the question, and so does what the other line sent.
+      const sent = new Set(history.flatMap((s) => s.state.choice?.sends.map((a) => a.local) ?? []));
+      expect(history.at(-1)?.state.held?.map((action) => action.local)).toEqual(
+        [...sent].slice(count),
+      );
+      expect(sent.size).toBe(count + 2);
+      expect(yield* f.inbox(2)).toHaveLength(count);
       yield* f.publish(1, "finish", value, 1, "cancel");
       yield* f.submit("close");
-      expect(saves(yield* f.ready("close")).at(-1)?.state.questions).toEqual([]);
+      const last = saves(yield* f.ready("close")).at(-1)?.state;
+      expect(last).toMatchObject({ questions: [] });
+      expect(last).not.toHaveProperty("held");
+      expect(yield* f.inbox(2)).toHaveLength(count);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -82,6 +82,10 @@ export const roomRestarts = (
           const now = yield* Clock.currentTimeMillis;
           return reply?.offers.map((offer) => shown(reply.name, offer, now)) ?? [];
         }),
+        lineOf: (offer) => {
+          const name = names.get(offer);
+          return name && words.answer(name);
+        },
         answer: Effect.fnUntraced(function* (offer: EntryId) {
           const name = names.get(offer);
           if (!name) return { _tag: "local" } as const;

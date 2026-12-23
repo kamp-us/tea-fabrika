@@ -464,6 +464,12 @@ export const inTerminal = Effect.fnUntraced(function* (
       return [];
     return rows.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local)));
   }).pipe(Effect.catchTag("SendFailed", () => Effect.succeed([])));
+  // This prompt cannot tell yet which question a draft was written for. So once it has shown one, a line to that input only looks.
+  const shown = new Set<string>();
+  const ask: Prompt["line"] = (source, id) =>
+    prompt.submit && shown.has(source.trim().split(/\s+/u, 2).join(" "))
+      ? prompt.submit({ source, look: true })
+      : prompt.line(source, id);
   const options = {
     ...(questions
       ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
@@ -500,7 +506,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
     ),
-    refresh: (source, id) => prompt.line(source, id),
+    refresh: ask,
     submit: (source, id, question) =>
       (question
         ? prompt.submit
@@ -508,9 +514,13 @@ export const inTerminal = Effect.fnUntraced(function* (
           : Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
               _tag: "confirmationRequired",
             })
-        : prompt.line(source, id)
+        : ask(source, id)
       ).pipe(
         Effect.map((reply) => {
+          const asked =
+            (reply._tag === "confirmationRequired" && reply.question) ||
+            (reply._tag === "refused" && reply.questions?.[0]);
+          if (asked && asked.line.startsWith("@")) shown.add(asked.line);
           const local = prompt.postId(id);
           if (project && !local && reply._tag === "accepted") observeStart(source);
           return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;

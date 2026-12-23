@@ -9,6 +9,8 @@ import { Fault, Line, Range } from "./Syntax.ts";
 const Submission = Schema.Struct({
   source: Schema.String,
   question: Schema.optionalKey(Schema.NonEmptyString),
+  /** Only read what waits at this typed input. Nothing is sent. */
+  look: Schema.optionalKey(Schema.Literal(true)),
 });
 const Choice = Schema.Struct({ name: Schema.String, room: Schema.String, origin: Range });
 const Choices = Schema.Array(Choice);
@@ -41,7 +43,7 @@ const Reply = Schema.TaggedUnion({
     revision: Schema.Int,
     position: Schema.Int,
   },
-  refused: { fault: Fault },
+  refused: { fault: Fault, questions: Schema.optionalKey(Schema.NonEmptyArray(Question)) },
   confirmationRequired: { question: Schema.optionalKey(Question) },
   ending: Receipt,
   ended: Receipt,
@@ -229,7 +231,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const decoded = decode(input);
     if (decoded._tag === "None")
       return refused(fault("invalid", "Submit a single line.", { start: 0, end: 0 }));
-    const { source } = decoded.value;
+    const { source, look: looking } = decoded.value;
     const parsed = read(source, entry);
     const post = parsed.nodes[0];
     const posting = post?._tag === "post" && !parsed.faults.length;
@@ -240,7 +242,11 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
       : source;
     const prior = key === undefined ? undefined : attempts.get(key);
     const line = answerLine(parsed);
-    const question = prior ? prior.question : (decoded.value.question ?? offers.get(line));
+    // A person chooses the question that a typed input answers. The prompt never remembers one for it.
+    const typed = post?._tag === "input";
+    const question = prior
+      ? prior.question
+      : (decoded.value.question ?? (typed ? undefined : offers.get(line)));
     if (
       (decoded.value.question && prior && question !== decoded.value.question) ||
       (prior && prior.source !== reference) ||
@@ -258,6 +264,10 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
       );
     const saved = prior ? yield* wait(prior.answer) : undefined;
     if (!posting && saved && !saved.retry) return saved.reply;
+    // Sending the same typed input again reads its question again. Only a new line answers it.
+    const again =
+      typed && saved?.reply._tag === "confirmationRequired" ? saved.reply.question?.id : undefined;
+    const about = again ?? question;
     const answer = yield* Deferred.make<typeof Answer.Type>();
     const id = prior?.id ?? fresh();
     const delivery = fresh();
@@ -272,7 +282,8 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
           ...(posting ? { source: "", post: true as const } : { source }),
           entry,
           id,
-          ...(question ? { question } : {}),
+          ...(about ? { question: about } : {}),
+          ...(looking || again ? { look: true as const } : {}),
           ...(saved?.retry ? { retry: saved.retry } : {}),
         },
         { id: delivery },

@@ -31,19 +31,30 @@ const eventOf = Schema.decodeUnknownSync(
   Schema.Struct({ name: Schema.String, data: Schema.JsonObject }),
 );
 
+type Made = Effect.Success<ReturnType<Scene["verified"]>>;
+const submitOf = ({ edit, check }: Made) => ({
+  _tag: "submit",
+  data: { edit: edit as unknown as Schema.JsonObject, check },
+});
+type Reads = "publisher" | "writer" | "receipts" | "sent";
 /** One job in the hands of a law, with how many events of each step it has read. */
-const hands = Effect.fnUntraced(function* (s: Scene, life: Life, ticket: number) {
-  const job = yield* life.start("handed", ticket);
+const hands = Effect.fnUntraced(function* (
+  s: Scene,
+  life: Life,
+  ticket: number,
+  /** The same job in an earlier life, and what the law has read of it. */
+  before?: { readonly job: Job; readonly read: Record<Reads, number> },
+) {
+  const job = before?.job ?? (yield* life.start("handed", ticket));
   const steps = {
     publisher: yield* life.step(job.to.id, "publisher"),
     writer: yield* life.step(job.to.id, "writer"),
     receipts: yield* life.step(job.to.id, "receipts"),
   };
-  const read = { publisher: 0, writer: 0, receipts: 0 };
-  let sent = 0;
+  const read = { publisher: 0, writer: 0, receipts: 0, sent: 0, ...before?.read };
   const send = (message: Schema.Json) =>
     Effect.gen(function* () {
-      const id = `t${ticket}-${++sent}`;
+      const id = `t${ticket}-${++read.sent}`;
       yield* life.send(job, id, message);
       return id;
     });
@@ -72,8 +83,7 @@ const hands = Effect.fnUntraced(function* (s: Scene, life: Life, ticket: number)
             ? { request: data["request"]!, why: data["why"]! }
             : { request: data["request"]! },
     });
-  const submit = ({ edit, check }: Effect.Success<ReturnType<Scene["verified"]>>) =>
-    send({ _tag: "submit", data: { edit: edit as unknown as Schema.JsonObject, check } });
+  const submit = (made: Made) => send(submitOf(made));
   /** The commits the bot put on the branch, oldest first, as the branch itself has them. */
   const branch = s.historyOf(own + ticket, s.root);
   /** The saved rows of this job's pushes: what it was told to send, and how that ended. */
@@ -82,7 +92,7 @@ const hands = Effect.fnUntraced(function* (s: Scene, life: Life, ticket: number)
     const mine = new Set(given.map((row) => row["request"]));
     return [...given, ...all.filter((row) => mine.has(row["given"]))];
   });
-  return { job, steps, send, next, silent, report, submit, branch, rows };
+  return { job, read, steps, send, next, silent, report, submit, branch, rows };
 });
 type Hands = Effect.Success<ReturnType<typeof hands>>;
 /** What `push` said, once it is on its way to the writer. */
@@ -325,6 +335,196 @@ it.effect(
       }),
     ),
   60_000,
+);
+
+const orders3 = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const;
+// Plants (P2): let whichever looks first go; go by the newest; keep the order in memory.
+it.effect.each(
+  (["behind a push that still runs", "all at once", "after a restart"] as const).flatMap((how) =>
+    orders3.map((order) => [how, order] as const),
+  ),
+)(
+  "P2 edits that wait go out one by one in the order they came, whatever order the host looks in: %s, %j",
+  ([how, order]) =>
+    law((s) =>
+      Effect.gen(function* () {
+        const what = JSON.stringify(order);
+        const line = yield* s.commits(s.root, ["a", "b", "c", "d"]);
+        const turns = new Map<string, number>();
+        s.lets((edit) => turns.get(edit) ?? 0);
+        const sent: string[] = [];
+        const asked: string[] = [];
+        let job: Job | undefined;
+        const first = Effect.fnUntraced(function* (life: Life) {
+          const own = (job = yield* life.start("wired", 1));
+          if (how !== "all at once") yield* s.hold;
+          // All at once, the first one is as late as any of the others.
+          const late = how === "all at once" ? [order[1], ...order] : [0, ...order];
+          for (const k of line.keys()) {
+            const made = yield* s.verified(life, own, line.slice(0, k + 1));
+            if (how === "after a restart") asked.push(made.edit.request);
+            else turns.set(made.edit.request, late[k]! * 400);
+            sent.push(made.edit.turn);
+            yield* life.send(own, `submit-${k}`, {
+              _tag: "submit",
+              data: { edit: made.edit as unknown as Schema.JsonObject, check: made.check },
+            });
+            if (k === 0 && how !== "all at once") yield* s.held;
+          }
+        });
+        const rest = Effect.fnUntraced(function* (life: Life) {
+          const publisher = yield* life.step(job!.to.id, "publisher");
+          const receipts = yield* life.step(job!.to.id, "receipts");
+          const told = (yield* publisher.told(4)).map((event) => eventOf(event));
+          expect(told, what).toMatchObject(
+            line.map(({ commit }, k) => ({
+              name: k ? "push" : "propose",
+              data: { turn: sent[k], commits: [commit] },
+            })),
+          );
+          const ends = (yield* receipts.told(4)).map((event) => eventOf(event));
+          expect(
+            ends.map(({ name }) => name),
+            what,
+          ).toEqual(Array(4).fill("pushed"));
+          const branch = yield* s.historyOf(job!.branch, s.root);
+          expect(
+            branch.map(({ id }) => id),
+            what,
+          ).toEqual(ends.map(({ data }) => data["commit"]));
+        });
+        if (how === "after a restart") {
+          yield* living(s.life, (life) => Effect.andThen(first(life), quiet));
+          yield* s.release;
+          for (const [k, request] of asked.slice(1).entries()) turns.set(request, order[k]! * 400);
+          yield* living(s.life, rest);
+        } else
+          yield* living(s.life, (life) =>
+            Effect.gen(function* () {
+              yield* first(life);
+              if (how !== "all at once") yield* Effect.andThen(quiet, s.release);
+              yield* rest(life);
+            }),
+          );
+      }),
+    ),
+  60_000,
+);
+
+// Plants (P2): forget what an edit was told; wait for every edit that came before.
+it.effect(
+  "P2 an older edit that ends as `stuck` holds no newer one back: another job had the ticket, nothing is new, or the branch was moved",
+  () =>
+    law((s) =>
+      Effect.gen(function* () {
+        const life = yield* s.life;
+        const line = yield* s.commits(s.root, ["a", "b", "c"]);
+        const h = yield* hands(s, life, 1);
+        const upTo = (n: number) => s.verified(life, h.job, line.slice(0, n));
+        // This edit is a true one, and was told `stuck` only while the ticket was away.
+        s.retake(1, h.job.to.id, 2);
+        const early = yield* upTo(1);
+        s.retake(1, h.job.to.id, 1);
+        yield* h.submit(early);
+        expect(yield* h.next("publisher")).toEqual({ name: "stuck", data: { why: "edit" } });
+        s.retake(1, h.job.to.id, 2);
+        const first = yield* upTo(1);
+
+        yield* s.hold;
+        yield* h.submit(first);
+        expect(yield* passed(h)).toMatchObject({
+          name: "propose",
+          data: { turn: first.edit.turn },
+        });
+        yield* s.held;
+        const [same, second, third, fourth] = [
+          yield* upTo(1),
+          yield* upTo(2),
+          yield* upTo(3),
+          yield* upTo(3),
+        ];
+        s.lets((edit) => (edit === same.edit.request ? 900 : 0));
+        for (const made of [same, second, third, fourth]) yield* h.submit(made);
+        yield* s.release;
+        yield* h.report(yield* h.next("writer"));
+        expect(yield* h.next("receipts")).toMatchObject({ name: "pushed" });
+        expect(yield* h.next("publisher")).toEqual({ name: "stuck", data: { why: "empty" } });
+        const asked = yield* h.next("publisher");
+        expect(asked).toMatchObject({ name: "push", data: { turn: second.edit.turn } });
+        yield* s.foreign(own + 1);
+        yield* h.send({ _tag: "push", data: asked.data });
+        yield* h.report(yield* h.next("writer"));
+        expect(yield* h.next("receipts")).toEqual({ name: "stuck", data: { why: "moved" } });
+        for (const _ of [third, fourth])
+          expect(yield* h.next("publisher")).toEqual({ name: "stuck", data: { why: "moved" } });
+      }),
+    ),
+  60_000,
+);
+
+// Plants (P2): wait for every edit that came before; leave out who may still be told; leave out what a step set aside; leave out whose step.
+it.effect.each([
+  "its sender may not use the project any more",
+  "its step set it aside",
+  "it is another job's",
+  "it is not the saved request any more",
+] as const)("P2 an older edit that will never go holds no newer one back: %s", (how) =>
+  law((s) =>
+    Effect.gen(function* () {
+      const line = yield* s.commits(s.root, ["a", "b", "c"]);
+      yield* s.hold;
+      const [h, older, last] = yield* living(s.life, (life) =>
+        Effect.gen(function* () {
+          const other = how === "it is another job's" ? yield* hands(s, life, 2) : undefined;
+          const h = yield* hands(s, life, 1);
+          const upTo = (job: Job, n: number) => s.verified(life, job, line.slice(0, n));
+          yield* h.submit(yield* upTo(h.job, 1));
+          yield* h.next("publisher");
+          yield* s.held;
+          const older = yield* upTo((other ?? h).job, 2);
+          if (how !== "its sender may not use the project any more") {
+            if (how !== "it is not the saved request any more")
+              s.lets((edit) => (edit === older.edit.request ? "never" : 0));
+            yield* (other ?? h).submit(older);
+            yield* quiet;
+          }
+          const [last] = (yield* s.inbox(life, h.steps.publisher.name)).slice(-1);
+          return [h, older, last!] as const;
+        }),
+      );
+      if (how === "its step set it aside") yield* s.setAside(last);
+      if (how === "it is not the saved request any more") s.mangles(last);
+      if (how === "its sender may not use the project any more")
+        yield* living(s.another, (life) =>
+          Effect.gen(function* () {
+            yield* life.sendTo(h.job, "publisher", "by-hand", submitOf(older));
+            yield* quiet;
+            yield* life.revoke;
+          }),
+        );
+      yield* s.release;
+      yield* living(s.life, (life) =>
+        Effect.gen(function* () {
+          const now = yield* hands(s, life, 1, h);
+          const newer = yield* s.verified(life, h.job, line);
+          yield* now.submit(newer);
+          yield* now.report(yield* now.next("writer"));
+          expect(yield* now.next("receipts")).toMatchObject({ name: "pushed" });
+          expect(yield* now.next("publisher")).toMatchObject({
+            name: "push",
+            data: { turn: newer.edit.turn, commits: line.slice(1).map(({ commit }) => commit) },
+          });
+        }),
+      );
+    }),
+  ),
 );
 
 // Plant (P2): count only the requests of this script.
@@ -588,6 +788,42 @@ it.effect(
     ),
 );
 
+// Plants (C1): tell a push on for each report of it; let any report end it.
+it.effect.each(["the false one looks first", "the true one looks first"] as const)(
+  "C1 reports that wait together end the push once, by the true one: %s",
+  (how) =>
+    law((s) =>
+      Effect.gen(function* () {
+        const life = yield* s.life;
+        const h = yield* hands(s, life, 1);
+        const line = yield* s.commits(s.root, ["a", "b"]);
+        yield* h.submit(yield* s.verified(life, h.job, line.slice(0, 1)));
+        yield* h.next("publisher");
+        const said = yield* h.next("writer");
+        const { request, commit } = receipt(said.data);
+        const wrong = { name: "refused", data: { request, why: "busy" } };
+        s.breaks("fails");
+        const all = [wrong, said, said, { name: "moved", data: { request } }];
+        for (const each of how === "the false one looks first" ? all : all.toReversed())
+          yield* h.report(each);
+        expect(yield* h.silent("receipts")).toBe(true);
+        s.breaks(undefined);
+        expect(yield* h.next("receipts")).toEqual({ name: "pushed", data: { commit } });
+        expect(yield* h.silent("receipts")).toBe(true);
+        expect((yield* h.rows).filter(({ _tag }) => _tag === "ended")).toHaveLength(1);
+        // The ones that lost do not count for the next push either.
+        yield* h.submit(yield* s.verified(life, h.job, line));
+        yield* passed(h);
+        const next = yield* h.next("writer");
+        yield* h.report(next);
+        expect(yield* h.next("receipts")).toEqual({
+          name: "pushed",
+          data: { commit: next.data["commit"] },
+        });
+      }),
+    ),
+);
+
 // Plant (C1): take a push that has no record.
 it.effect(
   "C1 a push that nobody asked this script for, and rows that do not read, are waited for without a word",
@@ -752,6 +988,61 @@ it.effect(
           "answered",
         ]);
         expect(checked).toEqual({ name: "stuck", data: { why: "moved" } });
+        // Only our own row of that end says so now, and it keeps the next one back all the same.
+        yield* h.submit(yield* s.verified(life, h.job, line));
+        expect(yield* h.next("publisher")).toEqual({ name: "stuck", data: { why: "moved" } });
+      }),
+    ),
+);
+
+// Plant (R2): let two pushes with the same words share one send.
+it.effect("R2 the same edit again after a refusal is a push of its own, and is checked", () =>
+  law((s) =>
+    Effect.gen(function* () {
+      const life = yield* s.life;
+      const h = yield* hands(s, life, 1);
+      const made = yield* s.verified(life, h.job, yield* s.commits(s.root, ["a"]));
+      s.takes(0);
+      const first = yield* whole(h, made);
+      expect(first.checked).toEqual({ name: "stuck", data: { why: "host" } });
+      s.takes(9);
+      const again = yield* whole(h, made);
+      expect(again.asked).toEqual(first.asked);
+      const { commit } = again.said.data;
+      expect(again.checked).toEqual({ name: "pushed", data: { commit } });
+    }),
+  ),
+);
+
+// Plant (P2): wait for a push that its writer set aside.
+it.effect(
+  "P2 a push whose request the writer set aside, as when its sender lost access before it was taken, holds no later one back",
+  () =>
+    law((s) =>
+      Effect.gen(function* () {
+        const line = yield* s.commits(s.root, ["a", "b"]);
+        s.hears("wait");
+        const [h, request] = yield* living(s.life, (life) =>
+          Effect.gen(function* () {
+            const h = yield* hands(s, life, 1);
+            yield* h.submit(yield* s.verified(life, h.job, line.slice(0, 1)));
+            yield* h.next("publisher");
+            yield* quiet;
+            return [h, (yield* s.inbox(life, h.steps.writer.name)).at(-1)!] as const;
+          }),
+        );
+        yield* s.setAside(request);
+        yield* living(s.life, (life) =>
+          Effect.gen(function* () {
+            const now = yield* hands(s, life, 1, h);
+            const newer = yield* s.verified(life, h.job, line);
+            yield* now.submit(newer);
+            expect(yield* now.next("publisher")).toMatchObject({
+              name: "propose",
+              data: { turn: newer.edit.turn, base: s.root },
+            });
+          }),
+        );
       }),
     ),
 );
