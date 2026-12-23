@@ -157,9 +157,21 @@ export interface Real {
 }
 
 /** One world, and as many lives of the service in it as a law starts. */
-export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
+export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm the pot first.") {
   const env = yield* setup(true);
-  const { db, origin, before } = env;
+  const { db, origin } = env;
+  // What the planner left, as the ticket has it from then on.
+  yield* env.api.record(request("plan"), 1, 1, {
+    source: "planner",
+    version: "v1",
+    inputs: "inputs-1",
+    result: "result-1",
+    parts: [{ text: step }],
+    corrections: [{ text: "Use the small pot." }],
+  });
+  const before = yield* env.read();
+  const { plan } = before;
+  if (!plan) return yield* Effect.die("no plan");
   const op = operations(env, db);
   const digest = yield* Layer.build(NodeCrypto.layer);
 
@@ -635,18 +647,6 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
   /** The job's own process ends, which frees its ticket. */
   const end = ({ owner }: Effect.Success<ReturnType<typeof startJob>>) =>
     fact(db.ledger, owner, { _tag: "exited", pid: owner.pid, reason: { _tag: "killed" } });
-  const plan = {
-    source: "planner",
-    version: "v1",
-    inputs: "inputs-1",
-    result: "result-1",
-    parts: [{ text: "Warm the pot first." }] as const,
-    corrections: [{ text: "Use the small pot." }],
-    project,
-    ticket: 1,
-    accepted: 1,
-    request: { issuer: "planner", local: "plan" },
-  };
   const rows = Stream.runCollect(db.ledger.read("edits/" + project, Revision.make(0))).pipe(
     Effect.map(Array.map(({ body }) => body as { readonly _tag: string })),
   );

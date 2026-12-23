@@ -50,17 +50,14 @@ verify as checker
 @checker: verified -> verified!
 @checker: failed   -> stopped!
 `;
-const plan = {
+/** What the planner left on the ticket. */
+const planned = {
   source: "planner",
   version: "v1",
   inputs: "inputs-1",
   result: "result-1",
   parts: [{ text: "Warm the pot first." }] as const,
   corrections: [],
-  project,
-  ticket: 1,
-  accepted: 1,
-  request: { issuer: "planner", local: "plan" },
 };
 
 /** One project file with one ticket in it, and any number of lives of its runner. */
@@ -98,6 +95,7 @@ export const scene = Effect.gen(function* () {
     const { connect, origin } = yield* tickets(false);
     const api = connect({ ledger, host }, { ...origin, project, computer: place, senders });
     yield* api.fileTicket(request("file"));
+    yield* api.record(request("plan"), 1, 1, planned);
     const [found] = yield* api.runRead(1);
     if (!found?.answer || !("brief" in found.answer)) return yield* Effect.die("no ticket");
     return found.answer.brief;
@@ -277,7 +275,7 @@ export const scene = Effect.gen(function* () {
         holder = to;
         yield* runner.submit(to, Program.DeliveryId.make("write"), {
           _tag: "write",
-          data: { brief, plan },
+          data: { brief, plan: brief.plan! },
         });
         return Target.make({ name: to.name, id: to.id, owner: step.to.id });
       }).pipe(live),

@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing";
 import {
   args,
   building,
+  buildingOn,
   good,
   type Hitch,
   type Left,
@@ -18,6 +19,7 @@ import {
 } from "./Edits.test-support.ts";
 import { rulesOf } from "./Edits.ts";
 import { nowhere } from "./SessionFiles.test-support.ts";
+import { request } from "./Tracker.test-support.ts";
 import { empty, member } from "./Work.test-support.ts";
 
 type World = Effect.Success<typeof building>;
@@ -240,6 +242,52 @@ it.effect(
         ).toHaveLength(looks);
         expect(world.paid).toHaveLength(1);
       }
+    }).pipe(Effect.scoped),
+);
+
+// Plants: take any words that carry the ticket's number; compare the brief alone, or the plan alone; take a ticket with no plan.
+it.effect(
+  "E3 words or a plan that are not the ticket's saved ones, and a brief of another ticket, pay for no turn",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const job = yield* world.job(20);
+      yield* world.env.api.fileTicket(request("another"));
+      const { brief, plan } = world.data;
+      const { project: _p, ticket: _t, accepted: _a, request: _r, ...words } = plan;
+      yield* world.env.api.record(request("plan-2"), 2, 1, words);
+      const second = yield* world.env.read(2);
+      const [criterion] = brief.criteria;
+      const { plan: _, ...bare } = brief;
+      const ask = yield* world.open();
+      for (const [what, data] of Object.entries({
+        "another body": { brief: { ...brief, body: "Something else" }, plan },
+        "another title": { brief: { ...brief, title: "Something else" }, plan },
+        "a criterion reworded": {
+          brief: { ...brief, criteria: [{ ...criterion, words: "Mouse access" }] },
+          plan,
+        },
+        "a revision that was never saved": { brief: { ...brief, revision: 9 }, plan },
+        "the words before the plan": { brief: { ...bare, revision: 1 }, plan },
+        "another plan": { brief, plan: { ...plan, parts: [{ text: "Skip the pot." }] } },
+        "another plan in both": {
+          brief: { ...brief, plan: { ...plan, version: "v2" } },
+          plan: { ...plan, version: "v2" },
+        },
+        "a correction left out": { brief, plan: { ...plan, corrections: [] } },
+        "another ticket, and its own plan": { brief: second, plan: second.plan! },
+      }))
+        expect(
+          yield* yield* ask({
+            kind: "write",
+            id: what.replaceAll(/\W+/g, "-"),
+            by: job.step,
+            data,
+          }),
+          what,
+        ).toEqual(stuck("refused"));
+      expect(world.issued).toEqual([]);
+      expect((yield* world.rows).every(({ _tag }) => _tag === "stuck")).toBe(true);
     }).pipe(Effect.scoped),
 );
 
@@ -754,7 +802,7 @@ it.effect(
   "E8 no row, answer, span or log line holds a prompt, a plan, a folder, a caller, a path, a message or what git said",
   () =>
     Effect.gen(function* () {
-      const world = yield* building;
+      const world = yield* buildingOn(undefined, MARK);
       world.script.left = {
         commits: [
           { message: MARK, changes: { [`${MARK}/a.test.ts`]: MARK } },
@@ -764,7 +812,6 @@ it.effect(
       world.hitches.push("ours", "container", "worktree");
       world.broken.add("diff").add("moveRef");
       const { step } = yield* world.job(20);
-      const plan = { ...world.data.plan, parts: [{ text: MARK }] as const };
       const { heard, spans, lines } = yield* overheard(
         Effect.gen(function* () {
           const ask = yield* world.open();
@@ -772,13 +819,13 @@ it.effect(
             kind: "write",
             id: "w1",
             by: step,
-            data: { ...world.data, plan },
+            data: world.data,
           })) as { edit: Edit };
           world.hitches.push("ours", "late", "container");
           yield* yield* ask({ kind: "check", id: "c1", by: step, data: { edit } });
           // What was never an edit is told in the same few words.
           world.script.left = { commits: [], files: { [MARK]: MARK } };
-          yield* yield* ask({ kind: "write", id: "w2", by: step, data: { ...world.data, plan } });
+          yield* yield* ask({ kind: "write", id: "w2", by: step, data: world.data });
         }).pipe(Effect.scoped, inTime),
       );
       // It does watch: both kinds are there, and the mark did reach the builder.

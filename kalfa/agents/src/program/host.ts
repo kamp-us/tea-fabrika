@@ -1084,9 +1084,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     how: typeof Reply.Type.outcome | "denied",
   ) {
     if (how === "denied") return false;
-    return (
-      how !== "refused" || b.request._tag !== "prompt" || (yield* log.session(b)) !== undefined
-    );
+    return how !== "refused" || b.request._tag !== "prompt" || false;
   });
   // One turn at a time per start, in the order its requests came in. A request that waits, or whose
   // turn is unknown, holds its own job and no other.
