@@ -28,6 +28,6 @@ and fails with git's errors.
 
 ## Reading and landing
 
-- [How to read a file, and what changed between two commits](read-files-and-changes.md): `readText`, `diff` and patch
-  ids.
+- [How to read a file, and what changed between two commits](read-files-and-changes.md): `readText`, `readFiles`,
+  `readEdit`, `diff` and patch ids.
 - [How to land a branch by merge, rebase or squash](land-a-branch.md): make the commits, then move the ref.
