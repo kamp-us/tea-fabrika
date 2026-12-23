@@ -75,6 +75,8 @@ export const programs = () => {
   const crashing = { on: false };
   /** A provider that takes an update while this is set says so here, and gets no further. */
   const holding: { at?: Deferred.Deferred<void> } = {};
+  /** A provider that is told to quit while this is set says so here, and says its last word when it may go on. */
+  const quitting: { last?: { at: Deferred.Deferred<void>; go: Deferred.Deferred<void> } } = {};
   const hear = Effect.fnUntraced(function* (input: string, update: number) {
     heard.push({ id: (yield* ProcessLedger.Recipient)!, input, update });
   });
@@ -106,7 +108,15 @@ export const programs = () => {
         synced: (data) => Program.emit(provider, "synced", data),
         failed: (data) => Program.emit(provider, "failed", data),
         answer: (data) => Program.emit(provider, "answer", data),
-        quit: (data) => Program.emit(provider, "closed", data),
+        quit: (data) =>
+          Effect.gen(function* () {
+            const { last } = quitting;
+            if (last) {
+              yield* Deferred.succeed(last.at, undefined);
+              yield* Deferred.await(last.go);
+            }
+            return yield* Program.emit(provider, "closed", data);
+          }),
         crash: () =>
           Effect.suspend(() => {
             if (!crashing.on) return Effect.void;

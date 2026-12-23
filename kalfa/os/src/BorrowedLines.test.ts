@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -16,6 +16,7 @@ import {
   type World,
   world,
 } from "./BorrowedLines.test-support.ts";
+import { comes } from "./ScriptOrder.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
@@ -420,6 +421,66 @@ ${role === "y" ? "use @y\n" : ""}sync_log as log
           }).pipe(Effect.scoped),
         { discard: true },
       ),
+    times,
+  );
+
+// B7. Plant: take a last word that is not saved yet for a stop.
+for (const [role, word] of [
+  ["x", "closed"],
+  ["y", "closed"],
+  ["x", "ended"],
+  ["x", undefined],
+] as const)
+  it.effect.prop(
+    `B7 property: a script starts beside a provider that a person stopped while it still says its last word, ${word === undefined ? "but not when it has no line for any end" : word === "closed" ? `and its line on @${role}: closed takes that word` : "and ends then when its line is only for another end"}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(
+          draw,
+          {
+            last: `from ./tickets use sync_log, relay
+use @x
+${role === "y" ? "use @y\n" : ""}sync_log as log
+@x: synced -> @log.confirm${word ? aloneAfter(role, word) : ""}`,
+          },
+          [],
+          { x: "provider", y: "provider", provider: "provider" },
+        );
+        const a = yield* f.serve("a", "provider");
+        yield* f.tracker(a, "first");
+        const there = yield* f.stopAt({ at: "send", side: "before", of: yield* f.room });
+        const line = `last with { x: @a${role === "y" ? ", y: @a" : ""} } as job`;
+        expect((yield* f.type(line, { a }))._tag).toBe("accepted");
+        yield* there;
+        const last = { at: yield* Deferred.make<void>(), go: yield* Deferred.make<void>() };
+        f.made.quitting.last = last;
+        yield* f.tell(a.to, "quit");
+        yield* Deferred.await(last.at);
+        expect((yield* f.act(a.to, "stop"))._tag).toBe("ending");
+        yield* f.go;
+        const job = yield* f.last;
+        // The clock stands still, or the host would not wait for the word.
+        const turn = yield* comes(
+          "the script's first turn",
+          Effect.gen(function* () {
+            const [over, steps] = [yield* f.over(job), yield* f.children(job)];
+            return over || steps.length ? Option.some({ over, steps }) : Option.none();
+          }),
+        );
+        expect(yield* f.said(a.to)).toEqual([]);
+        expect(turn.over).toBe(word === undefined);
+        expect(turn.steps.length > 0).toBe(word !== undefined);
+        yield* Deferred.succeed(last.go, undefined);
+        yield* f.ended(a.to);
+        expect((yield* f.said(a.to)).map(({ event }) => event)).toEqual(["closed"]);
+        if (word === "closed") yield* f.still;
+        else yield* f.ended(job);
+        expect(yield* f.over(job)).toBe(word !== "closed");
+        const alone = (yield* f.emitted(job)).filter((name) => name === "alone");
+        expect(alone).toHaveLength(word === "closed" ? 1 : 0);
+        if (word !== "closed") expect(yield* f.reasons(job)).toContain("BindingLost");
+      }).pipe(Effect.scoped),
     times,
   );
 
