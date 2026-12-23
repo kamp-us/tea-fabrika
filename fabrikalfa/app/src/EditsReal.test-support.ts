@@ -194,6 +194,7 @@ export const world = Effect.gen(function* () {
   const built = yield* buildingOn(real);
   return {
     ...built,
+    real,
     root,
     turn: script,
     /** Runs a script in the worktree of a session, or of the builder of a job. */

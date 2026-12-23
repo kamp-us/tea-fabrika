@@ -271,7 +271,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     worktrees.set(job, { start, last: yield* write([staged], "files", files) });
   }, Effect.withTracerEnabled(false));
 
-  /** A defect in a real session ends the law with its words. The service itself would only look again. */
+  /** A defect in a session ends the law with its words. The service itself would only look again. */
   const loud = <A>(run: Effect.Effect<A>) =>
     Effect.tapDefect(run, (defect) =>
       Effect.forEach(told.values(), (each) => Deferred.die(each, defect)),
@@ -322,7 +322,9 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
           if (real) yield* loud(real.open(turn.origin, files, db.ledger, port));
           turn.sent = true;
           paid.push(reference);
-          yield* real ? loud(real.work(turn.origin)) : leave(turn.origin, script.left);
+          yield* loud(
+            real ? real.work(turn.origin) : Effect.orDie(leave(turn.origin, script.left)),
+          );
           if (script.outcome !== "running") turn.outcome = script.outcome;
         }).pipe(Effect.orDie),
       ),
