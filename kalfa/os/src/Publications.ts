@@ -36,6 +36,7 @@ import {
   nextCommit,
   nextTry,
   ownerOf,
+  publishesOf,
   ownerOfRequest,
   pushedTo,
   requestsOf,
@@ -646,6 +647,7 @@ export const Publications = {
   pushed: pushedTo,
   madeBy,
   requests: requestsOf,
+  publishes: publishesOf,
   commits: commitsOf,
   dates: commitDates,
 };
