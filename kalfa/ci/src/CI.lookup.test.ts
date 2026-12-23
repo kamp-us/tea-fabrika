@@ -148,8 +148,10 @@ it.effect.prop(
     id: Schema.Int,
     ending: Schema.Literals(["passed", "failed", "canceled"]),
     faults: Schema.Literals([0, 1, 2]),
+    /** The host's changes said that the build runs, before CI had it on record. */
+    heard: Schema.Boolean,
   },
-  ({ commit, id, ending, faults }) =>
+  ({ commit, id, ending, faults, heard }) =>
     withMicrotasks(
       Effect.gen(function* () {
         const request = Build.RequestId.make("r" + id);
@@ -162,14 +164,16 @@ it.effect.prop(
         const starts: Build.BuildId[] = [];
         let looks = 0;
         const host = BuildHost.BuildHost.of({
-          // The host held this build before CI asked, so its start changes nothing and it sends no change.
+          // The host held this build before CI asked, so its start changes nothing and it sends no change of its ending.
           lookup: () =>
             Effect.suspend(() =>
               looks++ < faults ? Effect.fail(new Errors.HostError()) : Effect.succeedSome(over),
             ),
           holds: () => Effect.succeed(true),
           list: () => Effect.succeed([]),
-          changes: Stream.never,
+          changes: heard
+            ? Stream.concat(Stream.make(new BuildHost.HostRunning({ build, at })), Stream.never)
+            : Stream.never,
           cancel: () => Effect.die("cancel"),
           start: (id) => Effect.sync(() => void starts.push(id)),
         });
@@ -185,6 +189,7 @@ it.effect.prop(
               ),
               CI.CI,
             );
+            yield* TestClock.adjust("1 second");
             // A failed look may fail the request. The build is on record all the same.
             yield* Effect.result(
               ci.request(new Build.BuildRequest({ commit, class: normal }), request),
