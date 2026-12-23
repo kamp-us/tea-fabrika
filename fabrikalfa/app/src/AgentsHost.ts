@@ -18,7 +18,6 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Cause,
   Context,
-  type Duration,
   Effect,
   Fiber,
   Layer,
@@ -50,19 +49,12 @@ export const agentsHost = Effect.fnUntraced(function* (
   {
     files,
     version,
-    patience = "3 seconds",
     failure,
     other,
   }: {
     readonly files: Pick<ReturnType<ReturnType<typeof sessionFiles>>, "of" | "prompt" | "prompted">;
     /** The version the project installed the agent program as. */
     readonly version: string;
-    /**
-     * How long an agent's step tries to reach the agents process while the project opens. After that the step fails and runs again
-     * later. A project that opens waits for such a step, so this and the program's restarts are the longest it can be kept from
-     * opening. Only a law gives another time.
-     */
-    readonly patience?: Duration.Input;
     /** Hears privately why the other side got "ask again". The cause may hold a prompt. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
     /** The agents process runs another build. */
@@ -70,6 +62,7 @@ export const agentsHost = Effect.fnUntraced(function* (
   },
 ) {
   const { ledger, agents } = host;
+  const scope = yield* Effect.scope;
   // Missing only for a project that more than one key opened.
   if (!agents) return yield* new OpenFailed({ reason: "program" });
   const members = yield* Membership.make.pipe(
@@ -123,8 +116,8 @@ export const agentsHost = Effect.fnUntraced(function* (
       Effect.provideService(Membership, members),
       Effect.provideService(Ledger, ledger),
     );
-  // While the project opens it runs a cut step again and waits for it, and that step waits for the agents process. So whatever
-  // that process asks to take a prompt is answered from the rows at once. No agent is up yet, so none of them starts.
+  // While the project opens a cut step already goes on and hands its prompt over again. So whatever the agents process asks to take a
+  // prompt is answered from the rows at once. No agent is up yet, so none of them starts.
   let side: Side = yield* sideWith(Context.get(yield* Layer.build(Process.layerMemory()), Process));
   const running = yield* agents.pipe(
     Effect.flatMap(({ services }) => sideWith(Context.get(services, Process))),
@@ -174,26 +167,15 @@ export const agentsHost = Effect.fnUntraced(function* (
   const ask = yield* askAgents(other).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.agents)),
   );
-  const away = Effect.fail(later("the agents process is away"));
-  const giveUp = Effect.delay(away, patience);
-  /** Asks again until the agents process answers, also with a no, which is final. Running out of time is a failure: a "no" would be final. */
-  const reach = <A, E extends NoSession | AgentsUnavailable>(
-    call: Effect.Effect<A, E>,
-    until = giveUp,
-  ) =>
-    call.pipe(
-      Effect.retry({
-        while: ({ _tag }) => _tag === "AgentsUnavailable",
-        schedule: Schedule.spaced("250 millis"),
-      }),
-      Effect.raceFirst(until),
-    );
-  // A step that fails is tried again only a few times, and after the last one nobody hands its prompt over until the project opens
-  // the next time. So only an open that waits for the step makes it fail. Once the project is open the step waits as long as it takes.
-  const whileOpening = Effect.raceFirst(
-    Effect.as(Effect.sleep(patience), away),
-    Effect.as(host.opened, Effect.never),
-  ).pipe(Effect.flatten);
+  /**
+   * Asks again until the agents process answers, however long that takes. Its no is an answer, and final. A step that gave up would be
+   * tried again only a few times, and after the last one nobody hands its prompt over until the project opens the next time.
+   */
+  const reach = <A, E extends NoSession | AgentsUnavailable>(call: Effect.Effect<A, E>) =>
+    Effect.retry(call, {
+      while: ({ _tag }) => _tag === "AgentsUnavailable",
+      schedule: Schedule.spaced("250 millis"),
+    });
   /** Ends once this agent is told to end. Its step would use up all the time it has for that, waiting for nobody. */
   const ending = Effect.fnUntraced(
     function* ({ agent }: Pick<Agent.TurnOperation, "agent">) {
@@ -220,10 +202,12 @@ export const agentsHost = Effect.fnUntraced(function* (
       contract: Agent.operation,
       call: (operation) =>
         Effect.raceFirst(
-          Effect.orDie(reach(ask.call(operation), whileOpening)),
+          Effect.orDie(reach(ask.call(operation))),
           Effect.andThen(Effect.orDie(ending(operation)), Effect.interrupt),
         ),
-      retire: (start, how) => Effect.ignore(reach(ask.retire({ start, how }))),
+      // Whoever stops an agent does not wait for a process that may be away.
+      retire: (start, how) =>
+        Effect.asVoid(Effect.forkIn(Effect.ignore(reach(ask.retire({ start, how }))), scope)),
     }),
     /**
      * Gives a prompt its name, which nobody hears before the project saved whose prompt it is. One that was named twice, since an
