@@ -4,6 +4,7 @@ import { inspect } from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NoSession } from "@kalfa/agents";
+import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import { Errors } from "@kalfa/codehost";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
@@ -13,7 +14,7 @@ import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Tree from "@kalfa/git/Tree";
-import { Ledger, Revision } from "@kalfa/ledger";
+import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Asker, BranchHosts, TurnRefused } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -234,6 +235,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     outcome: { how: "ended", reason: "end_turn" } as Outcome | "running",
     refusal: undefined as TurnRefused["reason"] | undefined,
     builder: true,
+    /** Ends the builder for good once its next turn is asked for. Its computer knows, and nothing can be sent to it. */
+    stops: false,
     /** What the project's branch host says next, when it is not where the branch is. */
     head: undefined as "down" | "gone" | CommitId | undefined,
     asker: "Live" as "Live" | "Lost" | "Held",
@@ -314,6 +317,12 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
         Effect.gen(function* () {
           const turn = turns.get(reference)!;
           if (turn.sent) return;
+          if (script.stops) {
+            turn.outcome = { how: "refused" };
+            return yield* new AgentsUnavailable({
+              reason: new StorageFailed({ cause: Redacted.make(MARK) }),
+            });
+          }
           if (!turn.asked) {
             turn.sent = true;
             turn.outcome = { how: "refused" };
@@ -326,7 +335,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
             real ? real.work(turn.origin) : Effect.orDie(leave(turn.origin, script.left)),
           );
           if (script.outcome !== "running") turn.outcome = script.outcome;
-        }).pipe(Effect.orDie),
+        }),
       ),
     origin: (reference) =>
       port(

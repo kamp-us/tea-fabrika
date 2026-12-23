@@ -471,7 +471,7 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-// Plants: ask again after every no; take a no for a fault of the paying computer.
+// Plants: ask again after every no; take a no for a fault of the paying computer; say the end of it and not its kind.
 it.effect(
   "E3 a session on another commit, a commit that is not ours and a branch that is not there end a write before any turn, and a host that is away is asked again",
   () =>
@@ -481,17 +481,17 @@ it.effect(
           "another commit",
           (world: World, job: string) =>
             world.saveSession(world.originOf(job), id(world.elsewhere)),
-          "refused",
+          ["refused", "denied"],
         ],
         [
           "not ours",
           (world: World) => Effect.sync(() => void (world.script.head = nowhere)),
-          "refused",
+          ["refused", "invalid"],
         ],
         [
           "no branch",
           (world: World) => Effect.sync(() => void (world.script.head = "gone")),
-          "refused",
+          ["refused", "invalid"],
         ],
         ["away", (world: World) => Effect.sync(() => void (world.script.head = "down")), null],
       ] as const) {
@@ -499,9 +499,17 @@ it.effect(
         const { step, owner } = yield* world.job(20);
         yield* prepare(world, owner.id);
         const ask = yield* world.open();
-        const answer = yield* inTime(
-          Effect.flatten(ask({ kind: "write", id: "w1", by: step, data: world.data })),
+        const { answer, lines } = yield* overheard(
+          inTime(Effect.flatten(ask({ kind: "write", id: "w1", by: step, data: world.data }))),
         );
+        // Nobody in the room is told the kind, so the one who runs the computer finds it here.
+        const kind = says === null ? [] : [["an edit cannot start", says[1]]];
+        expect(
+          lines
+            .map((line) => (line as readonly unknown[])[0])
+            .filter((line) => line !== "edit pending"),
+          what,
+        ).toEqual(kind);
         if (says === null) {
           expect(answer, what).toMatchObject({ _tag: "edited" });
           expect(
@@ -511,7 +519,7 @@ it.effect(
           expect(world.paid, what).toHaveLength(1);
           continue;
         }
-        expect(answer, what).toEqual(stuck(says));
+        expect(answer, what).toEqual(stuck(says[0]));
         expect(world.issued, what).toEqual([]);
         expect(world.paid, what).toEqual([]);
         expect(
@@ -519,6 +527,18 @@ it.effect(
           what,
         ).toEqual(["stuck"]);
       }
+    }).pipe(Effect.scoped),
+);
+// Plant: look for the end only after the prompt is sent.
+it.effect(
+  "E3 a builder that is stopped before its prompt reaches it ends the write, though nothing can be sent to it any more",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      world.script.stops = true;
+      expect(yield* inTime(wrote(world))).toEqual(stuck("refused"));
+      expect(world.paid).toEqual([]);
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "stuck"]);
     }).pipe(Effect.scoped),
 );
 // Plants: save `accepted` before the ref; send before `asked` is saved; send a setting before the prompt.
