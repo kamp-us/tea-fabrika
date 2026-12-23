@@ -424,3 +424,46 @@ for (const how of ["stop", "kill"])
       }).pipe(Effect.scoped),
     { ...depth, timeout: 60_000 },
   );
+
+for (const how of ["stop", "kill"])
+  it.effect.prop(
+    `Q3 a ${how} while an answer, or a message held behind one, waits at the step tells its sender in plain words that it was not sent`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const fix = '@t7 fix --notes "late"';
+        const held = "@checks: changes -> @builder.fix { notes: notes }";
+        const f = yield* answers(draw, {
+          files: { land: asks.replace("@checks: changes -> changed", held) },
+        });
+        const { ada, noor, to } = f;
+        const builder = yield* f.child(to, 0);
+        yield* f.report(to, 1, "failed", "c4");
+        yield* f.report(to, 1, "changes", "c4", "held", ada);
+        const { id } = yield* noor.question(fix);
+        // The job took the answer and sent both on. Its step saved the first and begins neither.
+        yield* f.between(
+          builder,
+          Effect.gen(function* () {
+            expect((yield* noor.answer(fix, id))._tag).toBe("accepted");
+          }),
+          Effect.gen(function* () {
+            yield* f.settle(f.inbox(to), (all) => all.length === 2, "both messages");
+            expect((yield* ada.exec(how + " @t7 --yes"))._tag).toBe("ending");
+          }),
+        );
+        yield* f.settle(f.released(to), Boolean, "the end of the job");
+        yield* f.reopen;
+        yield* f.quiet;
+        expect(f.calls).toEqual([]);
+        for (const [person, says] of [
+          [noor, "builder ended. Your notes weren't sent."],
+          [ada, "builder ended. Not sent: checks changes."],
+        ] as const) {
+          const told = yield* person.told;
+          expect(told.filter((text) => text.includes("sent"))).toEqual([says]);
+          expect(told.filter((text) => text.includes("never taken"))).toEqual([]);
+        }
+      }).pipe(Effect.scoped),
+    { ...depth, timeout: 60_000 },
+  );
