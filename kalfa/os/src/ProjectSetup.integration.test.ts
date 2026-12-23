@@ -230,7 +230,7 @@ const stopping = (at: number, after: boolean, source: Ledger["Service"]) => {
 /** The first setup's own commit, which is not the next one's. */
 const earlier = (f: Effect.Success<typeof lab>) =>
   Effect.map(f.approval, (approved) => ({ ...approved, revision: commitOf(9) }));
-/** One finished setup, made by the real `configure`. `copyTo` gives another lab its own copy, so no cut can change it. */
+/** One finished setup, made by the real `configure`. `copyTo` gives another lab its own copy of the whole home, so no cut can change it. */
 const finished = Effect.fnUntraced(function* (files: Files) {
   const made = yield* lab;
   yield* made.put(files);
@@ -238,7 +238,7 @@ const finished = Effect.fnUntraced(function* (files: Files) {
   yield* configure(made.home, made.folder, made.ledger, approved);
   const saved = yield* Stream.runCollect(made.ledger.read("os/setup", Revision.make(0)));
   const copyTo = Effect.fnUntraced(function* (f: Effect.Success<typeof lab>) {
-    yield* Effect.promise(() => fs.cp(made.folder, f.folder, { recursive: true }));
+    yield* Effect.promise(() => fs.cp(made.home, f.home, { recursive: true }));
     for (const { id, type, body } of saved) yield* f.ledger.append("os/setup", id, { type, body });
   });
   return { approved, copyTo };
