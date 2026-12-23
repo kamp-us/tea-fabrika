@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11 to LJ20: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, LJ11 to LJ20, LJ22 and LJ23: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -8,7 +8,7 @@ import { Check, CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listeners from "@kalfa/fabrika/listener";
 import { StorageFailed } from "@kalfa/ledger";
-import { InboxLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Exit, FileSystem, Layer, Redacted, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
@@ -1427,4 +1427,220 @@ it.effect.prop(
     );
   },
   depth,
+);
+
+/** Sends one message of this kind to the listener, and gives it once it is there, with the id that names a watch. */
+const arriving = Effect.fnUntraced(function* <R>(
+  app: App,
+  listener: Started,
+  tag: "watch" | "cancel",
+  // (the askers send in several ways, each with failures of its own)
+  send: Effect.Effect<unknown, unknown, R>,
+) {
+  const of = Effect.map(app.mail(listener), (all) =>
+    all.filter(({ message }) => message._tag === tag),
+  );
+  const before = (yield* of).length;
+  yield* send;
+  return yield* until(Effect.map(of, (now) => now[before])).pipe(
+    Effect.timeoutOrElse({
+      duration: "25 seconds",
+      orElse: () => Effect.die(new Error(`no ${tag} reached the listener`)),
+    }),
+  );
+});
+
+const cancelOf = (watch: string) => ({ _tag: "cancel", data: { watch } }) as const;
+/** The line a person types to cancel a watch. */
+const cancelLine = (watch: string) => `@changes cancel --watch "${watch}"`;
+
+/** Waits until the listener told `canceled` this many times, and gives the watches, sorted. */
+const canceled = (app: App, listener: Started, count: number) =>
+  until(
+    Effect.map(app.events(listener), (events) => {
+      const of = events.filter(({ name }) => name === "canceled");
+      return of.length >= count ? of.map(({ watch }) => watch).toSorted() : undefined;
+    }),
+    "100 millis",
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: "25 seconds",
+      orElse: () => Effect.die(new Error(`the askers canceled fewer than ${count} watches`)),
+    }),
+  );
+
+// LJ22. Plants: compare the `asker` number; compare the identity alone; compare the issuer alone; count a room's flow as a job.
+it.effect(
+  "LJ22 scenario: over the project host, a `cancel` by anybody but the asker changes nothing and each watch is still told: by another job of the same person, by a job of another person, by a script's job, by the person at a prompt and by two people whose numbers are equal. Then each cancels its own: a job, a script from another step of it, the person from a prompt opened later, and each of the two people",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const app = yield* f.open();
+        const listener = yield* app.start("10min");
+        const to = listener.to.name;
+        const relay = yield* app.job("relay", "one");
+        const script = yield* app.job("script", "two");
+        const theirs = yield* app.job("relay", "theirs");
+        const other = yield* app.joined("other");
+        const [p, q] = yield* Effect.forEach(yield* lookalikes, (chosen, n) =>
+          app.joined("person" + n, chosen),
+        );
+        /** Each asker, and how it sends one message to the listener. */
+        const askers = {
+          "a job": (id: string, message: Schema.Json) => app.tell(relay, id, { to, message }),
+          // (each message goes through a step of its own)
+          "a script": (id: string, message: Schema.Json) =>
+            app.tell(script, id, { to, message, step: "step-" + id }),
+          "a job of another person": (id: string, message: Schema.Json) =>
+            app.tellAs(other.sender, theirs, id, { to, message }),
+          "the person": (id: string, message: Schema.Json) => app.send(listener, id, message),
+          "one of two alike": (id: string, message: Schema.Json) =>
+            app.sendAs(p!.sender, listener, id, message),
+          "the other of them": (id: string, message: Schema.Json) =>
+            app.sendAs(q!.sender, listener, id, message),
+        };
+        const names = Object.keys(askers) as Array<keyof typeof askers>;
+        const watches: Array<readonly [keyof typeof askers, string]> = [];
+        const senders: Array<Schema.Json> = [];
+        for (const [n, who] of names.entries()) {
+          const message = watchOf({ ...f.local.subjects[KINDS[n % KINDS.length]!] });
+          const sent = yield* arriving(app, listener, "watch", askers[who]("ask" + n, message));
+          watches.push([who, sent.entry]);
+          senders.push(sent.sender);
+        }
+        expect(senders[names.indexOf("a job of another person")]).toEqual({
+          _tag: "human",
+          id: "other",
+        });
+        const ids = watches.map(([, watch]) => watch);
+        yield* toldAll(app, listener, ids, 1);
+
+        const issuers: Array<string> = [];
+        for (const [n, who] of names.entries())
+          for (const [k, [whose, watch]] of watches.entries()) {
+            if (whose === who) continue;
+            const send = askers[who](`foreign${n}-${k}`, cancelOf(watch));
+            issuers.push((yield* arriving(app, listener, "cancel", send)).issuer);
+          }
+        // (who the host says sent them: a job's own id, and one flow for both of the two people)
+        expect(issuers).toContain(relay.id);
+        expect(issuers).toContain(theirs.id);
+        expect(issuers, "the script's steps, not the script").not.toContain(script.id);
+        for (const kind of KINDS) yield* f.local.change(kind);
+        yield* app.send(listener, "again", CATCH_UP);
+        yield* toldAll(app, listener, ids, 2);
+        expect(
+          (yield* app.events(listener)).filter(({ name }) => name === "canceled"),
+          "nothing is canceled",
+        ).toEqual([]);
+
+        for (const [n, [who, watch]] of watches.entries()) {
+          const send =
+            who === "the person"
+              ? app.line(cancelLine(watch))
+              : askers[who]("own" + n, cancelOf(watch));
+          yield* arriving(app, listener, "cancel", send);
+        }
+        expect(yield* canceled(app, listener, ids.length), "each its own").toEqual(ids.toSorted());
+        expect(yield* app.shown(listener)).toEqual({});
+      }),
+    ),
+);
+
+// LJ22. Plant: answer no when the Ledger does not say who asked.
+it.effect(
+  "LJ22 scenario: a `cancel` whose look at the Ledger fails is not refused: the step dies, and in the listener's next life the same `cancel` counts",
+  () => {
+    let faults = 0;
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const listener = yield* app.start("10min");
+          const to = listener.to.name;
+          const asker = yield* app.job("relay", "asker");
+          const message = watchOf({ ...f.local.subjects.checks });
+          const { entry: watch } = yield* arriving(
+            app,
+            listener,
+            "watch",
+            app.tell(asker, "ask", { to, message }),
+          );
+          yield* told(app, listener, watch, 1);
+          yield* app.due(listener, watch);
+          faults = 1;
+          yield* app.tell(asker, "own", { to, message: cancelOf(watch) });
+          expect(yield* canceled(app, listener, 1)).toEqual([watch]);
+          expect(faults, "the look failed once").toBe(0);
+        }),
+      {
+        restarts: 1,
+        reading: Effect.suspend(() => {
+          if (faults === 0) return Effect.void;
+          faults -= 1;
+          return Effect.fail(new StorageFailed({ cause: Redacted.make(new Error("planned")) }));
+        }),
+      },
+    );
+  },
+);
+
+// LJ23. Plants: read the asker from the listener's saved state; compare the `pid`; let two messages that name no asker count as from one.
+it.effect(
+  "LJ23 scenario: a watch that a job asked under a host with the Reader alone, as one before this rule, is kept when the listener is opened as today's app: nobody else can cancel it, and the job can, in a new life under the same id. A watch asked by a message that is not addressed is nobody's to cancel, also by another such message",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const before = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open(
+              undefined,
+              undefined,
+              undefined,
+              "a host with the Reader alone",
+            );
+            const listener = yield* app.start("10min");
+            const asker = yield* app.job("relay", "asker");
+            const { entry: watch } = yield* arriving(
+              app,
+              listener,
+              "watch",
+              app.tell(asker, "ask", {
+                to: listener.to.name,
+                message: watchOf({ ...f.local.subjects.checks }),
+              }),
+            );
+            yield* told(app, listener, watch, 1);
+            return { listener, asker, watch };
+          }),
+        );
+        const { listener, asker, watch } = before;
+        const app = yield* f.open();
+        const to = listener.to.name;
+        const stranger = yield* app.job("relay", "stranger");
+        const message = cancelOf(watch);
+        yield* arriving(app, listener, "cancel", app.tell(stranger, "theirs", { to, message }));
+        yield* arriving(app, listener, "cancel", app.line(cancelLine(watch)));
+        // The older kind of message names no sender, only whose it is: its watch and its `cancel` share that and nothing else.
+        const [person] = f.senders;
+        const old = watchOf({ ...f.local.subjects.reviews });
+        yield* app.tellAs(person, listener.to, "old", old);
+        yield* until(Effect.map(app.shown(listener), (shown) => shown?.["old"]));
+        yield* app.tellAs(person, listener.to, "old-cancel", cancelOf("old"));
+        yield* f.local.change("checks");
+        yield* app.send(listener, "again", CATCH_UP);
+        yield* toldAll(app, listener, [watch], 2);
+
+        yield* arriving(app, listener, "cancel", app.tell(asker, "own", { to, message }));
+        expect(yield* canceled(app, listener, 1)).toEqual([watch]);
+        expect(Object.keys((yield* app.shown(listener))!), "the older one is kept").toEqual([
+          "old",
+        ]);
+        const lives = [...(yield* read(app.ledger, ProcessLedger.streamOf(asker.name)))]
+          .map(({ body }) => body)
+          .filter(Schema.is(ProcessLedger.Started))
+          .filter(({ id }) => id === asker.id);
+        expect(new Set(lives.map(({ pid }) => pid)).size, "it asked in an earlier life").toBe(2);
+      }),
+    ),
 );
