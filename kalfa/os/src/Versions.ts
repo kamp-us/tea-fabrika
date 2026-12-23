@@ -56,6 +56,7 @@ export const readChoice = (start: Start) => {
 export const waitingOf = (executable: ReturnType<typeof installation>["executable"]) =>
   Object.assign((start: Start) => executable(start, { waiting: true }), {
     given: executable.given,
+    lacksHelper: executable.lacksHelper,
   });
 
 export function installation(
@@ -149,8 +150,12 @@ export function installation(
   const executable = Object.assign(
     (start: Start, options?: { readonly waiting: true }) =>
       !options?.waiting && waiting.has(start.id) ? undefined : resolve(start),
-    // Whoever reads a process with its program also runs what the program shows.
-    { given },
+    {
+      // Whoever reads a process with its program also runs what the program shows.
+      given,
+      /** Whether this job is held only because a process that it still needs lacks its program here. */
+      lacksHelper: (id: typeof Process.Id.Type) => waitsFor.has(id),
+    },
   );
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
   /**

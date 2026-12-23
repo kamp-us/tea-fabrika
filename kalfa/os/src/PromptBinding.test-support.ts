@@ -35,6 +35,7 @@ import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import type { Rooming } from "./RoomTurn.ts";
+import { aliasOf } from "./ScriptDecision.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands, type ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
@@ -360,7 +361,7 @@ export const lab = Effect.fnUntraced(function* (
       executable: Object.assign(
         (...of: Parameters<typeof rooms.executable>) =>
           held.room ? undefined : rooms.executable(...of),
-        { given: rooms.executable.given },
+        { given: rooms.executable.given, lacksHelper: rooms.executable.lacksHelper },
       ),
     });
     const some = programs.filter((program) => Program.binding(program).name !== root + "/push");
@@ -607,12 +608,14 @@ export const lab = Effect.fnUntraced(function* (
   });
   mayStop = control.mayStop;
   const saving = (yield* stamped(raw, [f.host])).runner;
-  /** End a service as its owner does, with a saved stop or kill that the host reads. */
+  /** End a service or a job as its owner does, with a saved stop or kill that the host reads. */
   const act = (
     { name, id, computer, room }: Binding["to"],
     action: Parameters<typeof ending>[1],
   ) => {
-    const ask = ending({ name, id, computer, room }, action, action + count++);
+    const asked = ending({ name, id, computer, room }, action, action + count++);
+    // A person names a job of the room by the name they gave it.
+    const ask = { ...asked, name: Process.Name.make(aliasOf(name)) };
     return control.forRunner(saving, top)(typed(ask), "prompt", ask);
   };
   /** End a job of the room, as its flow does. */

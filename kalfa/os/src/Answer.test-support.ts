@@ -407,7 +407,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
         ? undefined
         : rooms.executable(version === undefined ? start : { ...start, version });
     };
-    const executable = Object.assign(readable, { given: rooms.executable.given });
+    const executable = Object.assign(readable, {
+      given: rooms.executable.given,
+      lacksHelper: rooms.executable.lacksHelper,
+    });
     const p = commands(
       runner,
       computer,

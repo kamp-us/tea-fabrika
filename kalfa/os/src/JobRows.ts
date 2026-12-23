@@ -26,6 +26,9 @@ const jobsPerReply = 8;
 const askedPerReply = 64;
 const missing =
   "Some of this job's steps are missing from the project's record. Later steps are not shown.";
+/** Said of a job that is held for a process it was given. It names no process, since one of another room may be none of the reader's business. */
+const lacking =
+  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back.";
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
@@ -134,7 +137,7 @@ export function jobRows(
     }
     return { shown, through };
   });
-  /** The line for a job that waits for a missing version. The export's own check says who may read it. */
+  /** The line for a job that waits for a missing version, its own or that of a process it was given. The export's own check says who may read it. */
   const gapOf = Effect.fnUntraced(function* (step: Step, read: Read) {
     const door = yield* SendDoor;
     const { name, id } = step.to;
@@ -164,7 +167,11 @@ export function jobRows(
               () => (allowed = true),
             );
             // One line for the job under its own name, whichever step lacks its version.
-            return gaps.length ? (sources[0] ?? gaps[0]) : "later";
+            const [own = gaps[0]!] = sources;
+            if (gaps.length) return { gap: own };
+            return !history.released && executable?.lacksHelper(id)
+              ? { gap: own, text: lacking }
+              : "later";
           },
           catch: (cause) =>
             cause instanceof Revoked ? failure("denied", cause) : unavailable(cause),
@@ -176,7 +183,8 @@ export function jobRows(
       return allowed ? "later" : "unsure";
     }
     if (!found.success || found.success === "later") return found.success;
-    return yield* gapRow(found.success, step.sender, read).pipe(
+    const { gap, text } = found.success;
+    return yield* gapRow(gap, step.sender, read, text).pipe(
       Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
       Effect.orElseSucceed(() => "later" as const),
     );
