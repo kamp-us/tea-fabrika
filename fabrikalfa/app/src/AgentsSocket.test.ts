@@ -555,8 +555,9 @@ it.effect.prop(
       const given = yield* sample("cuts");
       for (const name of ["changed", "admit"] as const)
         for (const [cuts, expected] of [
-          // The first cut comes right after the call.
+          // Some cuts come right after a call.
           [[2, ...gaps], []],
+          [[...gaps.flatMap((gap) => [2, gap]), 2], []],
           [Array.from({ length: 12 }, () => 10), ["stuck"]],
         ] as const)
           yield* Effect.scoped(
@@ -564,10 +565,10 @@ it.effect.prop(
               const { on, heard, project } = yield* listening;
               yield* serve("project", () => Effect.never).pipe(on.server);
               yield* pass(2);
-              yield* (project[name] as any)(given[name].input).pipe(
-                Effect.retry(Schedule.spaced("1 second")),
-                Effect.forkScoped,
+              const asking: Effect.Effect<unknown, unknown> = (project[name] as any)(
+                given[name].input,
               );
+              yield* asking.pipe(Effect.retry(Schedule.spaced("1 second")), Effect.forkScoped);
               for (const gap of cuts) {
                 yield* pass(gap);
                 on.cut();
