@@ -14,9 +14,15 @@
  * up: it reads each seat by id when possible. Otherwise it lists what changed since the oldest running build was seated, starts each running build the host does not have, and keeps each ending it
  * missed. If the changes stream or catch-up fails, it runs the whole pass again on a capped, jittered wait.
  *
- * A second fiber runs the round CI owes. When a round fails, whoever ran it, its caller has the error, and this fiber runs one more round a second later,
- * again on that wait until it works, so a waiting build never needs another call to start. However many failed, one round is owed. A refusal owes none.
- * A save of an ending that got no answer owes one too: the ending may be on record, with its slot free. That round reads the Ledger and sends no ending.
+ * **The record is the list of the work left**, and each open copy of CI follows it: a build that waits while a slot is free, or a running build that nobody
+ * in this copy looks after. Each time the record grows with such work on it, whoever wrote, CI owes a round, and a second fiber runs it a second later. That
+ * round seats what waits and takes over what nobody looks after: it asks the host, and starts the build only when the host does not have it. So work that
+ * a caller or another copy left behind needs no other call and no reopen. The Ledger keeps one seat for a build and the host starts a build id once, so
+ * two copies may both ask for a start, and one worker runs.
+ *
+ * A round that fails, whoever ran it, is owed too, and tried again on that wait until it works. However many are owed, one runs. A caller that stops in
+ * the middle of its round lets go of its build and owes one. So does a save of an ending that got no answer: the ending may be on record, with its slot
+ * free. A refusal owes none and stands until the record grows.
  *
  * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
  * only what is new, and the fold moved on by it. Neither retries: a failure ends the stream, and a caller retries with a `Schedule`.
@@ -247,8 +253,17 @@ export const layer = (
       const owed = yield* Queue.sliding<void>(1);
       const owing = <A, R>(self: Effect.Effect<A, CiRefused | CiUnavailable, R>) =>
         Effect.tapErrorTag(self, "CiUnavailable", () => Queue.offer(owed, undefined));
-      // The builds whose last save of a seat failed: the Ledger may hold the seat all the same. A build leaves once its seat is seen on record.
-      const unconfirmed = new Set<BuildId>();
+      // The builds this copy looks after: a round of its own is saving the seat, or a fiber of its own asks the host for the build until the host
+      // answers. An owed round takes over any other running build.
+      const tended = new Map<BuildId, "seating" | "held">();
+      const letGo = (build: BuildId) =>
+        Effect.suspend(() => {
+          tended.delete(build);
+
+          return Queue.offer(owed, undefined);
+        });
+      // The last refusal of a seat, and the head it was refused at: it stands until the record grows.
+      let refused = Option.none<{ readonly head: Revision; readonly error: CiRefused }>();
 
       const apply = (folded: Folded, fact: Fact, at: number): Result.Result<Folded, unknown> =>
         Result.map(folded.slots.apply(fact), (applied) => ({
@@ -295,12 +310,14 @@ export const layer = (
           ),
         );
 
-      const fold = grow({
+      const empty: Folded = {
         slots: Slots.empty(values),
         requests: new Map(),
         seats: new Map(),
         head: Revision.make(0),
-      });
+      };
+
+      const fold = grow(empty);
 
       // The fold now, then the fold moved on each time the stream grows past the last one's head.
       const folds: Stream.Stream<Folded, CiUnavailable> = Stream.unfold(
@@ -396,19 +413,88 @@ export const layer = (
           Effect.forkIn(scope),
         );
 
-      // Seating rounds: read, fold, seat one, begin it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row. A seat
-      // that is on record though its save failed is begun here too, unless its build is over.
-      const seatAll = (begin: (work: Start) => Effect.Effect<unknown, CiRefused | CiUnavailable>) =>
+      // Looks after a seat on record: asks the host, starts the build only when the host does not have it, and tries again until the host answers.
+      const takeOver = (work: Start): Effect.Effect<void> =>
+        Effect.suspend(() => {
+          tended.set(work.build, "held");
+
+          return (
+            host.lookup ? reconcile(work) : start(work).pipe(Effect.mapError(unavailableHost))
+          ).pipe(
+            Effect.andThen(rounds().pipe(Effect.catch(warnRound))),
+            Effect.catch(() => Effect.ignore(recoverStart(work))),
+            Effect.forkIn(scope),
+            Effect.asVoid,
+          );
+        });
+
+      const untended = (folded: Folded) =>
+        runningSeats(folded).filter(({ work }) => !tended.has(work.build));
+
+      // Saves a seat and begins its build. The build is marked before the save, so no owed round takes it over between the save and its start. Two
+      // rounds of this copy can save the same seat: the first to hear that it landed begins the build.
+      const seatOne = (
+        seated: typeof Seated.Type,
+        folded: Folded,
+        begin: (work: Start) => Effect.Effect<unknown, CiRefused | CiUnavailable>,
+      ) =>
+        Effect.suspend(() => {
+          const { build } = seated;
+          const saving = () => tended.get(build) === "seating";
+          let begins = false;
+
+          if (!tended.has(build)) {
+            tended.set(build, "seating");
+          }
+
+          return seat(seated, folded).pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                if (saving()) tended.delete(build);
+
+                if (Predicate.isTagged(error, "CiRefused")) {
+                  refused = Option.some({ head: folded.head, error });
+                }
+              }),
+            ),
+            Effect.andThen(
+              Effect.suspend(() => {
+                if (tended.get(build) === "held") {
+                  return Effect.void;
+                }
+
+                begins = true;
+                tended.set(build, "held");
+
+                return Effect.forEach(
+                  Result.getOrThrow(folded.slots.apply(seated)).work,
+                  (work) => begin(work),
+                  { discard: true },
+                );
+              }),
+            ),
+            Effect.onInterrupt(() => (begins || saving() ? letGo(build) : Effect.void)),
+          );
+        });
+
+      // Seating rounds: read, fold, seat one, begin it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row. Only the owed
+      // round takes over the running builds nobody here looks after, so another copy has a second to start its own.
+      const seatAll = (
+        begin: (work: Start) => Effect.Effect<unknown, CiRefused | CiUnavailable>,
+        takesOver = false,
+      ) =>
         Effect.gen(function* () {
           let conflicts = 0;
 
           while (true) {
             const folded = yield* fold;
 
-            for (const seated of folded.seats.values()) {
-              if (unconfirmed.delete(seated.work.build) && runningSeats(folded).includes(seated)) {
-                yield* beginBeside(seated.work);
-              }
+            for (const { work } of takesOver ? untended(folded) : []) {
+              yield* takeOver(work);
+            }
+
+            if (Option.isSome(refused) && refused.value.head === folded.head) {
+              return yield* refused.value.error;
             }
 
             const next = folded.slots.seat();
@@ -417,7 +503,7 @@ export const layer = (
               return;
             }
 
-            const landed = yield* Effect.result(seat(next.value, folded));
+            const landed = yield* Effect.result(seatOne(next.value, folded, begin));
 
             if (Result.isFailure(landed)) {
               const error = landed.failure;
@@ -432,20 +518,10 @@ export const layer = (
                 continue;
               }
 
-              if (Predicate.isTagged(error, "CiUnavailable")) {
-                unconfirmed.add(next.value.build);
-              }
-
               return yield* error;
             }
 
             conflicts = 0;
-            unconfirmed.delete(next.value.build);
-            const applied = Result.getOrThrow(folded.slots.apply(next.value));
-
-            for (const work of applied.work) {
-              yield* begin(work);
-            }
           }
         });
 
@@ -545,7 +621,7 @@ export const layer = (
 
             yield* append(
               toEntry(place === undefined ? requested : Requested.make({ ...requested, place })),
-            ).pipe(Effect.catchTag("RevisionConflict", Effect.die), owing);
+            ).pipe(Effect.catchTag("RevisionConflict", Effect.die));
             yield* rounds();
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 
@@ -695,6 +771,9 @@ export const layer = (
             const running = runningSeats(folded);
             const from = since(running);
 
+            // This pass looks after each of them until the host answers.
+            for (const { work } of running) tended.set(work.build, "held");
+
             if (Option.isSome(from)) {
               yield* Effect.annotateCurrentSpan("kalfa.ci.since", DateTime.formatIso(from.value));
               yield* openRequestsAndReads;
@@ -703,12 +782,7 @@ export const layer = (
             if (host.lookup) {
               // A host can keep the start and lose its reply. Give each occupied
               // slot its own read, so another ending can still free and refill a slot.
-              for (const { work } of running)
-                yield* reconcile(work).pipe(
-                  Effect.andThen(rounds().pipe(Effect.catch(warnRound))),
-                  Effect.catch(() => recoverStart(work)),
-                  Effect.forkIn(scope),
-                );
+              for (const { work } of running) yield* takeOver(work);
               return yield* rounds(openReads).pipe(Effect.catch(warnRound));
             }
 
@@ -746,7 +820,10 @@ export const layer = (
       // Acknowledging an ending or cancel runs the seating rounds. A failed keep or round is a warning, and the reader goes on (C10).
       const onChange = (change: HostBuild) =>
         !isHostEnding(change)
-          ? Effect.void
+          ? // A build the host has started needs no other start. One that waits may only have been asked for.
+            Effect.sync(() => {
+              if (Predicate.isTagged(change, "HostRunning")) tended.set(change.build, "held");
+            })
           : host.lookup
             ? Effect.gen(function* () {
                 const folded = yield* fold;
@@ -790,10 +867,10 @@ export const layer = (
         Effect.forkScoped,
       );
 
-      // The owed round: a second after a round failed, whoever ran it, and again on the retry's wait until it works or the Ledger refuses.
+      // The owed round: a second after it was owed, and again on the retry's wait until it works or the Ledger refuses.
       yield* Queue.take(owed).pipe(
         Effect.andThen(
-          seatAll(beginBeside).pipe(
+          seatAll(beginBeside, true).pipe(
             Effect.tapError(warnRound),
             Effect.retry({ schedule: retrySchedule, while: Predicate.isTagged("CiUnavailable") }),
             Effect.delay("1 second"),
@@ -801,6 +878,27 @@ export const layer = (
           ),
         ),
         Effect.forever,
+        Effect.forkScoped,
+      );
+
+      // Follows the record from its start, and looks for work left at the newest fold alone: a long record is looked at a few times, not once an
+      // entry. A follow that fails starts over, on the retry's wait.
+      yield* Deferred.await(requestsReady).pipe(
+        Effect.andThen(
+          ledger.follow(stream, empty.head).pipe(
+            Stream.scanEffect(
+              () => empty,
+              (folded, entry) => Effect.fromResult(step(folded, entry)),
+            ),
+            Stream.buffer({ capacity: 1, strategy: "sliding" }),
+            Stream.runForEach((now) =>
+              Option.isSome(now.slots.seat()) || untended(now).length > 0
+                ? Queue.offer(owed, undefined)
+                : Effect.void,
+            ),
+          ),
+        ),
+        Effect.retry(retrySchedule),
         Effect.forkScoped,
       );
       yield* Deferred.await(readsReady);
