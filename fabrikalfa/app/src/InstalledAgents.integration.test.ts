@@ -180,7 +180,7 @@ it("an agents process with no container tool or no image starts, says why its ag
   const says = [
     "The container tool did not start. Check that it is installed.",
     "The container tool failed or took too long, or its answer was not understood. It is asked again by itself.",
-    "The image in agents.image is not on this computer, or it is another one. Build it as the README says.",
+    "The image in agents.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it.",
   ];
   const about = () => waiting(host).filter((say) => say !== AWAY);
   await until("no tool", () => about().length === 1);
@@ -194,6 +194,38 @@ it("an agents process with no container tool or no image starts, says why its ag
   expect(await host.stop()).toEqual({ state: "stopped" });
   expect(JSON.stringify(host.said)).not.toMatch(/secret|\.ts:|Error|"at /u);
 }, 120_000);
+
+// Plants: read the setting and pass nothing on; leave the setting out.
+// Not on a Mac: the real service of the person's computer shows in `/bin/ps`, and it runs.
+it.skipIf(process.platform === "darwin")(
+  "a container service that is down is started over the folder in the person's own file, and a folder that is not written from the root stops the start",
+  async () => {
+    const home = await computer("agents-data", withAgents());
+    const calls = join(home, "calls");
+    const path = await programs("agents-service", {
+      container: `case "$1" in
+  list) [ -e ${calls} ] && echo "[]" && exit; echo "Connection invalid" >&2; exit 1 ;;
+  system) [ "$2" = status ] && echo '{"status":"unregistered"}' && exit 1; printf '%s\\n' "$*" > ${calls} ;;
+  *) [ "$1" = image ] && exit 1; echo "[]" ;;
+esac`,
+    });
+    const own = async (folder: string) => {
+      await mkdir(join(home, ".kalfa"), { recursive: true });
+      await writeFile(join(home, ".kalfa", "kalfa.toml"), `[containers]\ndata = "${folder}"\n`);
+    };
+    await own("data");
+    expect(await refusal(home, SERVE, path)).toMatch(/containers\.data is not an absolute path/u);
+    await own(home);
+    const host = run(home, SERVE, path);
+    await host.sees("ready");
+    await until("the start of the service", () => existsSync(calls));
+    expect(readFileSync(calls, "utf8")).toBe(
+      `system start --disable-kernel-install --app-root ${home}\n`,
+    );
+    expect(await host.stop()).toEqual({ state: "stopped" });
+  },
+  120_000,
+);
 
 /** Every container, volume and network of an agent's session that is on this computer. */
 const homes = async () =>
