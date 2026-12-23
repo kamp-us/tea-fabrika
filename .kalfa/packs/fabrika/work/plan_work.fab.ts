@@ -2,24 +2,89 @@
 // back later as `@prepared`. `answer` takes a person's choice and never pays.
 import { Program, State, Tool } from "@kalfa/program";
 
-// The same comparison as `check_plan`, so both say the same about one plan.
-import { check as comparison, reasons as compared, Result } from "./check_plan.fab.ts";
-
 const { Schema } = Program;
-const { brief, plan } = comparison.events.ready.fields;
-const args = { ticket: Program.PositiveInt, by: Program.ActorName };
+// The brief, the plan and the answers of the free check are those of `check_plan`. A program of a pack imports no other program, so they are
+// written again here, and a law keeps the two alike.
+const Positive = Program.PositiveInt;
+const Words = Program.NonBlankString;
+const target = { ticket: Positive, criterion: Positive, opening: Positive };
+const subject = { ...target, project: Words, version: Positive };
+const Evidence = Schema.Struct({
+  ...subject,
+  kind: Words,
+  source: Words,
+  reference: Words,
+});
+const line = { id: Positive, words: Words, version: Positive, opening: Positive };
+const dropped = { person: Words, reason: Words };
+const Open = Schema.Struct({ ...line, state: Schema.Literal("open"), evidence: Schema.Tuple([]) });
+const Criterion = Schema.Union([
+  Open,
+  Schema.Struct({ ...line, state: Schema.Literal("met"), evidence: Schema.Tuple([Evidence]) }),
+  Schema.Struct({
+    ...line,
+    state: Schema.Literal("dropped"),
+    evidence: Schema.Tuple([]),
+    ...dropped,
+  }),
+]);
+const Id = Schema.NonEmptyString;
+const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
+const Link = Schema.TaggedUnion({
+  parent: { ticket: Positive },
+  child: { ticket: Positive },
+  blockedBy: { ticket: Positive },
+  blocks: { ticket: Positive },
+  related: { ticket: Positive },
+  provider: { provider: Id, id: Id, address: Id },
+  change: { repository: Id, id: Id, address: Id },
+});
+const Part = Schema.Struct({
+  text: Words,
+  publication: Schema.optionalKey(
+    Schema.Struct({ id: Id, address: Id, createdAt: Schema.Int, updatedAt: Schema.Int }),
+  ),
+});
+const Plan = Schema.Struct({
+  source: Id,
+  version: Id,
+  inputs: Id,
+  result: Id,
+  parts: Schema.NonEmptyArray(Part),
+  corrections: Schema.Array(Part),
+});
+const plan = Schema.Struct({
+  ...Plan.fields,
+  project: Id,
+  ticket: Positive,
+  accepted: Positive,
+  request: Schema.Struct({ issuer: Id, local: Id }),
+});
+const brief = Schema.Struct({
+  ticket: Positive,
+  revision: Positive,
+  title: Id,
+  titleVersion: Positive,
+  body: Schema.String,
+  bodyVersion: Positive,
+  criteria: Schema.Array(Criterion),
+  status: Schema.Literals(["triage", "in_progress", "done"]),
+  assignmentVersion: Positive,
+  assignee: Schema.optionalKey(Person),
+  links: Schema.Array(Link),
+  plan: Schema.optionalKey(plan),
+});
+
+const args = { ticket: Positive, by: Program.ActorName };
 
 /** An agent's own words may show in a room only as one line in which nothing is hidden: no control, direction or invisible character. */
-const line = (most: number) =>
-  Program.NonBlankString.check(
-    Schema.isMaxLength(most),
-    Schema.isPattern(/^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]*$/u),
-  );
+const plain = (most: number) =>
+  Words.check(Schema.isMaxLength(most), Schema.isPattern(/^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]*$/u));
 /** One word, so that a person can type it after `--choice`. */
-const Name = line(100).check(Schema.isPattern(/^\S+$/u));
+const Name = plain(100).check(Schema.isPattern(/^\S+$/u));
 const question = {
-  question: line(300),
-  choices: Schema.Array(Schema.Struct({ name: Name, means: line(100) })).check(
+  question: plain(300),
+  choices: Schema.Array(Schema.Struct({ name: Name, means: plain(100) })).check(
     Schema.isMinLength(2),
     Schema.makeFilter(
       (choices) => new Set(choices.map(({ name }) => name)).size === choices.length,
@@ -31,9 +96,9 @@ export const Question = Schema.Struct(question);
 
 /** Each way planning ends without a plan, with its sentence for the caller and for the room. */
 const reasons = {
-  denied: compared.denied,
-  unverified: compared.unverified,
-  ambiguous: compared.ambiguous,
+  denied: "The plan check was refused.",
+  unverified: "Verify the plan and its inputs before continuing.",
+  ambiguous: "Choose which plan to check.",
   cut: "The planner's turn was cut off.",
   stopped: "The planner stopped before it was done.",
   unreadable: "The planner's answer could not be read. Run plan again to pay for a new one.",
@@ -80,13 +145,45 @@ const events = {
           }
         : { _tag: "notice", text: "the plan for ticket " + brief.ticket + " is ready" },
   ),
-  blocked: Program.say(Schema.Struct({ why: Program.NonBlankString }), ({ why }) => ({
+  blocked: Program.say(Schema.Struct({ why: Words }), ({ why }) => ({
     _tag: "step",
     result: "failed",
     // Any other text could be private.
     text: "failed to plan: " + (sentences.has(why) ? why : "the reason is not shown here"),
   })),
 };
+
+const Difference = Schema.TaggedUnion({
+  requirement: { field: Schema.Literals(["title", "titleVersion", "body", "bodyVersion"]) },
+  criterion: {
+    id: Positive,
+    field: Schema.Literals(["added", "removed", "words", "version", "opening", "counts"]),
+  },
+  read: {
+    field: Schema.Literals([
+      "repository",
+      "commit",
+      "instructions",
+      "records",
+      "planning",
+      "settings",
+      "harness",
+      "model",
+      "effort",
+    ]),
+  },
+  answer: { question: Words },
+});
+const results = {
+  ready: { brief, plan },
+  absent: {},
+  stale: { plan, differences: Schema.NonEmptyArray(Difference) },
+  wait: {
+    reason: Schema.Literals(["denied", "ambiguous", "unverified"]),
+    plan: Schema.optionalKey(plan),
+  },
+};
+const Result = Schema.TaggedUnion(results);
 
 /** The admitted input an operation belongs to, and what the process was started with. The host checks both against its own saved request. */
 const request = {
@@ -102,7 +199,7 @@ export const check = {
   operation: "check",
   events: { needs_plan, ready: events.ready, blocked: events.blocked },
   input: Schema.Struct({ ...request, brief }),
-  answer: comparison.answer,
+  answer: Schema.TaggedUnion({ ...results, unavailable: {} }),
 } as const;
 export class Check extends Program.Service<Check, Program.Provider<typeof check>>()(
   "@kalfa/fabrika/work/plan_work/Check",
@@ -197,7 +294,7 @@ export const answer = {
   input: Schema.Struct({
     ...request,
     question: Program.DeliveryId,
-    choice: Program.NonBlankString,
+    choice: Words,
   }),
   answer: Schema.TaggedUnion({ ...answers, unavailable: {} }),
 } as const;
@@ -227,7 +324,7 @@ export const declaration = Program.make("plan_work", {
   inputs: {
     check: Schema.Struct({ brief }).annotate({ actions: [] }),
     prepare: Schema.Struct({ brief }).annotate({ actions: ["turn"] }),
-    answer: Schema.Struct({ choice: Program.NonBlankString }).annotate({
+    answer: Schema.Struct({ choice: Words }).annotate({
       actions: ["publish"],
       description: "Publish the plan with this choice.",
     }),
