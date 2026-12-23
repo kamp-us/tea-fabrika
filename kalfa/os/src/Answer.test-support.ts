@@ -192,18 +192,19 @@ export const borrows = (text: string) =>
     .replace("use build, verify, deliver", "use build, verify, deliver, watch")
     .replace("deliver as deliver", "deliver as deliver\nwatch as watch");
 
-type Cost = ReturnType<NonNullable<ControlAuthority["cost"]>>;
-/** The host's facts about money, which a test can change under a person who reads them. */
-export const costs = (start: Cost) => {
+type CostOf = NonNullable<ControlAuthority["cost"]>;
+export type Cost = ReturnType<CostOf>;
+/** The host's facts about money, which a test can change under a person who reads them: one for every step, or worked out for each. */
+export const costs = (start: Cost | CostOf) => {
   let now = start;
   return {
-    set: (next: Cost) => {
+    set: (next?: Cost | CostOf) => {
       now = next;
     },
     authority: (): ControlAuthority => ({
       verify: () => Result.fail("denied"),
       policy: () => ({}),
-      cost: () => now,
+      cost: (...asked) => (typeof now === "function" ? now(...asked) : now),
     }),
   };
 };

@@ -808,6 +808,16 @@ it("W6 each input that a line can send to says in one sentence what its actions 
     }
   }
 });
+
+// The word "turn" is what makes a question name who pays. The list is by hand: the inputs whose host asks for a paid turn.
+it("W6 each input that can buy a paid turn says so, and no other", () => {
+  const paid = Object.entries(tables).flatMap(([path, { declaration }]) =>
+    Object.entries(Result.getOrThrow(Program.inspect(declaration)).inputs).flatMap(
+      ([name, { actions }]) => (actions.includes("turn") ? [path + " " + name] : []),
+    ),
+  );
+  expect(paid.toSorted()).toEqual(["work/edit write", "work/plan_work prepare"]);
+});
 /** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
 const unseen = [
   ..."\u0000\u0007\t\n\r\u001b\u007f\u0085\u009b",

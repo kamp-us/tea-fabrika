@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Schema } from "effect";
+import { Arbitrary, Effect, Schema } from "effect";
 
-import { answers, asks, costs } from "./Answer.test-support.ts";
+import { answers, asks, type Cost, costs } from "./Answer.test-support.ts";
 import { native, version } from "./Pack.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -37,6 +37,20 @@ const box = `from . use payer
 inputs go deep.go
 payer as deep
 @deep: paid -> told`;
+/** What each cost reads like, written by hand. The first two are the same, and two more are of somebody else. */
+const bills: readonly (readonly [NonNullable<Cost>, string])[] = [
+  [{ payer: "ada", amount: 20 }, "ada pays · $20"],
+  [{ payer: "ada", amount: 20 }, "ada pays · $20"],
+  [{ payer: "ada", amount: 0 }, "ada pays · $0"],
+  [{ payer: "ada", amount: null }, "ada pays · cost not reported"],
+  [{ payer: "ada", amount: null, budget: { from: 20, to: 40 } }, "ada pays · $20 to $40"],
+  [{ payer: "noor", amount: 20 }, "noor pays · $20"],
+  [{ payer: "noor", amount: null }, "noor pays · cost not reported"],
+];
+const pick = <const A extends readonly unknown[]>(all: A) =>
+  Arbitrary.schema(Schema.Literals(all.map((_, i) => i))).pipe(
+    Arbitrary.map((i) => all[i] as A[number]),
+  );
 const fix = '@t7 fix --notes "rename the flag"';
 
 it.effect.prop(
@@ -95,12 +109,17 @@ it.effect.prop(
       yield* line("@inner: told -> @two.go");
       const deep = yield* ada.question(fix);
       expect(new Set(deep.details.slice(3))).toEqual(
-        new Set([
-          ...third.details.slice(3),
-          "deep may start a paid turn.",
-          "After one paid: how many more tries is not known.",
-          "two may start a paid turn.",
-        ]),
+        new Set(
+          [
+            ...third.details.slice(3),
+            "deep may start a paid turn.",
+            "After one paid: how many more tries is not known.",
+            "two may start a paid turn.",
+          ].flatMap((text) =>
+            // Three steps are paid now, so each says its own cost.
+            text === paid[0] ? ["one", "deep", "two"].map((step) => text + " for " + step) : [text],
+          ),
+        ),
       );
       book.set({ payer: "ada", amount: 20, room: "vault" });
       expect((yield* noor.question(fix)).details).toEqual([
@@ -129,7 +148,7 @@ it.effect.prop(
       yield* end("two");
       const without = yield* again(
         spent,
-        spent.details.slice(3).filter((text) => !/^two |^After .* 1 more try/u.test(text)),
+        spent.details.slice(3).filter((text) => !/^two |for two$|^After .* 1 more try/u.test(text)),
       );
       yield* end("one");
       const last = yield* again(without, own);
@@ -137,6 +156,113 @@ it.effect.prop(
       expect((yield* ada.answer(fix, last.id))._tag).toBe("accepted");
       yield* f.quiet;
       expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+it.effect.prop(
+  "Q6 each paid step an answer can start has a cost line of its own, and steps of one name are told apart by the way to them",
+  {
+    ...draws,
+    /** Which steps are paid: the job's own two, the one in its script, and the one behind a connection of the room. */
+    paid: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 14 }))).pipe(
+      Arbitrary.map((some) => [0, 1, 2, 3].map((i) => (some & (1 << i)) > 0)),
+    ),
+    bill: Arbitrary.all([pick(bills), pick(bills), pick(bills), pick(bills)]),
+    deep: pick(["builder", "second", "deep"]),
+    beside: pick(["builder", "second", "deep", "inner", "one"]),
+    wrapped: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ paid, bill, deep, beside, wrapped, ...draw }) =>
+    Effect.gen(function* () {
+      const input = (i: number) => (paid[i] ? "go" : "note");
+      const book = costs({ payer: "ada", amount: 20 });
+      const f = yield* answers(draw, {
+        files: {
+          land: asks
+            .replace("use build, verify, deliver", "use build, verify, deliver, payer, box")
+            .replace("deliver as deliver", "deliver as deliver\npayer as second\nbox as inner")
+            .replace(
+              "@builder: pushed -> @deliver.ready",
+              `@builder: pushed -> @second.${input(1)}
+@builder: pushed -> @inner.${input(2)}
+@builder: pushed -> pushed
+@second: paid -> said
+@inner: told -> said`,
+            ),
+          box: `from . use payer
+inputs go ${deep}.go
+       note ${deep}.note
+payer as ${deep}
+@${deep}: paid -> told`,
+        },
+        extra: [payer],
+        ...(paid[0] ? { work: { actions: ["turn"], description: "Start a paid turn." } } : {}),
+        authority: book.authority,
+      });
+      const { ada, noor, to } = f;
+      yield* f.add("public", "vault", "vault", "own");
+      yield* f.setup("vault");
+      const { line } = yield* f.beside("payer, box");
+      yield* line((wrapped ? "box" : "payer") + " as " + beside);
+      yield* line(`@t7: pushed -> @${beside}.${input(3)}`);
+      yield* f.report(to, 1, "failed", "c4");
+      const outside = (yield* f.rooms.local("public", beside))!.to;
+      const ids = [
+        yield* f.child(to, 0),
+        yield* f.child(to, 3),
+        yield* f.child(yield* f.child(to, 4), 0),
+        wrapped ? yield* f.child(outside, 0) : outside,
+      ].map(({ id }) => id);
+      const price = (all: readonly Cost[]) => book.set(({ id }) => all[ids.indexOf(id)]);
+      const usual: readonly Cost[] = bill.map(([cost]) => cost);
+      price(usual);
+
+      // By hand: what each step is called alone, and the way to it from the room.
+      const last = wrapped ? deep : beside;
+      const short = ["builder", "second", deep, last];
+      const full = [
+        "@t7 builder",
+        "@t7 second",
+        "@t7 inner " + deep,
+        `@${beside}${wrapped ? " " + deep : ""}`,
+      ];
+      const scripts = ["inner", ...(wrapped ? [beside] : [])];
+      const names = short.map((name, i) =>
+        [...short, ...scripts].filter((other) => other === name).length > 1 ? full[i]! : name,
+      );
+      const buys = [0, 1, 2, 3].filter((i) => paid[i]);
+      const shown = yield* ada.question(fix);
+      const money = shown.details.filter((text) => text.includes(" pays · "));
+      expect(money.toSorted()).toEqual(
+        buys.map((i) => bill[i]![1] + (buys.length > 1 ? " for " + names[i] : "")).toSorted(),
+      );
+      expect(new Set(money).size).toBe(buys.length);
+      const does = (i: number) =>
+        paid[i] ? "start a paid turn." : i ? "write to a file." : "push a commit.";
+      expect(
+        shown.details
+          .filter((text) => text.includes(" may ") && !text.endsWith("may answer."))
+          .toSorted(),
+      ).toEqual(names.map((name, i) => `${name} may ${does(i)}`).toSorted());
+      // Each line is part of what its person agrees to, also where another one reads the same but for the name.
+      for (const i of buys) {
+        price(usual.with(i, { payer: "ada", amount: 77 }));
+        const reply = yield* ada.answer(fix, shown.id);
+        expect(reply).toEqual({ _tag: "confirmationRequired", question: yield* ada.question(fix) });
+        expect(JSON.stringify(reply)).toContain("ada pays · $77");
+        price(usual.with(i, { ...usual[i]!, room: "vault" }));
+        expect((yield* noor.question(fix)).details).toEqual([
+          "This answer can do something you may not see, so you cannot give it.",
+        ]);
+        price(usual.with(i, undefined));
+        expect((yield* ada.question(fix)).details.slice(3)).toEqual([
+          "The payer and cost are not available yet, so @t7 fix cannot be answered.",
+        ]);
+      }
+      price(usual);
+      expect(yield* ada.question(fix)).toEqual(shown);
+      expect(f.calls).toEqual([]);
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
 );

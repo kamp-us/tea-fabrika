@@ -1,7 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Program } from "@kalfa/program";
+import { Effect, Schema } from "effect";
 
-import { answers, asks, costs } from "./Answer.test-support.ts";
+import { answers, asks, borrows, costs } from "./Answer.test-support.ts";
+import { native, version } from "./Pack.test-support.ts";
+import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const fix = '@t7 fix --notes "rename the flag"';
@@ -144,6 +147,66 @@ it.effect.prop(
       // An id that an earlier job of this name gave out. That job is what ended.
       const earlier = "0".repeat(8) + id.slice(8);
       yield* ended(earlier, "@t7");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A step that takes the name of somebody. */
+const caller = (() => {
+  const declaration = Program.make("caller", {
+    args: {},
+    inputs: { call: Schema.Struct({ who: Program.ActorName }).annotate({ actions: [] }) },
+    events: { called: Schema.Struct({ who: Schema.String }) },
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: { call: ({ who }) => Program.emit(declaration, "called", { who: who.name }) },
+  });
+  return native("caller", { declaration, implementation }, version(12));
+})();
+
+it.effect.prop(
+  "Q3 an answer that names somebody its person may not reach is refused before it is saved, and the question stays open",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      // The project's service is a process that noor may not use, and one step of this script borrows it.
+      const land = borrows(asks)
+        .replace("use build", "use caller, build")
+        .replace("       end builder.end", "       call caller.call")
+        .replace("watch as watch", "caller as caller\nwatch as watch")
+        .replace("? -> @builder.fix", "? -> @caller.call\n@caller: called -> called");
+      const f = yield* answers(draw, { files: { land }, extra: [caller], service: "vault" });
+      const { ada, noor, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const call = (who: string) => `@t7 call --who ${who}`;
+      const own = yield* ada.question(call("@svc"));
+      // The name is looked up first, so an id that a person read before does not save an answer either.
+      for (const who of ["@nobody", "@Nobody", "@svc"]) {
+        const reply = yield* noor.answer(call(who), own.id);
+        expect(reply).toMatchObject({
+          _tag: "refused",
+          fault: { explanation: `No ${who} here. Check the name and try again.` },
+        });
+        expect(yield* noor.ask(call(who))).toEqual(reply);
+      }
+      yield* f.quiet;
+      expect(yield* f.rows).toEqual([]);
+      expect((yield* ada.question(call("@svc"))).id).toBe(own.id);
+      expect((yield* ada.answer(call("@svc"), own.id))._tag).toBe("accepted");
+      // The step gets the exact process that the name meant.
+      const { name } = yield* f.child(to, 3);
+      const [got] = yield* f.settle(
+        read(f.ledger, "inbox/" + name),
+        ({ length }) => length > 0,
+        "the call",
+      );
+      expect(got!.body).toMatchObject({
+        message: { data: { who: { name: "svc", to: { room: "vault" } } } },
+      });
+      expect(yield* f.rows).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );

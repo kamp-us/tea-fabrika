@@ -417,9 +417,10 @@ for (const how of ["stop", "kill"])
         expect(yield* f.rows).toHaveLength(Number(draw.order));
         const told = yield* noor.told;
         expect(told).toContain("Ended @t7. The name is free.");
-        expect(told.filter((text) => text.endsWith(" was never taken."))).toHaveLength(
-          Number(draw.order),
-        );
+        const unsent = "@t7 ended. Your notes weren't sent.";
+        expect(told.filter((text) => text === unsent)).toHaveLength(Number(draw.order));
+        expect(told.filter((text) => /never taken|refused/u.test(text))).toEqual([]);
+        expect(yield* ada.told).not.toContain(unsent);
       }).pipe(Effect.scoped),
     { ...depth, timeout: 60_000 },
   );
