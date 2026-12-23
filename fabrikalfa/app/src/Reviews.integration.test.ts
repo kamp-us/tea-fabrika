@@ -1,5 +1,6 @@
 // V5, V10, V13 and V15 of ticket 3842, whole: a job pushes a commit, has it built and asks for a review. The project is a real process over real
-// Git, the project's own file and the code host's own files. Only the reviewer is a stand-in, so nothing here costs money.
+// Git, the project's own file and the code host's own files, with two `review` processes in the job and the real reviewer between them and the
+// agent. Only the agent is a stand-in, so nothing here costs money.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { expect, it } from "@effect/vitest";
@@ -11,10 +12,11 @@ import { ChildProcess } from "effect/process";
 
 import { law, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { Place } from "./LocalHosts.ts";
-import { Life } from "./Reviews.process.test-support.ts";
+import { Life, turnId } from "./Reviews.process.test-support.ts";
 
-const yes = { _tag: "approved" };
-const no = { _tag: "changes", notes: ["Say which tea."] };
+const ended = (text: string) => ({ how: "ended", reason: "end_turn", text, whole: true });
+const yes = ended("# Verdict: approved");
+const no = ended("# Verdict: changes\n\n## Note\n\nSay which tea.");
 const NOTES = "1 note\n\n## Note\n\nSay which tea.";
 
 /** One project whose first life pushes a commit and asks for a review of it. */
@@ -57,7 +59,9 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
   /** The commit of the job's push. */
   const pushed = (n: number) =>
     Effect.map(wrote("pushed" + n), (text) => CommitId.make(JSON.parse(text)));
-  const says = (turn: number, said: Schema.Json) => put("says-turn-" + turn, JSON.stringify(said));
+  const says = (turn: number, said: Schema.Json) =>
+    put("says-" + turnId(turn), JSON.stringify(said));
+  const lines = (name: string) => (sees(name) ?? "").split("\n").filter(Boolean);
   /** What the job's reviewer said, once there are so many answers and time for one too many. */
   const answers = Effect.fnUntraced(function* (count: number) {
     const all = Effect.map(wrote("events"), (text) =>
@@ -67,20 +71,28 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
     );
     yield* until("answer " + count, all, (found) => found.length >= count, 60);
     yield* Effect.sleep("500 millis");
+    // What the agent's side would have refused, or could not have borne.
+    expect(lines("faults")).toEqual([]);
     return yield* all;
   });
-  const lines = (name: string) => (sees(name) ?? "").split("\n").filter(Boolean);
   /** The checks named `review` that the code host has for a commit. */
   const checks = (commit: CommitId) =>
     Effect.map(host.get(Read.Read.checks(repository, commit)), (all) =>
-      all.checks.filter(({ name }) => name === "review").map(({ state }) => state),
+      all.checks
+        .filter(({ name }) => name === "review")
+        .map(({ state, summary }) => ({ state, summary })),
     );
+  const states = (commit: CommitId) =>
+    Effect.map(checks(commit), (all) => all.map(({ state }) => state));
   const one = yield* life({ first: true, ...first });
-  /** The kind of each row that the project saved of its reviews, in order. */
-  const kinds = Effect.map(wrote("rows"), (text) => JSON.parse(text) as string[]);
-  return { life, first: one, pushed, says, answers, lines, checks, kinds, put };
+  /** Each row that the project saved of its reviews, in order. */
+  const rows = Effect.map(
+    wrote("rows"),
+    (text) => JSON.parse(text) as { type: string; body: { [name: string]: Schema.Json } }[],
+  );
+  return { life, first: one, pushed, says, answers, lines, checks, states, rows, put };
 });
-const calm = { stop: "never", by: "scout", may: true, two: false } as const;
+const calm = { stop: "never", by: "scout", may: true, second: "never" } as const;
 
 // Plants: save the request after the send; take a new reference after a restart.
 for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
@@ -101,21 +113,30 @@ for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
           ]);
           expect(s.lines("paid")).toEqual([commit]);
           expect(s.lines("issued")).toHaveLength(1);
-          expect(yield* s.checks(commit)).toEqual(["Failed"]);
+          expect(yield* s.states(commit)).toEqual(["Failed"]);
           s.put("stop", "");
         }),
       ),
     120_000,
   );
 
-// Plant: ask for the first asker as the process that joined it.
-for (const stop of ["never", "take"] as const)
+const seconds = {
+  "at once": "at the very same time",
+  after: "one after the other's turn is saved,",
+} as const;
+// Plants: ask for the first asker as the process that joined it; send the prompt that was not saved too.
+for (const [second, stop] of [
+  ["at once", "never"],
+  ["at once", "take"],
+  ["after", "never"],
+  ["after", "take"],
+] as const)
   it.live(
-    `V11 two \`review\` processes of one job ask about one commit while the money's yes cannot be had: one turn, and both hear its verdict${stop === "take" ? ", also when the project dies in between" : ""}`,
+    `V11 two \`review\` processes of one job ask about one commit ${seconds[second]} while the money's yes cannot be had: one turn, and both hear its verdict${stop === "take" ? ", also when the project dies in between" : ""}`,
     () =>
       law(
         Effect.gen(function* () {
-          const s = yield* starting({ ...calm, stop, two: true });
+          const s = yield* starting({ ...calm, stop, second });
           s.says(1, yes);
           // A second turn would get its answer too.
           s.says(2, yes);
@@ -123,15 +144,15 @@ for (const stop of ["never", "take"] as const)
           if (stop === "take") {
             expect(yield* s.first.exitCode).toBe(0);
             expect(s.lines("paid")).toEqual([]);
-            yield* s.life({ first: false, ...calm, two: true });
+            yield* s.life({ first: false, ...calm, second });
           }
           const approved = { name: "approved", data: { commit } };
           expect(yield* s.answers(2)).toEqual([approved, approved]);
-          expect(s.lines("issued")).toHaveLength(1);
           expect(s.lines("paid")).toEqual([commit]);
-          expect(yield* s.checks(commit)).toEqual(["Passed"]);
+          expect(yield* s.states(commit)).toEqual(["Passed"]);
+          const rows = yield* s.rows;
           // The host is looked at before the post and after it.
-          expect(yield* s.kinds).toEqual([
+          expect(rows.map(({ type }) => type)).toEqual([
             "asked",
             "joined",
             "sent",
@@ -139,6 +160,17 @@ for (const stop of ["never", "take"] as const)
             "looked",
             "looked",
           ]);
+          // Two that ask at the very same time can each get a prompt, since that is free and comes before the row. The second one is harmless:
+          // it has no row, so nobody ever asks for its money or sends it, not after a restart either.
+          const issued = s
+            .lines("issued")
+            .map((line) => (JSON.parse(line) as { reference: string }).reference);
+          expect(second === "after" ? [1] : [1, 2]).toContain(issued.length);
+          const [asked, , sent] = rows;
+          expect(issued).toContain(asked!.body["reference"]);
+          expect(sent!.body["request"]).toBe(asked!.body["request"]);
+          for (const name of ["money", "sent"])
+            expect([...new Set(s.lines(name))], name).toEqual([asked!.body["reference"]]);
           s.put("stop", "");
         }),
       ),
@@ -162,7 +194,7 @@ it.live(
             },
           },
         ]);
-        expect([s.lines("issued"), s.lines("paid"), yield* s.checks(commit)]).toEqual([[], [], []]);
+        expect([s.lines("issued"), s.lines("paid"), yield* s.states(commit)]).toEqual([[], [], []]);
         s.put("stop", "");
       }),
     ),
@@ -181,7 +213,7 @@ it.live(
         expect(yield* s.answers(1)).toEqual([
           { name: "stuck", data: { why: "the verdict could not be published" } },
         ]);
-        expect([s.lines("paid"), yield* s.checks(commit)]).toEqual([[], []]);
+        expect([s.lines("paid"), yield* s.states(commit)]).toEqual([[], []]);
         s.put("stop", "");
       }),
     ),
@@ -211,7 +243,67 @@ it.live(
           { name: "approved", data: { commit: two } },
         ]);
         expect(s.lines("paid")).toEqual([one, two]);
-        expect([yield* s.checks(one), yield* s.checks(two)]).toEqual([["Failed"], ["Passed"]]);
+        expect([yield* s.states(one), yield* s.states(two)]).toEqual([["Failed"], ["Passed"]]);
+        s.put("stop", "");
+      }),
+    ),
+  120_000,
+);
+
+// Plants: give each commit a conversation of its own; skip the fill; let the second one that asks pay again.
+it.live(
+  "V12 whole: the reviewer that asked for changes reads the next commit in the same conversation, and two that ask about it at once share one turn",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* starting(calm);
+        s.says(1, no);
+        s.says(2, yes);
+        // Both may ask for a prompt at once. The one that is not saved is never sent, whichever it is.
+        s.says(3, yes);
+        const one = yield* s.pushed(1);
+        yield* s.answers(1);
+        s.put("next", "both");
+        const two = yield* s.pushed(2);
+        const approved = { name: "approved", data: { commit: two } };
+        expect(yield* s.answers(3)).toEqual([
+          { name: "changes", data: { commit: one, notes: NOTES } },
+          approved,
+          approved,
+        ]);
+        // What each turn found in its folder, with nothing left there of the one before.
+        expect(s.lines("paid")).toEqual([one, two]);
+        const sessions = s.lines("issued").map((line) => JSON.parse(line).origin);
+        expect(sessions.length).toBeGreaterThan(1);
+        for (const session of sessions) expect(session).toEqual(sessions[0]);
+        expect([yield* s.states(one), yield* s.states(two)]).toEqual([["Failed"], ["Passed"]]);
+        s.put("stop", "");
+      }),
+    ),
+  120_000,
+);
+
+// Plants: leave the line out of the check; tell the room too.
+it.live(
+  "V11 whole: an answer in another form is on the check with its first line, and the room hears only that it was unclear",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* starting(calm);
+        s.says(1, ended("Looks fine to me.\n\n# Verdict: approved"));
+        const commit = yield* s.pushed(1);
+        expect(yield* s.answers(1)).toEqual([
+          {
+            name: "stuck",
+            data: {
+              why: "the reviewer's answer was not in the asked form, so nothing was judged",
+            },
+          },
+        ]);
+        const [check, ...more] = yield* s.checks(commit);
+        expect(more).toEqual([]);
+        expect(check?.state).toBe("Failed");
+        expect(check?.summary).toContain("It began with: Looks fine to me.");
         s.put("stop", "");
       }),
     ),

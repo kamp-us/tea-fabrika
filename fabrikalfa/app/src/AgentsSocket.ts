@@ -8,6 +8,8 @@ import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import { Unreachable } from "@kalfa/ledger";
 import {
   Cause,
+  Clock,
+  Duration,
   Effect,
   Layer,
   Option,
@@ -93,19 +95,66 @@ const serve = <R extends Rpc.AnyWithProps>(
   return served as Effect.Effect<void, never, Scope.Scope | SocketServer.SocketServer>;
 };
 
-/** `other` runs once when the other end turns out to be another build, and again only after it was this one in between. */
+/** A call that failed for this long goes on failing. A project that opens, or an agent that starts, is quicker. */
+const LONG = Duration.toMillis("1 minute");
+/** What goes on is asked again at least each minute or so. After this long without a try, the next failure is a new one. */
+const OVER = Duration.toMillis("2 minutes");
+/** A try that was open for this long was well until then: the end that says nothing is cut off sooner, by the socket's own ping. */
+const WELL = Duration.toMillis("30 seconds");
+/** Which calls get no answer from an end that is there. Each is known by all it asks, so that no other call's answer hides it. */
+const unanswered = (stuck: Effect.Effect<void>) => {
+  const calls = new Map<string, { readonly since: number; last: number; long: boolean }>();
+  return {
+    clear: () => calls.clear(),
+    answered: (call: string) => void calls.delete(call),
+    /** `stuck` runs once for as long as any call goes on without an answer. `began` is when this try did. */
+    failed: (call: string, began: number) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        if (now - began >= WELL) return Effect.sync(() => void calls.delete(call));
+        for (const [name, { last }] of calls) if (now - last > OVER) calls.delete(name);
+        const known = [...calls.values()].some(({ long }) => long);
+        const { since } = calls.get(call) ?? { since: now };
+        const long = now - since >= LONG;
+        calls.set(call, { since, last: now, long });
+        return long && !known ? stuck : Effect.void;
+      }),
+  };
+};
+
+/**
+ * `other` runs once when the other end turns out to be another build, and again only after it was this one in between. `away` runs once
+ * when nobody is at the other end, and then `other` is news again too. `stuck` runs when neither is so, and a call still gets no answer
+ * for a minute.
+ */
 const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
   group: RpcGroup.RpcGroup<R>,
   other: Effect.Effect<void>,
+  away: Effect.Effect<void> = Effect.void,
+  stuck: Effect.Effect<void> = Effect.void,
 ) {
   const opened = yield* Queue.sliding<void>(1);
+  const open = unanswered(stuck);
+  let there = false;
+  let told = false;
+  let missed = 0;
   // It is the same computer, so trying often costs little.
   const protocol = yield* RpcClient.makeProtocolSocket({
     retryPolicy: Schedule.spaced("250 millis"),
   }).pipe(
     Effect.provideService(RpcClient.ConnectionHooks, {
-      onConnect: Effect.asVoid(Queue.offer(opened, undefined)),
-      onDisconnect: Effect.void,
+      onConnect: Effect.suspend(() => {
+        missed = 0;
+        there = true;
+        return Effect.asVoid(Queue.offer(opened, undefined));
+      }),
+      // It runs after each try too. A first one can be a cut connection that is back at once.
+      onDisconnect: Effect.suspend(() => {
+        if (++missed !== 2) return Effect.void;
+        told = false;
+        there = false;
+        open.clear();
+        return away;
+      }),
     }),
     Effect.provide(lines),
   );
@@ -113,12 +162,12 @@ const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
     Effect.provideService(RpcClient.Protocol, protocol),
   );
   const send: (name: string, input?: unknown) => Effect.Effect<unknown, unknown> = client as any;
-  let told = false;
   yield* Queue.take(opened).pipe(
     Effect.andThen(send("build")),
     Effect.flatMap((build) => {
       const tell = build !== version && !told;
       told = build !== version;
+      if (told) open.clear();
       return tell ? other : Effect.void;
     }),
     Effect.ignoreCause,
@@ -126,20 +175,26 @@ const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
     hidden,
     Effect.forkScoped,
   );
-  const ask = (name: string) => (input: unknown) =>
-    Effect.suspend(() => send(name, input)).pipe(
-      RpcClient.withHeaders({ [header]: version }),
-      Effect.catchCause((cause) =>
-        Effect.fail(
-          Option.contains(Cause.findErrorOption(cause), "no")
-            ? new NoSession()
-            : new AgentsUnavailable({
-                reason: new Unreachable({ cause: Redacted.make(cause) }),
-              }),
-        ),
+  const ask = (name: string) => (input: unknown) => {
+    const call = name + JSON.stringify(input);
+    return Effect.flatMap(Clock.currentTimeMillis, (began) =>
+      // It throws at once for an input that cannot be sent.
+      Effect.suspend(() => send(name, input)).pipe(
+        Effect.tap(() => Effect.sync(() => open.answered(call))),
+        Effect.catchCause((cause): Effect.Effect<never, AgentsUnavailable | NoSession> => {
+          if (Option.contains(Cause.findErrorOption(cause), "no")) {
+            open.answered(call);
+            return Effect.fail(new NoSession());
+          }
+          const again = new AgentsUnavailable({
+            reason: new Unreachable({ cause: Redacted.make(cause) }),
+          });
+          const noted = there && !told ? open.failed(call, began) : Effect.void;
+          return Effect.andThen(noted, Effect.fail(again));
+        }),
       ),
-      hidden,
-    );
+    ).pipe(RpcClient.withHeaders({ [header]: version }), hidden);
+  };
   return Object.fromEntries([...group.requests.keys()].map((name) => [name, ask(name)])) as Asks<R>;
 });
 
@@ -156,8 +211,12 @@ export const serveAgents = (
 
 export const askAgents = (other: Effect.Effect<void>) => connect(AgentsCalls, other);
 /** `changed` answers once something changed, however long the project is away. */
-export const askProject = (other: Effect.Effect<void>) =>
-  Effect.map(connect(ProjectCalls, other), ({ changed, ...asks }) => ({
+export const askProject = (
+  other: Effect.Effect<void>,
+  away?: Effect.Effect<void>,
+  stuck?: Effect.Effect<void>,
+) =>
+  Effect.map(connect(ProjectCalls, other, away, stuck), ({ changed, ...asks }) => ({
     ...asks,
     changed: (after: Parameters<typeof changed>[0]) =>
       changed(after).pipe(Effect.retry(Schedule.spaced("1 second")), Effect.orDie),

@@ -16,7 +16,7 @@ import type { NoSession } from "./values.ts";
 export type { Host, Local, Sessions } from "./mac/guard.ts";
 export type { Finished, Leftover, SessionHome } from "./mac/homes.ts";
 export { Allowed, Ask, projectSide, type ProjectSide, Summoned } from "./mac/project.ts";
-export { keptWords, Sentence } from "./mac/words.ts";
+export { keptWords, Sentence, words } from "./mac/words.ts";
 export type { Origin, Requested } from "./program/work.ts";
 
 /** Install once for the process that starts the agents, with a private book. Each job gets a home of its own when its first

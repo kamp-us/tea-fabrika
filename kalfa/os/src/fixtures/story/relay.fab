@@ -1,0 +1,10 @@
+from . use say, pass
+
+args    --words
+outputs done { words }
+
+say --words $words as first
+pass as second
+
+@first: said    -> @second.on
+@second: passed -> done!
