@@ -5,6 +5,7 @@ import { inspect } from "node:util";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NoSession } from "@kalfa/agents";
 import { AgentsUnavailable } from "@kalfa/agents/ledger";
+import * as Agent from "@kalfa/agents/program";
 import { Errors } from "@kalfa/codehost";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
@@ -251,7 +252,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   const outer = Process.Id.make("00000000-0000-4000-8000-0000000000bb");
   const files = db.host.files({ project, jobOf: () => Effect.succeed(outer) });
   /**
-   * Each session's worktree, by the name of its session: the commit it was filled with, the one its branch is at, all that it ever knew, and the
+   * Each session's worktree, by the whole name of its session: the commit it was filled with, the one its branch is at, all that it ever knew, and the
    * last one with what its index and files hold on top.
    */
   const worktrees = new Map<
@@ -263,7 +264,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       readonly knows: ReadonlySet<string>;
     }
   >();
-  /** The sessions whose connection is gone, by name. A prompt of one is refused until it is opened again. */
+  /** The sessions whose connection is gone, by their whole names. A prompt of one is refused until it is opened again. */
   const closed = new Set<string>();
   /** The turns whose session was asked to go on, and the sessions whose worktree was looked at. */
   const resumed: string[] = [];
@@ -315,8 +316,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     { commits, index = {}, files = {}, from }: Left,
   ) {
     const { commit } = Option.getOrThrow(yield* sessionOf(origin));
-    const { job } = origin.work;
-    const before = worktrees.get(job) ?? { start: commit, at: commit, knows: new Set([commit]) };
+    const name = Agent.key(origin);
+    const before = worktrees.get(name) ?? { start: commit, at: commit, knows: new Set([commit]) };
     const base = from === "here" ? before.at : ((from ?? before.start) as CommitId);
     if (!before.knows.has(base)) return yield* Effect.die("the worktree does not know " + base);
     const knows = new Set<string>(before.knows);
@@ -331,7 +332,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     }
     const staged = yield* write([at], "index", index);
     const last = yield* write([staged], "files", files);
-    worktrees.set(job, { start: before.start, at, last, knows });
+    worktrees.set(name, { start: before.start, at, last, knows });
   }, Effect.withTracerEnabled(false));
 
   /** A defect in a session ends the law with its words. The service itself would only look again. */
@@ -342,26 +343,23 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** What is saved of a session, read beside the service. */
   const sessionOf = (origin: Pick<Origin, "start" | "work">) =>
     files.of(origin).pipe(Effect.provideService(Ledger, db.ledger), Effect.provideContext(digest));
-  const originOf = (job: string): Origin => ({
+  const originOf = (job: string, by = agent): Origin => ({
     start: Process.Id.make(script.start),
     caller: MARK,
-    work: { starter: agent.actsFor, room: "shared", agent: agent.id, role: "builder", job },
+    work: { starter: by.actsFor, room: "shared", agent: by.id, role: "builder", job },
   });
   const builders: Builders<Closed> = {
     find: (_, job) =>
       port(
         "find",
-        Effect.suspend(() =>
-          script.builder === "gone"
-            ? Effect.fail(new NoBuilder())
-            : Effect.succeed({
-                agent:
-                  script.builder === "here"
-                    ? agent
-                    : Sender.cases.agent.make({ ...agent, id: AgentId.make("another") }),
-                origin: originOf(job),
-              }),
-        ),
+        Effect.suspend(() => {
+          if (script.builder === "gone") return Effect.fail(new NoBuilder());
+          const found =
+            script.builder === "here"
+              ? agent
+              : Sender.cases.agent.make({ ...agent, id: AgentId.make("another") });
+          return Effect.succeed({ agent: found, origin: originOf(job, found) });
+        }),
       ),
     issue: (origin, request) =>
       port(
@@ -398,7 +396,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             return;
           }
           // The project says no to a turn whose asker has ended, and no prompt goes into a session whose connection is gone.
-          if (script.ended.has(asked.request[2]!) || closed.has(turn.origin.work.job)) {
+          if (script.ended.has(asked.request[2]!) || closed.has(Agent.key(turn.origin))) {
             turn.sent = true;
             turn.outcome = { how: "refused" };
             return;
@@ -423,7 +421,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
           turn.outcome = script.outcome;
           // An answer that nobody can read, and the end of the agent, take the connection with them.
           if (turn.outcome?.how === "malformed" || turn.outcome?.how === "stuck")
-            closed.add(turn.origin.work.job);
+            closed.add(Agent.key(turn.origin));
         }),
       ),
     origin: (reference) =>
@@ -450,7 +448,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             return Effect.fail(
               new AgentsUnavailable({ reason: new StorageFailed({ cause: Redacted.make(MARK) }) }),
             );
-          if (answer === "yes") closed.delete(turns.get(reference)!.origin.work.job);
+          if (answer === "yes") closed.delete(Agent.key(turns.get(reference)!.origin));
           return Effect.succeed(answer === "yes");
         }),
       ),
@@ -468,18 +466,18 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
                   port(
                     "read",
                     // The commit to look from is the last argument but one of a take.
-                    printed(origin.work.job, args.at(-2) as CommitId),
+                    printed(origin, args.at(-2) as CommitId),
                   ),
               });
         }),
       ),
   };
   const printed = Effect.fnUntraced(function* (
-    job: string,
+    origin: Origin,
     parent: CommitId,
   ): Effect.fn.Return<Uint8Array, Closed | NoSession> {
     const hitch = hitches.shift();
-    const { start, last, knows } = worktrees.get(job)!;
+    const { start, last, knows } = worktrees.get(Agent.key(origin))!;
     switch (hitch) {
       case "container":
         return yield* new Closed();
@@ -830,8 +828,13 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       leave(originOf(session), left),
     /** The agents process starts again, and every session loses its connection. One whose only prompts were refused has none to lose. */
     disconnect: () => {
+      closed.clear();
       for (const { origin, sent, outcome } of turns.values())
-        if (sent && outcome?.how !== "refused") closed.add(origin.work.job);
+        if (sent && outcome?.how !== "refused") closed.add(Agent.key(origin));
+    },
+    /** Every session loses its connection while the agents process lives. It keeps such a session closed. */
+    hangUp: () => {
+      for (const { origin, sent } of turns.values()) if (sent) closed.add(Agent.key(origin));
     },
     resumed,
     looked,

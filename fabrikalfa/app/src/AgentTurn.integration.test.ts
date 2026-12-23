@@ -106,6 +106,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     prompts: Effect.runSync(Queue.unbounded<Wire>()),
   }));
   const box = containers();
+  /** The code that a new session is refused with, while there is one, and each session's wire. */
+  const opening = { refuses: undefined as number | undefined, wires: [] as Wire[] };
   /** The harness that works in each folder. */
   const folders = new Map<string, ReturnType<typeof peer>>();
   /** A new session's home gets a harness of its own, whose prompts go to its agent. */
@@ -114,7 +116,11 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     const n = 10 + folders.size * 10;
     const p = peer(n, [
       { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
-      handshake(n)[1]!,
+      (wire: Wire) => {
+        opening.wires.push(wire);
+        if (opening.refuses === undefined) wire.respond(handshake(n)[1]!);
+        else wire.reject(opening.refuses);
+      },
       ...Array.from({ length: 9 }, () => (wire: Wire) => {
         Queue.offerUnsafe(prompts, wire);
       }),
@@ -432,6 +438,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         hands,
         turns: turns(hosts),
         outcome: mac.outcome,
+        state: mac.state,
         origin: mac.origin,
         /** Whether a turn's session takes another prompt. One whose connection is gone is opened again, once its agent's process is up. */
         resume: Effect.fnUntraced(function* (reference: string) {
@@ -630,6 +637,16 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     work,
     lose,
     between,
+    opening,
+    /** The harness that this turn asked for last ends, and the agents host has seen it. */
+    hangUp: (at: Life, reference: string) =>
+      Effect.suspend(() => {
+        opening.wires.at(-1)!.respond("eof");
+        return soon(
+          "a lost connection",
+          Effect.map(at.state(reference), ({ _tag }) => _tag === "closed" || undefined),
+        );
+      }),
     refused,
     heldYes: () => heldYes,
     caller,
@@ -1219,54 +1236,94 @@ it.live(
   60_000,
 );
 
-// Plant: count every turn whose ask the project took in the name of a fresh session.
-for (const crashes of [false, true])
-  it.live(
-    "C7 a write that the project refused once its session was open leaves its session to the next write" +
-      (crashes ? ", also after the agents process starts again" : ""),
-    () =>
-      run(
-        Effect.gen(function* () {
-          const w = yield* world(["scout"], 20);
-          const brief = yield* filed(w.file, [w.caller]);
-          const { serve } = yield* editsOn;
-          let at = yield* w.life;
-          yield* at.hands.team.add;
-          const step = yield* w.start(at, "after");
-          const job = step.target;
-          Object.assign(w.work, {
-            holder: job.id,
-            about: turnFor(brief, { work: "land", version: 1 }).about,
-          });
-          const write = Effect.gen(function* () {
-            const use = yield* serve(w, at, job, "/packs/fabrika/ci");
-            const ask = use({ _tag: "write", brief, plan: brief.plan! });
-            yield* w.put(at, step, { worker: 0, version: 1, use: ask });
-          });
-          const until = (count: number) =>
-            w.soon(
-              count + " rows",
-              Effect.map(editRows(at), (all) => (all.length >= count ? all : undefined)),
-            );
+/** Why a write that the project took was never sent its prompt. Until the agents process starts again the host keeps all but the first closed. */
+const UNSENT = {
+  "the project said no once its session was open": { refuses: undefined, lost: false },
+  "nobody was signed in": { refuses: -32_000, lost: false },
+  "its harness failed": { refuses: -32_603, lost: false },
+  "the project said no and then its connection was lost": { refuses: undefined, lost: true },
+} as const;
+// Plants: count only the turns that ran in the name of a fresh session; and count every `asked` row, which C6 and F1 catch.
+for (const [what, { refuses, lost }] of Object.entries(UNSENT))
+  for (const [when, cut, crashes] of [
+    ["", false, false],
+    [", after a turn that was cut off", true, false],
+    [", and the agents process starts again", false, true],
+  ] as const)
+    it.live(
+      "C7 the first request gets its prompt, in a session of its own, after a turn that got none because " +
+        what +
+        when,
+      () =>
+        run(
+          Effect.gen(function* () {
+            const w = yield* world(["scout"], 20);
+            const brief = yield* filed(w.file, [w.caller]);
+            const { serve } = yield* editsOn;
+            let at = yield* w.life;
+            yield* at.hands.team.add;
+            const step = yield* w.start(at, "after");
+            const job = step.target;
+            Object.assign(w.work, {
+              holder: job.id,
+              about: turnFor(brief, { work: "land", version: 1 }).about,
+            });
+            /** A request handed over again after a restart waits for the service of that life. */
+            type Use = Effect.Success<ReturnType<typeof serve>>;
+            let work = yield* Deferred.make<Use>();
+            yield* Deferred.succeed(work, yield* serve(w, at, job, "/packs/fabrika/ci"));
+            const crash = Effect.gen(function* () {
+              work = yield* Deferred.make<Use>();
+              yield* at.crash;
+              at = yield* w.life;
+              yield* Deferred.succeed(work, yield* serve(w, at, job, "/packs/fabrika/ci"));
+            });
+            const put = (ask: Ask) =>
+              w.put(at, step, {
+                worker: 0,
+                version: 1,
+                use: (request) => Effect.flatMap(Deferred.await(work), (use) => use(ask)(request)),
+              });
+            const write = { _tag: "write", brief, plan: brief.plan! } as const;
+            const next = cut ? ({ _tag: "fix", notes: "notes" } as const) : write;
+            const until = (count: number) =>
+              w.soon(
+                count + " rows",
+                Effect.map(
+                  Effect.suspend(() => editRows(at)),
+                  (all) => (all.length >= count ? all : undefined),
+                ),
+              );
+            if (cut) {
+              yield* put(write);
+              w.spend(yield* w.prompted(), 1);
+              yield* crash;
+              expect((yield* until(3)).at(-1)).toMatchObject({ _tag: "stuck", why: "cut" });
+            }
+            const before = cut ? 1 : 0;
 
-          // The work moves on between the ask and the prompt, so the project says no at the last moment.
-          w.between.send = () => Effect.sync(() => (w.work.version = 2));
-          yield* write;
-          expect((yield* until(3)).at(-1)).toMatchObject({ _tag: "stuck", why: "refused" });
-          expect(w.harness()).toEqual([["session/new"]]);
-          w.between.send = () => Effect.void;
-          w.work.version = 1;
-          if (crashes) {
-            yield* at.crash;
-            at = yield* w.life;
-          }
-          yield* write;
-          w.finish(yield* w.prompted(), 0.5);
-          expect((yield* until(6)).at(-1)).toMatchObject({ _tag: "stuck", why: "worktree" });
-          expect(w.sent()).toEqual([1]);
-          // Each session has a home, so another one would show here.
-          expect(w.harness()).toHaveLength(1);
-        }),
-      ),
-    60_000,
-  );
+            w.opening.refuses = refuses;
+            // The work moves on between the ask and the prompt, so the project says no at the last moment.
+            if (refuses === undefined)
+              w.between.send = () => Effect.sync(() => (w.work.version = 2));
+            yield* put(next);
+            const rows = yield* until(before * 3 + 3);
+            expect(rows.at(-1)).toMatchObject({ _tag: "stuck", why: "refused" });
+            if (lost) yield* w.hangUp(at, rows.at(-3)!.reference);
+            w.opening.refuses = undefined;
+            w.between.send = () => Effect.void;
+            w.work.version = 1;
+            if (crashes) yield* crash;
+
+            yield* put(next);
+            w.finish(yield* w.prompted(), 0.5);
+            expect((yield* until(before * 3 + 6)).at(-1)).toMatchObject({
+              _tag: "stuck",
+              why: "worktree",
+            });
+            expect(w.sent()).toEqual([before + 1]);
+            expect(w.harness().map((calls) => calls.length)).toEqual([...(cut ? [2] : []), 1, 2]);
+          }),
+        ),
+      60_000,
+    );
