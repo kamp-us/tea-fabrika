@@ -113,6 +113,61 @@ for (const [name, lose] of Object.entries(lost))
     runs,
   );
 
+/** Issues a prompt, lets something happen, and only then sends it to its agent. */
+const between = Effect.fnUntraced(function* (
+  f: Effect.Success<ReturnType<typeof fixture>>,
+  happens: Effect.Effect<unknown>,
+) {
+  const data = yield* f.host.issue(f.origin, f.prompt);
+  f.origins.set(data.reference, f.origin);
+  yield* happens;
+  yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
+  return data.reference;
+});
+// Plant: drop a prompt nobody may send without a word.
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "A24 a prompt that nobody may send by the time it is delivered is refused, and its end is saved: " +
+      name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const reference = yield* between(f, lose(f as World));
+        yield* looks;
+        expect(yield* f.host.outcome(reference)).toEqual({ how: "refused" });
+        expect(f.replies.map((r) => r.outcome)).toEqual(["refused"]);
+        expect(f.refusals).toEqual(["access"]);
+        expect(f.p.started).toEqual([]);
+        expect(f.paid.asks).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+// Plant: refuse for good what a later look can pass.
+it.effect.prop(
+  "A24 a prompt delivered while its container cannot start waits, and runs once it can",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const mend = { now: () => {} };
+      const reference = yield* between(
+        f,
+        Effect.sync(() => (mend.now = block(f))),
+      );
+      yield* looks;
+      expect(yield* f.host.outcome(reference)).toBeUndefined();
+      expect(f.replies).toEqual([]);
+      expect(f.refusals).toEqual([told]);
+      mend.now();
+      // A refused start is tried again after a minute.
+      yield* TestClock.adjust("1 minutes");
+      yield* looks;
+      expect(yield* f.host.outcome(reference)).toMatchObject({ how: "ended" });
+      expect(f.refusals).toEqual([told]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 for (const [name, lose] of Object.entries(lost))
   it.effect.prop(
     "C5 the last message needs the access its turn had: " + name,
@@ -155,6 +210,8 @@ const troubles: Readonly<Record<string, (f: Fixture) => () => void>> = {
 };
 /** Nothing of a job's container answers. Only a start asks for one. */
 const blocked = "no container can start";
+const told =
+  "The agent did not start: the container tool gave no usable answer. It tries again by itself.";
 const block = (f: Fixture) => {
   f.parts.at = () => Effect.fail(new Refused({ reason: "failed", detail: "" }));
   return () => {
