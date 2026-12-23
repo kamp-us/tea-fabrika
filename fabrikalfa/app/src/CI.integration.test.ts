@@ -3286,7 +3286,10 @@ it.live(
   "L8 scenario: the installer takes its hosts when it is installed, so the services of the runner name none of them",
   () =>
     Effect.gen(function* () {
-      const probed = probe();
+      const probed = probe([
+        { service: ci.Check, contract: ci.check },
+        { service: ci.Observe, contract: ci.observe },
+      ]);
       const version = ProgramVersion.make("c".repeat(64));
       const both = yield* assemble("fabrika", [
         { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },

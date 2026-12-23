@@ -286,7 +286,7 @@ export const prepare = Effect.fnUntraced(function* (
                   questions.push(question);
                   return follow.call(question);
                 }),
-            });
+            }).pipe(Context.add(Tree, tree));
           },
         );
       },

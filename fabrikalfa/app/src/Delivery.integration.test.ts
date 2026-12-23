@@ -548,7 +548,7 @@ it.effect(
   () =>
     live(
       Effect.gen(function* () {
-        const probed = probe();
+        const probed = probe([{ service: deliver.Follow, contract: deliver.follow }]);
         const f = yield* scene([
           probed.file,
           {
