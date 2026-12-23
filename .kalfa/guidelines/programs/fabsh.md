@@ -303,12 +303,13 @@ watch_request --request 42 as normal
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
-- A typed `@x` means the room's own step `x`. If the room has none, it means the process the start file's line `x` started.
+- A typed `@x` means the room's own step `x`. If the room has none, it means your own agent `x`, also while nobody can
+  reach it, and then the process the start file's line `x` started.
   A step has its name as soon as its line is accepted, so until it starts, `@x` is refused as unknown. A choice that cannot
   be used is refused. It never gives way to another process. A connection such as `@x: done -> @y.check` joins only the
   room's own steps, so a process of the start file is refused there.
 - A script typed at the prompt gets each role no `with` fills from the start file's process of that name, by its id. A room
-  step with the same name neither fills the role nor hides it. The process has to be the program, version and room the
+  step or an agent with the same name neither fills the role nor hides it. The process has to be the program, version and room the
   script was checked with, serve what the steps ask of the role, and be in a room the sender may use. Otherwise the line is
   refused before anything starts and says why. If the process is not running, that is:
   `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
