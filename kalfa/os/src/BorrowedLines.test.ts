@@ -103,7 +103,7 @@ it.effect.prop(
   times,
 );
 
-// B3. Plant: listen to the provider from the first send to it on.
+// B3. Plants: listen to the provider from the first send to it on; or leave the place of an event out of the save.
 it.effect.prop(
   "B3 property: an answer that is saved before the script's turn has ended its own work is heard once",
   { ...draws, update: some(1) },
@@ -121,6 +121,10 @@ it.effect.prop(
       yield* there;
       yield* f.spoke(ends.provider, 1);
       yield* f.revive;
+      // A script that hears one word again and again never comes to rest, so count before waiting for that.
+      yield* Effect.repeat(round, { times: 5 });
+      const early = Object.values(yield* delivered(f, ends.job, ends)).flat();
+      expect(early.length).toBeLessThanOrEqual(2);
       yield* f.still;
       const expected = yield* whole(f, ends, since);
       expect(Object.values(expected).flat()).toHaveLength(2);
