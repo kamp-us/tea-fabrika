@@ -122,7 +122,7 @@ it.effect.prop(
             membership: { joined: false, revision: 0 },
             rows: [notice("other"), notice("job", "running"), notice("last")],
             peers: new Set<string>(),
-            answers: new Map([["job", ["s"]]]),
+            answers: new Map([["job", "s"]]),
             current: Effect.succeed(true),
             applied: () => Effect.void,
           });
@@ -138,6 +138,57 @@ it.effect.prop(
         if (frame.includes("running")) heard = true;
         if (heard) expect(frame).not.toContain("sent,");
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: say how the start ended before the reply does.
+it.effect.prop(
+  "U22 property: an end that the list names before the reply waits for it, and a final reply says it alone",
+  { reply: from("pending", "final"), lists: integer(1, 3) },
+  ({ reply, lists }) =>
+    Effect.gen(function* () {
+      const go = yield* Queue.unbounded<void>();
+      let typed = "";
+      const item = () =>
+        ({
+          id: "s",
+          entry: typed,
+          source: "land",
+          since: 0,
+          text: word,
+          end: { text: "land not started" },
+        }) as unknown as Sent;
+      const s = yield* open(
+        (_, id) => {
+          typed = id;
+          return Effect.map(Queue.take(go), () =>
+            reply === "pending"
+              ? ({ _tag: "pending", sent: item() } as const)
+              : ({ _tag: "canceled", id: "s", text: "refused", sent: item() } as const),
+          );
+        },
+        {},
+        {},
+        undefined,
+        { followsStarts: true },
+      );
+      yield* s.send(type("land"), enter);
+      yield* settle;
+      const told = () => s.output.map(strip).join("").split("land not started").length - 1;
+      for (let i = 0; i < lists; i++) {
+        yield* s.show({ sent: [item()] });
+        yield* settle;
+      }
+      expect(told()).toBe(0);
+      yield* Queue.offer(go, undefined);
+      yield* settle;
+      yield* s.show({ sent: [item()] });
+      yield* settle;
+      expect(told()).toBe(reply === "pending" ? 1 : 0);
+      yield* TestClock.adjust(2000);
+      yield* settle;
+      expect(strip(s.output.at(-1)!)).not.toMatch(/sending|sent,/u);
     }).pipe(Effect.scoped),
   depth,
 );

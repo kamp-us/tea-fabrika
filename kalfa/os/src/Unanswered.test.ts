@@ -752,7 +752,7 @@ it.effect.prop(
   slow,
 );
 
-// Plants: go on looking with no connection; look on after the prompt closed; wait for the usual look once it is back.
+// Plants: go on looking with no connection; wait for the usual look once it is back.
 it.effect.prop(
   "U18 property: with the connection away or the prompt closed no request follows a start, and the looks begin again when it is back",
   draws,
@@ -769,7 +769,8 @@ it.effect.prop(
         if (draw.order) yield* shown.send(key("d", "d", true));
         else yield* w.cut;
         yield* settle;
-        const count = () => w.net.tried.filter((op) => op._tag === "followJobs").length;
+        // The receiver asks once a second to be connected again. All the rest comes from the prompt.
+        const count = () => w.net.tried.filter((op) => op._tag !== "receive").length;
         // This computer notices the lost connection at its next look at its own list.
         yield* pass(1100);
         const tried = count();
@@ -836,32 +837,40 @@ it.effect.prop(
   slow,
 );
 
-// Plants: let the list say it beside the reply; keep the state for the next look.
+// Plants: forget how a start ended when the project says it before the reply to the line.
 it.effect.prop(
-  "U20 property: a start that the first reply refuses says so once, and its state goes in that paint",
+  "U20 property: an end that is known before the slow reply to its line is said once, and no state is left",
   draws,
   (draw) =>
-    alone(
-      Effect.gen(function* () {
-        const w = yield* world(draw);
-        const shown = yield* w.tab(w.s);
-        w.net.before = (op) => (op._tag === "commit" ? Effect.sleep("2500 millis") : Effect.void);
-        const reason = draw.order ? "denied" : "NoProcess";
-        w.net.says = (op) => (op._tag === "commit" ? { _tag: "refused", reason } : undefined);
-        yield* shown.send(type(w.launch), enter);
-        yield* settle;
-        yield* pass(2000);
-        expect(states(shown)).toEqual([answer + " · " + w.launch]);
-        const from = shown.output.length;
-        yield* pass(500);
-        const why = "could not accept this line";
-        yield* until("refused", () => shown.output.slice(from).join("").includes(why));
-        const at = shown.output.findIndex((frame, i) => i >= from && frame.includes(why));
-        yield* pass(20_000);
-        expect(shown.output.join("").split(why)).toHaveLength(2);
-        expect(shown.output.join("")).not.toContain("not started");
-        expect(shown.output.slice(at).flatMap(statesIn)).toEqual([]);
-      }),
+    Effect.forEach(
+      ["taken", "quiet"] as const,
+      (how) =>
+        alone(
+          Effect.gen(function* () {
+            const w = yield* world(draw, how === "taken");
+            const shown = yield* w.tab(w.s);
+            if (how === "taken") {
+              const door = yield* gate;
+              yield* shown.send(type(`ci --ticket ${draw.id + 1} as t7`), enter);
+              yield* inTime("ran", () => running(shown.output) > 0);
+              w.gates.flow = door.wait;
+              yield* door.open;
+            }
+            w.net.after = (op) => (op._tag === "commit" ? Effect.sleep("12 seconds") : Effect.void);
+            yield* shown.send(type(w.launch), enter);
+            yield* settle;
+            yield* pass(2000);
+            expect(states(shown)).toHaveLength(1);
+            for (let i = 0; i < 15; i++) yield* pass(1000);
+            const end = how === "taken" ? "t7 not started" : "t7 started";
+            const said = () => shown.log.filter((line) => line.includes(end));
+            yield* inTime("said", () => said().length > 0);
+            yield* pass(20_000);
+            expect(said()).toHaveLength(1);
+            expect(states(shown)).toEqual([]);
+          }),
+        ),
+      { discard: true },
     ),
   slow,
 );
@@ -875,15 +884,22 @@ it.effect.prop(
       Effect.gen(function* () {
         const w = yield* world(draw);
         const first = yield* w.tab(w.s);
-        const door = yield* gate;
-        w.net.before = (op) => (op._tag === "commit" ? door.wait : Effect.void);
+        w.net.loses = (op) => op._tag === "commit";
+        w.net.says = (op) =>
+          op._tag === "commit" ? { _tag: "failed", reason: "unavailable" } : undefined;
+        yield* first.send(type(w.launch), enter);
+        yield* pass(2000);
+        expect(states(first)).toHaveLength(1);
+        yield* first.send(key("d", "d", true));
+        yield* pass(1000);
+        yield* w.cut;
+        const refused = () => w.net.asked.filter((op) => op._tag === "commit").length;
         w.net.says = (op) =>
           op._tag === "commit" ? { _tag: "refused", reason: "denied" } : undefined;
-        yield* first.send(type(w.launch), enter);
-        yield* settle;
-        yield* first.send(key("d", "d", true));
-        yield* door.open;
-        yield* pass(2000);
+        w.net.loses = () => false;
+        const before = refused();
+        yield* w.connect(w.s);
+        yield* inTime("refused", () => refused() > before);
         const reply = yield* gate;
         w.net.before = (op) => (op._tag === "followJobs" ? reply.wait : Effect.void);
         const next = yield* w.tab(w.s, false);
