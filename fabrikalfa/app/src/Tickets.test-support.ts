@@ -31,8 +31,8 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Layer, Redacted, Schema } from "effect";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Context, Effect, Layer, Redacted, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -545,6 +545,26 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
 
   /** The saved tickets of the closed project. */
   const saved = closed(Effect.flatMap(Ledger, (ledger) => read(ledger, TRACKER)));
+  /** The mail that the jobs of one program got, as the closed file holds it. */
+  const mail = (program: Name) =>
+    closed(
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const names = yield* Stream.runCollect(ledger.streams("processes/"));
+        const facts = yield* Effect.forEach(names, (name) => read(ledger, name));
+        const jobs = facts.flat().flatMap(({ body }) => {
+          const start = Schema.decodeUnknownOption(ProcessLedger.Starting)(body);
+          return start._tag === "Some" && start.value.program === `${folderOf(program)}/${program}`
+            ? [start.value.process]
+            : [];
+        });
+        const rows = yield* Effect.forEach(jobs, (job) => read(ledger, InboxLedger.streamOf(job)));
+        return rows.flat().map(({ arrivedAt, body }) => ({
+          arrivedAt,
+          body: Schema.decodeUnknownSync(ProcessLedger.Addressed)(body),
+        }));
+      }),
+    );
   /** Its saved reservations. */
   const reserved = closed(Effect.flatMap(Ledger, (ledger) => read(ledger, RESERVATIONS)));
   /** Damages the closed file: a row of the tickets that no reader understands. It gives back what mends it. */
@@ -625,7 +645,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
     written("a", room, (own, origin) =>
       own.recordPlan(origin, { ticket, expected: 1, plan: made }),
     );
-  return { people, open, saved, reserved, damage, take, change, planned };
+  return { people, open, saved, reserved, mail, damage, take, change, planned };
 });
 
 /** A line holds no line break, and any other printable text can stand between its quotes. */
