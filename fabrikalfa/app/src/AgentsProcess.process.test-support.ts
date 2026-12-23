@@ -1,0 +1,409 @@
+// The two processes of `AgentsProcess.integration.test.ts`: a project, and the process that runs its agents' turns. Node runs this
+// file directly, outside Vitest. The sockets, the files and both processes are real. The agent and its container are stand-ins.
+import { execFileSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+
+import { NodeServices } from "@effect/platform-node";
+import { HarnessFailed } from "@kalfa/agents";
+import type * as Mac from "@kalfa/agents/mac";
+import * as Agent from "@kalfa/agents/program";
+import { image } from "@kalfa/agents/test/peer";
+import { type Containers, type Guest, Refused } from "@kalfa/container";
+import * as ci from "@kalfa/fabrika/ci";
+import { AgentId, AgentName, HumanId, Membership, Sender } from "@kalfa/identity";
+import * as Identity from "@kalfa/identity/ledger";
+import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
+import { SendDoor, Tree } from "@kalfa/os";
+import { assemble } from "@kalfa/os/build";
+import * as Node from "@kalfa/os/node";
+import { listen } from "@kalfa/os/socket";
+import { ProgramVersion } from "@kalfa/os/version";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+import { Digest } from "effect/crypto";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { SocketServer } from "effect/socket";
+
+import { sockets } from "./AgentsCalls.ts";
+import { agentsHost, Prompted, promptedAt } from "./AgentsHost.ts";
+import { agentsProcess } from "./AgentsProcess.ts";
+import { serveAgents } from "./AgentsSocket.ts";
+import { computer, database, mounted, place, project, put, read } from "./CI.test-support.ts";
+import { handsOn } from "./Runner.test-support.ts";
+
+/** What a law tells one start of a process. */
+export const Order = Schema.fromJsonString(
+  Schema.Struct({
+    side: Schema.Literals(["project", "agents"]),
+    /**
+     * This side stops answering in the middle of a hand-over: the project at the question who may, and the agents process at the
+     * call itself.
+     */
+    hold: Schema.Boolean,
+    /** The waits before each new start of the agent program, in milliseconds. */
+    restarts: Schema.Array(Schema.Int),
+    /** How long the agent's step tries to reach the agents process, in milliseconds. */
+    patience: Schema.Int,
+  }),
+);
+/** The version of both programs. Every start installs the same ones. */
+export const version = ProgramVersion.make("c".repeat(64));
+export const agent = Sender.cases.agent.make({
+  id: AgentId.make("scout-1"),
+  name: AgentName.make("scout"),
+  actsFor: HumanId.make("member"),
+});
+
+const Told = Schema.Struct({
+  _tag: Schema.Literal("told"),
+  report: Schema.Struct({
+    _tag: Schema.String,
+    cost: Schema.optional(Schema.NullOr(Schema.Struct({ amount: Schema.Finite }))),
+  }),
+});
+const Ended = Schema.Struct({
+  message: Schema.TaggedStruct("ended", { data: Schema.toCodecJson(Agent.Prompt.answer) }),
+});
+/** What the project saved of the turn: what the agents process told it, and each answer the agent's step was sent. */
+export const savedOn = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const turns = yield* read(ledger, "os/turns");
+  const name = Process.Name.make(agent.actsFor + "/" + agent.name);
+  const inbox = yield* read(ledger, InboxLedger.streamOf(name));
+  return {
+    told: turns
+      .map(({ body }) => body)
+      .filter(Schema.is(Told))
+      .map(({ report: { _tag, cost } }) => (cost ? _tag + " " + cost.amount : _tag)),
+    answers: inbox.flatMap(({ body }) =>
+      Option.match(Schema.decodeUnknownOption(Ended)(body), {
+        onNone: () => [],
+        onSome: ({ message: { data } }) => [
+          data.result._tag === "success" ? data.result.value.outcome : "refused",
+        ],
+      }),
+    ),
+  };
+});
+
+const entry = join(import.meta.dirname, "AgentsProcess.agent.test-support.ts");
+/** The process with this id, if it is one of our own agents in this folder. */
+export const ours = (pid: number, folder: string) => {
+  if (!(pid > 1)) return false;
+  try {
+    const line = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
+    return line.includes(entry) && line.includes(folder);
+  } catch {
+    return false;
+  }
+};
+
+/** Containers that are folders. A process started in one goes on after the process that opened it, until the next open stops it. */
+const containers = (
+  folder: string,
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+) => {
+  const at = (name: string) => join(folder, "boxes", name);
+  const stop = (name: string) =>
+    Effect.promise(async () => {
+      const file = join(at(name), "pid");
+      if (!existsSync(file)) return;
+      const pid = Number(readFileSync(file, "utf8"));
+      if (ours(pid, folder)) process.kill(pid, "SIGKILL");
+      while (ours(pid, folder)) await setTimeout(10);
+    });
+  const none = () => Effect.die("not used here");
+  return {
+    find: none,
+    remove: none,
+    keep: none,
+    kept: () => {
+      throw new Error("not used here");
+    },
+    make: ({ name }) => Effect.sync(() => void mkdirSync(at(name), { recursive: true })),
+    open: Effect.fnUntraced(function* ({ name }) {
+      if (!existsSync(at(name)))
+        return yield* new Refused({ reason: "lost", detail: "no such folder" });
+      yield* stop(name);
+      yield* Effect.addFinalizer(() => stop(name));
+      const guest: Pick<Guest, "spawner" | "read"> = {
+        spawner: ChildProcessSpawner.make((command) =>
+          Effect.tap(spawner.spawn(command), ({ pid }) =>
+            Effect.sync(() => writeFileSync(join(at(name), "pid"), String(pid))),
+          ),
+        ),
+        read: () => Effect.succeed(new Uint8Array()),
+      };
+      return guest as Guest;
+    }),
+  } satisfies Containers;
+};
+/** The type of each thing in a cause, and never its text: that could hold a prompt. */
+const kinds = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.map((reason) => {
+    const inner: unknown =
+      reason._tag === "Fail" ? reason.error : reason._tag === "Die" ? reason.defect : undefined;
+    const { _tag, name } = Object(inner);
+    const deep = Object(Object(inner).reason)._tag;
+    return [reason._tag, _tag ?? name, deep].filter(Boolean).join(" ");
+  });
+
+const agentsSide = Effect.fnUntraced(function* (
+  folder: string,
+  { hold }: typeof Order.Type,
+  failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
+) {
+  if (hold)
+    return yield* serveAgents(
+      {
+        call: () => Effect.never,
+        retire: () => Effect.never,
+        issue: () => Effect.never,
+        resume: () => Effect.never,
+      },
+      failure,
+    ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const local: Mac.Local = {
+    containers: containers(folder, spawner),
+    spec: { image },
+    fill: () => Effect.void,
+    harnesses: {
+      first: {
+        harness: {
+          start: Effect.fnUntraced(function* () {
+            const lines = yield* Queue.unbounded<Uint8Array>();
+            const child = yield* ChildProcess.make(process.execPath, [entry, folder], {
+              stdin: Stream.fromQueue(lines),
+              stderr: "inherit",
+            }).pipe(Effect.mapError(() => new HarnessFailed({ operation: "start" })));
+            return {
+              input: yield* Stream.toReadableStreamEffect(child.stdout),
+              output: new WritableStream<Uint8Array>({
+                write: (bytes) => void Queue.offerUnsafe(lines, bytes),
+              }),
+            };
+          }),
+        },
+      },
+    },
+  };
+  yield* agentsProcess(folder, local, { failure, other: Effect.die("another build") });
+});
+
+const projectSide = Effect.fnUntraced(function* (
+  folder: string,
+  { hold, restarts, patience }: typeof Order.Type,
+  failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
+) {
+  const file = join(folder, "project.db");
+  const pack = yield* assemble("fabrika", [
+    { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
+  ]);
+  const first = !existsSync(file);
+  const { caller, alternate, device } = yield* mounted(file, pack, first);
+  const { program: step, name: named } = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const saved = Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)));
+      const tree = Tree.layer({ project, computer: computer.place, senders: [caller] });
+      return yield* Effect.flatMap(pack.inspect("/packs/fabrika", "ci"), pack.resolve).pipe(
+        Effect.provide(tree.pipe(Layer.provide(saved))),
+      );
+    }),
+  );
+  const program = Agent.supervise(ProcessLedger.restartAfter(restarts));
+  let host: Node.PayingHost | undefined;
+  const started = yield* Deferred.make<typeof Process.Id.Type>();
+  const asked = yield* Deferred.make<string>();
+  const facts: Parameters<Node.PayingHost["turns"]>[0] = {
+    current: () =>
+      Result.succeed({
+        // A later start of the project knows it too.
+        reservation: {
+          holder: Process.Id.make(readFileSync(join(folder, "job"), "utf8")),
+          version: 1,
+        },
+        about: "brief 1",
+        same: true,
+      }),
+    budget: () => Result.succeed(20),
+  };
+  const before = performance.now();
+  const runner = yield* Node.openWith(
+    {
+      file,
+      computer,
+      programs: [step, program],
+      versions: new Map<Program.Any, string>([
+        [step, version],
+        [program, version],
+      ]),
+      senders: [caller],
+    },
+    (given) =>
+      Effect.gen(function* () {
+        host = given;
+        const { turns, issue } = yield* agentsHost({ folder, project }, given, {
+          facts,
+          current: ({ origin }) =>
+            Effect.suspend(() => {
+              if (hold && existsSync(join(folder, "asked"))) {
+                put(join(folder, "held"), "");
+                return Effect.never;
+              }
+              return Effect.succeed({
+                origin,
+                senders: [caller],
+                owner: caller.actsFor,
+                payer: caller.actsFor,
+              });
+            }),
+          mayUse: () => Effect.succeed(true),
+          files: () => Effect.succeed(Option.none()),
+          version,
+          patience,
+          failure,
+          other: Effect.die("another build"),
+        }).pipe(Effect.orDie);
+        const paid = given.turns(facts);
+        /** The one step that asks for a turn. The program that will do it is not there yet. */
+        const check: ci.Check["Service"]["call"] = ({ commit, id }) =>
+          Effect.gen(function* () {
+            // A later start of the project hands the same step over again.
+            if (!first) return;
+            const recipient = yield* ProcessLedger.Recipient;
+            const job = String(recipient);
+            put(join(folder, "job"), job);
+            const origin = {
+              start: yield* Deferred.await(started),
+              work: {
+                agent: agent.id,
+                starter: caller.actsFor,
+                room: "public",
+                role: "scout",
+                job,
+              },
+              caller: "signed",
+            };
+            const { reference } = yield* issue({
+              origin,
+              request: { _tag: "prompt", text: "work" },
+            });
+            const { stream, id: row } = promptedAt(project, reference);
+            const body = Schema.encodeSync(Prompted)({ _tag: "prompt", reference, ...origin });
+            yield* given.ledger.append(stream, row, { type: "prompt", body });
+            yield* paid.ask([named, version, id, { _tag: "check", data: { commit } }], {
+              reference,
+              agent: agent,
+              work: "work",
+              reservation: 1,
+              about: "brief 1",
+            });
+            yield* Deferred.succeed(asked, reference);
+          }).pipe(Effect.orDie);
+        return Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(
+          Context.add(ci.Check, { contract: ci.check, call: check }),
+          Context.add(Agent.Turns, turns),
+        );
+      }),
+  );
+  put(join(folder, "opened"), String(Math.round(performance.now() - before)));
+  // The file belongs to this process while it is open, so a law that waits for something reads it here.
+  const { ledger } = host!;
+  yield* savedOn(ledger).pipe(
+    Effect.tap((saved) => Effect.sync(() => put(join(folder, "saved"), JSON.stringify(saved)))),
+    Effect.andThen(Effect.sleep("50 millis")),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+  if (!first) return;
+
+  if (!device || !host?.agents) return yield* Effect.die("not the first start");
+  const { home, services } = yield* host.agents;
+  const members = yield* Membership.make.pipe(
+    Effect.provide(Identity.layer),
+    Effect.provideService(RemoteLedger, host.ledger),
+  );
+  const none = { typed: null, resolved: null };
+  const summoned = yield* Agent.make({
+    signer: device,
+    error: Schema.Never,
+    program,
+    version,
+    home,
+  })
+    .summon({ name: agent.name, project, harness: "first", model: none, effort: none }, agent.id)
+    .pipe(
+      Effect.provideContext(
+        services.pipe(
+          Context.add(Ledger, host.ledger),
+          Context.add(Membership, members),
+          Context.add(Agent.Turns, {
+            contract: Agent.operation,
+            call: () => Effect.die("the turns of whoever summoned"),
+            retire: () => Effect.void,
+          }),
+        ),
+      ),
+    );
+  yield* Deferred.succeed(started, summoned.id);
+  const hands = handsOn({
+    runner,
+    ledger: host.ledger,
+    pack,
+    name: "ci",
+    program: step,
+    version,
+    sender: caller,
+    alternate,
+    device,
+  });
+  const { to } = yield* hands.start("ci as after");
+  const commit = "1".repeat(40);
+  yield* hands.submit(to, "order", { _tag: "check", data: { commit } });
+  const reference = yield* Deferred.await(asked);
+  put(join(folder, "asked"), reference);
+  const room = yield* home.room(agent.id);
+  yield* hands.submit({ name: summoned.name, id: summoned.id, computer: place, room }, reference, {
+    _tag: "prompt",
+    data: { reference },
+  });
+});
+
+if (import.meta.main) {
+  const [folder = "", text = ""] = process.argv.slice(2);
+  const order = Schema.decodeSync(Order)(text);
+  process.umask(0o077);
+  const failure = (cause: Cause.Cause<unknown>) =>
+    Effect.sync(() => {
+      for (const kind of kinds(cause))
+        appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
+    });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* order.side === "agents"
+        ? agentsSide(folder, order, failure)
+        : projectSide(folder, order, failure);
+      process.stdout.write("up\n");
+      return yield* Effect.never;
+    }).pipe(
+      Effect.tapCause((cause) => Effect.sync(() => console.error(order.side, kinds(cause)))),
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+    ),
+  );
+}

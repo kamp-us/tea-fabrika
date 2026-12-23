@@ -22,6 +22,10 @@ it("type: the turns take the asking end as their project", () => {
   type Send = Parameters<Project["send"]>[0];
   expectTypeOf<Parameters<Host["send"]>>().toExtend<[Send["receipt"], Send["message"]]>();
 });
+it("type: the asking end is the whole project side of an agents process, and the answering end takes it", () => {
+  expectTypeOf<Pick<Project, keyof Mac.ProjectSide>>().toExtend<Mac.ProjectSide>();
+  expectTypeOf<Mac.ProjectSide>().toExtend<Pick<Answers, keyof Mac.ProjectSide>>();
+});
 it("type: the project's own answers fit the answering end", () => {
   expectTypeOf<ReturnType<typeof agentTurns>>().toExtend<
     Pick<Answers, "admit" | "changed" | "record">
@@ -42,13 +46,16 @@ it("type: the project asks for what the agents process has", () => {
     [Retire["start"], Retire["how"]]
   >();
 });
-it("type: only four calls can say no, and waiting for a change cannot fail", () => {
+it("type: only five calls can say no, and waiting for a change cannot fail", () => {
   type No<F extends (...args: never) => unknown> = NoSession extends Error<F> ? true : false;
   expectTypeOf<{ [K in keyof Project]: No<Project[K]> }>().toEqualTypeOf<{
     admit: false;
     changed: false;
     record: false;
     lookup: true;
+    allowed: true;
+    summoned: false;
+    refuse: false;
     look: true;
     files: false;
     send: false;
