@@ -87,7 +87,9 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     await mine.see("The project could not accept this line.");
     mine.type("from /packs/fabrika use deliver");
     mine.type("deliver as landing");
-    await mine.see('deliver needs "codehost", and this project does not supply it. Nothing was started.');
+    await mine.see(
+      'deliver needs "codehost", and this project does not supply it. Nothing was started.',
+    );
     mine.type(file("Third link", "third"));
     await mine.see("filed ticket 3");
     await mine.close();

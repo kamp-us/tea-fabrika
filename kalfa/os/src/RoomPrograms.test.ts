@@ -17,7 +17,7 @@ import { lab, nameOf, statuses } from "./ProjectStart.test-support.ts";
 import { pinOf, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import type { Picked } from "./RoutingLedger.ts";
-import { id, read } from "./Send.test-support.ts";
+import { id } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { words } from "./Waiting.test-support.ts";
 
