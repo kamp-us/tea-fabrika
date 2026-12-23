@@ -116,6 +116,8 @@ export const EntryRow = Schema.Union([
     as: CommitId,
     onto: CommitId,
     leaving: Schema.optionalKey(Schema.Struct(takerFields)),
+    /** Another turn took this merge up on the same target, so no turn can say alone that it will not land. */
+    again: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct("Merged", { ...entryFields, as: CommitId }),
   Schema.TaggedStruct("Withdrawn", {

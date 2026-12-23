@@ -94,6 +94,10 @@ export const scene = Effect.gen(function* () {
       readonly settled?: boolean;
       /** Whether the request opened the change, whatever its answer was then. */
       readonly opened?: boolean;
+      /** Commits it made before this one. */
+      readonly before?: readonly string[];
+      /** Whether it has no answer yet. */
+      readonly open?: boolean;
     } = {},
   ) {
     const request = other.request ?? (yield* send(change, from, other.to));
@@ -122,13 +126,21 @@ export const scene = Effect.gen(function* () {
       edit: null,
       commits: [],
     });
+    for (const [step, earlier] of (other.before ?? []).entries())
+      yield* append("os/branch-outcomes", `settled${n}-${step}`, "settled", {
+        _tag: "settled",
+        ...at,
+        step: step + 1,
+        commit: earlier,
+        recovered: false,
+      });
     // A commit is made once. Whoever publishes it again, or publishes one from elsewhere, makes nothing.
     if (other.settled || (!other.found && !made.has(commit))) {
       made.add(commit);
       yield* append("os/branch-outcomes", "settled" + n, "settled", {
         _tag: "settled",
         ...at,
-        step: 1,
+        step: (other.before?.length ?? 0) + 1,
         commit,
         recovered: false,
       });
@@ -140,6 +152,7 @@ export const scene = Effect.gen(function* () {
         change,
         recovered: false,
       });
+    if (other.open) return;
     yield* append("os/branch-outcomes", "answered" + n, "answered", {
       _tag: "answered",
       ...at,

@@ -38,6 +38,9 @@ const inDelivery = Match.typeTags<DeliveryLedger.Row, Named>()({
   asked: ({ commit }) => asked(commit),
   answered: () => none,
   landed: ({ commit, merged }) => ({ asked: [commit], found: [merged] }),
+  saw: () => none,
+  leaving: ({ end }) => ("commit" in end ? found(end.commit) : none),
+  left: () => none,
 });
 const inCleanup = Match.typeTags<typeof Outcome.Type, Named>()({
   Deleted: () => none,

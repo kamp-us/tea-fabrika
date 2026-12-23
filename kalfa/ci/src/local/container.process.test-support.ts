@@ -27,6 +27,7 @@ if (import.meta.main) {
     size: "1G",
     cpus: 1,
     memory: "256M",
+    processes: 1024,
     tmp: "16M",
     stopWait: Duration.seconds(10),
   });
