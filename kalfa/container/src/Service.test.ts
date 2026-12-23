@@ -271,7 +271,7 @@ it.effect.prop(
 );
 
 it.effect(
-  "V5 over a wrong folder no job is told as gone and no files as lost, and nothing is made",
+  "V5 over a wrong folder no job is told as gone, no files as lost and no removal as done, and nothing is made",
   () =>
     Effect.gen(function* () {
       for (const image of [undefined, DIGEST.replaceAll("a", "c")]) {
@@ -284,6 +284,7 @@ it.effect(
         w.service.start(OTHER);
         for (const name of ["look", "stop", "run", "make", "open", "keep"] as const)
           expect(yield* answer(one, name), name).toBe("image");
+        expect(yield* answer(one, "remove")).toEqual({ value: "unsure" });
         expect(ids(w)).toEqual([0, 0, 0]);
         // And over the right one again. The stop ended the job, so now its end is true.
         w.service.stop();
@@ -291,6 +292,9 @@ it.effect(
         expect(yield* answer(one, "look")).toEqual({ value: { _tag: "Gone" } });
         yield* one.call("open");
         expect(w.things.volume.get(s.name)!.id).toBe(volume);
+        expect(ids(w)).toEqual([1, 1, 1]);
+        expect(yield* answer(one, "remove")).toEqual({ value: "gone" });
+        expect(ids(w)).toEqual([0, 0, 0]);
       }
     }),
 );

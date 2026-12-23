@@ -56,6 +56,7 @@ import { openPersonal } from "./Personal.ts";
 import { prepare, type ProjectPrograms, withoutActions } from "./Project.ts";
 import type { ProjectPlace } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
+import { fingerprint } from "./RoutingLedger.ts";
 import { ScriptHost } from "./Send.ts";
 import { StartupHost } from "./Start.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
@@ -112,7 +113,7 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
     const files = [native("worker", source("worker", "v1", []), version(1))];
     const prepared = yield* prepare<ProjectPlace>(
       {
-        packs: [{ name: "sample", files }],
+        packs: [{ name: "sample", files, documents: [] }],
         hosts: [
           {
             admissions: [],
@@ -519,7 +520,7 @@ it.effect.prop(
       const f = yield* lab(drawn);
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const { changes } = yield* prepare(
-        { packs: [{ name: "sample", files }], hosts: [] },
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
         { restart: ProcessLedger.restartAfter([10]) },
       );
       const set = (text: string, n: number) => f.set(text, n, changes);
@@ -602,7 +603,7 @@ it.effect.prop(
       const build = Effect.fnUntraced(function* (n: number) {
         const files = [native("worker", source("worker", "v" + n, calls), version(n))];
         const ready = yield* prepare(
-          { packs: [{ name: "sample", files }], hosts: [] },
+          { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
           { restart: ProcessLedger.restartAfter([10]) },
         );
         const access = yield* f.set(text, 1, ready.changes);
@@ -623,8 +624,7 @@ it.effect.prop(
               return Effect.succeed(Context.empty());
             },
           );
-          const packs = new Map([["sample", installation.packs[0]!]]);
-          const prompt = yield* runner.fabsh({ packs }).prompt("/public");
+          const prompt = yield* runner.fabsh({}).prompt("/public");
           return { runner, prompt, ledger: ledger! };
         });
         return { outdated: access.outdated, open };
@@ -687,6 +687,15 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+/** The smallest approved file: no room, role or right of its own. */
+const smallest = [
+  "[access]",
+  'repository = "acme/shop"',
+  "roles = []",
+  "rooms = []",
+  "relationships = []",
+  'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
+].join("\n");
 /** Whether a service holds a Ledger that a program could write to. */
 const holdsLedger = (service: unknown) =>
   [service, Predicate.hasProperty(service, "ledger") ? service.ledger : undefined].some(
@@ -728,20 +737,12 @@ it.live(
       const pair = { ...one, setup, implementation: Program.implement(one.declaration, setup) };
       const { changes, installation } = yield* prepare(
         {
-          packs: [{ name: "sample", files: [native("worker", pair, version(1))] }],
+          packs: [{ name: "sample", files: [native("worker", pair, version(1))], documents: [] }],
           hosts: [],
         },
         { restart: ProcessLedger.restartAfter([10]) },
       );
-      const text = [
-        "[access]",
-        'repository = "acme/shop"',
-        "roles = []",
-        "rooms = []",
-        "relationships = []",
-        'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
-      ].join("\n");
-      const access = yield* f.set(text, 1, changes);
+      const access = yield* f.set(smallest, 1, changes);
       const open = openWith(
         {
           file: f.file,
@@ -764,8 +765,7 @@ it.live(
         const runner = yield* open;
         yield* runner.startup!.deploySource(line + "\nsummon worker as one\n");
         yield* looked(1, "start file");
-        const packs = new Map([["sample", installation.packs[0]!]]);
-        const prompt = yield* runner.fabsh({ packs }).prompt("/public");
+        const prompt = yield* runner.fabsh({}).prompt("/public");
         yield* prompt.line(line);
         const typed = Effect.fnUntraced(function* (name: string) {
           const answer = yield* prompt.line("worker as " + name);
@@ -789,6 +789,102 @@ it.live(
         yield* looked(6, "reopen");
       }).pipe(Effect.provideService(SendDoor, door), Effect.scoped);
       for (const one of found) expect(one).toEqual({ host: false, scripts: false, ledgers: [] });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
+// Fixed: one start at the project's own prompt and one over its gateway. Plants: leave the packs out of `shell`; give out the packs as they
+// were read, whose programs are not the ones the registry runs.
+it.live(
+  "N5 scenario: an open project gives its packs to its own prompt and to its gateway, with nothing handed over, and runs the program its registry holds",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 1, word: 1 });
+      const one = source("worker", "v1", []);
+      let inits = 0;
+      const init = () =>
+        Effect.sync(() => {
+          inits++;
+        });
+      const pair = {
+        ...one,
+        implementation: Program.implement(one.declaration, { ...one.setup, init }),
+      };
+      const files = [native("worker", pair, version(1))];
+      const { changes, installation } = yield* prepare(
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
+        { restart: ProcessLedger.restartAfter([10]) },
+      );
+      const access = yield* f.set(smallest, 1, changes);
+      const runner = yield* openWith(
+        {
+          file: f.file,
+          computer: f.computer,
+          access,
+          programs: [],
+          senders: [f.host],
+          startup: { installation, grants: withoutActions },
+        },
+        () => Effect.succeed(Context.empty()),
+      );
+      const began = (count: number) =>
+        Effect.repeat(Effect.sleep("5 millis"), { until: () => inits >= count }).pipe(
+          Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.die(count) }),
+        );
+      const door = SendDoor.bound(f.project, f.computer.place, [f.host]);
+      const line = "from /packs/sample use worker";
+      const prompt = yield* runner
+        .fabsh({})
+        .prompt("/public")
+        .pipe(Effect.provideService(SendDoor, door));
+      for (const [typed, answer] of [
+        [line, "local"],
+        ["worker as one", "accepted"],
+      ] as const)
+        expect(
+          yield* prompt.line(typed).pipe(Effect.provideService(SendDoor, door)),
+          typed,
+        ).toMatchObject({ _tag: answer });
+      yield* began(1);
+
+      yield* loopback;
+      const home = yield* scratch;
+      const laptop = yield* personal(f.project, f.member, f.other, home);
+      const { gateway } = runner;
+      if (!gateway) return yield* Effect.die("no gateway");
+      yield* gateway.register(laptop);
+      const at = { name: "laws", hostname: "mini.local", bind: "127.0.0.1", port: 0 };
+      const input = JSON.stringify(yield* gateway.setup(at));
+      const config = yield* settings;
+      const link = yield* once(yield* openPersonal(home), input, dial(config.connectWait)).pipe(
+        Effect.provide(ConnectWait.layer(config.connectWait)),
+      );
+      const opened = yield* link.exchange({ _tag: "openRoom", path: "/public" });
+      if (opened._tag !== "openedRoom") return yield* Effect.die(opened);
+      const choices = [{ room: "/packs/sample", name: "worker", origin: { start: 0, end: 6 } }];
+      const ask = (typed: string) =>
+        link.exchange({
+          _tag: "prepare",
+          pin: opened.read,
+          prompt: Process.Id.make(crypto.randomUUID()),
+          path: "/public",
+          line: {
+            id: delivery(typed.replaceAll(/\W/g, "-")),
+            entry: "prompt",
+            source: typed,
+            choices,
+          },
+        });
+      expect(yield* ask(line)).toMatchObject({ _tag: "local" });
+      const ready = yield* ask("worker as two");
+      expect(ready).toMatchObject({ _tag: "prepared" });
+      if (ready._tag !== "prepared") return;
+      const { call } = ready;
+      expect(
+        yield* link.exchange({ _tag: "commit", send: call.send, fingerprint: fingerprint(call) }),
+      ).toMatchObject({ _tag: "accepted" });
+      yield* began(2);
+      expect(inits).toBe(2);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 );

@@ -20,6 +20,15 @@ import {
   TESTS,
 } from "./Edits.test-support.ts";
 import { rulesOf } from "./Edits.ts";
+import {
+  broken,
+  briefs,
+  changed,
+  later,
+  roles,
+  texts,
+  versionOf,
+} from "./RoleBriefs.test-support.ts";
 import { nowhere } from "./SessionFiles.test-support.ts";
 import { agent, request, journalOf } from "./Tracker.test-support.ts";
 import { empty, member } from "./Work.test-support.ts";
@@ -638,7 +647,12 @@ it.effect(
               agent,
               work: '{"ticket":1,"kind":"land"}',
               reservation: at === 0 ? 1 : 3,
-              about: '{"ticket":1,"revision":2}',
+              // A8: both name the brief their job took, by the version a person would work out from the file.
+              about: JSON.stringify({
+                ticket: 1,
+                revision: 2,
+                roleBrief: versionOf(texts.builder),
+              }),
             },
           },
         ]),
@@ -733,7 +747,8 @@ const over = Effect.fnUntraced(function* (world: World) {
   // The first thing a job sends is its prompt. A setting before it could cost the job its session.
   expect(world.issued[0]).toMatchObject({ kind: "prompt" });
 });
-// Plants: issue the prompt without `ask`; take the starting commit for the job that holds the ticket and not for the outermost one.
+// Plants: issue the prompt without `ask`; take the starting commit for the job that holds the ticket and not for the outermost one; name the brief
+// of today's build in the turn; take the briefs again at each life.
 it.effect(
   "E7 each private prompt has its session's commit saved before it, the one its edit will stand on, also after a stop at any point up to the paid turn",
   () =>
@@ -747,12 +762,16 @@ it.effect(
           return yield* yield* ask({ kind: "write", id: "w1", by: step, data: world.data });
         }).pipe(Effect.scoped);
         world.goOn();
+        /** The words of the build whose briefs the job took: the first one that saved them for it. */
+        let took = texts;
         if (at !== undefined) {
           const hit = yield* world.stopAt(at + 1, when);
           yield* Effect.raceFirst(Effect.asVoid(life), hit);
           world.goOn();
-          // Whoever stopped, the branch went on before the work did.
+          // Whoever stopped, the branch went on before the work did, and the next life is a build with other role briefs.
           yield* world.move(id(world.elsewhere));
+          world.script.briefs = changed;
+          if (!(yield* world.held).some(({ type }) => type === "role-briefs")) took = later;
         }
         expect(yield* inTime(life)).toMatchObject({ _tag: "edited" });
         const [asked] = (yield* world.rows) as readonly { readonly parent?: string }[];
@@ -767,6 +786,13 @@ it.effect(
           commit: asked!.parent,
           edits: true,
         });
+        // A3 and A8: the session and its paid turn name the brief that the job took, and a job that had taken one keeps it.
+        const roleBrief = versionOf(took.builder);
+        expect(Option.getOrThrow(session)).toMatchObject({ roleBrief });
+        const abouts = [...world.turns.values()].flatMap(({ asked }) =>
+          asked ? [(asked as { input: { about: string } }).input.about] : [],
+        );
+        expect(abouts).toEqual([JSON.stringify({ ticket: 1, revision: 2, roleBrief })]);
         return [...world.calls];
       });
       const calls = yield* wrote();
@@ -774,6 +800,78 @@ it.effect(
       expect(calls.slice(0, paying)).toEqual(expect.arrayContaining(["head", "issue"]));
       for (let at = 0; at <= paying; at++)
         for (const when of ["before", "after"] as const) yield* wrote(at, when);
+    }).pipe(Effect.scoped),
+);
+
+// A5. Plants: take the briefs for the job that holds the ticket; for the step that asks.
+it.effect(
+  "A5 a second session of the same outermost job works by the brief that the first one took",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const jobs = [];
+      for (const n of [20, 30]) {
+        const job = yield* world.job(n);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const ask = yield* world.open();
+            const asked = { kind: "write", id: "w" + n, by: job.step, data: world.data } as const;
+            expect(yield* yield* ask(asked)).toMatchObject({ _tag: "edited" });
+          }),
+        );
+        yield* world.end(job);
+        jobs.push(job);
+        world.script.briefs = changed;
+      }
+      const roleBrief = versionOf(texts.builder);
+      for (const { owner } of jobs)
+        expect(Option.getOrThrow(yield* world.sessionOf(world.originOf(owner.id)))).toMatchObject({
+          job: world.outer,
+          roleBrief,
+        });
+      const abouts = [...world.turns.values()].map(
+        ({ asked }) => (asked as { input: { about: string } }).input.about,
+      );
+      expect(abouts).toEqual(
+        [1, 2].map(() => JSON.stringify({ ticket: 1, revision: 2, roleBrief })),
+      );
+      // The outermost job is the one that the project's own start line gives, and never a step of it.
+      const taken = (yield* world.held).filter(({ type }) => type === "role-briefs");
+      expect(taken).toMatchObject([{ body: { job: world.outer } }]);
+    }).pipe(Effect.scoped),
+);
+
+// A6 and A7. Plants: look at the caller's own role alone; take white space for words; take the starting commit first; ask for the turn first.
+it.effect(
+  "A6 a bad role brief ends a write before anything is saved or paid, whoever's it is, and the room is told which one",
+  () =>
+    Effect.gen(function* () {
+      for (const role of roles)
+        for (const how of ["missing", "blank", "encoding"] as const) {
+          const name = role + ", " + how;
+          const world = yield* building;
+          world.script.briefs = broken(role, how);
+          expect(yield* wrote(world), name).toEqual(stuck(`no_${role}_brief`));
+          expect(world.issued, name).toEqual([]);
+          expect(world.calls, name).not.toContain("ask");
+          expect(yield* world.held, name).toEqual([]);
+          expect(
+            (yield* world.rows).map(({ _tag }) => _tag),
+            name,
+          ).toEqual(["stuck"]);
+        }
+      // The file is put right and `kalfa` is built again. Nothing of the refused job is in the way of the next one.
+      const world = yield* building;
+      world.script.briefs = broken("reviewer", "missing");
+      const job = yield* world.job(20);
+      const write = (id: string) =>
+        Effect.gen(function* () {
+          const ask = yield* world.open();
+          return yield* yield* ask({ kind: "write", id, by: job.step, data: world.data });
+        }).pipe(Effect.scoped);
+      expect(yield* write("w1")).toEqual(stuck("no_reviewer_brief"));
+      world.script.briefs = briefs;
+      expect(yield* write("w2")).toMatchObject({ _tag: "edited" });
     }).pipe(Effect.scoped),
 );
 
@@ -2119,7 +2217,12 @@ it.effect(
       const { reference, text } = yield* at.turnOf("f2");
       expect(world.turns.get(reference)!.asked).toMatchObject({
         message: { _tag: "fix", data: { notes: NOTES } },
-        input: { reference, agent, reservation: 1, about: '{"ticket":1,"revision":2}' },
+        input: {
+          reference,
+          agent,
+          reservation: 1,
+          about: JSON.stringify({ ticket: 1, revision: 2, roleBrief: versionOf(texts.builder) }),
+        },
       });
       expect(text).toContain("Keyboard access");
       expect(text).not.toContain("Mouse access");

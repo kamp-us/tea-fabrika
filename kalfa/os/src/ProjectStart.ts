@@ -5,11 +5,13 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { cannotFill, isProviderFor, lend } from "./Bindings.ts";
+import { cannotFill, lend } from "./Bindings.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
+import { gives, memberOf, misfit, optionalOf, ownAnswer } from "./NeedParts.ts";
+import { type Provider, serving, suppliedIn } from "./Needs.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
 import { runsWith } from "./RunsWith.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
@@ -44,20 +46,13 @@ type Book = ReturnType<typeof book>;
 const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
 type Need = Program.Declaration["needs"][number];
-type Provider = Program.Provider<Program.Operation>;
-/** The project's own service for a need. */
-const supplied = ({ services }: Host, need: Need) => {
-  const own = services && Context.getOrUndefined(services, need.service);
-  return isProviderFor(own, need) ? own : undefined;
-};
+const supplied = ({ services }: Host, need: Need) => suppliedIn(services, need);
 /** Who answers a need: the process the line chose, or the project. One never stands in for the other. */
 const providerOf = (host: Host, choice: Choice, need: Need) => {
   const { role } = need.contract;
   if (!choice.bindings.some((bound) => bound.role === role)) return supplied(host, need);
   const provider = host.supply(choice, need.contract);
-  return provider?.contract === need.contract && isProviderFor(provider, need)
-    ? provider
-    : undefined;
+  return provider?.contract === need.contract && serving(provider, need) ? provider : undefined;
 };
 const missing = (name: Name) =>
   refused(
@@ -99,61 +94,6 @@ function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room"
   return entry && entry.source.room === c.room && entry;
 }
 type Members = Readonly<Record<string, Program.Operation>>;
-/** Everything a program could find on a provider beside its contract and its call, on its class too. */
-function membersOf(value: object) {
-  const found = new Set<PropertyKey>();
-  for (let at = value; at && at !== Object.prototype; at = Object.getPrototypeOf(at))
-    for (const key of Reflect.ownKeys(at))
-      if (key !== "contract" && key !== "call" && (key !== "constructor" || at === value))
-        found.add(key);
-  return found;
-}
-const memberOf = (provider: Provider, key: PropertyKey): unknown => Reflect.get(provider, key);
-const gives = (value: unknown, contract: Program.Operation): value is Provider =>
-  Predicate.hasProperty(value, "contract") &&
-  value.contract === contract &&
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function";
-/** The optional members this project has of a need's service: those its host names, or else the listed ones its own service has. */
-function optionalOf(host: Host, need: Need): Readonly<Record<string, Program.Operation>> {
-  const own = supplied(host, need);
-  return (
-    host.optional?.get(need.service.key) ??
-    Object.fromEntries(
-      Object.entries(need.optional ?? {}).filter(
-        ([key, contract]) => own && gives(memberOf(own, key), contract),
-      ),
-    )
-  );
-}
-/**
- * Why a provider's optional members cannot be passed on, or none when they can: they are the ones the host offers, and the ones the program
- * lists. Any other would be lost to the program without a word. An installed program lists the host's own contracts. A replacement is another
- * build with contracts of its own, so its provider's members have those, as its operation does.
- */
-function misfit(host: Host, need: Need, provider: Provider, installed: boolean) {
-  const { contract, optional } = need;
-  const offered = new Map<PropertyKey, Program.Operation>(Object.entries(optionalOf(host, need)));
-  const listed = new Map<PropertyKey, Program.Operation>(Object.entries(optional ?? {}));
-  const told = (key: PropertyKey, how: string) =>
-    `The provider for ${JSON.stringify(contract.role)} ${how}: ${JSON.stringify(String(key))}.`;
-  for (const key of new Set([...offered.keys(), ...membersOf(provider)])) {
-    const member = memberOf(provider, key);
-    const offer = offered.get(key);
-    const wanted = listed.get(key);
-    if (member === undefined && !offer) continue;
-    if (member === undefined) return told(key, "is missing a part this project offers");
-    if (
-      !offer ||
-      !wanted ||
-      (installed && wanted !== offer) ||
-      !gives(member, wanted) ||
-      membersOf(member).size > 0
-    )
-      return told(key, "has a part this project does not know");
-  }
-  return undefined;
-}
 /** Whether the project may start a program and go on with it, its providers' optional members aside. */
 function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
@@ -452,8 +392,15 @@ function choose(
     if (claim) {
       const under = downUnder(tx, host, saved, reviewed, claim.choice);
       if (under) return waits(name, under);
-      const answer = evidence(tx, host, claim.choice, claim.position);
-      if (answer === "starting" || host.available(readOnly(tx)) !== true)
+      const cut = evidence(tx, host, claim.choice, claim.position) === "starting";
+      if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
+      // The registry runs a start that was cut again, and a deploy joins it, as it waits for a new one.
+      if (
+        cut &&
+        (operation === "use" ||
+          !allowed(tx, host, claim.choice) ||
+          isHeld(host, registration(tx, name).holder!.id))
+      )
         return { _tag: "pending", name };
       if (!allowed(tx, host, claim.choice)) {
         const fates = claim.choice.bindings.map((bound) => fateOf(tx, bound));
@@ -483,11 +430,11 @@ function choose(
       if (!named) {
         const own = declared.filter(({ contract }) => contract.role === role);
         // The project answers a step's need. A role that the script itself names is a process, which only a line starts. One that a
-        // caller filled with a step of its own asks nobody.
+        // caller filled with a step of its own asks nobody. `unfit` says below why an answer of the project does not fit.
         const byName = plan?.uses.some(
           (use) => !("need" in use) && use.role === role && use.choice._tag === "outstanding",
         );
-        if (!byName && own.length && own.every((item) => supplied(host, item))) continue;
+        if (!byName && own.length && ownAnswer(host, own)) continue;
         const there = definitions.has(need.name) || downOf(tx, host, saved, reviewed, need.name);
         if (!there || visiting.has(need.name))
           return refused(

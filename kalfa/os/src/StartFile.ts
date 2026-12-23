@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { installed, mount, type PackRefused } from "./Pack.ts";
+import { type Inspection, installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -165,10 +165,25 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     versions,
     programs: Array.from(versions.keys()),
     tree,
-    packs: registered,
+    /** Each pack by the name of its room in `/packs`. */
+    packs: new Map(
+      registered.flatMap((pack) =>
+        pack.changes.flatMap(({ parent, entry }) =>
+          parent === "packs" && entry.kind === "room" ? [[entry.name, pack] as const] : [],
+        ),
+      ),
+    ),
   };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
+/**
+ * The declaration of the very script that the project's start file runs, by its room and name. Its version needs no look: the installation's
+ * own pack inspected it.
+ */
+export const scriptOf = ({ entries }: Installation, { room, name }: Inspection) =>
+  Array.from(entries.values()).find(
+    (entry) => entry.plan?.declaration.name === name && entry.source.room === room,
+  )?.declaration;
 export const File = Schema.Struct({
   request: EntryId,
   deploy: Schema.NonEmptyString,

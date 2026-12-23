@@ -31,7 +31,7 @@ import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
-import { withoutTree } from "./Given.ts";
+import { known, withoutTree } from "./Given.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
@@ -40,6 +40,7 @@ import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { mismatch } from "./Pack.ts";
 import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -55,6 +56,7 @@ import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
 import { AgentClaim, type StartupHost } from "./Start.ts";
+import { scriptOf } from "./StartFile.ts";
 import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
@@ -435,7 +437,16 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   ]);
   const shell = (chosen: Fabsh = {}): Fabsh =>
     builtin
-      ? { ...chosen, direct: new Map([...(chosen.direct ?? []), ...builtin.direct]) }
+      ? {
+          ...chosen,
+          direct: new Map([...(chosen.direct ?? []), ...builtin.direct]),
+          packs: new Map([...(chosen.packs ?? []), ...(startup?.installation.packs ?? [])]),
+          script: (inspection) => {
+            const found = startup && scriptOf(startup.installation, inspection);
+            if (found) return Effect.succeed(found);
+            return chosen.script?.(inspection) ?? Effect.fail(mismatch());
+          },
+        }
       : chosen;
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
@@ -648,8 +659,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
   // They live in this open's own scope, also when the installer's answer holds its caller's.
   const services = Context.mergeAll(
-    installer,
-    supplies.host,
+    known(supplies),
     provided,
     Context.make(Scope.Scope, yield* Effect.scope),
   );

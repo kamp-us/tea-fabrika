@@ -5,16 +5,26 @@ import { NoSession } from "@kalfa/agents";
 import { type AgentsRefused, type AgentsUnavailable } from "@kalfa/agents/ledger";
 import type { make as makeMac } from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
+import { Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
+import { TreeId } from "@kalfa/git/Tree";
 import * as Worktree from "@kalfa/git/Worktree";
 import { type AgentId, Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
-import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } from "@kalfa/os";
+import {
+  AcceptedEdits,
+  askers,
+  BranchHosts,
+  Pack,
+  PackRefused,
+  SendFailed,
+  type TurnHosts,
+} from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -25,6 +35,7 @@ import {
   Effect,
   Equal,
   Option,
+  Redacted,
   Result,
   Schedule,
   Schema,
@@ -37,6 +48,7 @@ import { turnFor } from "./AgentTurns.ts";
 import type { buildPacks } from "./Packs.ts";
 import { sameBrief } from "./Plans.ts";
 import { isWithin } from "./Reservations.ts";
+import { noBrief, type RoleBriefs, Version } from "./RoleBriefs.ts";
 import type { Home } from "./SessionFill.ts";
 import {
   type Checked,
@@ -138,6 +150,8 @@ interface Options<E> {
   readonly tickets: Pick<ReturnType<typeof tracker>, "current" | "files">;
   /** The branch each job starts from. */
   readonly target: Parameters<Files["pin"]>[1];
+  /** The role briefs of this build. A job takes them at its first step. */
+  readonly briefs: RoleBriefs;
   /** For a job's first edit, and for a fix on an accepted one. */
   readonly rules: Readonly<Record<"first" | "fix", ReturnType<typeof rulesOf>>>;
   /** The values of `EditSettings`, but the tests and the commits of a fix, which are in the rules. */
@@ -216,6 +230,8 @@ const Row = Schema.TaggedUnion({
     reference: Schema.NonEmptyString,
     /** The commit this turn's own commits stand on. */
     parent: CommitId,
+    /** What the session was asked for with, so that a repeat after a restart asks to be paid for the same. */
+    roleBrief: Version,
   },
   /**
    * The project took the ask to be paid for. No prompt is sent before this row: the project takes no report of a turn it does not know, so such a
@@ -306,6 +322,36 @@ const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: 
     () => row,
   );
 
+/** What a publish hears of an accepted edit. The program's own words for it say how a commit is written, and leave the tree open. */
+const Named = Schema.Struct({
+  request: EntryId,
+  parent: CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: TreeId })),
+});
+/** Says, from the rows here, which accepted edit a sender may publish. A row that does not read is a failure and not a no, since a no is final. */
+export const acceptedEdits = AcceptedEdits.of({
+  find: (tx, { project, issuer, job, turn, commits }) =>
+    Result.gen(function* () {
+      const accepted: edit.Edit[] = [];
+      const verified = new Set<string>();
+      for (const { body } of yield* entriesOf(tx, stream(project))) {
+        const row = yield* decode(body);
+        if (Row.guards.accepted(row)) accepted.push(row.edit);
+        else if (Row.guards.verified(row)) verified.add(row.edit);
+      }
+      // By its turn, since two turns of a job can leave the very same commits.
+      const named = accepted.find((each) => each.job === job && each.turn === turn);
+      if (!named || !verified.has(named.request) || !Schema.is(Process.Id)(job))
+        return Option.none();
+      const { request, ...found } = yield* Schema.decodeUnknownResult(Named)(named);
+      const holds = commits.every((id) => found.commits.some(({ commit }) => commit === id));
+      // The job in the message is only the sender's word. Where the sender runs is what the project saved.
+      return holds && (yield* isWithin(tx, job, issuer))
+        ? Option.some({ ...found, edit: request })
+        : Option.none();
+    }).pipe(Result.mapError((error) => new Errors.HostUnreadable({ cause: Redacted.make(error) }))),
+});
+
 type Unfit = Worktree.Refused["reason"] | "late";
 /** What each way a worktree is not fit means for an edit. */
 const unfit: Record<Unfit, Why> = {
@@ -363,7 +409,7 @@ interface Installed {
 
 /** The work behind both programs, on one desk. It goes on from the saved rows, so a crash costs a second look and no second turn. */
 export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
-  const { project, computer, builders, tickets, target, rules, limit, tries, pause, poll } =
+  const { project, computer, builders, tickets, target, briefs, rules, limit, tries, pause, poll } =
     options;
   const hosts = yield* Effect.context<
     Repository.Repository | FileSystem.FileSystem | Digest.Digest | BranchHosts
@@ -471,10 +517,13 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       // Before the prompt is made. Each one is saved whole, and a request that waits comes here at every look.
       if (before.open) return before.open;
       const { agent, origin } = yield* builders.find(args.by, job);
-      const { parent, reference } = yield* Effect.gen(function* () {
+      const { parent, roleBrief, reference } = yield* Effect.gen(function* () {
+        const outermost = yield* desk.jobOf(bound);
+        // The one that the job took at its first step, for each turn of it, whatever is built later.
+        const { version: roleBrief } = yield* files.brief(outermost, "builder", briefs);
         const edit = ask._tag === "fix" ? before.edits.at(-1) : undefined;
         // One commit for the outermost job, so each edit of it stands on the same one.
-        const parent = edit ? lastOf(edit) : yield* files.pin(yield* desk.jobOf(bound), target);
+        const parent = edit ? lastOf(edit) : yield* files.pin(outermost, target);
         // One that the project took may have left its session closed, so its place is not given again. The name holds the
         // commit too: a write and a fix that start together ask for the same place with other files.
         const { work } = origin;
@@ -499,10 +548,10 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           bound,
           session.origin,
           { _tag: "prompt", text },
-          { commit: session.commit, edits: true },
+          { commit: session.commit, edits: true, roleBrief },
           builders.issue,
         );
-        return { parent, reference };
+        return { parent, roleBrief, reference };
       }).pipe(
         Effect.provideContext(hosts),
         Effect.provideService(Ledger, desk.ledger),
@@ -540,6 +589,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
               version,
               reference,
               parent,
+              roleBrief,
             }),
           );
         }),
@@ -657,13 +707,14 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           yield* desk.turns.ask(bound, {
             reference: asked.reference,
             agent: asked.agent,
-            ...turnFor(asked, { work: "land", version: asked.version }),
+            ...turnFor(asked, { work: "land", version: asked.version }, asked.roleBrief),
           });
           yield* on((tx) => save(tx, project, Row.cases.taken.make({ request })));
           return yield* finish(asked);
         }).pipe(
           Effect.catchTags({
             NoBuilder: () => stuck("refused"),
+            NoRoleBrief: ({ role }) => stuck(noBrief(role)),
             TurnRefused: (error) =>
               error.reason === "unavailable" ? Effect.fail(error) : stuck("refused"),
           }),

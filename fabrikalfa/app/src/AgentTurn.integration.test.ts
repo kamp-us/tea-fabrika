@@ -52,6 +52,7 @@ import {
 } from "./CI.test-support.ts";
 import { editing, rulesOf } from "./Edits.ts";
 import { filed, guards } from "./EditsRunner.test-support.ts";
+import { briefs, texts, versionOf } from "./RoleBriefs.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 
@@ -966,6 +967,7 @@ const editsOn = Effect.gen(function* () {
         files,
       },
       target,
+      briefs,
       rules: {
         first: rulesOf({ commits: { least: 2, most: 2 }, tests: [] }),
         fix: rulesOf({ commits: { least: 1, most: 4 }, tests: [] }),
@@ -1044,7 +1046,8 @@ for (const [when, { asked, noted }] of Object.entries(STOPS))
           const first = yield* w.start(at, "after");
           const second = yield* w.start(at, "second");
           const job = second.target;
-          const about = turnFor(brief, { work: "land", version: 1 });
+          const roleBrief = versionOf(texts.builder);
+          const about = turnFor(brief, { work: "land", version: 1 }, roleBrief);
           Object.assign(w.work, { holder: job.id, about: about.about });
 
           // The earlier step got as far as this law says. Its row is the one a write leaves.
@@ -1080,6 +1083,7 @@ for (const [when, { asked, noted }] of Object.entries(STOPS))
             version: 1,
             reference,
             parent: commits[0],
+            roleBrief,
           });
           if (noted) yield* save("taken", {});
           yield* at.hands.close(first.target);
@@ -1146,7 +1150,7 @@ it.live(
         yield* at.hands.team.add;
         const step = yield* w.start(at, "after");
         const job = step.target;
-        const about = turnFor(brief, { work: "land", version: 1 });
+        const about = turnFor(brief, { work: "land", version: 1 }, versionOf(texts.builder));
         Object.assign(w.work, { holder: job.id, about: about.about });
         /** A request handed over again after a restart waits for the service of that life. */
         type Use = Effect.Success<ReturnType<typeof serve>>;
@@ -1266,7 +1270,7 @@ for (const [what, { refuses, lost }] of Object.entries(UNSENT))
             const job = step.target;
             Object.assign(w.work, {
               holder: job.id,
-              about: turnFor(brief, { work: "land", version: 1 }).about,
+              about: turnFor(brief, { work: "land", version: 1 }, versionOf(texts.builder)).about,
             });
             /** A request handed over again after a restart waits for the service of that life. */
             type Use = Effect.Success<ReturnType<typeof serve>>;

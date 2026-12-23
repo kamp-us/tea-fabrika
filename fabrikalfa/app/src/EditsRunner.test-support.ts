@@ -42,6 +42,7 @@ import {
 import { type Closed, TESTS } from "./Edits.test-support.ts";
 import { type Builders, installEdits, NoBuilder, rulesOf } from "./Edits.ts";
 import { world } from "./EditsReal.test-support.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { target } from "./SessionFiles.test-support.ts";
 import { memory, request, world as tickets } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
@@ -122,6 +123,8 @@ export const guards = Effect.map(memory, (store) => ({
       of: (...args: Parameters<typeof files.of>) => kept(files.of(...args)),
       ask: <A, E, R>(...args: Parameters<typeof files.ask<A, E, R>>) =>
         kept(files.ask<A, E, R>(...args)),
+      brief: (...args: Parameters<typeof files.brief>) => kept(files.brief(...args)),
+      briefOf: (...args: Parameters<typeof files.briefOf>) => kept(files.briefOf(...args)),
     };
   },
 }));
@@ -307,6 +310,7 @@ export const sceneOf = Effect.fnUntraced(function* (text: string) {
           files: guarded,
         },
         target,
+        briefs,
         rules: {
           first: rulesOf({ commits: { least: 2, most: 2 }, tests: TESTS }),
           fix: rulesOf({ commits: { least: 1, most: 4 }, tests: [] }),

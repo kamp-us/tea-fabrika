@@ -109,6 +109,12 @@ export const reasons = {
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
   nothing: "there is no edit to fix yet",
+  no_planner_brief:
+    "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 } as const;
 export const Why = Schema.Literals([
   "cut",
@@ -125,6 +131,9 @@ export const Why = Schema.Literals([
   "size",
   "worktree",
   "nothing",
+  "no_planner_brief",
+  "no_builder_brief",
+  "no_reviewer_brief",
 ]);
 const events = {
   /** `made` is how many of the edit's commits this turn left: its last ones. */

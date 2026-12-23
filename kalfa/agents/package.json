@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./claude": "./src/claude.ts",
     "./ledger": "./src/ledger.ts",
     "./mac": "./src/mac.ts",
     "./memory": "./src/memory.ts",

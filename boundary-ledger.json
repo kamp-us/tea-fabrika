@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "from": "fabrikalfa/app/src/RoomPrograms.integration.test.ts",
+      "kind": "relative-import-crosses-workspace",
+      "reason": "A test law, N8 (ticket 4280): it types at the prompt of the app's built kalfa with the driver that kalfa/os's own room laws use. A published package may not export a test file, and no product file crosses.",
+      "scope": "fabrikalfa/app",
+      "specifier": "../../../kalfa/os/src/InstalledRoom.test-support.ts",
+      "to": "kalfa/os"
+    },
+    {
       "from": "kalfa/identity/src/LedgerObject.test.ts",
       "kind": "relative-import-crosses-workspace",
       "reason": "A test law, E1 (ticket 2091): Identity's sign-in runs inside the Ledger object's gateway on the Ledger's stand-in, which only the Ledger's test support builds; no product file crosses.",

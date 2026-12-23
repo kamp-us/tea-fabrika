@@ -40,6 +40,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import { gitSettings } from "./Changes.test-support.ts";
 import { type Builders, editing, NoBuilder, rulesOf } from "./Edits.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { target } from "./SessionFiles.test-support.ts";
 import { agent, project, request } from "./Tracker.test-support.ts";
 import type { tracker } from "./Tracker.ts";
@@ -271,6 +272,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   const looked: string[] = [];
   const hitches: Hitch[] = [];
   const script = {
+    /** The role briefs in the build that the next life runs. */
+    briefs,
     left: good as Left,
     /** How the next turns end. `running` never ends. */
     outcome: { how: "ended", reason: "end_turn" } as Outcome | "running",
@@ -561,7 +564,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         ["other", "v", Program.DeliveryId.make("other"), {}],
         origin,
         { _tag: "prompt", text: "work" },
-        { commit, edits: true },
+        { commit, edits: true, roleBrief: null },
         () => Effect.void,
       )
       .pipe(
@@ -620,6 +623,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       builders,
       tickets: db.host,
       target,
+      briefs: script.briefs,
       rules: {
         first: rulesOf({ commits: { least: commits, most: commits }, tests }),
         fix: rulesOf({ commits: { least: 1, most: fix }, tests: [] }),
@@ -798,6 +802,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     outer,
     files,
     ledger: db.ledger,
+    /** Every row about the files and the role briefs of its sessions. */
+    held: Stream.runCollect(db.ledger.read("session-files/" + project, Revision.make(0))),
     /** The starting commits that jobs took. */
     pins: Stream.runCollect(db.ledger.read("session-files/" + project, Revision.make(0))).pipe(
       Effect.map((all) => all.filter(({ type }) => type === "pinned").map(({ body }) => body)),
