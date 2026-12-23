@@ -24,6 +24,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Equal,
   Layer,
   Logger,
   Option,
@@ -516,11 +517,14 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     return yield* install({
       ledger,
       turns: {
-        status: (reference) =>
+        // As the project does, it tells someone who may not read the room the same as for a turn nobody asked for.
+        status: (_request, reference) =>
           port(
             "status",
             Effect.sync(() =>
-              turns.get(reference)?.asked ? ({ _tag: "ready" } as const) : undefined,
+              script.asker !== "Lost" && turns.get(reference)?.asked
+                ? ({ _tag: "ready" } as const)
+                : undefined,
             ),
           ),
         ask: (request, input) =>
@@ -529,7 +533,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
             Effect.suspend(() => {
               if (script.refusal) return Effect.fail(new TurnRefused({ reason: script.refusal }));
               const { reference } = input as { readonly reference: string };
-              turns.get(reference)!.asked = { request: request.slice(0, 3), input };
+              const turn = turns.get(reference)!;
+              const asked = { request: request.slice(0, 3), input };
+              if (turn.asked && !Equal.equals(turn.asked, asked))
+                return Effect.fail(new TurnRefused({ reason: "changed" }));
+              turn.asked = asked;
               return Effect.succeed(undefined);
             }),
           ),

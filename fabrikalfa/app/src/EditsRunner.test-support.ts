@@ -7,7 +7,7 @@ import * as Repository from "@kalfa/git/Repository";
 import { AgentId, AgentName, Sender } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, PaidTurns, Script, SendDoor, Tree, type TurnHosts } from "@kalfa/os";
+import { BranchHosts, Script, SendDoor, Tree, type TurnHosts } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -240,7 +240,6 @@ export const scene = Effect.gen(function* () {
         authority: {
           verify: () => Result.fail("denied"),
           policy: () => ({ project: "allow" }),
-          outside: PaidTurns.outside,
         },
       },
       (given) => {

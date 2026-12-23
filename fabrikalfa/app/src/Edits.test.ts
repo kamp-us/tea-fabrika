@@ -297,6 +297,35 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// Plants: end a write whose turn the project does not show; give a repeated ask another agent.
+it.effect(
+  "E3 a write that starts again after its asker lost access goes on with the turn it has",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const job = yield* world.job(20);
+      const work = Effect.gen(function* () {
+        const ask = yield* world.open();
+        return yield* yield* ask({ kind: "write", id: "w1", by: job.step, data: world.data });
+      }).pipe(Effect.scoped);
+      world.script.outcome = "running";
+      const first = yield* Effect.forkChild(work);
+      yield* TestClock.adjust("3 seconds");
+      expect(world.paid).toHaveLength(1);
+      yield* Fiber.interrupt(first);
+      world.script.asker = "Lost";
+      const second = yield* Effect.forkChild(work);
+      yield* TestClock.adjust("3 seconds");
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked"]);
+      for (const turn of world.turns.values()) turn.outcome = { how: "ended", reason: "end_turn" };
+      yield* TestClock.adjust("3 seconds");
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
+      world.script.asker = "Live";
+      expect(yield* inTime(Fiber.join(second))).toMatchObject({ _tag: "edited" });
+      expect(world.paid).toHaveLength(1);
+    }).pipe(Effect.scoped),
+);
+
 const other = (id: string) => (id.startsWith("a") ? "b" : "a") + id.slice(1);
 /** Each field of an edit changed alone. */
 const altered = (is: Edit): readonly (readonly [string, Edit])[] => {
