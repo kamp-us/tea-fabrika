@@ -385,7 +385,7 @@ export interface Installation {
   readonly contextOf?: (program: object) => Context.Context<never>;
   /**
    * Called once, before any process starts, with what each program's code runs with outside its process: the answer above, and the clock, the
-   * log and the like, but nothing that starts, sends or writes. A host that shows a process keeps it, for `ProcessLedger.observation` to run
+   * log and the like, but no `Process`, journal or supervisor. A service of the answer still does what it does. A host that shows a process keeps it, for `ProcessLedger.observation` to run
    * the program's outputs with. It can be asked once the registry is open.
    */
   readonly opened?: (given: (program: object) => Context.Context<never>) => void;

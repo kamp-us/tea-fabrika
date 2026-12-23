@@ -63,16 +63,25 @@ export const startsFrom = (
 
 /**
  * What a program's own code runs with when somebody outside its process calls it, as a read of its outputs does: its installation's answer and
- * the clock, the log and the like. Without the parts of a running process it cannot start, send or write, and it gets a scope of its own.
+ * the clock, the log and the like. It gets no part of a running process, also when the answer holds one, and a scope of its own. A service of
+ * the answer still does what it does.
  */
 export const readsWith = (installation: Installation, runtime: Services, program: object) =>
-  startsFrom(
-    installation,
-    Context.omit(AskWait, Journal, Scope.Scope, Supervisor)(runtime),
-    program,
-  )(Context.empty()) as Services;
+  Context.omit(
+    AskWait,
+    EndOwner,
+    Guard,
+    Journal,
+    Recipient,
+    Scope.Scope,
+    Supervisor,
+    Writer,
+  )(startsFrom(installation, runtime, program)(Context.empty()) as Services) as Services;
 
-/** What a life holds that goes on as another version of its program. What the registry gave this life stays. */
+/**
+ * What a life holds that goes on as another version of its program. What the registry gave this life stays, but for its `Writer`: the
+ * supervisor names the new version there.
+ */
 export const goesOnWith = (
   installation: Installation | undefined,
   runtime: Services,
@@ -82,6 +91,6 @@ export const goesOnWith = (
   return (life) =>
     Context.merge(
       start(life),
-      Context.pick(EndOwner, Guard, Recipient, Scope.Scope, Writer)(life),
+      Context.pick(EndOwner, Guard, Recipient, Scope.Scope)(life),
     ) as Services;
 };

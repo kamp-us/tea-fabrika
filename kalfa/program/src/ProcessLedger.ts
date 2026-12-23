@@ -424,7 +424,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       ...(contextOf
         ? { contextOf: (program) => Context.add(contextOf(program), Process, service) }
         : {}),
-      // Whoever reads a program from outside its process gives it no way to start or send.
+      // Code that is read from outside its process gets no `Process` of the runtime.
       ...(opened
         ? { opened: (given) => opened((program) => Context.omit(Process)(given(program))) }
         : {}),
