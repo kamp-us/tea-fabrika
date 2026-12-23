@@ -78,9 +78,24 @@ it.effect.prop(
   depth,
 );
 
-// Plants: ask for the first `asked` row of the whole project; send without a look at the reservation.
+// Plant: look after one use twice at a time.
+it.effect("C1 the same use handed over twice at once is one request with one answer", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(planText());
+    const letter = yield* at.prepare(job, brief);
+    yield* at.prepare(job, brief, letter);
+    expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+    yield* at.until(() => false, 3);
+    expect(place.told).toHaveLength(1);
+    expect(yield* at.counts).toEqual(once);
+  }).pipe(play),
+);
+
+// Plants: send without a look at the reservation; pay for someone who may not write.
 it.effect(
-  "C1 scenario: a job without the ticket's work, or no agent, or no brief, buys nothing",
+  "C1 scenario: a job without the ticket's work, no agent, no brief or no right to write buys nothing",
   () =>
     Effect.gen(function* () {
       const cases = [
@@ -96,6 +111,12 @@ it.effect(
             Effect.sync(() => (place.law.noBrief = true)),
         },
         { why: "changed", change: ({ at }: Begun) => reword(at) },
+        {
+          why: "denied",
+          // They may ask here, but could not record the plan.
+          change: ({ at, place }: Begun & { place: Effect.Success<ReturnType<typeof scene>> }) =>
+            at.right(place.people().asker, "write", "Delete"),
+        },
       ];
       for (const { why, change } of cases)
         yield* Effect.gen(function* () {
@@ -107,6 +128,23 @@ it.effect(
           expect([why, yield* begun.at.counts]).toEqual([why, nothing]);
         }).pipe(play);
     }),
+);
+
+// Plant: tell the reason without saving it.
+it.effect("C1 a request that was told why it bought nothing buys nothing later", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    place.law.noAgent = true;
+    const letter = yield* at.prepare(job, brief);
+    expect(yield* at.finish(letter)).toEqual(blocked("agent"));
+    place.law.noAgent = false;
+    at.planner.state.says = ended(planText());
+    yield* at.prepare(job, brief, letter);
+    yield* at.until(() => false, 6);
+    expect(place.told.map(({ outcome }) => outcome)).toEqual([blocked("agent"), blocked("agent")]);
+    expect(yield* at.counts).toEqual({ turns: 0, messages: 0, ran: 0, parts: 0, plans: 0 });
+  }).pipe(play),
 );
 
 // Plants: read `NoSession` as an end before the asker is checked; count a read that failed as an answer.
@@ -286,7 +324,7 @@ it.effect("C2 trouble that passes ends nothing, and a final no is told as a cut"
   ),
 );
 
-// Plant: tell a sentence for a step that is gone.
+// Plants: tell a sentence for a step that is gone; look for its end for ever.
 it.effect("C2 a stopped job hears nothing and stops looking", () =>
   Effect.gen(function* () {
     const place = yield* scene();
@@ -296,6 +334,9 @@ it.effect("C2 a stopped job hears nothing and stops looking", () =>
     place.law.gone.add(job.worker.id);
     at.planner.state.says = ended(planText());
     yield* at.until(() => false, 5);
+    const { looks } = place.law;
+    yield* at.until(() => false, 5);
+    expect(place.law.looks).toBe(looks);
     expect(at.outcome(letter)).toBeUndefined();
     expect(yield* at.counts).toMatchObject({ turns: 1, parts: 0, plans: 0 });
     expect(at.passed).not.toContain("said");
@@ -415,6 +456,9 @@ it.effect.prop(
               ...(n % 2 ? [{ change: "assign", when }] : []),
             ] as typeof edits,
         ),
+        ...Moment.literals.map(
+          (when, n) => [{ change: n % 2 ? "evidence" : "assign", when }] as typeof edits,
+        ),
       ],
       (edits) =>
         Effect.gen(function* () {
@@ -450,14 +494,27 @@ it.effect.prop(
   depth,
 );
 
+// Plant: compare the words only for a plan.
+it.effect("C3 a question about old words is not asked", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(questionText);
+    place.law.after.set("said", reword(at));
+    expect(yield* at.finish(yield* at.prepare(job, brief))).toEqual(blocked("changed"));
+  }).pipe(play),
+);
+
 // Plants: save the plan without a look at the reservation; look once, before the first part.
 it.effect.prop(
   "C3 a job that lost the ticket writes nothing over a newer plan",
   { stop: Schema.Literals(["said", "answered", "planned", "part"]) },
   () =>
     Effect.forEach(
-      ["said", "answered", "planned", "part"] as const,
-      (stop) =>
+      (["said", "answered", "planned", "part"] as const).flatMap((stop) =>
+        [true, false].map((plans) => ({ stop, plans })),
+      ),
+      ({ stop, plans }) =>
         Effect.gen(function* () {
           const place = yield* scene();
           const { at, job, brief } = yield* place.begin();
@@ -470,20 +527,22 @@ it.effect.prop(
               yield* at.end(job);
               const next = yield* at.start();
               yield* at.hold(next, brief);
+              newer = next.owner.id;
+              if (!plans) return;
               at.planner.state.says = ended(planText("The new plan."));
               const letter = yield* at.prepare(next, brief);
-              newer = letter.id;
               expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
             }),
           );
           const letter = yield* at.prepare(job, brief);
           yield* at.until(() => newer !== undefined && at.outcome(letter) !== undefined);
-          expect([stop, at.outcome(letter)]).toEqual([stop, blocked("lost")]);
-          expect(textOf(yield* at.tickets.brief(1))).toBe(planText("The new plan."));
-          expect((yield* at.counts).plans).toBe(1);
+          expect([stop, plans, at.outcome(letter)]).toEqual([stop, plans, blocked("lost")]);
+          const now = yield* at.tickets.brief(1);
+          if (plans) expect(textOf(now)).toBe(planText("The new plan."));
+          expect((yield* at.counts).plans).toBe(plans ? 1 : 0);
           // It did not even start to save its own, which would make the newer plan look old while that one is saved.
-          const mine = stop === "planned" || stop === "part" ? 2 : 1;
-          expect(yield* at.rows("planned")).toHaveLength(mine);
+          const mine = stop === "planned" || stop === "part" ? 1 : 0;
+          expect(yield* at.rows("planned")).toHaveLength(mine + (plans ? 1 : 0));
         }).pipe(play),
       { discard: true },
     ),
@@ -529,7 +588,7 @@ it.effect("C4 the first answer to a question counts, and a prepared one is free"
   }).pipe(play),
 );
 
-// Plants: ask for a turn; forget the answer; take it for the older of two answers.
+// Plants: ask for a turn; forget the answer.
 it.effect("C4 an answer that needs more thinking is kept for the next job, which pays for it", () =>
   Effect.gen(function* () {
     const place = yield* scene();
@@ -554,6 +613,24 @@ it.effect("C4 an answer that needs more thinking is kept for the next job, which
       expect(prompts[1]).toContain(words);
     // The plan was made with that answer, so it fits as long as the answer stands.
     expect(yield* at.check(later, brief)).toMatchObject({ _tag: "ready" });
+  }).pipe(play),
+);
+
+// Plant: take the older of two answers.
+it.effect("C4 the same question answered again in a later job counts with its latest answer", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief, letter } = yield* begun(place);
+    expect((yield* at.answer(job, letter.id, "vendor")).answer).toEqual(blocked("another"));
+    yield* at.end(job);
+    const later = yield* at.start();
+    yield* at.hold(later, brief);
+    const more = yield* at.prepare(later, brief);
+    expect(yield* at.finish(more)).toEqual(asks);
+    const picked = yield* at.answer(later, more.id, "support");
+    expect(picked.answer).toMatchObject({ _tag: "ready", choice: "support" });
+    const now = yield* at.tickets.brief(1);
+    expect(yield* at.check(later, now)).toMatchObject({ _tag: "ready", plan: now.plan });
   }).pipe(play),
 );
 
@@ -590,6 +667,7 @@ it.effect(
           const { at, ...rest } = yield* begun(place);
           expect([why, (yield* answer(at, rest)).answer]).toEqual([why, blocked(why)]);
           expect([why, (yield* at.counts).plans]).toEqual([why, 0]);
+          expect([why, yield* at.rows("chosen")]).toEqual([why, []]);
         }).pipe(play);
     }),
 );

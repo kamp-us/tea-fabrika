@@ -383,6 +383,8 @@ export const scene = Effect.fnUntraced(function* ({
     /** Processes that are down and may come back. */
     held: new Set<string>(),
     gone: new Set<string>(),
+    /** How often the host asked who may hear an answer. */
+    looks: 0,
     role: { text: "You plan one ticket.", version: "role-1" },
     inputs: { settings: "s1", harness: "claude", model: "opus", effort: "high" },
     /** How many of the project's own reads fail before one answers. */
@@ -492,6 +494,7 @@ export const scene = Effect.fnUntraced(function* ({
     const desk: Desk = {
       ledger,
       asker: Effect.fnUntraced(function* (id) {
+        law.looks++;
         const letter = yield* Effect.option(mine(id));
         if (Option.isNone(letter) || law.gone.has(letter.value.step.id))
           return { _tag: "Gone" } as const;
