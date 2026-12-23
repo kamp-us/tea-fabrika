@@ -3,16 +3,21 @@ import { builtinModules } from "node:module";
 import * as path from "node:path";
 
 import { expect, expectTypeOf, it } from "@effect/vitest";
+import { TreeRefused } from "@kalfa/kernel";
+import { Ledger } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Result, Schema } from "effect";
 import * as esbuild from "esbuild";
 
 import * as config from "./fixtures/config.fab.ts";
 import * as review from "./fixtures/sample/review.fab.ts";
+import { interpreter } from "./InstalledBindings.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import type { PackRefused } from "./Pack.ts";
 import { type Pack, prepare, type ProjectPrograms } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
+import { draws, fixture } from "./Tree.test-support.ts";
+import { Tree } from "./Tree.ts";
 
 const root = path.dirname(import.meta.dirname);
 /** Bundles an entry the way a Worker is bundled, and answers what it still imports and which files it carries. */
@@ -150,4 +155,75 @@ it.effect.each<{
     );
     expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notLoaded });
   }),
+);
+
+// C12. Every read of the rooms may be the one that fails. Plant: leave out a script for any failure.
+it.effect.prop(
+  "C12 property: a storage failure while the scripts load stops the open as a storage failure, and a script that cannot be read is only left out",
+  {
+    ...draws,
+    at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 }))),
+  },
+  ({ at, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const own = version(7);
+      const project = yield* prepare(
+        {
+          packs: [
+            {
+              name: "sample",
+              files: [
+                native("review", review),
+                script(
+                  "land",
+                  "use @config\nfrom . use review\nargs --reviewMaxAge = @config.reviewMaxAge\nreview --age $reviewMaxAge as step",
+                ),
+                script("bad", "from . use absent\nabsent as step"),
+              ],
+            },
+          ],
+          install,
+          config: {
+            file: { version: own, load: Effect.succeed({ ...config, version: own }) },
+            answers: () => Effect.succeed([]),
+          },
+        },
+        limits,
+      );
+      for (const change of project.changes) yield* f.change(change);
+      const tree = yield* f.browser();
+      const source = "from . use config\nsummon config as config";
+      /** Loads the scripts over the project's rooms, where the read with this number fails. */
+      const load = Effect.fnUntraced(function* (failing?: number, ledger = f.ledger) {
+        let reads = 0;
+        const read = <A>(ask: Effect.Effect<A, TreeRefused>) =>
+          Effect.suspend(() =>
+            reads++ === failing ? Effect.fail(new TreeRefused({ reason: "unavailable" })) : ask,
+          );
+        const loaded = project.withScripts({ interpreter: yield* interpreter, source }).pipe(
+          Effect.provideService(Ledger, ledger),
+          Effect.provideService(
+            Tree,
+            Tree.of({
+              open: (path) => read(tree.open(path)),
+              resume: (from) => read(tree.resume(from)),
+              check: (room, access) => read(tree.check(room, access)),
+            }),
+          ),
+        );
+        return { loaded: yield* Effect.result(loaded), reads };
+      });
+      const { loaded, reads } = yield* load();
+      const names = Result.map(loaded, ({ entries }) =>
+        [...entries.keys()].filter((name) => name.startsWith("/packs/")).toSorted(),
+      );
+      expect(names).toEqual(Result.succeed(["/packs/sample/land", "/packs/sample/review"]));
+      const storage = Result.fail(
+        expect.objectContaining({ _tag: "OpenFailed", reason: "storage" }),
+      );
+      expect((yield* load(at % reads)).loaded).toMatchObject(storage);
+      const broken = Ledger.of({ ...f.ledger, transaction: () => Effect.die(new Error("disk")) });
+      expect((yield* load(undefined, broken)).loaded).toMatchObject(storage);
+    }).pipe(Effect.scoped),
 );

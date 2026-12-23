@@ -192,6 +192,36 @@ it.effect.prop(
         expect(yield* ended, "the job ended").toBe(false);
         if (supplied) expect(f.seen.calls).toMatchObject([{ by: "project", role }]);
       }
+      // A called script names the role too, and its caller fills it with a step of its own. So nobody asks the project's line for it.
+      for (const summoned of yes) {
+        const f = yield* lab(draw, {
+          names: programNames,
+          needs: [need],
+          supplied: [role],
+          offering: ["board"],
+          serving: [role],
+          scripts: {
+            inner: `use @${role}\nfrom . use ci\nci as step`,
+            job: `from . use ci, board, inner\nboard as mine\ninner with { ${role}: @mine } as first\nci as own`,
+          },
+          limited: true,
+        });
+        const p = yield* f.open([f.host]);
+        const summons = summoned ? [`summon board as ${role}`] : [];
+        const report = statuses(
+          yield* p.deploy(f.file("first", [...summons, "summon job as job"])),
+        );
+        const { status, reason, actual } = report.get(nameOf("job")) ?? report.get(nameOf(role))!;
+        expect([status, reason, actual?.bindings]).toEqual(["started", undefined, []]);
+        expect((yield* p.wake(actual!))._tag).toBe("accepted");
+        // The caller's own step runs, and what it needs still comes from the project.
+        yield* Effect.repeat(
+          Effect.sync(() => f.seen.calls.length),
+          { until: (n) => n > 0 },
+        );
+        expect(f.seen.inits).toEqual(expect.arrayContaining(["board", "ci"]));
+        expect(f.seen.calls[0]).toMatchObject({ by: "project", role });
+      }
     }).pipe(Effect.scoped),
   // Each run goes through every case.
   { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } },

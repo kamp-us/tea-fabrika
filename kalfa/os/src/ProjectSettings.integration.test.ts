@@ -59,6 +59,7 @@ interface Heard {
 /** One pack with a script that leaves its age to `@config`, and the step that gets it. */
 const programsOf = (heard: Heard[], own = true): ProjectPrograms<ProjectPlace> => {
   const job = Program.make("job", { ...blank, args: { age: Schema.Duration } });
+  const other = Program.make("other", blank);
   // It tells its age again and again, also after a reopen, which runs no init a second time.
   const note = Effect.fnUntraced(function* (at: Heard["at"], age: Duration.Duration) {
     heard.push({
@@ -81,6 +82,10 @@ const programsOf = (heard: Heard[], own = true): ProjectPrograms<ProjectPlace> =
       "land",
       "use @config\nfrom . use job\nargs --reviewMaxAge = @config.reviewMaxAge\njob --age $reviewMaxAge as b",
     ),
+    native("other", {
+      declaration: other,
+      implementation: Program.implement(other, { inputs: {} }),
+    }),
     // For an app without a config of its own: a program that offers the same answer, which nobody ever accepted.
     ...(own ? [] : [native("config", { ...config }, configVersion)]),
   ];
@@ -147,8 +152,8 @@ const until = Effect.fnUntraced(function* (
 const ended = (rows: readonly { readonly type: string }[]) =>
   rows.some(({ type }) => type === "released");
 
-/** The project opened for a member, joined as `host` joins it, with a room prompt that knows `@config` and the pack's scripts. */
-const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
+/** The project opened for a member, joined as `host` joins it. */
+const joined = Effect.fnUntraced(function* (f: Lab, source: string) {
   const rooms = roomsOf(f);
   const installation = yield* rooms.closed(
     f.loaded.withScripts({ interpreter: yield* interpreter, source }),
@@ -171,6 +176,19 @@ const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
   const accepted = yield* f.loaded.answers(f.place);
   const reports = yield* runner.startup!.deploySource(source, accepted);
   const actual = (name: string) => reports.find((report) => report.name === name)?.actual;
+  const wake = (name: string) => {
+    const { id, room } = actual(name)!;
+    const to = { name: nameOf(name), id, room, computer: f.computer.place };
+    return runner.submit(to, delivery("wake-" + name), { _tag: "@wake" });
+  };
+  return { installation, ledger: ledger!, runner, accepted, reports, actual, wake };
+});
+/** That project with a room prompt, which knows `@config` and the pack's scripts. */
+const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
+  const { installation, ledger, runner, accepted, reports, actual, wake } = yield* joined(
+    f,
+    source,
+  );
   const { program, version, room, id } = actual("config")!;
   const to = { name: nameOf("config"), id, room, computer: f.computer.place };
   const { declaration } = installation.entries.get(program)!;
@@ -191,7 +209,7 @@ const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
   /** The process that the prompt's newest line started. */
   const started = Effect.gen(function* () {
     const sent = (yield* runner.find()).filter((row) => row.to.name.startsWith("rooms/")).at(-1)!;
-    yield* until(ledger!, "os/steps", (rows) =>
+    yield* until(ledger, "os/steps", (rows) =>
       rows.some(({ body }) => JSON.stringify(body).includes(sent.send.local)),
     );
     const step = yield* Effect.repeat(runner.step(sent.send), { until: Predicate.isNotUndefined });
@@ -202,8 +220,8 @@ const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
   const help = Effect.fnUntraced(function* (process: string) {
     yield* typed(`help --process ${process}`);
     const { owner, ...to } = yield* started;
-    yield* until(ledger!, ProcessLedger.streamOf(to.name), ended);
-    const seen = yield* ledger!
+    yield* until(ledger, ProcessLedger.streamOf(to.name), ended);
+    const seen = yield* ledger
       .transaction((tx) => ({
         read: ProcessLedger.publications(tx, {
           ...to,
@@ -215,13 +233,8 @@ const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
       .pipe(Effect.flatMap(({ read }) => read));
     return Option.getOrThrow(seen).events.map(({ event }) => event);
   });
-  const wake = (name: string) => {
-    const { id, room } = actual(name)!;
-    const to = { name: nameOf(name), id, room, computer: f.computer.place };
-    return runner.submit(to, delivery("wake-" + name), { _tag: "@wake" });
-  };
   return {
-    ledger: ledger!,
+    ledger,
     startup: runner.startup!,
     reports,
     accepted,
@@ -357,7 +370,10 @@ it.live.prop(
         const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
         const scripts = yield* f.loaded
           .withScripts({ interpreter: yield* interpreter, source })
-          .pipe(Effect.provideService(Tree, reader(ledger, f.project, f.computer.place, chain)));
+          .pipe(
+            Effect.provideService(Ledger, ledger),
+            Effect.provideService(Tree, reader(ledger, f.project, f.computer.place, chain)),
+          );
         const sent = yield* commands(
           runner,
           f.computer,
@@ -438,7 +454,7 @@ it.live.prop(
       yield* f.set(second);
       yield* Effect.gen(function* () {
         const source = start("one", "two");
-        const { ledger, startup, reports, wake, accepted } = yield* opened(f, source);
+        const { ledger, startup, reports, wake, accepted, help } = yield* opened(f, source);
         expect(reports.map(({ name, status }) => [name, status])).toEqual([
           ["config", "running"],
           ["one", "running"],
@@ -447,6 +463,17 @@ it.live.prop(
         expect(reports[1]!.actual!.id).toBe(old);
         yield* wake("two");
         yield* steady(heard, 1);
+        // What a person reads about the old job is what it took then, not what the project says now.
+        const age = (seconds: number) => valueText(Duration.seconds(seconds));
+        for (const [process, seconds] of [
+          ["one", first],
+          ["two", second],
+        ] as const)
+          expect(yield* help(process), process).toMatchObject([
+            {
+              data: { args: [{ value: age(seconds), source: "@config · project file at launch" }] },
+            },
+          ]);
         // The old job's step is the same process, and it still holds the first value.
         while (!heard.some((one) => one.step === step)) yield* Effect.sleep(20);
         const ages = (mine: boolean) =>
@@ -463,6 +490,166 @@ it.live.prop(
         expect(error).toMatchObject({ reason: "conflict" });
         expect(yield* startup.deploy({ ...file, answers: accepted! })).toEqual(once);
       }).pipe(inside(f), Effect.scoped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+const named = "summon config as config";
+const renamed = "summon config as settings";
+const taken = "summon other as config";
+const summon = (name: string, bound = "") => `summon land${bound} as ${name}`;
+const bound = " with { config: @settings }";
+/** A start file whose jobs run `land`. An app without a config of its own accepts no answers, so there each line gives the age. */
+const file = (own: boolean, age: number, ...lines: readonly string[]) =>
+  [
+    `from ${own ? "." : "/packs/sample"} use config`,
+    "from /packs/sample use land, other",
+    ...lines.map((line) => (own ? line : line.replace(" land", ` land --reviewMaxAge ${age}sec`))),
+  ].join("\n");
+const told = ({ reports }: Effect.Success<ReturnType<typeof joined>>) =>
+  reports.map(({ line, status, reason }) => [
+    line.replace(/ --reviewMaxAge \d+sec/u, ""),
+    status,
+    ...(reason ? [reason] : []),
+  ]);
+const nobody =
+  'Nobody supplies the role "config". Add a summon line for @config or bind it with "with".';
+
+// C10. Plant: name the scripts' roles from the start file alone.
+it.live.prop(
+  "C10 property: in a project that never had the name config, a script's line without it is refused by that name, and a line that chooses another one starts",
+  { ...draws, ...values },
+  ({ first, given, second: _second, ...draw }) =>
+    Effect.gen(function* () {
+      // A project with a config of its own, and one whose pack brings it.
+      for (const own of [true, false])
+        for (const lines of [[], [renamed, summon("chosen", bound)]]) {
+          const f = yield* lab(draw, programsOf([], own));
+          yield* byHand(f);
+          yield* f.set(first);
+          const project = joined(f, file(own, given, summon("new"), ...lines));
+          expect(told(yield* project.pipe(inside(f), Effect.scoped))).toEqual([
+            [summon("new"), "refused", nobody],
+            ...lines.map((line) => [line, "started"]),
+          ]);
+        }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+/** The start file's lines before and after a person changes it, while `old` runs, and what a person reads of the others. */
+const changes = [
+  {
+    before: [named],
+    after: [],
+    bound: "",
+    read: [],
+    why: nobody,
+    gone: [named],
+    back: ["started"],
+  },
+  {
+    before: [named],
+    after: [renamed],
+    bound: "",
+    read: [[renamed, "started"]],
+    why: nobody,
+    gone: [named],
+    back: ["started"],
+  },
+  // The process that holds the name keeps it, whatever the line says now. So a new job gets that one.
+  {
+    before: [named],
+    after: [taken],
+    bound: "",
+    read: [[taken, "changed"]],
+    why: undefined,
+    gone: [],
+    back: ["running"],
+  },
+  {
+    before: [renamed],
+    after: [taken],
+    bound,
+    read: [[taken, "started"]],
+    why: 'Role "config" of this script means one program, and @config is not it. What differs: program.',
+    gone: [renamed],
+    back: ["refused", nobody],
+  },
+];
+// C11. Plant: forget what the project's processes hold.
+it.live.prop(
+  "C11 property: a start file that no longer names a script's config leaves its running job at work, and so does the line put back",
+  { ...draws, ...values },
+  ({ first, given, second: _second, ...draw }) =>
+    Effect.gen(function* () {
+      for (const own of [true, false])
+        for (const { before, after, bound, read, why, gone, back } of changes) {
+          const heard: Heard[] = [];
+          const f = yield* lab(draw, programsOf(heard, own));
+          yield* byHand(f);
+          yield* f.set(first);
+          const old = summon("old", bound);
+          yield* Effect.gen(function* () {
+            const project = yield* joined(f, file(own, given, ...before, old));
+            expect(told(project)).toEqual([...before, old].map((line) => [line, "started"]));
+            yield* project.wake("old");
+            yield* steady(heard, 1);
+          }).pipe(inside(f), Effect.scoped);
+          const [{ step }] = heard as [Heard];
+          const ticks = Effect.gen(function* () {
+            heard.length = 0;
+            yield* Effect.repeat(Effect.sleep(20), {
+              until: () => heard.filter((one) => one.step === step).length > 1,
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: "10 seconds",
+                orElse: () =>
+                  Effect.die(new Error(`the job stopped: ${JSON.stringify({ own, after })}`)),
+              }),
+            );
+          });
+          yield* Effect.gen(function* () {
+            const project = yield* joined(f, file(own, given, ...after, old, summon("new")));
+            yield* ticks;
+            expect(told(project)).toEqual([
+              ...read,
+              [old, "running"],
+              [summon("new"), ...(why ? ["refused", why] : ["started"])],
+              ...gone.map((line) => [line, "removed"]),
+            ]);
+          }).pipe(inside(f), Effect.scoped);
+          yield* Effect.gen(function* () {
+            const project = yield* joined(f, file(own, given, ...before, old, summon("new")));
+            yield* ticks;
+            expect(told(project).slice(0, 3)).toEqual([
+              ...[...before, old].map((line) => [line, "running"]),
+              [summon("new"), ...back],
+            ]);
+          }).pipe(inside(f), Effect.scoped);
+        }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 120_000 },
+);
+
+// C13. Plant: forget the names that the project started earlier.
+it.live.prop(
+  "C13 property: a name that the project started earlier keeps its process for a script's new line, also when the start file gives the name to another program",
+  { ...draws, ...values },
+  ({ first, given, second: _second, ...draw }) =>
+    Effect.gen(function* () {
+      for (const own of [true, false]) {
+        const f = yield* lab(draw, programsOf([], own));
+        yield* byHand(f);
+        yield* f.set(first);
+        const reports = (...lines: readonly string[]) =>
+          joined(f, file(own, given, ...lines)).pipe(Effect.map(told), inside(f), Effect.scoped);
+        expect(yield* reports(named)).toEqual([[named, "started"]]);
+        expect(yield* reports(taken, summon("new"))).toEqual([
+          [taken, "changed"],
+          [summon("new"), "started"],
+        ]);
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
