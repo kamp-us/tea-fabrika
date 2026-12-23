@@ -925,16 +925,21 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       step: typeof Process.Id.Type,
       { worked, handed }: Life,
     ) {
+      const isHere = (other: string) => [...handed.values()].includes(other);
       for (;;) {
         const own = (yield* desk.waiting).filter(({ recipient }) => recipient === step);
         const at = own.findIndex((other) => other.id === id);
-        const open = own.slice(0, Math.max(0, at)).filter((other) => !worked.has(other.id));
-        if (open.length === 0) return;
-        const ids = new Set(handed.values());
-        if (!open.some((other) => ids.has(other.id))) {
-          const answers = (yield* desk.answered(step)).filter((use) => !handed.has(use));
-          if (own.filter((other) => !ids.has(other.id)).length <= answers.length) return;
+        const before = own.slice(0, Math.max(0, at));
+        const isOpen = () => before.some((other) => isHere(other.id) && !worked.has(other.id));
+        // The rows say nothing new while this life still works on an earlier one, so they are not read again until it is done.
+        if (isOpen()) {
+          while (isOpen()) yield* Effect.sleep(poll);
+          continue;
         }
+        if (before.every((other) => isHere(other.id))) return;
+        const missing = own.filter((other) => !isHere(other.id));
+        const answers = (yield* desk.answered(step)).filter((use) => !handed.has(use));
+        if (missing.length <= answers.length) return;
         yield* Effect.sleep(poll);
       }
     });
@@ -1047,6 +1052,35 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
   };
 });
 
+/** What the project saved of the checks that its `verify` processes got, and of the answers that they took in. */
+export const checksOn = (
+  ledger: Ledger["Service"],
+  checking: Parameters<typeof acceptedOn>[1],
+): Pick<Desk, "waiting" | "answered"> => ({
+  waiting: acceptedOn(ledger, checking)((message) => Option.isSome(readCheck(message))),
+  answered: (step) =>
+    ledger
+      .transaction((tx) => ({
+        // What a transaction gives may not be an Effect itself.
+        journal: sentTo(tx, checking).sent.find(({ to }) => to.id === step)?.to.journal,
+      }))
+      .pipe(
+        Effect.flatMap(({ journal }) => journal ?? Effect.succeedNone),
+        Effect.map(
+          Option.match({
+            onNone: () => [],
+            // The journal lists an answer as the step that took it in, and not among the inputs.
+            onSome: ({ turns }) =>
+              turns.flatMap(({ answer }) =>
+                Option.toArray(
+                  Option.map(readVerified(answer.cmd.message), ({ data }) => data.token.id),
+                ),
+              ),
+          }),
+        ),
+      ),
+});
+
 /** Runs both programs on this app's builders and its own Git. */
 export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
@@ -1070,28 +1104,7 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
         turns: host.turns(hosts),
         asker: (name, version) =>
           askers(host.ledger, { project, place: computer }, { name, version }),
-        waiting: acceptedOn(host.ledger, checking)((message) => Option.isSome(readCheck(message))),
-        answered: (step) =>
-          host.ledger
-            .transaction((tx) => ({
-              // What a transaction gives may not be an Effect itself.
-              journal: sentTo(tx, checking).sent.find(({ to }) => to.id === step)?.to.journal,
-            }))
-            .pipe(
-              Effect.flatMap(({ journal }) => journal ?? Effect.succeedNone),
-              Effect.map(
-                Option.match({
-                  onNone: () => [],
-                  // The journal lists an answer as the step that took it in, and not among the inputs.
-                  onSome: ({ turns }) =>
-                    turns.flatMap(({ answer }) =>
-                      Option.toArray(
-                        Option.map(readVerified(answer.cmd.message), ({ data }) => data.token.id),
-                      ),
-                    ),
-                }),
-              ),
-            ),
+        ...checksOn(host.ledger, checking),
         bind: host.bind,
         jobOf: host.jobOf,
       })({ edit: writing, verify: checking }),

@@ -2316,7 +2316,7 @@ const DEAD: readonly {
     next: { _tag: "verified" },
   },
   {
-    what: "its process has ended",
+    what: "its process turned it away",
     dies: (world) => Effect.sync(() => world.script.ended.add("c1")),
     next: { _tag: "verified" },
   },
@@ -2391,7 +2391,7 @@ it.effect.each([
     }).pipe(Effect.scoped),
 );
 
-// Law V7. Plant: take a check as over once its outcome is saved or told to nobody.
+// Law V7. Plant: wait for no check that this life was not handed.
 it.effect.each([
   { what: "yes", no: false },
   { what: "no", no: true },
@@ -2409,6 +2409,7 @@ it.effect.each([
       world.script.asker = "Live";
       const next = yield* at.startCheck("c2", edits[1]!);
       yield* settle;
+      expect(next.pollUnsafe()).toBeUndefined();
       const again = yield* at.startCheck("c1", first);
       expect(yield* at.end(again)).toMatchObject(no ? failed("other") : { _tag: "verified" });
       expect(yield* at.end(next)).toMatchObject({ _tag: "verified" });
