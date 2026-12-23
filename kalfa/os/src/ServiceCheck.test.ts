@@ -15,7 +15,7 @@ import { decisions, facts } from "./RoomFlow.test-support.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { id, read } from "./Send.test-support.ts";
-import { activate, words } from "./ServiceCheck.test-support.ts";
+import { activate, summon as serving, words } from "./ServiceCheck.test-support.ts";
 import { summoned } from "./StartLedger.ts";
 import {
   both,
@@ -67,7 +67,8 @@ it.effect.prop(
       yield* activate(f.ledger, at, "gone", "from . use config");
       yield* no(words.missing("own"));
       status(yield* p.line(line("own", "chosen", "named")), "accepted");
-      yield* activate(f.ledger, at, "back", config + "own");
+      // A line counts once its process runs.
+      yield* serving(f, "back", { own: [] });
       status(yield* p.line("named as next"), "accepted");
       expect(yield* decisions(f.ledger, 2)).toMatchObject([
         { result: { _tag: "started" } },
@@ -93,10 +94,11 @@ it.effect.prop(
       const at = { project: f.project, root: f.root, place: f.computer };
       const p = yield* f.prompt({});
       for (const [i, name] of names.entries()) {
-        yield* activate(f.ledger, at, "only" + i, config + name);
+        yield* serving(f, "only" + i, { [name]: [] });
         expect(yield* p.line("named as job")).toMatchObject(refused(words.missing(names[1 - i]!)));
       }
       expect(yield* f.sends).toEqual([]);
+      // Both run by now, each from a line that the last file did not have beside the other's.
       yield* activate(f.ledger, at, "both", names.map((name) => config + name).join("\n"));
       status(yield* p.line("named as job"), "accepted");
       const filled = yield* lab(draw, {
@@ -190,7 +192,6 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* lab(draw, undefined, { role: "own", switches: true });
-      const at = { project: f.project, root: f.root, place: f.computer };
       const host = yield* projectHost(
         f.ledger,
         { project: f.project, place: f.computer },
@@ -232,8 +233,9 @@ it.effect.prop(
         expect(yield* read(f.ledger, "os/prepared")).toEqual([]);
       });
       yield* no(words.missing("own"));
-      yield* activate(f.ledger, at, "named", config + "own");
+      const { own } = yield* serving(f, "named", { own: [] });
       expect(yield* typed).toMatchObject({ _tag: "dispatch" });
+      yield* f.stop(own!.to.name);
       yield* f.serve("own");
       const rows = (yield* read(f.ledger, "os/prepared")).length;
       expect(yield* typed).toMatchObject(refused(words.taken("own")));

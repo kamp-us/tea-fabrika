@@ -50,6 +50,7 @@ const text = (role: string) =>
  * A room host with a script, its native step, a service that serves the step and one that does not. With `named`, a second
  * script of that source with a step named `pull`, whose project names the serving service for the roles. `called` has the
  * scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
+ * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -60,7 +61,7 @@ export const lab = Effect.fnUntraced(function* (
     /** `pull` takes an age, the serving service answers one too, as `/etc/config` would, and so does a third kind, `urgent`. */
     readonly ages?: boolean;
   },
-  { role = draw.order ? "changes" : "own", switches = false } = {},
+  { role = draw.order ? "changes" : "own", switches = false, supplies = true } = {},
 ) {
   const ages = named?.ages ?? false;
   // A step for each script, so the two plans share no program.
@@ -171,16 +172,17 @@ export const lab = Effect.fnUntraced(function* (
       ...rooms,
       canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
     });
-    const registry = yield* rooms
-      .recover(p.sendFrom, p.scripts)
-      .pipe(
-        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-        Effect.provideService(RemoteLedger, runner),
-        Effect.provideService(Tree, sources),
-        Effect.provideService(ScriptHost, p.scripts),
-        Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
-        Scope.provide(scope),
-      );
+    const registry = yield* rooms.recover(p.sendFrom, p.scripts).pipe(
+      Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+      Effect.provideService(RemoteLedger, runner),
+      Effect.provideService(Tree, sources),
+      Effect.provideService(ScriptHost, p.scripts),
+      Effect.provideService(Watch, {
+        contract: supplies ? watch : { ...watch, version: "0" as "1" },
+        call: Effect.succeed,
+      }),
+      Scope.provide(scope),
+    );
     return { p, unchecked, down, lacking, registry, rooms, scope };
   });
   let live = yield* open;
@@ -194,6 +196,7 @@ export const lab = Effect.fnUntraced(function* (
     name: string,
     kind: keyof typeof kinds = "listener",
     room = "public",
+    request = name + count++,
   ) {
     const { program, declaration, version } = kinds[kind];
     const child = {
@@ -204,11 +207,14 @@ export const lab = Effect.fnUntraced(function* (
       role: "root" as const,
     };
     const caller = { name: "root", pid: Process.Pid.make("root") };
-    const answer = started(
-      yield* live.registry.start(child, { root: top, caller, id: name + count++ }),
-    );
+    const answer = started(yield* live.registry.start(child, { root: top, caller, id: request }));
     const to = { name: child.name, id: answer.id!, room, computer: f.computer };
     return { to, declaration, version, registration: Program.binding(program).name };
+  });
+  /** What a start file's line calls one of these services. */
+  const kindOf = (kind: keyof typeof kinds) => ({
+    registration: Program.binding(kinds[kind].program).name,
+    version: kinds[kind].version,
   });
   type Binding = Effect.Success<ReturnType<typeof serve>>;
   const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -321,6 +327,15 @@ export const lab = Effect.fnUntraced(function* (
       caller: { name: "root", pid: Process.Pid.make("root") },
       id: "stop-" + name,
     });
+  /** End a job of the room, as its flow does. */
+  const end = Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
+    const caller = yield* ledger.transaction((tx) => {
+      const flow = Result.getOrThrow(ProcessLedger.registration(tx, name)).holder!.parent!.process;
+      const { life } = Result.getOrThrow(ProcessLedger.registration(tx, Process.Name.make(flow)));
+      return { name: flow, pid: life.started!.pid };
+    });
+    return yield* live.registry.terminateChild(name, { caller, id: "end-" + name });
+  });
   /** Wait for the first entry of a stream. */
   const appended = Effect.fnUntraced(function* (stream: string) {
     while ((yield* read(ledger, stream)).length === 0) yield* ledger.wait(stream, Revision.make(0));
@@ -359,6 +374,7 @@ export const lab = Effect.fnUntraced(function* (
     host,
     prompt,
     serve,
+    kindOf,
     select,
     change,
     reopen,
@@ -370,6 +386,7 @@ export const lab = Effect.fnUntraced(function* (
     sends,
     appended,
     stop,
+    end,
   };
 });
 export const line = (role: string, actor: string, program = "task") =>
