@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { NodeServices } from "@effect/platform-node";
-import { expect, it } from "@effect/vitest";
+import { beforeAll, expect, it } from "@effect/vitest";
 import { source } from "@kalfa/fabrika";
 import { Listing, Tree } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -13,11 +13,19 @@ import { Digest } from "effect/crypto";
 const load = createRequire(import.meta.url);
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
+let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+beforeAll(async () => {
+  pack = await Effect.runPromise(
+    buildPacks("es2022").pipe(
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+    ),
+  );
+});
+
 it.effect(
   "P8 R1 V8 scenario: mounted pickup uses read_ticket and reserve, and settle verifies before it records",
   () =>
     Effect.gen(function* () {
-      const pack = yield* buildPacks("es2022");
       const fs = yield* FileSystem.FileSystem;
       const rooms = new Map([["packs", "/packs"]]);
       const listings = new Map<string, typeof Listing.Type>();
@@ -70,6 +78,26 @@ it.effect(
       ]);
       expect(Object.keys(pickup.declaration.events).sort()).toEqual(["blocked", "held"]);
       expect(pickup.source).toContain("reserve --work land");
+      // B3. Plants: give `plan_work` a fifth event; make its `by` text.
+      const inner = yield* Script.prepare(pack, root + "/work", "plan").pipe(
+        Effect.provideService(Tree, tree),
+      );
+      expect(inner.children.map((child) => child.registration)).toEqual([root + "/work/plan_work"]);
+      expect(Object.keys(inner.declaration.events).sort()).toEqual([
+        "needs_plan",
+        "ready",
+        "stopped",
+      ]);
+      const plan = yield* Script.prepare(pack, root, "plan").pipe(
+        Effect.provideService(Tree, tree),
+      );
+      expect(plan.children.map((child) => child.registration)).toEqual([
+        root + "/work/pickup",
+        root + "/work/plan",
+      ]);
+      expect(Object.keys(plan.declaration.args)).toEqual(["ticket", "by"]);
+      expect(Object.keys(plan.declaration.inputs)).toEqual(["answer"]);
+      expect(Object.keys(plan.declaration.events).sort()).toEqual(["ready", "stopped"]);
       const settle = yield* Script.prepare(pack, root + "/work", "settle").pipe(
         Effect.provideService(Tree, tree),
       );
@@ -120,4 +148,39 @@ it.effect(
         load(fileURLToPath(new URL("ci.fab.ts", source))).declaration,
       );
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
+const { scene }: typeof import("./PlanWork.test-support.ts") = load("./PlanWork.test-support.ts");
+// Plants: give `plan_work` a fifth event; make its `by` text.
+it.effect(
+  "B3 scenario: a typed plan takes @scribe, and a typed answer reaches the planner's question and ends in the plan",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const f = yield* scene(dir + "/project.db", pack);
+      expect(yield* f.type("from /packs/fabrika use plan")).toMatchObject({ _tag: "local" });
+      expect(yield* f.type("plan --ticket 7 --by scribe as p7", "text")).toMatchObject({
+        _tag: "refused",
+      });
+      expect(yield* f.type("plan --ticket 7 --by @scribe as p7", "start")).toMatchObject({
+        _tag: "accepted",
+      });
+      const [asks] = yield* f.published("asks");
+      expect(f.asked).toMatchObject([
+        { args: { ticket: 7, by: { name: "scribe" } }, brief: { ticket: 7 } },
+      ]);
+      expect(asks).toMatchObject({ id: f.asked[0]!.id, question: "Where does Help go?" });
+      for (const _ of [1, 2])
+        expect(yield* f.type("@p7 answer --choice support", "answer")).toMatchObject({
+          _tag: "accepted",
+        });
+      // `plan_work`, the script around it and the typed script each say it once.
+      const ready = yield* f.published("ready", 3);
+      expect(f.chosen).toMatchObject([{ question: f.asked[0]!.id, choice: "support" }]);
+      expect(ready).toHaveLength(3);
+      for (const data of ready) expect(data).toMatchObject({ plan: f.plan });
+      expect(ready.filter((data) => "answered" in Object(data))).toMatchObject([
+        { answered: { question: f.asked[0]!.id, choice: "support" } },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
