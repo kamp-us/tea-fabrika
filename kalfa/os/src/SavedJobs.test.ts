@@ -1,16 +1,15 @@
 // The laws of ticket 4298 for saved jobs: a record that only one job needs holds that job, and the project opens.
 import { expect, it } from "@effect/vitest";
-import type { Entry, Ledger } from "@kalfa/ledger";
+import { BadRow, type Entry, type Ledger } from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Record, Schema, Stream } from "effect";
+import { Effect, Record, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, statuses } from "./ProjectStart.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
-import { installation } from "./Versions.ts";
 
 /** Every run goes through every case of its law, so a few are enough. */
 const each = { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } };
@@ -228,84 +227,125 @@ const unread: Readonly<Record<string, (body: Body) => Schema.Json>> = {
   "a version that is no digest": (body) => ({ ...body, version: "7" }),
   "another kind of row": (body) => ({ ...body, _tag: "code.none" }),
 };
-// Plants: skip the row; hold the room alone; read these rows when no line needs them.
-it.effect.prop(
-  "SJ5 property: while a line waits for a version that is not here, a bad row in the history of what was here refuses the open and answers nothing, and with no such line the project opens",
-  draws,
-  Effect.fnUntraced(function* (draw) {
-    const f = yield* lab(draw, { names: ["board", "ci"] });
-    const gone = (yield* f.another(["board"], [])).installation;
-    const lines = ["summon board as good"];
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const p = yield* f.open();
-        yield* p.deploy(f.file("one", lines));
-        yield* p.job("ci", "late");
-      }),
-    );
-    const all = yield* f.history(f.ledger);
-    const mail = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
-    const accepted = all.find((row) => row.stream === "os/sends" && row.position > mail.position)!;
-    const ledger = yield* f.cut(f.ledger, accepted.position);
-    const loads = (yield* read(ledger, "os/code")).filter((row) => row.type === "code.loaded");
-    const own = loads.find((row) => (row.body as Body)["registration"] === "/packs/sample/ci")!;
-    /** The row of the version that is missing, and one of another program. */
-    const damage = [own, loads.find((row) => row !== own)!].flatMap(({ id }) =>
-      Object.entries(unread).map(([kind, edit]) => {
-        const met: Ledger["Service"] = {
-          ...ledger,
-          read: (...args) =>
-            Stream.map(ledger.read(...args), (row) =>
-              row.stream === "os/code" && row.id === id
-                ? { ...row, body: edit(row.body as Body) }
-                : row,
-            ),
-        };
-        return { kind, met };
-      }),
-    );
-    /** Every row but the list of what is installed, which each open writes before it reads the jobs. */
-    const saved = Effect.map(f.history(ledger), (rows: Entry[]) =>
-      rows.filter((row) => row.type !== "code.loaded"),
-    );
-    const answers = Effect.map(read(ledger, "os/steps"), (rows) =>
-      rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
-    );
-    const before = yield* saved;
-    for (const { kind, met } of damage) {
-      const open = Effect.andThen(
-        f.open([f.guest], met, false, gone),
+// Plants: refuse the open; skip the row; read these rows when no line needs them; let one that the Ledger cannot read stop the open.
+for (const was of ["once here", "never here"])
+  it.effect.prop(
+    `SJ5 property: a line whose version is not here waits as it was saved while a row of what was here does not read, and the project opens and works. Once every row reads, or the version is back, it is settled as for a version that was ${was}`,
+    draws,
+    Effect.fnUntraced(function* (draw) {
+      const f = yield* lab(draw, { names: ["board", "ci"] });
+      const gone = (yield* f.another(["board"], [])).installation;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open();
+          yield* p.deploy(f.file("one", ["summon board as good"]));
+          yield* p.job("ci", "late");
+        }),
+      );
+      const all = yield* f.history(f.ledger);
+      const mail = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
+      const accepted = all.find(
+        (row) => row.stream === "os/sends" && row.position > mail.position,
+      )!;
+      // Every history is made before the clock moves.
+      const copyOf = f.cut(f.ledger, accepted.position, undefined, (row: Entry) => {
+        const text = JSON.stringify(row.body);
+        return was === "never here" && row.stream === "os/code"
+          ? (JSON.parse(text.replaceAll("/packs/sample/ci", "/packs/sample/none")) as Schema.Json)
+          : row.body;
+      });
+      const [ledger, spare] = [yield* copyOf, yield* copyOf];
+      const loads = (yield* read(ledger, "os/code")).filter((row) => row.type === "code.loaded");
+      const own = loads.find(({ body }) =>
+        ["/packs/sample/ci", "/packs/sample/none"].includes(
+          (body as Body)["registration"] as string,
+        ),
+      )!;
+      /** The same history while this row does not read, for this kalfa or for its Ledger. */
+      const met = (
+        source: Ledger["Service"],
+        id: Entry["id"],
+        edit?: (body: Body) => Schema.Json,
+      ): Ledger["Service"] => ({
+        ...source,
+        read: (...args) =>
+          Stream.mapEffect(source.read(...args), (row) =>
+            row.stream !== "os/code" || row.id !== id
+              ? Effect.succeed(row)
+              : edit
+                ? Effect.succeed({ ...row, body: edit(row.body as Body) })
+                : Effect.fail(new BadRow({ cause: Redacted.make("not JSON") })),
+          ),
+      });
+      const turn = Effect.andThen(
+        TestClock.adjust(recheck),
         Effect.repeat(Effect.yieldNow, { times: 100 }),
       );
-      const opened = yield* Effect.exit(Effect.scoped(open));
-      expect(yield* answers, kind).toEqual([]);
-      expect(yield* saved, kind).toEqual(before);
-      expect(yield* Effect.flip(opened), kind).toMatchObject({
-        _tag: "StartupFailed",
-        reason: "history",
-      });
-    }
-    const { inspect } = installation(gone.programs, gone.versions);
-    expect(yield* Effect.flip(inspect(damage[0]!.met))).toMatchObject({ reason: "history" });
-    // The version is back, so the line starts. After that its job names the version itself, here or not.
-    for (const build of [undefined, gone])
-      for (const [n, { kind, met }] of damage.entries()) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const p = yield* f.open([f.guest], met, false, build);
-            const reports = statuses(yield* p.deploy(f.file((build ? "gone" : "back") + n, lines)));
-            expect(reports.get(nameOf("good")), kind).toMatchObject({ status: "running" });
-            expect(p.rooms.installed.unreadable()).toEqual([]);
-            yield* Effect.repeat(Effect.andThen(Effect.yieldNow, answers), {
-              until: (found) => found.length > 0,
-            });
-            expect(yield* answers, kind).toEqual(["started"]);
-          }),
+      const answersOf = (source: Ledger["Service"]) =>
+        Effect.map(read(source, "os/steps"), (rows) =>
+          rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
         );
-      }
-  }, Effect.scoped),
-  each,
-);
+      const until = Effect.fnUntraced(function* (source: Ledger["Service"], answers: number) {
+        for (let left = 50; left > 0 && (yield* answersOf(source)).length < answers; left--)
+          yield* turn;
+      });
+      /** All that is saved about the line. */
+      const line = Effect.forEach([mail.stream, "os/sends", "os/steps"], (stream) =>
+        read(ledger, stream),
+      );
+      const before = yield* line;
+      let opens = 0;
+      const damage = [...Object.entries(unread), ["a row its Ledger cannot read"] as const];
+      // The row of the version itself, then one of another program.
+      for (const { id } of [own, loads.find((row) => row !== own)!])
+        for (const [kind, edit] of damage)
+          for (const _ of [1, 2]) {
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const p = yield* f.open([f.guest], met(ledger, id, edit), false, gone);
+                const lines = ["summon board as good", "summon board as more"];
+                const reports = statuses(yield* p.deploy(f.file("open" + opens++, lines)));
+                for (const name of ["good", "more"])
+                  expect(["started", "running"], kind).toContain(reports.get(nameOf(name))?.status);
+                expect(p.rooms.installed.unreadable()).toEqual([]);
+                yield* Effect.repeat(turn, { times: 5 });
+              }),
+            );
+            expect(yield* line, kind).toEqual(before);
+          }
+      // Every row reads again, and the version is still not here.
+      const settled = was === "never here" ? ["refused"] : [];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* f.open([f.guest], ledger, false, gone);
+          yield* Effect.repeat(turn, { times: 5 });
+          yield* until(ledger, settled.length);
+        }),
+      );
+      expect(yield* answersOf(ledger)).toEqual(settled);
+      // The version is back while a row still does not read. Nothing needs these rows now, so they are not read.
+      const looked: string[] = [];
+      const last = was === "never here" ? spare : ledger;
+      const damaged = met(last, own.id);
+      const back: Ledger["Service"] = {
+        ...damaged,
+        read: (stream, ...rest) =>
+          Stream.suspend(() => {
+            looked.push(stream);
+            return damaged.read(stream, ...rest);
+          }),
+      };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* f.open([f.guest], back);
+          yield* until(last, 1);
+        }),
+      );
+      expect(yield* answersOf(last)).toEqual(["started"]);
+      expect(looked).not.toContain("os/code");
+    }, Effect.scoped),
+    each,
+  );
 
 // Plant: answer a line as soon as one version it names is here.
 it.effect.prop(
