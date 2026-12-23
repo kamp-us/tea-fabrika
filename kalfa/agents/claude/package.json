@@ -1,0 +1,7 @@
+{
+  "name": "claude-agent-acp-image",
+  "private": true,
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.109.1"
+  }
+}

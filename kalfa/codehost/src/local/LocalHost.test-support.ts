@@ -144,9 +144,14 @@ interface Pause {
   readonly resume: Deferred.Deferred<void>;
 }
 
-/** Something that happens between two Git calls: `run` runs once, as soon as `at` calls have ended. */
+/**
+ * Something that happens between two Git calls: `run` runs once, as soon as `at` calls have ended, or just before call number `at` begins.
+ * The host's work on its rows sits between the two. A `run` that dies kills what made the call.
+ */
 interface Cut {
   readonly at: number;
+  /** `after` unless said. */
+  readonly moment?: "before" | "after";
   readonly run: Effect.Effect<void>;
 }
 
@@ -189,10 +194,13 @@ const watched = (
 ): Repository.Repository["Service"] => {
   const gate = Effect.suspend(() => (box.current.turns ? Effect.yieldNow : Effect.void));
 
-  /** Runs the cut when `at` calls have ended. What it runs is never cut itself. */
-  const cutAt = (at: number) =>
+  /** Runs the cut of this moment. What it runs is never cut itself. */
+  const cutAt = (moment: "before" | "after", at: number) =>
     Effect.suspend(() => {
-      const cut = Option.filter(box.current.cut, (each) => each.at === at);
+      const cut = Option.filter(
+        box.current.cut,
+        (each) => each.at === at && (each.moment ?? "after") === moment,
+      );
 
       if (Option.isNone(cut)) {
         return Effect.void;
@@ -205,9 +213,12 @@ const watched = (
   const counted = <A, E, R>(name: string, call: Effect.Effect<A, E, R>) =>
     Effect.suspend(() => {
       box.calls.push(name);
-      const ended = box.calls.length;
+      const at = box.calls.length;
 
-      return Effect.flatMap(Effect.exit(call), (exit) => Effect.andThen(cutAt(ended), exit));
+      return Effect.andThen(
+        cutAt("before", at),
+        Effect.flatMap(Effect.exit(call), (exit) => Effect.andThen(cutAt("after", at), exit)),
+      );
     });
 
   const answers: Repository.Repository["Service"] = {
@@ -397,6 +408,7 @@ export type Host =
   | CodeHost.OpenWriter
   | CodeHost.PostCheckWriter
   | CodeHost.QueueWriter
+  | CodeHost.WithdrawWriter
   | Local.PatchSets
   | Local.Queue
   | Local.RefRules
@@ -408,8 +420,11 @@ export const localSettings = (
   pollInterval = "1 second",
 ): Local.Options["settings"] => ({ ...settings, pollInterval });
 
-/** A local host over the world in context: build it again over the same world to reopen it. */
-export const host = (settings: Local.Options["settings"]): Layer.Layer<Host, never, World> =>
+/** A local host over the world in context: build it again over the same world to reopen it, or to open it as another account. */
+export const host = (
+  settings: Local.Options["settings"],
+  writer = bot,
+): Layer.Layer<Host, never, World> =>
   Layer.unwrap(
     World.use((held) =>
       Effect.succeed(
@@ -418,7 +433,7 @@ export const host = (settings: Local.Options["settings"]): Layer.Layer<Host, nev
           repositories: new Map(
             [...held.repositories].map(([path, each]) => [path, each.repository]),
           ),
-          writer: bot,
+          writer,
           settings,
         }),
       ),
