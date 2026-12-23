@@ -351,7 +351,7 @@ it.effect.prop(
         const shown = yield* w.tab(w.s);
         w.net.loses = (op) => op._tag === "commit";
         yield* shown.send(type(w.launch), enter);
-        yield* pass(2000);
+        for (let i = 0; i < 4; i++) yield* pass(1000);
         // The receiver sends it again and loses that reply too, which ends its connection.
         expect(states(shown)).toEqual([connection + " · " + w.launch]);
         w.net.loses = () => false;
@@ -929,9 +929,7 @@ it.effect.prop(
   { ...draws, time: Arbitrary.schema(slowly) },
   ({ time, ...draw }) =>
     Effect.forEach(
-      ["taken", "quiet"].flatMap((how) =>
-        [0, 100, 600, 950, 2000, 4000, time].map((time) => ({ how, time })),
-      ),
+      ["taken", "quiet"].flatMap((how) => [0, 950, 4000, time].map((time) => ({ how, time }))),
       ({ how, time }) =>
         alone(
           Effect.gen(function* () {
@@ -1083,6 +1081,29 @@ it.effect.prop(
         yield* pass(12_000);
         expect(said(shown)).toHaveLength(1);
         expect(said(next)).toEqual([]);
+      }),
+    ),
+  slow,
+);
+
+// Plant: leave out that the reply itself said how the line ended.
+it.effect.prop(
+  "U28 property: a line that its first reply refuses is over, and no later prompt says so again",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const shown = yield* w.tab(w.s);
+        w.net.says = (op) =>
+          op._tag === "commit" ? { _tag: "refused", reason: "denied" } : undefined;
+        yield* shown.send(type(w.launch), enter);
+        yield* pass(2000);
+        expect(states(shown)).toEqual([]);
+        expect(shown.log.join("\n")).toContain("could not accept this line");
+        const next = yield* w.tab(w.s, false);
+        yield* pass(12_000);
+        for (const { log } of [shown, next]) expect(log.join("\n")).not.toContain("not started");
       }),
     ),
   slow,

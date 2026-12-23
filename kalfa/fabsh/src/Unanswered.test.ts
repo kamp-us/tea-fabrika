@@ -5,8 +5,19 @@ import { Arbitrary, Effect, Queue, Stream } from "effect";
 import { CliOutput } from "effect/cli";
 import { TestClock } from "effect/testing";
 
+import type { Row } from "./internal/Rows.ts";
 import { from, integer } from "./Line.test-support.ts";
-import { enter, notice, open, strip, type } from "./terminal.test-support.ts";
+import {
+  back,
+  enter,
+  eof,
+  escape,
+  large,
+  notice,
+  open,
+  strip,
+  type,
+} from "./terminal.test-support.ts";
 import type { RoomFrame, Sent } from "./terminal.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 12, full: 60 }) } };
@@ -189,6 +200,53 @@ it.effect.prop(
       yield* TestClock.adjust(2000);
       yield* settle;
       expect(strip(s.output.at(-1)!)).not.toMatch(/sending|sent,/u);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: count a line as printed when it arrives; when a frame was written over it; when the prompt closed first.
+it.effect.prop(
+  "U27 property: the host hears that a line is printed only from the frame that has it, and never when the prompt closed first",
+  { cover: from("look-back", "no size", "none", "closed"), kind: from("start", "launch") },
+  ({ cover, kind }) =>
+    Effect.gen(function* () {
+      const printed: string[] = [];
+      const said = "land not started";
+      let at = 0;
+      const s: Effect.Success<ReturnType<typeof open>> = yield* open(
+        () => Effect.never,
+        {},
+        {},
+        undefined,
+        {
+          printed: (ids) =>
+            Effect.sync(() => {
+              at = s.output.length;
+              printed.push(...ids);
+            }),
+        },
+      );
+      yield* settle;
+      if (cover === "look-back") yield* s.send(back);
+      if (cover === "no size") yield* s.resize({ columns: 0, rows: 0 });
+      // The line that was sent keeps the prompt open for its reply.
+      if (cover === "closed") yield* s.send(type("land"), enter, eof);
+      yield* settle;
+      const row = { ...notice("r1", "failed"), _tag: "request", text: said, reader: "a" } as const;
+      const start = { id: "s", source: "land", since: 0, text: word, end: { text: said } };
+      yield* s.show(
+        kind === "start" ? { sent: [start] } : { sent: [], lines: [row as unknown as Row] },
+      );
+      yield* settle;
+      if (cover !== "none") {
+        expect(printed).toEqual([]);
+        if (cover === "closed") return;
+        if (cover === "look-back") yield* s.send(escape);
+        else yield* s.resize(large);
+        yield* settle;
+      }
+      expect(printed).toEqual([kind === "start" ? "s" : "r1"]);
+      expect(strip(s.output.slice(0, at).join(""))).toContain(said);
     }).pipe(Effect.scoped),
   depth,
 );
