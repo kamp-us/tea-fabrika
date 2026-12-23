@@ -129,6 +129,8 @@ export interface Look {
   readonly work: Work;
   readonly programs: Map<string, ReturnType<typeof readProgram>>;
   readonly jobs: Map<string, Job | undefined>;
+  /** Jobs to read as if they were over. */
+  readonly over?: readonly Id[];
 }
 export const lookWith = (work: Work): Look => ({
   work: { ...work },
@@ -420,7 +422,7 @@ export const jobOf = (
     const contract = program && host.contractOf(program);
     if (!contract) return undefined;
     const { process, id } = start;
-    if (standingOf(registered(tx, { name: process, id }), id) === "gone")
+    if (look.over?.includes(id) || standingOf(registered(tx, { name: process, id }), id) === "gone")
       return { start, process: id, paths: linesOver(contract.paths) };
     const launch = Option.getOrUndefined(Lent(start.args));
     const lines = launch && scriptLines(tx, host, contract, launch.borrowed, look);
@@ -568,27 +570,34 @@ const loopWith = (
   // The job waits for a program that this host lacks.
   if (!lines) return undefined;
   if (Result.isFailure(lines)) return lines.failure;
-  const { paths } = lines.success;
   const behind = followed(look);
   const near = beside(tx, host, given, look);
   // A script that was lent and has not begun to listen yet is not among those.
   const early = behind.filter((job) => near.jobs.every((one) => one.process !== job.process));
   const bindings = new Map(given.map(({ role, id }) => [role, id]));
-  const judge = (existing: readonly Connection[]) =>
-    checkWithin(paths, { bindings, existing: [...early, ...existing] }, look.work);
-  /** The check as if only these jobs ran. A typed line to a job ends with it. */
-  const check = (jobs: readonly Job[]) => {
-    const over = near.jobs.flatMap((one) => (jobs.includes(one) ? [] : [one.start.id]));
-    return judge([...jobs, ...typedIn(near, { over })]);
+  const all = [...early, ...near.jobs];
+  /** The check as if only these jobs ran. The others are read as over, and a typed line to one ends with it. */
+  const check = (jobs: readonly Job[], typed = true) => {
+    const over = all.flatMap((one) => (jobs.includes(one) ? [] : [one.start.id]));
+    const next = over.length ? { ...lookWith(look.work), work: look.work, over } : look;
+    const checked = () => {
+      const read = scriptLines(tx, host, contract, lent, next) ?? lines;
+      const running = jobs.flatMap((one) => jobOf(tx, host, one.start, next) ?? []);
+      const existing = [...running, ...(typed ? typedIn(near, { over }) : [])];
+      return Result.flatMap(read, ({ paths }) =>
+        checkWithin(paths, { bindings, existing }, look.work),
+      );
+    };
+    return within(look.work, checked, () => tooLarge(contract.range));
   };
-  const found = check(near.jobs);
+  const found = check(all);
   if (Result.isSuccess(found)) return undefined;
   const { failure } = found;
-  if (failure.code !== "cycle" || faultOf(judge([]))?.code === "cycle") return failure;
-  const places = new Map(near.jobs.map((one) => [one, where(one.start)]));
+  if (failure.code !== "cycle" || faultOf(check([], false))?.code === "cycle") return failure;
+  const places = new Map(all.map((one) => [one, where(one.start)]));
   // Keep only jobs the loop needs, so stopping the named one breaks it. The ones that cannot be named are left out first.
-  const last = near.jobs.toReversed();
-  let needed = near.jobs;
+  const last = all.toReversed();
+  let needed = all;
   for (const one of [
     ...last.filter((one) => places.get(one) === undefined),
     ...last.filter((one) => places.get(one) !== undefined),
