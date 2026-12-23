@@ -52,7 +52,7 @@ export const receiptOf = ({ id, ticket, revision }: Update, by: string = provide
 });
 
 /** One change as a law's moves made it. The model never reads a row. */
-export interface Owed {
+interface Owed {
   readonly kind: "create" | "edit" | "criterion";
   readonly id: string;
   readonly ticket: number;

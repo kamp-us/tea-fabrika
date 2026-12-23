@@ -34,6 +34,7 @@ import {
   TicketFailure,
   unavailable,
 } from "./TicketHistory.ts";
+import { ticketSync } from "./TicketSync.ts";
 
 export class TicketAdmission extends Context.Service<
   TicketAdmission,
@@ -186,13 +187,15 @@ const session = Effect.gen(function* () {
       );
 });
 
+/** Rows that only a checked write from here may add. The slash ends a prefix, so none covers another. */
+const owned = ["tracker/", "tracker-sync/", "reservations/"] as const;
+
 /** One installation owns its admission and the local, synchronous write path together. */
 export function tracker() {
   let authorized: LedgerAdmission.Incoming | undefined;
   const admission = TicketAdmission.of({
     admit: (entry) => {
-      if (!entry.stream.startsWith("tracker/") && !entry.stream.startsWith("reservations/"))
-        return Result.void;
+      if (!owned.some((prefix) => entry.stream.startsWith(prefix))) return Result.void;
       if (!Equal.equals(authorized, entry)) return Result.fail("No checked ticket change");
       authorized = undefined;
       return Result.void;
@@ -219,6 +222,7 @@ export function tracker() {
     }
   };
   const { current, release, take } = reservations(append);
+  const sync = ticketSync(append);
 
   const change = Effect.fnUntraced(function* (
     run: Effect.Success<typeof session>,
@@ -605,5 +609,6 @@ export function tracker() {
     editCriterion,
     current,
     release,
+    sync,
   };
 }
