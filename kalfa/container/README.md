@@ -66,13 +66,12 @@ service, the package starts it, says so in one logged sentence and goes on, each
   a process that waits for a container would start it again.
 
 **The wrong data folder.** If somebody starts the service over another folder, all containers seem to be gone. They are
-still in the old one. The image is not in the new folder either, so `look`, `stop` and `run` of a kept job are refused with
-`image`, and never say `Gone`. See which folder it is with `container system status`, at `paths.appRoot`. To go back, run
-`container system stop` and then `container system start --app-root "<the right folder>"`.
+still in the old one. The image is not in the new folder either, so an `open` or a `keep` is refused with `image` and
+not with `lost`, and a kept job is not told as `Gone`. See which folder it is with `container system status`, at
+`paths.appRoot`. To go back, run `container system stop` and then
+`container system start --app-root "<the right folder>"`.
 
-- **An `open` says `lost` there, although nothing is.** It does not look for the image first. So check the folder before you
-  believe a `lost`.
-- **A folder that has the very same image is not noticed.** Then a kept job there is `Gone`.
+- **A folder that has the very same image is not noticed.** Then a kept job there is `Gone`, and files are `lost`.
 - **A `remove` passes there and removes nothing.** The container and its files stay in the old folder.
 
 ### Keep a job
@@ -153,7 +152,7 @@ an empty one in its place, and the refusal is `foreign`.
 | `service`   | The container service does not run and was not started. The logged sentence says what to run.                                                                                                        |
 | `image`     | See that the service runs over [the right data folder](#the-container-service). Then build the image again, or give the digest it has now.                                                           |
 | `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                                                                                         |
-| `lost`      | The volume is gone, and the files with it. To start empty, `remove` and then `make`.                                                                                                                 |
+| `lost`      | The volume is gone while the image is there, and the files with it. To start empty, `remove` and then `make`.                                                                                        |
 | `mounted`   | The container has a mount or a network that is not its own. Do not use this version of the tool.                                                                                                     |
 | `rights`    | The agent's user has rights it must not have. Do not use this image or this version of the tool.                                                                                                     |
 | `unproven`  | The container did not reach this computer before the rules, so there was nothing to test. Look at this computer's firewall.                                                                          |

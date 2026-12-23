@@ -133,7 +133,11 @@ export const makeWith = (
         "--label",
         `${key}=${text}`,
       ]);
-      if (!files && (container || !newVolume)) return yield* no("lost", "no volume has this name");
+      if (!files && (container || !newVolume)) {
+        // Over another data folder nothing is lost, and the person is not told to give it up.
+        yield* approved(image);
+        return yield* no("lost", "no volume has this name");
+      }
       // The tool cuts a container's label at every `=`, and `/tmp` has one in its size.
       const made = [...setup(spec), image].join(" ").replaceAll("=", ":");
       if (!newContainer && network && container?.labels[SETUP] === made) return;
