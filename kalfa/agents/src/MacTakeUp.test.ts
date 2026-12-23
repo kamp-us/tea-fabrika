@@ -59,7 +59,8 @@ for (const at of ["before open", "after ready", "after dispatch", "after ended"]
         expect(new Set(f.answers(reference))).toEqual(new Set([cut ? "stuck" : "ended"]));
         expect(heard(f)).toBe(1);
         expect(f.prompts()).toBe(cut ? 0 : 1);
-        expect(f.errors).toEqual([]);
+        // The private log hears of the cut turn alone.
+        expect(f.errors.length > 0).toBe(cut);
       }).pipe(Effect.provide(services)),
     few,
   );
