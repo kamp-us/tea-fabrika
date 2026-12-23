@@ -54,7 +54,7 @@ find "$1" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + &&
  *
  * **Details**
  *
- * No git call here enters a repository of the worktree. `add` starts a second git in a submodule's folder, and waits on a pipe where an ignore file should be, so three things stop the take before it: such a pipe, anything in the folder of a submodule, and anything named `.git` below the top that is not in an ignored folder. No git call names the worktree's own `.git` as its repository: each runs on a new one in the scratch folder, which borrows the worktree's objects. Of the `.git` it reads `HEAD` and the ref `work` as text, a copy of `index`, and `objects`, once each is a plain file or folder. The files are read against the last commit's own list and never the agent's index, whose flags could hide a change. What `add` cannot read whole it says on stderr and goes on, so a word there stops the take. The agent's index is written out as a list and read back, so a tree id it keeps for a folder is never believed. The scratch folder is named by the script's own process id: one of that name that is there already was left by a script that was killed.
+ * No git call here enters a repository of the worktree. `add` starts a second git in a submodule's folder, and waits on a pipe where an ignore file should be, so three things stop the take before it: such a pipe, anything in the folder of a submodule, and anything named `.git` below the top that is not in an ignored folder. No git call names the worktree's own `.git` as its repository: each runs on a new one in the scratch folder, which borrows the worktree's objects. Of the `.git` it reads `HEAD` and the ref `work` as text, a copy of `index`, and `objects`, once each is a plain file or folder. The files are read against the last commit's own list and never the agent's index, whose flags could hide a change. What `add` cannot read whole it says on stderr and goes on, so a word there stops the take. The agent's index is written out as a list and read back, so a tree id it keeps for a folder is never believed. A list that does not come back the same stops the take. The scratch folder is named by the script's own process id: one of that name that is there already was left by a script that was killed.
  */
 export const TAKE = String.raw`${START}
 stop() {
@@ -65,9 +65,10 @@ stop() {
 X=$(printf '\001')
 lines() { tr '\n\000' '\001\n'; }
 # Writes to hidden those paths of a list that the ignore rules leave out and the last commit does not hold. This reads ignore files and no folder.
+# Git looks for a path in the last commit as if it were a pattern. That may only refuse more in inside, so rules is asked with --no-index, its tracked names taken out before.
 hidden() {
   ! grep -q "$X" "$1" || return 1
-  tr '\n' '\000' <"$1" | g --work-tree="$W" check-ignore -z --stdin >"$T/hidden"
+  tr '\n' '\000' <"$1" | g --work-tree="$W" check-ignore ${"${2-}"} -z --stdin >"$T/hidden"
   [ $? -le 1 ]
 }
 G=$1/.git
@@ -78,12 +79,14 @@ T=$S/kalfa-take-$$
 trap 'cd /; rm -rf -- "$T"' EXIT
 trap 'exit 1' HUP INT PIPE TERM
 rm -rf -- "$T" && mkdir -- "$T" || exit 1
+# sort puts a long list there.
+export TMPDIR="$T"
 
 for d in "$1" "$G" "$G/objects" "$G/refs" "$G/refs/heads"; do
   folder "$d" || stop worktree
 done
 file "$G/HEAD" && file "$G/index" || stop worktree
-[ -z "$(find "$G/objects" ! -type d ! -type f -o -name '*alternates' | head -n 1)" ] || stop worktree
+[ -z "$(find "$G/objects" ! -type d ! -type f -o -iname '*alternates' | head -n 1)" ] || stop worktree
 [ "$(start "$G/HEAD" 64)" = 'ref: refs/heads/work' ] || stop worktree
 if [ -e "$G/refs/heads/work" ] || [ -L "$G/refs/heads/work" ]; then
   file "$G/refs/heads/work" || stop worktree
@@ -104,6 +107,8 @@ export GIT_INDEX_FILE="$T/theirs"
 g ls-files --stage -z >"$T/staged" || stop worktree
 export GIT_INDEX_FILE="$T/staged-index"
 g update-index -z --index-info <"$T/staged" && I=$(g write-tree) || stop worktree
+# Git skips an entry it does not allow and still ends well, so the two lists are compared.
+g ls-files --stage -z | cmp -s - "$T/staged" || stop worktree
 
 cd -- "$W" || stop worktree
 [ -z "$(find . -path ./.git -prune -o ! -type f ! -type d ! -type l \
@@ -114,17 +119,21 @@ lines <"$T/tree" | sed -n 's/^160000 commit [0-9a-f]\{40\}.//p' >"$T/modules"
 while IFS= read -r p; do
   case $p in *"$X"*) stop worktree ;; esac
   if folder "./$p"; then
-    q=$(ls -A "./$p") && [ -z "$q" ] || stop worktree
+    # Without the dot the shell would drop a name that is only line breaks.
+    [ "$(ls -A "./$p" && echo .)" = . ] || stop worktree
   fi
 done <"$T/modules"
 
-find . -path ./.git -prune -o -iname .gitignore -print0 | lines >"$T/rules"
-hidden "$T/rules" || stop worktree
+lines <"$T/tree" | sed 's|^[0-9]* [a-z]* [0-9a-f]*.|./|' | sort >"$T/tracked" || stop worktree
+find . -path ./.git -prune -o -iname .gitignore -print0 | lines | sort >"$T/found" &&
+  comm -23 "$T/found" "$T/tracked" >"$T/rules" && hidden "$T/rules" --no-index || stop worktree
 {
   find . -path ./.git -prune -o -iname .git -print0 | lines
   lines <"$T/hidden"
 } | sed 's|/[^/]*$||' >"$T/inside"
 find . -path ./.git -prune -o -type d ! -perm -500 -print0 | lines >>"$T/inside"
+# With no file in the last commit git would take the top folder for an ignored one.
+! grep -q -x '[.]' "$T/inside" || stop worktree
 hidden "$T/inside" && [ "$(wc -l <"$T/inside")" -eq "$(tr -dc '\000' <"$T/hidden" | wc -c)" ] || stop worktree
 
 g --work-tree="$W" add -A --no-warn-embedded-repo -- . 2>"$T/said" && [ ! -s "$T/said" ] || stop worktree
