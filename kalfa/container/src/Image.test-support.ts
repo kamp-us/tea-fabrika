@@ -25,23 +25,25 @@ const answers = (command: string, ...args: ReadonlyArray<string>) =>
 export const able = ci || real || (await answers("docker", "info"));
 
 const folder = fileURLToPath(new URL("..", import.meta.url));
-const TAG = "kalfa-container-test:1";
 
 /** The image this package ships, built from its own file. */
-const shipped = () =>
-  exec(tool, ["build", "--tag", TAG, folder, "--file", join(folder, "Containerfile")]);
+const shipped = (tag: string) =>
+  exec(tool, ["build", "--tag", tag, folder, "--file", join(folder, "Containerfile")]);
 
 /**
- * For a machine that reaches Docker's registry and not Debian's packages, and never in CI: the same file, with `nft` and
- * what it loads copied from this machine in place of the one step that asks Debian.
+ * For a machine that reaches Docker's registry and not Debian's packages, and never in CI: the same file, with `nft`,
+ * `git` and what they load copied from this machine in place of the one step that asks Debian.
  */
-const copied = async () => {
+const copied = async (tag: string) => {
   const root = await mkdtemp(join(tmpdir(), "kalfa-container-image-"));
   try {
-    const nft = "/usr/sbin/nft";
-    const loaded = (await exec("ldd", [nft])).stdout.match(/\/\S+/g) ?? [];
-    for (const file of [nft, ...loaded])
-      await cp(file, join(root, "nft", file.replace(/^\/lib/, "/usr/lib")), { dereference: true });
+    const programs = ["/usr/sbin/nft", "/usr/bin/git"];
+    // For more than one program `ldd` starts each list with that program's name and a colon.
+    const loaded = (await exec("ldd", programs)).stdout.match(/\/[^\s:]+(?= \()/g) ?? [];
+    for (const file of new Set([...programs, ...loaded]))
+      await cp(file, join(root, "programs", file.replace(/^\/lib/, "/usr/lib")), {
+        dereference: true,
+      });
     const text = await readFile(join(folder, "Containerfile"), "utf8");
     // What the image has already stays: its programs need its own C library.
     const [before, after, ...more] = text.split(/^RUN apt-get (?:.*\\\n)*.*\n/m);
@@ -49,14 +51,14 @@ const copied = async () => {
     const file = join(root, "Containerfile");
     await writeFile(
       file,
-      `${before}COPY --from=nft . /nft\nRUN cp --recursive --update=none /nft/. / && rm -r /nft && ldconfig\n${after}`,
+      `${before}COPY --from=programs . /programs\nRUN cp --recursive --update=none /programs/. / && rm -r /programs && ldconfig\n${after}`,
     );
     await exec("docker", [
       "build",
       "--tag",
-      TAG,
+      tag,
       "--build-context",
-      `nft=${join(root, "nft")}`,
+      `programs=${join(root, "programs")}`,
       "--file",
       file,
       folder,
@@ -66,18 +68,20 @@ const copied = async () => {
   }
 };
 
-const make = async () => {
+/**
+ * The image under this name, as `name@digest`. Each package takes a name of its own: two that build one name at the same
+ * time would move it under each other. Where the image cannot be made in CI, every law fails with the reason.
+ */
+export const build = async (tag: string) => {
+  if (!able) return "";
   try {
-    await shipped();
+    await shipped(tag);
   } catch (cause) {
     if (ci || real) throw cause;
-    await copied();
+    await copied(tag);
   }
-  const { stdout } = await exec(tool, ["image", "inspect", TAG]);
+  const { stdout } = await exec(tool, ["image", "inspect", tag]);
   const digest = /"digest"\s*:\s*"(sha256:[0-9a-f]{64})"/.exec(stdout)?.[1];
   if (!digest) throw new Error(`no digest in what "image inspect" says: ${stdout.slice(0, 500)}`);
-  return `${TAG}@${digest}`;
+  return `${tag}@${digest}`;
 };
-
-/** The image, as `name@digest`. Where it cannot be made in CI, every law fails with the reason. */
-export const image = able ? await make() : "";
