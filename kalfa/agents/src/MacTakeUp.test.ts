@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
 import { normal } from "./Ledger.test-support.ts";
-import { apart, minute } from "./MacApart.test-support.ts";
+import { apart, look, minute } from "./MacApart.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { Turns } from "./program.ts";
 import { all, reach } from "./ProgramTurn.test-support.ts";
@@ -184,3 +184,23 @@ for (const gone of ["lost access", "the agent is down"] as const)
       }).pipe(Effect.provide(services)),
     few,
   );
+
+it.effect.prop(
+  "A17 an answer that waited for a project that was away is told soon after it is back",
+  { ...inputs, minutes: Schema.Literals([1, 10, 30]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* apart(draw);
+      const reference = yield* untold(f);
+      f.door.shut = ["allowed"];
+      const { host } = yield* f.life();
+      yield* host.takeUp;
+      for (let i = 0; i < draw.minutes; i++) yield* minute;
+      expect(f.answers(reference)).toEqual([]);
+      f.door.shut = [];
+      yield* look;
+      yield* look;
+      expect(f.answers(reference)).toEqual(["ended"]);
+    }).pipe(Effect.provide(services)),
+  few,
+);

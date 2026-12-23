@@ -11,7 +11,7 @@ import { rest } from "./ProgramTurnStart.test-support.ts";
 type Draw = Parameters<typeof fixture>[0];
 type People = Omit<Effect.Success<ReturnType<Mac.Sessions["current"]>>, "refuse">;
 /** Time for one more look at every turn that waits. */
-const look = Effect.andThen(TestClock.adjust("5 seconds"), rest);
+export const look = Effect.andThen(TestClock.adjust("5 seconds"), rest);
 export const minute = Effect.gen(function* () {
   yield* TestClock.adjust("56 seconds");
   yield* rest;
