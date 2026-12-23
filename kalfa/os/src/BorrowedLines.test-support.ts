@@ -138,10 +138,12 @@ export const programs = () => {
   return { heard, crashing, holding, provider, provides, owned, ownedProvides, says, steps };
 };
 
-/** A place where a law stops the host: at a saved step of a process, at a send, or at a script's own record. */
-export type Point =
-  | { readonly at: "step" | "send"; readonly side: "before" | "after"; readonly of: string }
-  | { readonly at: "record"; readonly side: "after"; readonly of: string };
+/** A place where a law stops the host: at a saved step of a process, at a send, or at a script's own record (`inside>` for one that runs in another). */
+export type Point = {
+  readonly at: "step" | "send" | "record";
+  readonly side: "before" | "after";
+  readonly of: string;
+};
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const real = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 2)));
@@ -211,6 +213,7 @@ export const world = Effect.fnUntraced(function* (
 ) {
   const made = programs();
   let stop: (Point & { readonly reached: Deferred.Deferred<void> }) | undefined;
+  const cut = new Error("the host stopped");
   /** Every place a law can stop at passes here. A host stopped there never goes on. */
   const pass = (at: Point["at"], side: Point["side"], of: string) =>
     Effect.suspend(() => {
@@ -256,12 +259,23 @@ export const world = Effect.fnUntraced(function* (
                 return step({
                   ...tx,
                   append: (name, key, entry, ...rest) => {
-                    if (name === "os/borrowed-lines") of = key;
+                    if (name === "os/borrowed-lines") {
+                      const { within } = entry.body as { readonly within?: string };
+                      of = (within === undefined ? "" : "inside>") + key;
+                      // Nothing of a write that a stop cuts short is saved.
+                      if (stop?.at === "record" && stop.side === "before" && of.startsWith(stop.of))
+                        throw cut;
+                    }
                     return tx.append(name, key, entry, ...rest);
                   },
                 });
               })
               .pipe(
+                Effect.catchDefect((defect) =>
+                  defect === cut
+                    ? Effect.andThen(pass("record", "before", of!), Effect.die(cut))
+                    : Effect.die(defect),
+                ),
                 Effect.tap(() => (of === undefined ? Effect.void : pass("record", "after", of))),
               );
           }),

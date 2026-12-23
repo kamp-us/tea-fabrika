@@ -194,16 +194,9 @@ it.effect.prop(
   times,
 );
 
-// B12. Plant: find the lent step by its name once it has ended, and the script inside waits for it.
-it.effect.prop(
-  "B12 property: a script hears the step its caller lends it, and ends when that step is over",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        {
-          lender: `from . use sync_tickets
+/** A script that lends its own step to a script inside it. */
+const lender = {
+  lender: `from . use sync_tickets
 from ./tickets use own_provider
 own_provider as p
 sync_tickets with { provider: @p } as inner
@@ -212,10 +205,14 @@ sync_tickets with { provider: @p } as inner
 @p: answer -> answer
 @p: closed -> closed
 @inner: ended -> alone`,
-        },
-        [],
-        roles,
-      );
+};
+// B12. Plant: hear nothing of a borrowed process that is over, and the script inside waits for it.
+it.effect.prop(
+  "B12 property: a script hears the step its caller lends it, and ends when that step is over",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, lender, [], roles);
       const job = yield* f.start("lender as lends", {});
       const [step, inner] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
       const ends = yield* f.endsOf(inner, step);
@@ -231,6 +228,30 @@ sync_tickets with { provider: @p } as inner
         ["confirm", 3],
         ["confirm", 6],
       ]);
+      yield* f.still;
+      expect(yield* f.over(job)).toBe(false);
+      expect((yield* f.emitted(job)).filter((name) => name === "alone")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B12. Plant: find the lent step by the name it has now, and the script inside breaks when nobody has that name any more.
+it.effect.prop(
+  "B12 property: a script whose lent step is over before its first turn ends with no step started, and its caller goes on",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, lender, [], roles);
+      const there = yield* f.stopAt({ at: "record", side: "before", of: "inside>" });
+      const job = yield* f.start("lender as lends", {});
+      const [step, inner] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
+      yield* there;
+      yield* f.tell(step, "quit");
+      yield* f.ended(step);
+      yield* f.revive;
+      yield* f.ended(inner);
+      expect(yield* f.children(inner)).toEqual([]);
+      expect(yield* f.reasons(inner)).toContain("BindingRefused");
       yield* f.still;
       expect(yield* f.over(job)).toBe(false);
       expect((yield* f.emitted(job)).filter((name) => name === "alone")).toHaveLength(1);

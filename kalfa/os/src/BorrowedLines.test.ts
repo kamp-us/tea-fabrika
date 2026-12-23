@@ -157,35 +157,40 @@ const crashes: readonly Row[] = [
   ],
 ];
 // B4. Plants: make a send's id from the script's own turn; clear the sends of a turn before they are out; or save the progress in a later turn.
-it.effect.prop(
-  "B4 property: a host that stops at any point of a line's way, in either direction and once more on the way back, loses no word and delivers none twice",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(draw);
-      const ends = yield* f.tracker(yield* board(f));
-      const since = yield* f.typed;
-      // Each update is answered `synced`, which goes to the log.
-      for (const [i, [when, at]] of crashes.entries()) {
-        const again = crashes[(i + 1 + (draw.word % 9)) % crashes.length]!;
-        for (const [n, point] of [
-          at,
-          ...(i % 2 === Number(draw.order) ? [again[1]] : []),
-        ].entries()) {
-          const there = yield* f.stopAt(point(ends));
-          yield* f.tell(ends.updates, "look", 30 * i + 3 * n);
-          yield* there;
-          yield* f.revive;
+for (const [half, points] of [
+  ["on the way to the provider", crashes.slice(0, 5)],
+  ["from there on", crashes.slice(5)],
+] as const)
+  it.effect.prop(
+    `B4 property: a host that stops at any point of a line's way ${half}, and once more on the way back, loses no word and delivers none twice`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw);
+        const ends = yield* f.tracker(yield* board(f));
+        const since = yield* f.typed;
+        // Each update is answered `synced`, which goes to the log.
+        for (const [i, row] of points.entries()) {
+          const [when, at] = row;
+          const again = crashes[(crashes.indexOf(row) + 1 + (draw.word % 9)) % crashes.length]!;
+          for (const [n, point] of [
+            at,
+            ...(i % 2 === Number(draw.order) ? [again[1]] : []),
+          ].entries()) {
+            const there = yield* f.stopAt(point(ends));
+            yield* f.tell(ends.updates, "look", 30 * i + 3 * n);
+            yield* there;
+            yield* f.revive;
+          }
+          yield* f.still;
+          const expected = yield* whole(f, ends, since);
+          const told = yield* f.told(ends.updates, f.asker);
+          expect(expected.provider, when).toEqual(told.map(({ update }) => ["apply", update]));
+          expect(expected.log, when).toHaveLength(told.length);
         }
-        yield* f.still;
-        const expected = yield* whole(f, ends, since);
-        const told = yield* f.told(ends.updates, f.asker);
-        expect(expected.provider, when).toEqual(told.map(({ update }) => ["apply", update]));
-        expect(expected.log, when).toHaveLength(told.length);
-      }
-    }).pipe(Effect.scoped),
-  times,
-);
+      }).pipe(Effect.scoped),
+    times,
+  );
 
 // B5. Plants: keep a script's place or its record by the process; or give two scripts' sends one id.
 it.effect.prop(
@@ -311,7 +316,7 @@ it.effect.prop(
   times,
 );
 
-// B8. Plant: drop a word that was chosen and not sent when the host opens again.
+// B8. Plant: skip a word for a provider that is away.
 it.effect.prop(
   "B8 property: a word chosen for a provider that goes away before it leaves goes out once when the provider is back",
   { ...draws, updates: some(2) },
