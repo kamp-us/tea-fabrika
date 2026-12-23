@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { plan } from "@kalfa/fabrika/tickets/read_ticket";
-import { EntryId, Ledger, Unreachable } from "@kalfa/ledger";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import { SendFailed } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { runsFor } from "@kalfa/quality/vitest";
