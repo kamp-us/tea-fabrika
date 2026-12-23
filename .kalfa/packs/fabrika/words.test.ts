@@ -902,7 +902,8 @@ const waits = {
   publishing: "a push to finish",
   ending: "an earlier job on this ticket to close",
   records: "the project's own records, which cannot be read right now",
-  branch: "a change request for this ticket's branch, which has none yet",
+  branch:
+    "someone to open a change request from this ticket's branch, or to delete that branch if nobody needs it",
   missing: "change request 14, which the code host cannot find",
   host: "the code host to answer in full",
 } as const;
