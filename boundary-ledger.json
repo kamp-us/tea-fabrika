@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "from": "fabrikalfa/app/src/FirstConversation.integration.test.ts",
+      "kind": "relative-import-crosses-workspace",
+      "reason": "A test law, I1 (ticket 4422): it types at the prompt of the app's built kalfa with the driver that kalfa/os's own room laws use. A published package may not export a test file, and no product file crosses.",
+      "scope": "fabrikalfa/app",
+      "specifier": "../../../kalfa/os/src/InstalledRoom.test-support.ts",
+      "to": "kalfa/os"
+    },
+    {
       "from": "fabrikalfa/app/src/RoomPrograms.integration.test.ts",
       "kind": "relative-import-crosses-workspace",
       "reason": "A test law, N8 (ticket 4280): it types at the prompt of the app's built kalfa with the driver that kalfa/os's own room laws use. A published package may not export a test file, and no product file crosses.",
