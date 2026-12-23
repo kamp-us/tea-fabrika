@@ -8,6 +8,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
+  Clock,
   Deferred,
   Effect,
   Exit,
@@ -362,6 +363,132 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },
+);
+
+/** The agents process's end of a wire, and what its person hears of the project, in the order it came. */
+const listening = Effect.gen(function* () {
+  const on = yield* wire;
+  const heard: string[] = [];
+  const hears = (what: string) => Effect.sync(() => void heard.push(what));
+  const project = yield* askProject(hears("other"), hears("away"), hears("stuck")).pipe(on.client);
+  const asks = (session: string) =>
+    Effect.result(
+      project.lookup({
+        agent: "scout",
+        delivery: "d1",
+        reference: uuid.replaceAll("1", session),
+        _tag: "prompt",
+      } as any),
+    );
+  return { on, heard, asks };
+});
+const Life = Schema.Union([
+  Schema.Struct({
+    session: Schema.Literals(["a", "b"]),
+    answer: Schema.Literals(["again", "again", "again", "no"]),
+    /** Seconds since the move before. */
+    later: Schema.Literals([5, 30, 60, 119, 121]),
+  }),
+  Schema.Struct({ project: Schema.Literals(["cut", "away", "other", "same"]) }),
+]);
+// Plants: say it at the first "again"; say it at each one after a minute; let one session's answer count for the other; count what was
+// asked while the project was away or another build; count two troubles with a long quiet time between them as one.
+it.effect.prop(
+  "W4 a project that is there and gives a call no answer for a minute: the agents process hears it once while that goes on, and not of one that is away or another build",
+  { moves: Arbitrary.array(Arbitrary.schema(Life), { maxLength: 12 }) },
+  ({ moves }) =>
+    Effect.gen(function* () {
+      const { on, heard, asks } = yield* listening;
+      const answers = new Map<string, string>();
+      yield* serve("project", (_name, input: any) =>
+        answers.get(input.reference[0]) === "no"
+          ? Effect.fail(new NoSession())
+          : Effect.fail("unreadable"),
+      ).pipe(on.server);
+      yield* pass(2);
+      const expected: string[] = [];
+      let is = "same";
+      /** The times at which each session's call failed, with nothing good and no other line since. */
+      let fails: Record<string, number[]> = { a: [], b: [] };
+      const lasts = (times: number[]) => times.length > 0 && times.at(-1)! - times[0]! >= 60_000;
+      let known: string[] = [];
+      for (const move of moves) {
+        if ("project" in move) {
+          if (move.project === "cut") on.cut();
+          else {
+            // A new life of the project: the one before is gone first.
+            on.up = false;
+            on.cut();
+            yield* pass(3);
+            if (is !== "away") expected.push("away");
+            is = move.project;
+            fails = { a: [], b: [] };
+            known = [];
+            if (is !== "away") {
+              const name = is === "other" ? "1".repeat(64) : version;
+              on.asked = on.answered = (line, on) => on(line.replaceAll(version, name));
+              on.up = true;
+              if (is === "other") expected.push("other");
+            }
+          }
+          yield* pass(3);
+        } else {
+          const { session, answer, later } = move;
+          yield* pass(later);
+          const now = yield* Clock.currentTimeMillis;
+          answers.set(session, answer);
+          const got = tagOf(yield* asks(session));
+          expect(got).toBe(is === "same" && answer === "no" ? "NoSession" : AGAIN);
+          if (is === "same") {
+            // What nobody asked about for longer than two minutes is over.
+            for (const one of ["a", "b"])
+              if (answer === "again" && now - (fails[one]!.at(-1) ?? now) > 120_000) {
+                fails[one] = [];
+                known = known.filter((other) => other !== one);
+              }
+            if (answer === "no") {
+              fails[session] = [];
+              known = known.filter((other) => other !== session);
+            } else {
+              fails[session]!.push(now);
+              if (lasts(fails[session]!)) {
+                if (known.length === 0) expected.push("stuck");
+                if (!known.includes(session)) known.push(session);
+              }
+            }
+          }
+        }
+        expect(heard).toEqual(expected);
+      }
+    }),
+  { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) }, timeout: 60_000 },
+);
+// Plant: count only an "again" that arrived.
+it.effect(
+  "scenario: W4 a project that cannot read a row, and one that is connected and says nothing: each is heard once in five minutes, and a short one never",
+  () =>
+    Effect.gen(function* () {
+      for (const silent of [false, true])
+        for (const [seconds, expected] of [
+          [300, ["stuck"]],
+          [silent ? 25 : 55, []],
+        ] as const)
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { on, heard, asks } = yield* listening;
+              yield* serve("project", () => Effect.fail("unreadable")).pipe(on.server);
+              yield* pass(2);
+              if (silent) on.asked = () => {};
+              yield* asks("a").pipe(
+                Effect.andThen(Effect.sleep("5 seconds")),
+                Effect.forever,
+                Effect.forkScoped,
+              );
+              yield* pass(seconds);
+              expect({ silent, heard }).toEqual({ silent, heard: expected });
+            }),
+          );
+    }),
 );
 
 const secrets = ["the-prompt-of-ada", "person-ada", "room-secret", "job-secret"] as const;
