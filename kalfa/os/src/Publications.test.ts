@@ -4,6 +4,7 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { Effect, Exit, Option, Result } from "effect";
 
 import { configuration } from "./BranchWrites.test-support.ts";
@@ -994,7 +995,21 @@ it.effect.prop(
         }
         const read = yield* w.runner.transaction((tx) => ({
           all: Publications.publishes(tx, { project, repository }),
+          own: Publications.claimed(tx, { project, id: at.id }),
+          others: [
+            Publications.claimed(tx, { project: ProjectId.make("another"), id: at.id }),
+            Publications.claimed(tx, {
+              project,
+              id: Process.Id.make("00000000-0000-4000-8000-000000000000"),
+            }),
+          ],
         }));
+        // Plants: leave out the project; leave out the writer; leave out the repository.
+        expect(read.own, what).toEqual(
+          Result.succeed(Option.some({ repository, branch: at.branch })),
+        );
+        const none = Result.succeed(Option.none());
+        expect(read.others, what).toEqual([none, none]);
         const mine = Result.getOrThrow(read.all).filter((one) => one.branch === branch);
         expect(mine, what).toHaveLength(wanted.length);
         expect(mine, what).toMatchObject(wanted);

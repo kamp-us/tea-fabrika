@@ -1,13 +1,24 @@
 import type { Program } from "@kalfa/program";
 import { Result, Schema, SchemaAST } from "effect";
 
-import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
+import {
+  Line,
+  type Range,
+  type Fault,
+  type Reading,
+  type SourceHandle,
+  type Start,
+  Target,
+  type Text,
+} from "../Syntax.ts";
 import { type Answer, limits, samePublishers, type Allowance, type Hop } from "./cycles.ts";
 import { fault } from "./location.ts";
 import { once } from "./programs.ts";
 import { attains, reaches, type Flow, type Trigger } from "./replay.ts";
 import {
+  actorsOf,
   conflict,
+  connections as linesFor,
   fits,
   get,
   invalid,
@@ -17,7 +28,7 @@ import {
   type Route,
   type Send,
 } from "./routes.ts";
-import { keyOf, refillKey, start, tracesFrom, type Certain, type Trace } from "./walk.ts";
+import { keyOf, refillKey, start, walkOver, type Certain, type Trace } from "./walk.ts";
 import { spend, tooLarge, within, type Purse, type Work } from "./work.ts";
 
 interface Selection {
@@ -31,6 +42,7 @@ interface Script {
   /** The whole file, for a fault that no one line causes. */
   readonly range: Range;
   readonly declaration: Program.Declaration;
+  readonly reading: Reading;
   readonly slots: readonly (Selection & { readonly start: Start })[];
   readonly roles: readonly (Selection & { readonly alias: Text })[];
   readonly inputs: ReadonlyMap<string, Send>;
@@ -55,8 +67,6 @@ export interface Paths extends Script {
 interface Connection {
   readonly paths: Paths;
   readonly bindings?: ReadonlyMap<string, string>;
-  /** The program behind each role, where a start may choose another one than the file was checked with. Its lines must fit this one too. */
-  readonly programs?: ReadonlyMap<string, Selection>;
   /** The running process whose lines these are. Another connection may name it as one of its roles. */
   readonly process?: string;
   readonly counts?: readonly {
@@ -73,9 +83,11 @@ export interface Options extends Omit<Connection, "paths"> {
 // A derived declaration must travel with the checked file that produced it.
 // Losing that evidence must never turn a script into an opaque native handler.
 const scripts = new WeakMap<Program.Declaration, Paths>();
+/** The checked file behind the lines of one job. */
+const files = new WeakMap<Paths, Paths>();
 function sameChoice({ declaration, registration, version, paths }: Selection) {
   return (
-    scripts.get(declaration) === paths &&
+    scripts.get(declaration) === (paths && (files.get(paths) ?? paths)) &&
     (!paths ||
       (paths.declaration === declaration &&
         paths.handle.path === registration &&
@@ -525,6 +537,15 @@ function summarize(
   return { total, before, answers, publishers };
 }
 
+const unsaid = (role: string, range: Range) =>
+  Result.fail(
+    fault(
+      "binding",
+      `This start does not say which process "@${role}" is, and this line needs it.`,
+      range,
+    ),
+  );
+
 /** The process behind one role: its key, the program chosen for it, and what its own roles are. */
 interface Role {
   readonly key: string;
@@ -537,10 +558,10 @@ type Roles = (role: string) => Role;
 
 // Whoever started a borrowed script filled its roles. Nobody here knows them, so they share no name with anyone else's.
 const apart =
-  (owner: string): Roles =>
+  (owner: string, known: boolean): Roles =>
   (role) => {
     const key = owner + "/role/" + role;
-    return { key, known: false, roles: apart(key) };
+    return { key, known, roles: apart(key, known) };
   };
 
 /** Each connection's key and roles. A role that is another connection's process has the roles that process was given. */
@@ -548,15 +569,18 @@ function startsOf(connections: readonly Connection[]) {
   const running = new Map(
     connections.flatMap(({ process }, i) => (process === undefined ? [] : [[process, i] as const])),
   );
-  const starts = connections.map(({ process, bindings, programs }, index) => {
+  const starts = connections.map(({ process, bindings }, index) => {
     const key = process === undefined ? root(index) : "process/" + process;
     const roles: Roles = (role) => {
       const id = bindings?.get(role);
-      if (id === undefined) return apart(key)(role);
+      if (id === undefined) return apart(key, false)(role);
       const at = running.get(id);
       const own = "process/" + id;
-      const inner = at === undefined ? apart(own) : starts[at]!.roles;
-      return { key: own, selected: programs?.get(role), known: true, roles: inner };
+      return {
+        key: own,
+        known: true,
+        roles: at === undefined ? apart(own, false) : starts[at]!.roles,
+      };
     };
     return { key, roles };
   });
@@ -898,14 +922,7 @@ function expand(
         ids.push(from.key);
         continue;
       }
-      if (connection.bindings && !from.known)
-        clash ??= Result.fail(
-          fault(
-            "binding",
-            `This start does not say which process "@${child.alias.text}" is, and this line needs it.`,
-            touching[0].range,
-          ),
-        );
+      if (connection.bindings && !from.known) clash ??= unsaid(child.alias.text, touching[0].range);
       const wrong =
         selected &&
         selected.declaration !== child.declaration &&
@@ -1101,7 +1118,7 @@ function recipients(work: Purse, at: string, hops: readonly Hop[]) {
 
 // A relay does not revive the step that reported an ending. Follow each
 // closing event forward, even if it came from startup rather than an input.
-function liveAnswers(work: Purse, hops: readonly Hop[], certain: Certain) {
+function liveAnswers(work: Purse, hops: readonly Hop[], walk: ReturnType<typeof walkOver>) {
   const answers = hops
     .filter((h) => h.answer)
     .map((hop) => ({ hop, needed: recipients(work, hop.to, hops) }));
@@ -1114,7 +1131,7 @@ function liveAnswers(work: Purse, hops: readonly Hop[], certain: Certain) {
       spend(work, answers.length);
       if (!answers.some((a) => a.needed.has(owner))) continue;
       const first = { ...start(end.to), ended: new Set([owner]), via: [range], unverified: [] };
-      const { reached } = tracesFrom(work, first, hops, certain, true);
+      const { reached } = walk(first, true);
       for (const { hop, needed } of answers) {
         if (!needed.has(owner)) continue;
         spend(work, reached.get(hop.from)?.length);
@@ -1131,7 +1148,7 @@ function outcomesOf(
   work: Purse,
   paths: Paths,
   hops: readonly Hop[],
-  certain: Certain,
+  walk: ReturnType<typeof walkOver>,
   flows: readonly Flow[],
   triggers: readonly Trigger[],
   own: string,
@@ -1139,6 +1156,7 @@ function outcomesOf(
   return Result.gen(function* () {
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
+    const said = new Map(Object.keys(events).map((out, i) => [event(own, out), { out, i }]));
     for (const [name, send] of paths.inputs) {
       const first: Trace = {
         ...start(input(own, name)),
@@ -1146,13 +1164,20 @@ function outcomesOf(
         unverified: [],
         ended: new Set(),
       };
-      const { reached, related } = tracesFrom(work, first, hops, certain);
-      const possible = Object.keys(events).flatMap((out) => {
-        const trace = reached.get(event(own, out))?.[0];
-        if (!trace) return [];
-        const { via, unverified } = trace;
-        return [{ via, unverified, event: out, final: Object.hasOwn(outputs, out) }];
-      });
+      const { reached, related } = walk(first);
+      // The walk drew work for each place it reached, and not for every event of the script.
+      const possible = Array.from(reached)
+        .flatMap(([at, [trace]]) => {
+          const found = said.get(at);
+          return found && trace ? [{ ...found, trace }] : [];
+        })
+        .toSorted((a, b) => a.i - b.i)
+        .map(({ out, trace: { via, unverified } }) => ({
+          via,
+          unverified,
+          event: out,
+          final: Object.hasOwn(outputs, out),
+        }));
       outcomes.set(name, possible);
       if (name !== "fix") continue;
       // A continuing builder owes an ordinary push. An enclosing flow can
@@ -1174,7 +1199,9 @@ function outcomesOf(
         : possible.find((o) => o.final && results.includes(o.event));
       if (!route)
         return yield* Result.fail(
-          fault("fix", "This fix cannot reach its promised result.", send.range, { related }),
+          fault("fix", "This fix cannot reach its promised result.", send.range, {
+            related: [...new Set(related)],
+          }),
         );
       // Each hop of this route can happen. Only one run that takes a whole route shows that the fix can.
       const owed = {
@@ -1263,7 +1290,8 @@ function check(paths: Paths, options: Options, work: Work) {
         return { hops, caps, flows, triggers, certain };
       });
     const { hops, caps, flows, triggers, certain } = yield* expanded(false);
-    yield* liveAnswers(work, hops, certain);
+    const walk = walkOver(work, hops, certain);
+    yield* liveAnswers(work, hops, walk);
     const whole = yield* limits(work, hops, caps);
     // An answer lets the work go on, so only the count may stop at a question.
     const counted = yield* expanded(true);
@@ -1276,7 +1304,7 @@ function check(paths: Paths, options: Options, work: Work) {
       rounds < Infinity && proved(work, flows, triggers, rounds)
         ? { _tag: "known" as const, rounds }
         : { _tag: "unknown" as const };
-    const outcomes = yield* outcomesOf(work, paths, hops, certain, flows, triggers, starts[0]!.key);
+    const outcomes = yield* outcomesOf(work, paths, hops, walk, flows, triggers, starts[0]!.key);
     return { worstCase, outcomes, caps };
   });
 }
@@ -1292,5 +1320,126 @@ export function inspectPaths(script: Script, work: Work, options: Options = {}) 
     Object.assign(rest, work);
     scripts.set(script.declaration, paths);
     return { paths, questions, ...checked };
+  });
+}
+
+const isRequirement = Line.isAnyOf(["requirement"]);
+const isOutputs = Line.isAnyOf(["outputs"]);
+/** The roles that a line of this very script names, in the order the script asks for them. */
+export const linedRoles = ({ reading: { nodes } }: Pick<Paths, "reading">) => {
+  const named = new Set(nodes.flatMap(actorsOf));
+  return nodes.filter(isRequirement).flatMap(({ actor }) => (named.has(actor.text) ? [actor] : []));
+};
+
+/** What fills a called script's role: an earlier step of its caller, or else a role of the caller. */
+function filledBy({ slots }: Pick<Paths, "slots">, slot: number, role: string) {
+  const name = slots[slot]!.start.bindings?.find(({ field }) => field.text === role)?.value.text;
+  const step = slots.slice(0, slot).findIndex(({ start }) => start.alias?.text === name);
+  return name !== undefined && step >= 0 ? { step } : { role: name ?? role };
+}
+
+const needed = new WeakMap<Paths, ReadonlyMap<string, Range>>();
+/** The roles this script's own caller has to fill for a line of it, or of a script it calls, each with the first such line. */
+export function rolesNeeded(paths: Paths): ReadonlyMap<string, Range> {
+  const known = needed.get(paths);
+  if (known) return known;
+  const roles = new Map<string, Range>();
+  const need = (role: string, range: Range) => {
+    if (!roles.has(role)) roles.set(role, range);
+  };
+  for (const [i, { paths: inner }] of paths.slots.entries())
+    for (const [role, range] of inner ? rolesNeeded(inner) : []) {
+      const by = filledBy(paths, i, role);
+      if (by.role !== undefined) need(by.role, range);
+    }
+  const { nodes } = paths.reading;
+  for (const { text } of linedRoles(paths))
+    need(text, nodes.find((node) => actorsOf(node).includes(text))!.range);
+  needed.set(paths, roles);
+  return roles;
+}
+
+/**
+ * A checked script's lines as one job runs them: read with the programs behind that job's roles, also in every script it calls. `programs` has the
+ * program of each process the job was given. A line that does not fit its program is refused as the file's own check refuses one. Lines that
+ * were loaded with these very programs are not read again.
+ */
+export function linesWith(
+  paths: Paths,
+  programs: ReadonlyMap<string, Selection>,
+  work: Work = { ...paths.rest },
+) {
+  for (const [role, range] of rolesNeeded(paths))
+    if (!programs.has(role)) return unsaid(role, range);
+  const { left } = work;
+  return within(
+    work,
+    () =>
+      Result.map(
+        fill(work, paths, (role) => programs.get(role)),
+        (lines): Paths => {
+          if (lines !== paths) lines.rest.left -= left - work.left;
+          return lines;
+        },
+      ),
+    () => tooLarge(paths.range),
+  );
+}
+const spent = new WeakMap<Paths, Paths>();
+/** The lines of a script that is over: none. It says and does nothing more. What it declares stays, so a line that names it still fits. */
+export function linesOver(paths: Paths): Paths {
+  const lines = spent.get(paths) ?? {
+    ...paths,
+    slots: [],
+    roles: [],
+    inputs: new Map(),
+    routes: [],
+    questions: [],
+  };
+  spent.set(paths, lines);
+  files.set(lines, files.get(paths) ?? paths);
+  return lines;
+}
+function fill(
+  work: Work,
+  paths: Paths,
+  programs: (role: string) => Selection | undefined,
+): Result.Result<Paths, Fault> {
+  return Result.gen(function* () {
+    const { reading } = paths;
+    const slots: Paths["slots"][number][] = [];
+    for (const [i, slot] of paths.slots.entries()) {
+      spend(work);
+      const inner = (role: string) => {
+        const by = filledBy(paths, i, role);
+        return by.step === undefined ? programs(by.role) : slots[by.step];
+      };
+      slots.push(slot.paths ? { ...slot, paths: yield* fill(work, slot.paths, inner) } : slot);
+    }
+    const lined = new Set(linedRoles(paths).map(({ text }) => text));
+    const loaded = ({ alias: { text }, ...role }: Paths["roles"][number]) => {
+      const given = lined.has(text) ? programs(text) : undefined;
+      // One program can be a script whose jobs have other lines.
+      return (
+        !given ||
+        (given.declaration === role.declaration &&
+          given.version === role.version &&
+          given.paths === role.paths)
+      );
+    };
+    if (paths.roles.every(loaded) && slots.every((slot, i) => slot.paths === paths.slots[i]!.paths))
+      return paths;
+    const roles = reading.nodes.filter(isRequirement).flatMap(({ actor: alias }) => {
+      const loaded = paths.roles.find((role) => role.alias.text === alias.text);
+      const selected = lined.has(alias.text) ? programs(alias.text) : loaded;
+      return selected ? [{ ...selected, alias }] : [];
+    });
+    const outputs = reading.nodes.filter(isOutputs).flatMap(({ items }) => items);
+    const { inputs, routes } = yield* linesFor(reading, slots, outputs, roles, work);
+    const script = { ...paths, slots, roles, inputs, routes };
+    const questions = yield* questionsOf(work, script);
+    const lines: Paths = { ...script, questions, rest: { ...paths.rest } };
+    files.set(lines, files.get(paths) ?? paths);
+    return lines;
   });
 }

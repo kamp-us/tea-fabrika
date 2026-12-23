@@ -37,11 +37,24 @@ export const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<n
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((index) => choices[index]!));
 
-export const args: Args = {
+export const args = {
   repository: "kamp-us/tea-fabrika",
   branch: "fabrikalfa/42-tea",
   target: "main",
-};
+} satisfies Args;
+/** Where the app publishes, whatever a writer was started with. Another name than the one above, so a law sees which of them an event has. */
+export const HOME = "kamp-us/home";
+const { repository, branch, target } = args;
+/** The ways to start a writer that leave something out, for the app to fill in. */
+export const partly: ReadonlyArray<Args> = [
+  {},
+  { repository },
+  { branch },
+  { target },
+  { repository, branch },
+  { repository, target },
+  { branch, target },
+];
 
 /** A change from a branch to itself. */
 export const itself: Args = { ...args, target: args.branch };
@@ -150,13 +163,15 @@ export const writerOf = ({ opened, heads, patchSets, waiting, moved }: Model): W
  * Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. A writer that knows no
  * commit of its own cannot say what the branch holds, so it judges no commit a request builds on, and no request that names none.
  */
-export const faultsOf = (model: Model, message: Message, on = args): ReadonlyArray<Why> => {
+export const faultsOf = (model: Model, message: Message, on: Args = args): ReadonlyArray<Why> => {
   const faults: Array<Why> = [];
   const head = model.heads.at(-1);
   if (message._tag === "propose" && model.opened) faults.push("exists");
   else if (message._tag === "push" && !model.opened) faults.push("none");
   else if (head !== undefined && parentOf(message) !== head) faults.push("stale");
-  if (message._tag === "propose" && on.branch === on.target) faults.push("target");
+  // Only a writer that was told both knows that they are one.
+  if (message._tag === "propose" && on.branch !== undefined && on.branch === on.target)
+    faults.push("target");
   if (model.waiting !== undefined) faults.push("busy");
   if (model.moved !== null) faults.push("moved");
   return faults;
@@ -225,6 +240,7 @@ const hostWhys = [
   "mode",
   "stale",
   "edit",
+  "ticket",
   "gone",
 ] as const satisfies readonly Why[];
 
@@ -279,6 +295,7 @@ const answerFor = (model: Model, at: number, { reply, why, skipped, account }: M
     case "pushed":
       return {
         _tag: "pushed",
+        repository: HOME,
         change: CHANGE,
         patchSet: (model.patchSets.at(-1)?.patchSet ?? 0) + 1 + skipped,
         commit: landed,
@@ -395,6 +412,7 @@ export const standing = (from: (typeof Standing)[number]) =>
           ? { _tag: "refused", why: "host", head: commitOf("s1") }
           : {
               _tag: "pushed",
+              repository: HOME,
               change: CHANGE,
               patchSet: 1,
               commit: commitOf("s2"),
@@ -469,6 +487,7 @@ export const play = (
       head === BASE ? propose(from, BASE, commits) : push(from, head, nonEmpty(commits));
     const answer: Extract<Answer, { _tag: "pushed" }> = {
       _tag: "pushed",
+      repository: HOME,
       change: CHANGE,
       patchSet: ++newest,
       commit: commitOf(`c${newest}`),
@@ -477,7 +496,6 @@ export const play = (
     head = answer.commit;
     const event: Event = {
       ...answer,
-      repository: args.repository,
       asker: { ...from, request: id_ },
     };
     const known = new Map([[String(id_), answer]]);
@@ -496,10 +514,10 @@ export const play = (
       heard.push({
         ...none,
         msg: { _tag: "Woken" },
-        found: { change: CHANGE, sets: again ? [...outside] : fresh },
+        found: { repository: HOME, change: CHANGE, sets: again ? [...outside] : fresh },
         events: fresh.map((set) => ({
           _tag: "pushed",
-          repository: args.repository,
+          repository: HOME,
           change: CHANGE,
           asker: null,
           ...set,

@@ -250,13 +250,19 @@ export const publishing = Effect.gen(function* () {
     const { plan, writing, publishes } = yield* Effect.gen(function* () {
       return {
         plan: yield* Script.prepare(pack, "/packs/fabrika", "job"),
-        publishes: yield* localPrograms(pack, place, [
-          {
-            subject: "program:fabrika/changerequest",
-            relation: "pusher",
-            object: `branches:${target.repository}/fabrikalfa/**`,
-          },
-        ]),
+        publishes: yield* localPrograms(
+          pack,
+          place,
+          [
+            {
+              subject: "program:fabrika/changerequest",
+              relation: "pusher",
+              object: `branches:${target.repository}/fabrikalfa/**`,
+            },
+          ],
+          // Nobody asks it for a review.
+          undefined,
+        ),
         writing: yield* installEdits(pack, {
           hosts: turnHosts,
           builders,

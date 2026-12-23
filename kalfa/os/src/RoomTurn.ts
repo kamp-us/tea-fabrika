@@ -56,6 +56,7 @@ const empty: Saved = {
   counts: [],
   reviews: [],
 };
+type Routes = Result.Result.Success<ReturnType<typeof inspect>>["routes"];
 interface Found {
   /** The streams this answer rests on. While none of them grows, "nothing" stays true. */
   readonly streams: readonly string[];
@@ -67,8 +68,8 @@ interface Found {
   readonly live: readonly Live[];
   readonly ends: ReadonlyMap<Id, End>;
   readonly event?: Occurrence;
-  /** The connections that take the event. */
-  readonly taken: readonly Live[];
+  /** The connections that take the event, each with its line as a check reads it. */
+  readonly taken: readonly (Live & { readonly routes: Routes })[];
   readonly review?: Saved["actions"][number];
   /** In whose name the flow is asked to do this work. They all may use the room now. Without them there is no `id`. */
   readonly behind?: Live["contributors"];
@@ -200,7 +201,16 @@ export const oldest = Effect.fnUntraced(function* (
     endsOf(edge).every(({ id }) => ends.get(id)?.found) &&
     heard(edge).every(({ id }) => views.has(id));
   const staying = live.filter(({ number }) => !seen.off?.has(number));
-  const ready = staying.filter(whole);
+  /** The routes of each line that can take its words now, or why it cannot. It waits then, and holds no other line back. */
+  const lines = new Map<number, Routes>();
+  const wrong = new Map<number, string>();
+  for (const item of staying.filter(whole)) {
+    const words = heard(item.edge).flatMap(({ id }) => views.get(id)!.map(wordOf));
+    const read = words.some((word) => takes(item, word)) && inspect([item.edge], ends);
+    if (!read || Result.isSuccess(read)) lines.set(item.number, read ? read.success.routes : []);
+    else wrong.set(item.number, `line ${item.number}: ${read.failure.explanation}`);
+  }
+  const ready = staying.filter(({ number }) => lines.has(number));
   const held = staying.filter((item) => !ready.includes(item));
   // What is past a connection's own place is worked out above, so no source has one here.
   const next = oldestUnhandled(
@@ -221,7 +231,7 @@ export const oldest = Effect.fnUntraced(function* (
     }),
   }));
   const { owed, waits } = rest;
-  let blocked = waits[0] && "unverified " + waits[0].source;
+  let blocked = waits[0] && (wrong.get(waits[0].item.number) ?? "unverified " + waits[0].source);
   let review: Saved["actions"][number] | undefined;
   // A review goes out once every result saved before the room asked for it is handled. One that cannot be read yet keeps it only when
   // it would go to the same step.
@@ -274,7 +284,11 @@ export const oldest = Effect.fnUntraced(function* (
     live,
     ends,
     ...(event && { event }),
-    taken: event ? ready.filter((item) => takes(item, wordOf(event))) : [],
+    taken: event
+      ? ready.flatMap((item) =>
+          takes(item, wordOf(event)) ? [{ ...item, routes: lines.get(item.number)! }] : [],
+        )
+      : [],
     ...(review && { review }),
   };
 });
@@ -309,10 +323,10 @@ const decide = (room: Room, flow: To, delivery: Program.DeliveryId) =>
       );
       const ids = [...new Set(taken.flatMap(({ edge }) => endsOf(edge).map(({ id }) => id)))];
       const ends = new Map(ids.map((id) => [id, all.get(id)!]));
-      const routes = taken.flatMap(({ edge, number }) => {
+      const routes = taken.flatMap(({ edge, number, routes }) => {
         const own = [...new Set(endsOf(edge).map(({ id }) => id))];
         const at = (slot: number) => ids.indexOf(own[slot]!);
-        return Result.getOrThrow(inspect([edge], ends)).routes.map((route) => ({
+        return routes.map((route) => ({
           ...route,
           line: number,
           source: at(route.source),
