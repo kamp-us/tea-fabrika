@@ -752,9 +752,9 @@ export const makeRegistry = (
         const { next, spent } = saved?.registration ?? {};
         const owed = local?.remaining?.pending ?? next;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
-        // A flow held here gets its next life from its host, and that starts at its saved end.
-        const revived =
-          registration.role === "flow" && keepOnExhaustion(registration, holdOnExhaustion);
+        // What is held once its restarts ran out gets its next life from its host or a member, and that starts at its saved end.
+        const held = keepOnExhaustion(registration, holdOnExhaustion);
+        const revived = registration.role === "flow" && held;
         // Before it is ready in a new open there is no end to start from. It stays as it is saved, with its jobs, for the next open.
         const kept = () => revived && saved !== undefined && !ready;
         let broke: Cause.Cause<unknown> | undefined;
@@ -795,8 +795,8 @@ export const makeRegistry = (
           },
           // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
           spared: (cause) => {
-            // A flow that was never ready has no end its host could start from, so it goes by the common rule.
-            const spared = exclusive && !(revived && ready) && !isOwnFault(saves, broke, cause);
+            // What was never ready has no end another life could start from, so it goes by the common rule.
+            const spared = exclusive && !(held && ready) && !isOwnFault(saves, broke, cause);
             broke = undefined;
             return spared;
           },

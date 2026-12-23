@@ -1,5 +1,5 @@
-// OF1 to OF5: trouble of the host that a program's step meets is never the end of a job. A room's flow that was
-// ready saves an end, and its host brings it back.
+// OF1 to OF5: trouble of the host that a program's step meets is never the end of a job. A room's flow that was ready saves an end, and its
+// host brings it back. A service whose restarts ran out saves one too, and waits for a member.
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -215,10 +215,10 @@ for (const fails of [1, 3, 4, 5, 8])
     depth,
   );
 
-// OF4. Plants: do not pass the death on for a version that was switched to; or save the end whoever is at fault.
+// OF4. Plants: do not pass the death on for a version that was switched to; or save the end of a held service only when it is at fault itself.
 for (const whose of ["its own", "the host's"] as const)
   it.effect.prop(
-    `OF4 a service that changed its version and then dies of ${whose} fault, past its restarts, ${whose === "its own" ? "ends on record" : "saves no end, and the new version goes on at the next open"}`,
+    `OF4 a service that changed its version and then dies of ${whose} fault, past its restarts, ends on record and is held`,
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -226,7 +226,6 @@ for (const whose of ["its own", "the host's"] as const)
         const facts = Effect.map(read(f.ledger, ProcessLedger.streamOf(f.alias)), (rows) =>
           rows.map((row) => row.type),
         );
-        const ran = () => f.events.filter((e) => Array.isArray(e) && e[1] === draw.word);
         let died = 0;
         yield* Effect.scoped(
           Effect.gen(function* () {
@@ -247,19 +246,15 @@ for (const whose of ["its own", "the host's"] as const)
         const ends = Effect.map(facts, (types) =>
           types.filter((type) => type === "ended" || type === "released"),
         );
-        // (a service that ended this way is held, so it is not released)
-        expect(yield* ends).toEqual(whose === "its own" ? ["ended"] : []);
-        if (whose === "its own") return;
+        // It is held, so it is not released, and no open starts it by itself.
+        expect(yield* ends).toEqual(["ended"]);
         f.hooks.before = Effect.void;
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            yield* f.open();
-            yield* reached(Effect.sync(() => ran().length > 2));
-            yield* passing(20);
-          }),
-        );
-        expect(ran().map((e) => (e as unknown[])[0])).toEqual(["b", "b", "b"]);
-        expect(yield* ends).toEqual([]);
+        const before = f.events.length;
+        yield* Effect.scoped(Effect.andThen(f.open(), passing(20)));
+        expect(
+          f.events.slice(before).filter((e) => Array.isArray(e) && e[1] === draw.word),
+        ).toEqual([]);
+        expect(yield* ends).toEqual(["ended"]);
       }).pipe(Effect.scoped),
     depth,
   );

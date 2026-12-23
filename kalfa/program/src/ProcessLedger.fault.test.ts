@@ -472,91 +472,101 @@ for (const [at, trouble] of [
 const installed = (program: Program.Any) =>
   ProcessLedger.recover({ place, programs: [program], versions: new Map([[program, "v"]]) });
 
-// DE11. Plants: save the end whoever is at fault; forget the program's fault when the host's trouble comes last; or start it
-// again in the same open once its restarts ran out.
-it.effect.prop(
-  "DE11 property: a program with a restart policy ends once its restarts run out only if one of its deaths was its own fault; when each was the host's trouble it is saved no end and goes on at a later open",
-  {
-    ...draw,
-    deaths: Arbitrary.array(pick(["own", "host"] as const), { minLength: 1, maxLength: 4 }),
-    inInit: pick([false, true]),
-    // A root of an installed version saves each restart. Any other counts them for one open.
-    root: pick([false, true]),
-  },
-  ({ drawn, deaths, inInit, root }) =>
-    Effect.gen(function* () {
-      const ledger = yield* memoryLedger();
-      const name = nameOf(drawn);
-      let died = 0;
-      let took = 0;
-      let opens = 0;
-      const reach = Effect.suspend(() => {
-        // The first open meets every drawn death, and a second one meets trouble again.
-        const next = opens === 1 ? deaths[died] : opens === 2 ? "host" : undefined;
-        if (next === undefined) return Effect.void;
-        died += 1;
-        const death = Effect.die(new TypeError("boom"));
-        return next === "own" ? death : ProcessLedger.hostWork(death);
-      });
-      const program = Program.make("mixed").pipe(
-        Program.init(() => (inInit ? reach : Effect.void)),
-        Program.inputs(Schema.Int, () =>
-          Effect.andThen(
-            inInit ? Effect.void : reach,
-            Effect.sync(() => void (took += 1)),
-          ),
-        ),
-        Program.supervise({
-          restart: root
-            ? ProcessLedger.restartAfter(deaths.slice(1).map(() => 0))
-            : policyOf(deaths.length - 1),
-        }),
-      );
-      opens = 1;
-      yield* on(
-        ledger,
+// DE11. Plants: save the end whoever is at fault; save the end of a held root only when it is at fault itself; forget the program's fault when
+// the host's trouble comes last; or start it again in the same open once its restarts ran out.
+for (const inInit of [false, true])
+  // A root of an installed version saves each restart, and is held once they ran out. Any other counts them for one open.
+  for (const root of [false, true]) {
+    // Once it was ready, an approval can start a held root again from its saved end. Before that, nothing can.
+    const held = root && !inInit;
+    it.effect.prop(
+      `DE11 property: ${root ? "an installed root" : "a program"} with a restart policy that dies in ${inInit ? "its `init`" : "a step"} until its restarts run out ${held ? "ends, whoever is at fault" : "ends only if one of its deaths was its own fault; when each was the host's trouble it is saved no end and goes on at a later open"}`,
+      { ...draw, more: Arbitrary.array(pick(["own", "host"] as const), { maxLength: 3 }) },
+      ({ drawn, more }) =>
         Effect.gen(function* () {
-          const p = yield* root ? installed(program) : recover(program);
-          yield* Effect.exit(
-            p.startChild(root ? { name, program, role: "root", version: "v" } : { name, program }, {
-              id: "start",
-            }),
-          );
-          yield* Effect.exit(p.send(name, 1, { id: "go" }));
-          yield* settle(1_000);
-        }),
-      );
-      expect(died, "every restart ran").toBe(deaths.length);
-      const ended = Effect.map(kinds(ledger, name), (found) =>
-        ["ended", "answered", "released"].some((type) => found.includes(type)),
-      );
-      const own = deaths.includes("own");
-      expect(yield* ended).toBe(own);
-      opens = 2;
-      yield* Effect.exit(
-        on(ledger, Effect.andThen(root ? installed(program) : recover(program), settle(500))),
-      );
-      expect(yield* ended).toBe(own);
-      const again = died - deaths.length;
-      expect(
-        again,
-        "trouble that stays meets no more lives than the policy gives one open",
-      ).toBeLessThanOrEqual(own ? 0 : deaths.length);
-      expect(again > 0, "it is tried again, unless it ended").toBe(!own);
-      opens = 3;
-      yield* on(
-        ledger,
-        Effect.gen(function* () {
-          const p = yield* root ? installed(program) : recover(program);
-          if (inInit) yield* Effect.exit(p.send(name, 1, { id: "go" }));
-          yield* settle(1_000);
-        }),
-      );
-      expect(took).toBe(own ? 0 : 1);
-      expect(yield* ended).toBe(own);
-    }).pipe(Effect.scoped),
-  check(12),
-);
+          // The host's trouble alone, its own fault alone, and what is drawn after each.
+          for (const deaths of [
+            ["host"],
+            ["own"],
+            ["host", ...more],
+            ["own", ...more],
+          ] as ReadonlyArray<ReadonlyArray<"own" | "host">>) {
+            const why = deaths.join(" ");
+            const ledger = yield* memoryLedger();
+            const name = nameOf(drawn);
+            let died = 0;
+            let took = 0;
+            let opens = 0;
+            const reach = Effect.suspend(() => {
+              // The first open meets every drawn death, and a second one meets trouble again.
+              const next = opens === 1 ? deaths[died] : opens === 2 ? "host" : undefined;
+              if (next === undefined) return Effect.void;
+              died += 1;
+              const death = Effect.die(new TypeError("boom"));
+              return next === "own" ? death : ProcessLedger.hostWork(death);
+            });
+            const program = Program.make("mixed").pipe(
+              Program.init(() => (inInit ? reach : Effect.void)),
+              Program.inputs(Schema.Int, () =>
+                Effect.andThen(
+                  inInit ? Effect.void : reach,
+                  Effect.sync(() => void (took += 1)),
+                ),
+              ),
+              Program.supervise({
+                restart: root
+                  ? ProcessLedger.restartAfter(deaths.slice(1).map(() => 0))
+                  : policyOf(deaths.length - 1),
+              }),
+            );
+            opens = 1;
+            yield* on(
+              ledger,
+              Effect.gen(function* () {
+                const p = yield* root ? installed(program) : recover(program);
+                yield* Effect.exit(
+                  p.startChild(
+                    root ? { name, program, role: "root", version: "v" } : { name, program },
+                    { id: "start" },
+                  ),
+                );
+                yield* Effect.exit(p.send(name, 1, { id: "go" }));
+                yield* settle(1_000);
+              }),
+            );
+            expect(died, "every restart ran: " + why).toBe(deaths.length);
+            const ended = Effect.map(kinds(ledger, name), (found) =>
+              ["ended", "answered", "released"].some((type) => found.includes(type)),
+            );
+            const ends = held || deaths.includes("own");
+            expect(yield* ended, why).toBe(ends);
+            opens = 2;
+            yield* Effect.exit(
+              on(ledger, Effect.andThen(root ? installed(program) : recover(program), settle(500))),
+            );
+            expect(yield* ended, why).toBe(ends);
+            const again = died - deaths.length;
+            expect(
+              again,
+              "trouble that stays meets no more lives than the policy gives one open: " + why,
+            ).toBeLessThanOrEqual(ends ? 0 : deaths.length);
+            expect(again > 0, "it is tried again, unless it ended: " + why).toBe(!ends);
+            opens = 3;
+            yield* on(
+              ledger,
+              Effect.gen(function* () {
+                const p = yield* root ? installed(program) : recover(program);
+                if (inInit) yield* Effect.exit(p.send(name, 1, { id: "go" }));
+                yield* settle(1_000);
+              }),
+            );
+            expect(took, why).toBe(ends ? 0 : 1);
+            expect(yield* ended, why).toBe(ends);
+          }
+        }).pipe(Effect.scoped),
+      check(3),
+    );
+  }
 
 /** A host that knows no error of a save. */
 const plain = { tooLarge: () => false, failed: () => false };

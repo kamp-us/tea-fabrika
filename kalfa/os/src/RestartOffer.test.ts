@@ -1,9 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
-import type { Ledger } from "@kalfa/ledger";
+import { type Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Clock, Deferred, Effect, Schema, Stream } from "effect";
+import { Arbitrary, Clock, Deferred, Effect, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { passkey } from "./Approval.test-support.ts";
@@ -583,6 +583,143 @@ it.effect.prop(
         yield* until(Effect.sync(() => f.ran.includes(11)));
         expect(f.ran).toContain(11);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const died = Effect.die(new Error("the service failed"));
+const trouble = ProcessLedger.hostWork(Effect.die(new Error("the host failed")));
+const [own, theirs] = ["own", "host"] as const;
+/** A service that dies of these faults in turn, one for each life, and then works. */
+const dying = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  faults: ReadonlyArray<typeof own | typeof theirs>,
+  options: Parameters<typeof world>[1] = {},
+) {
+  const left = [...faults];
+  const f = yield* world(draw, {
+    ...options,
+    work: (n) =>
+      Effect.suspend(() => {
+        const fault = n === cut ? left.shift() : undefined;
+        return fault === undefined ? Effect.void : fault === own ? died : trouble;
+      }),
+  });
+  f.state.broken = false;
+  return { f, left };
+});
+/** What a member meets: the service is held on this one failure, and only an approval moves it. */
+const waits = Effect.fnUntraced(function* (
+  f: Effect.Success<ReturnType<typeof world>>,
+  request: string,
+  why: string,
+) {
+  const [failed, started] = [(yield* f.pidsOf("ended")).at(-1)!, yield* f.pidsOf("started")];
+  expect(failed, why).toBe(started.at(-1));
+  expect(yield* psOf(f), why).toEqual({ state: "exhausted", next: "restart" });
+  expect(yield* f.offers(), why).toMatchObject([{ name: service, id: f.actual.id, failed }]);
+  expect((yield* f.ask(f.people.member, request))._tag, why).toBe("restartPage");
+  yield* TestClock.adjust("1 minute");
+  yield* quiet;
+  expect(yield* f.pidsOf("started"), why).toEqual(started);
+});
+
+// Plant: save the end of a held service only when it is at fault itself, and `ps` says `working` of a service that nothing runs.
+for (const [what, faults] of [
+  ["the host's trouble alone", [theirs, theirs, theirs]],
+  ["its own error and then the host's trouble", [own, theirs, theirs]],
+  ["the host's trouble and then its own error", [theirs, theirs, own]],
+] as const)
+  it.effect.prop(
+    `M20 a service whose restarts ran out on ${what} waits for a member, before and after a reopen, and so does the approved life that meets the host's trouble`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        for (const between of [false, true]) {
+          const { f, left } = yield* dying(draw, [...faults, theirs]);
+          yield* f.exhaust;
+          expect(left, "one life for each").toHaveLength(1);
+          yield* waits(f, "r1", "out of restarts");
+          yield* f.reopen();
+          yield* quiet;
+          yield* waits(f, "r2", "opened again");
+          // The approved life meets trouble too. It is one life, and the next one needs its own approval.
+          yield* f.approve(f.people.member, "r3");
+          yield* f.reaches("ended", 2);
+          expect(left).toHaveLength(0);
+          yield* waits(f, "r4", "the approved life");
+          if (between) {
+            yield* f.reopen();
+            yield* quiet;
+            yield* waits(f, "r5", "the approved life, opened again");
+          }
+          const before = yield* f.count("started");
+          yield* f.approve(f.people.member, "r6");
+          yield* until(Effect.map(psOf(f), (job) => job?.state === "idle"));
+          expect(yield* psOf(f)).toEqual({ state: "idle", next: "send input" });
+          expect(yield* f.count("started")).toBe(before + 1);
+          expect(yield* f.offers()).toEqual([]);
+          expect(f.ran).toEqual(Array.from({ length: faults.length + 2 }, () => cut));
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plant: save an end at the first trouble of the host.
+it.effect.prop(
+  "M21 trouble of the host while a service has restarts left ends nothing and offers nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f } = yield* dying(draw, [theirs, theirs]);
+      yield* f.now.at.project.work(f.actual, cut);
+      yield* until(Effect.map(psOf(f), (job) => job?.state === "idle"));
+      expect(yield* psOf(f)).toEqual({ state: "idle", next: "send input" });
+      expect(f.ran).toHaveLength(3);
+      expect(yield* f.count("ended")).toBe(0);
+      expect(yield* f.offers()).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: let the guard's `unsaved` call storage that is down a failure for good, and the service is dead with no end saved.
+it.effect.prop(
+  "M22 storage that is down when the last end of a service is saved leaves it unsaved, and it is saved once storage is back, in the same open",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const state = { down: false, met: 0, last: () => false };
+      const { f, left } = yield* dying(draw, [theirs, theirs, theirs], {
+        over: (ledger): Ledger["Service"] => ({
+          ...ledger,
+          transaction: (run) =>
+            Effect.suspend(() => {
+              if (!state.down) return ledger.transaction(run);
+              state.met += 1;
+              return Effect.fail(new StorageFailed({ cause: Redacted.make("down") }));
+            }),
+          append: (...args) =>
+            Effect.suspend(() => {
+              // The last life has begun, so what is saved of the service now is its end.
+              if (state.last() && state.met === 0 && args[0] === ProcessLedger.streamOf(service))
+                state.down = true;
+              if (!state.down) return ledger.append(...args);
+              state.met += 1;
+              return Effect.fail(new StorageFailed({ cause: Redacted.make("down") }));
+            }),
+        }),
+      });
+      state.last = () => left.length === 0;
+      yield* f.now.at.project.work(f.actual, cut);
+      yield* until(Effect.sync(() => state.met > 0));
+      yield* TestClock.adjust("20 seconds");
+      yield* quiet;
+      expect(state.met).toBeGreaterThan(1);
+      expect(yield* f.count("ended")).toBe(0);
+      state.down = false;
+      yield* TestClock.adjust("1 minute");
+      yield* until(Effect.map(f.count("ended"), (n) => n > 0));
+      yield* waits(f, "r1", "storage is back");
     }).pipe(Effect.scoped),
   depth,
 );
