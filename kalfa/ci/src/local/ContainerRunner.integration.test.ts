@@ -1,7 +1,7 @@
 // The build host over real containers and two real processes, the first of which is killed (ticket 4207). Without `KALFA_CONTAINER_TOOL` the command is a
 // stand-in over Docker, so a pass there says nothing about Apple's command.
 import { execFile, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   mkdirSync,
@@ -11,7 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +22,7 @@ import { expect, it } from "@effect/vitest";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
 import { CommitId } from "@kalfa/git/CommitId";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { Array as Arr, Effect, Layer, Option, Schema } from "effect";
+import { Array as Arr, type Duration, Effect, Layer, Option, Record, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { buildFor, JobName, RequestId } from "../Build.ts";
@@ -57,11 +57,15 @@ const LISTEN = `perl -MIO::Socket::INET -e '
   while (my $c = $s->accept) { print $c "in\\n"; close $c }'`;
 const TRY = `/usr/bin/timeout 3 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$0/$1" && read -r -t 1 x <&3; echo "got:$x"' "$1" "$2" 2>/dev/null; true`;
 
+const labeled = {
+  id: Schema.String,
+  configuration: Schema.Struct({ labels: Schema.Record(Schema.String, Schema.String) }),
+};
+const Labeled = Schema.fromJsonString(Schema.Array(Schema.Struct(labeled)));
 const Listed = Schema.fromJsonString(
   Schema.Array(
     Schema.Struct({
-      id: Schema.String,
-      configuration: Schema.Struct({ labels: Schema.Record(Schema.String, Schema.String) }),
+      ...labeled,
       status: Schema.Struct({
         networks: Schema.Array(
           Schema.Struct({ ipv4Gateway: Schema.String, ipv4Address: Schema.String }),
@@ -71,22 +75,139 @@ const Listed = Schema.fromJsonString(
   ),
 );
 
+/** A folder of its own, gone at the end. */
+const folder = Effect.acquireRelease(
+  Effect.sync(() => realpathSync(mkdtempSync(join(tmpdir(), "kalfa-ci-host-")))),
+  (path) => Effect.sync(() => rmSync(path, { recursive: true })),
+);
+
+/** An empty repository in there. */
+const repository = (root: string) => {
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  const git = (...args: ReadonlyArray<string>) =>
+    execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  git("config", "core.safecrlf", "false");
+  const commit = (text: string) => {
+    git("add", "--all");
+    const who = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+    git(...who, "commit", "--quiet", "-m", text);
+    return CommitId.make(git("rev-parse", "HEAD"));
+  };
+  return { repo, git, commit };
+};
+
+const by = (...args: ReadonlyArray<string>) =>
+  Effect.promise(() => exec(tool, args).then(({ stdout }) => stdout));
+const script = (text: string): Arr.NonEmptyReadonlyArray<string> => ["/usr/bin/bash", "-c", text];
+
+/** A project whose build host runs these jobs in a process of its own, on this commit. */
+const scene = Effect.fnUntraced(function* ({
+  root,
+  repo,
+  commit,
+  jobs,
+}: {
+  readonly root: string;
+  readonly repo: string;
+  readonly commit: CommitId;
+  readonly jobs: Readonly<Record<string, string>>;
+}) {
+  const builds = join(root, "builds.db");
+  const told = Schema.encodeSync(Told)({
+    builds,
+    gitDirectory: join(repo, ".git"),
+    tool,
+    image,
+    commands: Record.fromEntries(
+      Record.toEntries(jobs).map(([name, text]) => [JobName.make(name), script(text)]),
+    ),
+  });
+  const host = ChildProcess.make(
+    process.execPath,
+    [`${import.meta.dirname}/container.process.test-support.ts`, told],
+    {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "inherit",
+      // A thing of this computer that no job may be told.
+      env: { KALFA_CI_CANARY: "canary-of-the-host" },
+      extendEnv: true,
+      // Also one that was stopped.
+      forceKillAfter: "1 second",
+    },
+  );
+  // By the mark this test's file gives its containers, whatever happened before.
+  const mark = createHash("sha256")
+    .update(JSON.stringify([builds]))
+    .digest("hex")
+    .slice(0, 40);
+  const ours = ({ configuration }: { readonly configuration: typeof labeled.configuration.Type }) =>
+    configuration.labels["kalfa.ci.builds"] === mark;
+  const containers = Effect.map(by("list", "--all", "--format", "json"), (text) =>
+    Schema.decodeUnknownSync(Listed)(text).filter(ours),
+  );
+  // Each is there before its container, and may stay after it.
+  const left = (kind: "volume" | "network") =>
+    Effect.map(by(kind, "list", "--format", "json"), (text) =>
+      Schema.decodeUnknownSync(Labeled)(text).filter(ours),
+    );
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      // Each by itself: a host that was just killed may have had one of them removed already.
+      for (const { id } of yield* containers)
+        yield* Effect.ignoreCause(by("delete", "--force", id));
+      for (const kind of ["volume", "network"] as const)
+        for (const { id } of yield* left(kind)) yield* Effect.ignoreCause(by(kind, "delete", id));
+    }).pipe(Effect.ignoreCause),
+  );
+  /** Whether the host took everything away. It does so one after the other: the container, its volume, its network. */
+  const cleaned = Effect.map(Effect.all([containers, left("volume"), left("network")]), (all) =>
+    all.every((found) => found.length === 0),
+  );
+
+  const database = yield* Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(builds, { timeout: 5_000 })),
+    (db) => Effect.sync(() => db.close()),
+  );
+  const project = yield* Layer.build(client(fromNodeSqlite(database), new Set([commit])));
+  const on = <A, E>(call: Effect.Effect<A, E, BuildHost | Local.Builds>) =>
+    Effect.provideContext(call, project);
+  const read = (of: Start) =>
+    on(Local.Builds.use((all) => Effect.map(all.read(of), Option.getOrThrow)));
+  const until = <A>(
+    what: string,
+    ask: Effect.Effect<A | undefined | false>,
+    pause: Duration.Input = "100 millis",
+  ) =>
+    Effect.gen(function* () {
+      for (;;) {
+        const answer = yield* ask;
+        if (answer) return answer;
+        yield* Effect.sleep(pause);
+      }
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: "60 seconds",
+        orElse: () =>
+          Effect.die(
+            new Error(
+              `waited too long for ${what}: ${JSON.stringify(database.prepare("SELECT evidence FROM builds").all())}`,
+            ),
+          ),
+      }),
+    );
+  return { host, containers, cleaned, database, until, on, read };
+});
+
 it.live.runIf(able)(
   "R1 R2 R3 R4 R6 R7 scenario: each job has the commit's own files and nothing of this computer, and what it did outlives its host",
   () =>
     Effect.gen(function* () {
-      const root = yield* Effect.acquireRelease(
-        Effect.sync(() => realpathSync(mkdtempSync(join(tmpdir(), "kalfa-ci-host-")))),
-        (path) => Effect.sync(() => rmSync(path, { recursive: true })),
-      );
-      const by = (...args: ReadonlyArray<string>) =>
-        Effect.promise(() => exec(tool, args).then(({ stdout }) => stdout));
-      const repo = join(root, "repo");
-      mkdirSync(join(repo, "folder"), { recursive: true });
-      const git = (...args: ReadonlyArray<string>) =>
-        execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
-      git("init", "--quiet");
-      git("config", "core.safecrlf", "false");
+      const root = yield* folder;
+      const { repo, git, commit } = repository(root);
+      mkdirSync(join(repo, "folder"));
       const files = {
         ".gitattributes": "hidden.txt export-ignore\n*.txt text eol=crlf\n",
         "hidden.txt": "left out of an archive\n",
@@ -97,84 +218,17 @@ it.live.runIf(able)(
       for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
       chmodSync(join(repo, "run"), 0o755);
       symlinkSync("folder/plain", join(repo, "link"));
-      const commit = (text: string) => {
-        git("add", "--all");
-        const who = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
-        git(...who, "commit", "--quiet", "-m", text);
-        return CommitId.make(git("rev-parse", "HEAD"));
-      };
       const first = commit("first");
       writeFileSync(join(repo, "folder/plain"), "another\n");
       expect(commit("second")).not.toBe(first);
       writeFileSync(join(repo, "folder/plain"), "not committed\n");
 
-      const builds = join(root, "builds.db");
-      const script = (text: string): Arr.NonEmptyReadonlyArray<string> => [
-        "/usr/bin/bash",
-        "-c",
-        text,
-      ];
-      const told = Schema.encodeSync(Told)({
-        builds,
-        gitDirectory: join(repo, ".git"),
-        tool,
-        image,
-        commands: {
-          [JobName.make("files")]: script(FILES),
-          [JobName.make("seen")]: script(SEEN),
-          [JobName.make("slow")]: script(SLOW),
-          [JobName.make("listen")]: script(LISTEN),
-          [JobName.make("clean")]: script(CLEAN),
-        },
+      const { host, containers, cleaned, until, on, read } = yield* scene({
+        root,
+        repo,
+        commit: first,
+        jobs: { files: FILES, seen: SEEN, slow: SLOW, listen: LISTEN, clean: CLEAN },
       });
-      const host = ChildProcess.make(
-        process.execPath,
-        [`${import.meta.dirname}/container.process.test-support.ts`, told],
-        {
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "inherit",
-          // A thing of this computer that no job may be told.
-          env: { KALFA_CI_CANARY: "canary-of-the-host" },
-          extendEnv: true,
-        },
-      );
-      // By the mark this test's file gives its containers, whatever happened before.
-      const mark = createHash("sha256")
-        .update(JSON.stringify([builds]))
-        .digest("hex")
-        .slice(0, 40);
-      // Also those whose container is gone: a volume and a network may still be there.
-      const names = new Set<string>();
-      const containers = Effect.map(by("list", "--all", "--format", "json"), (text) => {
-        const found = Schema.decodeUnknownSync(Listed)(text).filter(
-          ({ configuration }) => configuration.labels["kalfa.ci.builds"] === mark,
-        );
-        for (const { id } of found) names.add(id);
-        return found;
-      });
-      const left = (kind: "volume" | "network") =>
-        Effect.map(by(kind, "list", "--format", "json"), (text) => text.includes(mark));
-      yield* Effect.addFinalizer(() =>
-        Effect.gen(function* () {
-          yield* containers;
-          for (const id of names)
-            for (const args of [
-              ["delete", "--force"],
-              ["volume", "delete"],
-              ["network", "delete"],
-            ])
-              yield* Effect.ignoreCause(by(...args, id));
-        }).pipe(Effect.ignoreCause),
-      );
-
-      const database = yield* Effect.acquireRelease(
-        Effect.sync(() => new DatabaseSync(builds, { timeout: 5_000 })),
-        (db) => Effect.sync(() => db.close()),
-      );
-      const project = yield* Layer.build(client(fromNodeSqlite(database), new Set([first])));
-      const on = <A, E>(call: Effect.Effect<A, E, BuildHost | Local.Builds>) =>
-        Effect.provideContext(call, project);
       // One build for each long job, so all of them run side by side and none waits for another.
       const buildOf = (id: string, ...names: Arr.NonEmptyReadonlyArray<string>) =>
         new Start({
@@ -188,26 +242,6 @@ it.live.runIf(able)(
       const short = buildOf("four", "files", "seen");
       for (const { build, commit: of, jobs: names } of [work, lost, canceled, short])
         yield* on(BuildHost.use((all) => all.start(build, of, names)));
-      const read = (of: Start) =>
-        on(Local.Builds.use((all) => Effect.map(all.read(of), Option.getOrThrow)));
-      const until = <A>(what: string, ask: Effect.Effect<A | undefined | false>) =>
-        Effect.gen(function* () {
-          for (;;) {
-            const answer = yield* ask;
-            if (answer) return answer;
-            yield* Effect.sleep("100 millis");
-          }
-        }).pipe(
-          Effect.timeoutOrElse({
-            duration: "60 seconds",
-            orElse: () =>
-              Effect.die(
-                new Error(
-                  `waited too long for ${what}: ${JSON.stringify(database.prepare("SELECT evidence FROM builds").all())}`,
-                ),
-              ),
-          }),
-        );
       const containerOf = (job: string, file = "began") =>
         until(
           `${file} in the container of ${job}`,
@@ -276,10 +310,15 @@ it.live.runIf(able)(
       expect(reached.join(""), "this computer by two addresses, and another job").not.toContain(
         "in",
       );
-      const outside = yield* Effect.promise(() =>
-        exec("/usr/bin/bash", ["-c", TRY, "try", mine.ipv4Gateway, String(address.port)]),
-      );
-      expect(outside.stdout, "this computer does answer there").toContain("got:in");
+      // Not by a program of this computer: a Mac has no `timeout`, and its bash is elsewhere.
+      const outside = yield* Effect.callback<string>((resume) => {
+        const socket = connect({ host: mine.ipv4Gateway, port: address.port, timeout: 3_000 });
+        socket.once("data", (said) => resume(Effect.succeed(String(said))));
+        socket.once("timeout", () => resume(Effect.succeed("nothing")));
+        socket.once("error", (error) => resume(Effect.succeed(error.message)));
+        return Effect.sync(() => socket.destroy());
+      });
+      expect(outside, "this computer does answer there").toBe("in\n");
       expect(
         yield* by(
           "exec",
@@ -376,11 +415,142 @@ it.live.runIf(able)(
         "the cancel",
         Effect.map(Effect.orDie(read(lost)), ({ state }) => state._tag === "HostCanceled"),
       );
-      yield* until(
-        "the end of every container",
-        Effect.map(containers, (all) => all.length === 0),
+      yield* until("the end of every container, volume and network", cleaned);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  120_000,
+);
+
+/** The one start of the container that a program is in: its machine's, and its first process's. */
+const PLACE = 'echo "$(cat /proc/sys/kernel/random/boot_id) $(cut -d " " -f 22 /proc/1/stat)"';
+/** Says how often it ran on its volume, and where. */
+const counted = (wait: string) =>
+  `cd ..; echo ran >> runs; ${wait}; echo "$(wc -l < runs) $(${PLACE})"; : > over; exit 3`;
+const CUTS = ["accepted", "container made", "files going in", "start saved", "job over"] as const;
+
+// Plants: leave a claimed build alone; give a job whose start was saved a new container; leave its container there
+// at the end; kill the host too late; let it read the end of the job first.
+it.live.runIf(able)(
+  "R1 R2 R6 scenario: a host killed at each step of a job leaves what the next one needs, and the job runs once and gives its own end",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folder;
+      const { repo, commit } = repository(root);
+      // Large enough that the files take a while to go in.
+      writeFileSync(join(repo, "large"), randomBytes(16 * 1024 * 1024));
+      const first = commit("first");
+      yield* Effect.forEach(
+        CUTS,
+        (cut) =>
+          Effect.gen(function* () {
+            const place = join(root, cut);
+            mkdirSync(place);
+            const waits = cut === "job over";
+            const { host, containers, cleaned, database, until, on, read } = yield* scene({
+              root: place,
+              repo,
+              commit: first,
+              jobs: { job: counted(waits ? "until [ -e go ]; do sleep 0.05; done" : "sleep 1") },
+            });
+            const name = JobName.make("job");
+            const build = new Start({
+              build: buildFor(RequestId.make("one")),
+              commit: first,
+              jobs: [name],
+            });
+            yield* on(BuildHost.use((all) => all.start(build.build, first, [name])));
+            /** What the file says of the job's start, once a host took the build. */
+            const launch = Effect.sync(() => {
+              const known = database
+                .prepare("SELECT 1 FROM sqlite_schema WHERE name='launches'")
+                .get();
+              const row = known && database.prepare("SELECT start FROM launches").get();
+              return row && { start: row["start"] };
+            });
+            const inside = (id: string, ...args: ReadonlyArray<string>) =>
+              Effect.option(
+                Effect.tryPromise(() => exec(tool, ["exec", "--user", "1000", id, ...args])),
+              );
+            /** Whether the job's container has this file. */
+            const has = (file: string) =>
+              Effect.gen(function* () {
+                const [found] = yield* containers;
+                return (
+                  found !== undefined &&
+                  Option.isSome(yield* inside(found.id, "/usr/bin/test", "-e", `/session/${file}`))
+                );
+              });
+
+            const one = yield* host;
+            const often = "5 millis";
+            if (cut === "accepted") yield* until("a claim", launch, often);
+            if (cut === "container made")
+              yield* until(
+                "a container",
+                Effect.map(containers, (all) => all.length > 0),
+                often,
+              );
+            if (cut === "files going in") yield* until("the folder", has("work/.git"), often);
+            if (cut === "start saved")
+              yield* until(
+                "a start",
+                Effect.map(launch, (row) => typeof row?.start === "string"),
+                often,
+              );
+            if (waits) {
+              yield* until("the job", has("runs"));
+              // It can read nothing from here on, so the job ends before the host does and nobody has its end.
+              process.kill(one.pid, "SIGSTOP");
+              const [found] = yield* containers;
+              if (found) yield* inside(found.id, "/usr/bin/touch", "/session/go");
+              yield* until("the end of the job", has("over"));
+            }
+            yield* one.kill({ killSignal: "SIGKILL" });
+
+            // The case is reached only if the file and the container say so.
+            const saved = (yield* launch)?.start;
+            const [found] = yield* containers;
+            const began = cut === "start saved" || waits;
+            const seen = {
+              start: typeof saved === "string",
+              container: found !== undefined,
+              files: yield* has("work/.git"),
+              over: yield* has("over"),
+              outcomes: (yield* read(build)).outcomes,
+            };
+            expect(seen, cut).toEqual({
+              start: began,
+              container: cut !== "accepted",
+              // The host goes on for a moment after its container is seen.
+              files: cut === "container made" ? seen.files : cut !== "accepted",
+              over: waits,
+              outcomes: {},
+            });
+            if (!began) expect(yield* has("runs"), `${cut}: nothing ran yet`).toBe(false);
+            const where =
+              found && began ? yield* inside(found.id, ...script(PLACE)) : Option.none();
+
+            yield* host;
+            const done = yield* until(
+              "the end of the build",
+              Effect.map(
+                Effect.orDie(read(build)),
+                (now) => now.state._tag !== "HostRunning" && now,
+              ),
+            );
+            expect(done, cut).toMatchObject({
+              state: { _tag: "HostEnded" },
+              outcomes: { job: { _tag: "Exited", code: 3 } },
+            });
+            const log = done.logs?.[name] ?? "";
+            expect(log, `${cut}: once`).toMatch(/^1 \S+ \d+\n$/);
+            if (began)
+              expect(log, `${cut}: in the container of its start`).toBe(
+                `1 ${Option.getOrThrow(where).stdout}`,
+              );
+            yield* until("the end of the container, its volume and its network", cleaned);
+          }).pipe(Effect.scoped),
+        { concurrency: "unbounded", discard: true },
       );
-      expect([yield* left("volume"), yield* left("network")]).toEqual([false, false]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   120_000,
 );
