@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
+import { SendDoor } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { native, root, version } from "./Pack.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -288,6 +289,63 @@ it.effect.prop(
       expect(yield* rows, name).toBe(before);
       yield* works(yield* p.job("none", "next" + index), "none");
     }
+  }, Effect.scoped),
+  depth,
+);
+
+// Plant: make the services known at the end of `recover`, after the saved lines ran again.
+it.effect.prop(
+  "N9 property: a start that the project took and then stopped before its room decided is started when the project opens again, at every write in between",
+  { ...draws, later: Arbitrary.schema(Schema.Boolean) },
+  Effect.fnUntraced(function* ({ later, ...draw }) {
+    const { f } = yield* project(draw, { sure: [{ has: "supplied", later }] });
+    let entry = "";
+    /** What became of the line, in a project that is open. */
+    const outcome = Effect.fnUntraced(function* (
+      { p }: Effect.Success<ReturnType<typeof f.open>>,
+      ledger: typeof f.ledger,
+    ) {
+      const { sendDoor } = yield* f.bind([f.host], ledger);
+      const door = Effect.provideService(SendDoor, sendDoor);
+      const sent = (yield* p.find().pipe(door)).find(
+        ({ decision }) => decision._tag === "accepted" && decision.entry === entry,
+      )!;
+      const step = yield* Effect.repeat(p.step(sent.send).pipe(door), {
+        until: (value) => !!value,
+      });
+      return step!.result;
+    });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const p = yield* f.open([f.host]);
+        const type = yield* p.typist("/public");
+        yield* type(`from ${root} use sure`);
+        const reply = yield* type("sure as job");
+        if (reply._tag !== "accepted") return expect.fail(JSON.stringify(reply));
+        ({ entry } = reply);
+        expect(yield* outcome(p, f.ledger)).toMatchObject({ _tag: "started" });
+      }),
+    );
+    const rows = yield* f.history(f.ledger);
+    const taken = rows.findIndex(({ type, id }) => type === "addressed" && id === entry);
+    const decided = rows.findIndex(({ stream }) => stream === "os/steps");
+    // The line's message and its receipt are saved in one write, so there is no cut right after the message.
+    const cuts = rows.slice(taken + 1, decided);
+    expect(cuts[0]).toMatchObject({ stream: "os/sends" });
+    expect(cuts.map(({ type }) => type)).toEqual(expect.arrayContaining(["taken", "starting"]));
+    for (const { position, stream, type } of cuts)
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const at = `cut after ${type} in ${stream}`;
+          const ledger = yield* f.cut(f.ledger, position);
+          const result = yield* outcome(yield* f.open([f.host], ledger), ledger);
+          expect(result, at).toMatchObject({ _tag: "started" });
+          const starts = (yield* f.history(ledger)).filter(
+            (row) => row.type === "starting" && row.stream.startsWith("processes/steps/"),
+          );
+          expect(starts, at).toHaveLength(1);
+        }),
+      );
   }, Effect.scoped),
   depth,
 );

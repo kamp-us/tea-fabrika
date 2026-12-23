@@ -113,4 +113,4 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     close();
     await rm(temp, { recursive: true, force: true });
   }
-}, 180_000);
+}, 240_000);

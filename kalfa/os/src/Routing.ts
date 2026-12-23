@@ -274,7 +274,7 @@ export function routing(settings: Settings) {
   /** These say at once that they were not sent. The other lines keep waiting for an answer. */
   const tellsOffline = (line: Typed) => {
     const tag = parse(line.source, line.entry).nodes[0]?._tag;
-    return tag === "input" || tag === "edge" || pausing(line);
+    return tag === "input" || tag === "edge" || tag === "disconnect" || pausing(line);
   };
   // Lines whose own prompt waits for the reply, or has a pause or a resume answered. It hears that answer itself.
   const answering = new Set<EntryId>();
@@ -855,7 +855,7 @@ export function routing(settings: Settings) {
               request: { routed: { reference: answer.reference, line: request } },
             } as const;
           }
-          if (node?._tag === "input" || node?._tag === "edge") {
+          if (node?._tag === "input" || node?._tag === "edge" || node?._tag === "disconnect") {
             if (!pin) return offline;
             // These never wait on this computer, so they do not ask the way a launch does.
             const result = yield* link.exchange({
@@ -870,6 +870,8 @@ export function routing(settings: Settings) {
             if (result._tag === "pending" || result._tag === "confirmationRequired")
               return { _tag: result._tag };
             if (result._tag === "lineRefused") return show(result);
+            if (result._tag === "lineTold")
+              return { _tag: "canceled", id: "disconnect:" + line.id, text: result.text } as const;
             const prepared = preparedCall(result, line);
             if (!prepared || !Equal.equals(prepared.checked.room, pin)) return fault;
             return {
