@@ -77,7 +77,7 @@ const lines = {
   ended: "@x: ended -> alone",
   refill: "@w: edited -> seen max 1 per @x: edited then -> late",
   otherwise: "@w: edited -> seen max 1 then -> @x.edit { notes: commit }",
-  asked: "@w: edited -> ? -> @x.edit",
+  asked: "@x: edited -> ? -> @s.edit",
   own: "@w: edited -> @s.edit { notes: commit }",
   said: "@w: edited -> seen",
 };
@@ -94,7 +94,7 @@ it.prop(
       line: lines[kind].replaceAll("@x", "@" + role),
     }));
     const heard = chosen.some(({ line }) => line.startsWith("@w: edited"));
-    const source = `from . use worker, sink\nuse @${role}\nworker as w\nsink as s\n${chosen.map(({ line }) => line).join("\n")}`;
+    const source = `from . use worker, sink\nuse @${role}\ninputs answer s.edit\nworker as w\nsink as s\n${chosen.map(({ line }) => line).join("\n")}`;
     const file = script("reader", source, [pick(worker), pick(sink)]);
     if (!heard) {
       // A step's own event still needs a line, however many open lines stand beside it.
@@ -143,6 +143,8 @@ it("joint scenario: what an open line says of this script's own steps is still c
     ["@x: edited -> @s.edit { notes: commit, notes: commit }", "notes", "duplicate"],
     ["@x: edited -> @t.two { n: commit }", "n: commit"],
     ["@x: edited -> ? -> @s.edit { notes: commit }", "{ notes: commit }"],
+    ["@x: edited -> ? -> @s.edit", "? -> @s.edit", "question"],
+    ["@x: edited -> @s.edit max 1 then -> ? -> @t.edit", "? -> @t.edit", "question"],
     ["@x: edited -> @s.edit max 1 then -> @t.two { n: commit }", "n: commit"],
     ["@x: edited -> @x.edit { notes: commit, notes: commit }", "notes", "duplicate"],
   ] as const) {
@@ -206,7 +208,7 @@ const lineTo = ({ to, map, asks }: typeof End.Type) => {
   return asks + to + (pairs && ` { ${pairs} }`);
 };
 // Plants: read no map of a line from a role; read it only before `then`; leave out the required fields, the unknown ones, the same field
-// twice, or a map on a question; refuse a line with no map; refuse one that only fills optional fields.
+// twice, or a map on a question; let a question ask for an input that nobody outside the script can reach; refuse a line with no map; refuse one that only fills optional fields.
 it.prop(
   "joint what every program of a role would make wrong is refused while the role has none, with the same fault, and what some program makes right loads",
   {
@@ -234,7 +236,7 @@ it.prop(
       const line = `${source} -> ${lineTo(to)}${cap && `${cap} then -> ${lineTo(after)}`}`;
       const file = script(
         "reader",
-        `from . use worker, taker\nuse @x\nuse @y\nworker as w\ntaker as s\n@w: edited -> heard\n${line}`,
+        `from . use worker, taker\nuse @x\nuse @y\ninputs answer s.edit\n       other s.ping\nworker as w\ntaker as s\n@w: edited -> heard\n${line}`,
         [pick(worker), pick(taker)],
       );
       const known = inspectScript({
@@ -252,6 +254,35 @@ it.prop(
   },
   checks,
 );
+// Plants: judge the questions of a script by its lines without a role alone.
+it("joint scenario: a caller answers a question on an open line, and ends nothing beside a question of the script it calls, as with a known program", () => {
+  const asks = (line: string) =>
+    script(
+      "child",
+      `from . use worker, sink\nuse @a\ninputs reply s.edit\nworker as w\nsink as s\n@w: edited -> told\n${line}`,
+      [pick(worker), pick(sink)],
+    );
+  const [byRole, byStep] = [asks("@a: edited -> ? -> @s.edit"), asks("@w: edited -> ? -> @s.edit")];
+  for (const [child, inputs, line, code] of [
+    [byRole, "", "@c: told -> heard", "question"],
+    [byRole, "inputs reply c.reply\n", "@c: told -> heard", undefined],
+    [
+      byStep,
+      "outputs done { commit }\ninputs reply c.reply\n",
+      "@c: told -> @a.edit { notes: commit } max 1 then -> done!",
+      "contract",
+    ],
+  ] as const)
+    for (const actors of [new Map(), new Map([["a", pick(worker)]])]) {
+      const inner = nested({ ...child, actors });
+      const host = script("host", `from . use child\nuse @a\n${inputs}child as c\n${line}`, [
+        inner,
+      ]);
+      const result = inspectScript({ ...host, actors });
+      if (code) expect(refusal(result).code, line).toBe(code);
+      else success(result);
+    }
+});
 const talker = Program.make("worker", {
   ...blank,
   inputs: { ...blank.inputs, ping: Schema.Struct({}).annotate({ actions: [] }) },
