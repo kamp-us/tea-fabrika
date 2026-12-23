@@ -39,6 +39,7 @@ import { gitSettings } from "./LocalGit.ts";
 import { scene as hosts } from "./LocalHosts.test-support.ts";
 import { Place, projectHosts } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { target } from "./SessionFiles.test-support.ts";
 
 type Origin = Parameters<Builders<Closed>["issue"]>[0];
@@ -272,6 +273,7 @@ export const publishing = Effect.gen(function* () {
             files: guarded,
           },
           target,
+          briefs,
           rules: {
             text: "",
             // Each edit holds the job's whole line, so the number of its commits grows with each fix.
