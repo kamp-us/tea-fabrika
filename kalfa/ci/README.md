@@ -361,7 +361,76 @@ While another process holds the file, `serve` waits and tries again, at its star
 trouble once. A running job goes on, and its result is saved once the file is free. A full disk or an I/O fault is
 waited for the same way. The wait reads the errors of a `node:sqlite` connection. Wrong settings, a file that is not a build host's and SQLite's other errors end it.
 
-`ci.local.commands` holds each job's program and arguments. It is required, and only the project's own file may set it:
+A file has one host. When a second `serve` opens it, the first one ends with `HostError` at its next step and writes
+nothing more.
+
+### Where a job runs
+
+`serve` needs a `JobRunner` and gives none. `containerRunner(options)` is the one to use. It gives each job a
+[container](../container/README.md) of its own with the files of the build's commit in `/session/work`, and nothing else
+of this computer. The commit in the evidence is what the container says it has, read before any program of the job runs.
+A job gets no environment of its own, so a command that needs one starts with `/usr/bin/env`.
+
+```ts
+const runner = containerRunner({
+  builds: "/absolute/path/builds.db", // the host's file; the containers are marked with it
+  gitDirectory: "/absolute/path/repo.git",
+  image, // name@sha256:..., never pulled
+  size: "20G",
+  cpus: 2,
+  memory: "2G",
+  tmp: "256M",
+  stopWait: Duration.seconds(5),
+});
+
+serve({ database, commands, poll, logBytes, logWait, retry }).pipe(Effect.provide(runner));
+```
+
+The mark is the path of the host's file as it is given. If the project's folder moves, or the path changes in any other
+way, a new host does not find the containers of the one before it, and their jobs are lost.
+
+### When something goes wrong
+
+A container goes on when the host dies. The host that starts next reads from the container what the job did:
+
+| When the host died                                  | What the next host does                                         |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| before the job's start was saved                    | takes away what was half made, and begins the job               |
+| the start was saved, and the job had not begun      | starts it in the same container                                 |
+| the job runs                                        | waits for it                                                    |
+| the job ended, and nobody had read how              | saves its exit and its log                                      |
+| the container stopped, restarted or is gone         | says that the result is lost, and never runs the job again      |
+| the build was begun by a host without a `JobRunner` | says that the result is lost, and never runs its open job again |
+
+A running build that does not go on says why in the `note` of its evidence:
+
+- **`NotStarted`**, with the job and a reason. The host tries again by itself. The reasons are those of
+  `@kalfa/container`, and `checkout` when the commit's files did not get into the container.
+- **`ResultLost`**, with the job. The build stays open, neither passed nor failed, until somebody cancels it.
+
+A cancel first asks the job to end. If the job ends, its exit is saved. If nobody can say that it did, the build keeps its
+slot until its container is removed. A job that a signal ended is no verdict either, so its build also waits for a
+cancel.
+
+The host removes the container of each job that is over. What it could not remove, or what an earlier host left, it
+tries again later. It touches only containers with the mark of its own file, and none of a build that is open or that it
+cannot read.
+
+### Its settings
+
+| Setting                   | Default      | What it says                                                                       |
+| ------------------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `ci.local.commands`       | none         | each job's program and arguments; only the project's own file may set it           |
+| `ci.local.image`          | none         | the image, as `name@sha256:...`; only the project's own file may set it            |
+| `ci.local.size`           | `20G`        | how large one job's volume may grow                                                |
+| `ci.local.cpus`           | `2`          | how many processors one job gets                                                   |
+| `ci.local.memory`         | `2G`         | how much memory one job gets                                                       |
+| `ci.local.tmp`            | `256M`       | how much `/tmp` may hold, which is part of the memory and has to be below it       |
+| `ci.local.poll-interval`  | `1 second`   | how often the host looks for new builds and at each running job                    |
+| `ci.local.log-bytes`      | `8192`       | how much of the end of a job's output is kept                                      |
+| `ci.local.log-wait`       | `1 second`   | how long the host waits for the rest of the output, once the job exited            |
+| `ci.local.stop-wait`      | `5 seconds`  | how long a canceled job has to end by itself                                       |
+| `ci.local.retry-interval` | `30 seconds` | how long the host waits before it tries again to start a job or remove a container |
 
 ```toml
 [ci.local.commands]

@@ -74,6 +74,8 @@ export const Evidence = Schema.Struct({
   logs: Schema.optionalKey(Schema.Record(JobName, Schema.String)),
   /** The account that first asked to cancel. It proves nothing until the state is `HostCanceled`. */
   cancelAccount: Schema.optionalKey(Schema.NonEmptyString),
+  /** Only while the build runs, about the one job it is at. */
+  note: Schema.optionalKey(Note),
   state: HostBuild,
 });
 

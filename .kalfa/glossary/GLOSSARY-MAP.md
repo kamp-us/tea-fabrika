@@ -83,7 +83,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Child ticket vs child process:** a child (Tracker) is a ticket that is part of a parent; a child (Program) is a
   process linked to the one that started it.
 - **Note vs note:** a note (Tracker) is a person's text on a pick; a note (Transport) is the value kept with one
-  connection.
+  connection; a build note (CI) says why a running build does not go on.
 - **Program's deferred tool uses Dispatch.** A program sees only a tool whose answer comes later; Dispatch hands the
   work to hands and sends the answer back.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
