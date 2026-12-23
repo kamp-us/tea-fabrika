@@ -6,6 +6,7 @@ import { withoutStep } from "./step.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
 
+/** Reads the saved arguments of a start again. What their own code leaves to clean up runs right after it, with the same services. */
 export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
   const { parts } = runnableOf(program);
   const hasArgs = Object.hasOwn(start, "args");
@@ -29,4 +30,4 @@ export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program
     yield* Effect.fromResult(parts.checkArgs(args, hasArgs ? 1 : 0)).pipe(Effect.orDie);
   if (parts.prepare) yield* parts.prepare({ args, hasArgs }).pipe(Effect.orDie);
   return args;
-});
+}, Effect.scoped);
