@@ -53,6 +53,9 @@ const roleOf = (role: string) =>
 /**
  * Opens it in the project's folder, for as long as the scope. The containers and what starts a harness are the caller's, once for
  * the process. It needs no open project: until there is one, a prompt waits.
+ *
+ * The caller sees to two things first. It holds a lock, so that one process at a time opens this folder: a second one would take over
+ * the first one's socket. And its umask is 077 (`process.umask(0o077)`), or the socket is not private and this refuses to start.
  */
 export const agentsProcess = Effect.fnUntraced(function* (
   folder: string,

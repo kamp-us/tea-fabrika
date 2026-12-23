@@ -1189,7 +1189,7 @@ it.effect.prop(
         ],
         [
           refused("image"),
-          `${job} has not started. The image in ci.local.image is not on this computer, or it is another one. Build it as the README says. It is tried again by itself.`,
+          `${job} has not started. The image in ci.local.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it. It is tried again by itself.`,
         ],
         [undefined, undefined],
         [

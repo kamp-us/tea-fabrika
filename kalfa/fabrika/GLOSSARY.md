@@ -59,6 +59,10 @@ _Avoid_: failed push, pending review
 The `pushed` event read as proof for one job, request and turn.
 _Avoid_: receipt alone (Program's word for an accepted message)
 
+**Checked push**:
+A push that the project's own records tie to one accepted edit of the job.
+_Avoid_: confirmed push, valid receipt
+
 **Confirmed absence**:
 Every place a ticket's work could be was read whole, and none has any. Only this lets a job open a new change request.
 _Avoid_: not found, missing (a change the code host lost), empty, none
