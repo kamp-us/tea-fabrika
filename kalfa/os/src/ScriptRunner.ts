@@ -1,5 +1,5 @@
 import "#source-snapshot";
-import { type checkGiven, type Traced } from "@kalfa/fabsh";
+import { type checkGiven, type OperationUse, tooRare, type Traced } from "@kalfa/fabsh";
 import * as Identity from "@kalfa/identity/ledger";
 import { TreeRefused } from "@kalfa/kernel";
 import {
@@ -29,6 +29,7 @@ import {
 } from "effect";
 
 import {
+  AgeRefused,
   BindingExpired,
   BindingRecheck,
   BindingRefused,
@@ -38,6 +39,7 @@ import {
   childName,
   chosen,
   type Declarations,
+  freshEnough,
   KnownPrograms,
   ownerOf,
   type RefusedCause,
@@ -69,7 +71,10 @@ type GuardedInput = Parameters<ReturnType<ProcessLedger.InstallationGuard["forJo
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
 type Job = Pick<To, "name" | "id">;
-type Checked = Result.Result.Success<ReturnType<typeof checkGiven>>;
+type Checked = Result.Result.Success<ReturnType<typeof checkGiven>> & {
+  /** What each step was given, by its slots from this script down, called scripts included. A step that waits for a default is left out. */
+  readonly values: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+};
 export { childName };
 export const Selection = Schema.Struct({
   registration: Schema.NonEmptyString,
@@ -86,6 +91,12 @@ export const Choice = Schema.Struct({
   source: Schema.String,
   interpreter: Selection,
   owned: Schema.Array(Owned),
+});
+/** A program a line names, as far as its room reads it. The rest belongs to the prompt. */
+export const Selected = Schema.Struct({
+  registration: Schema.String,
+  room: Schema.String,
+  choice: Schema.optionalKey(Choice),
 });
 export const Launch = Schema.Struct({
   ...Choice.fields,
@@ -255,8 +266,17 @@ const checkedInput = (contract: Inspected) =>
   );
 /** Who answers a role's defaults: the process that holds the role, and the program and version its script was checked with. */
 type Answerer = Pick<Asked, "to" | "program" | "version">;
+interface Served {
+  readonly use: OperationUse;
+  readonly shortest: Duration.Duration | undefined;
+}
 type Verdict =
-  | { readonly _tag: "ready"; readonly answerers: ReadonlyMap<string, Answerer> }
+  | {
+      readonly _tag: "ready";
+      readonly answerers: ReadonlyMap<string, Answerer>;
+      /** Each step's need that a running process serves, and how often that process checks at most. */
+      readonly served: ReadonlyArray<Served>;
+    }
   /** `opening`: every provider that is not there is saved as living, and this host has not opened it yet. */
   | { readonly _tag: "waiting"; readonly opening: boolean }
   | {
@@ -279,8 +299,9 @@ const check = Effect.fnUntraced(function* (
   const open = uses.filter((u) => u.choice._tag === "outstanding");
   const asking = new Map<string, Omit<Answerer, "to">>();
   const answerers = new Map<string, Answerer>();
+  const served: Served[] = [];
   const resolved = yield* host.ledger.transaction((tx) =>
-    open.flatMap((use): (Resolved & { readonly role: string })[] => {
+    open.flatMap((use): (Resolved & { readonly role: string; readonly use?: OperationUse })[] => {
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
@@ -288,7 +309,14 @@ const check = Effect.fnUntraced(function* (
       const { program, version } = "need" in asked ? {} : asked.requirement;
       if ("defaults" in use && program !== undefined && version !== undefined)
         asking.set(use.role, { program, version: ProgramVersion.make(version) });
-      return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations), role: use.role }];
+      return [
+        {
+          ...resolve(tx, entry, asked, ownerOf(entry), declarations),
+          role: use.role,
+          // A step of a script says nothing before it runs, so its own calls check it.
+          ...("need" in use && entry?._tag === "process" && { use }),
+        },
+      ];
     }),
   );
   let ready = true;
@@ -302,6 +330,7 @@ const check = Effect.fnUntraced(function* (
     }
     if (!(yield* host.verify(metadata, answer.to.room)))
       return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
+    if (answer.use) served.push({ use: answer.use, shortest: answer.shortest });
     const from = asking.get(answer.role);
     if (from) answerers.set(answer.role, { ...from, to: answer.to });
     const current = yield* service.whereis(answer.to.name);
@@ -310,7 +339,9 @@ const check = Effect.fnUntraced(function* (
     ready = false;
     if (Option.isSome(current)) opening = false;
   }
-  return (ready ? { _tag: "ready", answerers } : { _tag: "waiting", opening }) satisfies Verdict;
+  return (
+    ready ? { _tag: "ready", answerers, served } : { _tag: "waiting", opening }
+  ) satisfies Verdict;
 });
 
 type Services = (
@@ -319,6 +350,27 @@ type Services = (
   nested: boolean,
   started: boolean,
 ) => Effect.Effect<Verdict, Failure | Refusal, ScriptHost | Process>;
+
+/** How old an answer a step takes at most: fixed, or what its argument was given. None when it says nothing, or waits for a default. */
+const ageOf = ({ need, path }: OperationUse, values: Checked["values"]) => {
+  const { age } = need.contract;
+  if (age?._tag !== "argument") return age?.value;
+  const given = values.get(path.map(({ slot }) => slot).join("/"))?.[age.name];
+  return Duration.isDuration(given) ? given : undefined;
+};
+/** Why the first step that asks for fresher answers than its running process gives cannot have them, or none. `settled` has the steps whose ages were already checked. */
+const refusedAge = (
+  served: ReadonlyArray<Served>,
+  values: Checked["values"],
+  settled: Checked["values"] | undefined,
+) => {
+  for (const { use, shortest } of served) {
+    const age = ageOf(use, values);
+    if (!age || freshEnough(age, shortest) || (settled && ageOf(use, settled))) continue;
+    return tooRare(use, age, shortest);
+  }
+  return undefined;
+};
 
 /** This step's sender may not use the job any more. The step is dropped with its input and saves nothing; the job goes on. */
 class InputRefused extends Schema.TaggedError<InputRefused>()("InputRefused", {}) {}
@@ -707,7 +759,9 @@ export function runner(
             const read = ProcessLedger.registration(tx, args.name, id);
             const start = Result.isSuccess(read) ? read.success.holder : undefined;
             const aside = !!turn && host.wasSetAside(tx, { name: args.name, id }, turn);
-            return { start, root: start && rootOf(tx, start), aside };
+            const first = ProcessLedger.registration(tx, childName(id, 0));
+            const begun = Result.isSuccess(first) && first.success.holder !== undefined;
+            return { start, root: start && rootOf(tx, start), aside, begun };
           });
           // A crash came between the record and the end of this step. The record stands.
           if (holder.aside) {
@@ -769,6 +823,8 @@ export function runner(
               held: input && !kept ? [input] : held,
             });
           }
+          // A called script's caller checked every age it could know.
+          const settled = holder.root && validated.values;
           let defaults: readonly Pinned[] = [];
           if (missing.length > 0) {
             const asked = missing.map(({ arg, role, operation }) => {
@@ -792,6 +848,15 @@ export function runner(
             // The steps that waited for a default are checked now, the ones of called scripts too, before any of them starts.
             validated = yield* valid(launch, metadata);
             if (!validated) return;
+          }
+          // Steps that have started keep their work, also when this job had not saved that: their own calls check the process.
+          const tooOften =
+            prior || holder.begun
+              ? undefined
+              : refusedAge(verdict.served, validated.values, settled);
+          if (tooOften) {
+            yield* Effect.logWarning(tooOften);
+            return yield* ProcessLedger.propagate(AgeRefused);
           }
           if (blocked) yield* Wait.set({ ...blocked, waiting: false, held });
           let state: Saved;

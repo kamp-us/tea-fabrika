@@ -49,6 +49,15 @@ const incomplete = (failure: unknown) => {
   return Schema.is(SummonRefused)(failure) && failure.reason === "unconfirmed";
 };
 
+/** What the project gives to whoever summons. It comes from one place whole: with another root on the project's own place the
+ * project does not open again, and with none it leaves the agent down. */
+export interface Home {
+  readonly caller: NonNullable<Parameters<Process["Service"]["startChild"]>[1]["caller"]>;
+  readonly root: typeof Process.Id.Type;
+  /** The agent's own room, made if it is not there. The reason `unavailable` is an outage, and any other is a refusal. */
+  readonly room: (agent: AgentId) => Effect.Effect<string, { readonly reason: string }>;
+}
+
 /** Bind a human signer and the stable host program. Always use the same
  * owning registry and caller for retries and controls, including after a crash.
  * Let defects from summonInStep escape the step. An unfinished start must
@@ -57,12 +66,15 @@ export const make = <E, I, R>({
   signer,
   error,
   program,
-  caller,
+  version,
+  home: { caller, root, room: roomOf },
 }: {
   readonly signer: Signer<E, R>;
   readonly error: Schema.Codec<E, I>;
   readonly program: ReturnType<typeof supervise>;
-  readonly caller?: Parameters<Process["Service"]["startChild"]>[1]["caller"];
+  /** The version the project installed the program as, if it gave it one. */
+  readonly version?: string;
+  readonly home: Home;
 }) => {
   const leave = Effect.fnUntraced(function* (
     members: Membership["Service"],
@@ -139,18 +151,23 @@ export const make = <E, I, R>({
     const current = yield* joined(members, args);
     if (current.left || !current.project.agentsFor(human).some((item) => item.id === agent))
       return yield* new ChangeRefused({ reason: "AgentLeft" });
-    const process = yield* Process;
-    const answer = yield* process.startChild(
-      { name, program, args },
-      { id: startRequest(agent), caller, retryOnPending: true },
-    );
-    if (answer._tag === "already_started" || answer._tag === "not_started") {
+    const refuse = Effect.fnUntraced(function* (reason: "occupied" | "not_started") {
       const left = Change.Left.make({ project: args.project, agent });
       yield* leave(members, args, yield* Signed.make(left, signer));
-      return yield* new SummonRefused({
-        reason: answer._tag === "already_started" ? "occupied" : "not_started",
-      });
-    }
+      return yield* new SummonRefused({ reason });
+    });
+    const room = yield* roomOf(agent).pipe(
+      Effect.catch((failure) =>
+        failure.reason === "unavailable" ? Effect.die(failure) : refuse("not_started"),
+      ),
+    );
+    const process = yield* Process;
+    const answer = yield* process.startChild(
+      { name, program, args, room, ...(version === undefined ? {} : { version }) },
+      { id: startRequest(agent), caller, root, retryOnPending: true },
+    );
+    if (answer._tag === "already_started") return yield* refuse("occupied");
+    if (answer._tag === "not_started") return yield* refuse("not_started");
     if (answer._tag !== "started" || answer.id === undefined)
       return yield* new SummonRefused({ reason: "unconfirmed" });
     const receipt = { agent, name, id: answer.id, pid: answer.pid };
@@ -221,6 +238,7 @@ export const make = <E, I, R>({
           id: "agents." + operation + ":" + started.id,
           startRequest: startRequest(agent),
           caller,
+          root,
           ...(operation === "kill" ? { signal: "kill" as const } : {}),
         },
       );

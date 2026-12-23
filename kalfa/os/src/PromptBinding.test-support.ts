@@ -143,13 +143,15 @@ export const lab = Effect.fnUntraced(function* (
   const { runner } = yield* stamped(raw, [f.guest]);
   const { sendDoor, tree: sources } = yield* f.bind([f.guest], ledger);
   const outer = yield* Effect.scope;
+  const held = { room: false };
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
     const rooms = roomHost({ build: undefined, computer, programs, versions }, runner, top, raw);
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
-    /** The same commands on a host whose prompt does not check a start, as one that saved it before this check existed. */
+    /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
+      canStart: () => true,
       unsupplied: () => Effect.succeed(undefined),
       matches: (...of) => {
         const found = rooms.matches(...of);
@@ -157,6 +159,17 @@ export const lab = Effect.fnUntraced(function* (
           ? { ...found, script: { ...found.script, check: () => Result.void } }
           : found;
       },
+    });
+    /** The same commands, where the room waits for its own program for as long as `held` says so. */
+    const down = commands(runner, place, [f.guest], rooms.programs, top, raw, {
+      ...rooms,
+      executable: (...of) => (held.room ? undefined : rooms.executable(...of)),
+    });
+    const some = programs.filter((program) => Program.binding(program).name !== root + "/push");
+    /** The same commands on a host that lacks the step of the script. */
+    const lacking = commands(runner, place, [f.guest], rooms.programs, top, raw, {
+      ...rooms,
+      canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
     });
     const registry = yield* rooms
       .recover(p.sendFrom, p.scripts)
@@ -168,7 +181,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
-    return { p, unchecked, registry, rooms, scope };
+    return { p, unchecked, down, lacking, registry, rooms, scope };
   });
   let live = yield* open;
   const reopen = Effect.fnUntraced(function* () {
@@ -206,7 +219,7 @@ export const lab = Effect.fnUntraced(function* (
     script: ({ name }: { readonly name: string }) => Effect.succeed(plans.get(name)!.declaration),
     top: (name: string) => actors[name],
   });
-  const host = (actors: Actors) => run(live.p.prepare(options(actors), "/public"));
+  const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });
@@ -316,6 +329,10 @@ export const lab = Effect.fnUntraced(function* (
     ...f,
     candidates: known.candidates,
     ledger,
+    /** The project's owner, a second sender beside the guest who starts the jobs. */
+    second: f.host,
+    /** One change to the project's folders. */
+    edit: f.change,
     role,
     use,
     run,
@@ -325,6 +342,13 @@ export const lab = Effect.fnUntraced(function* (
     },
     get unchecked() {
       return live.unchecked;
+    },
+    held,
+    get down() {
+      return live.down;
+    },
+    get lacking() {
+      return live.lacking;
     },
     get rooms() {
       return live.rooms;

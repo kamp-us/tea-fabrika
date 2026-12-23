@@ -361,7 +361,7 @@ export function projectPosts(
               if (actor._tag === "human" && owners?.has("human:" + actor.id)) continue;
               if (!Equal.equals(actor, author))
                 return Result.fail(new TreeRefused({ reason: "denied" }));
-              const read = door(state.view, state.grants, [actor]).check(id, "read");
+              const read = door(state.view, state.grants, [actor], state.project).check(id, "read");
               if (Result.isFailure(read)) return read;
             }
             return Result.void;

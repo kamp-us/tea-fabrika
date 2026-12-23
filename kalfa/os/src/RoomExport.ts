@@ -15,7 +15,7 @@ import { Input } from "./programs/Flow.ts";
 import type { Read } from "./Read.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
-import { Choice } from "./ScriptRunner.ts";
+import { Selected } from "./ScriptRunner.ts";
 import { Decision, evidence, failure, type SendFailed, verify } from "./Send.ts";
 import { ownSends, sendRows, type Sends } from "./SendExport.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -40,11 +40,6 @@ type Job = {
   step: ReturnType<typeof stepDecision>;
   record: ReturnType<typeof evidence>;
 };
-const Selected = Schema.Struct({
-  registration: Schema.String,
-  room: Schema.String,
-  choice: Schema.optionalKey(Choice),
-});
 /** What the room saved when it started a job: its program, and every folder that a reader of a gap needs. */
 export function launchOf(message: Schema.Json | undefined) {
   const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(message);

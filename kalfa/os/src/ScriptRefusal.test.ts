@@ -114,5 +114,6 @@ it.effect.prop(
           : { _tag: "ended", reason: { _tag: "defect", class: "Refused" } },
       ]);
     }).pipe(Effect.scoped),
-  depth,
+  // Longer than one wait of `comes`, so a stuck run names what it waited for.
+  { ...depth, timeout: 120_000 },
 );

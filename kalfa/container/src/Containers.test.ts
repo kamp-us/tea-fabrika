@@ -1,4 +1,7 @@
 // C1 to C7 on the scripted tool. They prove order, refusals and arguments, never what the real tool does.
+import { execFile, execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
 import { expect, it } from "@effect/vitest";
 import { Clock, Duration, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
@@ -98,6 +101,8 @@ const INSPECT: ReadonlyArray<Bad> = [
   ],
 ];
 
+/** What the look says first when the filter works. */
+const CHANNELS = "ordinary open, vsock 129, io_uring 129\n";
 /** Every wrong answer of each step, and the reason a start is then refused with. */
 const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
   "list container": LIST,
@@ -160,6 +165,19 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
       says(`${RIGHTS}share /mnt ${kind} rw 0 0\n`),
       "rights",
     ]),
+    // Only the filter's own error counts, for both ways to a channel. 1 is another filter, 97 a kernel without vsock.
+    ...["vsock open", "vsock 1", "vsock 97", "io_uring open", "io_uring 38"].map((seen): Bad => [
+      `finds ${seen}`,
+      changed(new RegExp(`${seen.split(" ")[0]} 129`), seen),
+      "rights",
+    ]),
+    ["does not say what the filter did", changed(CHANNELS, ""), "failed"],
+    [
+      "says what the filter did only in a later line, as a file's name could",
+      changed(new RegExp(`${CHANNELS}([^]*)`), `$1${CHANNELS}`),
+      "failed",
+    ],
+    ["cannot open an ordinary socket", changed("ordinary open", "ordinary 129"), "failed"],
   ],
   reach: [
     ...errs("failed", 97),
@@ -425,6 +443,64 @@ it.effect("C3 rules that are gone are told, however much the check's own program
     for (const err of ["", "Error: No such file or directory\n", "e".repeat(5000)]) {
       w.breakAt((step) => (step === "program" ? { code: 97, by: "check", err } : undefined));
       expect((yield* Effect.flip(read)).reason).toBe("rules");
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("C3 the check's two lines are read apart, whatever the tool prints around them", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    const guest = yield* containers.open(s);
+    const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+    const command = `exec: printf '${GONE.trim()}'\n`;
+    for (const [err, reason] of [
+      // The program ran, and then said our line.
+      [`half a line ${THERE}${GONE}`, "failed"],
+      [`${command}${THERE}${GONE}`, "failed"],
+      [`${command}half a line ${THERE}${GONE}`, "failed"],
+      // The check found no rules.
+      [`a whole line\n${GONE}`, "rules"],
+      [`${command}${GONE}`, "rules"],
+    ] as const) {
+      w.breakAt((step) => (step === "program" ? { code: 97, by: "tool", err } : undefined));
+      expect((yield* Effect.flip(read)).reason, err).toBe(reason);
+    }
+  }).pipe(Effect.scoped),
+);
+
+/** Runs a program with room for this many open files. */
+const cramped = (files: number, args: ReadonlyArray<string>) =>
+  Effect.callback<{ code: unknown; stdout: string; stderr: string }>((resume) => {
+    execFile(
+      "bash",
+      ["-c", 'ulimit -n "$0"; exec "$@"', String(files), ...args],
+      (error, stdout, stderr) => resume(Effect.succeed({ code: error?.code ?? 0, stdout, stderr })),
+    );
+  });
+// This computer has no such table, whether it has `nft` or not. A bash with room for 4 files cannot make a pipe.
+it.live("C3 the check starts nothing without the rules, or when it cannot run itself", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    const guest = yield* containers.open(s);
+    w.calls.length = 0;
+    yield* guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+    yield* guest.spawner.exitCode(ChildProcess.make("job"));
+    expect(w.steps()).toEqual(["program", "program"]);
+    for (const { args } of w.calls) {
+      const at = args.indexOf("-c");
+      const check = ["bash", ...args.slice(at, at + 3), "/bin/echo", "ran"];
+      for (const files of [4, 5, 6, 7, 8, 12, 64]) {
+        const { code, stdout, stderr } = yield* cramped(files, check);
+        expect(stdout, `${files}`).toBe("");
+        expect(code, `${files}`).toBe(97);
+        expect(stderr.slice(0, GONE.length), `${files}`).toBe(GONE);
+      }
     }
   }).pipe(Effect.scoped),
 );
@@ -825,6 +901,71 @@ it.effect("C4 no shell of the start test reads what a program left in its home",
     expect(shells.length).toBeGreaterThanOrEqual(6);
     expect(new Set(shells)).toEqual(new Set(["--norc"]));
   }),
+);
+
+it("C4 vector: the filter refuses vsock and io_uring, and ends a program of another mode", () => {
+  const steps = execFileSync("perl", [
+    fileURLToPath(new URL("../vsock-filter.pl", import.meta.url)),
+  ]);
+  /** Runs the steps as Linux does, on what it gives a filter: call, mode, where, and the first argument. */
+  const answer = (mode: number, call: number, first: bigint) => {
+    const data = Buffer.alloc(64);
+    data.writeUInt32LE(call, 0);
+    data.writeUInt32LE(mode, 4);
+    data.writeBigUInt64LE(first, 16);
+    let held = 0;
+    for (let at = 0; ; at += 8) {
+      const [code, value] = [steps.readUInt16LE(at), steps.readUInt32LE(at + 4)];
+      const skip = (yes: boolean) => (at += 8 * steps.readUInt8(at + (yes ? 2 : 3)));
+      if (code === 0x20) held = data.readUInt32LE(value);
+      else if (code === 0x15) skip(held === value);
+      else if (code === 0x35) skip(held >= value);
+      else if (code === 0x06) return value;
+      else throw new Error(`no such step: ${code}`);
+    }
+  };
+  const [X86_64, ARM64] = [0xc000003e, 0xc00000b7];
+  const [KILL, ALLOW, REFUSE] = [0x80000000, 0x7fff0000, 0x00050000 + 129];
+  const expected = (mode: number, call: number, first: bigint) => {
+    if (mode !== X86_64 && mode !== ARM64) return KILL;
+    // The second set of numbers of x86-64.
+    if (mode === X86_64 && call >= 0x40000000) return KILL;
+    if (call === 425) return REFUSE;
+    // Linux takes the kind of socket from the low half alone.
+    const socket = call === (mode === X86_64 ? 41 : 198);
+    return socket && first % 2n ** 32n === 40n ? REFUSE : ALLOW;
+  };
+  const around = (number: number) => [number - 1, number, number + 1];
+  // 32-bit x86 and arm are 0x40000003 and 0x40000028.
+  const modes = [...around(X86_64), ...around(ARM64), 0, 0x40000003, 0x40000028, 0xffffffff];
+  const calls = [1, 41, 198, 425, 0x40000000, 0x40000029, 0x400001a9].flatMap(around);
+  const kinds = [0n, 1n, 2n, 16n, 39n, 40n, 41n];
+  const firsts = [...kinds, ...kinds.flatMap((low) => [low + (7n << 32n), low + (40n << 32n)])];
+  for (const mode of modes)
+    for (const call of [...calls, 0xffffffff])
+      for (const first of [...firsts, 2n ** 64n - 1n])
+        expect(answer(mode, call, first), `${mode.toString(16)} ${call} ${first}`).toBe(
+          expected(mode, call, first),
+        );
+});
+
+it.effect("C4 every program of the agent's user starts behind the filter", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    const guest = yield* containers.open(s);
+    yield* guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+    yield* guest.spawner.exitCode(ChildProcess.make("job"));
+    const starts = w.calls.filter(({ args }) => args.includes("/usr/bin/setpriv"));
+    const steps = new Set(starts.map(({ step }) => step));
+    expect(steps).toEqual(new Set(["home", "rights", "reach", "unload", "refused", "program"]));
+    for (const { step, args } of starts) {
+      const options = args.slice(args.indexOf("/usr/bin/setpriv"), args.indexOf("--"));
+      expect(options, step).toContain("--seccomp-filter=/usr/lib/kalfa/vsock-filter.bpf");
+    }
+  }).pipe(Effect.scoped),
 );
 
 const AWKWARD = ["--ssh", "/srv/a:/b", "-v", "a=b", "$(id)", "'\";", "", "--publish=1:1", "ü ş"];

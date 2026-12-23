@@ -67,6 +67,13 @@ it.effect(
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "read"],
       ]);
+      // M1. What it serves, and how often at most: plant the name of another duration, `catch-up-every`, and this is red.
+      expect(description.provides).toMatchObject([
+        { operation: "watch", version: "1", minimum: { argument: "min-watch-interval" } },
+      ]);
+      expect(listener.watch.input).toBe(listener.WatchRequest);
+      expect(listener.watch.answer).toBe(listener.WatchId);
+      expect(Object.keys(listener.watch.events)).toEqual(Object.keys(description.events));
       expect(pack.exports["./listener"]).toBe("./listener.fab.ts");
       expect(pack.kalfa.uses).toContain("process");
 
