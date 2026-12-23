@@ -1,4 +1,4 @@
-// GI1: a computer registers only an id that nothing else on the project has (ticket 4503). A real installed project with its rooms: the ids come
+// REG1: a computer registers only an id that nothing else on the project has (ticket 4503). A real installed project with its rooms: the ids come
 // from the starts the project itself saved.
 import { expect, it } from "@effect/vitest";
 import { STREAM } from "@kalfa/identity/ledger";
@@ -23,7 +23,7 @@ const TAKEN = [
 ] as const;
 
 it.effect.prop(
-  "GI1 property: a computer's new id is taken, and the same computer registers again from its saved row; the root's id, another computer's, a running job's, an ended job's, a step's and a room flow's are each refused, and nothing is saved",
+  "REG1 property: a computer's new id is taken, and the same computer registers again from its saved row; the root's id, another computer's, a running job's, an ended job's, a step's and a room flow's are each refused, and nothing is saved",
   {
     ...draws,
     first: Arbitrary.schema(
