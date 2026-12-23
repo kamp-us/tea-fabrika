@@ -907,8 +907,6 @@ export const inTerminal = Effect.fnUntraced(function* (
       }
       if (pull._tag === "updates") {
         for (const row of part.rows) {
-          // An answer to this person is theirs to read, as before a join.
-          if (PostRow.guards.posted(row) && row.answer) continue;
           if (row.words !== undefined && !Equal.equals(pin.readers[0], readersOf([row.author])[0]))
             peers.add(occurrence(row.send));
         }

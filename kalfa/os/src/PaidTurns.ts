@@ -228,6 +228,20 @@ const holds = (other: Asked, asked: Asked) =>
     ? other._tag === "mention" && other.session === asked.session
     : other._tag === "job" && (other.budget.key === asked.budget.key || other.work === asked.work);
 
+/** Where the step that asked works: a mentioned agent does in its own room, wherever the post is. */
+const homeOf = (asked: Asked) => (asked._tag === "job" ? asked.room : asked.step.room);
+const lifeOf = (tx: Transaction, asked: Asked) => {
+  const { step, computer } = asked;
+  const { name, id, program, version } = step;
+  return standing(tx, {
+    name,
+    id,
+    entry: { name: program, version },
+    room: homeOf(asked),
+    computer,
+  });
+};
+
 /** Every fact is read before any is judged, so a no keeps the same evidence as a yes. */
 function look(
   tx: Transaction,
@@ -268,13 +282,7 @@ function look(
     // A final no stays. New work needs a new request.
     if (turn.no) return no(turn.no);
     if (turn.end || turn.unknown || turn.costs > 0) return no("over");
-    const life = yield* standing(tx, {
-      name: step.name,
-      id: step.id,
-      entry: { name: step.program, version: step.version },
-      room: asked._tag === "job" ? asked.room : asked.step.room,
-      computer: asked.computer,
-    });
+    const life = yield* lifeOf(tx, asked);
     if (life === "gone") return no("ended");
     const pause = waiting(tx, step, asked, scope.root);
     if (pause === false) return no("ended");
@@ -454,7 +462,7 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
         if (!found) return undefined;
         const { asked } = found.turn;
         // The step of a mentioned agent is in the agent's own room, and the turn belongs to the room of the post.
-        if ((asked._tag === "job" ? asked.room : asked.step.room) !== room) return undefined;
+        if (homeOf(asked) !== room) return undefined;
         if (!gate || Result.isFailure(gate.check(asked.room, "read"))) return undefined;
         const { answer } = yield* look(tx, prefix, scope, sources, found.read.all, found.turn);
         return found.turn.computer !== undefined && !found.turn.no
@@ -563,7 +571,8 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
         if (answered) return answered._tag === "posted" ? "answered" : "cut";
         if (turn.no) return turn.no === "removed" ? "removed" : "unstarted";
         if (turn.end === "refused") return "unstarted";
-        if (turn.end === "ended") return "working";
+        // Only the agent's own step posts the answer, so one that was stopped before that never will.
+        if (turn.end === "ended") return (yield* lifeOf(tx, asked)) === "gone" ? "cut" : "working";
         if (turn.end || turn.unknown) return "cut";
         if (turn.computer !== undefined) return "working";
         const { answer } = yield* look(tx, prefix, scope, sources, all, turn);
