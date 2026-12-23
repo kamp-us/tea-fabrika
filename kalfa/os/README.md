@@ -128,6 +128,26 @@ Page Up, then `e`, saves the history to a file. A bare file name lands in the fo
 
 The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone.
 
+## Summon your own agent
+
+The project needs a kalfa that has agents, and its saved setup from [Start a project's programs](#start-a-projects-programs). This package's own kalfa has none, so there a summon says `This project has no agents.` On the laptop you set up first, type this at any room's prompt:
+
+```text
+summon agent --harness claude_code --model <model> --effort high as scout
+```
+
+`--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
+
+| What you type                                              | What happens                                                                                       |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The same name with another harness, model or effort        | It is refused. Pick another name, or stop the agent first.                                         |
+| `stop @scout` in a room that never had a job `scout`       | `scout stopped by you`. The agent ends for good and its name is free. Its room stays.              |
+| `stop @scout` in a room that had such a job, and it's over | It says that `@scout` is your agent. `stop @scout --yes` then ends it.                             |
+| `stop @scout --yes` with no question before it             | It means a job. With no such job here, nothing ends.                                               |
+| Any of these on a further laptop of yours                  | `This computer can't sign for an agent. Use the one you set up first.` That one holds your device. |
+
+`kill` works like `stop`. The agent lives in `/users/<you>/agents/scout`, and only you may use that room until you let others in. Another person's `scout` is theirs, and yours reads to them as a name that is not there. If you gave up your own right to run there, the project refuses the summon and saves nothing.
+
 ## Bring a stopped service back
 
 A service of the start file that keeps failing uses up its own restarts. `ps` then shows it as `exhausted` with what to do next, and it takes no messages.
