@@ -1,0 +1,718 @@
+import { expect, it } from "@effect/vitest";
+import { Errors } from "@kalfa/codehost";
+import { brief } from "@kalfa/fabrika/tickets/read_ticket";
+import * as reader from "@kalfa/fabrika/work/read_change_request";
+import type { Look, Why } from "@kalfa/fabrika/work/read_change_request";
+import type { CommitId } from "@kalfa/git/CommitId";
+import { Ledger, StorageFailed } from "@kalfa/ledger";
+import { Program, Tool } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Redacted, Schema, Stream } from "effect";
+import { Digest } from "effect/crypto";
+
+import { type Meet, type Read, type World, world } from "./ChangeReads.test-support.ts";
+import { commitOf } from "./Merges.test-support.ts";
+import { runWithJournal } from "./Tracker.test-support.ts";
+
+const depth = (fast: number, full: number) => ({
+  arbitrary: { seed: 3838, runs: runsFor({ fast, full }) },
+});
+const oneOf = <const A extends string>(...all: readonly [A, ...A[]]) =>
+  Arbitrary.schema(Schema.Literals(all));
+const flag = Arbitrary.schema(Schema.Boolean);
+const within = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }));
+const upTo = (maximum: number) => Arbitrary.schema(within(maximum));
+
+const local = <A, E>(effect: Effect.Effect<A, E, Effect.Services<typeof world>>) =>
+  effect.pipe(Effect.scoped, Effect.provide(Digest.layerWebCrypto));
+
+/** A job, and the one its requests name when that is not itself. */
+type Job = Effect.Success<ReturnType<World["job"]>> & {
+  readonly named?: Effect.Success<ReturnType<World["job"]>>["owner"]["id"];
+};
+/** The three ways a request comes from a job: its own script, a script in that one, or a step of the inner one. */
+const senders = ["owner", "helper", "deep"] as const;
+
+/** A ticket and its jobs, oldest first. Each held it. All but the last have ended, and stopped at the stage given. */
+const held = Effect.fnUntraced(function* (
+  w: World,
+  earlier: readonly ("ended" | "closing" | "released")[] = ["released"],
+) {
+  const ticket = yield* w.file();
+  const jobs: Job[] = [];
+  const take = Effect.fnUntraced(function* () {
+    const job = yield* w.job();
+    expect(yield* w.take(job, yield* w.brief(ticket))).toMatchObject({ _tag: "held" });
+    jobs.push(job);
+    return job;
+  });
+  for (const stage of earlier) {
+    const { owner } = yield* take();
+    yield* w.endings.ended(owner);
+    if (stage !== "ended") yield* w.endings.closing(owner);
+    if (stage === "released") yield* w.endings.released(owner);
+  }
+  const now = yield* take();
+  return { ticket, jobs, now, asker: now.deep.id };
+});
+type Held = Effect.Success<ReturnType<typeof held>>;
+
+/** One whole `propose`, told as pushed: the writer, the request, the change and its commit. */
+const proposed = Effect.fnUntraced(function* (
+  w: World,
+  branch: string,
+  job: Job,
+  from: (typeof senders)[number] = "owner",
+  draft = false,
+) {
+  const writer = yield* w.writer(branch);
+  const request = w.ask(writer, job[from].id, job.named ?? job.owner.id);
+  yield* request.accepted;
+  yield* request.asked;
+  const commit = yield* w.commit(branch);
+  yield* request.settled(commit);
+  const id = yield* w.open(branch, draft);
+  yield* request.opened(id.number);
+  yield* request.pushed(id.number, commit);
+  return { id, commit, writer };
+});
+
+const states = [
+  "open",
+  "draft",
+  "moved",
+  "queued",
+  "queued then pushed",
+  "merged",
+  "merged by hand",
+  "closed",
+] as const;
+type State = (typeof states)[number];
+const reported = {
+  open: "open",
+  draft: "open",
+  moved: "open",
+  queued: "queued",
+  "queued then pushed": "queued",
+  merged: "merged",
+  "merged by hand": "merged",
+  closed: "closed",
+} as const;
+interface Told {
+  readonly state: State;
+  readonly by: number;
+  readonly from: number;
+  readonly again: boolean;
+}
+/** Builds each change in turn, and says what a look must answer, from the story alone. */
+const story = Effect.fnUntraced(function* (w: World, { jobs }: Held, told: readonly Told[]) {
+  const made: { change: number; patchSet: number; commit: CommitId; state: State }[] = [];
+  const later: Effect.Effect<unknown, unknown>[] = [];
+  let branch = "work/0";
+  let over = true;
+  for (const [n, { state, by, from, again }] of told.entries()) {
+    // A branch can carry a second change only once the first one is over.
+    if (n > 0 && !(again && over)) branch = "work/" + n;
+    over = state.startsWith("merged") || state === "closed";
+    const { id, commit } = yield* proposed(
+      w,
+      branch,
+      jobs[by % jobs.length]!,
+      senders[from],
+      state === "draft",
+    );
+    const change = { change: id.number, patchSet: 1, commit, state };
+    if (state === "moved") {
+      made.push({ ...change, patchSet: 2, commit: yield* w.commit(branch) });
+      continue;
+    }
+    made.push(change);
+    if (state === "merged") {
+      yield* w.queue(id, commit);
+      expect(yield* w.merge).not.toBeUndefined();
+    }
+    if (state === "merged by hand") yield* w.mergeByHand(id, w.root);
+    if (state === "closed") yield* w.close(id);
+    const at = branch;
+    // The host merges in the order of its queue, so what stays in it goes in last.
+    if (state.startsWith("queued")) later.push(w.queue(id, commit));
+    if (state === "queued then pushed") later.push(w.commit(at));
+  }
+  for (const each of later) yield* each;
+  const newest = made.at(-1);
+  if (!newest) return { _tag: "absent" } satisfies Look;
+  const { state, ...at } = newest;
+  const others = made.slice(0, -1).map(({ change }) => change);
+  return { _tag: reported[state], ...at, others } satisfies Look;
+});
+
+const change = Arbitrary.schema(
+  Schema.Struct({
+    state: Schema.Literals(states),
+    by: within(2),
+    from: within(2),
+    again: Schema.Boolean,
+  }),
+);
+const empties = [
+  "never asked",
+  "refused by the host",
+  "turned away",
+  "refused by its own writer",
+  "writer gone first",
+  "no branch name",
+  "another repository",
+] as const;
+/** Each way that a job's request leaves nothing behind. */
+const empty = Effect.fnUntraced(function* (
+  w: World,
+  what: (typeof empties)[number],
+  job: Job,
+  branch: string,
+) {
+  if (what === "never asked") return;
+  const writer = yield* w.writer(
+    what === "no branch name" ? "a branch..with no name" : branch,
+    what === "another repository" ? { repository: "another/one" } : {},
+  );
+  const request = w.ask(writer, job.deep.id, job.owner.id);
+  yield* request.accepted;
+  if (what === "refused by the host") {
+    yield* request.asked;
+    yield* request.refused;
+  } else if (what === "turned away") yield* request.turnedAway;
+  else if (what === "writer gone first") yield* w.endings.closing(writer);
+  else yield* request.refusedAlone;
+});
+
+// Plants: take the live change first; give the merge commit; take the newest commit of a queued change; leave out the earlier jobs.
+it.effect.prop(
+  "R1 property: whatever the ticket's jobs did, the look answers with the newest change in its own state, at its own commit, and lists the others",
+  {
+    what: oneOf("nothing", "one", "one", "several"),
+    changes: Arbitrary.array(change, { minLength: 3, maxLength: 3 }),
+    count: oneOf("two", "three"),
+    left: oneOf(...empties),
+    by: upTo(2),
+  },
+  ({ what, changes, count, left, by }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w, ["released", "closing"]);
+      yield* empty(w, left, at.jobs[by]!, "work/left");
+      const several = count === "two" ? 2 : 3;
+      const told = changes.slice(0, what === "nothing" ? 0 : what === "one" ? 1 : several);
+      const expected = yield* story(w, at, told);
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual(expected);
+    }).pipe(local),
+  depth(30, 300),
+);
+
+/** Each reason to wait that the project's own records give or the host shows, built on a ticket that may have work already. */
+const reasons = {
+  "a request just accepted": (w, { now }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/accepted");
+      yield* w.ask(writer, now.deep.id, now.owner.id).accepted;
+      return { _tag: "publishing", writer: writer.name };
+    }),
+  "a request still to be accepted": (w, { now }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/pending");
+      yield* w.ask(writer, now.deep.id, now.owner.id).held;
+      return { _tag: "publishing", writer: writer.name };
+    }),
+  "a publish under way": (w, { jobs }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/asked");
+      const request = w.ask(writer, jobs[0]!.owner.id, jobs[0]!.owner.id);
+      yield* request.accepted;
+      yield* request.asked;
+      return { _tag: "publishing", writer: writer.name };
+    }),
+  "a publish whose writer is gone": (w, { jobs }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/gone");
+      const request = w.ask(writer, jobs[0]!.owner.id, jobs[0]!.owner.id);
+      yield* request.accepted;
+      yield* request.asked;
+      yield* w.endings.closing(writer);
+      yield* w.endings.released(writer);
+      return { _tag: "publishing", writer: writer.name };
+    }),
+  "a writer of another version": (w, { jobs }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/version", { version: "before" });
+      const request = w.ask(writer, jobs[0]!.deep.id, jobs[0]!.owner.id);
+      yield* request.accepted;
+      // Its journal holds the end, and only its own version can read that.
+      yield* request.refusedAlone;
+      return { _tag: "publishing", writer: writer.name };
+    }),
+  "a step that failed after it handed the publish over": (w, { jobs }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/failed");
+      const request = w.ask(writer, jobs[0]!.deep.id, jobs[0]!.owner.id);
+      yield* request.accepted;
+      expect(yield* request.failed).toBe(1);
+      return { _tag: "publishing", writer: writer.name };
+    }),
+  "a branch with no change": (w, { now }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/branch");
+      const request = w.ask(writer, now.owner.id, now.owner.id);
+      yield* request.accepted;
+      yield* request.asked;
+      yield* request.settled(yield* w.commit("wait/branch"));
+      yield* request.refused;
+      return { _tag: "branch", branch: "wait/branch" };
+    }),
+  "a change the host lost": (w, { now }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/missing");
+      const request = w.ask(writer, now.owner.id, now.owner.id);
+      yield* request.accepted;
+      yield* request.asked;
+      yield* request.opened(999);
+      yield* request.pushed(999, w.root);
+      return { _tag: "missing", change: 999 };
+    }),
+} satisfies Record<string, (w: World, at: Held) => Effect.Effect<Why, unknown>>;
+type Reason = keyof typeof reasons;
+const waitings = Object.keys(reasons) as [Reason, ...Reason[]];
+const inOrder = (why: readonly Why[]) => why.map((each) => JSON.stringify(each)).toSorted();
+const whyOf = (found: Look) => (found._tag === "waiting" ? inOrder(found.why) : [found]);
+
+// Plants: drop each line of `waits` in turn; ask `acceptedOn` in place of `sentTo`; look at the shared change or the answers before the waits.
+it.effect.prop(
+  "R2 property: each reason to wait is told, alone or beside any others and on any work, and nothing is answered until all are gone",
+  {
+    first: oneOf(...waitings, "ending"),
+    others: Arbitrary.array(oneOf(...waitings, "ending"), { maxLength: 2 }),
+    changes: Arbitrary.array(change, { maxLength: 2 }),
+    stranger: flag,
+  },
+  ({ first, others, changes, stranger }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const all = [...new Set([first, ...others])];
+      const at = yield* held(w, ["released", all.includes("ending") ? "ended" : "closing"]);
+      yield* story(w, at, changes);
+      const expected: Why[] = [];
+      for (const each of all)
+        expected.push(
+          each === "ending"
+            ? { _tag: "ending", job: at.jobs[1]!.owner.id }
+            : yield* reasons[each](w, at),
+        );
+      expect(whyOf(yield* w.looks(at.ticket, at.asker))).toEqual(inOrder(expected));
+      if (!stranger) return;
+      // A job that does not hold the ticket is told so, whatever else waits, and the host is never asked.
+      const asker = (yield* w.job()).deep.id;
+      const reads: Read[] = [];
+      const meet: Meet = (read) => Effect.sync(() => void reads.push(read));
+      expect(yield* w.looks(at.ticket, asker, meet)).toEqual({ _tag: "refused", reason: "denied" });
+      expect(reads).toEqual(["records"]);
+    }).pipe(local),
+  depth(30, 300),
+);
+
+const moves = ["held", "accepted", "asked", "committed", "opened", "answered"] as const;
+// Plants: read the rows and the sends in two transactions, or ask the host before the records; call a job that ended `gone`; skip
+// `os/pending`; end a request at its `opened` row.
+it.effect.prop(
+  "R3 property: while one `propose` moves a step at a time between any two reads, no look says `absent`, unless that request can never be made",
+  {
+    by: oneOf("the job that asks", "an earlier job"),
+    // Steps that go by before each read, and how far the earlier job got when the request was first offered.
+    gaps: Arbitrary.array(upTo(3), { minLength: 12, maxLength: 24 }),
+    start: upTo(6),
+    job: Arbitrary.array(upTo(7), { minLength: 2, maxLength: 2 }),
+    // The step the writer is closed after. More than there are: never.
+    ends: upTo(9),
+  },
+  ({ by, gaps, start, job: stages, ends }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const mine = by === "the job that asks";
+      const at = yield* held(w, [mine ? "released" : "ended"]);
+      const sender = mine ? at.now : at.jobs[0]!;
+      const writer = yield* w.writer("work/moves");
+      const request = w.ask(writer, sender.deep.id, sender.owner.id);
+      let commit: CommitId = w.root;
+      let number = 0;
+      let done = 0;
+      let closed = mine;
+      let writerGone = false;
+      /** The request was turned away before anything of it was saved as sent, or its writer was closed before it took it up. */
+      let never = false;
+      let sent = false;
+      const steps: readonly Effect.Effect<unknown, unknown>[] = [
+        Effect.suspend(() => (mine ? request.held : Effect.void)),
+        // The line of `Send.ts` that turns away a send of a closed job, in the transaction that would accept it.
+        Effect.suspend(() => {
+          if ((mine || !closed) && !writerGone) {
+            sent = true;
+            return request.accepted;
+          }
+          never = true;
+          return request.denied;
+        }),
+        Effect.suspend(() => {
+          if (!writerGone) return request.asked;
+          never = true;
+          return Effect.void;
+        }),
+        Effect.gen(function* () {
+          commit = yield* w.commit("work/moves");
+          yield* request.settled(commit);
+        }),
+        Effect.gen(function* () {
+          number = (yield* w.open("work/moves")).number;
+          yield* request.opened(number);
+        }),
+        Effect.suspend(() => request.pushed(number, commit)),
+      ];
+      expect(steps).toHaveLength(moves.length);
+      const next = Effect.fnUntraced(function* () {
+        const n = done++;
+        // The registry's own order: a job that ended closes its steps, then itself, and then lets its name go.
+        if (!mine && n === stages[0]) {
+          yield* w.endings.closing(sender.owner);
+          closed = true;
+          // No step of a closed job can send any more.
+          if (!sent) never = true;
+        }
+        if (!mine && n === stages[0]! + stages[1]!) {
+          if (!closed) yield* w.endings.closing(sender.owner);
+          closed = true;
+          yield* w.endings.released(sender.owner);
+        }
+        if (n < steps.length && !never) yield* steps[n]!;
+        if (n === ends) {
+          yield* w.endings.closing(writer);
+          writerGone = true;
+          // Nothing of it was taken up, and now nothing can be.
+          if (sent && done <= 2) never = true;
+        }
+      }, Effect.orDie);
+      // The job that asks waits for its own request to be saved. Only an earlier job can still have one that no row tells of.
+      for (let n = 0; n < Math.max(start, mine ? 1 : 0); n++) yield* next();
+      let reads = 0;
+      const meet: Meet = () =>
+        Effect.gen(function* () {
+          for (let n = gaps[reads++ % gaps.length]!; n > 0; n--) yield* next();
+        });
+      for (let looks = 0; looks < 4; looks++) {
+        const found = yield* w.looks(at.ticket, at.asker, meet);
+        if (found._tag === "absent") expect(never, "absent after " + done).toBe(true);
+        else expect(["waiting", "open"]).toContain(found._tag);
+        if (found._tag === "open") expect(found.commit).toBe(commit);
+      }
+      while (done < 16) yield* next();
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual(
+        never
+          ? { _tag: "absent" }
+          : { _tag: "open", change: number, patchSet: 1, commit, others: [] },
+      );
+    }).pipe(local),
+  depth(80, 500),
+);
+
+const cause = Redacted.make("private");
+/** Every way the code host fails a read. */
+const failures: Record<string, ReturnType<Meet>> = {
+  down: Effect.fail(new Errors.HostUnavailable({ cause })),
+  refused: Effect.fail(new Errors.HostRefused({ reason: "grant" })),
+  unreadable: Effect.fail(new Errors.HostUnreadable({ cause })),
+  "too many": Effect.fail(new Errors.TooMany({ most: 1 })),
+  dies: Effect.die("private"),
+};
+
+// Plants: turn each host failure into an empty list; read a missing place or patch set as no change; let a failed look keep its waits to itself.
+it.effect.prop(
+  "R4 property: a host read that fails in any way, at any call, is a wait and never an answer, and the next look answers",
+  {
+    changes: Arbitrary.array(change, { minLength: 1, maxLength: 2 }),
+    // One more branch, to have a read of a head as well.
+    left: flag,
+    how: oneOf("down", "refused", "unreadable", "too many", "dies"),
+    which: upTo(19),
+    also: flag,
+  },
+  ({ changes, left, how, which, also }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w);
+      const expected = yield* story(w, at, changes);
+      if (left) yield* empty(w, "refused by the host", at.now, "work/left");
+      const writer = yield* w.writer("work/also");
+      const request = w.ask(writer, at.now.owner.id, at.now.owner.id);
+      const reads: Read[] = [];
+      const meet: Meet = (read) => Effect.sync(() => void reads.push(read));
+      expect(yield* w.looks(at.ticket, at.asker, meet)).toEqual(expected);
+      if (left) expect(reads).toContain("head");
+      // The first read is the project's own, which the law below is about.
+      const bad = 1 + (which % (reads.length - 1));
+      if (also) yield* request.accepted;
+      let made = 0;
+      const failing: Meet = () =>
+        Effect.suspend(() => (made++ === bad ? failures[how]! : Effect.void));
+      const found = yield* w.looks(at.ticket, at.asker, failing);
+      expect(made).toBe(bad + 1);
+      expect(whyOf(found)).toEqual(
+        inOrder([
+          { _tag: "host" },
+          ...(also ? ([{ _tag: "publishing", writer: writer.name }] as const) : []),
+        ]),
+      );
+      yield* request.accepted;
+      yield* request.turnedAway;
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual(expected);
+    }).pipe(local),
+  depth(40, 400),
+);
+
+const lost = new StorageFailed({ cause });
+/** What goes wrong with the project's records: the whole read, or one stream that the look needs. */
+const streams = ["reservations/", "processes/", "os/sends", "os/pending", "os/branch-outcomes"];
+
+// Plants: end the step when a read fails; read a stream that cannot be read as an empty one.
+it.effect.prop(
+  "R4 property: the project's own records that cannot be read are a wait too, and never an answer or an end",
+  {
+    changes: Arbitrary.array(change, { maxLength: 2 }),
+    how: oneOf("fails", "dies", "a bad row"),
+    where: upTo(streams.length - 1),
+  },
+  ({ changes, how, where }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w);
+      const expected = yield* story(w, at, changes);
+      const writer = yield* w.writer("work/held");
+      const request = w.ask(writer, at.now.owner.id, at.now.owner.id);
+      yield* request.held;
+      yield* request.denied;
+      const reads: Read[] = [];
+      const meet: Meet = (read) => Effect.sync(() => void reads.push(read));
+      const broken = Ledger.of({
+        ...w.ledger,
+        transaction: (step) =>
+          how === "fails"
+            ? Effect.fail(lost)
+            : w.ledger.transaction((tx) =>
+                step({
+                  ...tx,
+                  read: (stream, ...more) => {
+                    if (!stream.startsWith(streams[where]!)) return tx.read(stream, ...more);
+                    if (how === "dies") throw new Error("private");
+                    const page = tx.read(stream, ...more);
+                    return {
+                      ...page,
+                      entries: page.entries.map((row) => ({ ...row, body: "?" })),
+                    };
+                  },
+                }),
+              ),
+      });
+      const none = where === streams.length - 1 && changes.length === 0 && how === "a bad row";
+      const found = yield* w.looks(at.ticket, at.asker, meet, broken);
+      if (!none) expect(found).toEqual({ _tag: "waiting", why: [{ _tag: "records" }] });
+      if (!none) expect(reads).toEqual(["records"]);
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual(expected);
+    }).pipe(local),
+  depth(40, 400),
+);
+
+const ends = ["absent", "open", "queued", "merged", "closed", "denied", "invalid"] as const;
+const isBrief = Schema.is(brief);
+// Plants: emit an event on a wait; make one event not final; tell the refusal as `closed`.
+it.effect.prop(
+  "R6 the installed program publishes one ending and no other word, across every restart of its journal",
+  {
+    waits: upTo(3),
+    end: oneOf(...ends),
+    lives: Arbitrary.array(upTo(2), { minLength: 1, maxLength: 3 }),
+    about: Arbitrary.schema(brief),
+  },
+  ({ waits, end, lives, about }) =>
+    Effect.gen(function* () {
+      const name = "/packs/fabrika/work/read_change_request";
+      const { declaration, implementation } = reader;
+      const program = yield* Effect.fromResult(
+        Program.bind({ declaration, implementation }, { name }),
+      );
+      const commit = commitOf(0xc1);
+      const at = { change: 3, patchSet: 1, commit, others: [] };
+      const last: Look =
+        end === "absent"
+          ? { _tag: end }
+          : end === "denied" || end === "invalid"
+            ? { _tag: "refused", reason: end }
+            : { _tag: end, ...at };
+      const looks: Look[] = [
+        ...Array.from({ length: waits }, (_, change): Look => ({
+          _tag: "waiting",
+          why: [{ _tag: "missing", change: change + 1 }],
+        })),
+        last,
+      ];
+      const calls: Parameters<reader.Follow["Service"]["call"]>[0][] = [];
+      const id = Program.DeliveryId.make("asked");
+      const asking = Program.deliver({ _tag: "read", data: { brief: about } } as const, { id });
+      /** One life of the process: its question, or this many answers of the host to the last thing it asked. */
+      const life = (count: number | "asked") =>
+        Stream.fromIterable(count === "asked" ? [asking] : Array.from({ length: count })).pipe(
+          Stream.rechunk(1),
+          Stream.map((given) => {
+            if (given) return asking;
+            const look = looks.shift() ?? last;
+            const data = Tool.succeed(calls.at(-1)!.token, { id, look });
+            return { _tag: "@followed", data } as const;
+          }),
+          program(),
+          Stream.runDrain,
+          Effect.provideService(reader.Follow, {
+            contract: reader.follow,
+            call: (input) => Effect.sync(() => void calls.push(input)),
+          }),
+        );
+      const told = Effect.gen(function* () {
+        for (const count of ["asked", ...lives, looks.length, 1] as const) yield* life(count);
+      });
+      const { events } = yield* runWithJournal(name, told);
+      if (last._tag === "refused")
+        expect(events).toEqual([{ _tag: "ended", reason: { _tag: "defect", class: "Refused" } }]);
+      else {
+        const [event, ...more] = Schema.decodeUnknownSync(Schema.Array(Schema.JsonObject))(events);
+        expect(more).toEqual([]);
+        expect(event).toMatchObject({ _tag: "ending", name: last._tag });
+        if (last._tag !== "absent" && last._tag !== "closed")
+          expect(event).toMatchObject({ data: { commit } });
+        if (last._tag === "absent")
+          expect(isBrief((event!["data"] as Schema.JsonObject)["brief"])).toBe(true);
+      }
+      // A restart asks the open question again under its own token, and never one that has its answer.
+      expect(new Set(calls.map(({ token }) => token.id)).size).toBe(waits + 1);
+    }),
+  depth(20, 150),
+);
+
+const makers = [
+  ...["now", "earlier"].flatMap((job) => senders.map((from) => job + " " + from)),
+  "another ticket's job",
+  "a job of another kind of work",
+  "a stranger that names our job",
+] as const;
+
+// Plants: trust the job in the text; count only the requests of the present holder, or only its own script's; skip the check of the holder.
+it.effect.prop(
+  "R5 property: the work of every job that held the ticket counts, by who sent it, and the work of nobody else does",
+  {
+    maker: Arbitrary.schema(Schema.Literals(makers)),
+    asker: oneOf("owner", "helper", "deep", "earlier job", "another ticket's job", "other work"),
+    state: oneOf(...states),
+  },
+  ({ maker, asker, state }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w, ["closing", "released"]);
+      const other = yield* held(w, []);
+      const translate = yield* w.job("translate");
+      yield* w.take(translate, yield* w.brief(at.ticket));
+      const [when, from] = maker.split(" ");
+      const known = when === "now" ? at.now : at.jobs[0]!;
+      const counts = when === "now" || when === "earlier";
+      const job = counts
+        ? known
+        : maker === "another ticket's job"
+          ? other.now
+          : maker === "a job of another kind of work"
+            ? translate
+            : { ...other.now, named: at.now.owner.id };
+      const answer = yield* story(w, { ...at, jobs: [job] }, [
+        { state, by: 0, from: Math.max(0, senders.indexOf(from as never)), again: false },
+      ]);
+      const asks = {
+        owner: at.now.owner.id,
+        helper: at.now.helper.id,
+        deep: at.now.deep.id,
+        "earlier job": at.jobs[1]!.deep.id,
+        "another ticket's job": other.asker,
+        "other work": translate.deep.id,
+      }[asker];
+      const holds = asker === "owner" || asker === "helper" || asker === "deep";
+      expect(yield* w.looks(at.ticket, asks)).toEqual(
+        !holds ? { _tag: "refused", reason: "denied" } : counts ? answer : { _tag: "absent" },
+      );
+    }).pipe(local),
+  depth(30, 300),
+);
+
+const did = ["nothing", "refused first", "asked", "opened", "pushed", "under way"] as const;
+type Did = (typeof did)[number];
+/** Whether a request that got this far may have written to the branch. */
+const wrote = (what: Did) => what !== "nothing" && what !== "refused first";
+
+// Plants: take every change on the branch for ours; leave a foreign change out also when we wrote there; trust the job in the text; answer
+// while another ticket's request on our branch is under way.
+it.effect.prop(
+  "R5 property: a change is told only when no other ticket wrote it, and one that two tickets wrote ends the step",
+  {
+    ours: oneOf("refused first", "refused first", "asked", "opened", "pushed", "under way"),
+    theirs: oneOf(...did),
+    // Another ticket's job by its own word only: the request came from elsewhere, so it proves nothing.
+    proven: Arbitrary.schema(Schema.Literals([true, true, true, false])),
+    exists: flag,
+    waits: flag,
+    oursFirst: flag,
+  },
+  ({ ours, theirs, proven, exists, waits, oursFirst }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w);
+      const other = yield* held(w, []);
+      const elsewhere = yield* w.job();
+      const branch = "work/shared";
+      const writers = { ours: yield* w.writer(branch), theirs: yield* w.writer(branch) };
+      const commit = yield* w.commit(branch);
+      const number = exists ? (yield* w.open(branch)).number : 0;
+      const run = Effect.fnUntraced(function* (who: "ours" | "theirs", what: Did) {
+        if (what === "nothing") return;
+        const { owner, deep } = who === "ours" ? at.now : other.now;
+        const issuer = who === "ours" || proven ? deep.id : elsewhere.deep.id;
+        const request = w.ask(writers[who], issuer, owner.id);
+        yield* request.accepted;
+        if (what === "refused first") return yield* request.turnedAway;
+        yield* request.asked;
+        if (what === "under way") return;
+        if (exists && what === "opened") yield* request.opened(number);
+        if (exists && what === "pushed") yield* request.pushed(number, commit);
+        else yield* request.refused;
+      });
+      const both = [run("ours", ours), run("theirs", theirs)];
+      for (const each of oursFirst ? both : both.toReversed()) yield* each;
+      const expected: Why[] = [];
+      if (waits) expected.push(yield* reasons["a request just accepted"](w, at));
+      if (ours === "under way") expected.push({ _tag: "publishing", writer: writers.ours.name });
+      const made = (what: Did) => exists && (what === "opened" || what === "pushed");
+      const foreign = proven && made(theirs);
+      // Nobody's yet: the one under way may turn out to have made it.
+      const open = exists && !foreign && !made(ours);
+      if (theirs === "under way" && (wrote(ours) || open))
+        expected.push({ _tag: "publishing", writer: writers.theirs.name });
+      if (!exists && !(proven && wrote(theirs))) expected.push({ _tag: "branch", branch });
+      const found = yield* w.looks(at.ticket, at.asker);
+      if (expected.length) return expect(whyOf(found)).toEqual(inOrder(expected));
+      const shared = foreign || !exists;
+      expect(found).toEqual(
+        !shared
+          ? { _tag: "open", change: number, patchSet: 1, commit, others: [] }
+          : wrote(ours)
+            ? { _tag: "refused", reason: "invalid" }
+            : { _tag: "absent" },
+      );
+    }).pipe(local),
+  depth(60, 400),
+);

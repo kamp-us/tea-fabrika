@@ -18,6 +18,7 @@ import * as reopen from "./tickets/reopen_criterion.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
+import * as reader from "./work/read_change_request.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
@@ -212,6 +213,13 @@ const tables: Readonly<Record<string, Table>> = {
     rejected: ({ why }) =>
       failed("failed to reopen the criterion: " + because("reopen_criterion", why)),
   }),
+  "work/read_change_request": table(reader.declaration, {
+    absent: ({ brief }) => notice("no change request for ticket " + brief.ticket + " yet"),
+    open: ({ commit }) => notice("found an open change request at " + short(commit)),
+    queued: ({ commit }) => notice("found " + short(commit) + " in the merge queue"),
+    merged: ({ commit }) => notice("found " + short(commit) + " merged already"),
+    closed: () => notice("the change request was closed without a merge"),
+  }),
   "work/reserve": table(reserve.declaration, {
     held: ({ brief }) => notice("reserved the work on ticket " + brief.ticket),
     busy: () => failed("failed to reserve the work: another job already has this work"),
@@ -339,6 +347,20 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     canceled("canceled. The code host does not say who did it."),
   ],
   [
+    "work/read_change_request",
+    "open",
+    { commit },
+    notice("found an open change request at 3f2a9c1"),
+  ],
+  ["work/read_change_request", "queued", { commit }, notice("found 3f2a9c1 in the merge queue")],
+  ["work/read_change_request", "merged", { commit }, notice("found 3f2a9c1 merged already")],
+  [
+    "work/read_change_request",
+    "closed",
+    { why: "The change request was closed without a merge." },
+    notice("the change request was closed without a merge"),
+  ],
+  [
     "listener",
     "refused",
     { ...watch, reason: "interval" },
@@ -457,6 +479,16 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/verify_landing": ["project", "kind", "source", "reference", "why"],
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
+  "work/read_change_request": [
+    "title",
+    "body",
+    "words",
+    "reference",
+    "reason",
+    "id",
+    "text",
+    "why",
+  ],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
 };

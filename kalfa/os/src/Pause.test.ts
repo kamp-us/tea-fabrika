@@ -14,7 +14,7 @@ import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
-import { acceptedOn, commands, Decision } from "./Send.ts";
+import { acceptedOn, commands, Decision, sentTo } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 hashInPlace();
@@ -337,6 +337,10 @@ it.effect.prop(
       yield* f.send(to, "after", "after");
       expect(yield* Queue.take(replies)).toBe("after");
       expect(yield* read(f.ledger, "os/refusals")).toHaveLength(1);
+      const { sent } = yield* f.ledger.transaction((tx) =>
+        sentTo(tx, { name: "worker", version: version(1), program: worker }),
+      );
+      expect(sent.map(({ refused }) => refused)).toEqual([true, false]);
       const { tree, sendDoor } = yield* f.bind([f.guest]);
       const pin = (yield* tree.open(f.path)).read;
       const reader = commands(
@@ -432,6 +436,14 @@ it.effect.prop(
           (found) => found.length,
         );
         expect(yield* listed).toBe(revoked ? 0 : 1);
+        // Its step may have handed work over before the crash, so `sentTo` still has it, and nobody calls it refused.
+        const { sent } = yield* f.ledger.transaction((tx) =>
+          sentTo(tx, { name: "worker", version: saved, program: worker }),
+        );
+        expect(sent.map(({ to, refused }) => [to.id, refused])).toEqual([
+          [to.id, false],
+          [to.id, false],
+        ]);
         if (revoked) yield* f.grant(f.room, "user");
         yield* settle;
         expect(yield* listed, "with access").toBe(revoked ? 0 : 1);

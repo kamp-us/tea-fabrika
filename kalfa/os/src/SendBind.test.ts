@@ -2,11 +2,12 @@ import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
-import { acceptedOn, askers, Decision } from "./Send.ts";
+import { acceptedOn, askers, Decision, sentTo } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type Draw = { id: number; word: number; order: boolean };
@@ -231,7 +232,21 @@ const teamed = Effect.fnUntraced(function* (draw: Draw) {
     stop: f.fact({ _tag: "closing", process: to.name, id: to.id }),
     release: f.fact({ _tag: "released", process: to.name, id: to.id }),
   };
-  return { ...f, bind, lose, regain: f.grant(room, "user"), ask, list, listed, steps, stored };
+  const { entry } = answer;
+  const { p: from, run } = sender;
+  const more = { to, entry, p: from, run };
+  return {
+    ...f,
+    ...more,
+    bind,
+    lose,
+    regain: f.grant(room, "user"),
+    ask,
+    list,
+    listed,
+    steps,
+    stored,
+  };
 });
 
 it.effect.prop(
@@ -495,4 +510,57 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   depth,
+);
+
+// Plants: compare the version again, as `acceptedOn` does; leave out a process that is gone; name the recipient as the sender; skip
+// `os/refusals`, or `os/pending`; list an answer that the process got from its own host; keep a wait that is decided.
+it.effect.prop(
+  "R9 `sentTo` has every message to a program, of any version and in any life, with who sent it, and each one still to be accepted",
+  { ...draws, installed: draws.order, turned: draws.order, life: draws.id },
+  ({ installed, turned, life, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const { ledger, to, steps, p, run, stored, local } = f;
+      const program = f.programs[0]!;
+      const version = installed ? "version" : "another";
+      // Only a guard may save a refusal, so its row is shown here in place of one it saved. Law P5 of `Pause.test.ts` has a real one.
+      const shown = wrap(ledger, (tx) => ({
+        ...tx,
+        get: (stream, key) =>
+          turned && stream === "os/refusals" ? tx.get("os/sends", key) : tx.get(stream, key),
+      }));
+      const all = (name = "text") =>
+        shown.transaction((tx) => sentTo(tx, { name, version, program }));
+      const [saved] = yield* read(ledger);
+      const { send } = Schema.decodeUnknownSync(
+        Schema.Struct({ send: Schema.Struct({ issuer: Process.Id }) }),
+      )(saved!.body);
+      // The host's own answer to the job, which is no request of anybody.
+      yield* (yield* f.bind).answer("token" + draw.word, stored);
+      expect(yield* read(ledger)).toHaveLength(2);
+      const path = [steps.down, steps.end, steps.stop, steps.release].slice(0, life % 5);
+      for (const step of path) yield* step;
+      const standing = (["live", "held", "held", "gone", "gone"] as const)[life % 5]!;
+      const whole = yield* all();
+      expect(whole.held).toEqual([]);
+      expect(whole.sent).toHaveLength(1);
+      const [one] = whole.sent;
+      expect(one).toMatchObject({ issuer: send.issuer, id: f.entry, refused: turned });
+      expect(one!.to).toMatchObject({ name: to.name, id: to.id, standing });
+      expect(one!.to.args).toBeUndefined();
+      expect(yield* all("other")).toEqual({ sent: [], held: [] });
+      if (path.length !== 1) return;
+      // The process is down and may come back, so the next message waits in a place of its own until the process is back.
+      const later = yield* Effect.forkChild(run(p.submit(to, delivery(local + "later"), stored)));
+      yield* Stream.runHead(ledger.follow("os/pending", Revision.make(0)));
+      const waits = yield* all();
+      expect(waits.sent).toHaveLength(1);
+      expect(waits.held.map((each) => [each.issuer, each.to.id])).toEqual([[send.issuer, to.id]]);
+      yield* steps.back;
+      yield* Fiber.join(later);
+      const back = yield* all();
+      expect(back.held).toEqual([]);
+      expect(back.sent.map((each) => each.to.standing)).toEqual(["live", "live"]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 15, full: 60 }) } },
 );
