@@ -32,6 +32,29 @@ qualified = [12]
 needs = []
 `;
 
+/**
+ * Puts a `git` first on this process's `PATH`, which each process it starts gets too. It says it is `version`, refuses `--merge-base` as a Git before
+ * 2.40 does, and is the real one for all else. The `PATH` is put back when the scope ends.
+ */
+export const olderGit = Effect.fnUntraced(function* (version: string) {
+  const bin = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const script = `#!/bin/sh
+for word in "$@"; do
+  case "$word" in --merge-base*) echo "error: unknown option" >&2; exit 129 ;; esac
+  last=$word
+done
+if [ "$last" = version ]; then echo "git version ${version}"; exit 0; fi
+exec "${real}" "$@"
+`;
+  writeFileSync(bin + "/git", script, { mode: 0o755 });
+  const path = process.env["PATH"];
+  yield* Effect.acquireRelease(
+    Effect.sync(() => void (process.env["PATH"] = bin + ":" + path)),
+    () => Effect.sync(() => void (process.env["PATH"] = path)),
+  );
+});
+
 /** A bare repository whose `main` holds one commit, and the project's file. */
 export const scene = Effect.gen(function* () {
   const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();

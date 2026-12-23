@@ -33,6 +33,48 @@ export const PATH = "repo.git";
 // The layer needs a file system for the folder a fetch makes. No law here fetches, so one that does nothing stands in.
 export const NO_DISK = FileSystem.layerNoop({});
 
+/** The full path that the stand-in's git prints of its git directory, for a law whose merge needs one. */
+export const GIT_DIR = "/work/repo.git";
+
+/**
+ * A file system in memory that takes what a merge on a git below 2.40 does with it: a folder made in a folder, a file in that, and the folder removed.
+ * `files` and `folders` hold what is there now, so a law reads the file as the command that names it runs, and sees what is left after the call.
+ */
+export const heldDisk = () => {
+  const files = new Map<string, string>();
+  const folders = new Set<string>();
+  let made = 0;
+
+  const layer = FileSystem.layerNoop({
+    makeTempDirectory: (options) =>
+      Effect.sync(() => {
+        const folder = `${options?.directory}/${options?.prefix}${(made += 1)}`;
+        folders.add(folder);
+
+        return folder;
+      }),
+    writeFileString: (path, data) =>
+      Effect.sync(() => {
+        expect(folders, "a file is written into a folder that is there").toContain(
+          path.slice(0, path.lastIndexOf("/")),
+        );
+        files.set(path, data);
+      }),
+    remove: (path) =>
+      Effect.sync(() => {
+        folders.delete(path);
+
+        for (const file of files.keys()) {
+          if (file.startsWith(`${path}/`)) {
+            files.delete(file);
+          }
+        }
+      }),
+  });
+
+  return { layer, files, folders };
+};
+
 /** The answers git gives while a layer opens, and the cheap questions before a call; `rest` answers the call itself. */
 export const script =
   (known: ReadonlyArray<string>, size: number, rest: (call: Call) => Reply = () => ({ code: 0 })) =>
@@ -59,13 +101,14 @@ export const open = (
   limits: Parameters<typeof settings>[0] = {},
   env: Record<string, string> = { PATH: "/usr/bin:/bin" },
   config: Settings.Settings = settings(limits),
+  disk: Layer.Layer<FileSystem.FileSystem> = NO_DISK,
 ) =>
   Effect.gen(function* () {
     const stand = yield* standIn(run);
 
     const context = yield* Layer.build(
       ProcessRepository.layer({ path: PATH, settings: config }).pipe(
-        Layer.provide(Layer.mergeAll(stand.layer, NO_DISK)),
+        Layer.provide(Layer.mergeAll(stand.layer, disk)),
       ),
     );
 
@@ -108,6 +151,23 @@ export const versionText = (
 export const isNewEnough = (major: number, minor: number): boolean =>
   major > 2 || (major === 2 && minor >= 38);
 
+/** Whether git takes the merge base from `merge-tree --merge-base`, which came in git 2.40. */
+export const takesMergeBase = (major: number, minor: number): boolean =>
+  major > 2 || (major === 2 && minor >= 40);
+
+/** The variables every command has beside `PATH`. */
+export const PINNED = {
+  GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_ATTR_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_NO_REPLACE_OBJECTS: "1",
+  LC_ALL: "C",
+};
+
 /** What git's merge reads from a repository's own config, written out at git's defaults, so no config steers a merge. */
 export const MERGE_PINS = [
   "merge.renames=true",
@@ -120,9 +180,10 @@ export const MERGE_PINS = [
 export const startConfigs = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
   args.flatMap((word, i) => (args[i - 1] === "-c" ? [word] : []));
 
-export const START = [
+/** What every command on the git directory at `path` starts with. */
+const startAt = (path: string): ReadonlyArray<string> => [
   "--no-replace-objects",
-  `--git-dir=${PATH}`,
+  `--git-dir=${path}`,
   "-c",
   "core.hooksPath=/dev/null",
   "-c",
@@ -131,6 +192,26 @@ export const START = [
   "maintenance.auto=false",
   ...MERGE_PINS.flatMap((pin) => ["-c", pin]),
 ];
+
+export const START = startAt(PATH);
+
+const MERGE_TREE = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z"];
+
+/** The arguments of a merge: with the base by its flag on git 2.40 and newer, and below it on the full path, with no flag that such a git refuses. */
+export const mergeArgs = (
+  flagged: boolean,
+  merge: { readonly mergeBase: string; readonly ours: string; readonly theirs: string },
+): ReadonlyArray<string> =>
+  flagged
+    ? [...START, ...MERGE_TREE, `--merge-base=${merge.mergeBase}`, merge.ours, merge.theirs]
+    : [
+        ...startAt(GIT_DIR),
+        "-c",
+        "advice.graftFileDeprecated=false",
+        ...MERGE_TREE,
+        merge.ours,
+        merge.theirs,
+      ];
 
 export const ZEROS = "0".repeat(40);
 

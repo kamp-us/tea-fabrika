@@ -27,7 +27,16 @@ import {
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
-import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.test-support.ts";
+import {
+  FILE,
+  jobs,
+  law,
+  main,
+  olderGit,
+  repository,
+  scene,
+  until,
+} from "./LocalHosts.test-support.ts";
 import type { Place } from "./LocalHosts.ts";
 import { select } from "./Verdict.ts";
 
@@ -123,6 +132,62 @@ it.live.each(["before", "after"] as const)(
           places.map(({ change }) => Schema.is(ChangeRequest.Merged)(change) && change.mergedAs),
           "each change says the commit that main holds",
         ).toEqual([only![0], second![0]]);
+      }),
+    ),
+);
+
+// Ticket 4496. Plant: refuse a merge below Git 2.40.
+it.live(
+  "AC4496: with a Git that is 2.39.3, a change that waits with its checks passed merges into a main that moved, and a file one side renamed keeps the other side's edit",
+  () =>
+    law(
+      Effect.gen(function* () {
+        yield* olderGit("2.39.3");
+        const { root, push, child, ready, bare, git } = yield* scene;
+        const text = (last: string) =>
+          Array.from({ length: 10 }, (_, i) => `line ${i}\n`).join("") + last + "\n";
+        const commit = (branch: string) => {
+          git("add", "--all");
+          git("-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "--quiet", "-m", "x");
+          git("push", "--quiet", "origin", branch);
+          return git("rev-parse", "HEAD");
+        };
+        writeFileSync(root + "/work/notes", text("old"));
+        commit("main");
+        const moving = push("work/move", "one");
+        git("mv", "notes", "moved");
+        const asked = commit("work/move") as typeof moving;
+        git("switch", "--quiet", "main");
+        writeFileSync(root + "/work/notes", text("new"));
+        const target = commit("main");
+
+        yield* child("builds");
+        yield* child("queue");
+        const hosts = yield* ready;
+        expect(yield* checked(asked, "move").pipe(Effect.provideContext(hosts))).toEqual({
+          lint: "Passed",
+          tests: "Passed",
+        });
+        const id = yield* queued("work/move", asked).pipe(Effect.provideContext(hosts));
+        const { place } = Context.get(hosts, QueueHosts);
+        const landed = Option.getOrThrow(
+          yield* until("the merge", place(id), (found) =>
+            Option.exists(found, ({ merged }) => Option.isSome(merged)),
+          ),
+        );
+        const [merge, ...parents] = bare("rev-list", "--parents", "-1", "main").split(" ");
+        expect(parents, "one merge with both parents").toEqual([target, asked]);
+        expect(bare("rev-list", "--count", `${target}..main`, `^${asked}`)).toBe("1");
+        expect(bare("ls-tree", "--name-only", "main").split("\n")).toEqual([
+          "good",
+          "moved",
+          "one",
+        ]);
+        expect(bare("show", "main:moved") + "\n").toBe(text("new"));
+        expect(
+          Schema.is(ChangeRequest.Merged)(landed.change) && landed.change.mergedAs,
+          "the change says the commit that main holds",
+        ).toBe(merge);
       }),
     ),
 );

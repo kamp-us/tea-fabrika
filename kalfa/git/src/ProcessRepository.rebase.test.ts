@@ -22,8 +22,10 @@ import {
   commitIdFrom,
   open,
   isTimedOut,
-  unavailable,
   startConfigs,
+  GIT_DIR,
+  heldDisk,
+  mergeArgs,
   START,
   ZEROS,
   CHECK,
@@ -192,25 +194,27 @@ const walkCommands = (scene: Scene) => [
   ["cat-file", "--batch"],
 ];
 
-const mergeCommands = (scene: Scene, i: number) => [
-  CHECK,
-  [
-    "merge-tree",
-    "--write-tree",
-    "--no-messages",
-    "--name-only",
-    "-z",
-    `--merge-base=${scene.parentFor(i)}`,
-    scene.tipBefore(i),
-    scene.line[i] ?? "",
-  ],
+/** A command's whole arguments, from its own. */
+const started = (rest: ReadonlyArray<string>): ReadonlyArray<string> => [...START, ...rest];
+
+const mergeCommands = (scene: Scene, i: number, flagged: boolean) => [
+  started(CHECK),
+  mergeArgs(flagged, {
+    mergeBase: scene.parentFor(i),
+    ours: scene.tipBefore(i),
+    theirs: scene.line[i] ?? "",
+  }),
 ];
 
-/** The merge path: a merge and a write for each own commit oldest first, or the merges stop at the one that conflicts. */
-const mergePath = (scene: Scene, conflict: number) =>
-  Array.from({ length: Math.min(scene.own, conflict + 1) }, (_, i) =>
-    i === conflict ? mergeCommands(scene, i) : [...mergeCommands(scene, i), ...WRITING],
-  ).flat();
+/**
+ * The merge path, as whole arguments: a merge and a write for each own commit oldest first, or the merges stop at the one that conflicts. `flagged` is
+ * whether git takes the base by `--merge-base`.
+ */
+const mergePath = (scene: Scene, conflict: number, flagged = true) =>
+  Array.from({ length: Math.min(scene.own, conflict + 1) }, (_, i) => [
+    ...mergeCommands(scene, i, flagged),
+    ...(i === conflict ? [] : WRITING.map(started)),
+  ]).flat();
 
 /** The commands of the replay path, named by step, for the scratch ref `ref`. */
 const replayCommands = (scene: Scene, ref: string) => ({
@@ -284,7 +288,7 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
         case "rev-parse":
           return {
             code: 0,
-            stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+            stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : `${GIT_DIR}\n`,
           };
         case "update-ref":
           return call.rest.includes("-d")
@@ -382,6 +386,7 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
       {},
       undefined,
       settings(most === 1_000_000 ? {} : { bytes: most }, committer),
+      heldDisk().layer,
     );
 
     yield* TestClock.setTime(seconds * 1000 + 999);
@@ -454,11 +459,11 @@ const expectPinned = (
 };
 
 // Plant: drop the rename limit pin: red; set `GIT_ATTR_SOURCE` only on `merge-tree`, so another command lacks it: red; run
-// `merge-tree` on 2.39, (p) red; merge over the new tip's own parent and not the old commit's parent: red; hash the commit before its
+// `merge-tree --merge-base` on 2.38 and 2.39: red; merge over the new tip's own parent and not the old commit's parent: red; hash the commit before its
 // tree is merged: red. Plant (slice 2): run the merge path before replay, so on 2.44 and newer the commands are not walk, create, replay,
 // release and then the merges: red; run replay on 2.43 or older, (a) red.
 it.effect.prop(
-  "P24 the merge path on the stand-in: after the walk's commands, cat-file --batch-check, merge-tree --merge-base=<parent> <tip> <commit>, cat-file --batch-check and hash-object for each own commit, oldest first, a conflict ends the call after its merge, every command carries the rename limit and the empty tree as the attributes' source, git 2.39 fails GitTooOld before any merge-tree, git 2.40 to 2.43 runs these commands and nothing else, and git 2.44 and newer runs them after a replay that answers none",
+  "P24 the merge path on the stand-in: after the walk's commands, cat-file --batch-check, merge-tree --merge-base=<parent> <tip> <commit>, cat-file --batch-check and hash-object for each own commit, oldest first, a conflict ends the call after its merge, every command carries the rename limit and the empty tree as the attributes' source, git 2.38 and 2.39 run the same commands with the older way's merge-tree, git 2.40 to 2.43 runs these commands and nothing else, and git 2.44 and newer runs them after a replay that answers none",
   {
     a: commitIdArb,
     own: int(1, 4),
@@ -475,20 +480,24 @@ it.effect.prop(
     Effect.gen(function* () {
       const scene = rebaseScene({ a, own, word, person, author });
 
-      // The merge path, as it runs on git 2.40 to 2.43 and, on 2.44 and newer, after replay answered none: `before` is what ran between the walk and the merges.
+      // The merge path, as it runs on git 2.38 to 2.43 and, on 2.44 and newer, after replay answered none: `before` is what ran between the walk and the merges.
       const expectMerged = (
         ran: Effect.Success<ReturnType<typeof ranRebase>>,
         before: ReadonlyArray<ReadonlyArray<string>>,
         place: string,
+        flagged = true,
       ) => {
         const { answer, seen } = ran;
         const conflicts = conflictAt < own;
-        const expected = [...walkCommands(scene), ...before, ...mergePath(scene, conflictAt)];
+        const expected = [
+          ...[...walkCommands(scene), ...before].map(started),
+          ...mergePath(scene, conflictAt, flagged),
+        ];
 
         expect(
           seen.map((call) => call.args),
           `${place}: the commands, in order`,
-        ).toEqual(expected.map((rest) => [...START, ...rest]));
+        ).toEqual(expected);
 
         expectPinned(seen, scene.bot, seconds, place);
 
@@ -546,18 +555,13 @@ it.effect.prop(
         `git 2.${modern}, replay answers none`,
       );
 
-      // Git older than 2.40 cannot merge: the call fails after the walk, with no merge-tree and no command after it.
-      const tooOld = yield* ranRebase(scene, seconds, { minor: older, conflict: 99 });
-      unavailable(
-        answerFailure(tooOld.answer, `git 2.${older}`),
-        Repository.GitTooOld,
-        { needs: "2.40" },
-        `git 2.${older} cannot merge`,
+      // Git older than 2.40 takes no `--merge-base`: the same commands run, and the merges go the older way.
+      expectMerged(
+        yield* ranRebase(scene, seconds, { minor: older, conflict: conflictAt }),
+        [],
+        `git 2.${older}`,
+        false,
       );
-      expect(
-        tooOld.seen.map((call) => call.args),
-        "only the walk ran",
-      ).toEqual(walkCommands(scene).map((rest) => [...START, ...rest]));
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
 );
@@ -891,11 +895,10 @@ it.effect.prop(
         expect(
           ran.seen.map((call) => call.args),
           `${place}: the commands, in order`,
-        ).toEqual(
-          [...walkCommands(subject), ...each.ran.map((step) => steps[step]), ...merging].map(
-            (rest) => [...START, ...rest],
-          ),
-        );
+        ).toEqual([
+          ...[...walkCommands(subject), ...each.ran.map((step) => steps[step])].map(started),
+          ...merging,
+        ]);
 
         expectPinned(ran.seen, committer, seconds, place);
 
