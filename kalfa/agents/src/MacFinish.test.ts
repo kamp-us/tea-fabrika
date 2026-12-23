@@ -359,6 +359,37 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "session home S7 a job that is opened again and prompted during the look, after a restart, keeps its home and its turn",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const old = yield* f.life();
+      const reference = yield* ended(f);
+      old.end();
+      const slow = holding(f.local);
+      const { host } = yield* f.life(undefined, {}, slow.book);
+      yield* rest;
+      f.answers.prompt = () => {};
+      slow.arm();
+      const asked = yield* finishing(f, f.origin, host);
+      yield* reach("the look", slow.reached);
+      yield* host.reopen(f.origin, reference);
+      const sent = f.job.wires.length;
+      const late = yield* f.send(f.work, "late");
+      yield* reach("the prompt", () => f.job.wires.length > sent);
+      yield* slow.letGo;
+      expect(yield* asked.answer("the answer of finish")).toEqual(kept("open"));
+      expect(gone(f)).toBe(false);
+      f.job.wires.at(-1)!.respond(normal);
+      yield* answered(f, late);
+      expect(outcomes(f, late)).toEqual(["ended"]);
+      expect(yield* finish(f, f.origin, host)).toEqual(removed);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
   "session home S7 a running turn of another job of the same agent holds nothing up",
   inputs,
   (draw) =>
@@ -461,6 +492,56 @@ it.effect.prop(
       yield* reach("the late cost", () => f.paid.shown(reference).cost?.amount === draw.n);
       expect(asked.exit()).toBeUndefined();
       expect(yield* asked.answer("the answer of finish")).toEqual(removed);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "session home S7 a kill during the wait for a late cost closes the session at once",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const { name } = f.job.home;
+      yield* ended(f);
+      const asked = yield* finishing(f);
+      yield* rest;
+      expect(f.box.running(name)).toBe(true);
+      yield* f.provider.retire(f.origin.start, "kill");
+      yield* rest;
+      expect(f.box.running(name)).toBe(false);
+      expect(yield* asked.answer("the answer of finish")).toEqual(removed);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "session home S7 a judge that crashes lets no home go, and the next look works",
+  { ...inputs, thrown: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      yield* ended(f);
+      const crash = new Error("private-crash");
+      f.parts.unpublished = () => {
+        if (draw.thrown) throw crash;
+        return Effect.die(crash);
+      };
+      const asked = yield* finishing(f);
+      yield* reach("the end of finish", () => asked.exit() !== undefined);
+      expect(asked.exit()).toMatchObject({
+        _tag: "Failure",
+        cause: { reasons: [{ _tag: "Die", defect: crash }] },
+      });
+      expect(gone(f)).toBe(false);
+      expect(yield* saved(f, "removing")).toEqual([]);
+      expect(f.box.running(f.job.home.name)).toBe(false);
+      expect(yield* f.host.kept).toEqual([f.origin]);
+      f.parts.unpublished = () => Effect.succeed("commits");
+      expect(yield* finish(f)).toEqual(kept("commits"));
+      f.parts.unpublished = () => Effect.undefined;
+      expect(yield* finish(f)).toEqual(removed);
+      expect(gone(f)).toBe(true);
     }).pipe(Effect.provide(services)),
   few,
 );
