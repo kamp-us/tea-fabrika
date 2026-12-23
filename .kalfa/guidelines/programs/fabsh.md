@@ -462,7 +462,11 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 | The room's inbox kept the request.       | A receipt. The room still has to decide whether to start the run. The receipt reserves no name.               |
 | The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@alternate`. |
 
-- If Noor starts `t7` first, only Ada sees her launch refused. On reconnect, unchanged work continues as Ada
+- From Enter to the project's answer, one row above Ada's prompt says where the line stands, once that takes a second.
+  It is `sending`, then `sent, waiting for an answer`, or `sent, waiting for connection · no need to type it again` when
+  her computer has no connection. The typed line follows the words. The row offers no stop, since the job may already
+  run, and it leaves with the job's own first row. A job with nothing to tell yet prints `t7 started` for her alone.
+- If Noor starts `t7` first, only Ada sees her launch refused, as `t7 not started · the name is taken.` On reconnect, unchanged work continues as Ada
   under current permissions. If the work changed or was uncertain while offline, fabsh asks again.
 - A live receiver or one owed a restart can accept a send. While its restart policy decides, the sender waits
   and tries [the same send](https://github.com/kamp-us/tea-fabrika/issues/3644#issuecomment-7833339450) again.

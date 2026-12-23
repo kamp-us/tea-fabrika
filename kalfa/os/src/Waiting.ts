@@ -1,4 +1,5 @@
 import { type Line, type Range, read as parse, type Reply } from "@kalfa/fabsh";
+import type { Sent } from "@kalfa/fabsh/terminal";
 import type { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
@@ -7,7 +8,14 @@ import { type Array, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { Lacking, sentence } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
-import { type Call, fingerprint, Operation, Picked } from "./RoutingLedger.ts";
+import {
+  type Call,
+  fingerprint,
+  type JobReply,
+  Operation,
+  Picked,
+  type Submission,
+} from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed, stamp } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -75,11 +83,16 @@ export const programsOf = ({ source, entry, choices }: Launch["line"]) => {
   if (node?._tag === "start") add(node);
   return [...names];
 };
-const jobOf = ({ source, entry }: Launch["line"]) => {
+const jobOf = ({ source, entry }: Pick<Launch["line"], "source" | "entry">) => {
   const [node] = parse(source, entry).nodes;
   return node?._tag === "start" ? (node.alias ?? node.program).text : source;
 };
 
+const reasons = {
+  denied: "you cannot use this room.",
+  invalid: "the project could not accept this line.",
+  occupied: "the name is taken.",
+};
 const how = (label: string) => "stop --request " + label;
 const unsent = (item: Waiting, ending: Ending) => {
   const { label } = item;
@@ -87,14 +100,7 @@ const unsent = (item: Waiting, ending: Ending) => {
   return Ending.match(ending, {
     dispatched: () => undefined,
     canceled: () => label + " canceled · nothing sent",
-    refused: ({ why }) =>
-      no(
-        why === "denied"
-          ? "you cannot use this room."
-          : why === "invalid"
-            ? "the project could not accept this line."
-            : sentence(why),
-      ),
+    refused: ({ why }) => no(why === "denied" || why === "invalid" ? reasons[why] : sentence(why)),
     changed: ({ program }) =>
       no((program ?? "the room or your access") + " changed. Run it again."),
     uncertain: () =>
@@ -274,8 +280,99 @@ export function waitingRequests(
       ),
   };
 }
+/** One line for the asker. With `sent` it is the state of a start that left, and its id is the send that an answer names. */
+export interface Shown {
+  readonly id: string;
+  readonly text: string;
+  readonly sent?: Pick<Sent, "source" | "since" | "end"> & {
+    readonly local: Submission["local"];
+  };
+}
+interface Left extends Pick<Sent, "source" | "since"> {
+  readonly call: Call;
+  /** The prompts that showed it. Each hears for itself how it ended. */
+  readonly prompts: Set<Launch["prompt"]>;
+  /** A row of its job came, so the row is the answer. An `unnamed` answer is an older project's, which does not say which start a row is for. */
+  answered?: "named" | "unnamed";
+  end?: Sent["end"];
+  told?: true;
+}
+/**
+ * The starts that left this computer, from the saved send to the project's answer. A receipt is no answer: the room has still to decide.
+ * It is kept for as long as this computer's connection runs, longer than any prompt.
+ */
+export function sentStarts() {
+  const starts = new Map<EntryId, Left>();
+  /** Nothing while no connection was ever kept up here, since then nobody knows whether there is one. */
+  let connected: boolean | undefined;
+  const refuse = (send: EntryId, reason: keyof typeof reasons) => {
+    const start = starts.get(send);
+    if (!start || start.answered || start.end) return;
+    const job = jobOf({ source: start.source, entry: "prompt" });
+    start.end = { text: job + " not started · " + reasons[reason] };
+  };
+  const inRoom = ({ call }: Left, { project, room }: Read) =>
+    call.checked?.room.project === project && call.checked.room.room === room;
+  return {
+    connection: (up: boolean) => {
+      connected = up;
+    },
+    left: (call: Call, source: string, since: number) => {
+      const key = keyOf(call.send);
+      if (starts.has(key) || !call.checked) return;
+      if (parse(source, "prompt").nodes[0]?._tag !== "start") return;
+      starts.set(key, { call, source, since, prompts: new Set() });
+    },
+    refuse,
+    /** What a request for job rows asks about. */
+    open: (read: Read) =>
+      [...starts].flatMap(([key, start]) =>
+        inRoom(start, read) && !start.answered && (!start.end || start.end.quiet) ? [key] : [],
+      ),
+    heard: (read: Read, asked: readonly EntryId[], { rows, refused, started }: JobReply) => {
+      for (const { job } of rows) {
+        const start = job.send && starts.get(job.send);
+        if (start) start.answered = "named";
+      }
+      for (const { send, reason } of refused ?? []) refuse(send, reason);
+      for (const send of started ?? []) {
+        const start = starts.get(send);
+        if (!start || start.answered) continue;
+        const job = jobOf({ source: start.source, entry: "prompt" });
+        start.end = { text: job + " started", quiet: true };
+      }
+      if (!refused && rows.some(({ job }) => job.starter === read.readers[0].id))
+        for (const send of asked) starts.get(send)!.answered ??= "unnamed";
+    },
+    lines: (read: Read, prompt: Launch["prompt"]): readonly Shown[] => {
+      if (connected === undefined) return [];
+      const shown: Shown[] = [];
+      for (const [id, start] of starts) {
+        const { call, source, since, prompts, end, answered, told } = start;
+        if (!inRoom(start, read) || answered === "unnamed") continue;
+        // One that ended is news for the prompts that showed it, or else for the first that looks.
+        if (!prompts.has(prompt) && (answered || told)) continue;
+        prompts.add(prompt);
+        if (end) start.told = true;
+        const text = connected
+          ? "sent, waiting for an answer"
+          : "sent, waiting for connection · no need to type it again";
+        const { local } = call.send;
+        const over = end && !answered ? { end } : {};
+        shown.push({ id, text, sent: { local, source, since, ...over } });
+      }
+      return shown;
+    },
+  };
+}
 /** What a prompt may do with the launches of its own asker that wait on this computer. */
-export type Requests = Pick<ReturnType<typeof waitingRequests>, "list" | "cancel" | "lines"> & {
+export type Requests = Pick<ReturnType<typeof waitingRequests>, "list" | "cancel"> & {
+  /** The lines the asker's room shows now: the launches that wait here, then the starts that left and have no answer. */
+  readonly lines: (
+    path: string,
+    read: Read,
+    prompt: Launch["prompt"],
+  ) => Effect.Effect<readonly Shown[], SendFailed>;
   readonly sent: (
     prompt: Launch["prompt"],
   ) => Effect.Effect<
