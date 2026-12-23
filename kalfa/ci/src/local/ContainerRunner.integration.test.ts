@@ -57,11 +57,15 @@ const LISTEN = `perl -MIO::Socket::INET -e '
   while (my $c = $s->accept) { print $c "in\\n"; close $c }'`;
 const TRY = `/usr/bin/timeout 3 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$0/$1" && read -r -t 1 x <&3; echo "got:$x"' "$1" "$2" 2>/dev/null; true`;
 
+const labeled = {
+  id: Schema.String,
+  configuration: Schema.Struct({ labels: Schema.Record(Schema.String, Schema.String) }),
+};
+const Labeled = Schema.fromJsonString(Schema.Array(Schema.Struct(labeled)));
 const Listed = Schema.fromJsonString(
   Schema.Array(
     Schema.Struct({
-      id: Schema.String,
-      configuration: Schema.Struct({ labels: Schema.Record(Schema.String, Schema.String) }),
+      ...labeled,
       status: Schema.Struct({
         networks: Schema.Array(
           Schema.Struct({ ipv4Gateway: Schema.String, ipv4Address: Schema.String }),
@@ -139,27 +143,21 @@ const scene = Effect.fnUntraced(function* ({
     .update(JSON.stringify([builds]))
     .digest("hex")
     .slice(0, 40);
-  // Also those whose container is gone: a volume and a network may still be there.
-  const names = new Set<string>();
-  const containers = Effect.map(by("list", "--all", "--format", "json"), (text) => {
-    const found = Schema.decodeUnknownSync(Listed)(text).filter(
-      ({ configuration }) => configuration.labels["kalfa.ci.builds"] === mark,
-    );
-    for (const { id } of found) names.add(id);
-    return found;
-  });
+  const ours = ({ configuration }: { readonly configuration: typeof labeled.configuration.Type }) =>
+    configuration.labels["kalfa.ci.builds"] === mark;
+  const containers = Effect.map(by("list", "--all", "--format", "json"), (text) =>
+    Schema.decodeUnknownSync(Listed)(text).filter(ours),
+  );
+  // Each is there before its container, and may stay after it.
   const left = (kind: "volume" | "network") =>
-    Effect.map(by(kind, "list", "--format", "json"), (text) => text.includes(mark));
+    Effect.map(by(kind, "list", "--format", "json"), (text) =>
+      Schema.decodeUnknownSync(Labeled)(text).filter(ours),
+    );
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      yield* containers;
-      for (const id of names)
-        for (const args of [
-          ["delete", "--force"],
-          ["volume", "delete"],
-          ["network", "delete"],
-        ])
-          yield* Effect.ignoreCause(by(...args, id));
+      for (const { id } of yield* containers) yield* by("delete", "--force", id);
+      for (const kind of ["volume", "network"] as const)
+        for (const { id } of yield* left(kind)) yield* by(kind, "delete", id);
     }).pipe(Effect.ignoreCause),
   );
 
@@ -415,7 +413,7 @@ it.live.runIf(able)(
         "the end of every container",
         Effect.map(containers, (all) => all.length === 0),
       );
-      expect([yield* left("volume"), yield* left("network")]).toEqual([false, false]);
+      expect([yield* left("volume"), yield* left("network")]).toEqual([[], []]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   120_000,
 );
@@ -427,7 +425,7 @@ const counted = (wait: string) =>
   `cd ..; echo ran >> runs; ${wait}; echo "$(wc -l < runs) $(${PLACE})"; : > over; exit 3`;
 const CUTS = ["accepted", "container made", "files going in", "start saved", "job over"] as const;
 
-// Plants: leave a claimed build alone; keep what a half made try left; give a job whose start was saved a new container; leave its container there
+// Plants: leave a claimed build alone; give a job whose start was saved a new container; leave its container there
 // at the end; kill the host too late; let it read the end of the job first.
 it.live.runIf(able)(
   "R1 R2 R6 scenario: a host killed at each step of a job leaves what the next one needs, and the job runs once and gives its own end",
@@ -551,7 +549,7 @@ it.live.runIf(able)(
               "the end of the container",
               Effect.map(containers, (all) => all.length === 0),
             );
-            expect([yield* left("volume"), yield* left("network")], cut).toEqual([false, false]);
+            expect([yield* left("volume"), yield* left("network")], cut).toEqual([[], []]);
           }).pipe(Effect.scoped),
         { concurrency: "unbounded", discard: true },
       );
