@@ -89,10 +89,7 @@ const brief = Schema.Struct({
   links: Schema.Array(Link),
   plan: Schema.optionalKey(Recorded),
 });
-// A full commit id, as git prints it. The pack depends on the program package alone, so the form is written here.
-const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
-  identifier: "commit",
-});
+const Commit = Program.CommitId;
 /** The first seven characters of a commit: all of it that a room shows. */
 const short = (commit: string) => commit.slice(0, 7);
 const final = { final: true };
