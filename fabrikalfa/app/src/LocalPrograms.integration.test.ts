@@ -112,7 +112,7 @@ it.live(
     ),
 );
 
-// Plants: keep the accepted edits in memory; give nothing for a row of an earlier process.
+// Plant: read only the rows this process saved.
 it.live(
   "N12 scenario: an edit that was checked before its project was killed is published by the project's next process",
   () =>

@@ -6,7 +6,7 @@ import { type Entry, EntryId, Revision, type Transaction } from "@kalfa/ledger";
 import { Script } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Array, Effect, Option, Result, Schema } from "effect";
+import { Array, Effect, Option, Result } from "effect";
 import { Digest } from "effect/crypto";
 
 import {
@@ -200,7 +200,7 @@ const copy = (tx: Transaction, name: string, rows: readonly Pick<Entry, "type" |
 const LONG = 600_000;
 
 // Plants: compare with the message's `job` alone; leave out the look for a `verified` row; find by the commits alone; find by the job alone; take an edit
-// that holds one of the commits; read the rows of every project; give nothing for a row that does not read.
+// that holds one of the commits; read one project's rows whichever is named; give nothing for a row that does not read.
 it.live(
   "N12 the edit a sender may name is the checked one of its own job's named turn, with each named commit in it, also once its process has ended, and a row that does not read is a failure and never a no",
   () =>
@@ -451,7 +451,7 @@ git commit -q -m change
 `;
 // Both stops are clean ones: the runner's scope closes in this process. `LocalPrograms.integration.test.ts` kills a real project between the
 // check and the publish, and A3 in `Changes.integration.test.ts` kills one inside a publish.
-// Plants: keep no ref for an accepted edit; name the commits' files against the edit's parent; send a publish again as a new one after a stop.
+// Plants: keep no ref for an accepted edit; give the runner's Git the 1 megabyte limit for a file that `ci` had.
 it.live(
   "N12 whole: a large edit is written, checked and published with the project stopped between the check and the publish and in the middle of the publish, and with Git's own clean-up each time, and the branch then holds exactly the accepted files",
   () =>

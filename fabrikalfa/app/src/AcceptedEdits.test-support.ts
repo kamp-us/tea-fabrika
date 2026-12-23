@@ -20,18 +20,7 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import {
-  Array,
-  Context,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Result,
-  Schedule,
-  Schema,
-  type Scope,
-} from "effect";
+import { Array, Context, Duration, Effect, Layer, Option, Result, Schedule, Schema } from "effect";
 
 import {
   computer,
