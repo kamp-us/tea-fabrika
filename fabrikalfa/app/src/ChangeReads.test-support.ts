@@ -26,7 +26,7 @@ import { fact } from "./Work.test-support.ts";
 type Id = typeof Process.Id.Type;
 const text = (value: string) => new TextEncoder().encode(value);
 const written = "/packs/fabrika/changerequest";
-export const version = "installed";
+const version = "installed";
 const program = Result.getOrThrow(
   Program.bind(
     { declaration: changerequest.declaration, implementation: changerequest.implementation },
@@ -35,8 +35,36 @@ const program = Result.getOrThrow(
 );
 /** Each read that a look makes, in its order. `head` comes only for a branch with no change. */
 export type Read = "records" | "changes" | "place" | "patch set" | "head";
-/** What happens just before a read. */
-export type Meet = (read: Read) => Effect.Effect<void, Errors.ReadError>;
+/** The same program with a step that hands its publish over and then fails, as one does whose own save is refused. */
+const failing = Result.getOrThrow(
+  Program.bind(
+    {
+      declaration: changerequest.declaration,
+      implementation: Program.implement(changerequest.declaration, {
+        inputs: {
+          propose: () =>
+            Program.gen(function* () {
+              yield* (yield* changerequest.Publish).call({} as never);
+              return yield* new Program.Refused({ reason: "denied" });
+            }),
+          push: () => Effect.void,
+          "@published": () => Effect.void,
+        },
+        outputs: () =>
+          Effect.succeed({
+            change: null,
+            head: null,
+            patchSets: [],
+            unsettled: null,
+            moved: null,
+          }),
+      }),
+    },
+    { name: written },
+  ),
+);
+/** What happens just before a read. `gone`: the host then knows nothing of the change or its commit. */
+export type Meet = (read: Read) => Effect.Effect<void | "gone", Errors.ReadError>;
 const nothing: Meet = () => Effect.void;
 
 type Change = ChangeRequest.ChangeRequestId;
@@ -110,11 +138,15 @@ export const world = Effect.gen(function* () {
           ...changes.host,
           get: (read) => Effect.andThen(meet("changes"), changes.host.get(read)),
         },
-        patchSet: (...at) => Effect.andThen(meet("patch set"), changes.patchSet(...at)),
+        patchSet: (...at) =>
+          Effect.flatMap(meet("patch set"), (met) =>
+            met ? Effect.succeedNone : changes.patchSet(...at),
+          ),
       }),
       Context.add(QueueHosts, {
         ...host.hosts,
-        place: (id) => Effect.andThen(meet("place"), host.hosts.place(id)),
+        place: (id) =>
+          Effect.flatMap(meet("place"), (met) => (met ? Effect.succeedNone : host.hosts.place(id))),
       }),
     );
   let serial = 0;
@@ -216,14 +248,18 @@ export const world = Effect.gen(function* () {
       saved("answered", { content: "content", answer, cause: null });
     type Commits = Extract<changerequest.Message, { _tag: "propose" }>["data"]["commits"];
     /** Runs the real program on its own journal with this one request. */
-    const propose = (commits: Commits, call: Effect.Effect<void>) =>
+    const propose = (
+      commits: Commits,
+      call: Effect.Effect<void>,
+      runs: typeof program | typeof failing = program,
+    ) =>
       Stream.make(
         Program.deliver(
           { _tag: "propose", data: { job, turn: "turn", base: root.id, commits } } as const,
           { id: Program.DeliveryId.make(id), metadata: {} },
         ),
       ).pipe(
-        program(to.args),
+        runs(to.args),
         Stream.runDrain,
         Effect.provideService(changerequest.Publish, {
           contract: changerequest.publish,
@@ -287,15 +323,12 @@ export const world = Effect.gen(function* () {
       refused: answered({ _tag: "refused", why: "host", head: null }),
       /** The real program refuses it by itself, since it asks for nothing. Only its journal says so. */
       refusedAlone: propose([], Effect.void),
-      /** The real program hands it to the host, and its step fails after that. It gives how many times it was handed over. */
+      /** Its step fails after it handed the publish to the host. It gives how many times it was handed over. */
       failed: Effect.gen(function* () {
         let handed = 0;
         const edit = { a: "" };
-        const call = Effect.suspend(() => {
-          handed++;
-          return Effect.die("lost");
-        });
-        yield* Effect.exit(propose([{ message: "one", edit }], call));
+        const call = Effect.sync(() => void handed++);
+        yield* propose([{ message: "one", edit }], call, failing);
         return handed;
       }),
     };

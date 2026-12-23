@@ -230,6 +230,16 @@ const reasons = {
       yield* request.asked;
       return { _tag: "publishing", writer: writer.name };
     }),
+  "a publish that opened its change and is not over": (w, { jobs }) =>
+    Effect.gen(function* () {
+      const writer = yield* w.writer("wait/opened");
+      const request = w.ask(writer, jobs[0]!.owner.id, jobs[0]!.owner.id);
+      yield* request.accepted;
+      yield* request.asked;
+      yield* request.settled(yield* w.commit("wait/opened"));
+      yield* request.opened((yield* w.open("wait/opened")).number);
+      return { _tag: "publishing", writer: writer.name };
+    }),
   "a publish whose writer is gone": (w, { jobs }) =>
     Effect.gen(function* () {
       const writer = yield* w.writer("wait/gone");
@@ -318,105 +328,130 @@ it.effect.prop(
 );
 
 const moves = ["held", "accepted", "asked", "committed", "opened", "answered"] as const;
+interface Moves {
+  readonly by: "the job that asks" | "an earlier job";
+  /** Steps that go by before each read, over and over. */
+  readonly gaps: readonly number[];
+  /** Steps that went by before the first look. */
+  readonly start: number;
+  /** How far the earlier job got when it was closed, and how long until it is gone. */
+  readonly job: readonly number[];
+  /** The step the writer is closed after. More than there are: never. */
+  readonly ends: number;
+}
+/** One `propose` that moves on between the reads of four looks. */
+const moving = ({ by, gaps, start, job: stages, ends }: Moves) =>
+  Effect.gen(function* () {
+    const w = yield* world;
+    const mine = by === "the job that asks";
+    const at = yield* held(w, [mine ? "released" : "ended"]);
+    const sender = mine ? at.now : at.jobs[0]!;
+    const writer = yield* w.writer("work/moves");
+    const request = w.ask(writer, sender.deep.id, sender.owner.id);
+    let commit: CommitId = w.root;
+    let number = 0;
+    let done = 0;
+    let closed = mine;
+    let writerGone = false;
+    /** The request was turned away before anything of it was saved as sent, or its writer was closed before it took it up. */
+    let never = false;
+    let sent = false;
+    const steps: readonly Effect.Effect<unknown, unknown>[] = [
+      Effect.suspend(() => (mine ? request.held : Effect.void)),
+      // The line of `Send.ts` that turns away a send of a closed job, in the transaction that would accept it.
+      Effect.suspend(() => {
+        if ((mine || !closed) && !writerGone) {
+          sent = true;
+          return request.accepted;
+        }
+        never = true;
+        return request.denied;
+      }),
+      Effect.suspend(() => {
+        if (!writerGone) return request.asked;
+        never = true;
+        return Effect.void;
+      }),
+      Effect.gen(function* () {
+        commit = yield* w.commit("work/moves");
+        yield* request.settled(commit);
+      }),
+      Effect.gen(function* () {
+        number = (yield* w.open("work/moves")).number;
+        yield* request.opened(number);
+      }),
+      Effect.suspend(() => request.pushed(number, commit)),
+    ];
+    expect(steps).toHaveLength(moves.length);
+    const next = Effect.fnUntraced(function* () {
+      const n = done++;
+      // The registry's own order: a job that ended closes its steps, then itself, and then lets its name go.
+      if (!mine && n === stages[0]) {
+        yield* w.endings.closing(sender.owner);
+        closed = true;
+        // No step of a closed job can send any more.
+        if (!sent) never = true;
+      }
+      if (!mine && n === stages[0]! + stages[1]!) {
+        if (!closed) yield* w.endings.closing(sender.owner);
+        closed = true;
+        yield* w.endings.released(sender.owner);
+      }
+      if (n < steps.length && !never) yield* steps[n]!;
+      if (n === ends) {
+        yield* w.endings.closing(writer);
+        writerGone = true;
+        // Nothing of it was taken up, and now nothing can be.
+        if (sent && done <= 2) never = true;
+      }
+    }, Effect.orDie);
+    // The job that asks waits for its own request to be saved. Only an earlier job can still have one that no row tells of.
+    for (let n = 0; n < Math.max(start, mine ? 1 : 0); n++) yield* next();
+    let reads = 0;
+    const meet: Meet = () =>
+      Effect.gen(function* () {
+        for (let n = gaps[reads++ % gaps.length]!; n > 0; n--) yield* next();
+      });
+    for (let looks = 0; looks < 4; looks++) {
+      const found = yield* w.looks(at.ticket, at.asker, meet);
+      if (found._tag === "absent") expect(never, "absent after " + done).toBe(true);
+      else expect(["waiting", "open"]).toContain(found._tag);
+      if (found._tag === "open") expect(found.commit).toBe(commit);
+    }
+    while (done < 16) yield* next();
+    expect(yield* w.looks(at.ticket, at.asker)).toEqual(
+      never
+        ? { _tag: "absent" }
+        : { _tag: "open", change: number, patchSet: 1, commit, others: [] },
+    );
+  }).pipe(local);
+
 // Plants: read the rows and the sends in two transactions, or ask the host before the records; call a job that ended `gone`; skip
 // `os/pending`; end a request at its `opened` row.
 it.effect.prop(
   "R3 property: while one `propose` moves a step at a time between any two reads, no look says `absent`, unless that request can never be made",
   {
     by: oneOf("the job that asks", "an earlier job"),
-    // Steps that go by before each read, and how far the earlier job got when the request was first offered.
     gaps: Arbitrary.array(upTo(3), { minLength: 12, maxLength: 24 }),
     start: upTo(6),
     job: Arbitrary.array(upTo(7), { minLength: 2, maxLength: 2 }),
-    // The step the writer is closed after. More than there are: never.
     ends: upTo(9),
   },
-  ({ by, gaps, start, job: stages, ends }) =>
+  moving,
+  depth(200, 500),
+);
+it.effect(
+  "R3 vector: the same with one move alone, before each read in turn, and the writer closed at each step",
+  () =>
     Effect.gen(function* () {
-      const w = yield* world;
-      const mine = by === "the job that asks";
-      const at = yield* held(w, [mine ? "released" : "ended"]);
-      const sender = mine ? at.now : at.jobs[0]!;
-      const writer = yield* w.writer("work/moves");
-      const request = w.ask(writer, sender.deep.id, sender.owner.id);
-      let commit: CommitId = w.root;
-      let number = 0;
-      let done = 0;
-      let closed = mine;
-      let writerGone = false;
-      /** The request was turned away before anything of it was saved as sent, or its writer was closed before it took it up. */
-      let never = false;
-      let sent = false;
-      const steps: readonly Effect.Effect<unknown, unknown>[] = [
-        Effect.suspend(() => (mine ? request.held : Effect.void)),
-        // The line of `Send.ts` that turns away a send of a closed job, in the transaction that would accept it.
-        Effect.suspend(() => {
-          if ((mine || !closed) && !writerGone) {
-            sent = true;
-            return request.accepted;
-          }
-          never = true;
-          return request.denied;
-        }),
-        Effect.suspend(() => {
-          if (!writerGone) return request.asked;
-          never = true;
-          return Effect.void;
-        }),
-        Effect.gen(function* () {
-          commit = yield* w.commit("work/moves");
-          yield* request.settled(commit);
-        }),
-        Effect.gen(function* () {
-          number = (yield* w.open("work/moves")).number;
-          yield* request.opened(number);
-        }),
-        Effect.suspend(() => request.pushed(number, commit)),
-      ];
-      expect(steps).toHaveLength(moves.length);
-      const next = Effect.fnUntraced(function* () {
-        const n = done++;
-        // The registry's own order: a job that ended closes its steps, then itself, and then lets its name go.
-        if (!mine && n === stages[0]) {
-          yield* w.endings.closing(sender.owner);
-          closed = true;
-          // No step of a closed job can send any more.
-          if (!sent) never = true;
-        }
-        if (!mine && n === stages[0]! + stages[1]!) {
-          if (!closed) yield* w.endings.closing(sender.owner);
-          closed = true;
-          yield* w.endings.released(sender.owner);
-        }
-        if (n < steps.length && !never) yield* steps[n]!;
-        if (n === ends) {
-          yield* w.endings.closing(writer);
-          writerGone = true;
-          // Nothing of it was taken up, and now nothing can be.
-          if (sent && done <= 2) never = true;
-        }
-      }, Effect.orDie);
-      // The job that asks waits for its own request to be saved. Only an earlier job can still have one that no row tells of.
-      for (let n = 0; n < Math.max(start, mine ? 1 : 0); n++) yield* next();
-      let reads = 0;
-      const meet: Meet = () =>
-        Effect.gen(function* () {
-          for (let n = gaps[reads++ % gaps.length]!; n > 0; n--) yield* next();
-        });
-      for (let looks = 0; looks < 4; looks++) {
-        const found = yield* w.looks(at.ticket, at.asker, meet);
-        if (found._tag === "absent") expect(never, "absent after " + done).toBe(true);
-        else expect(["waiting", "open"]).toContain(found._tag);
-        if (found._tag === "open") expect(found.commit).toBe(commit);
-      }
-      while (done < 16) yield* next();
-      expect(yield* w.looks(at.ticket, at.asker)).toEqual(
-        never
-          ? { _tag: "absent" }
-          : { _tag: "open", change: number, patchSet: 1, commit, others: [] },
-      );
-    }).pipe(local),
-  depth(80, 500),
+      for (const start of [1, 2, 3, 4])
+        for (const ends of [1, 2, 3, 4])
+          for (const at of [0, 1, 2, 3])
+            for (const steps of [1, 2]) {
+              const gaps = Array.from({ length: 24 }, (_, read) => (read === at ? steps : 0));
+              yield* moving({ by: "the job that asks", gaps, start, job: [0, 0], ends });
+            }
+    }),
 );
 
 const cause = Redacted.make("private");
@@ -427,7 +462,10 @@ const failures: Record<string, ReturnType<Meet>> = {
   unreadable: Effect.fail(new Errors.HostUnreadable({ cause })),
   "too many": Effect.fail(new Errors.TooMany({ most: 1 })),
   dies: Effect.die("private"),
+  gone: Effect.succeed("gone"),
 };
+/** The reads that can say the thing is gone. A list and a head say so with an answer. */
+const canBeGone: readonly Read[] = ["place", "patch set"];
 
 // Plants: turn each host failure into an empty list; read a missing place or patch set as no change; let a failed look keep its waits to itself.
 it.effect.prop(
@@ -436,7 +474,7 @@ it.effect.prop(
     changes: Arbitrary.array(change, { minLength: 1, maxLength: 2 }),
     // One more branch, to have a read of a head as well.
     left: flag,
-    how: oneOf("down", "refused", "unreadable", "too many", "dies"),
+    how: oneOf("down", "refused", "unreadable", "too many", "dies", "gone"),
     which: upTo(19),
     also: flag,
   },
@@ -453,7 +491,10 @@ it.effect.prop(
       expect(yield* w.looks(at.ticket, at.asker, meet)).toEqual(expected);
       if (left) expect(reads).toContain("head");
       // The first read is the project's own, which the law below is about.
-      const bad = 1 + (which % (reads.length - 1));
+      const fit = reads.flatMap((read, n) =>
+        n > 0 && (how !== "gone" || canBeGone.includes(read)) ? [n] : [],
+      );
+      const bad = fit[which % fit.length]!;
       if (also) yield* request.accepted;
       let made = 0;
       const failing: Meet = () =>
@@ -477,7 +518,8 @@ const lost = new StorageFailed({ cause });
 /** What goes wrong with the project's records: the whole read, or one stream that the look needs. */
 const streams = ["reservations/", "processes/", "os/sends", "os/pending", "os/branch-outcomes"];
 
-// Plants: end the step when a read fails; read a stream that cannot be read as an empty one.
+// Plants: end the step when a read fails; read a stream that cannot be read as an empty one; pass over a publish
+// that has no saved send.
 it.effect.prop(
   "R4 property: the project's own records that cannot be read are a wait too, and never an answer or an end",
   {
@@ -516,11 +558,19 @@ it.effect.prop(
                 }),
               ),
       });
+      // With no change nothing was published, so there is no row to spoil.
       const none = where === streams.length - 1 && changes.length === 0 && how === "a bad row";
       const found = yield* w.looks(at.ticket, at.asker, meet, broken);
       if (!none) expect(found).toEqual({ _tag: "waiting", why: [{ _tag: "records" }] });
       if (!none) expect(reads).toEqual(["records"]);
       expect(yield* w.looks(at.ticket, at.asker)).toEqual(expected);
+      // A publish that no saved send tells of: nobody can say whose it is.
+      const unsent = yield* w.writer("work/unsent");
+      yield* w.ask(unsent, at.now.owner.id, at.now.owner.id).asked;
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual({
+        _tag: "waiting",
+        why: [{ _tag: "records" }],
+      });
     }).pipe(local),
   depth(40, 400),
 );
