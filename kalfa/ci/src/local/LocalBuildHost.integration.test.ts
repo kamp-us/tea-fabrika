@@ -220,6 +220,7 @@ it.live(
             expect(yield* host.isRunning, "the build host lives").toBe(true);
             yield* Effect.sleep("20 millis");
           }
+          expect(yield* host.isRunning, "the build host lives").toBe(true);
           expect(lines(), "once for each hold").toBe(hold);
         },
         (wait, hold) =>
