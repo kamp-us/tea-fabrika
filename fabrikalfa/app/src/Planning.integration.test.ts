@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
@@ -30,7 +30,7 @@ import { TicketAdmission, tracker } from "./Tracker.ts";
 
 // Node loads the reviewed pack itself, so the host that runs it is loaded the same way.
 const load = createRequire(import.meta.url);
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 const { scene: hosted }: typeof import("./PlanningHost.test-support.ts") = load(
   "./PlanningHost.test-support.ts",
 );
@@ -148,12 +148,10 @@ it.effect("C8 the ids of a plan's files are the ones real Git gives them", () =>
   }).pipe(play, Effect.provide(NodeServices.layer)),
 );
 
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 // Plants: name the step's own process as the job; send the prompt as the agent's owner; read the message from the program's input.
