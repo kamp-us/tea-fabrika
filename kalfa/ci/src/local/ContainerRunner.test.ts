@@ -152,7 +152,10 @@ const machine = (
     remove: (spec) =>
       Effect.andThen(
         note("remove", spec.name),
-        Effect.sync(() => made.delete(spec.name)),
+        Effect.sync(() => {
+          made.delete(spec.name);
+          return "gone" as const;
+        }),
       ),
   };
   return { containers, made, steps, packs };

@@ -796,7 +796,7 @@ it.effect(
     }),
 );
 
-const OTHER = DIGEST.replaceAll("a", "c");
+const OTHER = `sha256:${"cd".repeat(32)}`;
 /** What `image inspect` finds when a removal asks for today's image, and whether that is the image. */
 const IMAGES: ReadonlyArray<
   readonly [name: string, today: string, reply: (usual: () => Reply) => Reply, there: boolean]
