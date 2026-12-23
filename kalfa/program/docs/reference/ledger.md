@@ -196,6 +196,19 @@ a restored or newly started process inherits. A step that links during replay ca
 for the local pid to be ready before writing inbox messages. It stops when the life ends, loses its
 journal or leaves scope.
 
+`ProcessLedger.recover` answers once each process it takes back is ready, or has read and checked everything of its own:
+its arguments, its journal, the message it runs again and the saved requests of its deferred tools. What it cannot read
+there, or a tool that is missing, fails the open, unless the host's guard keeps that process for a later one. From the
+moment the program's own code begins, in a cut step or an `init`, the open waits no more, since that code may ask a host
+that is quiet or away. So a process may still be finishing its cut step after the open:
+
+- `whereis` answers none until that step is over. Its saved registration names it all the while.
+- Mail sent to it is kept, and handled after that step, in order.
+- A stop or a kill ends it. A version change waits for the step.
+- A fault of its own ends it on record. The host's trouble is reported and saves no end, and the step runs again at a
+  later open.
+- A saved state is read when the program first asks for it. One that cannot be read there no longer fails the open.
+
 Several registries can share one Ledger. `ProcessLedger.recover` takes back only the starts of its own `place`. With a
 `root`, it also leaves the starts that have no parent, and the children of every start it leaves, since another registry
 started those. It writes nothing about them. `ProcessLedger.foreignStarts` gives their ids. A child and a parent of two
