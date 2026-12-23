@@ -8,7 +8,8 @@ import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { Membership, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
+import { AgentRooms, PaidTurns } from "@kalfa/os";
 import type { ListedHost } from "@kalfa/os/command";
 import { OpenFailed } from "@kalfa/os/node";
 import { dial, listen } from "@kalfa/os/socket";
@@ -23,6 +24,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Result,
   Schedule,
   Schema,
 } from "effect";
@@ -32,45 +34,35 @@ import { Socket, SocketServer } from "effect/socket";
 import { sockets } from "./AgentsCalls.ts";
 import { askAgents, serveProject } from "./AgentsSocket.ts";
 import { agentTurns } from "./AgentTurns.ts";
-import { prefix, type sessionFiles } from "./SessionFiles.ts";
-import { strict } from "./TicketHistory.ts";
+import type { sessionFiles } from "./SessionFiles.ts";
 
-/** Which session a prompt is for. The project saves it once the prompt was issued and before it asks for the paid turn. */
-export const Prompted = Schema.TaggedStruct("prompt", {
-  reference: Agent.Reply.fields.reference,
-  ...Agent.Origin.fields,
-});
-/** Where that row is, by the prompt's reference. */
-export const promptedAt = (project: ProjectId, reference: string) => ({
-  stream: prefix + project,
-  id: EntryId.make("prompt:" + reference),
-});
 const later = (what: string) =>
   new AgentsUnavailable({ reason: new Unreachable({ cause: Redacted.make(what) }) });
+/** Nobody could read it, so nobody knows. That is never a no. */
+const unread = Effect.mapError(() => later("the project's rows"));
+
+type Side = Effect.Success<ReturnType<typeof Mac.projectSide>>;
+type MayUse = Parameters<typeof Mac.projectSide>[0]["mayUse"];
 
 export const agentsHost = Effect.fnUntraced(function* (
   { folder, project }: { readonly folder: string; readonly project: ProjectId },
   host: Pick<ListedHost, "ledger" | "turns" | "bind" | "agents" | "opened">,
   {
-    current,
-    mayUse,
     files,
     version,
-    patience,
+    patience = "3 seconds",
     failure,
     other,
   }: {
-    /** Who asked for a request, and who pays. */
-    readonly current: Parameters<typeof Mac.projectSide>[0]["current"];
-    readonly mayUse: Parameters<typeof Mac.projectSide>[0]["mayUse"];
-    readonly files: ReturnType<ReturnType<typeof sessionFiles>>["of"];
+    readonly files: Pick<ReturnType<ReturnType<typeof sessionFiles>>, "of" | "prompt" | "prompted">;
     /** The version the project installed the agent program as. */
     readonly version: string;
     /**
-     * How long an agent's step tries to reach the agents process. After that the step fails and runs again later. A project that
-     * opens waits for such a step, so this and the program's restarts are the longest it can be kept from opening.
+     * How long an agent's step tries to reach the agents process while the project opens. After that the step fails and runs again
+     * later. A project that opens waits for such a step, so this and the program's restarts are the longest it can be kept from
+     * opening. Only a law gives another time.
      */
-    readonly patience: Duration.Input;
+    readonly patience?: Duration.Input;
     /** Hears privately why the other side got "ask again". The cause may hold a prompt. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
     /** The agents process runs another build. */
@@ -84,6 +76,48 @@ export const agentsHost = Effect.fnUntraced(function* (
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, ledger),
   );
+  const read = <A>(run: (tx: Transaction) => Result.Result<A, unknown>) =>
+    ledger.transaction(run).pipe(
+      Effect.flatMap(Effect.fromResult),
+      Effect.catchDefect((cause) => Effect.fail(cause)),
+      unread,
+    );
+  const on = <A, E>(run: Effect.Effect<A, E, Ledger | Digest.Digest>) =>
+    run.pipe(Effect.provideService(Ledger, ledger), Effect.provide(Digest.layerWebCrypto));
+  /** Whose session a prompt is for. One that nobody issued here is nobody's. */
+  const promptOf = Effect.fnUntraced(function* (reference: string) {
+    const prompt = yield* unread(on(files.prompted(reference)));
+    return Option.isSome(prompt) ? prompt.value : yield* new NoSession();
+  });
+  /**
+   * Who is behind a prompt, by what was saved for it: its session, its paid turn and its agent's start. Whoever asks names nobody.
+   * The rows have to agree on the job, its room and the agent.
+   */
+  const current = Effect.fnUntraced(function* ({ reference }: { readonly reference: string }) {
+    const { start, work, caller } = yield* promptOf(reference);
+    const asked = yield* read((tx) => PaidTurns.asked(tx, reference));
+    const session = yield* unread(on(files.of({ start, work })));
+    const summoned = yield* side.summoned({ agent: work.agent });
+    if (
+      Option.isNone(asked) ||
+      Option.isNone(session) ||
+      Option.isNone(summoned) ||
+      asked.value.agent.id !== work.agent ||
+      asked.value.job !== session.value.job ||
+      asked.value.room !== work.room
+    )
+      return yield* new NoSession();
+    const { senders, payer } = asked.value;
+    return {
+      origin: { start, work, caller },
+      senders,
+      requester: senders[0].actsFor,
+      owner: summoned.value.request.human,
+      payer,
+    };
+  });
+  const mayUse: MayUse = (sender, { work: { room, agent } }) =>
+    read((tx) => AgentRooms.mayUse(tx, { project, room, agent }, sender));
   const sideWith = (processes: Process["Service"]) =>
     Mac.projectSide({ current, mayUse }).pipe(
       Effect.provideService(Process, processes),
@@ -92,7 +126,7 @@ export const agentsHost = Effect.fnUntraced(function* (
     );
   // While the project opens it runs a cut step again and waits for it, and that step waits for the agents process. So whatever
   // that process asks to take a prompt is answered from the rows at once. No agent is up yet, so none of them starts.
-  let side = yield* sideWith(Context.get(yield* Layer.build(Process.layerMemory()), Process));
+  let side: Side = yield* sideWith(Context.get(yield* Layer.build(Process.layerMemory()), Process));
   const running = yield* agents.pipe(
     Effect.flatMap(({ services }) => sideWith(Context.get(services, Process))),
     Effect.tap((now) => Effect.sync(() => (side = now))),
@@ -102,14 +136,8 @@ export const agentsHost = Effect.fnUntraced(function* (
   const lookup = Effect.fnUntraced(function* (
     input: Parameters<Parameters<typeof serveProject>[0]["lookup"]>[0],
   ) {
-    const { stream, id } = promptedAt(project, input.reference);
-    const row = yield* ledger.transaction((tx) => tx.get(stream, id));
-    if (Option.isNone(row)) return yield* new NoSession();
-    const { reference, start, work, caller } = yield* Schema.decodeUnknownEffect(
-      Prompted,
-      strict,
-    )(row.value.body);
-    if (reference !== input.reference || work.agent !== input.agent) return yield* new NoSession();
+    const { start, work, caller } = yield* promptOf(input.reference);
+    if (work.agent !== input.agent) return yield* new NoSession();
     return { ...input, start, work, caller };
   });
   const send = Effect.fnUntraced(function* ({
@@ -137,12 +165,7 @@ export const agentsHost = Effect.fnUntraced(function* (
       summoned: (ask) => side.summoned(ask),
       // Nobody sees it yet. The person who asked gets it as a notice of the project.
       refuse: () => Effect.void,
-      look: ({ work }) => Effect.succeed(work),
-      files: (session) =>
-        files(session).pipe(
-          Effect.provideService(Ledger, ledger),
-          Effect.provide(Digest.layerWebCrypto),
-        ),
+      files: (session) => on(files.of(session)),
       ...agentTurns(host, (cause) => cause),
       send,
     },
@@ -152,22 +175,29 @@ export const agentsHost = Effect.fnUntraced(function* (
   const ask = yield* askAgents(other).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.agents)),
   );
+  const away = Effect.fail(later("the agents process is away"));
+  const giveUp = Effect.delay(away, patience);
   /** Asks again until the agents process answers. Running out of time is a failure: a "no" would be final. */
-  const reach = <A>(call: Effect.Effect<A, AgentsUnavailable>) =>
-    call.pipe(
-      Effect.retry(Schedule.spaced("250 millis")),
-      Effect.timeoutOrElse({
-        duration: patience,
-        orElse: () => Effect.fail(later("the agents process is away")),
-      }),
-    );
+  const reach = <A>(call: Effect.Effect<A, AgentsUnavailable>, until = giveUp) =>
+    call.pipe(Effect.retry(Schedule.spaced("250 millis")), Effect.raceFirst(until));
+  // A step that fails is tried again only a few times, and after the last one nobody hands its prompt over until the project opens
+  // the next time. So only an open that waits for the step makes it fail. Once the project is open the step waits as long as it takes.
+  const whileOpening = Effect.raceFirst(
+    Effect.as(Effect.sleep(patience), away),
+    Effect.as(host.opened, Effect.never),
+  ).pipe(Effect.flatten);
   return {
     turns: Agent.Turns.of({
       contract: Agent.operation,
-      call: (operation) => Effect.orDie(reach(ask.call(operation))),
+      call: (operation) => Effect.orDie(reach(ask.call(operation), whileOpening)),
       retire: (start, how) => Effect.ignore(reach(ask.retire({ start, how }))),
     }),
-    issue: ask.issue,
+    /** Gives a prompt its name, which nobody hears before the project saved whose prompt it is. */
+    issue: Effect.fnUntraced(function* (origin: Agent.Origin, request: Agent.PrivateRequest) {
+      const { reference } = yield* Effect.raceFirst(ask.issue({ origin, request }), giveUp);
+      yield* unread(on(files.prompt({ reference, ...origin })));
+      return { reference };
+    }, Effect.withTracerEnabled(false)),
   };
 });
 const answered = Schema.toCodecJson(Schema.TaggedStruct("ended", { data: Agent.Prompt.answer }));

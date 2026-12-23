@@ -58,7 +58,6 @@ export const ProjectCalls = RpcGroup.make(
   }),
   // The project keeps its own sentences: only an approved one can cross.
   Rpc.make("refuse", { payload: { reference, why: Mac.Sentence }, ...again }),
-  Rpc.make("look", { payload: Agent.Origin, success: Agent.Work, ...orNo }),
   Rpc.make("files", {
     payload: { start, work },
     success: Schema.OptionFromNullOr(Session),

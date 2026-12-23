@@ -1,13 +1,14 @@
 /** The room an agent lives in, under the person who summoned it. The project makes it, and nobody else can. */
 import type { AgentId, ProjectId, Sender } from "@kalfa/identity";
 import { TreeRefused } from "@kalfa/kernel";
-import type { Ledger } from "@kalfa/ledger";
+import type { Ledger, Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Effect, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { current, ownerOf } from "./Access.ts";
 import { fold, saver } from "./AccessSetup.ts";
+import { access, agentRoom } from "./Read.ts";
 import { members, stream, unavailable } from "./TreeLedger.ts";
 
 const denied = () => Result.fail(new TreeRefused({ reason: "denied" }));
@@ -84,3 +85,31 @@ export const agentRooms = (
       Effect.mapError((cause) => (isRefusal(cause) ? cause : unavailable(cause))),
     );
   });
+
+/**
+ * Whether this sender may have an agent work for them in a room, as the grants stand now. They need `use` of the room, and of the
+ * agent's own room too: there its person says who may spend their money. By default that is the person alone.
+ */
+const mayUse = (
+  tx: Pick<Transaction, "read" | "head">,
+  {
+    project,
+    room,
+    agent: id,
+  }: { readonly project: ProjectId; readonly room: string; readonly agent: AgentId },
+  sender: Sender,
+) => {
+  const state = access(tx, project, [sender]);
+  if (Result.isFailure(state))
+    return state.failure.reason === "unavailable"
+      ? Result.fail(state.failure)
+      : Result.succeed(false);
+  const { project: now, view, gate } = state.success;
+  const agent = now.agents.find((one) => one.id === id && now.agentsFor(one.human).includes(one));
+  const own = agent && agentRoom(view, agent.human, agent.name);
+  const rooms = own === undefined ? [] : [room, own];
+  return Result.succeed(
+    rooms.length > 0 && rooms.every((at) => Result.isSuccess(gate.check(at, "use"))),
+  );
+};
+export const AgentRooms = { mayUse };

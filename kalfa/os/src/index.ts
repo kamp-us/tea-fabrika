@@ -174,6 +174,7 @@ export { ChangeHosts } from "./ChangeHosts.ts";
 export { Publications } from "./Publications.ts";
 export { QueueHosts } from "./QueueHosts.ts";
 export { Deliveries, type Look } from "./Deliveries.ts";
+export { AgentRooms } from "./AgentRoom.ts";
 export { PaidTurns, type TurnHosts, TurnRefused } from "./PaidTurns.ts";
 export { Ask as TurnAsk, Report as TurnReport } from "./TurnRows.ts";
 export { TurnSettings } from "./TurnSettings.ts";

@@ -61,9 +61,9 @@ export const agentsProcess = Effect.fnUntraced(function* (
     book,
     {
       lookup: project.lookup,
-      // The project says who may, as `allowed`. This side has nothing to add.
+      // The project says who may, as `allowed`, also before a look. This side has nothing to add.
       authorize: ({ work }) => Effect.succeed(work),
-      look: project.look,
+      look: ({ work }) => Effect.succeed(work),
       open: ({ work }) => ({
         permissions: { _tag: "reject" },
         declaration: roleOf(work.role),
