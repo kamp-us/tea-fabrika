@@ -17,11 +17,14 @@ type Commit = Land.Commit;
 type Desk = Effect.Success<ReturnType<typeof desk>>;
 type Life = Effect.Success<Desk["open"]>;
 type Job = Effect.Success<ReturnType<Desk["start"]>>;
-/** One thing that happens: one of the programs says an event, or a person sends notes. */
-type Happens = readonly [who: Land.Step | "person", what: string, data: Schema.Json];
+/** One thing that happens: one of the programs says an event, a person sends notes, or a person answers the question that waits. */
+type Happens =
+  | readonly [who: Land.Step | "person", what: string, data: Schema.Json]
+  | readonly [who: "person", what: typeof answer, notes: string];
 /** What happens, and what must come of it: one request, no request while the job stays (`waits`), or the end when nothing is written here. */
 type Beat = readonly [happens: Happens, then?: string | typeof waits | undefined];
 const waits = Symbol("waits");
+const answer = "an answer";
 
 const brief = {
   ticket: 7,
@@ -88,7 +91,10 @@ const changesOf = (commit: Commit): Happens => [
 ];
 const changes = (commit: Commit): Beat => [changesOf(commit), fixes(notesOn(commit))];
 const changesWait = (commit: Commit): Beat => [changesOf(commit), waits];
-const answers = (notes: string): Beat => [["person", "fix", { notes }], fixes(notes)];
+/** A person's notes while no question waits. */
+const sends = (notes: string): Beat => [["person", "fix", { notes }], fixes(notes)];
+/** The same once one waits. The person reads it at the prompt, and sends the notes with its id. */
+const answers = (notes: string): Beat => [["person", answer, notes], fixes(notes)];
 const approved = (commit: Commit): Beat => [
   ["review", "approved", about(commit)],
   "deliver.ready " + commit,
@@ -118,7 +124,11 @@ const player = (f: Desk) => {
   const play = Effect.fnUntraced(function* (life: Life, job: Job, beats: readonly Beat[]) {
     for (const [[who, what, data], then] of beats) {
       const before = f.calls().length;
-      if (who === "person") yield* life.send(job, "answer-" + before, { _tag: what, data });
+      if (what === answer) {
+        const line = f.fix(String(data));
+        const { id } = yield* life.asks(line);
+        expect(yield* life.type(line, "answer-" + before, id)).toMatchObject({ _tag: "accepted" });
+      } else if (who === "person") yield* life.send(job, "answer-" + before, { _tag: what, data });
       else yield* f.say(life, job, who, what, data);
       if (then === waits) {
         yield* passes(60);
@@ -273,6 +283,17 @@ it.effect("L2b scenario: only its own builder's receipt moves a job", () =>
   ),
 );
 
+/** Up to the third request for changes, which waits. */
+const waitsForAnswer: readonly Beat[] = [
+  ...written,
+  ...checked("c1"),
+  changes("c1"),
+  ...checked("c2"),
+  changes("c2"),
+  ...checked("c3"),
+  changesWait("c3"),
+];
+
 // Plants, all of which the checker takes. Stuck: `max 2`, `-> stopped!`, `per @checks: changes`. CI: `max 2`, `max 4`, no `per`. Review:
 // `max 1`, `max 3`, `then -> stopped!`. Merge: `max 2`, `-> stopped!`, `per @checks: changes`.
 const limits: readonly Row[] = [
@@ -323,13 +344,7 @@ const limits: readonly Row[] = [
   {
     what: "L3c scenario: the third request for changes waits, an answer buys one fix, and the fourth waits again",
     beats: [
-      ...written,
-      ...checked("c1"),
-      changes("c1"),
-      ...checked("c2"),
-      changes("c2"),
-      ...checked("c3"),
-      changesWait("c3"),
+      ...waitsForAnswer,
       answers("Keep the shortcut"),
       ...checked("c4"),
       changesWait("c4"),
@@ -381,6 +396,7 @@ const spent = (f: Desk) => {
     ready: count("deliver.ready"),
   };
 };
+// Plants: leave out the question's id; `max 3` on the review; take a second answer to a question that has one.
 it.effect(
   "L4 scenario: the simulated repair sequence asks for 13 fixes by itself, and one answer adds one fix and one review",
   () =>
@@ -420,14 +436,28 @@ it.effect(
           yield* rests(life, job, []);
           expect(spent(f)).toEqual(waiting);
 
-          yield* f.fix(life, job, "Keep the shortcut", "answer");
-          yield* f.fix(life, job, "Keep the shortcut", "answer");
+          const line = f.fix("Keep the shortcut");
+          const { id } = yield* life.asks(line);
+          const reply = yield* life.type(line, "answer", id);
+          expect(reply).toMatchObject({ _tag: "accepted" });
+          expect(yield* life.type(line, "answer", id)).toEqual(reply);
           expected.push(fixes("Keep the shortcut"));
           yield* rests(life, job, []);
           expect(spent(f)).toEqual({ ...waiting, fix: 14 });
-          const changed = yield* Effect.flip(f.fix(life, job, "Remove the shortcut", "answer"));
-          expect(changed).toMatchObject({ _tag: "SendFailed", reason: "conflict" });
+          // One id at the prompt stands for one line. Under a new id, the question has its answer already, which `c13` was about.
+          const other = f.fix("Remove the shortcut");
+          expect(yield* life.type(other, "answer", id)).toMatchObject({
+            _tag: "refused",
+            fault: { code: "conflict" },
+          });
+          const late = `member answered @t7 fix for ${idOf("c13")}. Your notes weren't sent.`;
+          for (const [n, again] of [line, other].entries())
+            expect(yield* life.type(again, "late-" + n, id)).toMatchObject({
+              _tag: "refused",
+              fault: { code: "question", explanation: late },
+            });
           yield* rests(life, job, []);
+          expect(spent(f)).toEqual({ ...waiting, fix: 14 });
 
           yield* play(life, job, [...checked("c14"), approved("c14"), lands]);
           yield* rests(life, job, done);
@@ -484,11 +514,45 @@ it.effect("L6 scenario: `land` again goes on with the change of a job that was s
   ),
 );
 
+// Plants: type the first line with the question's id; in `forward`, hold what is typed to a waiting input in place of setting it aside.
+it.effect("L3c scenario: notes without the question's id do not move a job that waits", () =>
+  run(
+    onDesk((f) =>
+      Effect.gen(function* () {
+        const { play, rests } = player(f);
+        const life = yield* f.open;
+        const job = yield* f.start(life);
+        yield* play(life, job, waitsForAnswer);
+        const line = f.fix("Keep the shortcut");
+        const question = yield* life.asks(line);
+        // Typed at the prompt, they only show the question again. Nothing is sent, so its sender hears of nothing later.
+        expect(yield* life.type(line, "typed")).toMatchObject({
+          _tag: "confirmationRequired",
+          question,
+        });
+        yield* passes(60);
+        yield* rests(life, job, []);
+        const unsent = "@t7 fix waits for an answer. Nothing was sent.";
+        expect(yield* life.notices).not.toContain(unsent);
+        // Sent straight to the job, they reach its script. It sets them aside, and tells their sender.
+        yield* life.send(job, "sent", { _tag: "fix", data: { notes: "Keep the shortcut" } });
+        yield* passes(60);
+        yield* rests(life, job, []);
+        expect((yield* life.notices).filter((text) => text === unsent)).toHaveLength(1);
+        // The same question is still open, and takes its answer.
+        expect(yield* life.asks(line)).toEqual(question);
+        yield* play(life, job, [answers("Keep the shortcut")]);
+        yield* rests(life, job, []);
+      }),
+    ),
+  ),
+);
+
 /** `c1` is in CI, and a person's notes make the builder push `c2`. No line of the script can compare the two. */
 const replacedInCI: readonly Beat[] = [
   ...written,
   isPushed("c1"),
-  answers("Use the short name"),
+  sends("Use the short name"),
   isPushed("c2"),
 ];
 const oldCommits: readonly Row[] = [
@@ -524,7 +588,7 @@ const oldCommits: readonly Row[] = [
     beats: [
       ...written,
       isPushed("c1"),
-      answers("Use the short name"),
+      sends("Use the short name"),
       [["ci", "canceled", { account: null }]],
     ],
     told: stopped,

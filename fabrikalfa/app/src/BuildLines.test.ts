@@ -19,7 +19,7 @@ it("the accepted lines are said word for word", () => {
   });
   expect(notStarted("image")).toEqual({
     state: "waiting",
-    say: `lint has not started. The image in ci.local.image is not on this computer, or it is another one. Build it as the README says. ${again}`,
+    say: `lint has not started. The image in ci.local.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it. ${again}`,
   });
   expect(noteLine(id, Note.cases.ResultLost.make({ job: lint }))).toEqual({
     state: "unknown",
