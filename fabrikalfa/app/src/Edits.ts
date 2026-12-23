@@ -17,7 +17,18 @@ import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } fr
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Array, Context, Duration, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
+import {
+  Array,
+  Context,
+  Duration,
+  Effect,
+  Equal,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Semaphore,
+} from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
 
@@ -213,6 +224,11 @@ const saved = (tx: View, project: Checked["project"]) =>
     }
     return { asked, ended, verified };
   });
+/** An earlier write of the job that has no end. A job has one worktree, so nothing else may begin in it. */
+const openIn = (
+  { asked, ended }: Result.Result.Success<ReturnType<typeof saved>>,
+  job: typeof Process.Id.Type,
+) => asked.find((row) => row.job === job && !ended.has(row.request));
 /** A request has one row of each kind here, so accepted and stuck share theirs. */
 const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: R) =>
   Result.map(
@@ -332,6 +348,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       if (from !== to) yield* git.moveRef({ ref, from: Option.fromUndefinedOr(from), to });
     }, Effect.withTracerEnabled(false));
 
+    /** Saves what a write asked for, or gives the job's earlier write that has to end first. */
     const begin = Effect.fnUntraced(function* (
       input: Write,
       step: typeof Process.Id.Type,
@@ -344,9 +361,9 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           const slot = yield* holder(tx, ticket);
           const { revisions } = yield* history(tx, { project, computer });
           // A turn is paid for the words that are on the ticket, and for the plan that was accepted with them.
-          const saved = revisions.get(ticket)?.get(brief.revision);
+          const words = revisions.get(ticket)?.get(brief.revision);
           return slot &&
-            Equal.equals(brief, saved) &&
+            Equal.equals(brief, words) &&
             Equal.equals(plan, brief.plan) &&
             (yield* isWithin(tx, slot.holder, step))
             ? slot
@@ -387,6 +404,9 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       );
       return yield* on((tx) =>
         Result.gen(function* () {
+          // Here and not before, so that two can never slip in together. The prompt of this one waits without a row.
+          const other = openIn(yield* saved(tx, project), job);
+          if (other) return other;
           const row = Row.cases.asked.make({
             request: EntryId.make(input.id),
             job,
@@ -404,18 +424,17 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       );
     });
 
-    /** Asks to be paid for, sends the prompt and waits for the turn's end. All but the wait take a repeat as the same one. */
-    const run = Effect.fnUntraced(function* (
-      { brief }: Write,
-      { reference, agent, version }: Asked,
-      request: Request,
-    ) {
-      // The same ask again changes nothing and is never refused. Nobody looks the builder up here: its turn may be paid for already.
-      yield* desk.turns.ask(request, {
-        reference,
-        agent,
-        ...turnFor(brief, { work: "land", version }),
-      });
+    /** Saves how a write ended. The first end stays. */
+    const end = (row: Ended) =>
+      on((tx) =>
+        Result.gen(function* () {
+          const prior = (yield* saved(tx, project)).ended.get(row.request);
+          return prior ?? (yield* save(tx, project, row));
+        }),
+      );
+
+    /** Sends the prompt, which a repeat does not do twice, and waits for the turn's end. */
+    const run = Effect.fnUntraced(function* ({ reference, agent }: Asked) {
       // Before the prompt is sent: a builder that was stopped has an end, and nothing can be sent to it.
       let outcome = yield* builders.outcome(reference);
       if (!outcome) {
@@ -429,6 +448,50 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       return outcome;
     });
 
+    /** Whoever ends a write of a job, one at a time, so two never read its worktree or keep its commits at once. */
+    const ending = new Map<string, Semaphore.Semaphore>();
+    /** Takes an asked write to its end, from its row alone, for whoever asks. A turn that nobody asked to pay for is refused by the project. */
+    const finish = Effect.fnUntraced(
+      function* (asked: Asked) {
+        const { job, reference, parent, request } = asked;
+        const prior = (yield* on((tx) => saved(tx, project))).ended.get(request);
+        if (prior) return prior;
+        const stuck = (why: Why) => end(Row.cases.stuck.make({ request, why }));
+        return yield* Effect.gen(function* () {
+          const cut = cutBy(yield* run(asked));
+          if (cut) return yield* stuck(cut);
+          const found = yield* look(reference, parent);
+          if (Result.isFailure(found)) return yield* stuck(unfit[found.failure]);
+          const judged = yield* rules
+            .judge(found.success, parent)
+            .pipe(Effect.provideContext(hosts));
+          if (Result.isFailure(judged)) return yield* stuck(judged.failure);
+          const commits = Array.map(judged.success, ({ id, tree }) => ({ commit: id, tree }));
+          const last = Array.lastNonEmpty(judged.success);
+          // Before the row, so no accepted edit is ever one that git may clean away.
+          yield* keep(request, last.id);
+          const accepted = { job, turn: reference, request, parent, commits, tree: last.tree };
+          return yield* end(Row.cases.accepted.make({ request, edit: accepted }));
+        }).pipe(Effect.catchTag("NoSession", () => stuck("worktree")));
+      },
+      (work, { job }) => {
+        const one = ending.get(job) ?? Semaphore.makeUnsafe(1);
+        ending.set(job, one);
+        return one.withPermit(work);
+      },
+    );
+
+    /** Lets the job's earlier write come to its end. While its process may still hear of it that is its own work, and after that ours. */
+    const wait = Effect.fnUntraced(function* (earlier: Asked, [name, version]: Request) {
+      const asker = yield* desk
+        .asker(
+          name,
+          version,
+        )(Program.DeliveryId.make(earlier.request))
+        .pipe(Effect.provideService(ProcessLedger.Recipient, earlier.step));
+      yield* asker._tag === "Gone" ? finish(earlier) : Effect.sleep(poll);
+    });
+
     /** The end of one write, saved. A request that has one already is not worked on again. */
     const write = Effect.fnUntraced(function* (
       input: Write,
@@ -439,28 +502,24 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       const before = yield* on((tx) => saved(tx, project));
       const prior = before.ended.get(request);
       if (prior) return prior;
-      const end = <R extends Ended>(row: R) => on((tx) => save(tx, project, row));
       const stuck = (why: Why) => end(Row.cases.stuck.make({ request, why }));
       return yield* Effect.gen(function* () {
-        const asked =
-          before.asked.find((row) => row.request === request) ?? (yield* begin(input, step, bound));
-        const { job, reference, parent } = asked;
-        const cut = cutBy(yield* run(input, asked, bound));
-        if (cut) return yield* stuck(cut);
-        const found = yield* look(reference, parent);
-        if (Result.isFailure(found)) return yield* stuck(unfit[found.failure]);
-        const judged = yield* rules.judge(found.success, parent).pipe(Effect.provideContext(hosts));
-        if (Result.isFailure(judged)) return yield* stuck(judged.failure);
-        const commits = Array.map(judged.success, ({ id, tree }) => ({ commit: id, tree }));
-        const last = Array.lastNonEmpty(judged.success);
-        // Before the row, so no accepted edit is ever one that git may clean away.
-        yield* keep(request, last.id);
-        const accepted = { job, turn: reference, request, parent, commits, tree: last.tree };
-        return yield* end(Row.cases.accepted.make({ request, edit: accepted }));
+        let asked = before.asked.find((row) => row.request === request);
+        while (!asked) {
+          const row = yield* begin(input, step, bound);
+          if (row.request === request) asked = row;
+          else yield* wait(row, bound);
+        }
+        // The same ask again changes nothing and is never refused. Nobody looks the builder up here: its turn may be paid for already.
+        yield* desk.turns.ask(bound, {
+          reference: asked.reference,
+          agent: asked.agent,
+          ...turnFor(input.brief, { work: "land", version: asked.version }),
+        });
+        return yield* finish(asked);
       }).pipe(
         Effect.catchTags({
           NoBuilder: () => stuck("refused"),
-          NoSession: () => stuck("worktree"),
           TurnRefused: (error) =>
             error.reason === "unavailable" ? Effect.fail(error) : stuck("refused"),
         }),
