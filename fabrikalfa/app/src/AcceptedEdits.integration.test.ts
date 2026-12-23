@@ -473,6 +473,79 @@ it.live(
   LONG,
 );
 
+// Plants: keep only the turn's own commits in the edit of a fix; let the edit of a fix start at the commit it stands on; find by the job alone.
+it.live(
+  "N12 a checked fix goes on top of the edit that was published before it: its new commits alone, those of two fixes at once, or its whole line on a new branch, and never before its check",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const on = yield* publishing;
+        const { ours, base } = on;
+        const life = yield* on.life;
+        const { ask, fix, check } = life;
+        const job = yield* life.start("ada");
+        const accepted = Effect.fnUntraced(function* (turn: ReturnType<typeof fix>) {
+          const { edit } = yield* turn;
+          return edit ?? (yield* Effect.die("no edit"));
+        });
+        const named = ({ turn, commits }: Accepted, count: number) => ({
+          job: job.ids.job,
+          turn,
+          commits: commits.slice(-count).map(({ commit }) => commit),
+        });
+        const branch = Effect.fnUntraced(function* (name: string) {
+          const text = yield* ours(`git log --reverse --format=%T ${base}..refs/heads/${name}`);
+          return text.trim().split("\n");
+        });
+        const trees = ({ commits }: Accepted) => commits.map(({ tree }) => tree);
+        const commitOf = (answer: Effect.Success<ReturnType<typeof ask>>) => {
+          expect(answer).toMatchObject({ name: "pushed" });
+          return (answer.data as { readonly commit: string }).commit;
+        };
+
+        const first = yield* accepted(life.write(job, 2, two("ada")));
+        yield* check(job, first);
+        const opened = commitOf(
+          yield* ask(job, "job", { _tag: "propose", data: { ...named(first, 2), base } }),
+        );
+        expect(yield* branch(job.branches.job)).toEqual(trees(first));
+
+        const second = yield* accepted(fix(job, more("lemon")));
+        expect(second.parent).toBe(base);
+        expect(second.commits.slice(0, 2)).toEqual(first.commits);
+        expect(second.commits).toHaveLength(3);
+        const push = { ...named(second, 1), parent: opened };
+        expect(yield* ask(job, "job", { _tag: "push", data: push })).toMatchObject({
+          name: "refused",
+          data: { why: "edit" },
+        });
+        yield* check(job, second);
+        const pushed = commitOf(yield* ask(job, "job", { _tag: "push", data: push }));
+        expect(yield* branch(job.branches.job)).toEqual(trees(second));
+
+        // The first of these two is accepted, and never checked or published by itself.
+        yield* accepted(fix(job, more("mint")));
+        const fourth = yield* accepted(fix(job, more("honey")));
+        yield* check(job, fourth);
+        commitOf(
+          yield* ask(job, "job", { _tag: "push", data: { ...named(fourth, 2), parent: pushed } }),
+        );
+        expect(yield* branch(job.branches.job)).toEqual(trees(fourth));
+        commitOf(
+          yield* ask(job, "inner", { _tag: "propose", data: { ...named(fourth, 5), base } }),
+        );
+        expect(yield* branch(job.branches.inner)).toEqual(trees(fourth));
+        expect(trees(fourth)).toHaveLength(5);
+
+        const asked = (yield* life.outcomes).filter(({ type }) => type === "asked");
+        expect(asked.map(({ body }) => (body as { readonly edit: string }).edit)).toEqual(
+          [first, second, fourth, fourth].map(({ request }) => request),
+        );
+      }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    ),
+  LONG,
+);
+
 /** 60 tests first, then 230 files, one of them larger than a megabyte, with a file removed, one changed and an executable edited. */
 const LARGE = `
 mkdir -p tests src/deep/er

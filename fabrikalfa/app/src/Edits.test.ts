@@ -2229,6 +2229,43 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// Plants: pay for a fix under a brief its job did not take; take the briefs again for a fix.
+it.effect(
+  "A3 each fix is asked for and paid under the role brief that its job took at its first write, in the session that goes on and in a fresh one, also when today's build has another brief or none",
+  () =>
+    Effect.gen(function* () {
+      const roleBrief = versionOf(texts.builder);
+      for (const [today, build] of [
+        ["another", changed],
+        ["none", broken("builder", "missing")],
+      ] as const)
+        for (const fresh of [false, true]) {
+          const name = `${today}, ${fresh ? "a fresh session" : "the same session"}`;
+          const world = yield* building;
+          const at = yield* desk(world);
+          expect(yield* at.write("w1"), name).toMatchObject({ _tag: "edited" });
+          world.script.briefs = build;
+          yield* at.restart;
+          if (fresh) world.script.resume.push("no");
+          world.script.left = more("here", 3);
+          expect(yield* at.fix("f1"), name).toMatchObject({ _tag: "edited", made: 1 });
+          const [first, fix] = [yield* at.turnOf("w1"), yield* at.turnOf("f1")];
+          expect(fix.name === first.name, name).toBe(!fresh);
+          for (const { reference } of [first, fix]) {
+            const turn = world.turns.get(reference)!;
+            expect(Option.getOrThrow(yield* world.sessionOf(turn.origin)), name).toMatchObject({
+              roleBrief,
+            });
+            expect(turn.asked, name).toMatchObject({
+              input: { about: JSON.stringify({ ticket: 1, revision: 2, roleBrief }) },
+            });
+          }
+          const asked = (yield* rowsOf(world)).filter(({ _tag }) => _tag === "asked");
+          expect(asked, name).toMatchObject([{ roleBrief }, { roleBrief }]);
+        }
+    }).pipe(Effect.scoped),
+);
+
 // Plant: take the notes for the saved ones without a look.
 it.effect(
   "E7 a fix whose notes are not the saved ones pays for nothing, saves nothing and is not answered",

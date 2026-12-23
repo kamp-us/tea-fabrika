@@ -84,6 +84,7 @@ ${WRITES}
         propose_deep inner.propose_deep
         push_deep inner.push_deep
         write worker.write
+        repair worker.fix
         check checker.check
 
 ${WRITER}
@@ -448,6 +449,8 @@ export const publishing = Effect.gen(function* () {
         const data = { brief, plan: brief.plan! };
         return turnOf(job, { _tag: "write", data } as Schema.Json, text);
       });
+    const fix = (job: Job, text: string) =>
+      turnOf(job, { _tag: "repair", data: { notes: "Use less milk." } }, text);
     /** Has the job's accepted edit checked, and waits for the yes. */
     const check = Effect.fnUntraced(function* (job: Job, accepted: typeof Edited.Type) {
       holder = job.to;
@@ -510,6 +513,7 @@ export const publishing = Effect.gen(function* () {
       arrived,
       start,
       write,
+      fix,
       check,
       submit,
       ask,
