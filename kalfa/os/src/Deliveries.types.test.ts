@@ -21,6 +21,7 @@ it("P3a type: `QueueHosts` holds reads, the writer that queues and the one that 
     | "rule"
     | "place"
     | "withdrawn"
+    | "begun"
     | "landing"
     | "sameChange"
     | "writer"
@@ -40,7 +41,7 @@ it("P3a type: the local form is given only the reads of the queue and of the rul
   expectTypeOf<keyof Given>().toEqualTypeOf<
     "host" | "patchSets" | "queue" | "rules" | "writer" | "withdrawer"
   >();
-  expectTypeOf<keyof Given["queue"]>().toEqualTypeOf<"read" | "merged" | "withdrawn">();
+  expectTypeOf<keyof Given["queue"]>().toEqualTypeOf<"read" | "merged" | "withdrawn" | "begun">();
   expectTypeOf<keyof Given["rules"]>().toEqualTypeOf<"read">();
 });
 

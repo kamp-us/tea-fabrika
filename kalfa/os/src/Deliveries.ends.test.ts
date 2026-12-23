@@ -16,6 +16,7 @@ import {
   queued,
   rule,
   stranger,
+  turnPlaces,
   waiting,
   world,
 } from "./Deliveries.test-support.ts";
@@ -104,7 +105,7 @@ const upTo = (maximum: number) =>
 // Plants: tell the end before the entry is out; save no `leaving`; take the reply of a withdrawal for the end; look at the place no more once
 // `leaving` is saved; end a saved `landed` a second time.
 it.effect.prop(
-  "RP2 replaced, a conflict, a red check, a closed change and our own push each end once, whatever is killed or lost, and `landed` is said exactly when c1 merged",
+  "RP2 over its own entry, replaced, a conflict, a red check, a closed change and our own push each end once, whatever is killed or lost, and `landed` is said exactly when c1 merged",
   { ...draws, cut: upTo(30), step: upTo(30), lost: upTo(2) },
   ({ cut, step, lost, ...draw }) =>
     Effect.gen(function* () {
@@ -587,4 +588,125 @@ it.effect.prop(
       }
     }),
   depth,
+);
+
+const follows = ["observe", "ready behind another", "ready beaten"] as const;
+/** Every way a look of c1 can come out while a merge turn of somebody else's entry runs beside it, by what the host shows. */
+const classes = [
+  "told at once, landed",
+  "told at once, the entry waits",
+  "told at once, the second look stopped the turn",
+  "waited, then landed: merged before the look",
+  "waited, then landed: moved after the look",
+  "waited, then landed: the late move of a dead turn",
+  "waited, then replaced: the turn died and main moved on",
+  "waited, then replaced: the second look put the entry back",
+] as const;
+
+// Plants: drop the `begun` read; read it before the newest commit; ask it for `saw` entries only; wait while an entry is `Queued`; drop the
+// turn's second look; save `left` first and ask after.
+it.effect.prop(
+  "RP9 no delivery tells an end other than `landed` while a merge of c1 that has begun can still land, whoever queued it, and none waits for an entry that merely waits",
+  { ...draws, point: upTo(3) },
+  ({ point, ...draw }) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let turn = 0;
+      for (const who of follows) {
+        const seen = new Set<(typeof classes)[number]>();
+        for (const place of turnPlaces)
+          for (const how of ["ends", "dies", "dies late"] as const) {
+            // Where in the look the turn goes on: each run draws the first, and every place and way of going on meets another.
+            const when = (point + turn++) % 4;
+            const name = `${who}, the turn stands after ${place}, goes on at ${when} and ${how}`;
+            const at = yield* allowed(w);
+            const b = w.bindingOf(at, who === "observe" ? "observe" : "ready");
+            const theirs = "theirs" + at.n;
+            const enqueue = Effect.asVoid(w.enqueue(at.change, at.c1, theirs));
+            w.meet(
+              who === "ready beaten"
+                ? { before: (call) => (call === "send" ? enqueue : Effect.void) }
+                : {},
+            );
+            if (who !== "ready beaten") yield* enqueue;
+            expect(yield* w.look(b), name).toEqual(queued(at.c1));
+
+            const merging = yield* w.turn(at, place, how);
+            const next = yield* pushOn(w, at);
+            const wasThere = yield* isMerged(w, at.c1);
+            let isGone = false;
+            const go = Effect.suspend(() => {
+              if (isGone) return Effect.void;
+              isGone = true;
+              return merging.go;
+            });
+            // Before the newest commit is read; between that and `leaving`; between `leaving` and `begun`; after `begun`.
+            const moment = ["before change", "before sets", "before begun", "after begun"][when];
+            const plan =
+              (side: string): Plan["before"] =>
+              (call) =>
+                moment === `${side} ${call}` ? go : Effect.void;
+            w.meet({ before: plan("before")!, after: plan("after")! });
+            const first = yield* w.look(b);
+            const sends = [w.sends()];
+            yield* go;
+            const isOver = (look: typeof first) =>
+              look._tag !== "queued" && look._tag !== "waiting";
+            const told = isOver(first) ? [first] : [];
+            const lookAgain = Effect.gen(function* () {
+              w.meet({});
+              const shown = yield* w.look(b);
+              sends.push(w.sends());
+              if (isOver(shown)) told.push(shown);
+              else expect(shown, name).toEqual(leaving(at.c1));
+            });
+            if (!isOver(first)) expect(first, name).toEqual(leaving(at.c1));
+
+            // A late move lands, or finds that `main` has moved on.
+            if (how === "dies late") yield* merging.late;
+            const landedLate = merging.isDead() && !wasThere && (yield* isMerged(w, at.c1));
+            const state = w.stateOf(at.change);
+            // Nobody waits for an entry that merely waits, and `main` need not move for that.
+            yield* lookAgain;
+            if (state === "Queued") expect(told.length, `${name}: it waits`).toBeGreaterThan(0);
+            yield* move(w, { ["on-" + at.n]: "on\n" });
+            yield* merging.late;
+            yield* w.merge;
+            for (const _again of [1, 2]) yield* lookAgain;
+
+            const won = yield* isMerged(w, at.c1);
+            expect(told.length, `${name}: it ends`).toBeGreaterThan(1);
+            for (const each of told) expect(each, name).toEqual(told[0]);
+            expect(told[0]?._tag, name).toBe(won ? "landed" : "replaced");
+            if (!won) expect(told[0], name).toEqual(replaced(next));
+            const rows = yield* rowsOf(w, b);
+            expect(rows.filter((type) => type === "landed" || type === "left")).toHaveLength(1);
+            expect(
+              sends.every((sent) => sent === 0),
+              name,
+            ).toBe(true);
+            seen.add(
+              isOver(first)
+                ? won
+                  ? classes[0]
+                  : merging.began()
+                    ? classes[2]
+                    : classes[1]
+                : won
+                  ? wasThere
+                    ? classes[3]
+                    : landedLate
+                      ? classes[5]
+                      : classes[4]
+                  : state === "Queued"
+                    ? classes[7]
+                    : classes[6],
+            );
+            if (w.stateOf(at.change) !== "Merged")
+              yield* w.takeOut(at.change, at.c1, theirs, stranger);
+          }
+        expect([...seen].toSorted(), who).toEqual([...classes].toSorted());
+      }
+    }),
+  { ...depth, timeout: 120_000 },
 );

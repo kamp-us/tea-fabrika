@@ -28,7 +28,18 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process } from "@kalfa/program";
 import { InboxLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -104,9 +115,14 @@ type Call =
   | "writer"
   | "send"
   | "withdrawn"
+  | "begun"
   | "withdrawer"
   | "take out";
 type Local = QueueHosts["Service"];
+/** Where a merge turn of the host stands: after nothing, after its look at the change, its saved merge, its second look, or its move of `main`. */
+export const turnPlaces = ["nothing", "look", "save", "second look", "move"] as const;
+/** What the host shows of one change's newest entry, and whether `main` holds a merge of it that is not saved. */
+type Shown = "Queued" | "Merging" | "Merged" | "Withdrawn";
 /** What the next look meets. A point is one call of the host or the Ledger, counted from 0. */
 interface Plan {
   /** Dies just after this call. */
@@ -237,6 +253,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
         read: (id) => around("entry", queue.read(id)),
         merged: (id) => around("merged", queue.merged(id)),
         withdrawn: (id) => around("withdrawn", queue.withdrawn(id)),
+        begun: (id, commit) => around("begun", queue.begun(id, commit)),
       },
       rules: { read: (path, target) => around("rule", rules.read(path, target)) },
       writer: around(
@@ -454,6 +471,12 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
         );
     });
   const rows = read(f.runner, stream).pipe(Effect.orDie);
+  const stateOf = (change: Id) =>
+    db
+      .prepare(
+        "SELECT row ->> '$._tag' AS state FROM queue_entries WHERE number = ? ORDER BY rowid DESC",
+      )
+      .get(change.number)?.["state"] as Shown | undefined;
   return {
     ...f,
     entry,
@@ -508,6 +531,72 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
       expect(Exit.isFailure(yield* Effect.exit(half.merge(repository)))).toBe(true);
       return { late: Effect.suspend(() => Effect.exit(late)) };
     }),
+    /**
+     * The host's merge turn over one change, stopped at a place. `go` lets it run on, to its end or until it dies, and answers once it did.
+     * One that dies late runs on to its move, which `late` lands if `main` is still where the move saw it.
+     */
+    turn: Effect.fnUntraced(function* (
+      { change }: Site,
+      place: (typeof turnPlaces)[number],
+      how: "ends" | "dies" | "dies late",
+    ) {
+      const [stopped, gone] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+      let late: Effect.Effect<unknown, unknown> = Effect.void;
+      let sets = 0;
+      /** Whether the host's own row ever said that this merge had begun. */
+      let began = false;
+      const see = Effect.sync(() => {
+        began ||= stateOf(change) === "Merging";
+      });
+      const stop = (at: (typeof turnPlaces)[number]) =>
+        Effect.suspend(() =>
+          at !== place
+            ? see
+            : see.pipe(
+                Effect.andThen(Deferred.succeed(stopped, undefined)),
+                Effect.andThen(Deferred.await(gone)),
+                Effect.andThen(how === "dies" ? Effect.die("killed") : Effect.void),
+              ),
+        );
+      const own = `refs/changes/${change.number}`;
+      const hooked: typeof git = {
+        ...git,
+        readRefs: (under) =>
+          Effect.suspend(() => {
+            if (under !== own) return git.readRefs(under);
+            return Effect.andThen(++sets === 2 ? stop("save") : Effect.void, git.readRefs(under));
+          }),
+        writeCommit: (...asked) => Effect.andThen(stop("look"), git.writeCommit(...asked)),
+        moveRef: (move) => {
+          if (move.ref !== Ref.toRef(main)) return git.moveRef(move);
+          late = git.moveRef(move);
+          return stop("second look").pipe(
+            Effect.andThen(
+              how === "dies late" && place !== "move" ? Effect.die("killed") : git.moveRef(move),
+            ),
+            Effect.andThen(stop("move")),
+            Effect.andThen(how === "dies late" ? Effect.die("killed") : Effect.void),
+          );
+        },
+      };
+      const turning = Context.get(yield* hostOf(account(7, "bot"), hooked), Local.Queue);
+      const run = Effect.andThen(stop("nothing"), turning.merge(repository));
+      const fiber = yield* Effect.forkScoped(run);
+      yield* Deferred.await(stopped);
+      let isDead = false;
+      return {
+        go: Effect.gen(function* () {
+          yield* Deferred.succeed(gone, undefined);
+          isDead = Exit.isFailure(yield* Fiber.await(fiber));
+          yield* see;
+        }),
+        late: Effect.suspend(() => Effect.exit(late)),
+        began: () => began,
+        isDead: () => isDead,
+      };
+    }),
+    /** What the host's row says of the change's newest entry. */
+    stateOf,
     /** Every request that was sent and never arrived reaches the host now. Answers what the host said to each. */
     arrive: Effect.suspend(() =>
       Effect.forEach(adrift.splice(0), (write) => Effect.exit(queueWriter.write(write))),
