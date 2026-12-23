@@ -121,7 +121,7 @@ type Call =
 type Local = QueueHosts["Service"];
 /** Where a merge turn of the host stands: after nothing, after its look at the change, its saved merge, its second look, or its move of `main`. */
 export const turnPlaces = ["nothing", "look", "save", "second look", "move"] as const;
-/** What the host shows of one change's newest entry, and whether `main` holds a merge of it that is not saved. */
+/** What the host's row says of one entry. */
 type Shown = "Queued" | "Merging" | "Merged" | "Withdrawn";
 /** What the next look meets. A point is one call of the host or the Ledger, counted from 0. */
 interface Plan {
@@ -471,12 +471,10 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
         );
     });
   const rows = read(f.runner, stream).pipe(Effect.orDie);
-  const stateOf = (change: Id) =>
+  const stateOf = (request: string) =>
     db
-      .prepare(
-        "SELECT row ->> '$._tag' AS state FROM queue_entries WHERE number = ? ORDER BY rowid DESC",
-      )
-      .get(change.number)?.["state"] as Shown | undefined;
+      .prepare("SELECT row ->> '$._tag' AS state FROM queue_entries WHERE request = ?")
+      .get(request)?.["state"] as Shown | undefined;
   return {
     ...f,
     entry,
@@ -532,11 +530,12 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
       return { late: Effect.suspend(() => Effect.exit(late)) };
     }),
     /**
-     * The host's merge turn over one change, stopped at a place. `go` lets it run on, to its end or until it dies, and answers once it did.
+     * The host's merge turn over one change's entry, stopped at a place. `go` lets it run on, to its end or until it dies, and answers once it did.
      * One that dies late runs on to its move, which `late` lands if `main` is still where the move saw it.
      */
     turn: Effect.fnUntraced(function* (
       { change }: Site,
+      entry: string,
       place: (typeof turnPlaces)[number],
       how: "ends" | "dies" | "dies late",
     ) {
@@ -546,7 +545,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
       /** Whether the host's own row ever said that this merge had begun. */
       let began = false;
       const see = Effect.sync(() => {
-        began ||= stateOf(change) === "Merging";
+        began ||= stateOf(entry) === "Merging";
       });
       const stop = (at: (typeof turnPlaces)[number]) =>
         Effect.suspend(() =>
@@ -595,7 +594,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
         isDead: () => isDead,
       };
     }),
-    /** What the host's row says of the change's newest entry. */
+    /** What the host's row says of the entry that a request made. A delivery that takes out its own unused name leaves a row of that name too. */
     stateOf,
     /** Every request that was sent and never arrived reaches the host now. Answers what the host said to each. */
     arrive: Effect.suspend(() =>
