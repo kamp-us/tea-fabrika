@@ -560,7 +560,7 @@ it.effect(
     ),
 );
 
-// Plants (P4): leave the row of a check that failed out of the ones that `Pushes.ts` reads; believe the `check` that the event names; leave out one of the other questions.
+// Plant (P4): believe the `check` that the event names; leave out one of the other questions.
 it.effect(
   "P4 only an edit of this job that the project's own row says was verified goes out, and only while the job holds its ticket",
   () =>

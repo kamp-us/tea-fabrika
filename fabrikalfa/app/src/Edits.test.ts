@@ -462,7 +462,7 @@ const altered = (is: Edit): readonly (readonly [string, Edit])[] => {
     ["a commit's tree", { ...is, commits: [{ ...first, tree: other(first.tree) }, second] }],
   ];
 };
-// Plants: leave `turn` out of the comparison; save the `verified` row for a check that failed.
+// Plants: leave `turn` out of the comparison; save the row of a check that failed.
 it.effect(
   "E4 an accepted edit names its job, request, turn, parent, commits and tree, and with any one of them changed it is no edit of the job",
   () =>
@@ -493,18 +493,8 @@ it.effect(
       });
       for (const [n, [what, edit]] of altered(is).entries())
         expect(yield* check("c" + n, edit), what).toEqual(failed("other"));
-      // A no has a row of its own kind, which names no edit, so no later step can take one for a yes.
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual([
-        "asked",
-        "taken",
-        "accepted",
-        ...altered(is).map(() => "failed"),
-      ]);
-      expect((yield* world.rows).at(-1)).toEqual({
-        _tag: "failed",
-        request: "c" + (altered(is).length - 1),
-        why: "other",
-      });
+      // A no writes nothing, so no later step can take one for a yes.
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "taken", "accepted"]);
       expect(yield* check("yes", is)).toEqual({ _tag: "verified", edit: is, check: "yes" });
       expect((yield* world.rows).at(-1)).toEqual({ _tag: "verified", request: "yes", edit: "w1" });
       expect(world.paid).toHaveLength(1);
@@ -615,7 +605,6 @@ for (const [what, move] of Object.entries(MOVES))
             "asked",
             "taken",
             "accepted",
-            "failed",
           ]);
         }
       }).pipe(Effect.scoped),
@@ -2475,7 +2464,7 @@ const HISTORIES: readonly {
     },
   ]),
 ];
-// Law V10. Plants: save no row for a no; save it after the answer; let any row of a check count for each earlier one; decide a saved no again.
+// Law V10. Plants: save no row for a no; save it after the answer; let any row of a check count for each earlier one; decide a saved no again; look a saved no up by its edit.
 for (const { what, first, stop, has, fails } of HISTORIES)
   it.effect.prop(
     `V10 checks end in the order they were asked, each one once and for good, and none waits for ever, whatever restarts are between: ${what}`,
@@ -2498,11 +2487,6 @@ for (const { what, first, stop, has, fails } of HISTORIES)
         const { world, at, edits } = yield* fixes(kinds.length);
         const checks = kinds.map((kind, n) => ({ kind, id: "c" + n, edit: edits[n]! }));
         const live = checks.filter(({ kind }) => kind === "yes" || kind === "no");
-        const ends = Effect.map(rowsOf(world), (all) =>
-          all.flatMap((row) =>
-            row._tag === "verified" || row._tag === "failed" ? [row.request] : [],
-          ),
-        );
         const answered = () =>
           world.answers.filter(({ id }) => checks.some((each) => each.id === id));
         for (const { id, kind } of checks) if (kind === "gone") world.script.ended.add(id);
@@ -2512,7 +2496,7 @@ for (const { what, first, stop, has, fails } of HISTORIES)
           if (life > 0) yield* at.restart;
           world.goOn();
           // Each check with no row looks at the worktree: once for a yes, and at every try for a no, that would be a yes in another life.
-          const over = new Set<string>(yield* ends);
+          const over = new Set(world.verdicts);
           world.hitches.splice(
             0,
             Infinity,
@@ -2539,12 +2523,22 @@ for (const { what, first, stop, has, fails } of HISTORIES)
             yield* TestClock.adjust("70 seconds");
           }
           if (life === 0 && has) {
-            expect((yield* ends).includes("c0")).toBe(has.row);
+            expect(world.verdicts.includes("c0")).toBe(has.row);
             expect(answered().some(({ id }) => id === "c0")).toBe(has.answer);
           }
         }
         yield* settle;
-        expect(yield* ends).toEqual(live.map(({ id }) => id));
+        expect(world.verdicts).toEqual(live.map(({ id }) => id));
+        // Each check has its row in one of the two streams, and never in both.
+        const said = (all: readonly { readonly request: string }[]) =>
+          all.map(({ request }) => request);
+        const yeses = () =>
+          Effect.map(rowsOf(world), (all) => said(all.filter(({ _tag }) => _tag === "verified")));
+        const of = (kind: Kind) => live.filter((each) => each.kind === kind).map(({ id }) => id);
+        expect(yield* yeses()).toEqual(of("yes"));
+        expect(yield* world.failures).toEqual(
+          of("no").map((request) => ({ _tag: "failed", request, why: "worktree" })),
+        );
         expect(world.unsaved).toEqual([]);
         expect(
           answered()
@@ -2555,6 +2549,17 @@ for (const { what, first, stop, has, fails } of HISTORIES)
           expect(world.answers.find((each) => each.id === id)?.answer, id).toMatchObject(
             kind === "yes" ? { _tag: "verified" } : failed("worktree"),
           );
+        // A no is the no of its own check. A new check of the same edit looks again.
+        world.hitches.length = 0;
+        if (again) {
+          yield* at.restart;
+          // One that was never answered is handed over in every life.
+          for (const { id, kind, edit } of checks)
+            if (kind === "forged") yield* at.startCheck(id, edit, foreign(edit));
+        }
+        for (const { id, kind, edit } of live)
+          if (kind === "no")
+            expect(yield* at.check("new-" + id, edit), id).toMatchObject({ _tag: "verified" });
       }).pipe(Effect.scoped),
     { arbitrary: { runs: runsFor({ fast: 5, full: 40 }) } },
   );

@@ -658,7 +658,12 @@ export const scene = Effect.gen(function* () {
     });
     yield* save(ledger, "accepted", { request, edit: edit as unknown as Schema.JsonObject });
     const check = "check-" + n;
-    if (checked === "failed") yield* save(ledger, "failed", { request: check, why: "changed" });
+    // The project keeps a no apart from the edits, by the id of its check.
+    if (checked === "failed")
+      yield* ledger.append("checks/" + project, EntryId.make(check), {
+        type: "failed",
+        body: { _tag: "failed", request: check, why: "changed" },
+      });
     else if (checked) yield* save(ledger, "verified", { request: check, edit: request });
     return { edit, check } satisfies Made;
   });

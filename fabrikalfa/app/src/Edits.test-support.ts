@@ -653,20 +653,32 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     });
 
   // ---- the service
+  /** The checks whose end is saved, a yes or a no, in the order they were saved. */
+  const verdicts: string[] = [];
   const ledger: Ledger["Service"] = {
     ...db.ledger,
     transaction: (step) =>
       port(
         "ledger",
-        db.ledger.transaction((tx) =>
-          step({
-            ...tx,
-            append: (stream, id, entry) =>
-              (entry.type === "verified" || entry.type === "failed") && broken.delete("check")
-                ? Result.fail(new StorageFailed({ cause: Redacted.make(MARK) }) as never)
-                : tx.append(stream, id, entry),
-          }),
-        ),
+        Effect.suspend(() => {
+          let made: string[] = [];
+          return db.ledger
+            .transaction((tx) => {
+              made = [];
+              return step({
+                ...tx,
+                append: (stream, id, entry) => {
+                  if (entry.type !== "verified" && entry.type !== "failed")
+                    return tx.append(stream, id, entry);
+                  if (broken.delete("check"))
+                    return Result.fail(new StorageFailed({ cause: Redacted.make(MARK) }) as never);
+                  made.push((entry.body as { readonly request: string }).request);
+                  return tx.append(stream, id, entry);
+                },
+              });
+            })
+            .pipe(Effect.tap(() => Effect.sync(() => verdicts.push(...made))));
+        }),
       ),
   };
   const messages = new Map<string, Schema.Json>();
@@ -839,10 +851,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
                   const { data } = readAnswer(message);
                   const by = actors.get(id);
                   if (by && checks.has(id)) {
-                    const ends = (yield* Effect.orDie(rows)) as readonly {
-                      readonly request?: string;
-                    }[];
-                    if (!ends.some(({ request }) => request === id)) unsaved.push(id);
+                    if (!verdicts.includes(id)) unsaved.push(id);
                     mail.set(by, [...(mail.get(by) ?? []), ["answer:" + id, message]]);
                   }
                   answers.push({ id, answer: data.result.value });
@@ -966,9 +975,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     const slot = yield* op.current(1);
     if (slot?.holder !== made.owner.id || slot.version !== 3) return yield* Effect.die("not taken");
   });
-  const rows = Stream.runCollect(db.ledger.read("edits/" + project, Revision.make(0))).pipe(
-    Effect.map(Array.map(({ body }) => body as { readonly _tag: string })),
-  );
+  const kinds = (stream: string) =>
+    Stream.runCollect(db.ledger.read(stream + "/" + project, Revision.make(0))).pipe(
+      Effect.map(Array.map(({ body }) => body as { readonly _tag: string })),
+    );
+  const rows = kinds("edits");
   return {
     env,
     op,
@@ -1031,6 +1042,9 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     unsaved,
     calls,
     rows,
+    /** The checks that said no. */
+    failures: kinds("checks"),
+    verdicts,
     together: () => together,
     /** How many prompts arrived, paid for or not. */
     sent: () => [...turns.values()].filter(({ sent }) => sent).length,
