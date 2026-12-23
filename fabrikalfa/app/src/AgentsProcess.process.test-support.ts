@@ -83,6 +83,8 @@ export const Order = Schema.fromJsonString(
      * `store.git`, by what the project answers for its session: the saved row, no row, or nothing it could read.
      */
     fill: Schema.NullOr(Schema.Literals(["row", "none", "fault"])),
+    /** The second turn is for a job of its own. */
+    other: Schema.Boolean,
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
   }),
@@ -163,6 +165,10 @@ const containers = (
       const file = join(at(name), "pid");
       if (!existsSync(file)) return;
       const pid = Number(readFileSync(file, "utf8"));
+      if (existsSync(join(folder, "slow"))) {
+        writeFileSync(join(folder, "stopping"), "");
+        await setTimeout(1000);
+      }
       if (ours(pid, folder)) process.kill(pid, "SIGKILL");
       while (ours(pid, folder)) await setTimeout(10);
     });
@@ -277,7 +283,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until, fill }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, fill, other }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -551,11 +557,12 @@ const projectSide = Effect.fnUntraced(function* (
     device,
   });
   if (until !== null) yield* right("Write");
-  const { to } = yield* hands.start("ci as after");
+  const job = yield* hands.start("ci as after");
   /** One turn: a step asks for it, and the project gives its prompt to the agent. */
   const turn = Effect.fnUntraced(function* (n: 1 | 2) {
     if (n === until) put(at("hold"), "");
     const data = { commit: String(n).repeat(40) };
+    const { to } = n === 2 && other ? yield* hands.start("ci as other") : job;
     yield* hands.submit(to, "order-" + n, { _tag: "check", data });
     const reference = yield* Queue.take(asked);
     yield* hands.submit(
