@@ -194,7 +194,7 @@ interface Outage {
 
 type Plan = Effect.Success<ReturnType<typeof Script.prepare>>;
 /** A plan and every script it imports, however deep. */
-const scriptsIn = (plan: Plan): Plan[] => [
+export const scriptsIn = (plan: Plan): Plan[] => [
   plan,
   ...[...plan.imports.values()].flatMap((item) => ("spec" in item ? scriptsIn(item) : [])),
 ];

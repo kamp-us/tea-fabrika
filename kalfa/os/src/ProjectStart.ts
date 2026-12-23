@@ -1,4 +1,3 @@
-import { cannotAnswer, serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -6,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { lend } from "./Bindings.ts";
+import { cannotFill, isProviderFor, lend } from "./Bindings.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
@@ -46,26 +45,19 @@ const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
 type Need = Program.Declaration["needs"][number];
 type Provider = Program.Provider<Program.Operation>;
-/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
-const serving = (value: unknown, { contract }: Need): value is Provider =>
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function" &&
-  Predicate.hasProperty(value, "contract") &&
-  Object.entries(contract).every(
-    ([field, wanted]) =>
-      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
-  );
 /** The project's own service for a need. */
 const supplied = ({ services }: Host, need: Need) => {
   const own = services && Context.getOrUndefined(services, need.service);
-  return serving(own, need) ? own : undefined;
+  return isProviderFor(own, need) ? own : undefined;
 };
 /** Who answers a need: the process the line chose, or the project. One never stands in for the other. */
 const providerOf = (host: Host, choice: Choice, need: Need) => {
   const { role } = need.contract;
   if (!choice.bindings.some((bound) => bound.role === role)) return supplied(host, need);
   const provider = host.supply(choice, need.contract);
-  return provider?.contract === need.contract && serving(provider, need) ? provider : undefined;
+  return provider?.contract === need.contract && isProviderFor(provider, need)
+    ? provider
+    : undefined;
 };
 const missing = (name: Name) =>
   refused(
@@ -525,21 +517,11 @@ function choose(
       }
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
-      // Every default and every operation that the script asks of this role, before anything starts.
       const { program: registration, version } = target;
-      const declaration = entryOf(host, target)?.declaration;
-      for (const use of plan?.uses ?? []) {
-        if ("defaults" in use && use.role === need.role)
-          for (const asked of use.defaults ?? []) {
-            const why = cannotAnswer(asked, need.name, declaration);
-            if (why) return refused(name, why);
-          }
-        if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
-          continue;
-        const served = serves(use, { declaration, registration, version });
-        if (Result.isFailure(served))
-          return refused(name, unserved(use, need.name, served.failure));
-      }
+      const found = { registration, version, declaration: entryOf(host, target)?.declaration };
+      // Every default and every operation that the script asks of this role, before anything starts.
+      const wrong = plan && cannotFill(plan, need.role, need.name, found);
+      if (wrong) return refused(name, wrong);
       const none =
         plan &&
         unaccepted(tx, plan.uses, Object(def.args), need.role, need.name, {
