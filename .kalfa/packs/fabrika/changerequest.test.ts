@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Effect, Layer, Result, Schema, Stream } from "effect";
+import { Arbitrary, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import * as writer from "./changerequest.fab.ts";
 import file from "./changerequest.fab.ts?raw";
@@ -13,6 +13,7 @@ import {
   between,
   changed,
   CHANGE,
+  commitOf,
   counts,
   faultsOf,
   goodCommits,
@@ -222,10 +223,25 @@ const refusedWith = ({ asks, events, before, after }: Played) => {
   return event?._tag === "refused" ? event.why : undefined;
 };
 
+const whole = commitOf("e.1");
+/** Texts that are nearly a full commit id, and an empty one. */
+const malformed = [
+  "",
+  "e.1",
+  "main",
+  whole.slice(1),
+  whole + "0",
+  whole.padEnd(64, "0"),
+  whole.replace("6", "g"),
+  "A" + whole.slice(1),
+  " " + whole,
+  whole + "\n",
+];
+
 // C3, the declared inputs. Plants: let `push` carry an empty list of commits; let a commit be a message and an edit again, beside an id; let a
-// commit be any text.
+// commit be any text, or any text that is not empty.
 it.prop(
-  "C3 property: the declared inputs take commits by id alone, and take a `propose` that names none; they refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, an empty one or one that is no text",
+  "C3 property: the declared inputs take commits by id alone, and take a `propose` that names none; they refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, one that is no text or any text but a full commit id",
   {
     kind: pick(["propose", "push"] as const),
     count: between(1, 4),
@@ -249,15 +265,99 @@ it.prop(
     for (const wrong of [
       { message: "Swap the leaves", edit },
       { message: "Swap the leaves", edit: { "old.ts": "absent" } },
-      { commit: "e.1", edit },
+      { commit: whole, edit },
       edit,
-      "",
+      text,
+      ...malformed,
       1,
       null,
     ])
       expect(takes(good.with(at % count, wrong)), JSON.stringify(wrong)).toBe(false);
   },
   check(80, 400),
+);
+
+const { inputs, events, outputs } = writer.declaration;
+const who = { ...J1, request: "d1" };
+const told = { change: CHANGE, patchSet: 1, account: "fabrika-bot" };
+const ways = { expected: whole, found: whole };
+const answers = {
+  "pushed commit": (commit: Schema.Json) => ({ _tag: "pushed", ...told, commit }),
+  "refused head": (head: Schema.Json) => ({ _tag: "refused", why: "host", head }),
+  "moved expected": (expected: Schema.Json) => ({ _tag: "moved", ...ways, expected, head: whole }),
+  "moved found": (found: Schema.Json) => ({ _tag: "moved", ...ways, found, head: whole }),
+  "moved head": (head: Schema.Json) => ({ _tag: "moved", ...ways, head }),
+};
+/** Each place of the program that holds a commit, with the value that has this one there. */
+const places: Readonly<
+  Record<string, readonly [Schema.Codec<unknown, unknown>, (commit: Schema.Json) => Schema.Json]>
+> = {
+  "propose base": [inputs.propose, (base) => ({ ...J1, base, commits: [whole] })],
+  "propose commits": [inputs.propose, (one) => ({ ...J1, base: whole, commits: [whole, one] })],
+  "push parent": [inputs.push, (parent) => ({ ...J1, parent, commits: [whole] })],
+  "push commits": [inputs.push, (one) => ({ ...J1, parent: whole, commits: [whole, one] })],
+  "event pushed commit": [
+    events.pushed,
+    (commit) => ({ ...told, asker: who, repository: args.repository, commit }),
+  ],
+  "event outside commit": [
+    events.pushed,
+    (commit) => ({ ...told, asker: null, repository: args.repository, commit }),
+  ],
+  "@watched commit": [
+    inputs["@watched"],
+    (commit) => ({
+      _tag: "tool_answer",
+      token: { tool: "changerequest.watch", id: "00000000-0000-4000-8000-000000000000" },
+      result: {
+        _tag: "success",
+        value: { own: 1, sets: [{ patchSet: 2, commit, account: null }], over: true },
+      },
+    }),
+  ],
+  "event refused head": [events.refused, (head) => ({ ...who, why: "host", head })],
+  "event moved expected": [events.moved, (expected) => ({ ...who, ...ways, expected })],
+  "event moved found": [events.moved, (found) => ({ ...who, ...ways, found })],
+  "output head": [outputs.head, (head) => head],
+  "output patch set commit": [
+    outputs.patchSets,
+    (commit) => [{ ...who, patchSet: 1, commit, parent: whole }],
+  ],
+  "output patch set parent": [
+    outputs.patchSets,
+    (parent) => [{ ...who, patchSet: 1, commit: whole, parent }],
+  ],
+  "output unsettled parent": [outputs.unsettled, (parent) => ({ ...who, parent })],
+  "output moved expected": [outputs.moved, (expected) => ({ ...who, ...ways, expected })],
+  "output moved found": [outputs.moved, (found) => ({ ...who, ...ways, found })],
+  ...Object.fromEntries(
+    Object.entries(answers).flatMap(([name, answer]) => [
+      ["outcome " + name, [writer.outcome.answer, answer]],
+      [
+        "@published " + name,
+        [
+          inputs["@published"],
+          (commit: Schema.Json) => ({
+            _tag: "tool_answer",
+            token: { tool: "changerequest.publish", id: "00000000-0000-4000-8000-000000000000" },
+            result: { _tag: "success", value: { request: "d1", answer: answer(commit) } },
+          }),
+        ],
+      ],
+    ]),
+  ),
+};
+// C3, every place. Plants: let one of them take any text that is not empty; an own check of the same form without its end.
+it.each(Object.entries(places))(
+  "C3 vector: a commit anywhere in a request, an answer, an event or the saved writer is a full commit id (%s)",
+  (_, [schema, holding]) => {
+    const takes = Schema.is(schema);
+    const reads = Schema.decodeUnknownOption(Schema.toCodecJson(schema));
+    expect(reads(holding(whole))._tag, "no fault").toBe("Some");
+    expect(takes(Option.getOrThrow(reads(holding(whole)))), "no fault").toBe(true);
+    for (const wrong of [...malformed, 1, { commit: whole }, [whole]])
+      expect(reads(holding(wrong))._tag, JSON.stringify(wrong)).toBe("None");
+  },
 );
 
 // C4. Plants: drop the `stale` check, and a push on an older head of ours reaches the host; refuse a `propose` that names no commits, which only
@@ -359,7 +459,7 @@ const receipts = Arbitrary.all({
   repository: words,
   change: between(1, 99),
   patchSet: between(1, 99),
-  commit: words,
+  commit: Arbitrary.schema(Program.CommitId),
   job: words,
   request: pick(["d1", "d2"].map(id)),
   turn: words,
@@ -420,6 +520,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const { send, writer: saved } = yield* standing(from);
       const old = saved().head ?? BASE;
+      const landed = commitOf("landed");
       yield* send({
         _tag: "Asked",
         request: id("half"),
@@ -428,18 +529,18 @@ it.effect.prop(
       const half = yield* send({
         _tag: "Answered",
         request: id("half"),
-        answer: { _tag: "refused", why, head: "landed" },
+        answer: { _tag: "refused", why, head: landed },
       });
-      expect(half.after.head).toBe("landed");
+      expect(half.after.head).toBe(landed);
       expect(half.after.change).toBe(from === "opened" ? CHANGE : null);
 
       const commits = goodCommits(from === "opened" ? Math.max(1, more) : more, "n");
       const on = (head: string) => requestOn({ ...saved(), head }, J1, commits);
       const stale = yield* send({ _tag: "Asked", request: id("old"), message: on(old) });
       expect(refusedWith(stale)).toBe("stale");
-      const next = yield* send({ _tag: "Asked", request: id("next"), message: on("landed") });
+      const next = yield* send({ _tag: "Asked", request: id("next"), message: on(landed) });
       expect(next.events).toEqual([]);
-      expect(next.asks.map((ask) => ask.message)).toEqual([on("landed")]);
+      expect(next.asks.map((ask) => ask.message)).toEqual([on(landed)]);
     }),
   check(60, 300),
 );
@@ -449,6 +550,7 @@ it.effect.prop(
 // https://github.com/kamp-us/tea-fabrika/issues/4446#issuecomment-7975542938 makes each commit the id of an accepted one.
 // Neither names a title or a description, so both may be left out. No list here is given a type, since no caller needs one.
 // Plants: a push that wants a non-empty list by its type; a title, and a description, that must be there.
+const [a1, a2, c1] = [commitOf("a1"), commitOf("a2"), commitOf("c1")];
 it.effect(
   "C9 scenario: the request the decision describes, written inline, from lists made first or from lists a function returned, with a title and a description or without, is taken and reaches `Publish` as it was sent",
   () =>
@@ -463,7 +565,7 @@ it.effect(
               base: BASE,
               title: "Brew tea",
               description: "",
-              commits: ["a1", "a2"],
+              commits: [a1, a2],
             },
           },
           { id: id("d1") },
@@ -471,12 +573,12 @@ it.effect(
       ]);
 
       const apart = yield* lab;
-      const commits = ["a1", "a2"];
+      const commits = [a1, a2];
       const data = { ...J1, base: BASE, title: "Brew tea", description: "", commits };
       yield* apart.life([Program.deliver({ _tag: "propose", data }, { id: id("d1") })]);
 
       const returned = yield* lab;
-      const chosen = () => ["a1", "a2"];
+      const chosen = () => [a1, a2];
       const decided = { ...J1, base: BASE, commits: chosen() };
       yield* returned.life([Program.deliver({ _tag: "propose", data: decided }, { id: id("d1") })]);
 
@@ -495,7 +597,7 @@ it.effect(
             _tag: "pushed",
             change: CHANGE,
             patchSet: 1,
-            commit: "c1",
+            commit: c1,
             account: "fabrika-bot",
           },
         } as const;
@@ -512,14 +614,14 @@ it.effect(
             _tag: "push",
             data: {
               ...J1,
-              parent: "c1",
-              commits: ["a1", "a2"],
+              parent: c1,
+              commits: [a1, a2],
             },
           },
           { id: id("d2") },
         ),
       ]);
-      const more = { ...J1, parent: "c1" };
+      const more = { ...J1, parent: c1 };
       yield* apart.life([
         Program.deliver({ _tag: "push", data: { ...more, commits } }, { id: id("d2") }),
       ]);
@@ -550,7 +652,7 @@ it.effect.prop(
         if (msg._tag !== "Answered" || !counts(one)) continue;
         const { request, answer } = msg;
         const settled = one.after;
-        const on = fits ? settled : { ...settled, head: "elsewhere" };
+        const on = fits ? settled : { ...settled, head: commitOf("elsewhere") };
         const next = {
           _tag: "Asked",
           request: id("next"),
@@ -657,7 +759,7 @@ it.effect.prop(
 );
 
 /** What the room reads of the one event a message gave. */
-const told = ({ events }: Played) => {
+const lastTold = ({ events }: Played) => {
   const [event, ...more] = events;
   expect(more).toEqual([]);
   if (event === undefined) return undefined;
@@ -665,7 +767,7 @@ const told = ({ events }: Played) => {
   return Program.wordsFrom(writer.declaration, { name: _tag, data });
 };
 
-const hash = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)));
+const hash = Arbitrary.schema(Program.CommitId);
 
 // P6 and P7. https://github.com/kamp-us/tea-fabrika/issues/4307: only a branch that held a commit of this writer can lose one.
 // Plants: save each move, and the right base is refused; save none, and P7 is red; say "someone else moved the branch" of a base typed wrong.
@@ -700,13 +802,13 @@ it.effect.prop(
         expect(answered.events).toEqual([
           { _tag: "moved", ...J1, request, expected, found: right },
         ]);
-        expect(told(answered)).toEqual({
+        expect(lastTold(answered)).toEqual({
           _tag: "step",
           result: "failed",
           text: `failed to publish: the branch is at ${right.slice(0, 7)}, not at ${expected.slice(0, 7)}`,
         });
       }
-      const message = head === null ? propose(J1, right) : requestOn(saved(), J1, ["r"]);
+      const message = head === null ? propose(J1, right) : requestOn(saved(), J1, [commitOf("r")]);
       const last = yield* send({ _tag: "Asked", request: id("right"), message });
       if (head === null) expect(last.asks.map((ask) => ask.message)).toStrictEqual([message]);
       else expect(refusedWith(last)).toBe("moved");

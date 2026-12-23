@@ -227,7 +227,7 @@ const changesOf = (b: Binding) =>
       Read.Read.changeRequests(b.repository, new ChangeRequest.Filter({ source: sourceOf(b) })),
     ),
   );
-const headOf = ({ repository, branch }: Binding) =>
+const headOf = ({ repository, branch }: Pick<Binding, "repository" | "branch">) =>
   BranchHosts.use((hosts) => hosts.head(repository, branch));
 
 type Change = ChangeRequest.ChangeRequest;
@@ -266,7 +266,9 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   const { b, ask } = run;
   const start = Ask.match(ask, { propose: ({ base }) => base, push: ({ parent }) => parent });
   const last = yield* commit((tx) => confirmed(tx, placeOf(b)));
+  // This writer's own commit. The one a takeover goes on from is a person's until the claim is saved, so no refusal here names it.
   let head = Ask.guards.push(ask) || last === start ? start : null;
+  let branchIs: Asked["branchIs"] = "held";
   const edits = yield* AcceptedEdits;
   const { claimed, name } = yield* commit((tx) =>
     Result.gen(function* () {
@@ -302,6 +304,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
     if ((goesOn || takesOver) && !Option.contains(at, start))
       return yield* movedTo(Option.some(start), at, last);
     if (goesOn) head = start;
+    else if (!takesOver) branchIs = "new";
     if (!name && head === null && !takesOver) return yield* refuse("empty", head);
     const changes = yield* asking(changesOf(b));
     // Only a writer that claimed the branch before may find its own change on it.
@@ -313,8 +316,11 @@ const accept = Effect.fnUntraced(function* (run: Run) {
       return yield* refuse("exists", head);
     // The title is compared after a read, so it must come back as it was asked.
     if (!isKept(title)) return yield* refuse("host", head, { _tag: "BadTitle" });
-    // Until now a refusal named no commit, since this process had none on the branch. From here it goes on from theirs.
-    if (takesOver) head = start;
+    // A mistyped target would use the branch up: once it is claimed, no other process may have it.
+    if (takesOver) {
+      const target = yield* asking(headOf({ repository: b.repository, branch: ask.target }));
+      if (Option.isNone(target)) return yield* refuse("host", head, { _tag: "NoSuchBranch" });
+    }
   } else {
     const change = yield* asking(readChange(b, ask.change));
     if (!isLive(yield* ourChange(b, ask.change, change, start)))
@@ -337,7 +343,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
     senders: readersOf(b.senders),
     target: ask.target,
     title,
-    branchIs: head === null ? "new" : "held",
+    branchIs,
     parent: start,
     edit: name?.edit.edit ?? null,
     commits: steps.map(({ accepted, tree, message }) => ({ accepted, tree, message })),

@@ -622,7 +622,10 @@ function project(
       for (const [index, publication] of (value.events ?? []).entries()) {
         if ("event" in publication && !parts.committed) return false;
         const { event, metadata } =
-          "event" in publication ? publication : { event: publication, metadata: cmd.metadata };
+          "event" in publication
+            ? publication
+            : // A timer's step has no message of its own. It keeps who asked for the timer as `source`.
+              { event: publication, metadata: cmd.source ?? cmd.metadata };
         if (terminal || !valid(parts, event, value.refused !== undefined)) return false;
         terminal = !Event.guards.event(event);
         if (terminal && !value.finish) return false;

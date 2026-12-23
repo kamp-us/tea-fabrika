@@ -567,7 +567,8 @@ it.effect.prop(
   depth,
 );
 
-// Plant: claim in a second transaction, after the one that saves the request.
+// Plants: claim in a second transaction, after the one that saves the request; name the base as this writer's commit before the claim is saved;
+// save the takeover as a branch to make.
 it.effect.prop(
   "P3 takeover: of two processes that take the same pushed branch over, in any order of their steps, one opens the one change and the other is refused",
   draws,
@@ -618,16 +619,62 @@ it.effect.prop(
           const changes = yield* w.changesOf(at.branch);
           expect(changes, label).toHaveLength(1);
           expect(won, label).toMatchObject([{ change: changes[0]!.id.number, commit: base }]);
-          expect(lost, label).toMatchObject([{ _tag: "refused" }]);
+          // It claimed nothing, so no commit of the branch is its own to go on from.
+          expect(lost, label).toMatchObject([{ _tag: "refused", head: null }]);
           // One that asked before the claim and looks after the open is told of the change, which is as true.
           const whys = opened > 0 ? ["denied", "exists"] : ["denied"];
           expect(whys, label).toContain(lost[0]?._tag === "refused" && lost[0].why);
           expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(1);
           // The request is saved with the claim or not at all, so the one that lost it saved none.
-          expect(yield* rowsAt(w, at, "asked"), label).toHaveLength(1);
+          expect(yield* rowsAt(w, at, "asked"), label).toMatchObject([
+            { body: { branchIs: "held" } },
+          ]);
           expect(w.movesOf(at.branch), label).toEqual([]);
           yield* w.holds(at.branch, chain);
         }
+    }),
+  depth,
+);
+
+// Plants: name the base as this writer's commit before the claim is saved.
+it.effect.prop(
+  "P3 takeover: a request too big for a row claims nothing and names no commit, and a target deleted after the look is found by the open, when the branch is this process's",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site();
+      const { base } = yield* byHand(w, at);
+      const big = w.bindingOf(at, w.request());
+      const title = "t".repeat(2_000_001);
+      for (let tries = 0; tries < 2; tries++) {
+        w.meet({});
+        expect(yield* w.publish(big, yield* w.propose([], base, { title, turn: "big" }))).toEqual(
+          refused("host"),
+        );
+        expect(w.sends()).toBe(0);
+      }
+      expect(yield* w.causeOf(big)).toEqual({ tag: "TooBig", path: null });
+      expect(yield* rowsAt(w, at, "claimed")).toEqual([]);
+      expect(yield* w.changesOf(at.branch)).toEqual([]);
+
+      const other = { ...(yield* w.site()), branch: at.branch };
+      const late = w.bindingOf(other, w.request());
+      const asked = yield* w.propose([], base);
+      const main = yield* w.headOf(w.main);
+      w.meet({ before: (name) => (name === "open" ? w.point(w.main, undefined) : Effect.void) });
+      expect(yield* w.publish(late, asked)).toEqual(refused("host", base));
+      expect(yield* w.causeOf(late)).toEqual({ tag: "NoSuchBranch", path: null });
+      expect(yield* rowsAt(w, at, "claimed")).toHaveLength(1);
+      yield* w.point(w.main, main);
+      w.meet({});
+      const [thief, own] = [at, other].map((site) => w.bindingOf(site, w.request()));
+      expect(yield* w.publish(thief!, yield* w.propose([], base))).toEqual(refused("denied"));
+      expect(yield* w.publish(own!, yield* w.propose([], base))).toMatchObject({
+        _tag: "pushed",
+        commit: base,
+      });
+      expect(w.movesOf(at.branch)).toEqual([]);
     }),
   depth,
 );

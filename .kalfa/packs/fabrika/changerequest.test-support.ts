@@ -45,9 +45,11 @@ export const args: Args = {
 
 /** A change from a branch to itself. */
 export const itself: Args = { ...args, target: args.branch };
+/** A full commit id that holds the name, so each name has its own. */
+export const commitOf = (name: string) => Buffer.from(name).toString("hex").padEnd(40, "0");
 
 /** The commit the target branch is at: the base of a first `propose`. */
-export const BASE = "m0";
+export const BASE = commitOf("m0");
 /** The change request's number at the host. */
 export const CHANGE = 7;
 
@@ -81,7 +83,7 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => {
 
 /** `count` commits of an accepted edit, by id. */
 export const goodCommits = (count: number, tag: string): ReadonlyArray<string> =>
-  Array.from({ length: count }, (_, n) => `${tag}.${n + 1}`);
+  Array.from({ length: count }, (_, n) => commitOf(`${tag}.${n + 1}`));
 
 interface Asker {
   readonly job: string;
@@ -272,7 +274,7 @@ const answerFor = (model: Model, at: number, { reply, why, skipped, account }: M
   const head = model.heads.at(-1) ?? null;
   // A `propose` with no commits opens the change on the commit the branch is at: the one it names.
   const on = asked && !asked.data.commits?.length ? parentOf(asked) : undefined;
-  const landed = on ?? `c${at}`;
+  const landed = on ?? commitOf(`c${at}`);
   switch (reply) {
     case "pushed":
       return {
@@ -290,7 +292,7 @@ const answerFor = (model: Model, at: number, { reply, why, skipped, account }: M
       return {
         _tag: "moved",
         expected: head ?? on ?? null,
-        found: skipped === 0 ? null : `x${at}`,
+        found: skipped === 0 ? null : commitOf(`x${at}`),
         head: skipped === 1 ? landed : null,
       };
   }
@@ -310,7 +312,7 @@ const messageOf = (model: Model, at: number, past: ReadonlyArray<DeliveryId>, on
           : unknown;
     return { _tag: "Answered", request, answer: answerFor(model, at, one) };
   }
-  const parent = parentFor(model, one.parent, `u${at}`);
+  const parent = parentFor(model, one.parent, commitOf(`u${at}`));
   const commits = goodCommits(one.count, `d${at}`);
   const pushing = one.kind === "misfit" ? !model.opened : model.opened;
   return {
@@ -390,8 +392,14 @@ export const standing = (from: (typeof Standing)[number]) =>
       request,
       answer:
         from === "halfway"
-          ? { _tag: "refused", why: "host", head: "s1" }
-          : { _tag: "pushed", change: CHANGE, patchSet: 1, commit: "s2", account: "fabrika-bot" },
+          ? { _tag: "refused", why: "host", head: commitOf("s1") }
+          : {
+              _tag: "pushed",
+              change: CHANGE,
+              patchSet: 1,
+              commit: commitOf("s2"),
+              account: "fabrika-bot",
+            },
     });
     return made;
   });
@@ -405,7 +413,7 @@ export const changed = (
   repository: { repository: `${receipt.repository}x` },
   change: { change: receipt.change + 1 },
   patchSet: { patchSet: receipt.patchSet + 1 },
-  commit: { commit: `${receipt.commit}x` },
+  commit: { commit: (receipt.commit.startsWith("a") ? "b" : "a") + receipt.commit.slice(1) },
   job: { job: `${receipt.job}x` },
   request: { request: id(`${receipt.request}x`) },
   turn: { turn: `${receipt.turn}x` },
@@ -462,7 +470,7 @@ export const play = (
   };
   const people = (count: number, account: string | null) => {
     for (let n = 0; n < count; n++)
-      outside.push({ patchSet: ++newest, commit: `x${newest}`, account });
+      outside.push({ patchSet: ++newest, commit: commitOf(`x${newest}`), account });
   };
   const request = (from: Asker) => {
     const id_ = id(`w${++serial}`);
@@ -473,7 +481,7 @@ export const play = (
       _tag: "pushed",
       change: CHANGE,
       patchSet: ++newest,
-      commit: `c${newest}`,
+      commit: commitOf(`c${newest}`),
       account: "fabrika-bot",
     };
     head = answer.commit;

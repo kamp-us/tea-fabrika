@@ -474,7 +474,8 @@ _Avoid_: Journal id, journal name, stream (the Ledger's)
 
 **Timer**:
 A process's ask to get one message at a set time. It is saved with the process's state and lives as
-long as that state. A process sets only its own.
+long as that state. A process sets only its own. What the process publishes when the timer fires
+counts as asked for by whoever asked for the timer.
 _Avoid_: Alarm, wake-up, deadline, schedule
 
 **Timeout**:

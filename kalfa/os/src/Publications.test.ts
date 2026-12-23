@@ -116,151 +116,176 @@ it.effect.prop(
 );
 
 // https://github.com/kamp-us/tea-fabrika/issues/4307. Plants: compare files, not ids; skip the claim check; skip the change check, and a change
-// that shows all we ask is taken for ours; drop the check of the target; answer a branch that is not there as moved.
-it.effect.prop(
-  "P1 takeover: a propose with no commits takes a branch over only when nobody claimed it, it stands at the exact base and no change is on it; any other place is refused by the first reason that holds, and nothing is claimed",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const branchAt = ["nowhere", "base", "the same files", "another commit"] as const;
-      const claimants = ["nobody", "this process", "another process"] as const;
-      const changes = ["none", "open", "merged", "closed"] as const;
-      const places = cross({
-        at: branchAt,
-        claimant: claimants,
-        change: changes,
-        named: [false, true],
-        itself: [false, true],
-        outside: [false, true],
-      });
-      const worlds = 8;
-      for (let part = 0; part < worlds; part++) {
-        // Each publish reads every row of its project, so a few places share one world.
-        const w = yield* world(draw);
-        const elsewhere = yield* configuration(w.repository, w.prefix + "x/**");
-        const edit = write("made", "by hand");
-        const base = yield* w.foreign([w.root], edit, "by hand");
-        const heads = {
-          nowhere: undefined,
-          base,
-          "the same files": yield* w.foreign([w.root], edit, "the same files"),
-          "another commit": yield* w.foreign([base], write("made", "more"), "more"),
-        };
-        for (const [n, place] of places.entries()) {
-          if (n % worlds !== part) continue;
-          const { at, claimant, change, named, itself, outside } = place;
-          const label = JSON.stringify(place);
-          const mine = yield* w.site();
-          const other = yield* w.site();
-          if (claimant !== "nobody") {
-            const holder = claimant === "this process" ? mine : { ...other, branch: mine.branch };
-            // A claim stands from the first saved request, though its writer died before any write.
-            w.meet({
-              before: (name) => (name === "acquire" ? Effect.die("killed") : Effect.void),
-            });
-            const first = yield* w.propose(w.chain().commits);
-            yield* Effect.exit(w.publish(w.bindingOf(holder, w.request()), first));
-          }
-          yield* w.point(mine.branch, base);
-          if (change !== "none") yield* w.openBy(mine.branch, {});
-          const found = heads[at];
-          yield* w.point(mine.branch, found);
-          const chain = w.chain(
-            new Map([...w.seed, ["made", { mode: "100644", text: "by hand" }]]),
-          );
-          const { title, ...untitled } = yield* w.propose(named ? chain.commits : [], base);
-          const titled = (n + draw.pick) % 2 === 0;
-          const asked = {
-            ...untitled,
-            ...(titled ? { title } : {}),
-            target: itself ? mine.branch : "main",
+// that shows all we ask is taken for ours; drop the check of the target; answer a branch that is not there as moved;
+// drop the look at the target; name the base as this writer's commit before the claim is saved.
+// Named commits land before the open, which then finds that the target is not there. P13 of the recovery laws holds that, so it is not a case here.
+for (const { named, target } of [
+  { named: false, target: "main" },
+  { named: false, target: "itself" },
+  { named: false, target: "not there" },
+  { named: true, target: "main" },
+  { named: true, target: "itself" },
+] as const)
+  it.effect.prop(
+    `P1 takeover, asked with ${named ? "commits" : "no commits"}, target ${target}: a propose with no commits takes a branch over only when nobody claimed it, it stands at the exact base, no change is on it and its target is there; any other place is refused by the first reason that holds, and nothing is claimed`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const branchAt = ["nowhere", "base", "the same files", "another commit"] as const;
+        const claimants = ["nobody", "this process", "another process"] as const;
+        const changes = ["none", "open", "merged", "closed"] as const;
+        const places = cross({
+          at: branchAt,
+          claimant: claimants,
+          change: changes,
+          outside: [false, true],
+        });
+        const worlds = 8;
+        for (let part = 0; part < worlds; part++) {
+          // Each publish reads every row of its project, so a few places share one world.
+          const w = yield* world(draw);
+          const elsewhere = yield* configuration(w.repository, w.prefix + "x/**");
+          const edit = write("made", "by hand");
+          const base = yield* w.foreign([w.root], edit, "by hand");
+          const heads = {
+            nowhere: undefined,
+            base,
+            "the same files": yield* w.foreign([w.root], edit, "the same files"),
+            "another commit": yield* w.foreign([base], write("made", "more"), "more"),
           };
-          const claims = Effect.map(w.rowsOf(outcomes), (rows) =>
-            rows.filter(({ type }) => type === "claimed"),
-          );
-          const before = yield* claims;
-          const listed = yield* w.changesOf(mine.branch);
-          w.meet({
-            listed: (whole) => {
-              const { _tag, ...shown } = whole;
-              if (change === "closed") return new ChangeRequest.Closed(shown);
-              if (change === "merged")
-                return new ChangeRequest.Merged({ ...shown, mergedAs: w.root });
-              return whole;
-            },
-          });
-          const b = w.bindingOf(mine, w.request());
-          const answer = yield* w.publish(outside ? { ...b, relationships: elsewhere } : b, asked);
-
-          const held = claimant === "this process";
-          // A process that claimed the branch before may find its own change, opened without an answer that named it.
-          const own = held && change === "open" && titled;
-          const expected = (() => {
-            if (outside || itself || claimant === "another process") return refused("denied");
-            if (named) {
-              // Named commits are the way of an accepted edit. They make a branch, or go on one that was claimed before.
-              if (held && found !== undefined && found !== base)
-                return { _tag: "moved", expected: base, found, head: null };
-              if (change !== "none" && !own) return refused("exists", held && found ? base : null);
-              if (own && !found) return refused("exists");
-              if (!held && found) return { _tag: "moved", expected: null, found, head: null };
-              return "pushed";
+          for (const [n, place] of places.entries()) {
+            if (n % worlds !== part) continue;
+            const { at, claimant, change, outside } = place;
+            const label = JSON.stringify({ ...place, named, target });
+            const mine = yield* w.site();
+            const other = yield* w.site();
+            if (claimant !== "nobody") {
+              const holder = claimant === "this process" ? mine : { ...other, branch: mine.branch };
+              // A claim stands from the first saved request, though its writer died before any write.
+              w.meet({
+                before: (name) => (name === "acquire" ? Effect.die("killed") : Effect.void),
+              });
+              const first = yield* w.propose(w.chain().commits);
+              yield* Effect.exit(w.publish(w.bindingOf(holder, w.request()), first));
             }
-            if (!found) return refused("empty");
-            if (found !== base) return { _tag: "moved", expected: base, found, head: null };
-            if (change !== "none" && !own) return refused("exists", held ? base : null);
-            return "pushed";
-          })();
-          const after = yield* claims;
-          const now = yield* w.changesOf(mine.branch);
-          if (expected !== "pushed") {
-            expect(answer, label).toEqual(expected);
-            expect(yield* w.headOf(mine.branch), label).toBe(found);
+            yield* w.point(mine.branch, base);
+            if (change !== "none") yield* w.openBy(mine.branch, {});
+            const found = heads[at];
+            yield* w.point(mine.branch, found);
+            const chain = w.chain(
+              new Map([...w.seed, ["made", { mode: "100644", text: "by hand" }]]),
+            );
+            const { title, ...untitled } = yield* w.propose(named ? chain.commits : [], base);
+            const titled = (n + draw.pick) % 2 === 0;
+            const asked = {
+              ...untitled,
+              ...(titled ? { title } : {}),
+              target: { main: "main", itself: mine.branch, "not there": "no-such-branch" }[target],
+            };
+            const claims = Effect.map(w.rowsOf(outcomes), (rows) =>
+              rows.filter(({ type }) => type === "claimed"),
+            );
+            const before = yield* claims;
+            const listed = yield* w.changesOf(mine.branch);
+            w.meet({
+              listed: (whole) => {
+                const { _tag, ...shown } = whole;
+                if (change === "closed") return new ChangeRequest.Closed(shown);
+                if (change === "merged")
+                  return new ChangeRequest.Merged({ ...shown, mergedAs: w.root });
+                return whole;
+              },
+            });
+            const b = w.bindingOf(mine, w.request());
+            const answer = yield* w.publish(
+              outside ? { ...b, relationships: elsewhere } : b,
+              asked,
+            );
+
+            const held = claimant === "this process";
+            // A process that claimed the branch before may find its own change, opened without an answer that named it.
+            const own = held && change === "open" && titled && target === "main";
+            const expected = (() => {
+              if (outside || target === "itself" || claimant === "another process")
+                return refused("denied");
+              if (named) {
+                // Named commits are the way of an accepted edit. They make a branch, or go on one that was claimed before.
+                if (held && found !== undefined && found !== base)
+                  return { _tag: "moved", expected: base, found, head: null };
+                if (change !== "none" && !own)
+                  return refused("exists", held && found ? base : null);
+                if (own && !found) return refused("exists");
+                if (!held && found) return { _tag: "moved", expected: null, found, head: null };
+                return "pushed";
+              }
+              if (!found) return refused("empty");
+              if (found !== base) return { _tag: "moved", expected: base, found, head: null };
+              if (change !== "none" && !own) return refused("exists", held ? base : null);
+              if (target === "not there") return refused("host", held ? base : null);
+              return "pushed";
+            })();
+            const after = yield* claims;
+            const now = yield* w.changesOf(mine.branch);
+            if (expected !== "pushed") {
+              expect(answer, label).toEqual(expected);
+              expect(yield* w.headOf(mine.branch), label).toBe(found);
+              expect(w.movesOf(mine.branch), label).toEqual([]);
+              expect(now, label).toEqual(listed);
+              // Named commits claim the branch they were to make, before they find it there.
+              const late = named && claimant === "nobody" && answer._tag === "moved";
+              expect(after, label).toHaveLength(before.length + (late ? 1 : 0));
+              if (answer._tag !== "refused" || answer.why !== "host") continue;
+              expect(yield* w.causeOf(b), label).toEqual({ tag: "NoSuchBranch", path: null });
+              // A mistyped target uses up nothing: the branch is still anyone's, so another process opens the change with the right one.
+              const next = w.bindingOf(
+                held ? mine : { ...other, branch: mine.branch },
+                w.request(),
+              );
+              w.meet({});
+              expect(yield* w.publish(next, { ...asked, target: "main" }), label).toMatchObject({
+                _tag: "pushed",
+                commit: base,
+              });
+              continue;
+            }
+            const head = (yield* w.headOf(mine.branch))!;
+            expect(answer, label).toMatchObject({ _tag: "pushed" });
+            expect(answer, label).toMatchObject({
+              _tag: "pushed",
+              change: now[0]!.id.number,
+              commit: head,
+            });
+            expect(now, label).toHaveLength(1);
+            expect(after, label).toHaveLength(before.length + (claimant === "nobody" ? 1 : 0));
+            if (named) {
+              yield* w.holds(mine.branch, chain, base);
+              continue;
+            }
+            expect(head, label).toBe(base);
             expect(w.movesOf(mine.branch), label).toEqual([]);
-            expect(now, label).toEqual(listed);
-            // Named commits claim the branch they were to make, before they find it there.
-            const late = named && claimant === "nobody" && answer._tag === "moved";
-            expect(after, label).toHaveLength(before.length + (late ? 1 : 0));
-            continue;
-          }
-          const head = (yield* w.headOf(mine.branch))!;
-          expect(answer, label).toMatchObject({ _tag: "pushed" });
-          expect(answer, label).toMatchObject({
-            _tag: "pushed",
-            change: now[0]!.id.number,
-            commit: head,
-          });
-          expect(now, label).toHaveLength(1);
-          expect(after, label).toHaveLength(before.length + (claimant === "nobody" ? 1 : 0));
-          if (named) {
+            expect(now[0], label).toMatchObject({
+              target: "main",
+              newest: base,
+              title: titled ? title : mine.branch,
+            });
+            // From here it is the one writer: another process may not have the branch, and its own fix goes on top.
+            const thief = w.bindingOf({ ...other, branch: mine.branch }, w.request());
+            const { number } = now[0]!.id;
+            w.meet({});
+            expect(yield* w.publish(thief, yield* w.propose([], base)), label).toEqual(
+              refused("denied"),
+            );
+            const fix = w.bindingOf(mine, w.request());
+            expect(
+              yield* w.publish(fix, yield* w.push(chain.commits, number, base)),
+              label,
+            ).toMatchObject({ _tag: "pushed", change: number });
             yield* w.holds(mine.branch, chain, base);
-            continue;
           }
-          expect(head, label).toBe(base);
-          expect(w.movesOf(mine.branch), label).toEqual([]);
-          expect(now[0], label).toMatchObject({
-            target: "main",
-            newest: base,
-            title: titled ? title : mine.branch,
-          });
-          // From here it is the one writer: another process may not have the branch, and its own fix goes on top.
-          const thief = w.bindingOf({ ...other, branch: mine.branch }, w.request());
-          const { number } = now[0]!.id;
-          w.meet({});
-          expect(yield* w.publish(thief, yield* w.propose([], base)), label).toEqual(
-            refused("denied"),
-          );
-          const fix = w.bindingOf(mine, w.request());
-          expect(
-            yield* w.publish(fix, yield* w.push(chain.commits, number, base)),
-            label,
-          ).toMatchObject({ _tag: "pushed", change: number });
-          yield* w.holds(mine.branch, chain, base);
         }
-      }
-    }),
-  depth,
-);
+      }),
+    depth,
+  );
 
 it.effect.prop(
   "P2 each commit goes on the one before, with the files and message asked, and one change holds them",
