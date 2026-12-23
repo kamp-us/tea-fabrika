@@ -313,6 +313,37 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "H11 a mention that the agents process says no to is a turn that never starts, and the project's rows say so",
+  { given: every.issue, mention: mentioned, text: Schema.NonEmptyString, no: Schema.Boolean },
+  ({ given, mention, text, no }) =>
+    Effect.gen(function* () {
+      const { origin, reference, asks } = stepOf(given, mention);
+      const w = yield* world({
+        mentions: { ask: () => Effect.succeed({ origin: named(origin), text }) },
+      });
+      yield* serveAgents(
+        {
+          call: never,
+          retire: never,
+          issue: never,
+          mention: () => (no ? Effect.fail(new NoSession()) : Effect.void),
+          reply: never,
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      const step = yield* Effect.forkChild(w.turns.call(asks));
+      for (let i = 200; i > 0 && !step.pollUnsafe(); i--) yield* pass(1);
+      expect(step.pollUnsafe()).toEqual(Exit.succeed(!no));
+      const unstarted = [expect.objectContaining({ _tag: "refused", reference })];
+      expect(w.recorded).toEqual(no ? unstarted : []);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  { arbitrary: { runs: 8 } },
+);
+
+it.effect.prop(
   "H9 what the agent said last goes from the agents process to the project's rows, and a no of either is final",
   {
     given: every.issue,

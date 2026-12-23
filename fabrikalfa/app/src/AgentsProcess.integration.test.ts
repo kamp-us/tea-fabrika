@@ -25,6 +25,7 @@ const usual = {
   restarts: [1000, 1000, 1000, 1000, 1000],
   until: null,
   mention: false,
+  lacks: false,
 } satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
@@ -325,6 +326,25 @@ for (const [what, cut] of Object.entries(cuts))
       }).pipe(Effect.scoped),
     90_000,
   );
+
+it.live(
+  "Q1 a mention whose agent this computer cannot run says that it could not start, with no prompt and no cost",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents", { lacks: true });
+      const project = yield* w.open("project", { mention: true });
+      const line = JSON.stringify([["command", MENTIONS, "unstarted"]]);
+      yield* w.until("the line of the mention", () => JSON.stringify(w.room()) === line);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(JSON.stringify(w.room())).toBe(line);
+      expect(w.prompts()).toBe(0);
+      expect((yield* w.saved).told).toEqual(["refused"]);
+    }).pipe(Effect.scoped),
+  90_000,
+);
 
 it.live(
   "Q1 a person whom an agent's owner let in mentions it in a shared room, and gets its one answer there",

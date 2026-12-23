@@ -80,6 +80,8 @@ export const Order = Schema.fromJsonString(
      * else's, who let the person who asks use it, and the post is in the project's public room.
      */
     mention: Schema.Boolean,
+    /** The settings of the agents process do not name the harness that the agent was summoned with. */
+    lacks: Schema.Boolean,
   }),
 );
 /** The post that asks the agent. */
@@ -199,7 +201,7 @@ const kinds = (cause: Cause.Cause<unknown>) =>
 
 const agentsSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold }: typeof Order.Type,
+  { hold, lacks }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   if (hold)
@@ -221,7 +223,7 @@ const agentsSide = Effect.fnUntraced(function* (
     fill: () => Effect.void,
     unpublished: () => Effect.succeed("unread"),
     harnesses: {
-      first: {
+      [lacks ? "another" : "first"]: {
         harness: {
           start: Effect.fnUntraced(function* () {
             const lines = yield* Queue.unbounded<Uint8Array>();
