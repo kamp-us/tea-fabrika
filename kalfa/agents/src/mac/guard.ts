@@ -264,7 +264,8 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           ...caller,
           check: (sender: S, action: Parameters<typeof caller.check>[1]) =>
             Effect.flatMap(Effect.isSuccess(authorize(origin, "session")), (ok) =>
-              ok ? caller.check(sender, action) : Effect.succeed(false),
+              // `ready` is the job's, so the check of this very request is asked of the host.
+              ok ? host.open(origin).caller.check(sender, action) : Effect.succeed(false),
             ),
         },
       };
