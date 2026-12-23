@@ -99,7 +99,9 @@ const millis = (time: DateTime.Utc) => DateTime.toEpochMillis(time);
 /** The file holds each merge of its own stretch that GitHub knew of, once, every open one, and nothing else. */
 const isWhole = (saved: Snapshot, of: World) => {
   expect(plain({ open: saved.open })).toEqual(of.savedOpen());
-  expect(plain({ merged: saved.merged })).toEqual(of.saved(millis(saved.from), millis(saved.at)));
+  // What it knew is what GitHub knew when it was read, also when a later read only added to it.
+  const at = millis(saved.at);
+  expect(plain({ merged: saved.merged })).toEqual(of.saved(millis(saved.from), at, at));
 };
 
 const shape = (more: Partial<Shape>): Shape => ({
@@ -407,6 +409,102 @@ describe("R2 again, a list shorter than its count", () => {
           expect(file.tries.at(-1)?.failed).toContain("shorter");
         }
       }),
+  );
+});
+
+describe("R2 again, a gap that costs more than one read may spend", () => {
+  it.effect.prop(
+    "each read keeps what it paid for, no answer changes until the gap is closed, and then it is whole",
+    {
+      merges: Schema.Array(Merge).check(Schema.isMinLength(60), Schema.isMaxLength(120)),
+      hours: whole(30, 160),
+      mostPoints: whole(4, 7),
+    },
+    ({ merges, hours, mostPoints }) =>
+      Effect.gen(function* () {
+        // Merges come about every 80 minutes, so the gap is never empty.
+        const drawn = shape({
+          merges: merges.map((each) => ({ ...each, commits: 2, gap: 3000 + (each.gap % 3600) })),
+          cost: 1,
+          left: 1_000_000,
+        });
+        const of = world(drawn);
+        const first = START + DAY;
+        const { file: before } = yield* reads(of, first, { saved: Option.none(), from: START });
+
+        let clock = first + hours * HOUR;
+        let file = before;
+        let days = 0;
+        for (
+          let read = 0;
+          read < 12 && (read === 0 || file.tries.at(-1)?.failed !== null);
+          read++
+        ) {
+          const next = yield* reads(of, clock, {
+            saved: Option.some(file),
+            from: START,
+            limits: { ...plenty, mostPoints },
+          });
+          for (const each of next.files) {
+            isWhole(snapshotOf(each), of);
+          }
+          file = next.file;
+          if (file.tries.at(-1)?.failed !== null) {
+            // The gap is not closed, so the answer is the one from before, open list and all.
+            expect(content(file)).toEqual(content(before));
+            const ahead = Option.getOrThrow(snapshotOf(file).ahead);
+            const reached = (millis(ahead.to) - first) / DAY;
+            expect(reached).toBeGreaterThan(days);
+            days = reached;
+          }
+          clock += 2 * HOUR;
+        }
+        clock -= 2 * HOUR;
+
+        const once = yield* reads(world(drawn), clock, { saved: Option.none(), from: START });
+        expect(file.tries.at(-1)?.failed).toBeNull();
+        expect(content(file)).toEqual(content(once.file));
+        expect(Option.isNone(snapshotOf(file).ahead)).toBe(true);
+      }),
+    check,
+  );
+
+  it.effect("pinned: progress counts toward the 7 days, and a longer gap starts again", () =>
+    Effect.gen(function* () {
+      const merges = Array.from({ length: 200 }, () => ({
+        gap: 5000,
+        open: 1000,
+        lag: 0,
+        answer: "none" as const,
+        reason: "manual" as const,
+        ticket: false,
+        commits: 2 as const,
+      }));
+      const of = world(shape({ merges, cost: 1 }));
+      const { file } = yield* reads(of, START + DAY, { saved: Option.none(), from: START });
+      const some = yield* reads(of, START + 7 * DAY, {
+        saved: Option.some(file),
+        from: START,
+        limits: { ...plenty, mostPoints: 3 },
+      });
+      const { to } = Option.getOrThrow(snapshotOf(some.file).ahead);
+      expect(millis(to)).toBe(START + 4 * DAY - HOUR);
+
+      // Nine days after the last whole read, and six after what was read ahead: it goes on from there.
+      const on = yield* reads(of, START + 10 * DAY, { saved: Option.some(some.file), from: START });
+      expect(on.files.map((each) => millis(snapshotOf(each).from))).toEqual(
+        on.files.map(() => START),
+      );
+      isWhole(snapshotOf(on.file), of);
+
+      // Without it the newest day comes first, and the older days one by one.
+      const again = yield* reads(of, START + 10 * DAY, { saved: Option.some(file), from: START });
+      expect(again.files.slice(0, 2).map((each) => millis(snapshotOf(each).from))).toEqual([
+        START + 9 * DAY,
+        START + 8 * DAY,
+      ]);
+      expect(content(again.file)).toEqual(content(on.file));
+    }),
   );
 });
 

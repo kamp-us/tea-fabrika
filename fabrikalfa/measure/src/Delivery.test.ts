@@ -8,6 +8,7 @@ import { afterEach, vi } from "vitest";
 import { answer, GAPS, PARTS } from "./Delivery.ts";
 import { known, type Merged, Snapshot, unknown } from "./Snapshot.ts";
 import {
+  answered,
   at,
   build,
   Chain,
@@ -39,7 +40,8 @@ const only = (row: Merged) => {
 const lived = (life: typeof Life.Type, opened: number) => {
   const told = tell(life, opened);
   const row = merged(1, opened, opened + told.length, {
-    events: known(told.events),
+    answers: known(told.answers),
+    queue: known(told.queue),
     checked: known({ seenFrom: Option.none(), ran: told.ran }),
   });
   return { told, row };
@@ -64,7 +66,7 @@ describe("D1, the parts add up to opened to merged", () => {
 
       // The totals over all pull requests are the same numbers, and the shares are of the whole.
       for (const { part, minutes, share, n } of all.parts) {
-        expect(seconds(minutes)).toBe(told.parts[part]);
+        expect(seconds(minutes ?? Number.NaN)).toBe(told.parts[part]);
         expect(n).toBe(told.parts[part] > 0 ? 1 : 0);
         expect(share).toEqual(
           told.length === 0 ? null : expect.closeTo(told.parts[part] / told.length, 4),
@@ -133,8 +135,8 @@ describe("D2, queue time is the sum of all tries", () => {
       expect(all.queue.tries).toBe(told.tries.length);
 
       const left = told.tries.filter(({ ended }) => ended !== "merged");
-      expect(all.queue.left.reduce((sum, { count }) => sum + count, 0)).toBe(left.length);
-      for (const { reason, count, pullRequests } of all.queue.left) {
+      expect(all.queue.left?.reduce((sum, { count }) => sum + count, 0)).toBe(left.length);
+      for (const { reason, count, pullRequests } of all.queue.left ?? []) {
         expect(count).toBe(left.filter(({ ended }) => ended === reason).length);
         expect(pullRequests).toEqual([1]);
       }
@@ -148,7 +150,10 @@ describe("D4, unknown is counted as unknown", () => {
     seconds: Seconds,
     queue: Seconds,
     wait: Seconds,
+    answers: Schema.Boolean,
+    /** Whether GitHub gave the queue's events whole. */
     events: Schema.Boolean,
+    link: Schema.Boolean,
     checked: Schema.Boolean,
     build: Schema.Boolean,
     closes: Schema.Boolean,
@@ -160,19 +165,22 @@ describe("D4, unknown is counted as unknown", () => {
     ({ rows }) => {
       const list = rows.map((row, index) =>
         merged(index + 1, 0, row.queue + row.seconds, {
-          events: row.events
+          answers: row.answers ? known([]) : unknown("over 100 comments"),
+          queue: row.events
             ? known([
                 { _tag: "Queued", at: at(row.seconds) },
                 { _tag: "Left", at: at(row.queue + row.seconds), reason: "merged" },
               ])
-            : unknown("over 100 comments"),
+            : unknown("over 100 queue events"),
           checked: row.checked
             ? known({ seenFrom: Option.none(), ran: [] })
             : unknown("over 60 checks"),
           build: row.build
             ? known(build([{ wait: row.wait, run: 5, beside: false, early: 1 }], 0))
             : unknown("no queue build"),
-          closes: row.closes ? known([]) : unknown("over 25 links"),
+          closes: row.closes
+            ? known(row.link ? [ticket(1000 + index)] : [])
+            : unknown("over 25 links"),
         }),
       );
       const all = answer(snapshot({ merged: list }), everything);
@@ -202,10 +210,45 @@ describe("D4, unknown is counted as unknown", () => {
       }
 
       // No review answer ever came here, so what the checks did decides no part: only the events do.
-      expect(gap(all, GAPS.parts)?.pullRequests).toEqual(numbers((row) => !row.events));
+      expect(gap(all, GAPS.parts)?.pullRequests).toEqual(
+        numbers((row) => !row.events || !row.answers),
+      );
+      expect(gap(all, GAPS.tries)?.pullRequests).toEqual(numbers((row) => !row.events));
       expect(gap(all, GAPS.machineWait)?.pullRequests).toEqual(numbers((row) => !row.build));
       expect(gap(all, GAPS.tickets)?.pullRequests).toEqual(numbers((row) => !row.closes));
-      expect(gap(all, GAPS.noTicket)?.pullRequests).toEqual(numbers((row) => row.closes));
+      expect(gap(all, GAPS.noTicket)?.pullRequests).toEqual(
+        numbers((row) => row.closes && !row.link),
+      );
+
+      // A total rests on what is known. When there are pull requests and nothing is known, it is null and never 0.
+      const resting = <A>(keep: (row: typeof Row.Type) => boolean, value: A) =>
+        rows.length > 0 && !rows.some(keep) ? null : value;
+      const linked = rows.filter((row) => row.closes && row.link).length;
+      expect(all.queue.tries).toBe(
+        resting((row) => row.events, rows.filter((row) => row.events).length),
+      );
+      expect(all.queue.left).toEqual(resting((row) => row.events, []));
+      expect(all.tickets.links).toBe(resting((row) => row.closes, linked));
+      expect(all.tickets.closed).toEqual(resting((row) => row.closes, []));
+      const whole = rows.filter((row) => row.events && row.answers);
+      for (const { part, minutes, n } of all.parts) {
+        const times = whole.map((row) =>
+          part === "in-the-queue"
+            ? row.queue
+            : part === "before-the-first-answer"
+              ? row.seconds
+              : 0,
+        );
+        expect(minutes === null ? null : seconds(minutes)).toBe(
+          resting(
+            (row) => row.events && row.answers,
+            times.reduce((sum, each) => sum + each, 0),
+          ),
+        );
+        expect(n).toBe(
+          resting((row) => row.events && row.answers, times.filter((each) => each > 0).length),
+        );
+      }
       for (const each of all.unknown) {
         expect(each.count).toBe(each.pullRequests.length);
       }
@@ -213,6 +256,59 @@ describe("D4, unknown is counted as unknown", () => {
     },
     check,
   );
+
+  it("pinned: every list cut short gives null and a named gap, and a queue list alone is enough for the tries", () => {
+    const tried = known([
+      { _tag: "Queued", at: at(10) },
+      { _tag: "Left", at: at(20), reason: "conflict" },
+      { _tag: "Queued", at: at(30) },
+    ] as const);
+    const cut = unknown("cut");
+    const nothing = answer(
+      snapshot({ merged: [merged(1, 0, 40, { answers: cut, queue: cut, closes: cut })] }),
+      everything,
+    );
+    expect(nothing.queue).toMatchObject({ tries: null, left: null });
+    expect(nothing.tickets).toMatchObject({ links: null, closed: null });
+    expect(nothing.parts.map(({ minutes, share, n }) => [minutes, share, n])).toEqual(
+      PARTS.map(() => [null, null, null]),
+    );
+
+    // Only the comments were cut: the parts are unknown, and both tries are known.
+    const { all, first } = only(merged(1, 0, 40, { answers: cut, queue: tried }));
+    expect(first).toMatchObject({ parts: null, answers: null });
+    expect(first.tries).toHaveLength(2);
+    expect(all.queue.tries).toBe(2);
+    expect(all.queue.left).toEqual([{ reason: "conflict", count: 1, pullRequests: [1] }]);
+    expect(gap(all, GAPS.tries)?.count).toBe(0);
+    expect(gap(all, GAPS.parts)?.pullRequests).toEqual([1]);
+  });
+
+  it("pinned: with nothing merged the totals are 0, since nothing is unknown", () => {
+    const none = answer(snapshot(), everything);
+    expect(none.queue).toMatchObject({ tries: 0, left: [] });
+    expect(none.tickets).toMatchObject({ links: 0, closed: [] });
+    expect(none.parts.every(({ minutes, n }) => minutes === 0 && n === 0)).toBe(true);
+  });
+
+  it("pinned: a review answer that does not say which commit it read is counted, merged or open", () => {
+    const named = Option.some("7e09be5");
+    const all = answer(
+      snapshot({
+        merged: [
+          merged(1, 0, 40, {
+            answers: known([answered(1, "changes"), answered(2, "merge-ready")]),
+          }),
+          merged(2, 0, 40, { answers: known([answered(1, "changes", named)]) }),
+        ],
+      }),
+      everything,
+    );
+    expect(gap(all, GAPS.commit)).toMatchObject({ count: 1, pullRequests: [1] });
+    expect(
+      all.merged.pullRequests.map(({ answers }) => answers?.map(({ commit }) => commit)),
+    ).toEqual([[null, null], ["7e09be5"]]);
+  });
 });
 
 describe("D5, a window holds its start and not its end", () => {
@@ -309,7 +405,7 @@ describe("D6, tickets a merge closed", () => {
       const fits = !open && completed && after >= 0 && after <= 120;
 
       expect(
-        all.tickets.closed.map((each) => [each.number, each.by, seconds(each.minutes)]),
+        all.tickets.closed?.map((each) => [each.number, each.by, seconds(each.minutes)]),
       ).toEqual(fits ? [[9, 1, time - filed]] : []);
       expect(all.tickets.filedToMerged.n).toBe(fits ? 1 : 0);
       expect(all.tickets.links).toBe(1);
@@ -337,7 +433,7 @@ describe("D7, machine wait", () => {
 // Three real pull requests, trimmed to times, reasons and links. The parts were worked out by hand from GitHub's pages.
 describe("D8, three real pull requests", () => {
   const url = (number: number) => `https://github.com/kamp-us/tea-fabrika/pull/${number}`;
-  const answered = (time: string, says: string) => ({
+  const said = (time: string, says: string) => ({
     _tag: "Answered",
     at: time,
     says,
@@ -350,7 +446,8 @@ describe("D8, three real pull requests", () => {
     number: number,
     openedAt: string,
     mergedAt: string,
-    events: ReadonlyArray<unknown>,
+    answers: ReadonlyArray<unknown>,
+    queue: ReadonlyArray<unknown>,
     ran: ReadonlyArray<readonly [string, string]>,
   ) => ({
     number,
@@ -358,7 +455,8 @@ describe("D8, three real pull requests", () => {
     url: url(number),
     openedAt,
     mergedAt,
-    events: { _tag: "Known", value: events },
+    answers: { _tag: "Known", value: answers },
+    queue: { _tag: "Known", value: queue },
     checked: {
       _tag: "Known",
       value: { seenFrom: null, ran: ran.map(([from, to]) => ({ from, to })) },
@@ -376,14 +474,14 @@ describe("D8, three real pull requests", () => {
     required: ["ci-required", "gitleaks"],
     tries: [{ at: "2026-12-23T08:00:00Z", points: 1, failed: null }],
     open: [],
+    ahead: null,
     merged: [
       row(
         4510,
         "2026-12-23T04:14:08Z",
         "2026-12-23T05:54:24Z",
+        [said("2026-12-23T04:14:29Z", "changes"), said("2026-12-23T04:14:30Z", "merge-ready")],
         [
-          answered("2026-12-23T04:14:29Z", "changes"),
-          answered("2026-12-23T04:14:30Z", "merge-ready"),
           queued("2026-12-23T04:28:45Z"),
           left("2026-12-23T04:52:51Z", "failed-checks"),
           queued("2026-12-23T05:05:52Z"),
@@ -401,9 +499,11 @@ describe("D8, three real pull requests", () => {
         "2026-12-23T03:05:51Z",
         "2026-12-23T06:12:05Z",
         [
-          answered("2026-12-23T03:13:11Z", "changes"),
-          answered("2026-12-23T04:26:37Z", "merge-ready"),
-          answered("2026-12-23T04:38:00Z", "merge-ready"),
+          said("2026-12-23T03:13:11Z", "changes"),
+          said("2026-12-23T04:26:37Z", "merge-ready"),
+          said("2026-12-23T04:38:00Z", "merge-ready"),
+        ],
+        [
           queued("2026-12-23T05:08:36Z"),
           left("2026-12-23T05:15:11Z", "by-hand"),
           queued("2026-12-23T05:26:14Z"),
@@ -421,9 +521,8 @@ describe("D8, three real pull requests", () => {
         4361,
         "2026-12-22T18:10:00Z",
         "2026-12-22T21:55:04Z",
+        [said("2026-12-22T18:20:17Z", "merge-ready"), said("2026-12-22T20:11:58Z", "merge-ready")],
         [
-          answered("2026-12-22T18:20:17Z", "merge-ready"),
-          answered("2026-12-22T20:11:58Z", "merge-ready"),
           queued("2026-12-22T20:51:52Z"),
           left("2026-12-22T21:07:23Z", "failed-checks"),
           queued("2026-12-22T21:40:31Z"),
@@ -462,7 +561,7 @@ describe("D8, three real pull requests", () => {
     const saved = Schema.decodeUnknownSync(Snapshot)(real);
     const { parts } = answer(saved, { _tag: "Last", span: "24h" });
 
-    expect(parts.map(({ minutes }) => seconds(minutes))).toEqual([
+    expect(parts.map(({ minutes }) => seconds(minutes ?? Number.NaN))).toEqual([
       1078, 4407, 5817, 6652, 9069, 3671,
     ]);
   });

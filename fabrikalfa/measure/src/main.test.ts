@@ -280,6 +280,53 @@ describe("C1, the command", () => {
     }),
   );
 
+  it.effect("pinned: it advises --refresh only when that would read more", () =>
+    Effect.gen(function* () {
+      const mine = computer(twelve);
+      const ask = (clock: number, ...args: ReadonlyArray<string>) =>
+        mine.run(clock, "delivery", "--json", ...args);
+      yield* ask(NOW, "--refresh");
+
+      // The file holds a day, and GitHub has the rest.
+      const older = yield* ask(NOW, "--window", "7d");
+      expect(older.err).toContain("not the whole window");
+      expect(older.err).toContain("Add --refresh");
+      const newer = yield* ask(NOW + DAY, "--from", "2026-12-11", "--to", "2026-12-13");
+      expect(newer.err).toContain("Add --refresh");
+
+      // Right after a read, asking for one is no help.
+      const future = yield* ask(
+        NOW + DAY,
+        "--refresh",
+        "--from",
+        "2026-12-12",
+        "--to",
+        "2027-01-01",
+      );
+      expect(future.err).toContain("not the whole window");
+      expect(future.err).not.toContain("--refresh");
+      mine.state.answer = "no network";
+      const failed = yield* ask(
+        NOW + 2 * DAY,
+        "--refresh",
+        "--from",
+        "2026-12-12",
+        "--to",
+        "2026-12-14",
+      );
+      expect(failed.err).toContain("not the whole window");
+      expect(failed.err).not.toContain("--refresh");
+      mine.state.answer = "good";
+
+      // Before the days that are kept there is nothing to read, whatever is asked.
+      yield* ask(NOW + 2 * DAY, "--refresh", "--from", "2026-11-01", "--to", "2026-12-14");
+      const gone = yield* ask(NOW + 2 * DAY, "--from", "2026-11-01", "--to", "2026-12-12");
+      expect(gone.err).toContain("not the whole window");
+      expect(gone.err).toContain("measure.keep");
+      expect(gone.err).not.toContain("--refresh");
+    }),
+  );
+
   it.effect("pinned: one answer is the only thing on standard output", () =>
     Effect.gen(function* () {
       const mine = computer(twelve);

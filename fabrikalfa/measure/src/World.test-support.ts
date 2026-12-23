@@ -217,10 +217,10 @@ const rowOf = (merge: Merge, number: number, mergedAt: number): Row => {
       url,
       openedAt: iso(opened),
       mergedAt: iso(mergedAt),
-      events: {
+      answers: {
         _tag: "Known",
-        value: [
-          ...(answered === undefined
+        value:
+          answered === undefined
             ? []
             : [
                 {
@@ -230,7 +230,11 @@ const rowOf = (merge: Merge, number: number, mergedAt: number): Row => {
                   commit: HEAD,
                   url: `${url}#issuecomment-${first}`,
                 },
-              ]),
+              ],
+      },
+      queue: {
+        _tag: "Known",
+        value: [
           { _tag: "Queued", at: iso(second) },
           { _tag: "Left", at: iso(third), reason },
           { _tag: "Queued", at: iso(fourth) },
@@ -381,6 +385,12 @@ export interface Shape {
   readonly twice?: boolean;
   /** Pages above this size are refused as too large. */
   readonly largest?: number;
+  /** Changes what GitHub sends for each open or merged pull request, or for each commit, before it leaves. */
+  readonly change?: {
+    readonly open?: (raw: Schema.JsonObject) => Schema.JsonObject;
+    readonly merged?: (raw: Schema.JsonObject) => Schema.JsonObject;
+    readonly commit?: (raw: Schema.JsonObject) => Schema.JsonObject;
+  };
   /** How many times GitHub answers "unknown" about conflicts before it knows. */
   readonly unsure?: number;
 }
@@ -416,10 +426,15 @@ export const world = (shape: Shape) => {
       ? { data: null, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED", message: MARK }] }
       : undefined;
 
-  const mergedBetween = (from: number, to: number) =>
-    rows.filter(
-      (each) => each.mergedAt >= from && each.mergedAt < to && each.seenAt <= state.clock,
-    );
+  const mergedBetween = (from: number, to: number, known = state.clock) =>
+    rows.filter((each) => each.mergedAt >= from && each.mergedAt < to && each.seenAt <= known);
+
+  const same = (raw: Schema.JsonObject) => raw;
+  const {
+    open: openAs = same,
+    merged: mergedAs = same,
+    commit: commitAs = same,
+  } = shape.change ?? {};
 
   const openRows = () =>
     Arr.makeBy(shape.open, (index) =>
@@ -458,7 +473,7 @@ export const world = (shape: Shape) => {
           search: {
             issueCount: found.length,
             ...slice(
-              found.map(({ raw }) => raw),
+              found.map(({ raw }) => mergedAs(raw)),
               first,
               after,
             ),
@@ -484,7 +499,7 @@ export const world = (shape: Shape) => {
             pullRequests: {
               totalCount: all.length,
               ...slice(
-                all.map(({ raw }) => raw),
+                all.map(({ raw }) => openAs(raw)),
                 first,
                 after,
               ),
@@ -510,7 +525,7 @@ export const world = (shape: Shape) => {
             commits: {
               totalCount: all.length,
               pageInfo: { hasPreviousPage: start > 0, startCursor: `${start}` },
-              nodes: all.slice(start, end),
+              nodes: all.slice(start, end).map(commitAs),
             },
           },
         },
@@ -546,9 +561,9 @@ export const world = (shape: Shape) => {
   return {
     state,
     layer,
-    /** The rows of every merge in a stretch that GitHub knows of by now. */
-    saved: (from: number, to: number): ReadonlyArray<Schema.Json> =>
-      mergedBetween(from, to)
+    /** The rows of every merge in a stretch that GitHub knew of at a time, by default now. */
+    saved: (from: number, to: number, known?: number): ReadonlyArray<Schema.Json> =>
+      mergedBetween(from, to, known)
         .toSorted((a, b) => a.mergedAt - b.mergedAt || a.number - b.number)
         .map((each) => each.saved),
     savedOpen: (): ReadonlyArray<Schema.Json> => openRows().map((each) => each.saved),

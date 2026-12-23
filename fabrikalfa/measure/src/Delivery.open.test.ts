@@ -27,7 +27,14 @@ const Facts = Schema.Struct({
   draft: Schema.Boolean,
   autoMerge: Schema.Boolean,
   conflict: Schema.Literals(["yes", "no", "unknown"]),
-  says: Schema.Literals(["merge-ready", "changes", "older only", "names none", "no answer"]),
+  says: Schema.Literals([
+    "merge-ready",
+    "changes",
+    "older only",
+    "names none",
+    "then names none",
+    "no answer",
+  ]),
   required: Schema.Literals(["passed", "skipped", "failed", "running", "waiting", "not there"]),
   otherFailed: Schema.Boolean,
 });
@@ -49,11 +56,17 @@ const pull = (facts: Facts, queued: boolean): Open => {
         ? old
         : facts.says === "names none"
           ? [...old, answered(start + 3 + facts.answered, "merge-ready")]
-          : [
-              ...old,
-              answered(start, facts.says === "changes" ? "merge-ready" : "changes", newest),
-              answered(start + 1 + facts.answered, facts.says, newest),
-            ];
+          : facts.says === "then names none"
+            ? [
+                ...old,
+                answered(start, facts.draft ? "changes" : "merge-ready", newest),
+                answered(start + 1 + facts.answered, facts.otherFailed ? "changes" : "merge-ready"),
+              ]
+            : [
+                ...old,
+                answered(start, facts.says === "changes" ? "merge-ready" : "changes", newest),
+                answered(start + 1 + facts.answered, facts.says, newest),
+              ];
   const gate: ReadonlyArray<Check> =
     facts.required === "not there"
       ? []
@@ -205,6 +218,12 @@ const rules: ReadonlyArray<{
     since: () => null,
   },
   {
+    name: "6: a later answer that names no commit may be about the newest one",
+    fix: (facts) => ({ ...facts, ...clear, says: "then names none" }),
+    gives: "unknown",
+    since: () => null,
+  },
+  {
     name: "7: all clear, and auto-merge is on",
     fix: (facts) => ({ ...facts, ...clear, autoMerge: true }),
     gives: "queue",
@@ -238,6 +257,10 @@ describe("D3, what an open pull request waits for", () => {
         ]);
         const missing = (what: string) =>
           all.unknown.find((each) => each.what === what)?.pullRequests;
+        // Counted whatever the rule: a reader sees that an answer could not be placed.
+        expect(missing(GAPS.commit)).toEqual(
+          facts.says === "names none" || facts.says === "then names none" ? [5] : [],
+        );
         expect(missing(GAPS.waitsFor)).toEqual(gives === "unknown" ? [5] : []);
         expect(missing(GAPS.since)).toEqual(time === null && gives !== "unknown" ? [5] : []);
       },

@@ -7,10 +7,10 @@ import {
   type Answered,
   type Build,
   type Ending,
-  type Event,
   type Job,
   known,
   type Merged,
+  type QueueEvent,
   type Snapshot,
   type Ticket,
 } from "./Snapshot.ts";
@@ -52,7 +52,8 @@ interface TryTold {
 }
 
 interface Told {
-  readonly events: ReadonlyArray<Event>;
+  readonly answers: ReadonlyArray<Answered>;
+  readonly queue: ReadonlyArray<QueueEvent>;
   readonly ran: ReadonlyArray<{ readonly from: DateTime.Utc; readonly to: DateTime.Utc }>;
   /** Seconds in each part. */
   readonly parts: Readonly<Record<Part, number>>;
@@ -85,8 +86,8 @@ export const tell = (life: Life, opened: number): Told => {
     "in-the-queue": 0,
     "out-of-the-queue": 0,
   };
-  const answers: Array<Event> = [];
-  const queue: Array<Event> = [];
+  const answers: Array<Answered> = [];
+  const queue: Array<QueueEvent> = [];
   const ran: Array<{ from: DateTime.Utc; to: DateTime.Utc }> = [];
   const tries: Array<TryTold> = [];
   let firstReviewed = Option.none<number>();
@@ -152,7 +153,8 @@ export const tell = (life: Life, opened: number): Told => {
   answers.push(answered(now + 60, "changes"));
 
   return {
-    events: [...answers, ...queue],
+    answers,
+    queue,
     ran: ran.toReversed(),
     parts,
     tries,
@@ -173,7 +175,8 @@ export const merged = (
   url: `https://github.com/o/r/pull/${number}`,
   openedAt: at(opened),
   mergedAt: at(mergedAt),
-  events: known([]),
+  answers: known([]),
+  queue: known([]),
   checked: known({ seenFrom: Option.none(), ran: [] }),
   closes: known([]),
   build: known({ url: "https://github.com/o/r/actions/runs/1", createdAt: at(opened), jobs: [] }),
@@ -193,6 +196,7 @@ export const snapshot = (more: Partial<Snapshot> = {}): Snapshot => ({
   merged: [],
   open: [],
   tries: [{ at: at(END), points: 9, failed: null }],
+  ahead: Option.none(),
   ...more,
 });
 
