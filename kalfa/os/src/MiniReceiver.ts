@@ -11,9 +11,8 @@ import type { Applied } from "./AccessSetup.ts";
 import { Computer } from "./Computer.ts";
 import { type Binding } from "./Gateway.ts";
 import { settings } from "./HostSettings.ts";
-import { interpreter } from "./InstalledBindings.ts";
 import { pin, saved, Setup } from "./MiniMember.ts";
-import { openWith, roomsOf, type Runner } from "./node.ts";
+import { openWith, type Runner } from "./node.ts";
 import { OpenFailed } from "./OpenFailed.ts";
 import { type Prepared as Laptop } from "./Preparation.ts";
 import { remember } from "./programs/Root.ts";
@@ -23,7 +22,6 @@ import type { ProjectPlace } from "./ProjectSetup.ts";
 import { localDoor, type routing } from "./Routing.ts";
 import { type Call, type Owner } from "./RoutingLedger.ts";
 import { evidence, keyOf, verify } from "./Send.ts";
-import { Tree } from "./Tree.ts";
 import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
@@ -106,49 +104,38 @@ const own = (ledger: Ledger["Service"], sender: Sender) =>
 /** Opens the project computer's project in its folder, under this computer's settings, and the programs of its start file with it. */
 export const host = Effect.fnUntraced(function* (
   computer: typeof Computer.cases.project.Type,
-  sender: typeof Sender.cases.command.Type,
+  sender: Sender,
   folder: string,
   start?: {
     readonly prepared: Prepared<ProjectPlace>;
     readonly place: ProjectPlace;
     readonly access: Applied;
-    /** The start file, whose names say what the packs' scripts mean by a role. */
-    readonly source: string;
   },
 ) {
   let ledger: Ledger["Service"] | undefined;
   let refused: ProjectRefused | undefined;
   const { messageBytes, recoverAfter } = yield* settings;
-  const file = join(folder, "history.db");
-  const rooms = roomsOf({ file, computer, sender });
-  const installation =
-    start &&
-    (yield* rooms.closed(
-      start.prepared.withScripts({ interpreter: yield* interpreter, source: start.source }),
-    ));
   const { gateway, startup } = yield* openWith(
     {
       computer,
-      file,
+      file: join(folder, "history.db"),
       messageBytes,
       recover: recoverAfter,
       authorityHome: join(folder, "authorities"),
       senders: [sender],
       programs: [],
-      ...(start && installation
+      ...(start
         ? {
             access: start.access,
             admissions: start.prepared.admissions,
-            startup: { installation, grants: withoutActions },
+            startup: { installation: start.prepared.installation, grants: withoutActions },
           }
         : {}),
     },
     (opened) => {
       ledger = opened.ledger;
       if (!start) return Effect.succeed(Context.empty());
-      rooms.follow(opened.ledger);
       return start.prepared.install(start.place, opened).pipe(
-        Effect.map(Context.add(Tree, rooms.tree)),
         Effect.catchTag("ProjectRefused", (error) => {
           refused = error;
           return new OpenFailed({ reason: "program" });

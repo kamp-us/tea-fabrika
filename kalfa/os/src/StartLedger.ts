@@ -378,32 +378,6 @@ export function book(tx: Transaction, host: Host) {
 }
 
 /**
- * The programs that the project's processes hold, as the start history tells them, each by its registration. `names` has the last one the
- * project started under each name, which keeps the name whatever the start file says now. `jobs` has every running job of a script, with
- * the programs that it took for its roles. A `with` may have chosen them, so they say nothing about any other job.
- */
-export function heldPrograms(tx: Transaction) {
-  const names = new Map<string, string>();
-  const jobs: { readonly script: string; readonly roles: ReadonlyMap<string, string> }[] = [];
-  for (const { body } of unwrap(rows(tx, startup))) {
-    const { record } = unwrap(decode(body));
-    if (!Record.guards.confirmed(record)) continue;
-    const { name, id, program, bindings, launch } = record.start;
-    names.set(name, program);
-    const { holder, life } = registration(tx, name, id);
-    // Only a script's job has a saved launch.
-    if (!launch || holder?.id !== id || life.closing) continue;
-    // A provider was started before the job that it is bound to.
-    const roles = bindings.flatMap(({ role, name }) => {
-      const provider = names.get(name);
-      return provider ? [[role, provider] as const] : [];
-    });
-    jobs.push({ script: program, roles: new Map(roles) });
-  }
-  return { names, jobs };
-}
-
-/**
  * Whether a script may count on the project for this name, from the start history alone: the start file read last has a
  * `summon` line for it, and no other process holds the name. A process that is down still counts, since a run waits for it.
  */

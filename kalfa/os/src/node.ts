@@ -2,7 +2,7 @@
 import { dirname } from "node:path";
 
 import { type AgentId, Sender } from "@kalfa/identity";
-import { Door, StartRefused, Target, TreeRefused } from "@kalfa/kernel";
+import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Journal, Process, Program, type Supervisor } from "@kalfa/program";
@@ -48,14 +48,12 @@ import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
 import { Publications } from "./Publications.ts";
-import { reader } from "./Read.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
 import { AgentClaim, type StartupHost } from "./Start.ts";
-import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
 
@@ -373,79 +371,31 @@ const isSame = (
   applied.revision === last?.revision &&
   applied.digest === last.digest;
 
-/** A project that no host has open, and the person who set it up. */
-interface Closed {
-  readonly file: string;
-  readonly computer: typeof Computer.cases.project.Type;
-  readonly sender: typeof Sender.cases.command.Type;
-}
-/** The closed project's ledger, with the rules of its rooms. It holds the project's file while its scope is open. */
-const closedLedger = Effect.fnUntraced(function* ({ file, computer, sender }: Closed) {
-  const store = Sqlite.fromNodeSqlite(yield* acquire(file));
-  const tree = treeAdmissions(computer.project, sender.key);
-  return yield* Ledger.pipe(
-    Effect.provide(Sqlite.layer(store, defaults, tree.list).pipe(Layer.provide(tree.layer))),
-    Effect.mapError(failed("storage")),
-  );
-});
 /**
  * Makes the project's rooms and rights what its approved file says, before it opens. `openWith` takes the answer. It
  * holds the project's file while it runs, so no host of the project is open.
  */
 export const setUp = Effect.fn("os.node.setUp")(function* ({
-  approved,
-  installed,
-  ...closed
-}: Closed & {
+  file,
+  computer: { project },
+  sender,
+  ...given
+}: {
+  readonly file: string;
+  readonly computer: typeof Computer.cases.project.Type;
+  readonly sender: typeof Sender.cases.command.Type;
   readonly approved: Parameters<typeof applyAccess>[1]["file"];
   readonly installed: Parameters<typeof applyAccess>[1]["installed"];
 }) {
-  const ledger = yield* closedLedger(closed);
-  const { sender, computer } = closed;
-  return yield* applyAccess(ledger, {
-    file: approved,
-    project: computer.project,
-    sender,
-    installed,
-  });
+  const store = Sqlite.fromNodeSqlite(yield* acquire(file));
+  const tree = treeAdmissions(project, sender.key);
+  const ledger = yield* Ledger.pipe(
+    Effect.provide(Sqlite.layer(store, defaults, tree.list).pipe(Layer.provide(tree.layer))),
+    Effect.mapError(failed("storage")),
+  );
+  const { approved, installed } = given;
+  return yield* applyAccess(ledger, { file: approved, project, sender, installed });
 }, Effect.scoped);
-
-/**
- * One project's rooms as the person who set it up reads them. A script keeps the tree it was loaded with, before the project
- * opens, and its jobs read that same tree on the open host. So this one tree reads the project's file first, and the host after.
- */
-export const roomsOf = (closed: Closed) => {
-  const { computer, sender } = closed;
-  let now: Ledger["Service"] | undefined;
-  const look = <A>(ask: (tree: Tree["Service"]) => Effect.Effect<A, TreeRefused>) =>
-    Effect.suspend(() =>
-      now
-        ? ask(reader(now, computer.project, computer.place, [sender]))
-        : Effect.fail(new TreeRefused({ reason: "unavailable" })),
-    );
-  const tree = Tree.of({
-    open: (path) => look((rooms) => rooms.open(path)),
-    resume: (read) => look((rooms) => rooms.resume(read)),
-    check: (room, access) => look((rooms) => rooms.check(room, access)),
-  });
-  return {
-    tree,
-    /** Runs this on the closed project, whose file it holds meanwhile. It may read the project's ledger. */
-    closed: <A, E, R>(work: Effect.Effect<A, E, R>) =>
-      Effect.flatMap(closedLedger(closed), (ledger) => {
-        now = ledger;
-        return Effect.provideService(work, Ledger, ledger);
-      }).pipe(
-        Effect.ensuring(Effect.sync(() => (now = undefined))),
-        Effect.provideService(Tree, tree),
-        Effect.scoped,
-      ),
-    /** From here on the tree reads the open host. */
-    follow: (ledger: Ledger["Service"]) => {
-      now = ledger;
-    },
-  };
-};
 
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,

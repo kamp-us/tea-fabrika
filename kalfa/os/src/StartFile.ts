@@ -3,10 +3,9 @@ import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import type { OpenFailed } from "./OpenFailed.ts";
 import { installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
@@ -27,7 +26,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   readonly changes: ReadonlyArray<typeof TreeChange.cases.added.Type>;
   readonly direct: readonly Direct[];
   readonly packs: readonly ReturnType<typeof mount>[];
-  readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused | OpenFailed>;
+  readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused>;
   readonly restart: ProcessLedger.Restart;
 }) {
   const { restart } = options;
@@ -38,7 +37,6 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   const versions = new Map<Program.Any, string>();
   const natives = new Map<string, Program.Any>();
   const scripts = new Map<string, { plan: Plan; room: string; version: ProgramVersion }>();
-  const refused = new Map<string, { room: string; version: ProgramVersion }>();
   const packs = options.packs.map(installed);
   const changes = [...options.changes, ...options.packs.flatMap((p) => p.changes)];
   for (const change of changes) yield* Effect.fromResult(tree.apply(change));
@@ -63,13 +61,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
         if (checked.load) return yield* checked.load;
         if (!options.script) return;
         const file = { path, version, room, reading: checked.detail.reading };
-        const plan = yield* options
-          .script(file)
-          .pipe(
-            Effect.tapErrorTag("PackRefused", () =>
-              Effect.sync(() => refused.set(path, { room, version })),
-            ),
-          );
+        const plan = yield* options.script(file);
         if (
           plan.registration !== path ||
           plan.version !== version ||
@@ -90,10 +82,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
         if (bound.load) return yield* bound.load;
       }
     });
-    // A program that cannot be read is left out. A project that cannot be read stops everything.
-    const loaded = yield* load.pipe(
-      Effect.catchTag("PackRefused", () => Effect.succeed(undefined)),
-    );
+    const loaded = Option.getOrUndefined(yield* Effect.option(load));
     if (!loaded || loaded.name !== path || loaded.version !== version) continue;
     natives.set(path, loaded.program);
     const program = loaded.supervise({ restart });
@@ -107,14 +96,6 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     prepared.add(executable);
     entries.set(path, executable);
   }
-  // A script may load only with the programs that its caller's job took. The caller needs it, so it is installed as the caller loaded it.
-  // The loop also visits what it adds, so a script further down is found too.
-  for (const { plan } of scripts.values())
-    for (const [path, imported] of plan.imports) {
-      const at = refused.get(path);
-      if (at && "spec" in imported && !scripts.has(path))
-        scripts.set(path, { ...at, plan: imported });
-    }
   // Each prepared root has a private runner for every imported script. Link from
   // the leaves up so the registry, startup and nested launches all use one runner.
   const link = (path: string): Plan | undefined => {
@@ -126,11 +107,11 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     for (const [key, imported] of plan.imports) {
       if ("spec" in imported) {
         const installed = link(key);
-        // The two may mean other programs by a role. A called script's runner takes the program that its caller hands it.
         if (
           !installed ||
           installed.version !== imported.version ||
-          installed.source !== imported.source
+          installed.source !== imported.source ||
+          !Equal.equals([...installed.actors], [...imported.actors])
         )
           return;
         for (const [program, id] of installed.versions) selected.set(program, id);
@@ -232,7 +213,7 @@ function resolve(tree: Directory, room: string) {
   return "/" + path.join("/");
 }
 
-export function review(file: Pick<File, "deploy" | "source">, { tree, entries }: Installation) {
+export function review(file: File, { tree, entries }: Installation) {
   const handle = { path: "/etc/start.fab", revision: file.deploy };
   const lines = file.source.split(/\r?\n/u).map((line, i) => {
     const { nodes, faults } = read(line, "exec", handle);

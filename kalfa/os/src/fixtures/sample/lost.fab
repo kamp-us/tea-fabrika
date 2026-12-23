@@ -1,3 +1,0 @@
-// Names a program that this pack does not have, so nothing can start it.
-from . use absent
-absent as step

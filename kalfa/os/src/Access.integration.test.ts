@@ -134,13 +134,8 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
       settings: folder,
       git: join(folder, "repository.git"),
     };
+    const { ledger, startup } = yield* host(computer, sender, folder, { prepared, place, access });
     const start = "from /packs/sample use worker\nsummon worker as one\n";
-    const { ledger, startup } = yield* host(computer, f.host, folder, {
-      prepared,
-      place,
-      access,
-      source: start,
-    });
     const reports = yield* startup!.deploySource(start);
     expect(reports.map(({ status }) => status)).not.toContain("refused");
     if (!opened?.agentLedger) return yield* Effect.die("no host");
