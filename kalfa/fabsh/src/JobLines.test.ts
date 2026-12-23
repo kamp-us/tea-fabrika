@@ -299,9 +299,9 @@ it.prop(
     where: from("here", "below"),
     kind,
     first: from("plain", "more", "mute"),
-    then: from("plain", "more", "mute"),
+    second: from("plain", "more", "mute"),
   },
-  ({ where, kind, first, then }) => {
+  ({ where, kind, first, second }) => {
     const below = where === "below";
     const holds = file(
       "holds",
@@ -338,10 +338,10 @@ it.prop(
     expect(other.same).toBe(kind === "plain");
     const moved = again(plain, { ...plain, version: "v2" });
     expect(success(moved.own).version).toBe("v2");
-    const [loaded, now] = [running(first), running(then)];
+    const [loaded, now] = [running(first), running(second)];
     const script = again(loaded, now);
     expect(success(script.own).paths).toBe(now.paths);
-    expect(script.same).toBe(first === "plain" && then === "plain");
+    expect(script.same).toBe(first === "plain" && second === "plain");
   },
   checks,
 );
