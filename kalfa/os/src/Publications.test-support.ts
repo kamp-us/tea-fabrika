@@ -244,6 +244,8 @@ export const world = Effect.fnUntraced(function* (
   const cell = Context.get(memory, Git.MemoryStore);
 
   const moves: { readonly branch: string; readonly to: CommitId }[] = [];
+  /** Every ref that moved, in order: a branch by this project or by a person, and each patch set as the host recorded it. */
+  const refs: { readonly ref: string; readonly to: CommitId; readonly by: "us" | "person" }[] = [];
   const watched = Repository.of({
     ...git,
     moveRef: (move) =>
@@ -251,6 +253,7 @@ export const world = Effect.fnUntraced(function* (
         Effect.sync(() => {
           if (move.ref.startsWith("refs/heads/"))
             moves.push({ branch: move.ref.slice("refs/heads/".length), to: move.to });
+          refs.push({ ref: move.ref, to: move.to, by: "us" });
         }),
       ),
   });
@@ -666,10 +669,13 @@ export const world = Effect.fnUntraced(function* (
   const point = (name: Ref.BranchName, to: CommitId | undefined) =>
     Effect.gen(function* () {
       const now = yield* cell.get;
-      const refs = new Map(now.refs);
-      if (to === undefined) refs.delete(Ref.toRef(name));
-      else refs.set(Ref.toRef(name), to);
-      yield* cell.set({ ...now, refs });
+      const next = new Map(now.refs);
+      if (to === undefined) next.delete(Ref.toRef(name));
+      else {
+        next.set(Ref.toRef(name), to);
+        refs.push({ ref: Ref.toRef(name), to, by: "person" });
+      }
+      yield* cell.set({ ...now, refs: next });
     });
   /** The commits from `base` to the branch's head, oldest first, each with its files. */
   const history = Effect.fnUntraced(function* (name: Ref.BranchName, base: CommitId) {
@@ -802,6 +808,13 @@ export const world = Effect.fnUntraced(function* (
     history,
     holds,
     movesOf,
+    refs,
+    /** Runs a look of the host at this project's saved rows and at its change host. No plan touches it, and it is no point of a publish. */
+    looking: <A, E>(effect: Effect.Effect<A, E, Ledger | ChangeHosts>) =>
+      effect.pipe(
+        Effect.provideService(Ledger, wrap(f.runner, withMail)),
+        Effect.provideService(ChangeHosts, changes),
+      ),
     changesOf,
     idOf,
     rowsOf,
