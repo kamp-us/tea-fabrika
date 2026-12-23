@@ -256,12 +256,13 @@ export const world = Effect.gen(function* () {
     });
     const answered = (answer: Schema.JsonObject) =>
       saved("answered", { content: "content", answer, cause: null });
-    type Commits = Extract<changerequest.Message, { _tag: "propose" }>["data"]["commits"];
+    type Commits = Extract<changerequest.Message, { _tag: "push" }>["data"]["commits"];
     /** Runs the real program on its own journal with this one request. */
     const propose = (
       commits: Commits,
       call: Effect.Effect<void>,
       runs: typeof program | typeof failing = program,
+      args: typeof to.args = to.args,
     ) =>
       Stream.make(
         Program.deliver(
@@ -269,7 +270,7 @@ export const world = Effect.gen(function* () {
           { id: Program.DeliveryId.make(id), metadata: {} },
         ),
       ).pipe(
-        runs(to.args),
+        runs(args),
         Stream.runDrain,
         Effect.provideService(changerequest.Publish, {
           contract: changerequest.publish,
@@ -332,8 +333,8 @@ export const world = Effect.gen(function* () {
       pushed: (change: number, commit: CommitId) =>
         answered({ _tag: "pushed", change, patchSet: 1, commit, account: "bot" }),
       refused: answered({ _tag: "refused", why: "host", head: null }),
-      /** The real program refuses it by itself, since it asks for nothing. Only its journal says so. */
-      refusedAlone: propose([], Effect.void),
+      /** The real program refuses it by itself, since a change cannot go from a branch to itself. Only its journal says so. */
+      refusedAlone: propose([], Effect.void, program, { ...to.args, target: to.args.branch }),
       /** Its step fails after it handed the publish to the host. It gives how many times it was handed over. */
       failed: Effect.gen(function* () {
         let handed = 0;

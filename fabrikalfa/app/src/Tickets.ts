@@ -11,7 +11,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Redacted, Schema } from "effect";
 
 import { strict, TicketFailure } from "./TicketHistory.ts";
-import { TicketAdmission, tracker } from "./Tracker.ts";
+import { TicketAdmission, type tracker } from "./Tracker.ts";
 
 type Place = Pick<ProjectPlace, "project" | "computer">;
 type Reason = TicketFailure["reason"];
@@ -84,12 +84,17 @@ const answered = <A>(asked: Effect.Effect<A, TicketFailure>) =>
     Effect.catchDefect(() => Effect.succeed(failed("unavailable"))),
   );
 
+interface TicketHosts extends ProjectHosts<Place> {
+  /** It buys no turn, so it asks for less than the list gives. */
+  readonly install: (place: Place, host: ProjectHost) => ReturnType<ProjectHosts<Place>["install"]>;
+}
 /** Files and reads the project's own tickets, and keeps every other writer out of their record. */
 export const ticketHosts = (
   /** The version of one program of the Fabrika pack, by its path there. */
   versionOf: (path: string) => Effect.Effect<ProgramVersion, ProjectRefused>,
-): ProjectHosts<Place> => {
-  const tickets = tracker();
+  /** The one that writes this project's tickets. Whoever else reads them for the project reads this one. */
+  tickets: ReturnType<typeof tracker>,
+): TicketHosts => {
   return {
     admissions: [{ tag: TicketAdmission, admission: tickets.admission }],
     install: Effect.fnUntraced(function* (place, host) {
