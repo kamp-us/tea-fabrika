@@ -957,6 +957,32 @@ build as page
   );
 
 it.effect.prop(
+  "Q6 an answer to a step whose end is saved, before its script has heard of it, says that the step ended and sends nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const { id } = yield* ada.question(fix);
+      const builder = yield* f.child(to, 0);
+      const body = { _tag: "closing", process: builder.name, id: builder.id };
+      const entry = { type: "closing", body };
+      yield* f.runner.append(ProcessLedger.streamOf(builder.name), EntryId.make("over"), entry);
+      expect((yield* f.latest(to)).questions).toHaveLength(1);
+      expect(yield* ada.answer(fix, id)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: "builder ended. Your notes weren't sent." },
+      });
+      expect(f.verdicts.at(-1)).toMatchObject({ why: { _tag: "ended", who: "builder" } });
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      expect(yield* f.rows).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "Q2 an answer that cannot be saved sends nothing, and a row that this decision did not write is no answer",
   draws,
   (draw) =>
@@ -1238,17 +1264,22 @@ it.effect.prop(
   depth,
 );
 
-const rights = [[], ["reader"], ["user"], ["reader", "user"]] as const;
+/** What a person needs for an answer that goes through a borrowed service: the folder on the way, the job's own room, and the service's. */
+const needs = [
+  ["person", "reader"],
+  ["home", "reader"],
+  ["home", "user"],
+  ["vault", "reader"],
+  ["vault", "user"],
+] as const;
 it.effect.prop(
   "Q10 no answer that is accepted is dropped afterwards: whatever its person may read or use, its step gets it once",
   {
     ...draws,
     place: between(0, 2),
     ended: Arbitrary.schema(Schema.Boolean),
-    /** What she may do in the job's own room, in the folder on the way to it, and with the borrowed service. */
-    home: between(0, 3),
-    way: between(0, 3),
-    vault: between(0, 3),
+    /** What she may do in the end, one bit for each of the above. */
+    rights: between(0, 2 ** needs.length - 1),
   },
   (draw) =>
     Effect.gen(function* () {
@@ -1277,13 +1308,6 @@ build as page
         home: "own",
       });
       const { ada, noor, to } = f;
-      const grants = [
-        ["person", draw.way],
-        ["home", draw.home],
-        ["vault", draw.vault],
-      ] as const;
-      for (const [room, right] of grants)
-        for (const relation of rights[right]!) yield* f.grant(room, relation);
       const owner = draw.place === 2 ? yield* f.child(to, 0) : to;
       yield* f.report(owner, 1, "failed", "c4", "", ada);
       if (draw.ended) {
@@ -1293,33 +1317,38 @@ build as page
         yield* f.quiet;
       }
       const hers = text.replace("rename the flag", "hers");
-      const { id, details } = yield* ada.question(text);
-      // She tries what ada read, and then what she reads herself.
-      const own = yield* Effect.option(Effect.exit(noor.question(hers)));
-      const ids = [
-        id,
-        ...(own._tag === "Some" && own.value._tag === "Success" ? [own.value.value.id] : []),
-      ];
-      let accepted = 0;
-      for (const question of ids) {
-        const reply = yield* Effect.exit(noor.answer(hers, question));
-        if (reply._tag === "Success" && reply.value._tag === "accepted") accepted++;
-        yield* f.quiet;
-        if (accepted) break;
-      }
-      expect(f.calls).toEqual(accepted ? ["hers"] : []);
-      expect((yield* f.latest(owner)).questions).toHaveLength(accepted ? 0 : 1);
-      // Read on the whole way there, and use of the job and of the service.
-      const has = (right: string, one: number) =>
-        (rights[one] as readonly string[]).includes(right);
-      const may =
-        has("reader", draw.way) &&
-        [draw.home, draw.vault].every((one) => has("reader", one) && has("user", one));
-      expect(accepted, JSON.stringify(draw)).toBe(Number(may));
-      // What ada read of her was as true.
-      const who = may ? `You or ${f.member} may answer.` : "Only you may answer.";
-      expect(details, JSON.stringify(draw)).toContain(who);
-      if (may) return;
+      const { id } = yield* ada.question(text);
+      const before = new Set<(typeof needs)[number]>();
+      /** Give her these rights and no other. She tries what ada read, and then what she reads herself. */
+      const tries = Effect.fnUntraced(function* (rights: readonly (typeof needs)[number][]) {
+        for (const need of needs) {
+          const now = rights.includes(need);
+          if (now === before.has(need)) continue;
+          yield* f.grant(need[0], need[1], f.them, now ? "Write" : "Delete");
+          if (now) before.add(need);
+          else before.delete(need);
+        }
+        const may = rights.length === needs.length;
+        const has = JSON.stringify(rights);
+        // What ada reads of her is as true.
+        const who = may ? `You or ${f.member} may answer.` : "Only you may answer.";
+        expect((yield* ada.question(text)).details, has).toContain(who);
+        const own = yield* Effect.exit(noor.question(hers));
+        let accepted = 0;
+        for (const question of [id, ...(own._tag === "Success" ? [own.value.id] : [])]) {
+          const reply = yield* Effect.exit(noor.answer(hers, question));
+          if (reply._tag !== "Success" || reply.value._tag !== "accepted") continue;
+          accepted++;
+          break;
+        }
+        if (accepted) yield* f.quiet;
+        expect(f.calls, has).toEqual(accepted ? ["hers"] : []);
+        expect((yield* f.latest(owner)).questions, has).toHaveLength(accepted ? 0 : 1);
+        expect(accepted, has).toBe(Number(may));
+        return may;
+      });
+      for (const lacks of needs) yield* tries(needs.filter((need) => need !== lacks));
+      if (yield* tries(needs.filter((_, i) => (draw.rights >> i) & 1))) return;
       expect((yield* ada.answer(text, id))._tag).toBe("accepted");
       yield* f.quiet;
       expect(f.calls).toEqual(["rename the flag"]);
