@@ -333,7 +333,7 @@ for (const replacing of [false, true])
   }
 
 const spoils = ["start.fab", "kalfa.toml", "repository.git", "approved.json"] as const;
-// Plants: compare the settings alone; read the record without a look at who may write it; take a setup with no record.
+// Plants: compare the settings alone; compare the start file alone; read the record without a look at who may write it; take a setup with no record.
 it.effect.prop(
   "C4 property: a process beside the project refuses a copy that is changed or gone, and a setup from before there was a record, until it is configured again",
   { files: Arbitrary.schema(Files) },
