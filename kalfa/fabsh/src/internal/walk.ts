@@ -66,7 +66,9 @@ export const start = (at: string) => ({
  * ends a script once it has been said so often, and one that makes a script say such an event. How often any other event has been
  * said decides nothing, so two routes that differ only there are the same.
  *
- * It draws no work of its own: it goes over each entry a few times, once in a check, and the check drew for each to write it.
+ * These loops draw no work of their own. They run once in a check and go over each entry a few times, and the check drew work
+ * for each entry before it wrote it. With a charge here a script of many endings and one short walk would cost more than reading
+ * every line at every place did.
  */
 function deciding({ says, ends: all }: Certain) {
   const ends = new Map<string, readonly Ending[]>();

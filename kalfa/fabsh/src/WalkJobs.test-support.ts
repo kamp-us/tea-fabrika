@@ -393,7 +393,7 @@ function short(children: number, endings: number, inputs: number): Job {
     lines: children ? kids.map(([as]) => `@${as}: done -> fin!`) : all("k", "fin"),
   });
 }
-/** The most called scripts and public inputs that the check before this change let start: about 5 KB of text. */
+/** About the largest script of this shape that still starts with the reference walk: 5 KB of text. */
 export const widest = short(60, 10, 190);
 
 const special = [

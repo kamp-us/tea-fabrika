@@ -16,11 +16,11 @@ export interface Work extends Purse {
 // its start draws on what that left. A person's own script is checked up to three times in one start. So one whole check may
 // take about 300 ms, and on the slowest shape we know both parts together take that long to use up.
 //
-// A caller of `land` over the programs of the pack, three of them still drafts, takes 102,294 steps for its file and 96,299
-// more for its start. The same kind of caller in `ScriptFix.test.ts` takes up to 129,830 and 127,789, with every cap at 20 or
+// A caller of `land` over the programs of the pack, three of them still drafts, takes 102,013 steps for its file and 95,989
+// more for its start. The same kind of caller in `ScriptFix.test.ts` takes up to 129,608 and 127,567, with every cap at 20 or
 // more. That is the largest need we know, so file and start together use about a quarter of this part. A walk that counted every
-// event took 746,731 and 740,736 for the first, and 716,686 and 714,645 for the second, so neither could start. With five more
-// builder steps and two more callers the second takes 242,443 and 240,394. With every cap at 20 or more that no longer fits.
+// event took 746,760 and 740,736 for the first, and 716,686 and 714,645 for the second, so neither could start. With five more
+// builder steps and two more callers the second takes 242,141 and 240,092. With every cap at 20 or more that no longer fits.
 //
 // In more than 140,000 drawn scripts no check without a fix took more than 45,720, and no search for a fix more than 254,918.
 // No proof that gave a total took more than 267,915, so its part is about 6 times that. The numbers of the drawn scripts were
