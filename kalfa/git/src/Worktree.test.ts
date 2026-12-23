@@ -91,7 +91,7 @@ const check = (
   );
 };
 
-// Real old gits run in no check, so this holds each option by its name: git 2.38, the oldest the package opens on, knows all of these.
+// Real old gits run in no check, so this holds each option by its name: git 2.38, the oldest that `seed` runs on, knows all of these.
 // Plant (W4d): give `seed` the pin of the attributes, or leave it out of the other two.
 it.effect(
   "W4d a seed gives git only options that git 2.38 has, and an open and a take always give it the pin of the attributes, which needs 2.41",
