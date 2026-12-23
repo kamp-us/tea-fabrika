@@ -5,6 +5,8 @@
  *
  * `seed` and `check` run on the caller's side, `open` and `take` where the worktree is, which may be another machine: each program goes through a `Read` the caller gives, and everything goes in and out as arguments, stdin and stdout. A take prints one bundle: the worktree's commits, and on top of them two commits more, whose trees are what the index and what the files held. The caller's `check` reads that bundle into its own repository by a strict fetch and believes nothing else.
  *
+ * The caller's side needs git 2.38 and the worktree's side 2.41, each its own.
+ *
  * What is promised is exact for what leaves: a `Snapshot` names commits this side fetched and checked itself, and no later change of the worktree changes them. For the rest of the worktree, that nothing is left over in it, the promise is as good as the account that runs the script: a program with the same rights that still runs during a take can hide a file from it.
  */
 import { Duration, Effect, Match, Option, Predicate, Schema, Semaphore, Stream } from "effect";
@@ -115,7 +117,7 @@ export const seed = <E>(
  *
  * **Details**
  *
- * `folder`, `folder/.git` and `folder/.git/objects` must be there, and stay the same folders with the same modes. **Everything else in `folder` is removed first.** The files are written as the commit has them: no attribute changes a line end. git before 2.41 cannot promise that and makes it fail.
+ * `folder`, `folder/.git` and `folder/.git/objects` must be there, and stay the same folders with the same modes. **Everything else in `folder` is removed first.** The files are written as the commit has them: no attribute changes a line end. A git before 2.41 where the worktree is cannot promise that and makes it fail.
  *
  * @category constructors
  */
@@ -138,7 +140,7 @@ export const open = <E>(
  *
  * **Details**
  *
- * No hook, filter or other program the worktree names is run, since no git call uses its `.git` as a repository. `scratch` is a folder outside `folder` for a repository of this one take, which is removed at the end, also after `SIGTERM`. It fails `Refused` with `worktree` or `size`, and with the read's own failure when the program could not run, `scratch` is no such folder or git is older than 2.41. An ignored file is no part of the contents, but a `.gitignore` that hides itself is refused.
+ * No hook, filter or other program the worktree names is run, since no git call uses its `.git` as a repository. `scratch` is a folder outside `folder` for a repository of this one take, which is removed at the end, also after `SIGTERM`. It fails `Refused` with `worktree` or `size`, and with the read's own failure when the program could not run, `scratch` is no such folder or git is older than 2.41 where the worktree is. An ignored file is no part of the contents, but a `.gitignore` that hides itself is refused.
  *
  * @category combinators
  */
