@@ -463,11 +463,13 @@ export function commands(
   personal?: ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"],
 ) {
   const { place: home, project } = computer;
-  const validWork = (tx: Transaction, source: Chain, checked: Work) => {
+  /** `into` is the room whose flow takes this line, when one does: it starts the job or the connection there. */
+  const validWork = (tx: Transaction, source: Chain, checked: Work, into?: string) => {
     const readers = readersOf(source);
     const live = access(tx, project, source);
     if (Result.isFailure(live)) throw live.failure;
     const state = live.success;
+    if (into !== undefined && Result.isFailure(state.gate.run(into))) return false;
     const same = (read: Request["room"]) =>
       Result.match(proof(state, read.room, project, home, readers), {
         onFailure: () => false,
@@ -595,7 +597,7 @@ export function commands(
             )
               return false;
             if (checked.shared && (!rooms || !rooms.current(tx, checked.to))) return false;
-            return validWork(tx, source, checked);
+            return validWork(tx, source, checked, checked.shared ? checked.to.room : undefined);
           }
         : undefined;
       /**
@@ -1023,7 +1025,8 @@ export function commands(
   const starts = startReader(ledger, computer, senders, executable);
   const mayDo = (tx: Transaction, door: SendDoor["Service"], work: Work) =>
     Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
-      Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
+      Result.isFailure(gate.check(work.room.room, "use")) ||
+      !validWork(tx, senders, work, work.room.room)
         ? Result.fail(failure("denied"))
         : Result.void,
     );

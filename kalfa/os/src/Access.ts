@@ -51,13 +51,14 @@ export const model = Model.make("os")
       killGrant: Relation.many(["human", "agent"]),
       viewer: Relation.many(["human"]),
       participant: Relation.many(["human"]),
+      visitor: Relation.many(["human"]),
     },
     permissions: {
       manage: (r) => r.union("owner", "installer"),
-      pause: (r) => r.intersection("use", "pauseGrant"),
-      resume: (r) => r.intersection("use", "resumeGrant"),
-      stop: (r) => r.intersection("use", "stopGrant"),
-      kill: (r) => r.intersection("use", "killGrant"),
+      pause: (r) => r.intersection("run", "pauseGrant"),
+      resume: (r) => r.intersection("run", "resumeGrant"),
+      stop: (r) => r.intersection("run", "stopGrant"),
+      kill: (r) => r.intersection("run", "killGrant"),
       // A project default includes each member's agents. An explicit grant needs both
       // the agent and the human, through any combination of direct and role grants.
       read: (r) =>
@@ -84,12 +85,14 @@ export const model = Model.make("os")
             r.union(r.arrow("writer", "agent"), r.arrow("writeRole", "agents")),
           ),
         ),
-      use: (r) =>
+      // `run` starts a job there and gives a say over one. `use` sends to what runs there, which a visitor may too.
+      use: (r) => r.union("run", "visitor", r.arrow("visitor", "agent"), r.arrow("parent", "use")),
+      run: (r) =>
         r.union(
           "user",
           "participant",
           r.arrow("participant", "agent"),
-          r.arrow("parent", "use"),
+          r.arrow("parent", "run"),
           r.arrow("useRole", "member"),
           r.intersection(
             r.union("agentUser", r.arrow("useRole", "agentMember")),
@@ -114,6 +117,11 @@ export class MayUse extends Permission<MayUse>()("@kalfa/os/MayUse", {
   on: "room",
   permission: "use",
 }) {}
+class MayRun extends Permission<MayRun>()("@kalfa/os/MayRun", {
+  model,
+  on: "room",
+  permission: "run",
+}) {}
 class MayStop extends Permission<MayStop>()("@kalfa/os/MayStop", {
   model,
   on: "room",
@@ -136,6 +144,7 @@ class MayResume extends Permission<MayResume>()("@kalfa/os/MayResume", {
 }) {}
 const controls = { stop: MayStop, kill: MayKill, pause: MayPause, resume: MayResume };
 const checks = { read: MayRead, write: MayWrite, use: MayUse };
+type Right = Access | "run";
 export const permissions = Permissions.replay(model);
 export type Grants = typeof permissions.empty;
 
@@ -160,6 +169,9 @@ export function current(project: Project, s: Sender) {
 type Contextual = NonNullable<Parameters<typeof MayRead.checkIn>[3]>["contextual"][number];
 type Human = `human:${string}`;
 
+/** Whether a top room, by its id, is one of the project's own, which every member visits. */
+export const isProjects = (top: string | undefined) => top === "etc" || top === "packs";
+
 /** Context belongs to this walk only. No stored relation can change the link or claim membership. */
 function contextOf(view: Directory, human: Human, room: string, agent?: `agent:${string}`) {
   const contextual: Contextual[] = [];
@@ -172,6 +184,7 @@ function contextOf(view: Directory, human: Human, room: string, agent?: `agent:$
     if (node.parent === undefined || node.parent === "root") {
       contextual.push({ object, subject: human, relation: "viewer" });
       if (id === "public") contextual.push({ object, subject: human, relation: "participant" });
+      if (isProjects(id)) contextual.push({ object, subject: human, relation: "visitor" });
     }
     if (node.detail.access === "own" || !node.parent) break;
     contextual.push({ object, relation: "parent", subject: `room:${node.parent}` });
@@ -185,16 +198,14 @@ export function allows(
   grants: Grants,
   human: Human,
   room: string,
-  action: Access,
+  action: Right,
   agent?: `agent:${string}`,
 ) {
   const context = contextOf(view, human, room, agent);
   if (!context) return false;
   const { contextual } = context;
-  return (
-    checks[action].checkIn(grants, agent ?? human, `room:${room}`, { contextual })._tag ===
-    "Success"
-  );
+  const check = action === "run" ? MayRun : checks[action];
+  return check.checkIn(grants, agent ?? human, `room:${room}`, { contextual })._tag === "Success";
 }
 
 export const present = (project: Project, readers: readonly Reader[]) =>
@@ -228,23 +239,26 @@ export function door(
   grants: Grants,
   readers: Array.NonEmptyReadonlyArray<Reader>,
   project?: Project,
-): RoomDoor["Service"] {
+) {
   const isOpen = (room: string) => {
     const host = project && hostOf(view, grants, room);
     return !project || !host || isHere(project, host);
   };
+  const ask = (room: string, action: Right) =>
+    isOpen(room) &&
+    readers.every((reader) =>
+      Reader.match(reader, {
+        human: ({ id }) => allows(view, grants, `human:${id}`, room, action),
+        agent: ({ id, owner }) =>
+          allows(view, grants, `human:${owner}`, room, action, `agent:${encodeURIComponent(id)}`),
+      }),
+    )
+      ? Result.void
+      : Result.fail(new TreeRefused({ reason: "denied" }));
   return {
-    check: (room, action) =>
-      isOpen(room) &&
-      readers.every((reader) =>
-        Reader.match(reader, {
-          human: ({ id }) => allows(view, grants, `human:${id}`, room, action),
-          agent: ({ id, owner }) =>
-            allows(view, grants, `human:${owner}`, room, action, `agent:${encodeURIComponent(id)}`),
-        }),
-      )
-        ? Result.void
-        : Result.fail(new TreeRefused({ reason: "denied" })),
+    check: (room: string, action: Access) => ask(room, action),
+    /** Whether they may start a job in the room, which `use` alone does not give. */
+    run: (room: string) => ask(room, "run"),
   };
 }
 
