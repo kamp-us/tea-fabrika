@@ -985,6 +985,7 @@ it.effect.prop(
         { ...base, image: value },
         { ...base, memory: value },
         { ...base, size: value },
+        { ...base, tmp: value },
         { ...base, cpus },
       ]) {
         const w = world();
@@ -1018,7 +1019,8 @@ it.effect.prop(
             }
             if (before === "--volume") return expect(arg).toBe(`${s.name}:/session`);
             if (arg.startsWith("-")) return expect(FLAGS).toContain(arg);
-            if (arg.startsWith("/")) return expect(["/tmp", "/usr/bin/sleep"]).toContain(arg);
+            if (arg.startsWith("/"))
+              return expect(["/tmp:size=256M", "/usr/bin/sleep"]).toContain(arg);
           });
           expect(args.join(" ")).not.toContain(SECRET);
         }
@@ -1026,6 +1028,32 @@ it.effect.prop(
       }
     }),
 );
+const Size = Schema.Struct({
+  unit: Schema.Literals(["M", "G"]),
+  count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })),
+});
+it.effect.prop(
+  "C6 a spec takes a /tmp that is below the memory, and refuses any other before a command runs",
+  { tmp: Size, memory: Size, same: Schema.Boolean },
+  ({ tmp, memory, same }) =>
+    Effect.gen(function* () {
+      const mega = ({ unit, count }: typeof Size.Type) => (unit === "G" ? 1024 : 1) * count;
+      const text = ({ unit, count }: typeof Size.Type) => `${count}${unit}`;
+      const twice = same ? ({ unit: "M", count: mega(memory) } as const) : tmp;
+      const s = { ...spec(), tmp: text(twice), memory: text(memory) };
+      const fits = mega(twice) < mega(memory);
+      expect(Schema.is(Spec)(s)).toBe(fits);
+      const w = world();
+      const made = yield* Effect.exit((yield* w.make()).make(s));
+      expect(made._tag).toBe(fits ? "Success" : "Failure");
+      if (!fits) expect(w.calls).toEqual([]);
+    }),
+);
+it("C6 vector: 256M of /tmp, which a spec has unless it says other, needs more memory than that", () => {
+  const { tmp: _, ...rest } = spec();
+  expect(() => Spec.make({ ...rest, memory: "256M" })).toThrow();
+  expect(Spec.make({ ...rest, memory: "257M" }).tmp).toBe("256M");
+});
 const FLAGS = [
   "--all",
   "--force",

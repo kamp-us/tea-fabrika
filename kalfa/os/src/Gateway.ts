@@ -517,7 +517,11 @@ export const projectHost = Effect.fnUntraced(function* (
           const why = { code, explanation, range: { start, end }, ...(hint ? { hint } : {}) };
           if (jobs) return { _tag: "lineRefused", ...why };
           const lacking = lackingOf(result.fault);
-          if (op.reasons && Option.isSome(lacking))
+          if (
+            op.reasons &&
+            Option.isSome(lacking) &&
+            (op.names || lacking.value.why !== "unknown-actor")
+          )
             return { _tag: "launchRefused", lacking: lacking.value };
           if (op.waits)
             return {
