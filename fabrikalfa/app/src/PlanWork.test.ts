@@ -17,6 +17,9 @@ type Answered = typeof work.answer.answer.Type;
 type Asking = Parameters<work.Prepare["Service"]["call"]>[0];
 const unavailable = { _tag: "unavailable" } as const;
 
+/** Whose role brief the project cannot use, as `plan_work` is told it. */
+const noBrief = ["no_planner_brief", "no_builder_brief", "no_reviewer_brief"] as const;
+type NoBrief = (typeof noBrief)[number];
 const start = Result.getOrThrow(
   Program.bind({ declaration: work.declaration, implementation: work.implementation }),
 );
@@ -25,7 +28,14 @@ const start = Result.getOrThrow(
 it("B2 type: a host can give only the outcomes of the plan, and an answer names the question it is for", () => {
   expectTypeOf<Prepared["_tag"]>().toEqualTypeOf<"ready" | "asks" | "blocked">();
   expectTypeOf<Answered["_tag"]>().toEqualTypeOf<"ready" | "asks" | "blocked" | "unavailable">();
-  expectTypeOf<Checked>().toEqualTypeOf<typeof comparison.answer.Type>();
+  // The free check of a job says one thing more than `check_plan`: whose brief the project cannot use.
+  type Wait<A> = Extract<A, { _tag: "wait" }>;
+  type Compared = typeof comparison.answer.Type;
+  expectTypeOf<Exclude<Checked, Wait<Checked>>>().toEqualTypeOf<
+    Exclude<Compared, Wait<Compared>>
+  >();
+  expectTypeOf<Wait<Checked>["reason"]>().toEqualTypeOf<Wait<Compared>["reason"] | NoBrief>();
+  expectTypeOf<Wait<Checked>["plan"]>().toEqualTypeOf<Wait<Compared>["plan"]>();
   // An answer never says that another planning turn failed, and a planning turn never says that an answer needs one.
   expectTypeOf<Extract<Prepared, { _tag: "blocked" }>["why"]>().toEqualTypeOf<
     | "denied"
@@ -42,13 +52,17 @@ it("B2 type: a host can give only the outcomes of the plan, and an answer names 
     | "start"
     | "lost"
     | "agent"
+    | NoBrief
   >();
   expectTypeOf<Extract<Answered, { _tag: "blocked" }>["why"]>().toEqualTypeOf<
     "denied" | "unverified" | "ambiguous" | "long" | "changed" | "another" | "lost"
   >();
   // A program imports no other program, so this one writes these schemas again. The pack's own tests hold every brief alike.
-  expect(Schema.toJsonSchemaDocument(work.check.answer)).toEqual(
-    Schema.toJsonSchemaDocument(comparison.answer),
+  const checked = JSON.stringify(Schema.toJsonSchemaDocument(work.check.answer));
+  const names = JSON.stringify(noBrief).slice(1, -1);
+  expect(checked.split(names)).toHaveLength(2);
+  expect(checked.replace("," + names, "")).toBe(
+    JSON.stringify(Schema.toJsonSchemaDocument(comparison.answer)),
   );
   const { inputs, events, args } = Result.getOrThrow(Program.inspect(work.declaration));
   expect(Object.keys(args)).toEqual(["ticket", "by"]);
@@ -187,6 +201,12 @@ const reasons = {
   start: "The agent could not start. Look at its computer, then run plan again.",
   lost: "This job no longer holds the ticket. Run plan again.",
   agent: "This name is not an agent that can plan. Choose another with --by.",
+  no_planner_brief:
+    "The planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 } as const;
 
 // Plants: `needs_plan` for `unavailable`; for `ambiguous`; keep the old brief beside a found plan; give a new question the old id; leave the
@@ -254,6 +274,7 @@ it.effect.prop(
         [{ _tag: "wait", reason: "denied" }, blocked("denied")],
         [{ _tag: "wait", reason: "unverified", plan }, blocked("unverified")],
         [{ _tag: "wait", reason: "ambiguous" }, blocked("ambiguous")],
+        ...noBrief.map((reason) => [{ _tag: "wait", reason }, blocked(reason)] as const),
       ];
       const check = () => send({ _tag: "check", data: { brief } }, checking);
       const checkCall = {
@@ -316,6 +337,7 @@ it.effect.prop(
             "start",
             "lost",
             "agent",
+            ...noBrief,
           ] as const
         ).map((why) => [{ _tag: "blocked", why }, blocked(why)] as const),
       ];

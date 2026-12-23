@@ -165,7 +165,7 @@ it.live(
                           request(local),
                           origin,
                           { _tag: "prompt", text: "work" },
-                          { commit: source.commits[0], edits: false },
+                          { commit: source.commits[0], edits: false, roleBrief: null },
                           () => Effect.succeed({ reference: crypto.randomUUID() }),
                         )
                         .pipe(

@@ -52,6 +52,7 @@ import {
 } from "./CI.test-support.ts";
 import { editing, rulesOf } from "./Edits.ts";
 import { filed, guards } from "./EditsRunner.test-support.ts";
+import { briefs, texts, versionOf } from "./RoleBriefs.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 
@@ -862,7 +863,8 @@ for (const [when, { asked, noted }] of Object.entries(STOPS))
           const first = yield* w.start(at, "after");
           const second = yield* w.start(at, "second");
           const job = second.target;
-          const about = turnFor(brief, { work: "land", version: 1 });
+          const roleBrief = versionOf(texts.builder);
+          const about = turnFor(brief, { work: "land", version: 1 }, roleBrief);
           Object.assign(w.work, { holder: job.id, about: about.about });
 
           // The earlier step got as far as this law says. Its row is the one a write leaves.
@@ -901,6 +903,7 @@ for (const [when, { asked, noted }] of Object.entries(STOPS))
             version: 1,
             reference,
             parent: commits[0],
+            roleBrief,
           });
           if (noted) yield* save("taken", {});
           yield* at.hands.close(first.target);
@@ -943,6 +946,7 @@ for (const [when, { asked, noted }] of Object.entries(STOPS))
               files,
             },
             target,
+            briefs,
             rules: rulesOf({ commits: 2, tests: [] }),
             limit: { bytes: 1_000, time: Duration.minutes(1), commits: 10 },
             tries: 0,
