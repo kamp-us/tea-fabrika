@@ -474,7 +474,11 @@ for (const other of ["nothing", "text", "job", "caller"] as const)
 /** A worker whose host knows which step got the request, whoever may start a turn right now. */
 const handing = Effect.fnUntraced(function* (draw: Parameters<typeof world>[0]) {
   const w = yield* world(draw);
-  const is: { may: boolean; delivery?: TurnOperation["delivery"] } = { may: false };
+  const is: {
+    may: boolean;
+    delivery?: TurnOperation["delivery"];
+    start?: typeof w.origin.start;
+  } = { may: false };
   const { host } = yield* w.life({
     changes: {
       lookup: (input) =>
@@ -484,6 +488,7 @@ const handing = Effect.fnUntraced(function* (draw: Parameters<typeof world>[0]) 
             : Effect.map(w.callbacks.lookup(input), (known) => ({
                 ...known,
                 delivery: is.delivery!,
+                start: is.start ?? known.start,
               })),
         ),
       authorize: (origin) => (is.may ? Effect.succeed(origin.work) : new NoSession()),
@@ -499,7 +504,7 @@ const handing = Effect.fnUntraced(function* (draw: Parameters<typeof world>[0]) 
 
 it.effect.prop(
   "A24 only the delivery that was issued can have its prompt refused",
-  { ...inputs, forge: Schema.Literals(["delivery", "agent", "reference"]) },
+  { ...inputs, forge: Schema.Literals(["delivery", "agent", "reference", "start"]) },
   (draw) =>
     Effect.gen(function* () {
       const w = yield* handing(draw);
@@ -509,11 +514,15 @@ it.effect.prop(
         delivery: { delivery: (w.call.delivery + "-other") as typeof w.call.delivery },
         agent: { agent: (w.call.agent + "-other") as typeof w.call.agent },
         reference: { reference: crypto.randomUUID() },
+        start: {},
       }[draw.forge];
+      // The host knows this one from another start of the agent.
+      if (draw.forge === "start") w.is.start = (w.origin.start + "-other") as typeof w.origin.start;
       expect(yield* w.host.provider.call({ ...w.call, ...forged })).toBe(false);
       yield* quiet;
       expect(yield* all(w.local)).toEqual(before);
       expect(yield* w.host.said(w.reference)).toBeUndefined();
+      delete w.is.start;
       w.is.may = true;
       expect(yield* w.host.provider.call(w.call)).toBe(true);
       yield* w.answer(yield* w.next);
@@ -550,6 +559,32 @@ it.effect.prop(
       expect(w.told(second)).toEqual(["refused"]);
       expect(yield* host.said(second)).toEqual({ how: "refused" });
       expect(w.prompts()).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A24 a new worker's first hand-over is refused for good though access is back at once",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let refused = 0;
+      const { host } = yield* w.life({
+        changes: {
+          authorize: (origin, action, as) =>
+            Effect.suspend(() =>
+              refused++ === 0 ? new NoSession() : w.callbacks.authorize(origin, action, as),
+            ),
+        },
+      });
+      const reference = yield* w.send();
+      yield* w.hears(reference);
+      yield* quiet;
+      expect(w.told(reference)).toEqual(["refused"]);
+      expect(yield* host.said(reference)).toEqual({ how: "refused" });
+      expect(w.prompts()).toEqual([]);
+      expect(w.paid.asks).toEqual([]);
     }).pipe(Effect.provide(services)),
   runs,
 );

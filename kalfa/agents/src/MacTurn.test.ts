@@ -394,6 +394,54 @@ for (const [name, lose] of Object.entries(lost))
     runs,
   );
 
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "C5 a read answers no when access goes away during its last folder check: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const reference = yield* f.send();
+        yield* looks;
+        // Every folder check reads the service's own folders last.
+        const { storage } = f.workers;
+        let reads = 0;
+        let last = Infinity;
+        Object.assign(f.workers, {
+          storage: Effect.tap(storage, () =>
+            Effect.suspend(() => (++reads === last ? lose(f as World) : Effect.void)),
+          ),
+        });
+        expect(yield* f.host.said(reference)).toEqual(answered);
+        last = reads;
+        reads = 0;
+        expect(yield* Effect.exit(f.host.said(reference))).toEqual(Exit.fail(new NoSession()));
+        expect(reads).toBe(last);
+        expect(f.refusals).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+it.effect.prop(
+  "A24 while the agent's process is not up, only a prompt waits: its state and a new cancel get a no",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* waiting(draw);
+      const { turn } = Object(f.calls[0]) as { turn: TurnId };
+      const cancel = f.host.issue(f.origin, { _tag: "cancel", turn });
+      const mend = troubles[down]!(f);
+      expect(yield* Effect.exit(f.host.state(f.reference))).toEqual(Exit.fail(new NoSession()));
+      expect(yield* Effect.exit(cancel)).toEqual(Exit.fail(new NoSession()));
+      yield* looks;
+      expect(f.outcomes()).toEqual([]);
+      mend();
+      expect(yield* f.host.state(f.reference)).toEqual({ _tag: "idle" });
+      yield* cancel;
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 /** A prompt that was asked for and is not yet with the agent's step. */
 const asked = Effect.fnUntraced(function* (f: Fixture) {
   const { reference } = yield* f.host.issue(f.origin, f.prompt);
@@ -431,6 +479,34 @@ for (const [name, lose] of Object.entries(lost))
         expect(new Set(p.outcomes())).toEqual(new Set(["refused"]));
         expect(p.prompts()).toBe(0);
         expect(f.paid.asks).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "A24 a setting whose access is gone before its step hands it over is not kept: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const { reference } = yield* f.host.issue(f.origin, { _tag: "config", model: "any" });
+        f.origins.set(reference, f.origin);
+        const before = yield* all(f.local);
+        yield* lose(f as World);
+        yield* f.process.send(
+          f.address,
+          { _tag: "config", data: { reference } },
+          { id: reference },
+        );
+        yield* looks;
+        expect(f.calls.map((c) => c._tag)).toEqual(["config"]);
+        expect(yield* f.host.provider.call(f.calls[0]!)).toBe(false);
+        yield* looks;
+        // A worker writes down that it began, with or without a request.
+        const rows = (yield* all(f.local)).filter((row) => row.type !== "life");
+        expect(rows).toEqual(before);
+        expect(f.replies).toEqual([]);
       }).pipe(Effect.provide(services)),
     runs,
   );
