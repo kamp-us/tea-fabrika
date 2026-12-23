@@ -1,5 +1,6 @@
 // W3 to W5: what each program of this pack says in the room. The lines below are written by hand, from the ticket's approved table. They are
-// never worked out by a program's own words, so a changed line fails here first.
+// never worked out by a program's own words, so a changed line fails here first. The same holds for what a step waits for, which a person
+// reads in the job list after "Waiting for".
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -895,3 +896,76 @@ it.prop(
   },
   depth,
 );
+
+/** Each reason to wait, as a person reads it. */
+const waits = {
+  publishing: "a push to finish",
+  ending: "an earlier job on this ticket to close",
+  records: "the project's own records, which cannot be read right now",
+  branch:
+    "someone to open a change request from this ticket's branch, or to delete that branch if nobody needs it",
+  missing: "change request 14, which the code host cannot find",
+  host: "the code host to answer in full",
+} as const;
+const reasonsToWait = Object.keys(waits) as (keyof typeof waits)[];
+/** One reason with its details. A person sees none of them but the number of a change. */
+const reasonWith = (
+  tag: keyof typeof waits,
+  { hidden, change }: { readonly hidden: string; readonly change: number },
+) =>
+  ({
+    publishing: { _tag: tag, writer: hidden },
+    ending: { _tag: tag, job: hidden },
+    records: { _tag: tag },
+    branch: { _tag: tag, branch: hidden },
+    missing: { _tag: tag, change },
+    host: { _tag: tag },
+  })[tag];
+const waitsOf = (answer: Schema.Json) => Program.waitsFrom(reader.declaration, { answer });
+const Why = Schema.NonEmptyArray(
+  Schema.Struct({
+    tag: Schema.Literals(reasonsToWait),
+    change: Schema.Literals([14, 15, 3]),
+    hidden: Schema.Union([
+      Schema.Literals(["fabrikalfa/tea", "14", "a push to finish", "PRIVATE\nline", "constructor"]),
+      Schema.String.check(Schema.isPattern(/\S/u)),
+    ]),
+  }),
+);
+
+it("W3 each reason to wait has its line in the table, and no answer yet has none", () => {
+  for (const tag of reasonsToWait)
+    expect(
+      waitsOf({ _tag: "waiting", why: [reasonWith(tag, { hidden: "x", change: 14 })] }),
+    ).toEqual([waits[tag]]);
+  expect(waitsOf(null)).toEqual([]);
+});
+
+// Plants: swap two texts; print the branch; print the writer; keep repeats.
+it.prop(
+  "W3 and W4 a waiting reader says each line of the table once, in order, and no writer, job or branch, whatever its name",
+  { why: Why },
+  ({ why }) => {
+    const lines = why.map(({ tag, change }) =>
+      tag === "missing" ? waits.missing.replace("14", String(change)) : waits[tag],
+    );
+    const said = waitsOf({ _tag: "waiting", why: why.map((one) => reasonWith(one.tag, one)) });
+    expect(said).toEqual([...new Set(lines)]);
+  },
+  depth,
+);
+
+// Plant: give a line for `absent`.
+it("W3 every answer that is no wait has no line", () => {
+  const at = { change: 14, patchSet: 1, commit: "a".repeat(40), others: [15] };
+  const answers = {
+    refused: { reason: "denied" },
+    absent: {},
+    open: at,
+    queued: at,
+    merged: at,
+    closed: at,
+  };
+  for (const [_tag, rest] of Object.entries(answers))
+    expect(waitsOf({ _tag, ...rest }), _tag).toEqual([]);
+});
