@@ -1,7 +1,6 @@
 // What the laws of `review` share: a ticket with a plan, a job that holds it, one open change of a builder's pushed commit with its passed build,
 // and a scripted reviewer that keeps its own book. All of it outlives the installed host, which a law stops at a chosen call and starts again.
 import { expect } from "@effect/vitest";
-import type { Origin } from "@kalfa/agents/program";
 import * as Builds from "@kalfa/ci/local";
 import { Check, CodeHost, Errors, Read, RepositoryPath } from "@kalfa/codehost";
 import * as review from "@kalfa/fabrika/review";
@@ -12,7 +11,7 @@ import { type Ledger, Revision } from "@kalfa/ledger";
 import { BranchSettings, SendFailed } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Duration, Effect, Redacted, Schema, Stream } from "effect";
+import { Context, Deferred, Duration, Effect, Redacted, Schema, Semaphore, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { editRows } from "./Authors.test-support.ts";
@@ -124,15 +123,19 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         readonly hit: Deferred.Deferred<void>;
       }
     | undefined;
-  /** What happens in the project just before a call of this name, once. */
+  /** What happens in the project just before a call of this name, once. Every other call waits until it is over. */
   let met: { readonly name: string; readonly run: Effect.Effect<unknown, unknown> } | undefined;
+  const meeting = yield* Semaphore.make(1);
   /** Runs one call of the host. At the chosen one the life ends: before it, or when it is done and nobody heard of it. */
   const port = <A, E, R>(name: string, call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       calls.push(name);
       const first = met?.name === name ? met.run : undefined;
       if (first) met = undefined;
-      const run = first ? Effect.andThen(Effect.orDie(first), call) : call;
+      const run = Effect.andThen(
+        meeting.withPermit(first ? Effect.orDie(first) : Effect.void),
+        call,
+      );
       const here = stop && (calls.length === stop.at || name === stop.at) ? stop : undefined;
       if (!here) return run;
       const over = Effect.andThen(Deferred.succeed(here.hit, undefined), Effect.never);
@@ -173,31 +176,6 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
   const turns = new Map<string, Turn>();
   /** The commit of each turn that was paid for. */
   const paid: CommitId[] = [];
-  /** The money's yes. It is free, and it can be asked for again. */
-  const agree = (reference: string) =>
-    port(
-      "take",
-      Effect.suspend(() => {
-        const { refuses } = script;
-        if (!refuses || turns.get(reference)!.sent) return Effect.void;
-        if (script.refusesOnce) script.refuses = undefined;
-        return Effect.fail({ _tag: "Refused", why: refuses } as const);
-      }),
-    );
-  /** The prompt leaves, once. */
-  const send = (reference: string) =>
-    port(
-      "send",
-      Effect.gen(function* () {
-        const turn = turns.get(reference)!;
-        if (turn.sent) return;
-        turn.sent = true;
-        paid.push(turn.basis.commit);
-        yield* Effect.orDie(script.during);
-        turn.said = script.says(turn.basis.commit);
-        if (script.sends.shift()) return yield* new SendFailed({ reason: "unavailable" });
-      }),
-    );
   const reviewers: Reviewers = {
     find: (by, _job) =>
       port(
@@ -205,11 +183,11 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         Effect.suspend(() => {
           const agent = script.names.get(by.name);
           return agent
-            ? Effect.succeed({ agent, brief: script.brief, origin: { agent } as unknown as Origin })
+            ? Effect.succeed({ agent, brief: script.brief, origin: {} as never })
             : Effect.fail({ _tag: "NoReviewer" } as const);
         }),
       ),
-    issue: (_origin, { basis }) =>
+    issue: (_request, _origin, { basis }) =>
       port(
         "issue",
         Effect.suspend(() => {
@@ -220,8 +198,30 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
           return Effect.delay(Effect.succeed({ reference }), "1 second");
         }),
       ),
-    send: ({ reference }) => Effect.andThen(agree(reference), send(reference)),
-    said: (reference) =>
+    take: (_request, { reference }) =>
+      port(
+        "take",
+        Effect.suspend(() => {
+          const { refuses } = script;
+          if (!refuses || turns.get(reference)!.sent) return Effect.void;
+          if (script.refusesOnce) script.refuses = undefined;
+          return Effect.fail({ _tag: "Refused", why: refuses } as const);
+        }),
+      ),
+    send: ({ reference }) =>
+      port(
+        "send",
+        Effect.gen(function* () {
+          const turn = turns.get(reference)!;
+          if (turn.sent) return;
+          turn.sent = true;
+          paid.push(turn.basis.commit);
+          yield* Effect.orDie(script.during);
+          turn.said = script.says(turn.basis.commit);
+          if (script.sends.shift()) return yield* new SendFailed({ reason: "unavailable" });
+        }),
+      ),
+    said: ({ reference }) =>
       port(
         "said",
         Effect.sync(() => turns.get(reference)?.said),

@@ -107,28 +107,32 @@ const run = Effect.fnUntraced(function* (
     },
     { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
   ] as const;
-  // The project that comes back has no reviewer.
-  const { programs, versions, services } = yield* localPrograms(
-    pack,
-    place,
-    relationships,
-    mode === "back" ? undefined : unreviewed,
-  ).pipe(Effect.provide(tree), Effect.provideService(AcceptedEdits, edits.service));
-  const namesOf = (all: Iterable<Program.Any>) =>
-    [...all].map((one) => Program.binding(one).name).toSorted();
   let ledger: Node.ProjectHost["ledger"] | undefined;
   let ports: string[] = [];
-  const runner = yield* Node.openWith(
-    { file, computer, programs, versions, senders: [caller] },
-    (host) => {
+  const options = { file, computer, senders: [caller] } as const;
+  const keeping =
+    <A, E, R>(services: (host: Node.PayingHost) => Effect.Effect<Context.Context<A>, E, R>) =>
+    (host: Node.PayingHost) => {
       ledger = host.ledger;
       return Effect.tap(services(host), (given) =>
         Effect.sync(() => {
           ports = [...given.mapUnsafe.keys()].toSorted();
         }),
       );
-    },
-  );
+    };
+  // The project that comes back has no reviewer.
+  const { programs, versions, runner } = yield* Effect.gen(function* () {
+    if (mode === "back") {
+      const four = yield* localPrograms(pack, place, relationships, undefined);
+      const runner = yield* Node.openWith({ ...options, ...four }, keeping(four.services));
+      return { ...four, runner };
+    }
+    const five = yield* localPrograms(pack, place, relationships, unreviewed);
+    const runner = yield* Node.openWith({ ...options, ...five }, keeping(five.services));
+    return { ...five, runner };
+  }).pipe(Effect.provide(tree), Effect.provideService(AcceptedEdits, edits.service));
+  const namesOf = (all: Iterable<Program.Any>) =>
+    [...all].map((one) => Program.binding(one).name).toSorted();
   const held = ledger ?? (yield* Effect.die("installer missing"));
   const byName = { ci: programs[0], changerequest: programs[1], deliver: programs[2] } as const;
   const hands = (name: keyof typeof byName) => {
@@ -261,7 +265,7 @@ const run = Effect.fnUntraced(function* (
     events: null,
     shown: JSON.parse(shown),
     ...(forged === undefined ? {} : { forged }),
-  } as Omit<typeof Seen.Type, "ports">);
+  } as Parameters<typeof tell>[0]);
 });
 
 if (import.meta.main) {

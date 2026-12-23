@@ -179,7 +179,7 @@ const undecided = [
   "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
   "the reviewer is no longer here",
-  "no ticket is reserved for this work",
+  "a review needs exactly one ticket reserved for this work",
   "the ticket has no plan that fits",
   "a newer commit is on this change",
   "this commit is not on an open change of this ticket",

@@ -52,7 +52,9 @@ export const basis: Basis = {
 export const turn = (request: string, more: Partial<Asked> = {}) =>
   Asked.make({
     request: EntryId.make(request),
+    step: Process.Id.make("00000000-0000-4000-8000-000000000021"),
     job: Process.Id.make("00000000-0000-4000-8000-000000000020"),
+    version: 1,
     agent: agentOf("scout"),
     change: ChangeRequest.ChangeNumber.make(4),
     reference: "turn-" + request,

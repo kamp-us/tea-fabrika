@@ -16,7 +16,7 @@ const reasons = {
   author: "the reviewer worked on this ticket's code, so another agent has to review it",
   unknown: "could not tell who wrote this change",
   agent: "the reviewer is no longer here",
-  ticket: "no ticket is reserved for this work",
+  ticket: "a review needs exactly one ticket reserved for this work",
   plan: "the ticket has no plan that fits",
   newer: "a newer commit is on this change",
   closed: "this commit is not on an open change of this ticket",

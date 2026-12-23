@@ -40,7 +40,6 @@ import {
 import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
 import { reservations } from "./Reservations.ts";
-import { unreviewed } from "./Reviews.process.test-support.ts";
 import { history, unavailable } from "./TicketHistory.ts";
 
 /** What the first job does before it is stopped: ask for a change that the host refuses, publish one, or push a second time as well. */
@@ -256,7 +255,8 @@ const run = Effect.fnUntraced(function* (
           },
           { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
         ],
-        unreviewed,
+        // Nobody asks it for a review.
+        undefined,
       ),
       plans: {
         first: yield* Script.prepare(pack, "/packs/fabrika", "first"),

@@ -26,7 +26,7 @@ import {
   type SendFailed,
 } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
-import { type Process, type Program, Tool } from "@kalfa/program";
+import { type Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   Clock,
@@ -41,7 +41,7 @@ import {
   Semaphore,
 } from "effect";
 
-import { authorsOf } from "./Authors.ts";
+import { authorsOf, commitsOf, recorded } from "./Authors.ts";
 import { look } from "./ChangeReads.ts";
 import { ReviewHost } from "./LocalHosts.ts";
 import type { buildPacks } from "./Packs.ts";
@@ -58,7 +58,10 @@ import {
   Reviews,
   type Said,
   sameInputs,
+  sameJobs,
+  Sent,
   type Shown,
+  unsent,
 } from "./ReviewRows.ts";
 import { type Checked, history } from "./TicketHistory.ts";
 import type { tracker } from "./Tracker.ts";
@@ -75,10 +78,16 @@ type Fault = AgentsUnavailable | AgentsRefused | SendFailed;
 /** What the reviewer is asked about. */
 interface About {
   readonly job: Id;
+  /** Of the job's reservation. */
+  readonly version: number;
   readonly change: typeof ChangeRequest.ChangeNumber.Type;
   readonly basis: Basis;
 }
-/** Who reviews, and how a turn is asked. A project without one has no `review`. */
+type Origin = Pick<Agent.Origin, "start" | "caller">;
+/**
+ * Who reviews, and how a turn is asked. A project without one has no `review`. Before `send` every call is free: only a prompt that left can
+ * cost money, and the row `sent` is saved before it leaves.
+ */
 export interface Reviewers {
   /** The live agent behind a name, and the version of its brief: null while the project keeps none. */
   readonly find: (
@@ -87,25 +96,33 @@ export interface Reviewers {
   ) => Effect.Effect<
     {
       readonly agent: typeof Sender.cases.agent.Type;
-      readonly origin: Agent.Origin;
+      readonly origin: Origin;
       readonly brief: string | null;
     },
     Fault | { readonly _tag: "NoReviewer" }
   >;
-  /** Free. It gives the turn's reference. */
+  /** Makes the turn for the step's saved request, and gives its reference. */
   readonly issue: (
-    origin: Agent.Origin,
+    request: Request,
+    origin: Origin,
     about: About,
   ) => Effect.Effect<{ readonly reference: string }, Fault | { readonly _tag: "TooLarge" }>;
-  /** May cost money. The same turn twice is one turn. */
-  readonly send: (
+  /** Asks for the money's yes, for the step's own turn. It can be asked for again. */
+  readonly take: (
+    request: Request,
     turn: Asked,
   ) => Effect.Effect<
     void,
-    Fault | { readonly _tag: "Refused"; readonly why: "asker" | "payer" | "start" }
+    | Fault
+    | {
+        readonly _tag: "Refused";
+        readonly why: "asker" | "payer" | "start" | "changed" | "ticket" | "cut";
+      }
   >;
+  /** Lets the prompt go. May cost money, and the same turn twice is one turn. */
+  readonly send: (turn: Asked) => Effect.Effect<void, Fault>;
   /** Undefined: not known yet. */
-  readonly said: (reference: string) => Effect.Effect<Said | undefined, Fault>;
+  readonly said: (turn: Asked) => Effect.Effect<Said | undefined, Fault>;
 }
 
 interface Settled {
@@ -138,6 +155,16 @@ interface Desk {
   readonly asker: (id: Program.DeliveryId) => Effect.Effect<Asker, SendFailed>;
   readonly bind: ProjectHost["bind"];
 }
+/** One request of a step, for as long as it waits. */
+interface Asking {
+  readonly input: Input;
+  readonly request: EntryId;
+  readonly step: Id;
+  /** As the runner saved it. */
+  readonly bound: Request;
+  /** Whether its asker may use the room at this moment. */
+  readonly isLive: Effect.Effect<boolean, SendFailed>;
+}
 interface Installed {
   readonly name: string;
   readonly version: string;
@@ -152,10 +179,10 @@ const unknown = (what: string) => Effect.fail(new Unknown({ what }));
 
 /** The kind of work that a job reserves to change a ticket's code. */
 const WORK = "land";
-const Sent = Schema.TaggedStruct("check", { data: program.declaration.inputs.check });
-const readSent = Schema.decodeUnknownOption(Schema.toCodecJson(Sent));
-const isSent = (message: Schema.Json, { commit }: Input) =>
-  Option.exists(readSent(message), ({ data }) => data.commit === commit);
+const Message = Schema.TaggedStruct("check", { data: program.declaration.inputs.check });
+const readMessage = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
+const isSaved = (message: Schema.Json, { commit }: Input) =>
+  Option.exists(readMessage(message), ({ data }) => data.commit === commit);
 
 export const reviewing = Effect.fnUntraced(function* (options: Options) {
   const { project, computer, repository, writer, reviewers, relationships, values, poll } = options;
@@ -183,25 +210,35 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       }),
     );
 
-    /** The ticket that the job of this step works on, with its plan. */
-    const ground = Effect.fnUntraced(function* (step: Id) {
-      const { slots, tickets, revisions } = yield* on((tx) =>
-        Result.gen(function* () {
-          const slots = yield* (yield* holdings(tx, project)).around(step, WORK);
-          return { slots, ...(yield* history(tx, { project, computer })) };
-        }),
+    /** The ticket that the job of this step works on now, with its plan. */
+    const ground = (tx: Transaction, step: Id) =>
+      Result.gen(function* () {
+        const slots = yield* (yield* holdings(tx, project)).around(step, WORK);
+        const { tickets, revisions } = yield* history(tx, { project, computer });
+        const [slot, ...more] = slots;
+        const today = slot && tickets.get(slot.ticket)?.brief;
+        // With two of them nobody can say which one this commit is for.
+        if (!today || more.length) return yield* Result.fail(new Stuck({ why: "ticket" }));
+        const { plan } = today;
+        const accepted = plan && revisions.get(today.ticket)?.get(plan.accepted);
+        if (!accepted || !sameBrief(accepted, today))
+          return yield* Result.fail(new Stuck({ why: "plan" }));
+        return { job: slot.holder, version: slot.version, ticket: { ...today, plan } };
+      });
+
+    /** One change as the code host has it, and where its target branch is now. */
+    const changeAt = Effect.fnUntraced(function* (number: About["change"]) {
+      const id = new ChangeRequest.ChangeRequestId({ repository, number });
+      const change = Option.getOrUndefined(
+        yield* Context.get(context, ChangeHosts).host.get(Read.Read.changeRequest(id)),
       );
-      const [slot, ...more] = slots;
-      const today = slot && tickets.get(slot.ticket)?.brief;
-      // With two of them nobody can say which one this commit is for.
-      if (!today || more.length) return yield* stuck("ticket");
-      const { plan } = today;
-      const accepted = plan && revisions.get(today.ticket)?.get(plan.accepted);
-      if (!accepted || !sameBrief(accepted, today)) return yield* stuck("plan");
-      return { job: slot.holder, ticket: { ...today, plan } };
+      if (!change) return yield* unknown("change");
+      const target = yield* Context.get(context, BranchHosts).head(repository, change.target);
+      if (Option.isNone(target)) return yield* unknown("target branch");
+      return { id, change, target: target.value };
     });
 
-    /** The ticket's one open change, when this commit is the newest on it, and where its target branch is now. */
+    /** The ticket's one open change, when this commit is the newest on it. */
     const changeOf = Effect.fnUntraced(function* (ticket: number, step: Id, commit: CommitId) {
       const found = yield* look(ledger, context, {
         project,
@@ -214,56 +251,74 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       if (found._tag === "refused")
         return yield* stuck(found.reason === "denied" ? "ticket" : "unknown");
       if (found._tag !== "open" && found._tag !== "queued") return yield* stuck("closed");
-      const id = new ChangeRequest.ChangeRequestId({
-        repository,
-        number: ChangeRequest.ChangeNumber.make(found.change),
-      });
-      const { host, patchSet } = Context.get(context, ChangeHosts);
-      const change = Option.getOrUndefined(yield* host.get(Read.Read.changeRequest(id)));
-      if (!change) return yield* unknown("change");
-      const target = yield* Context.get(context, BranchHosts).head(repository, change.target);
-      if (Option.isNone(target)) return yield* unknown("target branch");
+      const { id, change, target } = yield* changeAt(ChangeRequest.ChangeNumber.make(found.change));
       if (change.newest !== commit) {
         // The host numbers no commit that a later one covered before it looked, and none in the middle of a push.
         const isOlder =
-          Option.isSome(yield* patchSet(id, commit)) ||
+          Option.isSome(yield* Context.get(context, ChangeHosts).patchSet(id, commit)) ||
           (yield* git
-            .walk({ include: [change.newest], exclude: [target.value] })
+            .walk({ include: [change.newest], exclude: [target] })
             .pipe(Effect.catchTag("TooMany", () => stuck("large")))).some(
             (one) => one.id === commit,
           );
         return yield* stuck(isOlder ? "newer" : "closed");
       }
-      return { number: id.number, branch: change.source.name, target: target.value };
+      return { number: id.number, branch: change.source.name, target };
     });
 
-    /** Everything that is free: what a verdict on this commit would be given on, and by whom. */
-    const prepare = Effect.fnUntraced(function* ({ args, ...input }: Input, step: Id) {
+    /** Nobody reviews code that it wrote. */
+    const judge = Effect.fnUntraced(function* (
+      authors: Effect.Success<ReturnType<typeof authorsOf>>,
+      { id }: Asked["agent"],
+    ) {
+      if (authors._tag === "waiting") return yield* unknown("authors");
+      if (authors._tag !== "known") return yield* stuck(authors._tag);
+      if (authors.agents.has(id)) return yield* stuck("author");
+      return authors;
+    });
+
+    /**
+     * Everything that is free: what a verdict on this commit would be given on now, and by whom. `isStill` says in a later transaction
+     * whether all that the project's own rows said is true then.
+     */
+    const prepare = Effect.fnUntraced(function* <
+      A extends { readonly agent: Asked["agent"]; readonly brief: Basis["brief"] },
+      E,
+    >(input: Input, step: Id, find: (job: Id) => Effect.Effect<A, E>) {
       const commit = CommitId.make(input.commit);
-      const { job, ticket } = yield* ground(step);
+      const { job, version, ticket } = yield* on((tx) => ground(tx, step));
       const change = yield* changeOf(ticket.ticket, step, commit);
       const built = yield* provenBuild(ledger, builds, ci, commit);
       if (built._tag === "none") return yield* stuck("build");
       if (built._tag === "waiting") return yield* unknown("build");
-      const { agent, origin, brief } = yield* reviewers
-        .find(args.by, job)
-        .pipe(Effect.catchTag("NoReviewer", () => stuck("agent")));
+      const reviewer = yield* find(job);
+      const { agent, brief } = reviewer;
       const { branch, target } = change;
-      const authors = yield* authorsOf(
-        { git, ledger },
-        { project, repository, branch, ticket: ticket.ticket, commit, target },
-      );
-      if (authors._tag === "waiting") return yield* unknown("authors");
-      if (authors._tag !== "known") return yield* stuck(authors._tag);
-      if (authors.agents.has(agent.id)) return yield* stuck("author");
+      const subject = { project, repository, branch, ticket: ticket.ticket, commit, target };
+      const large = () => stuck("large");
+      const commits = yield* commitsOf(git, subject).pipe(Effect.catchTag("TooMany", large));
+      const { outside } = yield* judge(yield* on((tx) => recorded(tx, subject, commits)), agent);
       // Nobody pays for a verdict that could not be published.
       yield* right;
-      const base = yield* git
-        .mergeBases(commit, target)
-        .pipe(Effect.catchTag("TooMany", () => stuck("large")));
+      const base = yield* git.mergeBases(commit, target).pipe(Effect.catchTag("TooMany", large));
       const { build, jobs } = built;
-      const basis: Basis = { commit, base, ticket, jobs, build, outside: authors.outside, brief };
-      return { agent, origin, about: { job, change: change.number, basis } };
+      const basis: Basis = { commit, base, ticket, jobs, build, outside, brief };
+      const isStill = (tx: Transaction) =>
+        Result.gen(function* () {
+          const now = ground(tx, step);
+          if (Result.isFailure(now))
+            return now.failure instanceof Stuck ? false : yield* Result.fail(now.failure);
+          const at = now.success;
+          const authors = yield* recorded(tx, subject, commits);
+          return (
+            at.job === job &&
+            at.version === version &&
+            sameInputs(basis, { ticket: at.ticket, jobs }) &&
+            authors._tag === "known" &&
+            !authors.agents.has(agent.id)
+          );
+        });
+      return { reviewer, about: { job, version, change: change.number, basis }, isStill };
     });
 
     /** Whoever works on one turn, one at a time, so two never send it or publish it at once. */
@@ -276,47 +331,113 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
         return one.withPermit(work);
       };
 
-    /** Takes a saved turn to its end, from its row alone. A turn that was sent before is asked about first. */
-    const run = (turn: Asked) =>
+    /**
+     * Brings a turn that never left to its `sent` row, or to an end that cost nothing. The checks come after the money's yes, which can take a
+     * while, so they are true when the prompt leaves. Undefined: its asker may not use the room now.
+     */
+    const leave = Effect.fnUntraced(
+      function* (turn: Asked, { input, request, step, bound, isLive }: Asking) {
+        if (turn.request !== request) {
+          const first = yield* asker(Program.DeliveryId.make(turn.request));
+          // Nobody else may take it up, and the one that joined it buys its own.
+          if (first._tag === "Gone") return yield* stuck("start");
+          return yield* unknown("the first asker");
+        }
+        if (!(yield* isLive)) return undefined;
+        yield* reviewers
+          .take(bound, turn)
+          .pipe(Effect.catchTag("Refused", ({ why }) => stuck(why)));
+        const { agent, basis } = turn;
+        const changed = () => stuck("changed");
+        if (!sameJobs(basis.jobs, required)) return yield* changed();
+        const { about, isStill } = yield* prepare(input, step, () =>
+          Effect.succeed({ agent, brief: basis.brief }),
+        ).pipe(
+          Effect.catchTag("Stuck", ({ why }) =>
+            why === "ticket" || why === "plan" ? changed() : stuck(why),
+          ),
+        );
+        if (
+          about.job !== turn.job ||
+          about.version !== turn.version ||
+          !sameInputs(about.basis, basis)
+        )
+          return yield* changed();
+        if (!(yield* isLive)) return undefined;
+        const isSaved = yield* on((tx) =>
+          Result.gen(function* () {
+            if (!(yield* isStill(tx))) return false;
+            yield* rows.save(tx, project, Sent.make({ request: turn.request }));
+            return true;
+          }),
+        );
+        // The next look says which of them it was.
+        return isSaved ? ("sent" as const) : yield* unknown("inputs");
+      },
+      (work, turn) =>
+        Effect.catchTag(work, "Stuck", ({ why }) => {
+          const end = unsent(turn, why);
+          return Effect.as(save(end), end);
+        }),
+    );
+    /** Takes a saved turn to its end. One with a `sent` row may be paid for, so nothing is held against it any more. */
+    const run = (turn: Asked, asking: Asking) =>
       Effect.gen(function* () {
-        const before = (yield* all).endOf(turn);
+        const reviews = yield* all;
+        const before = reviews.endOf(turn);
         if (before) return before;
-        const { reference } = turn;
-        let said = yield* reviewers.said(reference);
-        if (!said)
-          said = yield* reviewers.send(turn).pipe(
-            Effect.andThen(reviewers.said(reference)),
-            Effect.catchTag("Refused", ({ why }) => Effect.succeed({ _tag: "none", why } as const)),
-          );
+        if (!reviews.isSent(turn)) {
+          const left = yield* leave(turn, asking);
+          if (left !== "sent") return left;
+        }
+        let said = yield* reviewers.said(turn);
+        if (!said) {
+          yield* reviewers.send(turn);
+          said = yield* reviewers.said(turn);
+        }
         while (!said) {
           yield* Effect.sleep(poll);
-          said = yield* reviewers.said(reference);
+          said = yield* reviewers.said(turn);
         }
         const end = endOf(turn, said);
         yield* save(end);
         return end;
       }).pipe(alone(turn));
 
-    /** Keeps what the code host showed, when that says something new. */
+    /** Keeps what the code host showed for this turn, when that says something new. */
     const keep = Effect.fnUntraced(function* (
-      commit: CommitId,
+      turn: Asked,
       shown: Exclude<Shown, "down">,
       maxAge: Duration.Duration,
     ) {
-      const looked = lookedAt(commit, shown, yield* Clock.currentTimeMillis);
+      const looked = lookedAt(turn, shown, yield* Clock.currentTimeMillis);
       if ((yield* all).isNews(looked, maxAge)) yield* save(looked);
-      return looked;
+    });
+    /** The authors once more, since an agent can be asked to build while its own turn runs. */
+    const stillReviews = Effect.fnUntraced(function* ({ agent, change: number, basis }: Asked) {
+      const { change, target } = yield* changeAt(number);
+      const { commit, ticket } = basis;
+      const branch = change.source.name;
+      yield* judge(
+        yield* authorsOf(
+          { git, ledger },
+          { project, repository, branch, ticket: ticket.ticket, commit, target },
+        ),
+        agent,
+      );
     });
     /** Puts the verdict of an ended turn on its commit, unless it was there before: what somebody changed since is never written back. */
     const publish = (turn: Asked, maxAge: Duration.Duration) =>
       Effect.gen(function* () {
-        const reviews = yield* all;
-        const verdict = reviews.verdictOf(turn);
-        if (!verdict || reviews.wasShown(turn)) return;
+        const verdict = (yield* all).verdictOf(turn);
+        if (!verdict) return;
         const { commit, check } = verdict;
+        const isOut = Effect.map(all, (reviews) => reviews.wasShown(turn));
         // The reply of an earlier try may be lost.
-        const { check: now } = yield* keep(commit, yield* host.look(commit), maxAge);
-        if (verdict.isShown(now)) return;
+        if (!(yield* isOut)) yield* keep(turn, yield* host.look(commit), maxAge);
+        const isDone = yield* isOut;
+        yield* stillReviews(turn);
+        if (isDone) return;
         const refused = () => stuck("unpublished");
         yield* host
           .publish(verdict)
@@ -324,16 +445,19 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
             MayCheck.provide(yield* right),
             Effect.catchTags({ HostRefused: refused, NoSuchCommit: refused }),
           );
-        yield* keep(commit, Option.some(check), maxAge);
+        yield* keep(turn, Option.some(check), maxAge);
       }).pipe(alone(turn));
 
     /** Saved before the turn has an end, so that a restart finds the same one. */
     const join = (request: EntryId, turn: Asked) =>
       Effect.as(save(Joined.make({ request, to: turn.request })), turn);
     /** The turn that answers a request, bought only when no other one does. */
-    const begin = Effect.fnUntraced(function* (input: Input, request: EntryId, step: Id) {
-      const { reviewMaxAge } = input.args;
-      const { agent, origin, about } = yield* prepare(input, step);
+    const begin = Effect.fnUntraced(function* ({ input, request, step, bound }: Asking) {
+      const { by, reviewMaxAge } = input.args;
+      const { reviewer, about, isStill } = yield* prepare(input, step, (job) =>
+        reviewers.find(by, job).pipe(Effect.catchTag("NoReviewer", () => stuck("agent"))),
+      );
+      const { agent, origin } = reviewer;
       const { commit } = about.basis;
       for (;;) {
         const reviews = yield* all;
@@ -346,24 +470,27 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           const now = yield* Clock.currentTimeMillis;
           // By the rows from before the look: a verdict that was posted during it is not gone.
           const standing = reviews.standing(like, shown, now, reviewMaxAge);
-          if (shown !== "down") yield* keep(commit, shown, reviewMaxAge);
+          if (shown !== "down") yield* keep(like, shown, reviewMaxAge);
           if (standing === "waiting") return yield* unknown("verdict");
           if (standing === "stands") return yield* join(request, like);
         }
         const { reference } = yield* reviewers
-          .issue(origin, about)
+          .issue(bound, origin, about)
           .pipe(Effect.catchTag("TooLarge", () => stuck("large")));
-        const turn = Asked.make({ request, agent, reference, ...about });
+        const turn = Asked.make({ request, step, agent, reference, ...about });
         // Again here, for two that started together. The turn of this one has no row then, and is never sent.
         const saved = yield* on((tx) =>
           Result.gen(function* () {
             const other = (yield* Reviews.read(tx, project)).like(agent.id, about.basis);
-            if (other && other.request !== like?.request) return false;
+            if (other && other.request !== like?.request) return "other";
+            if (!(yield* isStill(tx))) return "changed";
             yield* rows.save(tx, project, turn);
-            return true;
+            return "saved";
           }),
         );
-        if (saved) return turn;
+        if (saved === "saved") return turn;
+        // It starts again from the first check, which says what it was.
+        if (saved === "changed") return yield* unknown("inputs");
       }
     });
 
@@ -375,7 +502,9 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
     ) {
       if (end._tag === "failed") {
         // A check that says why there is no verdict is a help, and its own refusal is no reason.
-        yield* publish(turn, args.reviewMaxAge).pipe(Effect.catchTag("Stuck", () => Effect.void));
+        yield* publish(turn, args.reviewMaxAge).pipe(
+          Effect.catchTag("Stuck", ({ why }) => (why === "unpublished" ? Effect.void : stuck(why))),
+        );
         return yield* stuck(end.why);
       }
       yield* publish(turn, args.reviewMaxAge);
@@ -395,13 +524,16 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
 
     /** Undefined: there is no answer, and an asker who may not use the room now buys none. */
     const review = Effect.fnUntraced(
-      function* (input: Input, step: Id, isLive: boolean) {
-        const request = EntryId.make(input.id);
+      function* (asking: Asking) {
+        const { input, request, isLive } = asking;
         let turn = (yield* all).turnOf(request);
         for (;;) {
-          if (!turn && !isLive) return undefined;
-          turn ??= yield* begin(input, request, step);
-          const end = yield* run(turn);
+          if (!turn) {
+            if (!(yield* isLive)) return undefined;
+            turn = yield* begin(asking);
+          }
+          const end = yield* run(turn, asking);
+          if (!end) return undefined;
           // Nobody paid for the turn it joined, for a reason of that one's own asker. So this one asks for itself.
           if (turn.request === request || isPaid(end)) return yield* answerOf(turn, end, input);
           turn = undefined;
@@ -432,13 +564,21 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           yield* Effect.logWarning("a review stops, its process has ended or changed");
           return true;
         }
-        if (!isSent(who.message, input)) {
+        if (!isSaved(who.message, input)) {
           yield* Effect.logWarning("a review stops, it is not the saved request");
           return true;
         }
-        answer ??= yield* review(input, step, who._tag === "Live");
-        if (!answer || who._tag === "Lost") return false;
         const bound: Request = [name, version, id, who.message];
+        const isLive = Effect.map(asker(id), ({ _tag }) => _tag === "Live");
+        answer ??= yield* review({
+          input,
+          request: EntryId.make(id),
+          step,
+          bound,
+          isLive,
+        });
+        // Its turn can take long, so who may hear the answer is asked again.
+        if (!answer || !(yield* isLive)) return false;
         const reply = { _tag: "@reviewed", data: Tool.succeed(token, answer) };
         const json = yield* Schema.decodeUnknownEffect(Schema.Json)(reply);
         return yield* (yield* bind(...bound)).answer(token.id, json);
