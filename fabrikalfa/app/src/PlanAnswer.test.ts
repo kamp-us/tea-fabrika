@@ -109,6 +109,13 @@ it("vector: a text that fits is one part, and one long line is cut without break
   expect(split("a".repeat(60_001)).map((part) => part.length)).toEqual([60_000, 1]);
 });
 
+it("vector: a longer fence ends a code block, and code within one line starts none", () => {
+  const longer = ["a\n```\n## no\n`````\n", "## B\nb\n"];
+  expect(split(longer.join(""), 20)).toEqual(longer);
+  const oneLine = ["a\n```x```\n", "## B\nb\n"];
+  expect(split(oneLine.join(""), 12)).toEqual(oneLine);
+});
+
 // ---- A2 and A6: reading
 
 const limits = { bytes: 2_000, part: 500, choices: 3, files: 5 };
