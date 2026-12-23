@@ -140,10 +140,10 @@ const requested = (view: View, at: Pick<Place, "project" | "repository">) =>
   });
 
 /**
- * Each request that has a saved row, in the order they came, with what the rows say of it. One that was refused before its first write
- * has no `asked` row, so nothing was written for it.
+ * Each request of a project that has a saved row, under any repository name, in the order they came, with what the rows say of it. One that
+ * was refused before its first write has no `asked` row, so nothing was written for it.
  */
-export const requestsOf = (view: View, at: Pick<Place, "project" | "repository">) =>
+export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
   Result.map(rowsOf(view), (all) => {
     const requests = new Map<
       string,
@@ -158,7 +158,7 @@ export const requestsOf = (view: View, at: Pick<Place, "project" | "repository">
     >();
     for (const row of all) {
       if (Row.guards.claimed(row)) continue;
-      if (row.project !== at.project || row.repository !== at.repository) continue;
+      if (row.project !== project) continue;
       const { name, id, branch, request } = row;
       const key = JSON.stringify([name, id, request]);
       const one = requests.get(key) ?? {

@@ -11,6 +11,8 @@
 //   https://github.com/kamp-us/tea-fabrika/issues/3847
 // - Which ticket a branch belongs to when two tickets wrote to it. The step then ends with the reason `invalid`, so each `land` on such a
 //   ticket stops there. A person has to sort it out. Nothing does that today.
+// - What the ticket's jobs left under another repository name, after the project's repository was renamed. The host looks only where the
+//   project's repository is now, so the step ends with the reason `invalid` in the same way.
 // - That a person opened a change by hand on a branch no job of the ticket ever wrote. No record ties it to the ticket.
 //
 // The rules come first, as in `deliver`: `step` does its outside work only through the ports it is given. The shell is below it.
@@ -145,7 +147,7 @@ const At = {
 /** What the ticket has. */
 const Look = Schema.TaggedUnion({
   waiting: { why: Schema.NonEmptyArray(Why) },
-  /** No waiting ends this. `denied`: this job does not hold the ticket. `invalid`: the change is shared with another ticket. */
+  /** No waiting ends this. `denied`: this job does not hold the ticket. `invalid`: the change is shared with another ticket, or may be under another repository name. */
   refused: { reason: Schema.Literals(["denied", "invalid"]) },
   absent: {},
   open: At,

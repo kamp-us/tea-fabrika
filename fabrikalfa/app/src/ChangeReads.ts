@@ -41,7 +41,7 @@ import {
 } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
-import { heldBy, jobsOf, within } from "./Reservations.ts";
+import { holdings, within } from "./Reservations.ts";
 
 type Look = reader.Look;
 type Why = reader.Why;
@@ -85,7 +85,9 @@ export interface Looked {
   readonly ending: readonly string[];
   /** The writers with a request of this ticket that is not surely over. */
   readonly coming: readonly string[];
-  /** Every branch this ticket's jobs asked to write. */
+  /** A request of this ticket saved that it may write under another repository name, where this reader cannot look. */
+  readonly elsewhere: boolean;
+  /** Every branch this ticket's jobs asked to write under today's name. */
   readonly branches: readonly Branch[];
 }
 
@@ -128,7 +130,9 @@ const settle = (looked: Looked): Look => {
   if (!looked.holds) return { _tag: "refused", reason: "denied" };
   const why = waits(looked);
   if (Arr.isReadonlyArrayNonEmpty(why)) return { _tag: "waiting", why };
-  if (looked.branches.some(isShared)) return { _tag: "refused", reason: "invalid" };
+  // Work under another name stays out of reach, whatever is waited for.
+  if (looked.elsewhere || looked.branches.some(isShared))
+    return { _tag: "refused", reason: "invalid" };
   const found = looked.branches
     .flatMap((branch) => branch.changes.filter((change) => !isForeign(branch)(change)))
     .toSorted((a, b) => b.change - a.change);
@@ -165,9 +169,10 @@ interface Ask {
 }
 
 /** What the project itself saved, all from one transaction: a request that moves on meanwhile is seen in one of its places. */
-const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker }: Ask) =>
+const recordsIn = (tx: Transaction, { project, writer, ticket, asker }: Ask) =>
   Result.gen(function* () {
-    const { holder, jobs } = yield* jobsOf(tx, project, ticket, work);
+    const reserved = yield* holdings(tx, project);
+    const { holder, jobs } = yield* reserved.jobsOf(ticket, work);
     const steps = new Map<Id, ReadonlySet<string>>();
     const stepsOf = (job: Id) =>
       Result.gen(function* () {
@@ -175,11 +180,12 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
         steps.set(job, all);
         return all;
       });
-    if (holder === undefined || !(yield* stepsOf(holder)).has(asker)) return;
+    const present = holder === undefined ? undefined : yield* stepsOf(holder);
+    if (!present?.has(asker)) return;
     const own = new Set<string>();
     for (const job of jobs.keys()) for (const id of yield* stepsOf(job)) own.add(id);
     const requests = new Map(
-      (yield* Publications.requests(tx, { project, repository })).map((row) => [
+      (yield* Publications.requests(tx, { project })).map((row) => [
         JSON.stringify([row.name, row.id, row.request]),
         row,
       ]),
@@ -190,9 +196,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
     const ticketsOf = (job: string | undefined, issuer: Id) =>
       Result.gen(function* () {
         if (!isProcess(job) || !(yield* stepsOf(job)).has(issuer)) return [];
-        const found =
-          known.get(job) ??
-          (yield* heldBy(tx, project, job, work)).map(({ brief }) => brief.ticket);
+        const found = known.get(job) ?? reserved.heldBy(job, work).map(({ brief }) => brief.ticket);
         known.set(job, found);
         return found;
       });
@@ -220,8 +224,11 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
     return {
       all,
       ending: [...jobs].filter(([id, how]) => id !== holder && how !== "gone").map(([id]) => id),
-      /** The line that turns away a send of a closed job does not stand before the job that asks. */
-      held: held.filter(({ issuer }) => own.has(issuer)).map(({ to }) => to.name),
+      /**
+       * Of the job that asks alone, since nothing turns its sends away. One of an earlier job can go through only until that job is gone,
+       * which `ending` waits for. After that its row stays here and nothing takes it up any more.
+       */
+      held: held.filter(({ issuer }) => present.has(issuer)).map(({ to }) => to.name),
     };
   });
 
@@ -262,7 +269,13 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
     };
   });
   const coming = requests.filter(({ isOurs, over }) => isOurs && !over).map(({ to }) => to.name);
-  return { holds: true, ending, coming: Arr.dedupe([...held, ...coming]), branches };
+  return {
+    holds: true,
+    ending,
+    coming: Arr.dedupe([...held, ...coming]),
+    elsewhere: requests.some((each) => each.isOurs && each.asked && !isAt(each)),
+    branches,
+  };
 });
 
 const partial = (what: string) => new Errors.HostUnreadable({ cause: Redacted.make(what) });
@@ -341,7 +354,8 @@ export const look = Effect.fnUntraced(function* (
     });
     return pending({ _tag: "records" });
   }
-  if (!saved.success) return settle({ holds: false, ending: [], coming: [], branches: [] });
+  if (!saved.success)
+    return settle({ holds: false, ending: [], coming: [], elsewhere: false, branches: [] });
   const looked = saved.success;
   const branches = yield* Effect.result(
     Effect.sandbox(Effect.forEach(looked.branches, (each) => seen(hosts, ask.repository, each))),

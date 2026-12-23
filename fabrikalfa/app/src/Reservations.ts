@@ -174,8 +174,12 @@ function fold(tx: View, project: ProjectId) {
   const slots = new Map<string, Slot>();
   const versions = new Map<string, number>();
   const receipts = new Map<EntryId, typeof Saved.cases.take.Type>();
-  /** The slot of each saved take that held, oldest first. A released one stays. */
-  const held: Slot[] = [];
+  /** Each saved take that held, oldest first, with where it was saved and the slot it got. A released one stays. */
+  const held: {
+    readonly take: typeof Saved.cases.take.Type;
+    readonly at: number;
+    readonly slot: Slot;
+  }[] = [];
   const decide = (take: Take, at = Infinity) =>
     Result.gen(function* () {
       const { origin, job, brief, work } = take;
@@ -230,47 +234,43 @@ function fold(tx: View, project: ProjectId) {
       if (!Equal.equals(saved, expected)) return yield* Result.fail(unavailable());
       receipts.set(row.id, saved);
       const slot = slots.get(keyOf({ project, ticket: brief.ticket, work }));
-      if (saved.decision === "held" && slot) held.push(slot);
+      if (saved.decision === "held" && slot) held.push({ take: saved, at: row.position, slot });
     }
     return { decide, held, receipts, releasable, slots };
   });
 }
 
-/**
- * Every job that ever held this ticket's work, each with how it stands, and the one that holds it now. A job can have ended, so that
- * another holds its ticket, before it is `gone`: until then its steps can still send.
- */
-export const jobsOf = (view: View, project: ProjectId, ticket: number, work: string) =>
-  Result.gen(function* () {
-    const { held, slots } = yield* fold(view, project);
-    const now = slots.get(keyOf({ project, ticket, work }));
-    const holder = now && !(yield* free(view, now, Infinity)) ? now.holder : undefined;
-    const jobs = new Map<typeof Process.Id.Type, ReturnType<typeof standingOf>>();
-    for (const { ticket: of, work: kind, name, holder: id } of held) {
-      if (of !== ticket || kind !== work || jobs.has(id)) continue;
-      const entries = yield* entriesOf(view, ProcessLedger.streamOf(name));
-      const saved = ProcessLedger.registration(
-        { read: () => ({ entries, next: Option.none() }) },
-        name,
-        id,
-      );
-      jobs.set(id, standingOf(yield* Result.mapError(saved, unavailable), id));
-    }
-    return { holder, jobs };
-  });
-
-/** The ticket work one job held, as each of its accepted takes saved it, oldest first. */
-export const heldBy = (view: View, project: ProjectId, job: string, work: string) =>
-  Result.gen(function* () {
-    // The fold checks every row, so what is read below is what the rule decided.
-    const { receipts } = yield* fold(view, project);
-    return (yield* entriesOf(view, stream(project))).flatMap(({ id, position }) => {
-      const take = receipts.get(id);
-      return take?.decision === "held" && take.job.id === job && take.work === work
-        ? [{ brief: take.brief, position }]
-        : [];
-    });
-  });
+/** What a project's saved reservations say. They are checked and folded once here, so ask all your questions of one of these. */
+export const holdings = (view: View, project: ProjectId) =>
+  Result.map(fold(view, project), ({ held, slots }) => ({
+    /**
+     * Every job that ever held this ticket's work, each with how it stands, and the one that holds it now. A job can have ended, so that
+     * another holds its ticket, before it is `gone`: until then its steps can still send.
+     */
+    jobsOf: (ticket: number, work: string) =>
+      Result.gen(function* () {
+        const now = slots.get(keyOf({ project, ticket, work }));
+        const holder = now && !(yield* free(view, now, Infinity)) ? now.holder : undefined;
+        const jobs = new Map<typeof Process.Id.Type, ReturnType<typeof standingOf>>();
+        for (const { slot } of held) {
+          const { name, holder: id } = slot;
+          if (slot.ticket !== ticket || slot.work !== work || jobs.has(id)) continue;
+          const entries = yield* entriesOf(view, ProcessLedger.streamOf(name));
+          const saved = ProcessLedger.registration(
+            { read: () => ({ entries, next: Option.none() }) },
+            name,
+            id,
+          );
+          jobs.set(id, standingOf(yield* Result.mapError(saved, unavailable), id));
+        }
+        return { holder, jobs };
+      }),
+    /** The ticket work one job held, as each of its accepted takes saved it, oldest first. */
+    heldBy: (job: string, work: string) =>
+      held.flatMap(({ take, at }) =>
+        take.job.id === job && take.work === work ? [{ brief: take.brief, position: at }] : [],
+      ),
+  }));
 
 const Child = Schema.Struct({ id: Process.Id, parent: Schema.Struct({ id: Process.Id }) });
 const readChild = Schema.decodeUnknownResult(Child);
