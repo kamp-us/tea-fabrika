@@ -1585,9 +1585,9 @@ it.effect(
   },
 );
 
-// LJ23. Plants: read the asker from the listener's saved state; compare the `pid`.
+// LJ23. Plants: read the asker from the listener's saved state; compare the `pid`; let two messages that name no asker count as from one.
 it.effect(
-  "LJ23 scenario: a watch that a job asked under a host with the Reader alone, as one before this rule, is kept when the listener is opened as today's app: nobody else can cancel it, and the job can, in a new life under the same id",
+  "LJ23 scenario: a watch that a job asked under a host with the Reader alone, as one before this rule, is kept when the listener is opened as today's app: nobody else can cancel it, and the job can, in a new life under the same id. A watch asked by a message that is not addressed is nobody's to cancel, also by another such message",
   () =>
     lab((f) =>
       Effect.gen(function* () {
@@ -1621,13 +1621,21 @@ it.effect(
         const message = cancelOf(watch);
         yield* arriving(app, listener, "cancel", app.tell(stranger, "theirs", { to, message }));
         yield* arriving(app, listener, "cancel", app.line(cancelLine(watch)));
+        // The older kind of message names no sender, only whose it is: its watch and its `cancel` share that and nothing else.
+        const [person] = f.senders;
+        const old = watchOf({ ...f.local.subjects.reviews });
+        yield* app.tellAs(person, listener.to, "old", old);
+        yield* until(Effect.map(app.shown(listener), (shown) => shown?.["old"]));
+        yield* app.tellAs(person, listener.to, "old-cancel", cancelOf("old"));
         yield* f.local.change("checks");
         yield* app.send(listener, "again", CATCH_UP);
         yield* toldAll(app, listener, [watch], 2);
 
         yield* arriving(app, listener, "cancel", app.tell(asker, "own", { to, message }));
         expect(yield* canceled(app, listener, 1)).toEqual([watch]);
-        expect(yield* app.shown(listener)).toEqual({});
+        expect(Object.keys((yield* app.shown(listener))!), "the older one is kept").toEqual([
+          "old",
+        ]);
         const lives = [...(yield* read(app.ledger, ProcessLedger.streamOf(asker.name)))]
           .map(({ body }) => body)
           .filter(Schema.is(ProcessLedger.Started))

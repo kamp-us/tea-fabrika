@@ -601,7 +601,10 @@ export const scene = Effect.fnUntraced(function* (
       },
       Effect.provideService(SendDoor, door),
     );
-    /** Tells a job what to send as another person: a message under their name, so what the job then sends is for them. */
+    /**
+     * Puts a message of the older kind, which is not addressed, in a process's inbox under this person's name: a job told so then sends for
+     * them. Only the scene's own host Ledger writes such a row; a connected computer has no way to append one.
+     */
     const tellAs = Effect.fnUntraced(function* (
       who: Sender,
       { name }: Job,
@@ -615,7 +618,7 @@ export const scene = Effect.fnUntraced(function* (
       yield* ledger.append(
         InboxLedger.streamOf(name),
         EntryId.make(delivery),
-        // (a member's own client writes it: only the project may write a message that names who sent it)
+        // (the Ledger takes such a row with a writer's role on it)
         stamp({ type: "message", body: told, metadata: { writer: { _tag: "client" } } }),
       );
     });
