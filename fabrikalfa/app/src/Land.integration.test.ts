@@ -599,7 +599,7 @@ for (const row of oldCommits)
     plays(row, { reopens: false }),
   );
 
-// The real pack, as it is between this ticket and the one that brings `build_change`. Plant: put a `build_change` script in its place.
+// The real pack without `build_change`, as it was until ticket 3833 brought it. Plant: put a `build_change` script in its place.
 it.effect("L8 scenario: without `build_change`, only `land` is unavailable", () =>
   run(
     Effect.gen(function* () {
