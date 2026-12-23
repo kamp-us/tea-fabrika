@@ -985,6 +985,7 @@ it.effect.prop(
         { ...base, image: value },
         { ...base, memory: value },
         { ...base, size: value },
+        { ...base, tmp: value },
         { ...base, cpus },
       ]) {
         const w = world();
@@ -1018,7 +1019,8 @@ it.effect.prop(
             }
             if (before === "--volume") return expect(arg).toBe(`${s.name}:/session`);
             if (arg.startsWith("-")) return expect(FLAGS).toContain(arg);
-            if (arg.startsWith("/")) return expect(["/tmp", "/usr/bin/sleep"]).toContain(arg);
+            if (arg.startsWith("/"))
+              return expect(["/tmp:size=256M", "/usr/bin/sleep"]).toContain(arg);
           });
           expect(args.join(" ")).not.toContain(SECRET);
         }
