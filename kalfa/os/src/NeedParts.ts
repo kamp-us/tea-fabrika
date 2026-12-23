@@ -66,6 +66,19 @@ export function misfit(host: Supplying, need: Need, provider: Provider, installe
   }
   return undefined;
 }
+/**
+ * How the project's own services answer all these needs of one role, for a start file's line and a typed one alike: none when they do not, so
+ * a process has to. `says` is why they cannot after all, in the words of `misfit`. A process never stands in for them then.
+ */
+export function ownAnswer(host: Supplying, needs: readonly Need[]) {
+  let says: string | undefined;
+  for (const need of needs) {
+    const own = suppliedIn(host.services, need);
+    if (!own) return undefined;
+    says ??= misfit(host, need, own, true);
+  }
+  return { says };
+}
 /** The first role a program needs that this project does not supply, or supplies with a part that nobody here knows. */
 export const missingIn = (
   services: Context.Context<never>,

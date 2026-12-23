@@ -24,7 +24,7 @@ import { maxAge } from "./Defaults.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { missingIn } from "./NeedParts.ts";
+import { ownAnswer } from "./NeedParts.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
@@ -99,7 +99,8 @@ export interface More {
  * scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
  * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them. With `bound`, a step's
  * call goes to the process its script borrowed, or else to the project's own service. `bound` gets the id of that process, or `project`.
- * `push` and `pull` call once for each `go`.
+ * `push` and `pull` call once for each `go`. With `served` false, no service here serves what the steps need: each has another version of it.
+ * `pull` calls the role it needs `asks`.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -114,6 +115,8 @@ export const lab = Effect.fnUntraced(function* (
     role = draw.order ? "changes" : "own",
     switches = false,
     supplies = true,
+    served = true,
+    asks = watch.role,
     bound,
     services,
     hold = (host: ScriptHost["Service"]): ScriptHost["Service"] => host,
@@ -122,6 +125,8 @@ export const lab = Effect.fnUntraced(function* (
     role?: string;
     switches?: boolean;
     supplies?: boolean;
+    served?: boolean;
+    asks?: string;
     bound?: string[];
     more?: More;
     /** The project's own services, beside its folders, in place of its `Watch`. */
@@ -131,12 +136,14 @@ export const lab = Effect.fnUntraced(function* (
 ) {
   const ages = named?.ages ?? false;
   // A step for each script, so the two plans share no program.
-  const step = (name: string, aged = false) => {
+  const step = (name: string, aged = false, role: string = watch.role) => {
+    // The project's own service is looked up by this very contract, so a step without a role of its own keeps it.
+    const contract = role === watch.role ? watch : { ...watch, role: role as typeof watch.role };
     const declaration = Program.make(name, {
       ...blank,
       ...(aged
         ? { args: { age: Schema.Duration } }
-        : { needs: [{ service: Watch, contract: watch }] as const }),
+        : { needs: [{ service: Watch, contract }] as const }),
     });
     const go = Effect.gen(function* () {
       if (bound && !aged) yield* (yield* Watch).call(1);
@@ -146,7 +153,7 @@ export const lab = Effect.fnUntraced(function* (
   };
   const { pack, tree } = yield* install(draw, [
     script("task", text(role)),
-    ...(named ? [script("named", named.source), step("pull", ages)] : []),
+    ...(named ? [script("named", named.source), step("pull", ages, asks)] : []),
     ...Object.entries(named?.called ?? {}).map(([name, source]) => script(name, source)),
     ...Object.entries(more?.steps ?? {}).map(([path, pair]) => native(path, pair)),
     ...Object.entries(more?.scripts ?? {}).map(([name, source]) => script(name, source)),
@@ -172,14 +179,15 @@ export const lab = Effect.fnUntraced(function* (
       }),
     };
   };
+  const offer = served ? watch : { ...watch, version: "2" };
   const builds = {
-    listener: { ...service("listener", ages ? [watch, maxAge] : [watch]), version: version(7) },
+    listener: { ...service("listener", ages ? [offer, maxAge] : [offer]), version: version(7) },
     // A later build of the listener.
-    newer: { ...service("listener", ages ? [watch, maxAge] : [watch]), version: version(9) },
+    newer: { ...service("listener", ages ? [offer, maxAge] : [offer]), version: version(9) },
     other: { ...service("other", []), version: version(8) },
     urgent: { ...service("urgent", [maxAge]), version: version(9) },
     // It dies of an input and starts again an hour later.
-    frail: { ...service("frail", [watch], Effect.die("frail"), [3_600_000]), version: version(10) },
+    frail: { ...service("frail", [offer], Effect.die("frail"), [3_600_000]), version: version(10) },
   };
   const kinds: Readonly<Record<string, Kind>> = { ...builds, ...more?.services };
   const listening = (named?.roles ?? []).map((role) => [role, "listener"] as const);
@@ -302,8 +310,8 @@ export const lab = Effect.fnUntraced(function* (
       agent: (_, name) => Effect.sync(() => held.agents[name]),
       // `boundCalls` gives a step a service for every need, so the product would find one here even when the project itself has none.
       ...(bound && {
-        answersItself: (need: Program.Declaration["needs"][number]) =>
-          missingIn(base, { needs: [need] }) === undefined,
+        answersItself: (needs: Program.Declaration["needs"]) =>
+          ownAnswer({ services: base }, needs),
       }),
     };
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
