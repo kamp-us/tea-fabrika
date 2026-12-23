@@ -1,4 +1,4 @@
-// K1 to K8 of ticket 4206: people file and read tickets on a real project file, through the ticket host that the app installs.
+// K1 to K9 of tickets 4206 and 4493: people file and read tickets on a real project file, through the ticket host that the app installs.
 import dns from "node:dns";
 import { createRequire } from "node:module";
 
@@ -213,6 +213,52 @@ for (const trouble of ["not saved", "answer lost"] as const)
           const after = yield* f.saved;
           expect(after).toHaveLength(2);
           expect(after.slice(0, stopped.length)).toEqual(stopped);
+        }),
+      ),
+    depth,
+  );
+
+// Plant: wait in the program's own recovery until each process is ready.
+for (const program of ["file_ticket", "unassign_ticket"] as const)
+  it.effect.prop(
+    `K9 property: a project opens at once while ${program} still asks over a damaged row of the tickets, and the job ends once the row is mended`,
+    { ticket: drawn },
+    ({ ticket }) =>
+      lab((f) =>
+        Effect.gen(function* () {
+          const mend = yield* f.damage;
+          const again = (answers: readonly { readonly _tag: string }[]) =>
+            Effect.repeat(Effect.sleep("10 millis"), { until: () => answers.length > 0 }).pipe(
+              Effect.timeout("20 seconds"),
+            );
+          const job = yield* Effect.gen(function* () {
+            const host = yield* f.open("b");
+            const filed = program === "file_ticket";
+            const { job } = yield* host.type("/team", program, filed ? filing(ticket) : program);
+            if (!filed)
+              yield* host.send(job, "team", {
+                _tag: "unassign",
+                data: { ticket: 9, expected: { assignmentVersion: 1 } },
+              });
+            yield* again(host.answers);
+            return job;
+          }).pipe(Effect.scoped);
+          yield* Effect.gen(function* () {
+            const opened = yield* f.open("b").pipe(Effect.timeoutOption("10 seconds"));
+            if (Option.isNone(opened)) return yield* Effect.die("the project is still closed");
+            yield* again(opened.value.answers);
+            const { jobs } = (yield* opened.value.shown("/team")).requests;
+            expect(jobs.find(({ id }) => id === job.id)?.state).toBe("working");
+          }).pipe(Effect.scoped);
+          yield* mend;
+          const host = yield* f.open("b");
+          expect(yield* host.ended(program, job)).toEqual(
+            program === "file_ticket"
+              ? ending("filed", { ticket: 1, revision: 1 })
+              : // Any answer but `unavailable` ends it. B is not the ticket's assigner, and the tracker says so.
+                ending("rejected", { why: "Request refused" }),
+          );
+          expect(yield* host.filed).toHaveLength(program === "file_ticket" ? 1 : 0);
         }),
       ),
     depth,
