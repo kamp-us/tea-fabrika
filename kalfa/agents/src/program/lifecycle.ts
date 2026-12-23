@@ -13,7 +13,7 @@ import { Clock, Effect, Option, Result, Schema } from "effect";
 
 import { AgentsRefused, AgentsUnavailable } from "../ledger/history.ts";
 import { type Args, nameOf, Request, Started, type supervise, SummonRefused } from "./agent.ts";
-import { original, pin, record, requested } from "./receipts.ts";
+import { original, pin, record, settingsOf } from "./receipts.ts";
 import { Turns } from "./turn.ts";
 
 const projectOf = Effect.fnUntraced(function* (
@@ -119,7 +119,7 @@ export const make = <E, I, R>({
     agent: AgentId,
     failure: IdentityUnavailable,
   ) {
-    const known = yield* requested(agent).pipe(
+    const known = yield* settingsOf(agent).pipe(
       Effect.catch((reason) => (incomplete(reason) ? Effect.die(failure) : Effect.fail(reason))),
     );
     if (known) return yield* Effect.die(failure);
