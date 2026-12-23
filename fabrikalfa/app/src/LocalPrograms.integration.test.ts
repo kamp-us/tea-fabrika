@@ -84,6 +84,7 @@ it.live(
             ci.Observe,
             changerequest.Publish,
             changerequest.Outcome,
+            changerequest.Watch,
             deliver.Follow,
             reader.Follow,
           ]
