@@ -65,6 +65,14 @@ const firstVisits: Walks = {
     return { reached, related };
   },
 };
+// Here every word a script says could be its last.
+const anyWordLast: Walks = {
+  start: Before.start,
+  tracesFrom: (work, first, hops, certain, followAnswers) => {
+    const last = hops.map((hop) => ({ ...hop, spares: false }));
+    return before.tracesFrom(work, first, last, certain, followAnswers);
+  },
+};
 
 type Choice = ScriptFile["programs"] extends ReadonlyMap<string, infer C> ? C : never;
 const PURSE = 3_000_000;
@@ -120,6 +128,11 @@ const floors = {
   "accepted and mixed, two roles for one step": 50,
   "accepted, a second visit decides": 100,
   "refused, a second visit decides": 100,
+  // Each special shape on its own, for what it is drawn for. Another shape must not hide that one has lost it.
+  "meet, a second visit decides": 60,
+  "asked, a second visit decides": 60,
+  "said, a second visit decides": 75,
+  "waits, a word before the last decides": 75,
 };
 it("the shorter walk gives every job the answer it had, and leaves at least as much work", () => {
   const seen = new Map<string, number>();
@@ -143,10 +156,14 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
     const answer = old.fault ? "refused" : "accepted";
     count(old.fault ? "refused, " + old.fault.code : "accepted");
     count("a script named twice", repeated);
-    count(
-      answer + ", a second visit decides",
-      twice && verdict(check(job, firstVisits)) !== verdict(old),
-    );
+    const second = twice && verdict(check(job, firstVisits)) !== verdict(old);
+    count(answer + ", a second visit decides", second);
+    count(shape + ", a second visit decides", second);
+    if (shape === "waits")
+      count(
+        "waits, a word before the last decides",
+        verdict(check(job, anyWordLast)) !== verdict(old),
+      );
     if (old.fault) continue;
     const scripts = scriptsOf(job);
     count("accepted, an ending", scripts.some(ends));
