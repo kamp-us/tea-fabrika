@@ -23,7 +23,7 @@ import { agentsHost } from "./AgentsHost.ts";
 import type { tracker } from "./Tracker.ts";
 
 /** Raise it when the agent program changes what it takes or saves. */
-const version = ProgramVersion.make("1".padStart(64, "0"));
+const version = ProgramVersion.make("2".padStart(64, "0"));
 
 /** What one open project has for its agents: the one host of their turns, for the agent program and the desk alike. */
 interface Installed {
