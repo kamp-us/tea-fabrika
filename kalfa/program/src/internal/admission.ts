@@ -10,6 +10,7 @@ import { walk } from "./walk.ts";
 /**
  * Program's live-name admission: an entry on `inbox/<name>` is let in only while the name is live or owed a restart, folded from
  * `processes/<name>` inside the append. A down name refuses with `down`, any other with `no process`. Any stream not under `inbox/` passes.
+ * A name kept after its last restart takes only mail addressed to that start: a person may still give it another life, which reads it.
  *
  * @category services
  */
@@ -115,7 +116,10 @@ export const liveName = (read: ReturnType<typeof history>) =>
         case "down":
           return Result.fail("down");
         case "gone":
-          return Result.fail("no process");
+          // Mail for this exact start waits for the life a person may still give it.
+          return entry.type === "addressed" && facts.isHeld(summary.life)
+            ? Result.void
+            : Result.fail("no process");
       }
     },
   });
