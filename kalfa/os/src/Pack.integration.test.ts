@@ -6,9 +6,9 @@ import { Effect } from "effect";
 
 import { checkout, depth, packageJson, services, word } from "./build.test-support.ts";
 
-const { buildPack }: typeof import("./build-api.ts") = createRequire(import.meta.url)(
-  "./build-api.ts",
-);
+const { buildPack, compilePack, loadPack }: typeof import("./build-api.ts") = createRequire(
+  import.meta.url,
+)("./build-api.ts");
 
 it.effect.prop(
   "P8 the native build refuses malformed exports and links and versions scripts by content",
@@ -74,4 +74,32 @@ it.effect.prop(
       expect(yield* Effect.flip(build)).toMatchObject({ _tag: "BuildError", reason: "input" });
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
+);
+
+it.effect(
+  "V3 scenario: a host that loaded a pack compiled elsewhere refuses one with other bytes at the same path",
+  () =>
+    Effect.gen(function* () {
+      // Plant: drop `reserve` from `loadPack`.
+      const tree = yield* checkout("elsewhere");
+      yield* tree.write(
+        "sample/elsewhere.fab.ts",
+        "export const declaration = {}; export const implementation = {};",
+      );
+      const pack = yield* compilePack(pathToFileURL(tree.file("sample")), "es2022");
+      // The host reads the program, and only then refuses its malformed declaration.
+      expect((yield* Effect.flip(loadPack(pack)))._tag).toBe("PackRefused");
+      const other = {
+        ...pack,
+        files: pack.files.map((file) =>
+          "inputs" in file
+            ? { ...file, inputs: new Map([...file.inputs.keys()].map((url) => [url, "other"])) }
+            : file,
+        ),
+      };
+      expect(yield* Effect.flip(loadPack(other))).toMatchObject({
+        _tag: "BuildError",
+        reason: "input",
+      });
+    }).pipe(Effect.provide(services), Effect.scoped),
 );

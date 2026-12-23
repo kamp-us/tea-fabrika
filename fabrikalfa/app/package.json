@@ -11,6 +11,7 @@
     "./delivery": "./src/Delivery.ts",
     "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts",
+    "./planning": "./src/Planning.ts",
     "./programs": "./src/LocalPrograms.ts",
     "./turns": "./src/AgentTurns.ts"
   },

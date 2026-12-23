@@ -25,10 +25,11 @@ for (const held of [false, true])
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* service(draw.id, draw.order, [], "service", held ? 0 : undefined);
+        // Every member may use `/etc` itself, so a member can lose their use only of a room in there with its own access.
+        const f = yield* service(draw.id, draw.order, [], "service", held ? 0 : undefined, true);
         const { ledger } = f;
         const members = f.people;
-        const room = "etc";
+        const room = "desk";
         const chain = [members.guest] as const;
         const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
         const { project, place } = f.host.computer;
