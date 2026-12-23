@@ -157,6 +157,32 @@ action here, even for a write that skipped the sending guard. A refusal rolls ba
 An inbox receipt confirms a message entered the inbox. A control's admission receipt records the
 signal's placement. A process can trap a shutdown and keep running. Only `exited` records its end.
 
+### What an installed program is given
+
+A host that installs programs passes an `installation` to `ProcessLedger.recoverOn(ledger, options)`. Two of its fields say
+what a program gets:
+
+| Name                 | Type                                   | What it is                                                                                                                      |
+| -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `contextOf(program)` | `(object) => Context<never>`           | Every service a process of this program gets, beside the runtime's own parts. Optional.                                         |
+| `opened(given)`      | `((object) => Context<never>) => void` | Called once with `contextOf`, before any process starts. `given(program)` is that answer and the runtime's own parts. Optional. |
+
+- **With `contextOf`, a process takes nothing from its caller.** Its first start, each restart, a reopen and another
+  version of it all use this one answer. So do its `init`, its steps, its outputs, and the code that writes and reads
+  its arguments, inputs and state.
+- **The runtime's own parts** are the journal, the supervisor, the scope, and Effect's own settings, such as the clock,
+  the loggers and the tracer. They are the ones around the call that opened the registry. A running process also has
+  `Process` and what its step needs.
+- **A need is looked for in that answer.** A program that declares a need its answer lacks does not start:
+  `InvalidProgram` with the reason `service`. Declare the need, and answer with it.
+- **Without `contextOf`,** a process runs with the services of the call that started it, and a restored one with those of
+  the call that opened the registry.
+- **To read outputs from outside,** keep the `given` that `opened` was told, and pass `given: given(program)` in the source
+  of `ProcessLedger.observation` or `ProcessLedger.publications`. The outputs then run with the program's services. Without
+  it they run with the reader's.
+- **A check before a start,** `ProcessLedger.prepared`, looks for the declared needs in the caller's services, and the
+  program's own code finds nothing else of the caller there.
+
 ### Signals between running places
 
 Install `InboxLedger.LiveNameAdmission` on the shared Ledger. Each life reads
