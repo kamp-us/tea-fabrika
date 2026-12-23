@@ -227,3 +227,85 @@ for (const cause of causes)
       }).pipe(Effect.provide(services)),
     runs,
   );
+
+for (const session of ["new", "open"] as const) {
+  it.effect.prop(
+    "A16 a change of the settings whose person loses access is refused once, and the next prompt goes on: a session that is " +
+      session,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        let asked = 2;
+        let most = 0;
+        // Each run loses the access one question later, until there are no more. The first one is the hand-over.
+        for (let nth = 1; nth < asked; nth++) {
+          yield* Effect.gen(function* () {
+            const h = harness(draw.n);
+            const f = h.in(yield* apart(draw, h.script));
+            if (session === "open") {
+              yield* f.send();
+              yield* minute;
+            }
+            const { reference, deliver } = yield* change(f, h.model);
+            const next = yield* f.issue();
+            asked = 0;
+            f.door.people = (ask, usual) =>
+              ask.reference === reference && asked++ >= nth ? { ...usual, payer: f.other } : usual;
+            yield* deliver;
+            yield* minute;
+            yield* f.deliver(next);
+            yield* minute;
+            const why = "lost from question " + nth;
+            most = Math.max(most, asked);
+            if (sets(f) === 0)
+              expect(new Set(f.answers(reference)), why).toEqual(new Set(["refused"]));
+            expect(f.answers(next), why).toEqual(["ended"]);
+          }).pipe(Effect.scoped, Effect.provide(services));
+        }
+        expect(most).toBeGreaterThan(5);
+      }),
+    { arbitrary: { runs: 1 } },
+  );
+  it.effect.prop(
+    "A16 a waiting change of the settings whose person loses access is refused, and the next prompt goes on: a session that is " +
+      session,
+    { ...inputs, behind: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        let held: Wire | undefined;
+        let hold = false;
+        const h = harness(draw.n, (method, wire) => {
+          if (!hold || method !== "session/prompt") return false;
+          held = wire;
+          return true;
+        });
+        const f = h.in(yield* apart(draw, h.script));
+        if (session === "open") {
+          yield* f.send();
+          yield* minute;
+        }
+        const { reference, deliver } = yield* change(f, h.model);
+        // It waits for its turn, or for an agent that is not up yet.
+        if (draw.behind) {
+          hold = true;
+          yield* f.send(session === "open" ? f.work : f.jobs[1]!.work);
+          yield* reach("the turn", () => held !== undefined);
+          hold = false;
+        } else f.door.up = false;
+        yield* deliver;
+        yield* minute;
+        expect(f.answers(reference)).toEqual([]);
+        f.door.people = (ask, usual) =>
+          ask.reference === reference ? { ...usual, payer: f.other } : usual;
+        f.door.up = true;
+        held?.respond(normal);
+        yield* minute;
+        const next = yield* f.send();
+        yield* minute;
+        expect(f.answers(reference)).toEqual(["refused"]);
+        expect(sets(f)).toBe(0);
+        expect(f.answers(next)).toEqual(["ended"]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
