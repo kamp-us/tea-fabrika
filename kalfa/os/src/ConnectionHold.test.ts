@@ -404,7 +404,7 @@ it.effect.prop(
       yield* f.until(
         "the source to be read again",
         Effect.map(passing(f, f.type(who, line)), (r) =>
-          r._tag === "accepted" || (r._tag === "refused" && r.fault.code === "ended")
+          r._tag === "accepted" || (r._tag === "refused" && r.fault.code === "finished")
             ? true
             : undefined,
         ),
@@ -422,7 +422,7 @@ it.effect.prop(
       if (end) {
         expect(yield* f.type(who, line)).toMatchObject({
           _tag: "refused",
-          fault: { code: "ended" },
+          fault: { code: "finished" },
         });
         expect(got(f, b)).toEqual([]);
         cases.hit("its last word");

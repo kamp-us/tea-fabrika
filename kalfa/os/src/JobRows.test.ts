@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { setup, spoken } from "./JobRows.test-support.ts";
@@ -1118,6 +1118,31 @@ it.effect.prop(
         ...order.slice(64),
         ...order.slice(0, 64),
       ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: tell the lines without asking who may see the jobs they name.
+it.effect.prop(
+  "F3 the room's line for a connection names no job its reader may not see",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after", "next"]);
+      const line = "@after: progress -> @next.verify";
+      expect((yield* f.prompt.line(line))._tag).toBe("accepted");
+      const [name] = yield* Effect.repeat(
+        Effect.andThen(Effect.yieldNow, Stream.runCollect(f.ledger.streams("os/connections/"))),
+        { until: (names) => names.length > 0 },
+      );
+      expect(yield* read(f.ledger, name!)).toHaveLength(1);
+      const lines = (from?: JobQuery["after"]) =>
+        Effect.map(f.ask(f.hosts.installed, from), ({ rows }) =>
+          rows.filter(({ text }) => text.startsWith("connected ")).map(({ text }) => text),
+        );
+      expect(yield* lines()).toEqual(["connected " + line]);
+      yield* f.grant("vault", "reader", f.them, "Delete");
+      expect(yield* lines()).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );

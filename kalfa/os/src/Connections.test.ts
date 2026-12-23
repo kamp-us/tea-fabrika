@@ -97,7 +97,7 @@ it.effect.prop(
       );
       expect(yield* f.type("noor", `@a: done -> @${first[1]}.check`)).toMatchObject({
         _tag: "refused",
-        fault: { code: "ended", explanation: over },
+        fault: { code: "finished", explanation: over },
       });
       cases.hit("finished before");
       expect((yield* t.drain()).sent).toBe(8);

@@ -183,6 +183,13 @@ it.effect.prop(
         ["@" + name + ": f", "@" + name + ": failed"],
         ["@" + name + ": failed -> @n", "@" + name + ": failed -> @" + name + ".fix"],
         ["from /work use lat", "from /work use later"],
+        ["disc", "disconnect"],
+        ["disconnect @n", "disconnect @" + name],
+        ["disconnect @" + name + ": f", "disconnect @" + name + ": failed"],
+        [
+          "disconnect @" + name + ": failed -> @n",
+          "disconnect @" + name + ": failed -> @" + name + ".fix",
+        ],
       ] as const;
       for (const [word] of examples) yield* s.press(type(word), tab, enter);
       const unchanged = [
