@@ -6,16 +6,18 @@ import { Effect, Layer } from "effect";
 import { Agents } from "./Agents.ts";
 import type { AgentsUnavailable } from "./ledger/history.ts";
 import { digestOf } from "./mac/binding.ts";
-import { guard, type Host, type Sessions } from "./mac/guard.ts";
+import { guard, guardApart, type Host, type Local, type Sessions } from "./mac/guard.ts";
 import type { Finished, SessionHome } from "./mac/homes.ts";
-import { makeTurns } from "./program/host.ts";
+import { type ProjectSide, summonsFrom } from "./mac/project.ts";
+import { summonsHere, type Summons, turnsOver } from "./program/host.ts";
 import { type Origin, type PrivateRequest, prepareIssue } from "./program/work.ts";
 import type { NoSession } from "./values.ts";
 
-export type { Host, Sessions } from "./mac/guard.ts";
+export type { Host, Local, Sessions } from "./mac/guard.ts";
 export type { Finished, Leftover, SessionHome } from "./mac/homes.ts";
-export { keptWords } from "./mac/words.ts";
-export type { Origin } from "./program/work.ts";
+export { Allowed, Ask, projectSide, type ProjectSide, Summoned } from "./mac/project.ts";
+export { keptWords, Sentence } from "./mac/words.ts";
+export type { Origin, Requested } from "./program/work.ts";
 
 /** Install once for the process that starts the agents, with a private book. Each job gets a home of its own when its first
  * session starts, in a container that nobody prepares. No default harness is used. */
@@ -24,14 +26,34 @@ export const make = Effect.fnUntraced(function* <D extends Program.Declaration, 
   host: Host<D, S>,
   sessions: Sessions,
 ) {
-  const checked = yield* guard(book, host, sessions);
+  const summons = yield* summonsHere(book);
+  return yield* joined(book, yield* guard(book, host, sessions), summons);
+});
+
+/** `make` for a process of its own, that has no row of the project. Whatever it must know of people and agents it asks `project`,
+ * which `projectSide` answers where the project is. */
+export const makeApart = <D extends Program.Declaration, S>(
+  book: Ledger["Service"],
+  host: Host<D, S>,
+  local: Local,
+  project: ProjectSide,
+) =>
+  Effect.flatMap(guardApart(book, host, local, project), (checked) =>
+    joined(book, checked, summonsFrom(project)),
+  );
+
+const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>(
+  book: Ledger["Service"],
+  checked: Effect.Success<ReturnType<typeof guardApart<D, S>>>,
+  summons: Summons<R>,
+) {
   const agents = yield* Effect.provide(Agents, yield* Layer.build(Agents.layer(checked.rows)));
-  const { release, ...turns } = yield* makeTurns<D, S>(book, checked.callbacks).pipe(
+  const { release, ...turns } = yield* turnsOver(book, checked.callbacks, summons).pipe(
     Effect.provideService(Agents, checked.protect(agents)),
   );
   const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
     const prepared = yield* prepareIssue(origin, request);
-    yield* checked.verify(origin, "accept", prepared);
+    yield* checked.verify({ ...origin, reference: null }, "accept", prepared);
     return { reference: prepared.reference };
   }, Effect.withTracerEnabled(false));
   /**
@@ -73,6 +95,8 @@ export const make = Effect.fnUntraced(function* <D extends Program.Declaration, 
     Effect.catchTag("AgentsRefused", Effect.die),
     Effect.withTracerEnabled(false),
   );
-  yield* checked.homes.goOn(host.failure).pipe(Effect.withTracerEnabled(false), Effect.forkScoped);
+  yield* checked.homes
+    .goOn(checked.callbacks.failure)
+    .pipe(Effect.withTracerEnabled(false), Effect.forkScoped);
   return { ...turns, reopen, issue, home, finish, kept };
 });
