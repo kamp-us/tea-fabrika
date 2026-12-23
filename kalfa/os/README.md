@@ -138,13 +138,14 @@ summon agent --harness claude_code --model <model> --effort high as scout
 
 `--effort` may be left out. The answer has four lines: where the agent runs, who pays, that its model and effort are not checked yet, and the command that opens its room. The same line again gives the same answer and starts nothing new. An agent takes no turns yet.
 
-| What you type                                              | What happens                                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| The same name with another harness, model or effort        | It is refused. Pick another name, or stop the agent first.                                         |
-| `stop @scout` in a room that never had a job `scout`       | `scout stopped by you`. The agent ends for good and its name is free. Its room stays.              |
-| `stop @scout` in a room that had such a job, and it's over | It says that `@scout` is your agent. `stop @scout --yes` then ends it.                             |
-| `stop @scout --yes` with no question before it             | It means a job. With no such job here, nothing ends.                                               |
-| Any of these on a further laptop of yours                  | `This computer can't sign for an agent. Use the one you set up first.` That one holds your device. |
+| What you type                                              | What happens                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The same name with another harness, model or effort        | It is refused. Pick another name, or stop the agent first.                            |
+| `stop @scout` in a room that never had a job `scout`       | `scout stopped by you`. The agent ends for good and its name is free. Its room stays. |
+| `stop @scout` in a room that had such a job, and it's over | It says that `@scout` is your agent. `stop @scout --yes` then ends it.                |
+| `stop @scout --yes` with no question before it             | It means a job. With no such job here, nothing ends.                                  |
+
+All of this works only on the laptop you set up first. A further laptop of yours has no room prompt, even while `kalfa up` runs there: `kalfa program fabsh` says `Kalfa isn’t running on this computer.`
 
 `kill` works like `stop`. The agent lives in `/users/<you>/agents/scout`, and only you may use that room until you let others in. Another person's `scout` is theirs, and yours reads to them as a name that is not there. If you gave up your own right to run there, the project refuses the summon and saves nothing.
 

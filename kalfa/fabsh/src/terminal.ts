@@ -749,9 +749,30 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               receipts.set(id, { row, end: "end:" + entry, ...(actor ? { actor } : {}) });
             show(row);
           };
+          const fields = { room, project, id, at };
+          /** For a line the room gets no row of. */
+          const showTyped = () =>
+            output.append(
+              {
+                id,
+                text: source,
+                source,
+                local: true,
+                ...(event.entry.question ? { question: event.entry.question } : {}),
+              },
+              render({ ...fields, _tag: "line", senders, text: source }),
+            );
           const why = Match.valueTags(reply, {
-            local: () => {
-              if (kind === "imports") remember();
+            local: ({ said }) => {
+              if (said || kind === "imports") remember();
+              if (said) {
+                showTyped();
+                for (const text of said)
+                  output.append(
+                    { id, text, local: true },
+                    render({ ...fields, _tag: "notice", senders, text }),
+                  );
+              }
               return undefined;
             },
             accepted: () => {
@@ -823,17 +844,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             answered.add(occurrence);
           }
           if (why) {
-            const fields = { room, project, id, at };
-            output.append(
-              {
-                id,
-                text: source,
-                source,
-                local: true,
-                ...(event.entry.question ? { question: event.entry.question } : {}),
-              },
-              render({ ...fields, _tag: "line", senders, text: source }),
-            );
+            showTyped();
             output.append(
               { id, text: why, local: true },
               render({ ...fields, _tag: "refusal", text: why, reader }),

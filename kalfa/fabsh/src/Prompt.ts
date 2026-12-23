@@ -29,7 +29,8 @@ const Receipt = {
   name: Schema.NonEmptyString,
 };
 const Reply = Schema.TaggedUnion({
-  local: {},
+  /** With `said`, the line was answered to this person alone. The room gets no row of it, so their prompt shows both. */
+  local: { said: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)) },
   /** A launch that waited and was canceled before it left. */
   canceled: Said.fields,
   accepted: {

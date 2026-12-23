@@ -11,7 +11,7 @@ interface Running {
 }
 
 /** Said each time it runs, so the same line again reads the same. */
-export const runs = ({ human, name, effort, takesTurns }: Running) => [
+export const runs = ({ human, name, effort, takesTurns }: Running): [string, ...string[]] => [
   `@${name} runs on the project's computer, not on yours.`,
   "You pay for its turns." + (takesTurns ? "" : " It can't take any yet."),
   effort === undefined
@@ -36,6 +36,10 @@ export const noAgents =
   "This project has no agents. Set it up with kalfa project configure, from a kalfa that has them.";
 export const olderProject =
   "This project can't summon agents yet. Update kalfa on the project's computer first.";
+/**
+ * A guard. A further laptop has no room prompt, and `kalfa up` starts only with the device key that this computer
+ * registered with. So it comes up only when that key can't be read any more, such as after its file is gone.
+ */
 export const noDevice = "This computer can't sign for an agent. Use the one you set up first.";
 export const refused = "The project could not accept this line.";
 export const offline = "Offline · nothing sent";

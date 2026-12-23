@@ -23,7 +23,6 @@ import { away } from "./PasskeyPrompt.ts";
 import { type ConnectionFailed, strict } from "./ProjectFile.ts";
 import type { Read } from "./Read.ts";
 import type { Operation, Outcome } from "./RoutingLedger.ts";
-import type { Notice } from "./SendResult.ts";
 
 type Remote = NonNullable<Fabsh["remote"]>;
 type Summon = Extract<Line, { readonly _tag: "summon" }>;
@@ -55,7 +54,8 @@ const fault = (code: string, explanation: string, range: Range): Reply => ({
 const refuse = (explanation: string, range: Range) => fault("agent", explanation, range);
 /** The prompt keeps such a line, and the question it answered stays open. */
 const again = (explanation: string, range: Range) => fault("offline", explanation, range);
-const local: Reply = { _tag: "local" };
+/** Said to this person alone, right under their line. Nothing is saved in the room. */
+const answered = (...said: [string, ...string[]]): Reply => ({ _tag: "local", said });
 
 /** What a summon line asks for, or the words that say what is wrong with it. */
 const askOf = ({ start }: Summon) => {
@@ -77,7 +77,7 @@ const askOf = ({ start }: Summon) => {
   return isName(name) ? { name, settings: settings.value } : words.badName;
 };
 
-/** One for a running `kalfa up`. Each prompt gets its own lines and its own questions from it. */
+/** One for a running `kalfa up`. Each prompt gets its own questions from it. */
 export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
   // An older project ends a connection that asks what it does not know. So the first question for each connection goes
   // over one of its own, and the shared one is asked only if the project answered.
@@ -97,16 +97,10 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
       Effect.orElseSucceed(() => undefined),
     );
 
-  /** `key` stands for the connection. A prompt looks for new lines once the typed one is answered, so they come after it. */
+  /** `key` stands for the connection. */
   return (key: object, link: Pick<Link, "binding" | "exchange">, remote: Remote): Remote => {
     const human = link.binding.sender.actsFor;
-    const lines: Notice[] = [];
     const questions = new Map<string, { readonly agent: Agent; readonly question: Question }>();
-    const say = (texts: readonly string[]) =>
-      Effect.sync(() => {
-        for (const text of texts)
-          lines.push({ id: "agent:" + SecureRandom.uuidV4Unsafe(), actor: human, text });
-      });
 
     /** The project's answer to one look, or why there is none. `older`: it does not know agents at all. */
     const look = Effect.fnUntraced(function* (
@@ -168,8 +162,9 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
         );
         if (!reply) return said;
         if (reply._tag === "agentRuns") {
-          yield* say(words.runs({ ...settings, human, name, takesTurns: reply.takesTurns }));
-          return local;
+          return answered(
+            ...words.runs({ ...settings, human, name, takesTurns: reply.takesTurns }),
+          );
         }
         if (reply._tag === "noHarness")
           return refuse(words.noHarness(settings.harness, reply.harnesses), range);
@@ -206,8 +201,7 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
       );
       if (!reply) return said;
       if (reply._tag === "agentEnded") {
-        yield* say([words.stopped(agent.name)]);
-        return local;
+        return answered(words.stopped(agent.name));
       }
       return reply._tag === "agentRefused" && reply.reason === "missing"
         ? missing
@@ -256,8 +250,6 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
       ...remote,
       prepare,
       summon,
-      notices: (pin) =>
-        Effect.map(remote.notices?.(pin) ?? Effect.succeed([]), (items) => [...items, ...lines]),
       confirmations: (pin) =>
         Effect.map(remote.confirmations?.(pin) ?? Effect.succeed([]), (items) => [
           ...items,
