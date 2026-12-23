@@ -168,7 +168,7 @@ function outstanding(
   state: State,
   risks = risksOf(tx, host),
 ) {
-  const current = risks([choice.target, ...choice.owned]);
+  const current = risks([choice.target, ...choice.owned], choice.outside);
   const readers = readersOf(host.senders);
   const visible = (room: string) =>
     Equal.equals(readers, choice.readers)

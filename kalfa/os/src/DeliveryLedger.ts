@@ -32,6 +32,15 @@ export const End = Schema.TaggedUnion({
   failed: { why: Schema.Literals(["conflict", "checks"]) },
 });
 export type End = typeof End.Type;
+/** How it ends once its job is over, when there is nobody left to tell. Only the saved rows know these two. */
+const Quiet = Schema.TaggedUnion({
+  /** A person stopped its job, and its own entry is taken out. */
+  stopped: {},
+  /** Nobody took anything out, and nothing is left that can merge. */
+  over: {},
+});
+export type Quiet = typeof Quiet.Type;
+export const isQuiet = Schema.is(Quiet);
 export const Row = Schema.TaggedUnion({
   /** The change this delivery follows, for good. */
   found: { ...delivery, change },
@@ -50,10 +59,19 @@ export const Row = Schema.TaggedUnion({
   answered: { ...delivery, try: positive, said: Schema.NonEmptyString, earlier: Schema.Boolean },
   /** The host merged this very commit as `merged`, and that was verified. */
   landed: { ...delivery, commit: CommitId, merged: CommitId },
-  /** An entry for this commit that another delivery or a person made, by the id of its request. */
-  saw: { ...delivery, nth: positive, entry: Schema.NonEmptyString },
+  /** An entry for this commit that another delivery or a person made, by the id of its request. An older row does not name the commit. */
+  saw: {
+    ...delivery,
+    nth: positive,
+    entry: Schema.NonEmptyString,
+    commit: Schema.optionalKey(CommitId),
+  },
   /** How it ends unless a merge wins, and the id of each request to queue that must be out of the queue first. */
-  leaving: { ...delivery, end: End, out: Schema.Array(Schema.NonEmptyString) },
+  leaving: {
+    ...delivery,
+    end: Schema.Union([End, Quiet]),
+    out: Schema.Array(Schema.NonEmptyString),
+  },
   /** The host says that all of `out` is out, so none of it merges. */
   left: delivery,
 });
@@ -112,7 +130,7 @@ export const saved = (tx: Transaction, owner: EntryId) =>
       saw: saw as readonly string[],
       leaving,
       /** The end, once nothing of this delivery can merge any more. */
-      end: Option.isSome(left) ? Option.map(leaving, ({ end }) => end) : Option.none<End>(),
+      end: Option.isSome(left) ? Option.map(leaving, ({ end }) => end) : Option.none<End | Quiet>(),
     };
   });
 

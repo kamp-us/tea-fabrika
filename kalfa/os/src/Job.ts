@@ -36,7 +36,14 @@ export const Outside = Schema.TaggedUnion({
     ...common,
     change: Schema.NonEmptyString,
     head: Schema.NonEmptyString,
-    state: Schema.Literals(["queued", "withdrawing", "withdrawn", "unknown", "merged"]),
+    /** over: it can no longer merge, and nobody took it out. */
+    state: Schema.Literals(["queued", "withdrawing", "withdrawn", "unknown", "merged", "over"]),
+    /** The merge commit. */
+    merged: Schema.optionalKey(Schema.NonEmptyString),
+    /** The host account that took it out. Null: the host does not say who. Absent: the project took out its own entry. */
+    account: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+    /** The entry belongs to a job that goes on or to a person, so a stop leaves it there. */
+    theirs: Schema.optionalKey(Schema.Literal(true)),
   },
 });
 export type Outside = typeof Outside.Type;

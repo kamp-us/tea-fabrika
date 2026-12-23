@@ -8,7 +8,15 @@ import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 import { model, permissions, readersOf } from "./Access.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
-import { append, type End, landedAs, type Row, saved } from "./DeliveryLedger.ts";
+import {
+  append,
+  type End,
+  isQuiet,
+  landedAs,
+  type Quiet,
+  type Row,
+  saved,
+} from "./DeliveryLedger.ts";
 import { waiting as paused } from "./Pause.ts";
 import { madeBy } from "./PublicationLedger.ts";
 import { Pending } from "./Publications.ts";
@@ -101,7 +109,7 @@ const read = (run: Run) => step((tx) => saved(tx, run.owner));
 
 type LookOf<T extends Look["_tag"]> = Extract<Look, { readonly _tag: T }>;
 /** The end that is on record, or none. */
-const over = ({ landed, end }: Saved): LookOf<"landed"> | End | undefined =>
+const over = ({ landed, end }: Saved): LookOf<"landed"> | End | Quiet | undefined =>
   Option.match(landed, {
     onNone: () => Option.getOrUndefined(end),
     onSome: (commit) => ({ _tag: "landed", commit }),
@@ -122,7 +130,13 @@ const follow = (run: Run, entry: string) =>
     Result.gen(function* () {
       const { saw } = yield* saved(tx, run.owner);
       if (entry === run.own || saw.includes(entry)) return;
-      yield* append(tx, run.owner, { _tag: "saw", ...rowOf(run), nth: saw.length + 1, entry });
+      yield* append(tx, run.owner, {
+        _tag: "saw",
+        ...rowOf(run),
+        nth: saw.length + 1,
+        entry,
+        commit: run.ask.commit,
+      });
     }),
   );
 
@@ -523,7 +537,10 @@ const look = Effect.fnUntraced(
     const now = yield* read(run);
     const ended = over(now);
     if (ended) return ended;
-    if (Option.isSome(now.leaving)) return yield* finish(run);
+    if (Option.isSome(now.leaving)) {
+      const { end } = now.leaving.value;
+      return isQuiet(end) ? end : yield* finish(run);
+    }
     const followed = Option.isSome(now.change);
     const first = yield* see(run, now, followed);
     if (first.lost) return yield* Effect.andThen(leave(run, now, first.lost), finish(run));
@@ -565,7 +582,9 @@ function bind(binding: Binding) {
         });
         const at = [b.project, b.name, b.id, b.request];
         const owner = EntryId.make(yield* digest(at));
-        return yield* look({ b, ask, owner, own: yield* digest([...at, ask.commit]) });
+        const found = yield* look({ b, ask, owner, own: yield* digest([...at, ask.commit]) });
+        // Its job is over, and so is this process: there is nobody to tell.
+        return isQuiet(found) ? yield* denied() : found;
       }),
   };
 }

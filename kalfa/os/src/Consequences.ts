@@ -5,6 +5,7 @@ import { Equal, Option, Result, Schema } from "effect";
 
 import { readersOf, permits } from "./Access.ts";
 import { type Host } from "./ControlAdmission.ts";
+import { queueFacts } from "./DeliveryFacts.ts";
 import { Choice, type JobClaim, Outside, ConfirmationPolicy, member, descendants } from "./Job.ts";
 import { kept } from "./Kept.ts";
 import { publicName, roomName, stepName, Rules } from "./Pause.ts";
@@ -86,7 +87,10 @@ export function starterOf(
 type Handoff = { readonly id: string; readonly revision: Revision };
 const handoffs = kept(() => new Map<Id, Handoff[]>());
 
-/** What jobs left running outside, or could. The saved handoffs are read once for every job asked about. */
+/**
+ * What jobs left running outside, or could. The saved rows are read once for every job asked about. `asked`: what a person read before they ended
+ * these jobs, so that the queue entries among it are told of to their end.
+ */
 export function risksOf(tx: Reads, host: Host, prefix?: Prefix) {
   const saved = handoffs(tx, prefix, "", ["os/handoffs"], (state, next) => {
     for (const { id, revision, body } of next("os/handoffs")) {
@@ -98,7 +102,8 @@ export function risksOf(tx: Reads, host: Host, prefix?: Prefix) {
     }
   });
   const { get, read, head } = tx;
-  return (jobs: readonly Member[]) => {
+  const inQueue = queueFacts(tx, prefix);
+  return (jobs: readonly Member[], asked?: readonly Outside[]) => {
     const facts: Outside[] = [];
     const theirs = [...new Map(jobs.map((job) => [job.id, job])).values()].flatMap(({ id, room }) =>
       room ? (saved.get(id) ?? []).map((h) => ({ ...h, room })) : [],
@@ -107,6 +112,7 @@ export function risksOf(tx: Reads, host: Host, prefix?: Prefix) {
       facts.push({ _tag: "handoff", id, room, revision: String(revision) });
     for (const job of jobs)
       facts.push(...outside(host.authority?.outside?.(job.id, { get, read, head }) ?? []));
+    facts.push(...inQueue(jobs, asked));
     return facts;
   };
 }
