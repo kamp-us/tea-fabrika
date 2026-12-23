@@ -1529,10 +1529,13 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
 
 // ---- changes: a body or a slot record that is another value each time the Ledger reads it
 
-/** What the change law draws once: a leaf and a word, to make what a part turns into. */
+/** What the change law draws once: a leaf and a word, to make what a part turns into, and the digit and the powers of ten of its raw numbers. */
 export const changeTexture = Arbitrary.all({
   leaf: between(0, 1_000_000),
   word: textBetween(NAME_CHARS, 1, 20),
+  digit: between(1, 9),
+  tooBig: between(309, 100_000),
+  fits: between(0, 300),
 });
 
 /** The read a part turns on: it answers as itself before this many reads and as another value from then on. The check reads a part at most three times, so the last one is never reached. */
@@ -1543,6 +1546,8 @@ interface Changed {
   readonly id: string;
   readonly part: "body" | "metadata";
   readonly entry: unknown;
+  /** The one way this call may end: refused, or kept and read back as this value. None for a part that turns, which may end either way. */
+  readonly ends?: "refused" | { readonly reads: Json };
 }
 
 /** What a part may hold or turn into: JSON of every kind, what JSON cannot write, and a function that gives one of them (a `toJSON`). */
@@ -1578,12 +1583,51 @@ const turning = (turn: number, before: Changeable, later: Changeable): (() => Ch
 const getting = (key: string, get: () => Changeable): object =>
   Object.defineProperty({}, key, { enumerable: true, get });
 
+/** `JSON.rawJSON`, which TypeScript's library does not type yet: an object that passes for a plain record and that `JSON.stringify` writes as the text it holds. */
+const { rawJSON } = JSON as typeof JSON & { readonly rawJSON: (text: string) => object };
+
+/**
+ * A body or a slot record that holds a raw number, in a slot and deeper: one too big for JavaScript, whose text parses to Infinity, is refused, and one that
+ * fits is kept as that number. The shapes are fixed, since a drawn body never holds a raw number.
+ */
+const rawNumbers = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Changed> =>
+  (["body", "metadata"] as const).flatMap((part) =>
+    ["", "-"].flatMap((sign) =>
+      [texture.tooBig, texture.fits].flatMap((power) => {
+        const text = `${sign}${texture.digit}e${power}`;
+        const number = Number(text);
+        const ends = (reads: Json): NonNullable<Changed["ends"]> =>
+          power === texture.tooBig ? "refused" : { reads };
+
+        const held = [
+          { id: "in a slot", value: { slot: rawJSON(text) }, ends: ends({ slot: number }) },
+          {
+            id: "deep in a slot",
+            value: { slot: [1, { deep: rawJSON(text) }] },
+            ends: ends({ slot: [1, { deep: number }] }),
+          },
+        ];
+
+        return held.map((each): Changed => ({
+          id: `${part} holding ${text} as raw JSON ${each.id}`,
+          part,
+          entry:
+            part === "body"
+              ? { type: "T", body: each.value }
+              : { type: "T", body: {}, metadata: each.value },
+          ends: each.ends,
+        }));
+      }),
+    ),
+  );
+
 /**
  * The plan's class (z): a body or a slot record whose value is another one each time it is read, by a getter on a slot or on `toJSON`, at the nth read, into
- * every kind of value. One call is made for each way of holding, turning point, part and kind.
+ * every kind of value. One call is made for each way of holding, turning point, part and kind. A raw number is written as another value than the one checked,
+ * so those calls come last.
  */
-export const changes = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Changed> =>
-  (["body", "metadata"] as const).flatMap((part) =>
+export const changes = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Changed> => [
+  ...(["body", "metadata"] as const).flatMap((part) =>
     TURNS_AT.flatMap((turn) =>
       turnings(texture).flatMap((turned) => {
         const ways: ReadonlyArray<Sample<object>> = [
@@ -1623,10 +1667,15 @@ export const changes = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Cha
         }));
       }),
     ),
-  );
+  ),
+  ...rawNumbers(texture),
+];
 
 /** Whether a value read back is a record of JSON, as an entry's metadata always is. */
 export const holdsRecord = Schema.is(Entry.Metadata);
+
+/** Whether a value read back is JSON, as an entry's body always is. */
+export const holdsJson = Schema.is(Schema.Json);
 
 // ---- sizes: the plan's class (k), entries that count exactly the limit minus one, the limit and the limit plus one
 
