@@ -26,6 +26,10 @@ const depth = (fast: number, full: number) => ({
   arbitrary: { seed: 3842, runs: runsFor({ fast, full }) },
 });
 const stuck = (why: string) => ({ _tag: "stuck", why });
+const outdated = (commit: CommitId) => ({ _tag: "outdated", commit });
+/** An end without a verdict on `commit`, by its one word. */
+const unread = (why: string, commit: CommitId) =>
+  why === "outdated" ? outdated(commit) : stuck(why);
 const approved = (commit: CommitId) => ({ _tag: "approved", commit });
 const notes = ["Too cold.", "No cup."] as const;
 const changes = (commit: CommitId) => ({ _tag: "changes", commit, notes });
@@ -181,7 +185,7 @@ const told: Readonly<Record<string, string | undefined>> = {
   "the ticket changed since": "plan",
   closed: "closed",
   merged: "closed",
-  "a newer commit": "newer",
+  "a newer commit": "outdated",
   "never on it": "closed",
   "never asked": "build",
   failed: "build",
@@ -200,7 +204,7 @@ const choose = <const A extends readonly [string, ...string[]]>(ways: A) =>
     typeof fine,
     ...(A[number] | typeof fine)[],
   ]);
-// Plants: check the right after the turn; take a build that runs for a passed one; answer `newer` for a closed change; leave the plan's own check out.
+// Plants: check the right after the turn; take a build that runs for a passed one; answer `outdated` for a closed change; leave the plan's own check out.
 it.effect.prop(
   "V6 every free check comes before the turn: the first that fails is told, one that is not known yet is waited for, and neither pays",
   {
@@ -261,7 +265,7 @@ it.effect.prop(
           return;
         }
         const why = told[first];
-        expect(answer, first).toEqual(why === undefined ? undefined : stuck(why));
+        expect(answer, first).toEqual(why === undefined ? undefined : unread(why, commit));
         expect(yield* spent(w), first).toMatchObject({ paid: 0, posted: 0, asked: 0 });
       }),
     ),
@@ -582,7 +586,7 @@ it.effect.each(["approved", "changes", "cut"] as const)(
         w.script.says = () => ({ _tag: "approved" });
         expect(yield* asked(w, "r2", c2)).toEqual(approved(c2));
         expect(w.paid).toEqual([c1, c2]);
-        expect(yield* asked(w, "r3", c1)).toEqual(stuck("newer"));
+        expect(yield* asked(w, "r3", c1)).toEqual(outdated(c1));
       }),
     ),
 );
@@ -844,8 +848,8 @@ const news: Readonly<
   },
   "a newer commit": {
     change: (w) => w.build(),
-    fresh: "newer",
-    own: "newer",
+    fresh: "outdated",
+    own: "outdated",
     after: "approved",
     isElsewhere: true,
   },
@@ -1016,7 +1020,11 @@ it.effect.prop(
         const isPassedOn = when === "at a reuse" && what === "the right is taken away";
         const word = column === "after" && isPassedOn ? "approved" : told[column];
         const shown = (why: string | undefined) =>
-          why === undefined ? undefined : why === "approved" ? approved(commit) : stuck(why);
+          why === undefined
+            ? undefined
+            : why === "approved"
+              ? approved(commit)
+              : unread(why, commit);
         const answer = () => w.answers.find((each) => each.id === id)?.answer;
         const cell = [what, when, who].join(", ");
         expect(answer(), cell).toEqual(shown(word));

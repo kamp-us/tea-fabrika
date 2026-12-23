@@ -91,6 +91,7 @@ review --by @${by} --reviewMaxAge 60sec as reviewer
 @builds: unchecked  -> unchecked
 @reviewer: approved -> approved
 @reviewer: changes  -> changes
+@reviewer: outdated -> outdated
 @reviewer: stuck    -> stuck
 `;
 const packed = (repository: string, by: string) =>

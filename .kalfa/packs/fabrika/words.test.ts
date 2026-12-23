@@ -188,7 +188,6 @@ const undecided = [
   "the reviewer is no longer here",
   "a review needs exactly one ticket reserved for this work",
   "the ticket has no plan that fits",
-  "a newer commit is on this change",
   "this commit is not on an open change of this ticket",
   "this commit has no passing build",
   "the change is too large to review",
@@ -245,6 +244,8 @@ const tables: Readonly<Record<string, Table>> = {
       notice(
         "asked for changes on " + short(commit) + ": " + /^\d+ notes?(?=\n\n)/u.exec(notes)![0],
       ),
+    // No `stuck: ` in front: the work goes on with the newer commit.
+    outdated: () => notice("a newer commit is on this change"),
     stuck: ({ why }) => notice("stuck: " + (undecided.includes(why) ? why : hidden)),
   }),
   listener: table(listener.declaration, {
@@ -560,12 +561,14 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     { commit, notes: "2 notes\n\n## Note\n\na\n\n## Note\n\nb" },
     notice("asked for changes on 3f2a9c1: 2 notes"),
   ],
+  ["review", "outdated", { commit }, notice("a newer commit is on this change")],
   ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
   // The first is near a reason, and the second was dropped for lines that name a cause.
   ...[
     "the reviewer wrote part of this change",
     "the reviewer's turn was cut off.",
     "the turn was not allowed",
+    "a newer commit is on this change",
     "constructor",
     "someone's own words",
   ].map(

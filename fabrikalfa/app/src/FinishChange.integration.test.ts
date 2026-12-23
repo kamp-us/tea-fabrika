@@ -25,6 +25,7 @@ const follow = about("asked", "follow");
 const unchecked = about("ci", "unchecked");
 const passed = about("ci", "passed");
 const approved = about("review", "approved");
+const outdated = about("review", "outdated");
 const replaced = about("deliver", "replaced");
 const landed = about("deliver", "landed");
 
@@ -167,6 +168,34 @@ const rows: readonly Row[] = [
     told: merged,
   },
   {
+    what: "a commit that is outdated when its build passes is followed, and the one that took its place goes the whole way",
+    beats: [
+      [check("c1"), "ci.check c1"],
+      [passed("c1"), "review.check c1"],
+      [outdated("c1"), "deliver.observe c1"],
+      [replaced("c2"), "ci.observe c2"],
+      [unchecked("c2"), "ci.check c2"],
+      [passed("c2"), "review.check c2"],
+      [approved("c2"), "deliver.ready c2"],
+      [landed("m1")],
+    ],
+    told: merged,
+  },
+  {
+    // The job's own push says nothing in `deliver`, so nothing comes of c1 after it is followed.
+    what: "an own push during the build goes the whole way, and the outdated commit starts nothing",
+    beats: [
+      [check("c1"), "ci.check c1"],
+      [check("c2"), "ci.check c2"],
+      [passed("c1"), "review.check c1"],
+      [outdated("c1"), "deliver.observe c1"],
+      [passed("c2"), "review.check c2"],
+      [approved("c2"), "deliver.ready c2"],
+      [landed("m1")],
+    ],
+    told: merged,
+  },
+  {
     what: "two failed builds, two reviews that ask for changes and two failed deliveries are each told, and a new check goes on",
     beats: [
       [check("c1"), "ci.check c1"],
@@ -206,6 +235,7 @@ const rows: readonly Row[] = [
 
 // Plants, all of which the checker takes: `unchecked` to `stopped!`; `passed` to `@merger.ready`; `replaced` to `@reviewer.check` or
 // `@merger.ready`; `max 4`; no `per @merger: replaced`; `follow merger.ready`; `check ci.observe`; `canceled` to `failed`;
+// `outdated` to `stopped!` or to `@merger.ready`;
 // `max 1 then -> stopped!` on the `failed` of `ci`, on `changes` or on the `failed` of `deliver`.
 for (const { what, beats, told, reopens } of rows)
   it.effect(`F1 scenario: ${what}`, () =>

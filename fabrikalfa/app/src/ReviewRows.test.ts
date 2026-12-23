@@ -97,7 +97,6 @@ const unpaid = [
   "unknown",
   "build",
   "large",
-  "newer",
   "closed",
   "unpublished",
   "changed",
