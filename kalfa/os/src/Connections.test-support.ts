@@ -147,13 +147,17 @@ const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedg
 const until = Effect.fnUntraced(function* <A, E, R>(
   what: string,
   look: Effect.Effect<A | undefined, E, R>,
+  /** Leave the clock alone, so no watch looks meanwhile, and give slow work real time instead. */
+  still = false,
 ) {
   for (let turn = 0; turn < 3000; turn++) {
     const found = yield* look;
     if (found !== undefined) return found;
     yield* Effect.yieldNow;
     // A script reads its steps on the recheck clock. The room does not.
-    if (turn % 100 === 99) yield* TestClock.adjust(recheck);
+    if (turn % 100 !== 99) continue;
+    if (still) yield* Effect.promise(() => new Promise((done) => setTimeout(done, 50)));
+    else yield* TestClock.adjust(recheck);
   }
   return yield* Effect.die(new Error("never saw " + what));
 });
@@ -677,13 +681,18 @@ export const world = Effect.fnUntraced(function* (
       .pipe(Effect.provideService(SendDoor, sendDoor));
   });
   /** What a step said, with the place of each word in the project's order. */
-  const events = Effect.fnUntraced(function* (of: { name: string; id: string }, count: number) {
+  const events = Effect.fnUntraced(function* (
+    of: { name: string; id: string },
+    count: number,
+    still?: boolean,
+  ) {
     const rows = yield* until(
       `${count} saved words`,
       Effect.map(read(store, `journal/${of.name}#${of.id}`), (all) => {
         const said = all.flatMap(wordsIn);
         return said.length >= count ? said : undefined;
       }),
+      still,
     );
     return rows;
   });
@@ -843,13 +852,14 @@ export const track = (f: World) => {
       who: Who,
       [from, a]: readonly [Step, string],
       verb: "say" | "fail" | "end" = "say",
+      still?: boolean,
     ) {
       const commit = "c" + serial++;
       const reply = yield* f.type(who, `@${a} ${verb} --commit ${commit}`);
       expect(reply).toMatchObject({ _tag: "accepted" });
       const count = (said.get(from.id) ?? 0) + 1;
       said.set(from.id, count);
-      const word = (yield* f.events(from, count))[count - 1]!;
+      const word = (yield* f.events(from, count, still))[count - 1]!;
       expect(word.data).toEqual({ commit });
       words.push({ at: word.position, who, from: from.id, event: word.name, commit });
       return word.position;

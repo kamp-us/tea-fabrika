@@ -236,8 +236,9 @@ it.effect.prop(
       const b = yield* named(f, "b");
       yield* t.wire("ada", a, b);
       yield* f.rest(2);
-      // A paused room holds its steps too, so what it has to hear was said before.
-      for (let i = 0; i <= draw.word % 3; i++) yield* t.say(draw.order ? "ada" : "noor", a);
+      // A paused room holds its steps too, so what it has to hear was said before. The clock stands still, so nobody asks before the pause.
+      for (let i = 0; i <= draw.word % 3; i++)
+        yield* t.say(draw.order ? "ada" : "noor", a, "say", true);
       yield* f.hold("pause");
       expect((yield* f.peek()).said).toBe("work");
       const paused = yield* sizes(f.ledger);
