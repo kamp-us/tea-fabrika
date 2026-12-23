@@ -169,6 +169,8 @@ export const Lacking = Schema.Union([
     why: Schema.Literal("unfit"),
     says: Schema.NonEmptyString,
   }),
+  // A role that no process can be named after.
+  Schema.Struct({ name: Schema.NonEmptyString, why: Schema.Literal("unknown-actor") }),
 ]);
 export const sentence = (lacking: typeof Lacking.Type) => {
   const { name } = lacking;
@@ -181,6 +183,8 @@ export const sentence = (lacking: typeof Lacking.Type) => {
       return `@${name} is not running, so this cannot start. Its line is in /etc/start.fab.`;
     case "unfit":
       return lacking.says;
+    case "unknown-actor":
+      return `No process can have the name ${name}. Supply it with a binding: with { ${name}: @name }.`;
   }
 };
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
@@ -387,7 +391,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         continue;
       // No process can have such a name, so the start file has no line for it.
       if (!isProcessName(role)) {
-        if (required) return { filled, refusal: refuse("unknown-actor", range) };
+        if (required)
+          return { filled, refusal: lacks({ name: role, why: "unknown-actor" }, range) };
         continue;
       }
       const found = yield* admission.rooms!.summonedAs(role, required);
@@ -843,11 +848,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               if (!part || !("actor" in part) || endpoints.has(part.actor.text)) continue;
               const name = part.actor.text;
               // A source that is gone still has its declaration, so its sender hears why nothing will come from it.
-              const binding =
-                (yield* lookup(name)) ??
-                (part === node.from
+              const gone =
+                part === node.from
                   ? yield* admission.rooms?.last(read.room, name) ?? none
-                  : undefined);
+                  : undefined;
+              const binding = gone ?? (yield* lookup(name));
               if (!binding) return refuse("unknown-actor", part.actor.range);
               endpoints.set(name, binding);
             }

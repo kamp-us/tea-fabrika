@@ -406,8 +406,11 @@ export function roomHost<P extends readonly Program.Any[]>(
   const claimed = (room: string, alias: string) =>
     ledger
       .transaction((tx) => {
-        const flow = choice(tx, room)?.to;
-        if (!flow) return false;
+        const found = choice(tx, room);
+        if (!found) return false;
+        const flow = found.to;
+        // The room has steps and starts, and cannot run now to say which.
+        if (!flow) return true;
         const { holder } = Result.getOrThrow(
           ProcessLedger.registration(tx, stepName(flow.id, alias)),
         );
