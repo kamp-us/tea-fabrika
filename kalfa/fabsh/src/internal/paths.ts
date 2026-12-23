@@ -1414,6 +1414,8 @@ export function linesOver(paths: Paths): Paths {
     roles: [],
     inputs: new Map(),
     routes: [],
+    open: [],
+    lines: [],
     questions: [],
   };
   spent.set(paths, lines);
