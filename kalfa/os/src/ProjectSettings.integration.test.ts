@@ -9,23 +9,28 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { valueText } from "@kalfa/fabsh";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Duration, Effect, Logger, Option, Predicate, Schema } from "effect";
 
-import { repository } from "./AccessFile.test-support.ts";
+import { approve, repository } from "./AccessFile.test-support.ts";
 import * as config from "./fixtures/config.fab.ts";
 import { configOf } from "./fixtures/config.ts";
 import { SendDoor, Tree } from "./index.ts";
 import { interpreter } from "./InstalledBindings.ts";
-import { delivery, fileOf, seed } from "./node.test-support.ts";
-import { bin, Computer, openWith, roomsOf } from "./node.ts";
+import { host } from "./MiniReceiver.ts";
+import { delivery, disk, fileOf, seed } from "./node.test-support.ts";
+import { bin, Computer, openWith, roomsOf, setUp } from "./node.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import { prepare, type ProjectPrograms, withoutActions } from "./Project.ts";
 import { type ProjectPlace } from "./ProjectSetup.ts";
+import { reader } from "./Read.ts";
 import { read } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 60_000 };
 const nameOf = Process.Name.make;
@@ -229,9 +234,13 @@ const opened = Effect.fnUntraced(function* (f: Lab, source: string) {
 const inside = (f: Lab) =>
   Effect.provideService(SendDoor, SendDoor.bound(f.project, f.computer.place, [f.guest]));
 const began = (heard: readonly Heard[]) => heard.filter(({ at }) => at === "init");
-const steady = Effect.fnUntraced(function* (heard: readonly Heard[], count: number) {
-  while (began(heard).length < count) yield* Effect.sleep(20);
-});
+const steady = (heard: readonly Heard[], count: number) =>
+  Effect.repeat(Effect.sleep(20), { until: () => began(heard).length >= count }).pipe(
+    Effect.timeoutOrElse({
+      duration: "30 seconds",
+      orElse: () => Effect.die(new Error(`${began(heard).length} of ${count} steps began`)),
+    }),
+  );
 /** The project's tree and its member's rights, written before the project first opens. */
 const byHand = Effect.fnUntraced(function* (f: Lab) {
   for (const change of [...f.loaded.changes, ...bin.changes]) yield* f.change(change);
@@ -291,6 +300,83 @@ it.live.prop(
           ]);
         }
       }).pipe(inside(f), Effect.scoped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// C1 over the joining that `project serve` runs, where the member wakes the job by hand. Plant: leave the project's rooms out of what
+// the installer answers, or let them stay on the closed file.
+it.live.prop(
+  "C1 property: a start file's script job on the host that project serve opens runs its step with the project's value",
+  { ...draws, ...values },
+  ({ first, second: _second, given: _given, ...draw }) =>
+    Effect.gen(function* () {
+      const heard: Heard[] = [];
+      const f = yield* lab(draw, programsOf(heard));
+      yield* seed(f.file, f.ledger);
+      yield* f.set(first);
+      const rules = [
+        "[access]",
+        `repository = "${f.place.repository}"`,
+        "roles = []",
+        "rooms = []",
+        "relationships = []",
+        "[access.controls]",
+        ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
+      ].join("\n");
+      const access = yield* setUp({
+        file: f.file,
+        computer: f.computer,
+        sender: f.host,
+        approved: approve(rules + "\n"),
+        installed: [...f.loaded.changes, ...bin.changes],
+      });
+      // After the setup, which refuses a right that its file cannot name.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ledger = yield* disk(f.file);
+          for (const room of ["etc", "packs"]) yield* f.grant(room, "user", f.them);
+          const granted = (yield* read(f.ledger, Permissions.STREAM)).slice(-2);
+          expect(granted).toHaveLength(2);
+          for (const { stream, id, type, body, metadata } of granted)
+            yield* ledger.append(stream, id, { type, body, metadata });
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const source = start("file");
+        const { ledger, startup } = yield* host(f.computer, f.host, f.folder, {
+          prepared: f.loaded,
+          place: f.place,
+          access,
+          source,
+        });
+        const reports = yield* startup!.deploySource(source, yield* f.loaded.answers(f.place));
+        expect(reports.map(({ status }) => status)).toEqual(["started", "started"]);
+        const { id, room } = reports[1]!.actual!;
+        const chain = [f.guest] as const;
+        const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
+        const scripts = yield* f.loaded
+          .withScripts({ interpreter: yield* interpreter, source })
+          .pipe(Effect.provideService(Tree, reader(ledger, f.project, f.computer.place, chain)));
+        const sent = yield* commands(
+          runner,
+          f.computer,
+          chain,
+          scripts.programs,
+          Process.Id.make(crypto.randomUUID()),
+        )
+          .submit(
+            { name: nameOf("file"), id, room, computer: f.computer.place },
+            delivery("wake"),
+            { _tag: "@wake" },
+          )
+          .pipe(
+            Effect.provideService(SendDoor, SendDoor.bound(f.project, f.computer.place, chain)),
+          );
+        expect(sent).toMatchObject({ _tag: "accepted" });
+        yield* steady(heard, 1);
+        expect(began(heard).map(({ age }) => age)).toEqual([first]);
+      }).pipe(Effect.scoped);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
