@@ -71,12 +71,21 @@ export type Reply =
 export const GONE = "kalfa: the rules are gone, so no program was started\n";
 export const THERE = "kalfa: the rules are there\n";
 
-/** What every command but `system` answers while no service runs, and what `system status` then says. */
-export const DOWN: Reply = {
-  code: samples["down-list"].code,
-  err: samples["down-list"].stderr,
-  by: "tool",
+/** What the tool answers while no service runs. The list of containers has words of its own before the ones it shares. */
+export const down = (step: Step): Reply => {
+  const { code, stderr } =
+    samples[
+      step === "list container"
+        ? "down-list"
+        : step === "list network"
+          ? "down-network"
+          : step === "image"
+            ? "down-image"
+            : "down-volume"
+    ];
+  return { code, err: stderr, by: "tool" };
 };
+/** What `system status` says then. */
 export const UNREGISTERED: Reply = { code: 1, out: JSON.stringify(samples["down-status"]) };
 /** The data folder of a service that was told no other. */
 export const USUAL = "/data/usual";
@@ -291,13 +300,15 @@ export const world = () => {
         out: `/usr/sbin/distnoted\n${up ? "/usr/local/bin/container-apiserver\n" : ""}/bin/ps\n`,
       };
     if (step === "status")
-      return up ? json({ status: "running", paths: { appRoot: folder } }) : UNREGISTERED;
+      return up
+        ? json({ ...samples.status, paths: { ...samples.status.paths, appRoot: folder } })
+        : UNREGISTERED;
     if (step === "start service") {
       startService(args.includes("--app-root") ? after(args, "--app-root") : USUAL);
       // Without the flag it asks about a kernel, and nobody answers.
       return { code: args.includes("--disable-kernel-install") ? 0 : 1 };
     }
-    if (!up) return DOWN;
+    if (!up) return down(step);
     const name =
       args[0] === "exec" ? (args[args.indexOf("--user") + 2] ?? "") : (args.at(-1) ?? "");
     const one = things.container.get(name);

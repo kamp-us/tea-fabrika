@@ -1,10 +1,22 @@
 {
+  "down-image": {
+    "code": 1,
+    "stderr": "Error: interrupted: \"XPC connection error: Connection invalid\"\nEnsure container system service has been started with `container system start`."
+  },
   "down-list": {
     "code": 1,
-    "stderr": "XPC connection error: Connection invalid\nEnsure container system service has been started"
+    "stderr": "Error: internalError: \"failed to list containers\" (cause: \"interrupted: \"XPC connection error: Connection invalid\"\")\nEnsure container system service has been started with `container system start`."
+  },
+  "down-network": {
+    "code": 1,
+    "stderr": "Error: interrupted: \"XPC connection error: Connection invalid\"\nEnsure container system service has been started with `container system start`."
   },
   "down-status": {
     "status": "unregistered"
+  },
+  "down-volume": {
+    "code": 1,
+    "stderr": "Error: interrupted: \"XPC connection error: Connection invalid\"\nEnsure container system service has been started with `container system start`."
   },
   "image": [
     {
@@ -481,6 +493,36 @@
       }
     }
   ],
+  "status": {
+    "client": {
+      "appName": "container",
+      "build": "release",
+      "commit": "762220b3d13518565d5388996175ecc41b05d2f7",
+      "version": "1.8.0"
+    },
+    "host": {
+      "architecture": "arm64",
+      "cpus": 8,
+      "operatingSystem": "Version 27.3 (Build 26C62)"
+    },
+    "paths": {
+      "appRoot": "/data/app/",
+      "installRoot": "/data/install/",
+      "logRoot": "/data/logs"
+    },
+    "resources": {
+      "containersRunning": 0,
+      "containersTotal": 1,
+      "images": 8
+    },
+    "server": {
+      "appName": "container-apiserver",
+      "build": "release",
+      "commit": "762220b3d13518565d5388996175ecc41b05d2f7",
+      "version": "1.8.0"
+    },
+    "status": "running"
+  },
   "volume": [
     {
       "configuration": {

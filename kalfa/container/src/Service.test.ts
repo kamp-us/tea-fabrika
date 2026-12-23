@@ -1,14 +1,16 @@
 // V1 to V10 on the scripted tool: when the container service is started, and what a missing container then means. They
 // prove order, refusals and arguments, never what the real service does.
 import { expect, it } from "@effect/vitest";
-import { Clock, Effect, Exit, Fiber, Logger, Schema, Stream } from "effect";
+import { Clock, Effect, Fiber, Logger, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
+import samples from "./fixtures/container-1.8.0.json" with { type: "json" };
 import { type Containers, Job, type Refused, type Spec, type Start } from "./index.ts";
+import * as Answers from "./internal/answers.ts";
 import {
   bytes,
   DIGEST,
-  DOWN,
+  down,
   inTime,
   type Reply,
   spec,
@@ -105,7 +107,7 @@ it.effect.each(names)("V1 %s brings a down service up, each time it is down", (n
 
 /** What the first list says. Only the first of these is of a service that is not there. */
 const LISTS: ReadonlyArray<readonly [name: string, reply: Reply]> = [
-  ["is down", DOWN],
+  ["is down", down("list container")],
   ["fails in another way", { code: 1, err: "XPC connection error: Connection interrupted" }],
   ["fails without a word", { code: 1 }],
   ["hangs", "hang"],
@@ -157,6 +159,32 @@ it.effect.each(
     if (list !== "is down") expect(about(w)).toEqual([]);
     expect(one.said()).toEqual(absent ? [STARTED] : []);
     expect(w.children()).toBe(0);
+  }),
+);
+
+it("V2 format: the reader takes what the real tool said of its service", () => {
+  const read = (sample: unknown) => Effect.runSync(Answers.status(bytes(JSON.stringify(sample))));
+  expect(read(samples.status)).toBe("running");
+  expect(read(samples["down-status"])).toBe("unregistered");
+});
+
+it.effect("V2 a service that goes between two lists is brought back by the next one", () =>
+  Effect.gen(function* () {
+    // The list of containers has other words for a service that is not there than these two.
+    for (const last of ["list volume", "list network"] as const) {
+      const one = yield* setting();
+      const { w } = one;
+      let went = false;
+      w.breakAt((step) => {
+        if (step === last && !went) {
+          went = true;
+          w.service.stop();
+        }
+        return undefined;
+      });
+      expect(yield* answer(one, "make"), last).toEqual({ value: undefined });
+      expect(starts(w), last).toHaveLength(1);
+    }
   }),
 );
 
@@ -238,34 +266,33 @@ it.effect.prop(
     }),
 );
 
-it.effect("V5 over a wrong folder a job is not told as gone, and nothing is made or lost", () =>
-  Effect.gen(function* () {
-    for (const image of [undefined, DIGEST.replaceAll("a", "c")]) {
-      const one = yield* setting();
-      const { w, s } = one;
-      const volume = w.things.volume.get(s.name)!.id;
-      w.service.folder(OTHER, image);
-      // A person stops the service, and then starts it over another folder.
-      w.service.stop();
-      w.service.start(OTHER);
-      for (const name of ["look", "stop", "run", "make"] as const)
-        expect(yield* answer(one, name), name).toBe("image");
-      // Which reason these two give is left open here: law C5 lets an open ask for nothing but lists before `lost`.
-      for (const name of ["open", "keep"] as const)
-        expect(Exit.isFailure(yield* Effect.exit(one.call(name))), name).toBe(true);
-      expect(ids(w)).toEqual([0, 0, 0]);
-      // And over the right one again. The stop ended the job, so now its end is true.
-      w.service.stop();
-      w.service.start();
-      expect(yield* answer(one, "look")).toEqual({ value: { _tag: "Gone" } });
-      yield* one.call("open");
-      expect(w.things.volume.get(s.name)!.id).toBe(volume);
-    }
-  }),
+it.effect(
+  "V5 over a wrong folder no job is told as gone and no files as lost, and nothing is made",
+  () =>
+    Effect.gen(function* () {
+      for (const image of [undefined, DIGEST.replaceAll("a", "c")]) {
+        const one = yield* setting();
+        const { w, s } = one;
+        const volume = w.things.volume.get(s.name)!.id;
+        w.service.folder(OTHER, image);
+        // A person stops the service, and then starts it over another folder.
+        w.service.stop();
+        w.service.start(OTHER);
+        for (const name of ["look", "stop", "run", "make", "open", "keep"] as const)
+          expect(yield* answer(one, name), name).toBe("image");
+        expect(ids(w)).toEqual([0, 0, 0]);
+        // And over the right one again. The stop ended the job, so now its end is true.
+        w.service.stop();
+        w.service.start();
+        expect(yield* answer(one, "look")).toEqual({ value: { _tag: "Gone" } });
+        yield* one.call("open");
+        expect(w.things.volume.get(s.name)!.id).toBe(volume);
+      }
+    }),
 );
 
 it.effect(
-  "V6 a container that is truly gone is told as gone, and the image is not asked for twice",
+  "V6 a container or volume that is truly gone is told so, and the image is not asked for twice",
   () =>
     Effect.gen(function* () {
       const one = yield* setting();
@@ -274,6 +301,8 @@ it.effect(
       expect(one.w.steps()).toEqual(["list container", "image"]);
       expect(yield* answer(one, "stop")).toEqual({ value: undefined });
       expect(yield* answer(one, "run")).toBe("failed");
+      one.w.things.volume.delete(one.s.name);
+      for (const name of ["open", "keep"] as const) expect(yield* answer(one, name)).toBe("lost");
     }),
 );
 
@@ -404,10 +433,10 @@ it.effect("V8 a caller that gives up leaves the start to the next one", () =>
 it.effect("V9 no command but a list is run again because the service went", () =>
   Effect.gen(function* () {
     // It did its work, and the service went after it, or before its answer came.
-    for (const last of [DOWN, undefined]) {
+    for (const answers of [false, true]) {
       for (const step of STEPS.slice(3)) {
         // These two are tried again after any failure, as before: the container may not be ready, or not able to start.
-        if (last && (step === "own" || step === "start")) continue;
+        if (!answers && (step === "own" || step === "start")) continue;
         const one = yield* setting();
         const { w } = one;
         let went = false;
@@ -416,7 +445,7 @@ it.effect("V9 no command but a list is run again because the service went", () =
           went = true;
           const reply = usual();
           w.service.stop();
-          return last ?? reply;
+          return answers ? reply : down(now);
         });
         yield* Effect.exit(inTime(one.call("open")));
         // The one stop more is of the guest's end.
@@ -428,9 +457,9 @@ it.effect("V9 no command but a list is run again because the service went", () =
       w.breakAt((now) => {
         if (now !== "program") return undefined;
         w.service.stop();
-        return last ?? { code: 0, out: "started\n" };
+        return answers ? { code: 0, out: "started\n" } : down(now);
       });
-      expect(yield* answer(one, "run")).toEqual(last ? "failed" : { value: undefined });
+      expect(yield* answer(one, "run")).toEqual(answers ? { value: undefined } : "failed");
       expect(others(w)).toEqual(["list container", "program"]);
       expect(starts(w)).toEqual([]);
     }

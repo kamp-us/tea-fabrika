@@ -335,7 +335,12 @@ it.effect(
           return { code: 0, out: "" };
         }
         if (asked === "system status") return { code: 1, out: '{"status":"unregistered"}' };
-        if (!up) return { code: 1, out: "", err: "XPC connection error: Connection invalid" };
+        if (!up)
+          return {
+            code: 1,
+            out: "",
+            err: 'Error: interrupted: "XPC connection error: Connection invalid"',
+          };
         return asked === "image inspect" ? { code: 1, out: "" } : { code: 0, out: "[]" };
       });
       const answer = yield* Local.JobRunner.use((runner) =>
