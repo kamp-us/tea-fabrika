@@ -5,7 +5,7 @@
  *
  * `seed` and `check` run on the caller's side, `open` and `take` where the worktree is, which may be another machine: each program goes through a `Read` the caller gives, and everything goes in and out as arguments, stdin and stdout. A take prints one bundle: the worktree's commits, and on top of them two commits more, whose trees are what the index and what the files held. The caller's `check` reads that bundle into its own repository by a strict fetch and believes nothing else.
  *
- * The caller's side needs git 2.38 and the worktree's side 2.41, each its own.
+ * The caller's side needs git 2.38 for `seed` and 2.39 for `check`, and the worktree's side 2.41, each its own.
  *
  * What is promised is exact for what leaves: a `Snapshot` names commits this side fetched and checked itself, and no later change of the worktree changes them. For the rest of the worktree, that nothing is left over in it, the promise is as good as the account that runs the script: a program with the same rights that still runs during a take can hide a file from it.
  */
@@ -20,7 +20,7 @@ import type { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import { latin1 } from "./internal/bytes.ts";
 import { unavailable, unreadable } from "./internal/command.ts";
-import { command, OPEN, SEED, stopped, TAKE } from "./internal/worktree.ts";
+import { command, OPEN, SEED, stopped, strayed, STRAYS, TAKE } from "./internal/worktree.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
@@ -165,6 +165,32 @@ export const take = Effect.fn("git.takeWorktree")(function* <E>(
   }
 
   return printed;
+});
+
+/**
+ * Whether the worktree's repository has a branch, a tag, a stash or any other ref under `refs` beside `work`, a second worktree or the repository of a submodule. A snapshot does not show them.
+ *
+ * **When to use**
+ *
+ * Use after `take` and `check`, before you delete a worktree, and once every other program in it has stopped: work made after the look is not seen.
+ *
+ * **Details**
+ *
+ * It runs no git and answers yes or no, with no name. A ref counts whatever commit it names, one of yours included. A submodule that was opened counts, with or without a commit of its own. A commit that only the log still names does not count: a deleted branch, or a reset. Nor does one that only a ref straight in `.git` names, such as `MERGE_AUTOSTASH`. It fails `Refused` with `worktree` when the refs are not plain files and folders in the worktree's own `.git`, or could not be read whole.
+ *
+ * @category combinators
+ */
+export const strays = Effect.fn("git.strayWorktree")(function* <E>(
+  read: Read<E>,
+  from: { readonly folder: string; readonly limit: Limit },
+): Effect.fn.Return<boolean, E | Refused> {
+  const printed = latin1(yield* read(command(STRAYS, from.folder), from.limit));
+
+  if (printed !== strayed.none && printed !== strayed.some) {
+    return yield* refused("worktree");
+  }
+
+  return printed === strayed.some;
 });
 
 type Git = Repository.Repository["Service"];

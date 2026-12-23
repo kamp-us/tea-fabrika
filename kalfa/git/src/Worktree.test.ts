@@ -91,7 +91,7 @@ const check = (
   );
 };
 
-// Real old gits run in no check, so this holds each option by its name: git 2.38, the oldest the package opens on, knows all of these.
+// Real old gits run in no check, so this holds each option by its name: git 2.38, the oldest that `seed` runs on, knows all of these.
 // Plant (W4d): give `seed` the pin of the attributes, or leave it out of the other two.
 it.effect(
   "W4d a seed gives git only options that git 2.38 has, and an open and a take always give it the pin of the attributes, which needs 2.41",
@@ -402,5 +402,44 @@ it.effect(
       for (const other of ["", "kalfa: worktree", "kalfa: path\n", `kalfa: worktree\n${LEAK}`]) {
         expect(yield* take(other)).toEqual(Result.succeed(new TextEncoder().encode(other)));
       }
+    }),
+);
+
+// Plant (W11c): take what is no line of the script for "none"; look at how the line starts alone; name the folder on the span.
+it.effect(
+  "W11c the strays of a worktree are told only by the script's own exact words: any other bytes are refused, a failed read stays the read's own, and the span names nothing",
+  () =>
+    Effect.gen(function* () {
+      const strays = <E>(read: Worktree.Read<E>) =>
+        traced(Effect.result(Worktree.strays(read, { folder: `/${LEAK}`, limit: BYTES })));
+
+      const said = (printed: string) =>
+        strays(() => Effect.succeed(new TextEncoder().encode(printed)));
+
+      expect((yield* said("kalfa: none\n")).answer).toEqual(Result.succeed(false));
+      expect((yield* said("kalfa: strays\n")).answer).toEqual(Result.succeed(true));
+
+      for (const other of [
+        "kalfa: worktree\n",
+        "",
+        "kalfa: none",
+        "kalfa: none\nkalfa: strays\n",
+        "kalfa: strays\n\n",
+        "none\n",
+        LEAK,
+      ]) {
+        const { answer, spans } = yield* said(other);
+        expect(answer, other).toEqual(Result.fail(new Worktree.Refused({ reason: "worktree" })));
+        expect(spans.map((span) => [span.name, ...span.attributes])).toEqual([
+          ["git.strayWorktree"],
+        ]);
+        expect(inspect([answer, spans.map((span) => span.status)], { depth: 20 })).not.toContain(
+          LEAK,
+        );
+      }
+
+      expect((yield* strays(() => Effect.fail("gone" as const))).answer).toEqual(
+        Result.fail("gone"),
+      );
     }),
 );

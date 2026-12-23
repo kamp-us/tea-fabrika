@@ -31,8 +31,8 @@ npm install @kalfa/git effect
 ```
 
 The package needs `effect` as a peer, 4.2 or newer. It imports only `effect`, never a Node module, and its build checks
-that. To run git, `@kalfa/git/process` needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, and git 2.38
-or newer on the machine, 2.40 to merge. On Node, add `@effect/platform-node` and provide its `NodeServices.layer`:
+that. To run git, `@kalfa/git/process` needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, and git 2.39
+or newer on the machine. On Node, add `@effect/platform-node` and provide its `NodeServices.layer`:
 
 ```sh
 npm install @effect/platform-node
@@ -50,7 +50,7 @@ The other entry points need nothing more.
 | `@kalfa/git/MergeCommit`                                   | `mergeCommit`, which writes a merge commit.                                                                                                            |
 | `@kalfa/git/Remote`, `/Credentials`                        | What a fetch reads from, and the credential service it asks.                                                                                           |
 | `@kalfa/git/Bundle`                                        | `header`, which reads what a bundle's first bytes say it needs and holds, before a fetch of it.                                                        |
-| `@kalfa/git/Worktree`                                      | `seed`, `open`, `take` and `check`: a private worktree for a program you do not trust, and its exact contents.                                         |
+| `@kalfa/git/Worktree`                                      | `seed`, `open`, `take`, `check` and `strays`: a private worktree for a program you do not trust, and its exact contents.                               |
 | `@kalfa/git/Settings`                                      | The limits and the committer every adapter takes.                                                                                                      |
 | `@kalfa/git/process`                                       | The adapter that runs the git binary on a bare repository.                                                                                             |
 | `@kalfa/git/memory`                                        | The adapter that holds a repository in memory, for tests.                                                                                              |

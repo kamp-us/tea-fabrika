@@ -119,9 +119,8 @@ where it was.
 
 Merges the trees of `ours` and `theirs` over the tree of `mergeBase` and answers the merged tree's id, which the
 repository then holds. It fails `Conflict` naming each path that could not be combined, each once, sorted by UTF-8 bytes,
-never empty. It reads no history and moves no ref. The git adapter needs git 2.40 for it; on older git it fails
-`GitUnavailable` with reason `GitTooOld { found, needs: "2.40" }` and runs no command. The memory adapter merges by
-whole file: see [adapters](adapters.md#where-the-two-differ).
+never empty. It reads no history and moves no ref. The memory adapter merges by whole file: see
+[adapters](adapters.md#where-the-two-differ).
 
 ### `rebase`
 
