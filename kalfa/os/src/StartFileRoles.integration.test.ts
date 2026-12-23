@@ -26,6 +26,11 @@ const watch = {
   answer: Schema.Int,
   events: {},
 } as const;
+const feed = { ...watch, role: "feed", path: ["feed"], operation: "read_feed" } as const;
+/** Nobody on this host gives it. */
+class Feed extends Context.Service<Feed, Program.Provider<typeof feed>>()(
+  "start-file-roles-test/feed",
+) {}
 class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "start-file-roles-test/watch",
 ) {}
@@ -33,31 +38,41 @@ class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
 // Plants: give the prompt no way to the start file (main); fill the role with the process of the first open by a remembered id.
 // Live: the real host waits for its clock now and then, and nothing here moves a test clock.
 it.live.prop(
-  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, also after the file is closed and opened again",
+  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself, all also after the file is closed and opened again",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const step = source("pull", "pull", []);
-      const declaration = Program.make("pull", {
-        ...step.spec,
-        needs: [{ service: Watch, contract: watch }] as const,
-      });
-      const pull = { declaration, implementation: Program.implement(declaration, step.setup) };
+      const { spec, setup: inputs } = source("pull", "pull", []);
+      const needs = {
+        pull: [{ service: Watch, contract: watch }],
+        sip: [{ service: Feed, contract: feed }],
+      } as const;
+      const pull = Program.make("pull", { ...spec, needs: needs.pull });
+      const sip = Program.make("sip", { ...spec, needs: needs.sip });
       const pack = yield* build([
         script("fills", "use @own\nfrom . use pull\npull with { changes: @own } as p"),
         script("picks", "use @any\nfrom . use pull\npull with { changes: @any } as p"),
-        native("pull", pull),
+        // Roles that no script names: this host answers the first one itself, and has nothing for the second.
+        script("given", "from . use pull\npull as p"),
+        script("needy", "from . use sip\nsip as s"),
+        native("pull", { declaration: pull, implementation: Program.implement(pull, inputs) }),
+        native("sip", { declaration: sip, implementation: Program.implement(sip, inputs) }),
       ]);
       const services = yield* assemble("services", [
-        native("listener", source("listener", "listener", [], [watch])),
+        native("listener", source("listener", "listener", [], [watch, feed])),
       ]).pipe(Effect.provide(Digest.layerWebCrypto));
       for (const change of [...pack.changes, ...services.changes]) yield* f.change(change);
       yield* f.grant("packs", "user", f.them);
       const { tree, sendDoor } = yield* f.bind([f.guest]);
       const prepare = (name: string) =>
         Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
-      const plans = { fills: yield* prepare("fills"), picks: yield* prepare("picks") };
+      const plans = {
+        fills: yield* prepare("fills"),
+        picks: yield* prepare("picks"),
+        given: yield* prepare("given"),
+        needy: yield* prepare("needy"),
+      };
       const all = Object.values(plans);
       const installation = yield* prepareStartup({
         packs: [services],
@@ -88,18 +103,27 @@ it.live.prop(
         );
       yield* session(host);
       yield* seed(file, f.ledger);
-      const lines = ["fills as one", "picks with { any: @own } as two"];
-      let id: string | undefined;
+      /** Each line, and the role and the process its script gets. */
+      const lines = [
+        ["fills as one", ["own", "own"]],
+        ["picks with { any: @own } as two", ["any", "own"]],
+        ["given as three"],
+        ["needy as four", ["feed", "feed"]],
+      ] as const;
+      const ids: Record<string, string> = {};
+      const names = ["own", "changes", "feed"];
       for (const open of ["first", "again"])
         yield* session(
           Effect.gen(function* () {
             const p = yield* host;
-            const [report] = yield* p.startup!.deploySource(
-              "from /packs/services use listener\nsummon listener as own",
+            const reports = yield* p.startup!.deploySource(
+              "from /packs/services use listener" +
+                names.map((name) => "\nsummon listener as " + name).join(""),
             );
-            const own = report!.actual!;
-            id ??= own.id;
-            expect(own.id).toBe(id);
+            for (const [i, name] of names.entries()) {
+              const { id } = reports[i]!.actual!;
+              expect((ids[name] ??= id)).toBe(id);
+            }
             // No `top`: the installed product gives its prompts no lookup of their own either.
             const prompt = yield* p
               .fabsh({
@@ -107,8 +131,8 @@ it.live.prop(
                 script: ({ name }) => Effect.succeed(plans[name as "fills"].declaration),
               })
               .prompt(f.path);
-            for (const [i, line] of (draw.order ? lines : lines.toReversed()).entries()) {
-              status(yield* prompt.line("from /packs/sample use " + line.slice(0, 5)), "local");
+            for (const [i, [line, lent]] of (draw.order ? lines : lines.toReversed()).entries()) {
+              status(yield* prompt.line("from /packs/sample use " + line.split(" ")[0]), "local");
               const typed = line + "_" + open;
               status(yield* prompt.line(typed, delivery(open + i)), "accepted");
               const sent = (yield* p.find()).at(-1)!;
@@ -118,7 +142,7 @@ it.live.prop(
               const [start] = yield* read(ledger, ProcessLedger.streamOf(name));
               expect(start!.body).toMatchObject({
                 args: {
-                  borrowed: [{ role: line.startsWith("fills") ? "own" : "any", name: "own", id }],
+                  borrowed: lent ? [{ role: lent[0], name: lent[1], id: ids[lent[1]] }] : [],
                 },
               });
             }

@@ -57,7 +57,8 @@ const text = (role: string) =>
  * script of that source with a step named `pull`, whose project names the serving service for the roles. `called` has the
  * scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
  * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them. With `bound`, a step's
- * call goes to the process its script borrowed, which says so in `bound`: `push` and `pull` call once for each `go`.
+ * call goes to the process its script borrowed, or else to the project's own service. `bound` gets the id of that process, or `project`.
+ * `push` and `pull` call once for each `go`.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -185,7 +186,7 @@ export const lab = Effect.fnUntraced(function* (
   };
   const own = Context.make(Watch, {
     contract: supplies ? watch : { ...watch, version: "0" as "1" },
-    call: Effect.succeed,
+    call: (n) => Effect.sync(() => (bound?.push("project"), n)),
   });
   const shapes = new Map(
     [...plans.values()].flatMap(scriptsIn).map((plan) => [plan.registration, plan.shape]),
@@ -208,15 +209,19 @@ export const lab = Effect.fnUntraced(function* (
         services: own,
         end: ProcessLedger.endFlow,
       });
-  const open = Effect.gen(function* () {
+  const open = Effect.fnUntraced(function* (without?: string) {
     const scope = yield* Scope.fork(outer);
-    const real = roomHost({ build: undefined, computer, programs, versions }, slow, top, raw);
+    const gone = (program: Program.Any) => Program.binding(program).name === `${root}/${without}`;
+    const here = programs.filter((program) => !gone(program));
+    const real = roomHost({ build: undefined, computer, programs: here, versions }, slow, top, raw);
     const rooms: typeof real = {
       ...real,
       local: (...of) => Effect.tap(real.local(...of), () => Effect.suspend(() => held.looked)),
-      // What the project itself serves, also when a step's call may go to a process its script borrowed.
-      supplies: (need: Program.Declaration["needs"][number]) =>
-        serving(Context.getOrUndefined(own, need.service), need),
+      // `boundCalls` gives a step a service for every need, so the product would find one here even when the project itself has none.
+      ...(bound && {
+        supplies: (need: Program.Declaration["needs"][number]) =>
+          serving(Context.getOrUndefined(own, need.service), need),
+      }),
     };
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
     /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
@@ -255,10 +260,11 @@ export const lab = Effect.fnUntraced(function* (
       );
     return { p, unchecked, down, lacking, registry, rooms, scope };
   });
-  let live = yield* open;
-  const reopen = Effect.fnUntraced(function* () {
+  let live = yield* open();
+  /** Close the host and open it again, also one that no longer has the program of this name. */
+  const reopen = Effect.fnUntraced(function* (without?: string) {
     yield* Scope.close(live.scope, Exit.void);
-    live = yield* open;
+    live = yield* open(without);
   });
   let count = 0;
   /** A running service of the project, as the prompt's host offers it under a name. */
