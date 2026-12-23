@@ -12,7 +12,7 @@ import { Context, Effect, Schema } from "effect";
 
 import { computer, database, mounted, place, project } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
-import { nameScribe, publishedOn } from "./Published.test-support.ts";
+import { nameScribe, publishedOn, questionOn } from "./Published.test-support.ts";
 
 const brief = Schema.decodeUnknownSync(work.declaration.events.ready.fields.brief)({
   ticket: 7,
@@ -136,10 +136,16 @@ export const scene = Effect.fnUntraced(function* (
       })
       .prompt("/public"),
   );
-  const type = (line: string, id?: string) =>
-    live(prompt.line(line, id === undefined ? undefined : Program.DeliveryId.make(id)));
+  const type = (line: string, id?: string, question?: string) =>
+    live(
+      prompt.submit(
+        { source: line, ...(question && { question }) },
+        id === undefined ? undefined : Program.DeliveryId.make(id),
+      ),
+    );
+  const asks = questionOn((line) => live(prompt.submit({ source: line, look: true })));
   const { ledger } = trusted!;
   yield* nameScribe(type, ledger);
   const published = publishedOn(ledger);
-  return { type, asked, chosen, published, plan };
+  return { type, asks, asked, chosen, published, plan };
 });

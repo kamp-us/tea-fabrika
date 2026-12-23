@@ -37,6 +37,20 @@ export const publishedOn = (ledger: Ledger["Service"]) =>
     return yield* Effect.die("no " + event);
   });
 
+type Shown = { readonly id: string; readonly details: readonly string[] };
+type Seen = { readonly _tag: string; readonly question?: Shown | undefined };
+/** The question that this line would answer, once it waits there. It only looks, so nothing is sent. */
+export const questionOn = <E, R>(look: (line: string) => Effect.Effect<Seen, E, R>) =>
+  Effect.fnUntraced(function* (line: string) {
+    for (let n = 0; n < 60; n++) {
+      const reply = yield* look(line);
+      if (reply._tag === "confirmationRequired" && reply.question) return reply.question;
+      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.withLive(Effect.sleep("20 millis"));
+    }
+    return yield* Effect.die("not asked: " + line);
+  });
+
 /** `--by @scribe` must name somebody in the room. Which program it runs is for the provider to judge, and this one only waits. */
 export const nameScribe = Effect.fnUntraced(function* <E, R>(
   type: (line: string, id: string) => Effect.Effect<unknown, E, R>,

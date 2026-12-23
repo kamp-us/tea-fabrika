@@ -120,7 +120,8 @@ it.effect("P1 type: neither edit nor verify can push, and no script can count on
     // Nobody but the host may send the answer.
     for (const { inputs } of told)
       for (const [name, { actions }] of Object.entries(inputs))
-        expect(actions, name).toEqual(name.startsWith("@") ? [] : [name]);
+        // A builder is paid, so its input says `turn` as well.
+        expect(actions, name).toEqual({ write: ["turn", "write"], check: ["check"] }[name] ?? []);
     const [some] = yield* Arbitrary.sampleEffect(Arbitrary.schema(edit.Edit), { count: 1 });
     expect(Schema.is(edit.Edit)({ ...some, commits: [] })).toBe(false);
   }),
