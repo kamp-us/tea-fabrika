@@ -247,15 +247,18 @@ export function waitingRequests(
       }),
     /** The lines the asker's room shows now. The prompt the launch was typed in shows how it ended, and one other does. */
     lines: Effect.fnUntraced(function* (path: string, { room }: Read, prompt: Launch["prompt"]) {
-      const shown: { readonly id: string; readonly text: string }[] = [];
+      const shown: Shown[] = [];
       for (const item of yield* list) {
         // Another room may have the path by now. Its asker still looks there.
         if (item.path !== path && (item.room === "unknown" || item.room.room !== room)) continue;
         if (item.ending?._tag === "canceled" || (item.told && item.prompt !== prompt)) continue;
         const { id, text } = said(item);
         if (text === undefined) continue;
-        if (item.ending) yield* tell(item.reference);
-        shown.push({ id, text });
+        shown.push({
+          id,
+          text,
+          ...(item.ending && !item.told ? { told: tell(item.reference) } : {}),
+        });
       }
       return shown;
     }),
@@ -284,9 +287,13 @@ export function waitingRequests(
 export interface Shown {
   readonly id: string;
   readonly text: string;
+  /** Only for an end that no prompt has printed yet. The prompt runs it once the line is on the screen, so a line is never lost, only said twice. */
+  readonly told?: Effect.Effect<unknown, SendFailed>;
   readonly sent?: Pick<Sent, "source" | "since" | "end"> & {
     readonly local: Submission["local"];
     readonly connected: boolean;
+    /** The row of its job is the answer, and comes by itself. */
+    readonly answered: boolean;
   };
 }
 interface Left extends Pick<Sent, "source" | "since"> {
@@ -352,13 +359,23 @@ export function sentStarts() {
         // One that ended is news for the prompts that showed it, or else for the first that looks.
         if (!prompts.has(prompt) && (answered || told)) continue;
         prompts.add(prompt);
-        if (end) start.told = true;
         const text = connected
           ? "sent, waiting for an answer"
           : "sent, waiting for connection · no need to type it again";
         const { local } = call.send;
         const over = end && !answered ? { end } : {};
-        shown.push({ id, text, sent: { local, connected, source, since, ...over } });
+        shown.push({
+          id,
+          text,
+          sent: { local, connected, answered: !!answered, source, since, ...over },
+          ...(end && !told
+            ? {
+                told: Effect.sync(() => {
+                  start.told = true;
+                }),
+              }
+            : {}),
+        });
       }
       return shown;
     },

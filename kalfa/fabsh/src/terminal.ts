@@ -44,7 +44,7 @@ export interface RoomFrame<E, R> {
   readonly applied: (result: "covered" | "held" | "stale") => Effect.Effect<void>;
 }
 type Completion<R> =
-  | { sent: readonly Sent[] }
+  | { sent: readonly Sent[]; lines?: readonly Row[] }
   | { refresh: Effect.Effect<Visible | undefined, never, R> }
   | { invalidate: true; recheck?: boolean };
 type Notice = typeof Row.cases.notice.Type;
@@ -67,6 +67,8 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly refresh?: Submit;
   /** The host names the starts that left and have no answer, so a typed one is followed from Enter on. */
   readonly followsStarts?: boolean;
+  /** Hears which lines about a start or a waiting launch are on the screen, by their ids in `sent` and `lines`. */
+  readonly printed?: (ids: readonly string[]) => Effect.Effect<void>;
   readonly readNotices?: Effect.Effect<Checked | undefined, E, R>;
   readonly recovered?: Effect.Effect<readonly Offer[] | undefined, E, R>;
   readonly reminders?: Reminders | undefined;
@@ -138,6 +140,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const dues = yield* Queue.unbounded<{ due: true }>();
   let now = yield* Clock.currentTimeMillis;
   let paintedStarts: readonly string[] = [];
+  /** Lines the host waits to hear of, which no frame has written yet. */
+  const unwritten = new Set<string>();
   const input = Stream.merge(Stream.merge(changes, replies), Stream.fromQueue(dues));
   const updates =
     questions &&
@@ -626,8 +630,12 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     );
     const ring = ringing ? "\x07" : "";
     ringing = false;
+    // Look-back, a private view and a window with no size leave the lines for a later frame.
+    const ids = output.written() ? [...unwritten] : [];
+    if (ids.length) unwritten.clear();
     const write = display(ring + bytes).pipe(
       Effect.tap(() => Effect.sync(() => look.painted(bytes))),
+      Effect.tap(() => (ids.length && options.printed ? options.printed(ids) : Effect.void)),
     );
     const written =
       ready && first && paintedPrompt
@@ -643,10 +651,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         if ("due" in event || ("row" in event && "sent" in event.row)) {
           if (ended) return true;
           let printed = false;
-          if ("row" in event && "sent" in event.row) starts.list(event.row.sent);
+          if ("row" in event && "sent" in event.row) {
+            starts.list(event.row.sent);
+            for (const row of event.row.lines ?? []) {
+              if (show(row)) printed = true;
+              unwritten.add(row.id);
+            }
+          }
           for (const { id, text } of starts.ended(now)) {
             const row = { id: "sent:" + id, text, project, room, at: now, reader } as const;
             if (show({ ...row, _tag: "request" })) printed = true;
+            unwritten.add(id);
           }
           if (!obscured() && (printed || !Equal.equals(paintedStarts, starts.due(now))))
             yield* paint(false);
@@ -748,6 +763,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           const occurrence = reply.occurrence ?? id;
           const open = reply._tag === "accepted" || (reply._tag === "pending" && !reply.request);
           starts.replied(id, reply.sent, !open);
+          if (!open && reply.sent) unwritten.add(reply.sent.id);
           if (kind === "imports") {
             imports--;
             if (!ended) yield* update();

@@ -333,20 +333,20 @@ const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<
 const startIn = (source: string) => readLine(source, "prompt").nodes[0]?._tag === "start";
 /** The starts of this person that left and have no answer yet, as one prompt follows them. */
 const followStarts = Effect.fnUntraced(function* (
-  /** What this computer knows now. Some of its lines are handed out once, so all of them go to `print`. */
+  /** What this computer knows now. */
   waiting: Effect.Effect<readonly Shown[], SendFailed>,
-  print: (lines: readonly Shown[]) => Effect.Effect<void>,
   lineId: (key: Program.DeliveryId) => Program.DeliveryId | undefined,
   after: number,
   /** Asks the project for rows once more. */
   again: Effect.Effect<unknown>,
 ) {
-  const events = yield* Queue.unbounded<{ sent: readonly Sent[] }>();
+  const events = yield* Queue.unbounded<{ sent: readonly Sent[]; shown: readonly Shown[] }>();
   const oneRead = (yield* Semaphore.make(1)).withPermits(1);
   const wake = yield* Queue.sliding<void>(1);
   const series = yield* FiberHandle.make();
   const typed: Program.DeliveryId[] = [];
   const settled = new Set<string>();
+  const named = new Set<string>();
   const sending = new Set<Program.DeliveryId>();
   let open: readonly Sent[] = [];
   let away = false;
@@ -378,18 +378,21 @@ const followStarts = Effect.fnUntraced(function* (
       held = false;
       open = shown.flatMap(({ id, text, sent }): Sent[] => {
         if (!sent || settled.has(id)) return [];
-        const { local, connected: _, ...rest } = sent;
+        const { local, connected: _, answered, ...rest } = sent;
         const entry = typed.find((key) => lineId(key) === local);
-        // The first rows of a new prompt can hold the answer to an older start. An end is said at once, since it is handed out once.
-        if (!heard && !entry && !sent.end) {
-          held = true;
-          return [];
+        // The first rows of a new prompt can hold the answer to an older start. What was never said here needs no word then.
+        if (!entry && !named.has(id)) {
+          if (answered) return [];
+          if (!heard) {
+            held = true;
+            return [];
+          }
         }
+        named.add(id);
         return [{ id, text, ...rest, ...(entry ? { entry } : {}) }];
       });
       const sent = open;
-      yield* print(shown);
-      if (before || sent.length) yield* Queue.offer(events, { sent });
+      if (before || shown.length) yield* Queue.offer(events, { sent, shown });
       // The reply to a typed line says first how it ended.
       settle(
         sent.flatMap(({ id, entry, end, since }) =>
@@ -403,7 +406,7 @@ const followStarts = Effect.fnUntraced(function* (
   return {
     settle,
     wake: Queue.offer(wake, undefined),
-    /** The project told this prompt about its jobs. */
+    /** The project told this prompt of all jobs that it asked about. */
     heard: Effect.suspend(() => {
       if (heard) return Effect.void;
       heard = true;
@@ -488,16 +491,20 @@ export const inTerminal = Effect.fnUntraced(function* (
             ],
       ),
     );
-  const printed = yield* Queue.unbounded<Row>();
+  // The ends that were not printed anywhere yet, by the line that says each.
+  const untold = new Map<string, NonNullable<Shown["told"]>>();
+  const known = waiting?.pipe(
+    Effect.tap((lines) =>
+      Effect.sync(() => {
+        for (const { id, told } of lines) if (told) untold.set(id, told);
+      }),
+    ),
+  );
   // Only the rows of jobs say how a start ended, so a prompt without them does not follow one.
   const starts =
-    waiting && followJobs && prompt.lineId && membership && change && page
+    known && followJobs && prompt.lineId && membership && change && page
       ? yield* followStarts(
-          waiting,
-          (lines) =>
-            Effect.flatMap(requestRows(lines), (rows) => Queue.offerAll(printed, rows)).pipe(
-              Effect.asVoid,
-            ),
+          known,
           prompt.lineId,
           preferences.sentAfter ?? 1000,
           Queue.offer(refresh, false),
@@ -505,17 +512,21 @@ export const inTerminal = Effect.fnUntraced(function* (
       : undefined;
   const waitingRows = starts
     ? Stream.merge(
-        Stream.merge(Stream.fromQueue(printed), starts.changes),
+        starts.changes.pipe(
+          Stream.mapEffect(({ sent, shown }) =>
+            Effect.map(requestRows(shown), (lines) => ({ sent, lines })),
+          ),
+        ),
         Stream.drain(Stream.fromEffect(starts.look)),
       )
-    : waiting
+    : known
       ? Stream.concat(Stream.succeed(undefined), Stream.tick(recheck)).pipe(
           Stream.mapEffect(() =>
-            Effect.flatMap(waiting, requestRows).pipe(
+            Effect.flatMap(known, requestRows).pipe(
               Effect.catchTag("SendFailed", () => Effect.succeed([])),
+              Effect.map((lines) => ({ sent: [], lines })),
             ),
           ),
-          Stream.flattenIterable,
         )
       : Stream.empty;
   // Each merge can hold one more update back, so the updates pass only one.
@@ -614,6 +625,17 @@ export const inTerminal = Effect.fnUntraced(function* (
     ...(save ? { saveHistory: save } : {}),
     preferences,
     followsStarts: !!starts,
+    printed: (ids: readonly string[]) =>
+      Effect.forEach(
+        ids,
+        (id) => {
+          const told = untold.get(id);
+          untold.delete(id);
+          // An end that could not be saved as told is said again.
+          return told ? Effect.ignore(told) : Effect.void;
+        },
+        { discard: true },
+      ),
     project: pin.project,
     room: pin.room,
     label: path.split("/").at(-1) || "/",
@@ -765,6 +787,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         if (more) yield* Queue.offer(refresh, false);
         const { history: _, ...live } = place;
         place = live;
+        if (starts) yield* starts.heard;
         return;
       }
     },
@@ -917,7 +940,6 @@ export const inTerminal = Effect.fnUntraced(function* (
         const outcome = yield* Deferred.await(applied);
         if (outcome === "stale") return;
         starts?.settle(answers.values());
-        if (last && starts && place.after) yield* starts.heard;
         if (started) yield* started.shown;
         if (project && peers.size) {
           if (outcome === "covered")
