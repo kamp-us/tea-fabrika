@@ -11,8 +11,10 @@ import { hash } from "fast-sha256";
 
 import { allows, Reader, readersOf } from "./Access.ts";
 import { type Kind, type State } from "./Confirmation.ts";
+import { type End, endOf, endsOf, liveOf, targetsOf } from "./Connections.ts";
 import { starterOf } from "./Consequences.ts";
 import { type Cost, type Host, writer } from "./ControlAdmission.ts";
+import { roomName } from "./Pause.ts";
 import { proof } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
 import {
@@ -113,18 +115,35 @@ function savedState(tx: Reads, journal: string) {
 }
 
 interface Machines {
-  readonly tx: Reads;
+  readonly tx: Transaction;
   readonly host: Host;
   readonly root: Id;
   /** The installed program behind a start, or none while this host lacks its version. */
-  readonly executable: (start: ProcessLedger.Starting) => object | undefined;
+  readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+}
+type Heard = Pick<Inspected["routes"][number], "source" | "event">;
+type Route = Pick<Inspected["routes"][number], "line" | "otherwise"> &
+  Heard & {
+    readonly limit?: { readonly refill?: Heard | undefined } | undefined;
+    readonly send?: { readonly slot: number; readonly input: string } | undefined;
+    readonly target?: Inspected["routes"][number]["target"];
+  };
+/** What the walk reads of a checked script, or of a room whose connections stand as the lines of one. */
+interface Lines {
+  readonly contract: Pick<Inspected, "inputs" | "uses"> &
+    Parameters<typeof stepAlias>[0] & { readonly routes: readonly Route[] };
+  /** One for each slot. A step of a room has none while this host lacks its version. */
+  readonly children: readonly (
+    | Pick<Script["children"][number], "declaration" | "program">
+    | undefined
+  )[];
 }
 interface Level {
   readonly job: To;
-  readonly script: Script;
-  readonly state: Saved;
-  readonly launch: typeof Launch.Type;
-  /** The step of the script around it that this job is. */
+  readonly script: Lines;
+  readonly state: Pick<Saved, "children" | "counts" | "held" | "questions">;
+  readonly launch: Pick<typeof Launch.Type, "borrowed">;
+  /** The step of the script around it that this job is, or the step of its room. */
   readonly parent: Omit<Place, "input"> | undefined;
 }
 type Place = { readonly level: Level; readonly slot: number; readonly input: string };
@@ -145,12 +164,73 @@ const enter = (level: Level | undefined, name: string): Place | undefined => {
   const to = level?.script.contract.inputs.get(name);
   return level && to && { level, slot: to.slot, input: to.input };
 };
+const startOf = ({ script }: Level, slot: number) => {
+  const child = script.children[slot];
+  return child && scriptStart(child.program);
+};
 /** Where a step that is a script itself sends this input on. */
 const inside = (on: Machines, { level, slot, input }: Place) =>
-  scriptStart(level.script.children[slot]!.program)
+  startOf(level, slot)
     ? enter(levelOf(on, childOf(level, slot), { level, slot }), input)
     : undefined;
 const aliasAt = ({ level, slot }: Omit<Place, "input">) => stepAlias(level.script.contract, slot);
+/**
+ * The room around a job that stands in it, read as one script: its steps are the processes that the live connections name. A step that is
+ * gone takes nothing any more.
+ */
+function roomOf(on: Machines, job: To): Level["parent"] {
+  const { tx, host, executable } = on;
+  const name = roomName(job.room);
+  const { parent } = holderOf(on, job) ?? {};
+  if (parent?.process !== name || !parent.id) return;
+  const flow = { ...job, name, id: parent.id };
+  const live = liveOf(tx, host, flow);
+  const ends = new Map<Id, End & { readonly actor: string }>();
+  for (const end of live.flatMap(({ edge }) => endsOf(edge))) {
+    const found = ends.has(end.id) ? undefined : endOf(tx, { executable }, flow, end);
+    if (found) ends.set(end.id, { ...found, actor: end.actor });
+  }
+  const ids = [...ends.keys()];
+  const at = ({ id, event }: { readonly id: Id; readonly event: string }) => ({
+    source: ids.indexOf(id),
+    event,
+  });
+  const saved = savedState(tx, "journal/" + holderOf(on, flow)?.journal);
+  const all = [...ends.values()];
+  const level: Level = {
+    job: flow,
+    script: {
+      contract: {
+        inputs: new Map(),
+        uses: [],
+        slots: all.map(({ actor }) => ({ start: { program: { text: actor } } })),
+        routes: live.flatMap(({ number, edge }) =>
+          targetsOf(edge).map((end, i) => {
+            const refill = edge.cap?.refill;
+            const route = { ...at(edge.from), line: number, otherwise: i > 0 };
+            if (!("actor" in end) || ends.get(end.id)?.gone) return route;
+            return {
+              ...route,
+              limit: edge.cap && { refill: refill && at(refill) },
+              send: { slot: ids.indexOf(end.id), input: end.input },
+            };
+          }),
+        ),
+      },
+      children: all.map(({ found }) => found),
+    },
+    state: {
+      children: all.map(({ to }) => to),
+      counts: live.flatMap(({ number: line, edge: { cap } }) => {
+        const last = saved?.counts.find((count) => count.line === line);
+        return cap ? [last ?? { line, remaining: Number(cap.count) }] : [];
+      }),
+    },
+    launch: { borrowed: [] },
+    parent: undefined,
+  };
+  return { level, slot: ids.indexOf(job.id) };
+}
 const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 
 /**
@@ -159,20 +239,28 @@ const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
  */
 function reach(on: Machines, start: Place) {
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
-  const caps: (Omit<Place, "input"> & { route: Inspected["routes"][number] })[] = [];
+  const caps: (Omit<Place, "input"> & { route: Route })[] = [];
+  /** The connections it goes through, by their numbers. */
+  const wires = new Set<number>();
+  let top = start.level;
+  while (top.parent) top = top.parent.level;
+  const room = roomOf(on, top.job);
+  const around = (level: Level) => level.parent ?? (level === top ? room : undefined);
   const done = new Set<string>();
   const once = (key: string) => !done.has(key) && !!done.add(key);
   const heard = ({ job }: Level, slot: number, event: string) =>
     JSON.stringify([job.id, slot, event]);
   const says = (level: Level, slot: number, event: string): void => {
     if (!once(heard(level, slot, event))) return;
-    const { parent, script } = level;
+    const { script } = level;
+    const parent = around(level);
     const lines = script.contract.routes.filter((r) => r.source === slot && r.event === event);
     if (!lines.length && event === "ended" && parent) says(parent.level, parent.slot, event);
     for (const route of lines) {
+      if (level === room?.level) wires.add(route.line);
       if (route.limit && !route.otherwise) caps.push({ level, slot, route });
       if (route.send) takes({ level, ...route.send });
-      else if ("event" in route.target && parent)
+      else if (route.target && "event" in route.target && parent)
         says(parent.level, parent.slot, route.target.event.text);
     }
   };
@@ -186,9 +274,13 @@ function reach(on: Machines, start: Place) {
     for (const event of ["ended", ...events.map((r) => r.event)]) says(level, slot, event);
   };
   takes(start, true);
-  const refilled = (level: Level, { limit }: Inspected["routes"][number]) =>
+  const refilled = (level: Level, { limit }: Route) =>
     !!limit?.refill && done.has(heard(level, limit.refill.source, limit.refill.event));
-  return { steps, caps: caps.map((cap) => ({ ...cap, unknown: refilled(cap.level, cap.route) })) };
+  return {
+    steps,
+    caps: caps.map((cap) => ({ ...cap, unknown: refilled(cap.level, cap.route) })),
+    wires: [...wires].sort((a, b) => a - b),
+  };
 }
 
 const absent = (step: string, line: string) =>
@@ -206,7 +298,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const { data } = on.request.input;
   const place = way.at(-1)!;
   const readers = readersOf(host.senders);
-  const { steps, caps } = reach(on, place);
+  const { steps, caps, wires } = reach(on, place);
   const rooms = new Set<string>();
   const texts: string[] = [];
   const costs: Cost[] = [];
@@ -222,7 +314,6 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   for (const { level, slot, input, script, typed } of steps) {
     at(level, slot);
     const step = childOf(level, slot);
-    const { declaration, program } = level.script.children[slot]!;
     for (const { role, path, choice } of level.script.contract.uses) {
       const lent = level.launch.borrowed.find((b) => b.role === role);
       if (path[0]?.slot === slot && choice._tag === "outstanding" && lent?._tag === "process")
@@ -231,9 +322,15 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     const holder = holderOf(on, step);
     versions.push([step.id, holder?.version ?? null, input]);
     if (script) continue;
+    const alias = aliasAt({ level, slot });
+    const child = level.script.children[slot];
+    if (!child) {
+      missing ??= absent(alias, line);
+      continue;
+    }
+    const { declaration, program } = child;
     const { actions } = Result.getOrThrow(Program.inspect(declaration)).inputs[input]!;
     const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[input]!.ast);
-    const alias = aliasAt({ level, slot });
     if (!holder || !on.executable(holder)) missing ??= absent(alias, line);
     else if (scriptStart(program) || (actions.length && !says))
       missing ??= `${alias} does not say what ${input} does. This cannot be answered yet.`;
@@ -270,7 +367,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   return {
     blocked: !!missing,
     details: [...header(on, place, question), ...details],
-    facts: [details, versions, another ? [] : waiting.map((h) => h.local)],
+    facts: [details, versions, wires, another ? [] : waiting.map((h) => h.local)],
   };
 }
 
@@ -335,7 +432,6 @@ interface Asked {
 }
 
 export interface Asking<Placed> extends Machines {
-  readonly tx: Transaction;
   readonly issuer: Id;
   readonly request: AnswerRequest;
   /** Only read the question again. Nothing is sent, whatever is true now. */

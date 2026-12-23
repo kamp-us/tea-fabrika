@@ -135,7 +135,7 @@ export const standing = (
 ) => continuity(tx, { senders, project, room: flow.room }, since, flow);
 
 /** The connections that are neither removed nor ended, oldest first. `settled` is false while access cannot be read. */
-export function liveOf(tx: Transaction, room: Room, flow: To) {
+export function liveOf(tx: Transaction, room: Pick<Room, "project">, flow: To) {
   const { decided, removed } = recordOf(tx, flow.id);
   return [...decided].flatMap(([number, { result, contributors, since }]) => {
     if (result._tag !== "connected" || removed.has(number)) return [];

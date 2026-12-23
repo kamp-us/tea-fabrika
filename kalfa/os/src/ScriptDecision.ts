@@ -139,7 +139,10 @@ export const aliasOf = (name: string) => {
 type Place = { readonly slot: number; readonly input: string };
 export const waitingAt = (state: Pick<Saved, "questions">, { slot, input }: Place) =>
   (state.questions ?? []).filter((q) => q.slot === slot && q.input === input);
-export const heldAt = ({ held = [], children }: Saved, { slot, input }: Place) =>
+export const heldAt = (
+  { held = [], children }: Pick<Saved, "held" | "children">,
+  { slot, input }: Place,
+) =>
   held.filter(
     ({ to, message }) =>
       to.id === children[slot]?.id &&

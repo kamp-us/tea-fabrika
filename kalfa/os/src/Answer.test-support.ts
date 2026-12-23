@@ -352,7 +352,12 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const shell: Fabsh = {
     top: (name) => services.get(name),
     packs: new Map([["sample", pack]]),
-    script: () => Effect.succeed({ declaration: plan.declaration, paths: plan.paths }),
+    script: ({ name }) =>
+      Effect.succeed(
+        name === start
+          ? { declaration: plan.declaration, paths: plan.paths }
+          : plan.imports.get(root + "/" + name)!.declaration,
+      ),
   };
   const content = memoryContent();
   const as = Effect.fnUntraced(function* (
@@ -616,7 +621,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       const stream = text.startsWith("@") ? "os/connections/" + flow : "os/steps";
       const count = Effect.map(read(f.ledger, stream), (rows) => rows.length);
       const before = yield* count;
-      expect((yield* prompt.line(text))._tag, text).toBe("accepted");
+      expect(yield* prompt.line(text), text).toMatchObject({ _tag: "accepted" });
       yield* settle(count, (now) => now > before, text);
     });
     const end = Effect.fnUntraced(function* (alias: string) {

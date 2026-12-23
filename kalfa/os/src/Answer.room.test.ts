@@ -45,7 +45,9 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const book = costs({ payer: "ada", amount: 20 });
+      const absent: { program?: string } = {};
       const f = yield* answers(draw, {
+        absent,
         files: { land: file, box },
         extra: [payer],
         authority: book.authority,
@@ -77,25 +79,25 @@ it.effect.prop(
       yield* line("@t7: done -> @one.go");
       const first = yield* again(alone, paid);
       // A connected step says a word that another connection hears, up to a limit.
-      yield* line("@one: paid -> @two.note max 2 then -> @one.note");
+      yield* line("@one: paid -> @two.note max 2 then -> @three.note");
       const second = yield* again(first, [
         ...paid,
         "two may write to a file.",
-        "one may write to a file.",
+        "three may write to a file.",
         "After one paid: up to 2 more tries without asking.",
       ]);
       // One more line to a step that it reached already changes no word.
-      yield* line("@t7: ended -> @two.note { commit: reason }");
+      yield* line("@one: paid -> @three.note");
       const third = yield* again(second, second.details.slice(3));
       // A script of the room goes on inside itself, and says what it hears there back to the room.
       yield* line("@one: paid -> @inner.go");
-      yield* line("@inner: told -> @three.note");
+      yield* line("@inner: told -> @two.go");
       const deep = yield* ada.question(fix);
       expect(new Set(deep.details.slice(3))).toEqual(
         new Set([
           ...third.details.slice(3),
           "deep may start a paid turn.",
-          "three may write to a file.",
+          "two may start a paid turn.",
         ]),
       );
       book.set({ payer: "ada", amount: 20, room: "vault" });
@@ -107,8 +109,28 @@ it.effect.prop(
         "The payer and cost are not available yet, so @t7 fix cannot be answered.",
       ]);
       book.set({ payer: "ada", amount: 20 });
+      absent.program = "/packs/sample/payer";
+      expect((yield* ada.question(fix)).details.slice(3)).toEqual([
+        "The version of one this job uses is not installed, so @t7 fix cannot be answered.",
+      ]);
+      delete absent.program;
+      // The connection spends a try of its own, and a step that is gone takes nothing more.
+      expect(yield* ada.exec("@one go --commit c5")).toMatchObject({ _tag: "accepted" });
+      const spent = yield* f.settle(
+        ada.question(fix),
+        ({ details }) => !details.includes("After one paid: up to 2 more tries without asking."),
+        "the spent try",
+      );
+      expect(new Set(spent.details)).toEqual(
+        new Set(deep.details.map((text) => text.replace("up to 2 more tries", "up to 1 more try"))),
+      );
+      yield* end("two");
+      const without = yield* again(
+        spent,
+        spent.details.slice(3).filter((text) => !/^two |^After /u.test(text)),
+      );
       yield* end("one");
-      const last = yield* again(deep, own);
+      const last = yield* again(without, own);
       expect(yield* f.rows).toEqual([]);
       expect((yield* ada.answer(fix, last.id))._tag).toBe("accepted");
       yield* f.quiet;
