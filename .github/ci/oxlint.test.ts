@@ -254,8 +254,28 @@ describe("L2: where oxlint's configs sit", () => {
       message: expect.any(String),
     };
 
+    /** The checks that run a program's own plain checks. The OS takes them from its own file, which runs them apart. */
+    const checks = {
+      name: "@kalfa/fabsh",
+      importNames: [
+        "check",
+        "checkArgs",
+        "checkGiven",
+        "checkScript",
+        "checkStart",
+        "inspectScript",
+      ],
+      allowTypeImports: true,
+      message: expect.any(String),
+    };
+
     // Oxlint uses the last matching rule, so the build adapters follow the ordinary build override.
     expect(read(O6)).toHaveProperty("overrides", [
+      {
+        files: ["src/*.ts"],
+        excludeFiles: ["src/Checked.ts", "**/*.test.ts", "**/*.test-support.ts"],
+        rules: { "no-restricted-imports": ["error", { paths: [checks] }] },
+      },
       {
         files: ["src/programs/**"],
         rules: {
@@ -292,6 +312,7 @@ describe("L2: where oxlint's configs sit", () => {
           "no-restricted-imports": [
             "error",
             {
+              paths: [checks],
               patterns: [
                 {
                   group: [
