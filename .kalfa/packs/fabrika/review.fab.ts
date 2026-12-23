@@ -61,7 +61,7 @@ const events = {
   })),
 };
 
-/** The host checks `metadata` and `args` against the request it saved: who asked, which agent reviews, and how old a look may be. */
+/** Who asked, which agent reviews, and how old a look may be. The host finds the request it saved by `id`, and holds the commit against it. */
 const Reviewing = Schema.Struct({
   id: Program.DeliveryId,
   metadata: Program.Metadata,

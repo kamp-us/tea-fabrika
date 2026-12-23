@@ -12,7 +12,7 @@ import { Publications } from "@kalfa/os";
 import { Effect, Result } from "effect";
 
 import { buildersOf } from "./Edits.ts";
-import type { View } from "./TicketHistory.ts";
+import { unavailable, type View } from "./TicketHistory.ts";
 
 interface Subject {
   readonly project: ProjectId;
@@ -34,7 +34,10 @@ const recorded = (
   commits: readonly { readonly id: CommitId; readonly tree: string }[],
 ) =>
   Result.gen(function* () {
-    const pushes = yield* Publications.commits(view, { project, repository });
+    const pushes = yield* Result.mapError(
+      Publications.commits(view, { project, repository }),
+      unavailable,
+    );
     if (pushes.some((push) => push.branch === branch && !push.answered))
       return { _tag: "waiting" } as const;
     const builders = yield* buildersOf(view, project);

@@ -184,7 +184,8 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
           if (script.large) return Effect.fail({ _tag: "TooLarge" } as const);
           const reference = "turn-" + (turns.size + 1);
           turns.set(reference, { basis });
-          return Effect.succeed({ reference });
+          // It takes a while, so that two requests of one time meet here.
+          return Effect.delay(Effect.succeed({ reference }), "1 second");
         }),
       ),
     send: ({ reference }) =>
@@ -222,7 +223,11 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     look: (commit) =>
       port(
         "look",
-        Effect.suspend(() => (script.looks ? over.look(commit) : Effect.fail(down()))),
+        Effect.suspend(() =>
+          script.looks
+            ? Effect.tap(over.look(commit), Effect.sleep("1 second"))
+            : Effect.fail(down()),
+        ),
       ),
     publish: (verdict) =>
       port(

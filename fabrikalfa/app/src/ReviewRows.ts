@@ -59,6 +59,7 @@ const Answer = Schema.TaggedUnion({
   approved: {},
   changes: { notes: Schema.NonEmptyArray(Words) },
 });
+const isAnswer = Schema.is(Answer);
 /** How a turn ended, as the reviewer's side says it. */
 export type Said = typeof Answer.Type | { readonly _tag: "none"; readonly why: typeof Why.Type };
 
@@ -74,7 +75,7 @@ const Row = Schema.TaggedUnion({
     reference: Schema.NonEmptyString,
     basis: Basis,
   },
-  /** A request that the turn of an earlier one answers. */
+  /** A request that waits for the turn of an earlier one. It can still ask for a turn of its own, when nobody paid for that one. */
   joined: { request: EntryId, to: EntryId },
   /** Under the request that bought the turn. */
   verdict: { request: EntryId, answer: Answer },
@@ -91,7 +92,9 @@ const Row = Schema.TaggedUnion({
 type Row = typeof Row.Type;
 export const { asked: Asked, joined: Joined } = Row.cases;
 export type Asked = typeof Asked.Type;
-type Ended = typeof Row.cases.verdict.Type | typeof Row.cases.failed.Type;
+export type Ended = typeof Row.cases.verdict.Type | typeof Row.cases.failed.Type;
+/** Whether a turn has a verdict, or was paid for, or may have been. */
+export const isPaid = (end: Ended) => Row.guards.verdict(end) || failures[end.why] !== undefined;
 type Looked = typeof Row.cases.looked.Type;
 const decode = Schema.decodeUnknownResult(Row, strict);
 const encode = Schema.encodeSync(Row);
@@ -161,7 +164,7 @@ export type SavedVerdict = InstanceType<typeof Saved>;
 export const endOf = (turn: Asked, said: Said): Ended => {
   const { request } = turn;
   if (said._tag === "none") return Row.cases.failed.make({ request, why: said.why });
-  return Option.isSome(readSummary(textOf(turn, said)))
+  return isAnswer(said) && Option.isSome(readSummary(textOf(turn, said)))
     ? Row.cases.verdict.make({ request, answer: said })
     : Row.cases.failed.make({ request, why: "unclear" });
 };
@@ -200,9 +203,9 @@ export class Reviews {
     });
   }
 
-  /** The turn that answers a request: its own, or the one it joined. */
+  /** The turn that answers a request: its own, else the one it joined. */
   turnOf(request: string) {
-    return this.#turns.get(this.#joined.get(request) ?? request);
+    return this.#turns.get(request) ?? this.#turns.get(this.#joined.get(request) ?? "");
   }
   endOf({ request }: Asked) {
     return this.#ends.get(request)?.row;
@@ -212,7 +215,7 @@ export class Reviews {
     const end = this.endOf(turn);
     if (!end) return;
     if (Row.guards.verdict(end)) return new Saved(turn, end.answer);
-    return failures[end.why] ? new Saved(turn, { _tag: "none", why: end.why }) : undefined;
+    return isPaid(end) ? new Saved(turn, { _tag: "none", why: end.why }) : undefined;
   }
   /** The newest turn of this agent on the same basis that still runs or gave a verdict. */
   like(agent: AgentId, basis: Basis) {
@@ -260,8 +263,8 @@ type Append = (
   tx: Transaction,
   entry: LedgerAdmission.Incoming,
 ) => Result.Result<void, TicketFailure>;
-/** A request has one turn, its own or a joined one, and a turn has one end. */
-const kinds = { asked: "asked", joined: "asked", verdict: "ended", failed: "ended" } as const;
+/** A turn has one end. */
+const kinds = { asked: "asked", joined: "joined", verdict: "ended", failed: "ended" } as const;
 /** Saves a row, unless its request has one of that kind. */
 export const reviewRows = (append: Append) => ({
   save: (tx: Transaction, project: ProjectId, row: Row) =>
