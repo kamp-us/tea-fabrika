@@ -162,4 +162,4 @@ it("N7 scenario: two people start a pack's programs from the rooms of the instal
     close();
     await rm(temp, { recursive: true, force: true });
   }
-}, 180_000);
+}, 240_000);

@@ -85,14 +85,14 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     typed = line(f.role, "chosen").replace(/ as .*$/u, ""),
     /** Who prepares the line, when it is another host than the one that takes it. */
     prompt = by,
+    /** The names in the line that an import gave. */
+    choices: Parameters<Effect.Success<ReturnType<Lab["host"]>>["prepare"]>[0]["choices"] = [],
   ) {
     count++;
     const source = typed + " as job" + count;
     const host = yield* f.host({ chosen }, prompt);
     const local = delivery("line" + count);
     const node = parse(source, "prompt").nodes[0]!;
-    const name = typed.split(" ")[0]!;
-    const choices = [{ room: root, name, origin: { start: 0, end: name.length } }];
     const work = yield* host.prepare({ id: local, source, entry: "prompt", choices }, node);
     if (work._tag !== "dispatch") return expect.fail(JSON.stringify(work));
     const request = Schema.decodeUnknownSync(Request)(work.request);
@@ -210,7 +210,9 @@ it.effect.prop(
       const own = service ? Context.make(Watch, service as Watch["Service"]) : Context.empty();
       const f = yield* lab(draw, undefined, { services: own as Context.Context<never> });
       const send = yield* sender(f);
-      const push = (by: Lab["p"]) => send(undefined, by, "push", f.unchecked);
+      const name = "push";
+      const choices = [{ room: root, name, origin: { start: 0, end: name.length } }];
+      const push = (by: Lab["p"]) => send(undefined, by, name, f.unchecked, choices);
       const result = served ? { _tag: "started" } : { _tag: "refused", reason: "invalid" };
       let count = 0;
       for (const _ of ["first", "opened again"]) {
