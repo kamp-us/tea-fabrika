@@ -157,7 +157,8 @@ for (const lost of ["the start", "the answer to the save"] as const) {
   );
 }
 
-// C33. Plant: no follow of the record, and owe nothing when a round stops: red. Either one alone heals it.
+// C33. Plant: (1) no follow of the record, and owe nothing when a round stops: both red. Either one alone heals "not on record". (2) owe nothing when a
+// round stops, or keep its mark: "on record" red, since the record does not grow again.
 for (const kept of [false, true]) {
   it.effect.prop(
     `C33 every caller gives up while its seat is being saved, ${kept ? "the save on record" : "the save not on record"}: each build starts once, with one Seated`,
@@ -308,7 +309,9 @@ for (const by of ["the caller asks", "the other copy asks"] as const) {
           const world = yield* leaves(left, lookup);
           const { test, parts, all, fit } = world;
           const { ci, close } = yield* closing(test);
-          yield* test.open;
+          // The other copy hears nothing of the start before it asks.
+          const heard = yield* Deferred.make<void>();
+          yield* test.openHearing((every) => every.pipe(Stream.tap(() => Deferred.await(heard))));
           yield* quiet();
 
           if (by === "the caller asks") {
@@ -321,6 +324,8 @@ for (const by of ["the caller asks", "the other copy asks"] as const) {
             yield* close;
           }
 
+          yield* pass("2 seconds");
+          yield* Deferred.succeed(heard, undefined);
           yield* minutes(1);
           yield* oneWorkerEach(world, fit);
           yield* runsOut(world, all, left.slots);
