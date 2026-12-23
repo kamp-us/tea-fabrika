@@ -112,9 +112,9 @@ const furthest = Order.combine(
   Order.mapInput(Order.Number, ({ at }: Standing) => at),
 );
 
-/** What one delivery's own rows say of an entry. Nothing: every request it sent was refused. */
+/** What one delivery's own rows say of an entry. Nothing: it is not at the host. */
 function standing(one: History, entry: string, owed: Queue["owed"]): Standing | undefined {
-  const { landed, left, leaving, queued, unknown } = one;
+  const { landed, left, leaving, queued, saw, unknown } = one;
   if (landed) return { state: "merged", merged: landed.merged, at: landed.revision };
   if (left) {
     const end = leaving?.end;
@@ -124,9 +124,11 @@ function standing(one: History, entry: string, owed: Queue["owed"]): Standing | 
     const isOut = end?._tag === "stopped" || (end?._tag !== "over" && entry === one.own);
     return { state: isOut ? "withdrawn" : "over", at: left.revision };
   }
+  // Every request it sent was refused, and it follows no other entry.
+  if (entry === one.own && !queued && !unknown && saw.size === 0) return;
   const out = owed.get(entry) ?? (leaving?.out.includes(entry) ? leaving.revision : undefined);
   if (out !== undefined) return { state: "withdrawing", at: out };
-  const waits = entry === one.own ? queued : one.saw.get(entry);
+  const waits = entry === one.own ? queued : saw.get(entry);
   if (waits !== undefined) return { state: "queued", at: waits };
   return unknown === undefined ? undefined : { state: "unknown", at: unknown };
 }

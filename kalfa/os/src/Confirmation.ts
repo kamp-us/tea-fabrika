@@ -19,6 +19,7 @@ import { buildOf, type Host, keyOf, writer } from "./ControlAdmission.ts";
 import { commit, confirmations, controls, endings, message, validate } from "./Ending.ts";
 import { Choice, jobClaim, type JobClaim, resolveJob } from "./Job.ts";
 import { kept } from "./Kept.ts";
+import { queueLines } from "./QueueLines.ts";
 import { access, proof } from "./Read.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -118,7 +119,7 @@ function display(choice: Choice, state: Result.Result.Success<ReturnType<typeof 
     if (Equal.equals(input.requester, choice.readers[0]) && readable(job?.room) && !input.taken)
       details.push("Waiting input " + input.entry);
   }
-  details.push(...describe(choice.outside, readable, action));
+  details.push(...describe(choice.outside, readable, action, false));
   return { id: keyOf(choice.claim), details, line: action + " @" + name + " --yes" };
 }
 
@@ -126,8 +127,10 @@ function describe(
   outside: Choice["outside"],
   readable: (room: string) => boolean,
   action: "stop" | "kill",
+  isEnded: boolean,
 ) {
   const details: string[] = [];
+  const told = new Set<string>();
   for (const risk of outside) {
     if (!readable(risk.room)) continue;
     if (risk._tag === "turn")
@@ -143,19 +146,12 @@ function describe(
     else if (risk._tag === "handoff") {
       const text = "Admitted work may continue.";
       if (!details.includes(text)) details.push(text);
-    } else
-      details.push(
-        risk.change +
-          " · " +
-          risk.head +
-          " · " +
-          risk.state +
-          (risk._tag === "queue" && risk.state === "queued"
-            ? action === "stop"
-              ? " · withdrawal may lose to a merge"
-              : " · may still merge"
-            : ""),
-      );
+    } else if (risk._tag === "queue") {
+      const lines = queueLines(risk, action, isEnded);
+      const text = lines.join(" ");
+      if (!told.has(text)) details.push(...lines);
+      told.add(text);
+    } else details.push(risk.change + " · " + risk.head + " · " + risk.state);
   }
   return details;
 }
@@ -175,7 +171,7 @@ function outstanding(
       ? canShow(choice, state, room)
       : Result.isSuccess(state.gate.check(room, "read")) &&
         Result.isSuccess(proof(state, room, host.project, host.computer, readers));
-  return describe(current, visible, choice.claim.request.action);
+  return describe(current, visible, choice.claim.request.action, true);
 }
 function projectEnding(
   tx: Transaction,
