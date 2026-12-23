@@ -162,9 +162,14 @@ const prepared = Effect.fnUntraced(function* (
   const answers = yield* loaded.answers(place);
   // A prompt lists `help` and `deps` only when the project tree has them.
   const installed = [...loaded.changes, ...bin.changes];
-  const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
-    Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
-  );
+  const access = yield* setUp({
+    file,
+    computer,
+    sender,
+    approved,
+    installed,
+    faulty: loaded.faulty,
+  }).pipe(Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))));
   for (const room of access.changed) yield* say("room", { ...room });
   if (access.waiting.length) yield* say("waiting", { people: access.waiting });
   for (const row of access.idle) yield* say("idle", { ...row });

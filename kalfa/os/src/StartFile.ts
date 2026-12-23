@@ -27,6 +27,21 @@ export type Unloaded =
   | Unread
   | { readonly _tag: "calls" | "circle" | "missing"; readonly program: string }
   | { readonly _tag: "code" };
+const corrected = new Set<Unloaded["_tag"]>(["fault", "text", "circle", "missing"]);
+/**
+ * The scripts that a person has to correct, by path. The others wait for a later kalfa or for another program, as they are. Of a circle
+ * only one script says so, but a person may correct any script in it.
+ */
+export const faultyIn = (unloaded: ReadonlyMap<string, Unloaded>) =>
+  [...unloaded].flatMap(([path, why]) => {
+    const seen = new Set<string>();
+    let next: Unloaded | undefined = why;
+    while (next && "program" in next && !seen.has(next.program)) {
+      seen.add(next.program);
+      next = unloaded.get(next.program);
+    }
+    return corrected.has(why._tag) || seen.has(path) ? [path] : [];
+  });
 /** Loads one script. By then every other program of the installation that can load is in `entries`. */
 export type LoadScript = (
   script: Script,

@@ -12,13 +12,13 @@ import { assemble } from "./build-pack.ts";
 import type { Answers } from "./Defaults.ts";
 import type { PayingHost } from "./node.ts";
 import type { OpenFailed } from "./OpenFailed.ts";
-import { mismatch, type PackRefused } from "./Pack.ts";
+import { installed as installedIn, mismatch, type PackRefused } from "./Pack.ts";
 import type { TurnHosts } from "./PaidTurns.ts";
 import { lines } from "./ProjectLines.ts";
 import { type ScriptHost, installedTree, scriptsOf } from "./ProjectScripts.ts";
 import { openStartup } from "./ProjectStart.ts";
 import { StartupHost } from "./Start.ts";
-import { prepareStartup } from "./StartFile.ts";
+import { faultyIn, prepareStartup } from "./StartFile.ts";
 import { Tree } from "./Tree.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import type { ProgramVersion } from "./version.ts";
@@ -153,7 +153,18 @@ export const prepare = Effect.fn("os.project.prepare")(
     const installed = installation.entries.get(registration);
     if (config && !installed) return yield* mismatch();
     // The project tree lists what the project and its packs bring, so that a member can start it by name.
-    const changes = [...own, ...packs.flatMap((pack) => pack.changes)];
+    // A saved name keeps its first version (4237), so a script that has a fault gets its name only once it is corrected.
+    const faulty = faultyIn(installation.unloaded);
+    const changes = [
+      ...own,
+      ...packs.flatMap((pack) => {
+        const rooms = installedIn(pack);
+        return pack.changes.filter(({ parent, entry }) => {
+          const path = rooms?.get(parent)?.get(entry.name)?.path;
+          return path === undefined || !faulty.includes(path);
+        });
+      }),
+    ];
     /** The answers to accept with a start file, or none for a project without a config. */
     const answers = (place: Place): Effect.Effect<Answers | undefined, ProjectRefused> =>
       config && installed ? config.answers(place, installed.version) : Effect.succeed(undefined);
@@ -165,6 +176,8 @@ export const prepare = Effect.fn("os.project.prepare")(
     return {
       installation,
       changes,
+      /** The scripts that a person has to correct. The approved file may still name them. */
+      faulty,
       admissions,
       install: (place: Place, host: PayingHost) =>
         Effect.map(installAll(programs)(place, host), (services) => Context.merge(services, rooms)),

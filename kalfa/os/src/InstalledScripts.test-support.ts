@@ -198,6 +198,7 @@ export const lab = Effect.fnUntraced(function* (
         ++revision,
       ),
       installed: [...prepared.changes, ...bin.changes],
+      faulty: prepared.faulty,
     });
     const senders = [member ? f.guest : f.host] as const;
     const { onlyAtPrompt: _, ...later } = prepared.installation;
