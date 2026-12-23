@@ -27,12 +27,17 @@ const harness = (n: number, turns: (method: string, wire: Wire) => boolean = () 
     },
   ];
   const world: { f?: World } = {};
+  const seen = new Map<World["p"], number>();
   const answer = (wire: Wire) => {
-    const { method } = world.f!.p.calls.at(-1)!;
+    // Each job has a harness of its own, and all of them share this script.
+    const p = world
+      .f!.jobs.map((job) => job.p)
+      .find((one) => one.calls.length > (seen.get(one) ?? 0))!;
+    seen.set(p, p.calls.length);
+    const { method } = p.calls.at(-1)!;
     if (turns(method, wire)) return;
     if (method === "initialize") return wire.respond({ protocolVersion: 1 });
-    if (method === "session/new")
-      return wire.respond({ sessionId: world.f!.p.remote, configOptions });
+    if (method === "session/new") return wire.respond({ sessionId: p.remote, configOptions });
     wire.respond(method === "session/prompt" ? normal : { configOptions });
   };
   return {
@@ -235,10 +240,11 @@ for (const session of ["new", "open"] as const) {
     inputs,
     (draw) =>
       Effect.gen(function* () {
-        let asked = 2;
-        let most = 0;
+        let nth = 0;
+        let asked = 0;
         // Each run loses the access one question later, until there are no more. The first one is the hand-over.
-        for (let nth = 1; nth < asked; nth++) {
+        do {
+          nth++;
           yield* Effect.gen(function* () {
             const h = harness(draw.n);
             const f = h.in(yield* apart(draw, h.script));
@@ -256,13 +262,12 @@ for (const session of ["new", "open"] as const) {
             yield* f.deliver(next);
             yield* minute;
             const why = "lost from question " + nth;
-            most = Math.max(most, asked);
             if (sets(f) === 0)
               expect(new Set(f.answers(reference)), why).toEqual(new Set(["refused"]));
             expect(f.answers(next), why).toEqual(["ended"]);
           }).pipe(Effect.scoped, Effect.provide(services));
-        }
-        expect(most).toBeGreaterThan(5);
+        } while (asked > nth);
+        expect(nth).toBeGreaterThan(5);
       }),
     { arbitrary: { runs: 1 } },
   );
