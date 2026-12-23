@@ -33,7 +33,7 @@ import { facts, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { oldest } from "./RoomTurn.ts";
 import { promptStarts, startRow } from "./ScriptStarts.ts";
-import { id, read } from "./Send.test-support.ts";
+import { byFile, id, read, reasked } from "./Send.test-support.ts";
 import { commands, digest, keyOf, placeMail } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rows } from "./TreeLedger.ts";
@@ -238,6 +238,8 @@ export const world = Effect.fnUntraced(function* (
     yield* Deferred.await(found.gate);
     pauses = pauses.filter((one) => one !== found);
   });
+  /** The steps whose timers the host reads as asked for by the start file, or by nobody, in place of the person who typed. */
+  const askers = new Map<string, Program.Metadata | "nobody">();
   /** Every write of the host passes here. A law can stop the host just before a row, or just after a transaction. */
   const source = Ledger.of({
     append: (stream, key, entry, settings) =>
@@ -256,7 +258,10 @@ export const world = Effect.fnUntraced(function* (
               ...tx,
               read: (stream, ...rest) => {
                 passed.push([stream, "read"]);
-                return tx.read(stream, ...rest);
+                const page = tx.read(stream, ...rest);
+                const asker = askers.get(stream);
+                if (asker === undefined) return page;
+                return { ...page, entries: page.entries.map((row) => reasked(row, () => asker)) };
               },
               append: (stream, key, entry, ...rest) => {
                 passed.push([stream, entry.type]);
@@ -715,6 +720,12 @@ export const world = Effect.fnUntraced(function* (
     );
     return rows;
   });
+  /**
+   * From here on this step's timers were set by the start file, or name nobody, as a timer that an older build fired. No line and no start
+   * makes such a step: a room's flow starts its steps for a person, and takes no work for one from the start file.
+   */
+  const timersOf = (of: { name: string; id: string }, asker: "file" | "nobody") =>
+    askers.set(`journal/${of.name}#${of.id}`, asker === "file" ? byFile(f.project) : asker);
   const access = (operation?: "Delete") =>
     Effect.gen(function* () {
       yield* f.grant(here.id, "user", f.them, operation);
@@ -780,6 +791,7 @@ export const world = Effect.fnUntraced(function* (
     seen,
     submit,
     events,
+    timersOf,
     lose,
     regain,
     remove,
@@ -839,7 +851,8 @@ const names = { ada: ["ada"], noor: ["noor"], byAda: ["ada", "noor"], byNoor: ["
  */
 export const track = (f: World) => {
   const lines: { at: number; who: Who; from: string; event: string; to: Step; input: Heard }[] = [];
-  const words: { at: number; who: Who; from: string; event: string; commit: string }[] = [];
+  const words: { at: number; who: Who | "file"; from: string; event: string; commit: string }[] =
+    [];
   const breaks: number[] = [];
   const removed = new Set<number>();
   const said = new Map<string, number>();
@@ -849,6 +862,19 @@ export const track = (f: World) => {
   let serial = 0;
   const broken = (who: Who, after: number) =>
     names[who].includes("ada") && breaks.some((at) => at > after);
+  const hear = Effect.fnUntraced(function* (
+    who: Who | "file",
+    from: Step,
+    commit: string,
+    still?: boolean,
+  ) {
+    const count = (said.get(from.id) ?? 0) + 1;
+    said.set(from.id, count);
+    const word = (yield* f.events(from, count, still))[count - 1]!;
+    expect(word.data).toEqual({ commit });
+    words.push({ at: word.position, who, from: from.id, event: word.name, commit });
+    return word.position;
+  });
   const line = (who: Who, from: Step, event: string, to: Step, input: Heard, at: number) =>
     lines.push({ at, who, from: from.id, event, to, input });
   return {
@@ -876,12 +902,14 @@ export const track = (f: World) => {
       const commit = "c" + serial++;
       const reply = yield* f.type(who, `@${a} ${verb} --commit ${commit}`);
       expect(reply).toMatchObject({ _tag: "accepted" });
-      const count = (said.get(from.id) ?? 0) + 1;
-      said.set(from.id, count);
-      const word = (yield* f.events(from, count, still))[count - 1]!;
-      expect(word.data).toEqual({ commit });
-      words.push({ at: word.position, who, from: from.id, event: word.name, commit });
-      return word.position;
+      return yield* hear(who, from, commit, still);
+    }),
+    /** A step says one word on a timer that this person asked for, or the start file. */
+    later: Effect.fnUntraced(function* (who: Who | "file", [from, a]: readonly [Step, string]) {
+      if (who === "file") f.timersOf(from, who);
+      const reply = yield* f.type(who === "file" ? "noor" : who, `@${a} later`);
+      expect(reply).toMatchObject({ _tag: "accepted" });
+      return yield* hear(who, from, "timed");
     }),
     lose: Effect.map(f.lose, (at) => breaks.push(at)),
     remove: Effect.fnUntraced(function* ({ at, number }: Answer & { at: number }) {
@@ -902,7 +930,8 @@ export const track = (f: World) => {
             !removed.has(one.at) &&
             !broken(one.who, one.at)
           ) {
-            if (broken(word.who, word.at)) refused.push(one.to.id);
+            // Nobody can answer for a word of the start file, and nobody's use of the room can end it.
+            if (word.who === "file" || broken(word.who, word.at)) refused.push(one.to.id);
             else
               sent.push({
                 to: one.to.id,

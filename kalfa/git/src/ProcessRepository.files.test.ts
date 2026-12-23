@@ -527,7 +527,7 @@ const BENDS: ReadonlyArray<
 
 // Plant (P28): run `cat-file` once for each file; give it a content's id once for each path; list a folder once for each path below it; give
 // git a path; match git's answer to the files by its place alone, so another id or another order reads; skip the check of the size, so a
-// file that is shorter or longer reads; read the contents before the sizes.
+// file that is shorter or longer reads; read the contents before the sizes; refuse a file of exactly the limit.
 it.effect.prop(
   "P28 readFiles on the stand-in: known, one ls-tree -z for each folder once, one size check and one cat-file --batch for any number of files, ids only and each once; a call that fails or finds nothing reads no content; and any answer of --batch that is not each asked file in turn is Unreadable",
   {
@@ -645,6 +645,21 @@ it.effect.prop(
           "--batch",
         ]);
       }
+
+      // The limit is the most bytes a file may hold, so one of exactly that many reads.
+      const nine = files.slice(0, 9);
+      const most = Math.max(...nine.map((each) => body(each.blob).length));
+      const full = yield* asking(
+        undefined,
+        nine.map((each) => each.rel),
+        most,
+      );
+      expect(
+        Result.isSuccess(full.result)
+          ? new Map<string, Uint8Array>(full.result.success)
+          : undefined,
+        "a file of exactly the limit, and none over it: reads",
+      ).toEqual(new Map(nine.map((each) => [each.rel, body(each.blob)])));
 
       for (const [label, needs, print] of BENDS) {
         for (const count of COUNTS) {

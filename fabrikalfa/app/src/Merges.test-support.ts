@@ -119,6 +119,7 @@ export const scene = Effect.gen(function* () {
       title: null,
       branchIs: "held",
       parent: commitOf(1),
+      edit: null,
       commits: [],
     });
     // A commit is made once. Whoever publishes it again, or publishes one from elsewhere, makes nothing.
