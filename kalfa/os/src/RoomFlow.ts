@@ -409,7 +409,8 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   /** The job of this room that a start file or the host started under this name. */
-  const named = Effect.fnUntraced(function* (room: string, name: typeof Process.Name.Type) {
+  const named = Effect.fnUntraced(function* (room: string, name: string) {
+    if (!Schema.is(Process.Name)(name)) return;
     const to = yield* ledger
       .transaction((tx) => {
         const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));

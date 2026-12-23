@@ -161,9 +161,9 @@ function ownAgent(tx: Transaction, project: ProjectId, asker: HumanId, name: str
   if (!Schema.is(AgentName)(name)) return;
   const agent = Option.getOrUndefined(Result.getOrThrow(membersOf(tx)).project.agent(asker, name));
   if (!agent || !Sender.guards.agent(agent)) return;
-  const process = Schema.decodeUnknownSync(ProcessLedger.Addressed.fields.to.fields.name)(
-    nameOf(agent),
-  );
+  const process = nameOf(agent);
+  // An agent's name may hold a capital letter, and a process name may not, so no process ever runs as this agent.
+  if (!Schema.is(ProcessLedger.Addressed.fields.to.fields.name)(process)) return "missing" as const;
   const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, process));
   const to = holder?.room && {
     name: process,

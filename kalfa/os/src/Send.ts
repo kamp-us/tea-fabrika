@@ -286,6 +286,7 @@ export const standingOf = (
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 type Mode = "normal" | "answer" | "step" | "route" | "private";
 
+const Edge = Schema.Struct({ _tag: Schema.Literal("edge") });
 // A room reads its lines strictly, so a line with anything more is refused here.
 const readLine = Schema.decodeUnknownOption(Input, strict);
 /** The version each process of a line's `with` runs when the line is accepted. The room starts the job with it, however late. */
@@ -477,10 +478,11 @@ export function commands(
     // The prompt may be browsing a read-only pack. Use belongs to the actual
     // recipient at admission and to the shared room at its first claim.
     if (!same(checked.room)) return false;
-    const starts = Schema.is(Schema.Struct({ start: Schema.Json }))(checked.message);
+    // Only an input has an actor, and a program may name an input `edge` too.
+    const edge = !checked.actor && Schema.is(Edge)(checked.message);
     for (const { to, registration, version } of checked.endpoints) {
-      // A start uses the services its `with` names. An edge only names its ends.
-      if (starts && Result.isFailure(state.gate.check(to.room, "use"))) return false;
+      // A line uses each process that it hands to a job, in its `with` or an argument. An edge only names its ends.
+      if (!edge && Result.isFailure(state.gate.check(to.room, "use"))) return false;
       const actor = current(tx, to);
       if (!actor || actor.holder.program !== registration || actor.holder.version !== version)
         return false;

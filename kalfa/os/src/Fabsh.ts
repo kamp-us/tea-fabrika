@@ -129,6 +129,7 @@ export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
   call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
 });
+const isProcessName = Schema.is(Process.Name);
 const noJob = "No such job in this room. Check the name and try again.";
 const faultOf = (
   code: string,
@@ -139,11 +140,17 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
-/** A project process that a script needs and cannot count on: the start file has no line for it, or another process has its name. */
-export const Lacking = Schema.Struct({
-  name: Process.Name,
-  why: Schema.Literals(["no-line", "name-taken", "unknown-actor"]),
-});
+/**
+ * A process that a line needs and cannot count on: the start file has no line for it, another process has its name, or
+ * nobody here answers to the name. That last one is what a person typed, so it may be a name that no process can have.
+ */
+export const Lacking = Schema.Union([
+  Schema.Struct({ name: Process.Name, why: Schema.Literals(["no-line", "name-taken"]) }),
+  Schema.Struct({
+    name: Schema.String.check(Schema.makeFilter(isName)),
+    why: Schema.Literal("unknown-actor"),
+  }),
+]);
 export const sentence = ({ name, why }: typeof Lacking.Type) =>
   why === "unknown-actor"
     ? `No @${name} here. Check the name and try again.`
@@ -293,7 +300,7 @@ interface Admission {
     | ((
         issuer: typeof Process.Id.Type,
         input: JobBinding,
-      ) => Effect.Effect<JobRequest, ControlFailed>)
+      ) => Effect.Effect<JobRequest | undefined, ControlFailed>)
     | undefined;
   readonly limit: number | undefined;
   readonly personal?:
@@ -343,12 +350,17 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     }
     return;
   });
-  /** The job that a pause or resume of this name means, as stop finds it: also one that the start file started. */
+  /**
+   * The job that a pause or resume of this name means, as stop finds it: a step of the room, then a job that the start
+   * file started here. The asker's own agent works in another room, so it never hides one of these.
+   */
   const jobAt = Effect.fnUntraced(function* (read: Read, name: string) {
-    const actor = yield* actorAt(read, name);
+    const { rooms } = admission;
+    const step = yield* rooms?.local(read.room, name) ?? Effect.undefined;
     return (
-      actor?.to ??
-      (yield* admission.rooms?.named(read.room, Process.Name.make(name)) ?? Effect.undefined)
+      step?.to ??
+      (yield* rooms?.named(read.room, name) ?? Effect.undefined) ??
+      (yield* actorAt(read, name))?.to
     );
   });
   const host = Effect.fnUntraced(function* (path: string) {
@@ -644,7 +656,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             _tag: "job",
             local: line.id,
             room: read.room,
-            name: Process.Name.make(node.actor.text),
+            name: node.actor.text,
             action: node.action,
             choice: !node.yes
               ? { _tag: "ask" }
@@ -653,6 +665,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                 : { _tag: "fresh" },
           });
           uncertain.delete(line.id);
+          if (!ask) return refuse("NoProcess", node.range);
           return {
             _tag: "dispatch",
             request: Control.make({
@@ -701,9 +714,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           const binding = yield* lookup(name.text);
           return (
             binding ??
-            (yield* Effect.fail(
-              faultFor({ name: Process.Name.make(name.text), why: "unknown-actor" }, name.range),
-            ))
+            (yield* Effect.fail(faultFor({ name: name.text, why: "unknown-actor" }, name.range)))
           );
         });
         for (const name of actorsOf(args)) endpoints.set(name.text, yield* known(name));
@@ -758,9 +769,17 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               "need" in use ||
               lent.some(({ role }) => role === use.role)
                 ? []
-                : [Process.Name.make(use.role)],
+                : [use.role],
             );
-            const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
+            // No process can have such a name, so no start file line could fill the role either.
+            const unnamed = roles.find((role) => !isProcessName(role));
+            if (unnamed !== undefined) {
+              yield* tree.check(read.room, "use");
+              return lacks({ name: unnamed, why: "unknown-actor" }, node.range);
+            }
+            const lacking = roles.length
+              ? yield* admission.rooms!.unsupplied(roles.filter(isProcessName))
+              : undefined;
             if (lacking) {
               yield* tree.check(read.room, "use");
               // Only a person who may read the room of that process hears that it has the name.
