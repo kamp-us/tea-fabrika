@@ -361,6 +361,11 @@ function argumentsOf(
       : { ...owner, args: fields };
     if (cursor.flag()) {
       const name = cursor.name("--", { expected: "argument name" });
+      // The one flag that takes no value, as on `stop` and `kill`.
+      if (name.text === "yes") {
+        fields.push({ name, value: { _tag: "yes", text: "--yes", range: name.range } });
+        continue;
+      }
       cursor.call = { ...cursor.call, field: name.text };
       if (cursor.lineEnd() || cursor.flag() || cursor.at(")")) {
         cursor.reject("missing-value", "Supply a value for this argument.", {

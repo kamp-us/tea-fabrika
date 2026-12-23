@@ -219,6 +219,39 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "C2 --yes completes like any argument and leaves the next one open",
+  { gap, order: Schema.Boolean },
+  ({ gap, order }) =>
+    Effect.gen(function* () {
+      const programs = new Map(
+        [
+          declare("approve", {
+            commit: Schema.String,
+            yes: Schema.optionalKey(Schema.Literal(true)),
+          }),
+          declare("land", { ticket: Schema.Int }),
+          declare("schedule", { step: Step }),
+        ].map((program) => [program.name, success(Program.inspect(program))] as const),
+      );
+      const s = yield* session({ ...visible(), programs });
+      const before = order ? "schedule --step (approve" : "approve";
+      const examples = [
+        [`${before} --y`, `${before} --yes`],
+        [`${before} --yes${gap}--c`, `${before} --yes${gap}--commit`],
+        [`${before} --commit abc${gap}--y`, `${before} --commit abc${gap}--yes`],
+        [`${before} --yes${gap}--y`, `${before} --yes${gap}--y`],
+        ["land --y", "land --y"],
+      ] as const;
+      for (const [word] of examples) yield* s.press(type(word), tab, enter);
+      yield* s.latest;
+      expect(s.sent).toEqual(examples.map(([, result]) => result));
+      const frame = yield* s.press(clear, type("land --yes"), tab);
+      expect(frame.split("land --yes").at(-1)?.trim()).toBeTruthy();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "C3 current permitted lines prefer the whole sender chain and forget removals",
   { name: identifier, stamp: integer(1, 90) },
   ({ name, stamp }) =>

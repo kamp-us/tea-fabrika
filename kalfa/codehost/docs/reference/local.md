@@ -36,7 +36,8 @@ Never give them to a program.
 The layer gives no `CloseWriter` and no `CommentWriter`, so a program that closes or comments does not compile over it.
 It fails `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local
 host's tables. A file from before the queue holds the first three alone, and one from before review requests holds all
-but `review_requests`: each gains what it lacks as it opens, and keeps its rows. A host from before review requests still
+but `review_requests`: each gains what it lacks as it opens, and keeps its rows. Adding a table writes, so a file from
+before the newest table cannot be opened read-only the first time. A host from before review requests still
 opens a file that has them. An app may keep tables of its own in the same file.
 
 ## Where it keeps what

@@ -9,7 +9,9 @@ import {
   identifier,
   integer,
   note,
+  placed,
   quote,
+  yesPlaces,
 } from "./Line.test-support.ts";
 
 it.prop(
@@ -355,6 +357,66 @@ it.prop(
         });
       }
     }
+  },
+  checks,
+);
+
+it.prop(
+  "L10 --yes stands alone wherever an argument may stand, and only --yes does",
+  yesPlaces,
+  ({ gap, first, second, place, tail, entry, value }) => {
+    const others = [`--${first} ${value}`, `--${second} ${value}`];
+    const args = placed(others, place, gap, "--yes");
+    const end = tail === "" ? "" : gap + tail;
+    const words = placed([first, second], place, " ", "yes").split(" ");
+    const wanted = words.map((name) => ({
+      name: { text: name },
+      value: name === "yes" ? { _tag: "yes", text: "--yes" } : { _tag: "word" },
+    }));
+    const start = `land${gap}${args}`;
+    for (const [line, node] of [
+      [start + end, { _tag: "start", args: wanted }],
+      [`summon ${start}${end}`, { _tag: "summon", start: { args: wanted } }],
+      [`@builder fix${gap}${args}`, { _tag: "input", args: wanted }],
+      [
+        `schedule --step (${start}) --yes${end}`,
+        {
+          _tag: "start",
+          args: [{ value: { _tag: "step", start: { args: wanted } } }, { value: { _tag: "yes" } }],
+        },
+      ],
+    ] as const) {
+      const reading = read(line, entry);
+      expect(reading.faults).toEqual([]);
+      expect(reading.nodes).toMatchObject([node]);
+      const [found] = reading.nodes;
+      const given = found?._tag === "start" || found?._tag === "input" ? found.args : [];
+      for (const { value } of given)
+        if (value._tag === "yes")
+          expect(line.slice(value.range.start, value.range.end)).toBe("--yes");
+    }
+    for (const [head, close] of [
+      [`${start} --yes`, ""],
+      [`schedule --step (${start} --yes`, ")"],
+    ]) {
+      const fault = read(`${head}${gap}now${close}`, entry).faults[0];
+      expect(fault?.range).toEqual({
+        start: head!.length + gap.length,
+        end: head!.length + gap.length + "now".length,
+      });
+    }
+    for (const flag of ["--later", "--yess", "--YES", "--y"])
+      for (const [head, close] of [
+        ["land ", ""],
+        ["schedule --step (land ", ")"],
+      ]) {
+        const line = `${head}${placed(others, place, gap, flag)}${close}`;
+        expect(read(line, entry).faults[0]).toMatchObject({
+          code: "missing-value",
+          expected: "value",
+          related: [{ start: line.indexOf(flag + (place < 2 ? gap : "")) }],
+        });
+      }
   },
   checks,
 );

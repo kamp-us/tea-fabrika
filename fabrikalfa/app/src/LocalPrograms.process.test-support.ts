@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
+import * as approve from "@kalfa/fabrika/approve";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
@@ -62,6 +63,7 @@ export const BRANCH = "fabrikalfa/tea";
 // The reviewed programs themselves, under a fixed version, so every process of one law installs the same ones.
 const version = ProgramVersion.make("c".repeat(64));
 const reviewed = assemble("fabrika", [
+  { path: "approve.fab.ts", version, load: Effect.succeed({ ...approve, version }) },
   { path: "changerequest.fab.ts", version, load: Effect.succeed({ ...changerequest, version }) },
   { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
   { path: "deliver.fab.ts", version, load: Effect.succeed({ ...deliver, version }) },

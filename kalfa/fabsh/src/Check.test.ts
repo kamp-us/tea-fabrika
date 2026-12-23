@@ -12,10 +12,12 @@ import {
   gap,
   identifier,
   note,
+  placed,
   quote,
   refusal,
   success,
   ticket,
+  yesPlaces,
 } from "./Line.test-support.ts";
 
 it.prop(
@@ -379,6 +381,75 @@ it.prop(
     expect(refusal(checkStart({ ...submitted }, selected))).toBeDefined();
     Reflect.set(argument.value, "text", "changed after reading");
     expect(success(checkStart(submitted, selected)).args).toEqual({ notes: note });
+  },
+  checks,
+);
+
+it.prop(
+  "L10 --yes reaches only a program that declares it, as the one value true",
+  yesPlaces,
+  ({ gap, first, second, place, tail, value }) => {
+    const ints = { [first]: Schema.Int, [second]: Schema.Int };
+    const yes = Schema.optionalKey(Schema.Literal(true));
+    const others = [`--${first} ${value}`, `--${second} ${value}`];
+    const start = `land${gap}${placed(others, place, gap, "--yes")}`;
+    const end = tail === "" ? "" : gap + tail;
+    const given = { [first]: value, [second]: value };
+    const under = (declared: Parameters<typeof declare>[1]) => {
+      const land = declare("land", { ...ints, ...declared });
+      const go = Schema.Struct({ ...ints, ...declared }).annotate({ actions: [] });
+      return choices(
+        [land, declare("schedule", { step: Step })],
+        [["builder", declare("worker", {}, { go })]],
+      );
+    };
+    const input = `@builder go${gap}${placed(others, place, gap, "--yes")}`;
+    const wrapped = `schedule --step (${start})${end}`;
+
+    const declared = under({ yes });
+    const args = { ...given, yes: true };
+    for (const line of [start + end, `summon ${start}${end}`])
+      expect(success(check(line, "prompt", declared))).toMatchObject({ start: { args } });
+    expect(success(check(input, "exec", declared))).toMatchObject({ payload: args });
+    expect(success(check(wrapped, "exec", declared))).toMatchObject({
+      start: { args: { step: { args } } },
+    });
+    const node = read(`// first\n${start}${end}`, "script").nodes[0];
+    if (node?._tag !== "start") throw new Error("Expected the start in the script");
+    expect(success(checkStart(node, declared)).args).toEqual(args);
+
+    const without = success(check(`land ${others.join(gap)}`, "prompt", declared));
+    if (without._tag !== "start") throw new Error("Expected a checked start");
+    expect(without.start.args).toEqual(given);
+    expect(refusal(check(`${start} --yes`, "prompt", declared)).code).toBe("duplicate");
+
+    const refused = (code: string, declaration: Parameters<typeof under>[0]) => {
+      for (const line of [start + end, input, wrapped]) {
+        const problem = refusal(check(line, "prompt", under(declaration)));
+        expect(problem.code).toBe(code);
+        expect(line.slice(problem.range.start, problem.range.end)).toBe("--yes");
+      }
+    };
+    refused("unknown-argument", {});
+    for (const other of [
+      Schema.String,
+      Schema.Literal("yes"),
+      Schema.Literal("--yes"),
+      Schema.Boolean,
+      Schema.Literal(false),
+      Schema.Int,
+      Schema.Duration,
+      Program.ActorName,
+      ProgramSelection,
+      Step,
+    ])
+      refused("value-type", { yes: Schema.optionalKey(other) });
+    // Only the bare word gives it. No other spelling of an argument is ever read as yes.
+    const typed = under({ sure: yes });
+    for (const word of ["true", "yes", quote("true"), "@true"])
+      expect(refusal(check(`land ${others.join(gap)} --sure ${word}`, "prompt", typed)).code).toBe(
+        "value-type",
+      );
   },
   checks,
 );

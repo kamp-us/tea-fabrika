@@ -56,6 +56,8 @@ export const Value = Schema.TaggedUnion({
   quoted: Text.fields,
   actor: Text.fields,
   reference: Text.fields,
+  /** The bare `--yes`: it takes no value. */
+  yes: Text.fields,
   step: { range: Range, start: Schema.suspend((): Schema.Codec<UnnamedStart> => UnnamedStart) },
 });
 export type Value = typeof Value.Type;

@@ -11,7 +11,8 @@ _Avoid_: GitHub, forge, server, platform
 
 **Local host**:
 A host kept on one computer: bare Git repositories for its branches and patch sets, and one SQLite file for its change
-requests, reviews, checks, ref rules and queue entries. Any process that opens the same files sees the same host.
+requests, reviews, review requests, checks, ref rules and queue entries. Any process that opens the same files sees the
+same host.
 _Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local GitHub
 
 **Host account**:
@@ -211,6 +212,11 @@ _Avoid_: upsert, reopen, create or update
 One person's or agent's answer on a change request at one commit: approve or ask for changes. Talk with no answer is
 Conversation's. An answer the host took back is no review.
 _Avoid_: comment review, LGTM, sign-off
+
+**Review request**:
+One ask to add a review, saved on the local host under the name its caller gave it. The same ask again adds nothing, and
+it stays when the review is taken back.
+_Avoid_: "please review this" and GitHub's request for a reviewer, which are other things
 
 **Review list**:
 The change request's answered, not-dismissed reviews in host order.
