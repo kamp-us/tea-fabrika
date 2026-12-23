@@ -122,10 +122,11 @@ export const ticketHosts = (
   return {
     admissions: [{ tag: TicketAdmission, admission: tickets.admission }],
     install: Effect.fnUntraced(function* (place, host) {
-      const origin = origins(place, host);
       /** One program's requests, each answered for the people behind it. A crash says nothing about the request, so the job asks again. */
       const answering = Effect.fnUntraced(function* <B>(path: string, no: (reason: Reason) => B) {
+        // First of all, so a kalfa without the program says so before it reads anything.
         const writer = yield* versionOf(path);
+        const origin = origins(place, host);
         return <A>(
           id: typeof Program.DeliveryId.Type,
           use: (
@@ -139,8 +140,6 @@ export const ticketHosts = (
             Effect.catchDefect(() => Effect.succeed(no("unavailable"))),
           );
       });
-      const merges = mergesOf(place.repository);
-
       const files = yield* answering("tickets/file_ticket", failed);
       const filing = FileTicket.of({
         contract: file,
@@ -220,6 +219,7 @@ export const ticketHosts = (
             { _tag: "check", data: { brief } },
           ),
       });
+      const merges = mergesOf(place.repository);
       const verifies = yield* answering(
         "tickets/verify_landing",
         unless({ _tag: "rejected", why: "No local ticket" } as const),
