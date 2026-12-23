@@ -68,6 +68,7 @@ import {
   unsent,
   WORK,
 } from "./ReviewRows.ts";
+import { noBrief, type Role } from "./RoleBriefs.ts";
 import { type Checked, history, type TicketFailure } from "./TicketHistory.ts";
 import type { tracker as Tracker } from "./Tracker.ts";
 import { provenBuild } from "./Verdict.ts";
@@ -94,22 +95,31 @@ interface Refused {
   readonly _tag: "Refused";
   readonly why: "asker" | "payer" | "start" | "changed" | "ticket" | "cut";
 }
-/** A live agent, and the version of its brief: null while the project keeps none. */
+/** A live agent, and what the role brief of this job tells it. */
 interface Reviewer {
   readonly agent: typeof Sender.cases.agent.Type;
   readonly origin: Origin;
-  readonly brief: string | null;
+  /** The version of `told`. */
+  readonly brief: Basis["brief"];
+  readonly told: string;
 }
 /**
  * Who reviews, and how a turn is asked. A project without one has no `review`. Before `send` every call is free: only a prompt that left can
  * cost money, and the row `sent` is saved before it leaves.
  */
 export interface Reviewers {
-  /** Whom `--by` meant when it was typed. */
+  /** Whom `--by` meant when it was typed, for the step's saved request. `job` holds the ticket. */
   readonly find: (
     by: Input["args"]["by"],
     job: Id,
-  ) => Effect.Effect<Reviewer, Fault | { readonly _tag: "NoReviewer" }>;
+    request: Request,
+  ) => Effect.Effect<
+    Reviewer,
+    | Fault
+    | { readonly _tag: "NoReviewer" }
+    /** This build has no usable brief for one of the roles. */
+    | { readonly _tag: "NoRoleBrief"; readonly role: Role }
+  >;
   /** Makes the turn for the step's saved request, and gives its reference. */
   readonly issue: (
     request: Request,
@@ -458,7 +468,12 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
     const begin = Effect.fnUntraced(function* ({ input, request, step, bound }: Asking) {
       const { by, reviewMaxAge } = input.args;
       const { reviewer, about, isStill } = yield* prepare(input, step, (job) =>
-        reviewers.find(by, job).pipe(Effect.catchTag("NoReviewer", () => stuck("agent"))),
+        reviewers.find(by, job, bound).pipe(
+          Effect.catchTags({
+            NoReviewer: () => stuck("agent"),
+            NoRoleBrief: ({ role }) => stuck(noBrief(role)),
+          }),
+        ),
       );
       const { agent } = reviewer;
       const { commit } = about.basis;
@@ -619,7 +634,7 @@ export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* 
     tracker,
     agents,
     refill,
-    role,
+    briefs,
     budget,
     ...settled
   }: Settled &
@@ -643,7 +658,12 @@ export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* 
     services: Effect.fnUntraced(function* (host: PayingHost) {
       const turns = host.turns(turnHosts(tracker, budget));
       const desk = deskOf(host, loaded, { project, computer }, turns);
-      const reviewers = yield* reviewerOn(desk, loaded, project, { tracker, agents, refill, role });
+      const reviewers = yield* reviewerOn(desk, loaded, project, {
+        tracker,
+        agents,
+        refill,
+        briefs,
+      });
       const open = yield* reviewing({ ...settled, tracker, reviewers, project, computer, writer });
       return yield* open(desk, loaded);
     }, Effect.provideContext(hosts)),

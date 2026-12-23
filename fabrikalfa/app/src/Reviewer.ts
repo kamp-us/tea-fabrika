@@ -20,6 +20,7 @@ import { readVerdict } from "./ReviewAnswer.ts";
 import { reviewPrompt } from "./ReviewPrompt.ts";
 import { type Asked, isPaid, Reviews, WORK } from "./ReviewRows.ts";
 import type { Reviewers } from "./Reviews.ts";
+import type { RoleBriefs } from "./RoleBriefs.ts";
 import type { refilling } from "./SessionFill.ts";
 import { type Checked, unavailable } from "./TicketHistory.ts";
 import type { tracker } from "./Tracker.ts";
@@ -55,8 +56,8 @@ export interface Reviewing<E> {
   readonly agents: ReviewAgents<E>;
   /** Puts a later commit in a session's folder, by the same repository and limits as its first one. */
   readonly refill: ReturnType<typeof refilling>;
-  /** What the reviewer is told to do, and the version of those words. Null while the project keeps none. */
-  readonly role: { readonly version: string; readonly text: string } | null;
+  /** The role briefs of this build. A job takes them at its first step. */
+  readonly briefs: RoleBriefs;
 }
 
 const ROLE = "reviewer";
@@ -71,7 +72,7 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
   desk: ReturnType<typeof deskOf>,
   { name, version }: { readonly name: string; readonly version: string },
   project: Checked["project"],
-  { tracker, agents, refill, role }: Reviewing<E>,
+  { tracker, agents, refill, briefs }: Reviewing<E>,
 ) {
   const git = yield* Repository;
   const own = Context.make(Repository, git).pipe(
@@ -159,15 +160,18 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
   );
 
   return {
-    find: ({ name: called, to }, job) =>
+    find: ({ name: called, to }, job, request) =>
       Effect.gen(function* () {
         // A name can move to another agent. The process that it meant does not.
         if (!to) return yield* Effect.fail({ _tag: "NoReviewer" } as const);
         const { agent, origin } = yield* agents.find({ name: called, to }, job);
         if (origin.start !== to.id) return yield* Effect.fail({ _tag: "NoReviewer" } as const);
-        return { agent, origin, brief: role?.version ?? null };
-      }),
-    issue: (request, { agent, origin: { start, caller } }, { job, basis }) =>
+        // Kept for the outermost job, whatever job holds the ticket, and saved before anything else of this review.
+        const outermost = yield* desk.jobOf(request);
+        const { version, text } = yield* files.brief(outermost, ROLE, briefs);
+        return { agent, origin, brief: version, told: text };
+      }).pipe(Effect.provideContext(own)),
+    issue: (request, { agent, origin: { start, caller }, told }, { job, basis }) =>
       Effect.gen(function* () {
         const asker = yield* desk.asker(request[2]);
         if (asker._tag === "Gone") return yield* unavailable("the step ended");
@@ -201,7 +205,7 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
           session = (yield* isOpen(reviews, yield* inSession(last, before)))
             ? last.work.job
             : job + "/" + (before.length + 1);
-        const text = yield* reviewPrompt(git, basis, role?.text ?? null).pipe(
+        const text = yield* reviewPrompt(git, basis, told).pipe(
           Effect.mapError((error) => (error._tag === "TooLarge" ? error : unavailable(error))),
         );
         return yield* files
@@ -209,7 +213,7 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
             request,
             at(session),
             { _tag: "prompt", text },
-            { commit: basis.commit, edits: false },
+            { commit: basis.commit, edits: false, roleBrief: basis.brief },
             agents.issue,
           )
           .pipe(
@@ -223,11 +227,11 @@ export const reviewerOn = Effect.fnUntraced(function* <E>(
     take: (request, turn) =>
       Effect.gen(function* () {
         const { agent, reference, version: reserved } = turn;
-        const { commit, ticket } = turn.basis;
+        const { commit, ticket, brief } = turn.basis;
         yield* desk.turns.ask(request, {
           reference,
           agent,
-          ...turnFor({ ...ticket, commit }, { work: WORK, version: reserved }),
+          ...turnFor({ ...ticket, commit }, { work: WORK, version: reserved }, brief),
         });
         const origin = yield* agents.origin(reference);
         const reviews = yield* rows;

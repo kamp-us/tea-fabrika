@@ -13,6 +13,7 @@ import { Process, Program } from "@kalfa/program";
 import { Duration, Equal, Option, Result, Schema } from "effect";
 
 import { sameBrief } from "./Plans.ts";
+import { Version } from "./RoleBriefs.ts";
 import { entriesOf, strict, type TicketFailure, unavailable, type View } from "./TicketHistory.ts";
 
 const Words = Program.NonBlankString;
@@ -30,8 +31,8 @@ export const Basis = Schema.Struct({
   build: Build.BuildId,
   /** How many commits of the change nobody here made. */
   outside: Schema.Natural,
-  /** The version of what the reviewer is told to do. Null equals only null: a project that keeps no version yet. */
-  brief: Schema.NullOr(Words),
+  /** The version of what the project tells every reviewer. A job keeps the one that its first step took. */
+  brief: Version,
 });
 export type Basis = typeof Basis.Type;
 

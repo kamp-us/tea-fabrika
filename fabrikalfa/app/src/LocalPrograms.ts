@@ -31,13 +31,11 @@ const group = SettingGroup.make(
 const queueGroup = SettingGroup.make("kalfa", Changes.pollInterval);
 const duration = Schema.decodeSync(Schema.DurationFromString);
 
-/** The project's one tracker, who reviews its changes, and what that may cost. */
+/** The project's one tracker, who reviews its changes, what that may cost, and the role briefs of this build. */
 type Reviewing = Pick<
   Parameters<typeof installReviews<unknown>>[1],
-  "tracker" | "agents" | "refill" | "budget"
+  "tracker" | "agents" | "refill" | "budget" | "briefs"
 >;
-/** What the reviewer is told to do. The project keeps no words for it yet. */
-const role = null;
 
 /** The four programs that work without a reviewer, and a way to install `review` beside them. */
 const installing = Effect.fnUntraced(function* (
@@ -89,7 +87,7 @@ const installing = Effect.fnUntraced(function* (
   const review = (reviewing: Reviewing) =>
     // Its hosts live as long as the runner, like those of the others.
     Effect.flatMap(Layer.build(reviewHosts(place)), (own) =>
-      installReviews(pack, { ...changing, ...reviewing, role, values }).pipe(
+      installReviews(pack, { ...changing, ...reviewing, values }).pipe(
         Effect.provideContext(own),
         Effect.provideContext(hosts),
       ),

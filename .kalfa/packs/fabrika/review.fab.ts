@@ -31,6 +31,12 @@ const reasons = {
   unclear: "the reviewer's answer was not in the asked form, so nothing was judged",
   changed: "the ticket, plan or required jobs changed during the review",
   unpublished: "the verdict could not be published",
+  no_planner_brief:
+    "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 };
 const known = new Set(Object.values(reasons));
 
@@ -91,6 +97,9 @@ const Reviewed = Schema.TaggedUnion({
       "unclear",
       "changed",
       "unpublished",
+      "no_planner_brief",
+      "no_builder_brief",
+      "no_reviewer_brief",
     ]),
   },
 });
