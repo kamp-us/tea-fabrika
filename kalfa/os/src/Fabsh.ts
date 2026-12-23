@@ -14,7 +14,7 @@ import {
   JobRequest,
   type ControlOutcome,
   type ControlFailed,
-  type TreeRefused,
+  TreeRefused,
 } from "@kalfa/kernel";
 import { EntryId, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -93,7 +93,8 @@ export interface Fabsh {
       prompt: typeof Process.Id.Type,
       path: string,
       line: Submission,
-      pin?: Read,
+      /** The room the prompt opened, or nothing while the project could not say. */
+      pin: Read | undefined,
     ) => Effect.Effect<Effect.Success<ReturnType<LineHost["Service"]["prepare"]>>>;
     admit: (id: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
   };
@@ -341,11 +342,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       (yield* admission.rooms?.named(read.room, Process.Name.make(name)) ?? Effect.undefined)
     );
   });
-  const host = Effect.fnUntraced(function* (path: string) {
+  /** `expected` is the room that a prompt on a joined laptop opened. The path has to lead there still. */
+  const host = Effect.fnUntraced(function* (path: string, expected?: Read) {
     const proof = yield* Effect.context<SendDoor>();
     const issuer = Process.Id.make(SecureRandom.uuidV4Unsafe());
     const enter = Effect.result(
-      admission.open.pipe(Effect.andThen(tree.open(path)), Effect.provideContext(proof)),
+      admission.open.pipe(
+        Effect.andThen(tree.open(path)),
+        Effect.filterOrFail(
+          ({ read }) => !expected || Equal.equals(read, expected),
+          () => new TreeRefused({ reason: "ended" }),
+        ),
+        Effect.provideContext(proof),
+      ),
     );
     let opened = yield* enter;
     const posts = options.remote?.posts ?? admission.posts;
@@ -528,6 +537,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         ? trouble(use.failure, range)
         : refuse("too-large", range, large);
     });
+    /** A line for the project goes with the room this prompt opened. A prompt opened offline opens its room first. */
+    const onProject = Effect.fnUntraced(function* (
+      remote: NonNullable<Fabsh["remote"]>,
+      line: Submission,
+      range: Range,
+    ) {
+      yield* admission.open.pipe(Effect.provideContext(proof));
+      if (pin && pinned?._tag === "Failure" && pinned.failure.reason === "unavailable")
+        pinned = yield* pin;
+      if (pinned?._tag === "Failure" && pinned.failure.reason !== "unavailable")
+        return refuse(pinned.failure.reason, range, "The project could not accept this line.");
+      return yield* remote.prepare(issuer, path, line, pinned && Result.getOrUndefined(pinned));
+    });
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
@@ -556,10 +578,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
         const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
         if (joined && options.remote && (node?._tag === "input" || node?._tag === "edge")) {
-          yield* admission.open.pipe(Effect.provideContext(proof));
           // A connection names no program, and where this prompt's imports came from stays on this laptop.
           const sent = node._tag === "edge" ? { ...line, choices: [] } : line;
-          return yield* options.remote.prepare(issuer, path, sent);
+          return yield* onProject(options.remote, sent, node.range);
         }
         if (joined && options.remote && node?._tag === "control") {
           if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
@@ -583,7 +604,6 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           source?.startsWith("/") &&
           !/^\/users\/[^/]+\/computers\//u.test(source)
         ) {
-          yield* admission.open.pipe(Effect.provideContext(proof));
           const selected = personal
             ? line.choices
             : line.choices.filter((c) =>
@@ -591,14 +611,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                   ? node.names.some((n) => n.text === c.name)
                   : c.name === program,
               );
-          if (pin && pinned?._tag === "Failure" && pinned.failure.reason === "unavailable")
-            pinned = yield* pin;
-          return yield* options.remote.prepare(
-            issuer,
-            path,
-            { ...line, choices: selected },
-            pinned && Result.getOrUndefined(pinned),
-          );
+          return yield* onProject(options.remote, { ...line, choices: selected }, node.range);
         }
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
           opened = yield* enter;
