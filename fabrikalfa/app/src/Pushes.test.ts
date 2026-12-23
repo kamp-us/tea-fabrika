@@ -604,7 +604,13 @@ const none = (commit: unknown) => [
 const another = (commit: unknown) => [
   "the project's records name another push than " + String(commit).slice(0, 7),
 ];
-const receipt = (data: Schema.JsonObject) => data as unknown as Parameters<typeof isReceiptFor>[0];
+/** A saved `pushed` event of the writer. */
+const pushed = (data: Schema.JsonObject) => data as unknown as Parameters<typeof isReceiptFor>[0];
+/** The receipt that such an event is for: what was pushed, and who asked. */
+const receipt = (data: Schema.JsonObject) => {
+  const { repository, change, patchSet, commit, asker } = pushed(data);
+  return { repository, change, patchSet, commit, ...asker } as Parameters<typeof isReceiptFor>[1];
+};
 /** What a law finds after a report that is not true: no event ever, one sentence, and a line in the log only when the records differ. */
 const unproven = Effect.fnUntraced(function* (
   s: Scene,
@@ -666,10 +672,10 @@ it.effect(
           ],
         ];
         for (const [what, said, words] of changed) {
-          expect(isReceiptFor(receipt(said.data), want), what).toBe(false);
+          expect(isReceiptFor(pushed(said.data), want), what).toBe(false);
           yield* unproven(s, h, said, words, what);
         }
-        expect(isReceiptFor(receipt(one.data), want)).toBe(true);
+        expect(isReceiptFor(pushed(one.data), want)).toBe(true);
         yield* h.report(one);
         expect(yield* h.next("receipts")).toEqual({
           name: "pushed",
@@ -691,7 +697,7 @@ it.effect(
         const { request: _, ...rest } = receipt(byHand.data);
         expect(rest).toMatchObject({ job: fix.edit.job, turn: fix.edit.turn });
         const wanted = { ...rest, request: "the script's own" as typeof want.request };
-        expect(isReceiptFor(receipt(byHand.data), wanted)).toBe(false);
+        expect(isReceiptFor(pushed(byHand.data), wanted)).toBe(false);
         yield* unproven(s, h, byHand, another, "request");
 
         // Two edits of one line, by two turns. The script sends the commits of the one with the turn of the other.
@@ -710,7 +716,7 @@ it.effect(
         const swapped = yield* third.next("writer");
         const { turn: said, ...same } = receipt(swapped.data);
         expect(said).toBe(twin.edit.turn);
-        expect(isReceiptFor(receipt(swapped.data), { ...same, turn: mine.edit.turn })).toBe(false);
+        expect(isReceiptFor(pushed(swapped.data), { ...same, turn: mine.edit.turn })).toBe(false);
         yield* unproven(s, third, swapped, another, "turn");
       }),
     ),
@@ -739,7 +745,7 @@ it.effect(
         expect((yield* h.rows).filter(({ _tag }) => _tag === "ended")).toHaveLength(1);
         yield* s.release;
         const second = yield* h.next("writer");
-        expect(isReceiptFor(receipt(second.data), receipt(first.said.data))).toBe(false);
+        expect(isReceiptFor(pushed(second.data), receipt(first.said.data))).toBe(false);
         yield* h.report(second);
         expect(yield* h.next("receipts")).toEqual({
           name: "pushed",
@@ -914,7 +920,7 @@ it.effect.each([
         yield* unheard(s, h, { name, data: { ...data, request } });
         s.hears(undefined);
         const said = yield* h.next("writer");
-        expect(said).toMatchObject({ name: "pushed", data: { request } });
+        expect(said).toMatchObject({ name: "pushed", data: { asker: { request } } });
         yield* h.report(said);
         const commit = said.data["commit"];
         expect(yield* h.next("receipts")).toEqual({ name: "pushed", data: { commit } });
@@ -1053,7 +1059,7 @@ it.effect(
         yield* h.submit(yield* s.verified(life, h.job, line));
         yield* h.next("publisher");
         const said = yield* h.next("writer");
-        const request = said.data["request"]!;
+        const { request } = receipt(said.data);
         yield* h.report({ name: "refused", data: { request, why: "PRIVATE words" } });
         yield* h.report({ name: "moved", data: { request } });
         expect(yield* h.silent("receipts")).toBe(true);
