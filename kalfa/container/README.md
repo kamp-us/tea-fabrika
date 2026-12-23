@@ -47,6 +47,41 @@ A label marks what is yours, so it has to come back from the tool as you gave it
 and is not empty. A key has up to 63 lowercase letters, digits and dashes, in parts with dots between them, and does not
 start with `com.apple.container.`. A spec with any other label is refused with `failed` before a command runs.
 
+### The container service
+
+After a restart of the Mac, Apple's container service does not run. Every call begins with a list. If that finds no
+service, the package starts it, says so in one logged sentence and goes on, each time the service is down.
+
+- **It starts a service only if there is none:** the list says so, `container system status` says `unregistered`, and no
+  `container-apiserver` of this account runs. If any of the three is unclear, nothing is started and the call is refused
+  with `failed`. A service that runs is left as it is, whatever folder it is over. One that hangs is never stopped.
+- **`data` is the [data folder](./GLOSSARY.md) to start it over,** as an absolute path. Give it on a Mac where the service
+  does not use its own default: `Container.make({ data: "/Volumes/One Disk/containers" })`. The service does not remember
+  the folder itself.
+- **Without `data` it starts the tool's default folder, if that exists.** On a Mac whose service uses a folder of its own,
+  that is the wrong one.
+- **It never makes a data folder.** Without one the refusal is `service`. On a Mac where the service never ran, a person
+  runs `container system start` once, and answers its question about a kernel.
+- **After a start that failed or did not answer in time,** none is tried for the `time` setting. A data folder on a disk
+  that does not answer is not asked for that long either. Callers that wait at the same moment share one
+  start.
+- **Before you update the tool, stop the processes that use this package.** An update needs the service to be stopped, and
+  a process that waits for a container would start it again.
+
+**The wrong data folder.** If somebody starts the service over another folder, all containers seem to be gone. They are
+still in the old one. The image is not in the new folder either, so an `open` or a `keep` is refused with `image` and
+not with `lost`, and a kept job is not told as `Gone`. See which folder it is with `container system status`, at
+`paths.appRoot`. To go back:
+
+1. Stop the processes that use this package. One that waits would start the service again, over the default folder or the
+   one in `data`, and your own start would then change nothing.
+2. Run `container system stop`.
+3. Run `container system start --app-root "<the right folder>"`.
+4. Start the processes again.
+
+- **A folder that has the very same image is not noticed.** Then a kept job there is `Gone`, and files are `lost`.
+- **A `remove` passes there and removes nothing.** The container and its files stay in the old folder.
+
 ### Keep a job
 
 An `open` ends with this process, and a job may have to go on without it. `keep` opens the container, lets `ready` fill
@@ -67,7 +102,8 @@ yield * job.stop; // asks the job to end, and kills it after the `stopWait` sett
   a `run` may still be on its way, `Idle` says only that nothing has started yet.
 - **`Gone` is for good.** The container was stopped, restarted or removed, or the [keeper](./GLOSSARY.md) died before
   the job ended. In that last case the job itself may still run: `stop` does not reach it, and `remove` does. A tool that
-  does not answer is a refusal and never `Gone`: ask again.
+  does not answer is a refusal and never `Gone`: ask again. So is a container that is not there while its image is not
+  there either.
 - **The job cannot reach its result.** That is in a folder of root's in `/tmp`, which goes when the container stops. A
   program that `ready` left can stand in the way of a job, and `run` is then refused. It cannot fake one.
 - **The job runs as every guest's program does,** with `TMPDIR` on the volume. `/tmp` is in memory and has the size `tmp`
@@ -92,6 +128,8 @@ killed. A started container's first program is tried again until it runs, for th
 - **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
   makes the container twice: 15 minutes if each takes just under its time. The tries of the first program count as one,
   since they share one limit. `make` runs at most 8, and `remove` 6.
+- **A service that is down** adds up to three commands and the list once more, so 132 seconds if each hangs just short of
+  its limit. One that hangs ends the call as above.
 - **A kept job.** `look` runs 3 commands, `run` 2 and `stop` 3, where the last may take `stopWait` longer. `keep` takes as
   long as an open, one command and `ready` itself.
 - **Waiting for a name has no limit.** It ends when the guest that holds it ends.
@@ -119,9 +157,10 @@ an empty one in its place, and the refusal is `foreign`.
 | Reason      | What to do                                                                                                                                                                                           |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `missing`   | Install the `container` tool, or give its path as the `tool` setting.                                                                                                                                |
-| `image`     | Build the image again, or give the digest it has now.                                                                                                                                                |
+| `service`   | The container service was not there, and no start of it has worked yet. The logged sentence says what to do.                                                                                         |
+| `image`     | See that the service runs over [the right data folder](#the-container-service). Then build the image again, or give the digest it has now.                                                           |
 | `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                                                                                         |
-| `lost`      | The volume is gone, and the files with it. To start empty, `remove` and then `make`.                                                                                                                 |
+| `lost`      | The volume is gone while the image is there, and the files with it. To start empty, `remove` and then `make`.                                                                                        |
 | `mounted`   | The container has a mount or a network that is not its own. Do not use this version of the tool.                                                                                                     |
 | `rights`    | The agent's user has rights it must not have. Do not use this image or this version of the tool.                                                                                                     |
 | `unproven`  | The container did not reach this computer before the rules, so there was nothing to test. Look at this computer's firewall.                                                                          |

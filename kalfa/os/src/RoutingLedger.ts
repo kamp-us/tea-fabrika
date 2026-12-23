@@ -319,6 +319,8 @@ export const Outcome = Schema.Union([
   ApprovalReply,
   RemovalReply,
   RoomOutcome,
+  // What `disconnect` alone says. Only a laptop that knows the word can ask for it.
+  Schema.TaggedStruct("lineTold", { text: Schema.NonEmptyString }),
   // Why the project refused a typed input or connection. Only a laptop that sends those lines hears it.
   Schema.TaggedStruct("lineRefused", {
     code: Schema.String,
