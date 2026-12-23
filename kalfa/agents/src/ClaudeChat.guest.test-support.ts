@@ -39,18 +39,20 @@ export type Step =
   /** The client asks for anything else. `$session` in the parameters is the session's id. */
   | { readonly ask: readonly [method: string, params: object] }
   /** The adapter ends and starts again, and takes the same session up. */
-  | { readonly again: "session/resume" | "session/load"; readonly managed?: Managed }
+  | { readonly again: "session/resume" | "session/load" }
   /** Claude Code itself is ended by this signal, as by a fault of its own. */
   | { readonly crash: "SIGSEGV" | "SIGABRT" }
   | { readonly write: Files };
-/** The two files of the image, as the text they hold. `null` takes one away. */
+/** The files of the image, as the text they hold. `null` takes one away. */
 export interface Managed {
+  /** What starts Claude Code. */
+  readonly start?: string;
   readonly settings?: string | null;
   readonly mcp?: string | null;
 }
 export interface Case {
   readonly name: string;
-  /** The files of the image for this case alone, before the start. */
+  /** The files of the image up to the first `again`, over those of the job. */
   readonly managed?: Managed;
   /** What is in the home before the start, by its path below `/session`. */
   readonly files?: Files;
@@ -109,6 +111,7 @@ const ADAPTER = "/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-ac
 const MANAGED = {
   settings: "/etc/claude-code/managed-settings.json",
   mcp: "/etc/claude-code/managed-mcp.json",
+  start: "/opt/kalfa-chat/claude",
 } as const;
 
 /** In every part of the login, more than once: Claude Code may cut a text, or black out what looks like a key. */
@@ -137,6 +140,16 @@ let requests: Array<{
 }> = [];
 /** The number of the login that the server takes now. */
 let issued = 0;
+
+/**
+ * A renewal is the one body that a part of the login belongs in: the refresh part alone, in its own field, to the server
+ * that gave it. Any other body to the same address is searched like all the rest.
+ */
+const renews = ({ host, path, body }: { host: string; path: string; body: string }) => {
+  if (host !== "platform.claude.com" || path !== "/v1/oauth/token") return false;
+  const { refresh_token, ...others } = JSON.parse(body);
+  return /^sk-ant-ort01-\w+$/.test(refresh_token) && !marked(JSON.stringify(others));
+};
 
 const decoded = (body: Buffer, encoding: unknown) =>
   (encoding === "gzip"
@@ -294,16 +307,20 @@ const put = (files: Files) => {
     if (typeof content === "string") writeFileSync(file, content, { mode: 0o755 });
     else symlinkSync(content.link, file);
   }
-  execFileSync("chown", ["--recursive", "--no-dereference", "1000:1000", HOME]);
+  // A lock file of a living session may go in the middle of this, which `chown` calls a failure.
+  spawnSync("chown", ["--recursive", "--no-dereference", "1000:1000", HOME]);
 };
+const held = (kind: keyof typeof MANAGED) =>
+  existsSync(MANAGED[kind]) ? readFileSync(MANAGED[kind], "utf8") : null;
+/** What the image itself has there. */
+const image = { settings: held("settings"), mcp: held("mcp"), start: held("start") };
+/** Puts these in place, and the image's own wherever nothing else is asked for. */
 const manage = (managed: Managed = {}) => {
-  for (const kind of ["settings", "mcp"] as const) {
-    const content = managed[kind];
-    if (content === null) rmSync(MANAGED[kind], { force: true });
-    else if (content !== undefined) {
-      mkdirSync(dirname(MANAGED[kind]), { recursive: true });
-      writeFileSync(MANAGED[kind], content, { mode: 0o644 });
-    }
+  for (const kind of ["settings", "mcp", "start"] as const) {
+    const content = managed[kind] === undefined ? image[kind] : managed[kind];
+    if (content === held(kind)) continue;
+    rmSync(MANAGED[kind], { force: true });
+    if (content !== null) writeFileSync(MANAGED[kind], content, { mode: 0o755 });
   }
 };
 /**
@@ -405,11 +422,16 @@ const adapter = (env: Readonly<Record<string, string>>) => {
   };
 };
 
-const run = async (one: Case, env: Readonly<Record<string, string>>): Promise<Seen> => {
+const run = async (
+  one: Case,
+  env: Readonly<Record<string, string>>,
+  managed: Managed = {},
+): Promise<Seen> => {
+  manage({ ...managed, ...one.managed });
   current = one;
   requests = [];
   issued = 0;
-  for (const folder of [HOME, "/tmp"])
+  for (const folder of [HOME, "/tmp", "/var/tmp", "/dev/shm"])
     for (const name of readdirSync(folder))
       rmSync(join(folder, name), { recursive: true, force: true });
   const began = Date.now() - 1000;
@@ -472,7 +494,7 @@ const run = async (one: Case, env: Readonly<Record<string, string>>): Promise<Se
         answers.push(await client.ask(method, filled));
       } else {
         await client.end();
-        manage(step.managed);
+        manage(managed);
         client = await open();
         answers.push(await client.ask(step.again, { ...started, sessionId }));
       }
@@ -506,7 +528,7 @@ const run = async (one: Case, env: Readonly<Record<string, string>>): Promise<Se
     const { authorization, ...others } = headers;
     if (host !== "api.anthropic.com") look(`the login's own header to ${to}`, `${authorization}`);
     look(`a header to ${to}`, JSON.stringify(others));
-    if (path !== "/v1/oauth/token") look(`the body to ${to}`, body);
+    look(`the body to ${to}`, renews({ host, path, body }) ? "" : body);
   }
   const disk = changed(began);
   for (const [file, content] of disk)
@@ -556,8 +578,7 @@ const main = async () => {
   const env = await world();
   const seen: Record<string, Seen> = {};
   for (const one of job.cases) {
-    manage({ ...job.managed, ...one.managed });
-    seen[one.name] = await run(one, env);
+    seen[one.name] = await run(one, env, job.managed);
   }
   process.stdout.write(JSON.stringify(seen), () => process.exit(0));
 };
