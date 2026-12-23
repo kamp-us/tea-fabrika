@@ -47,10 +47,6 @@ import { serveAgents } from "./AgentsSocket.ts";
 import { computer, database, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
 
-/** The pack of the step. The first one after a change compiles the installed files, which takes half a minute. */
-export const packed = Effect.suspend(() =>
-  assemble("fabrika", [{ path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) }]),
-);
 /** What a law tells one start of a process. */
 export const Order = Schema.fromJsonString(
   Schema.Struct({
@@ -223,7 +219,9 @@ const projectSide = Effect.fnUntraced(function* (
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
-  const pack = yield* packed;
+  const pack = yield* assemble("fabrika", [
+    { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
+  ]);
   const first = !existsSync(file);
   const { caller, alternate, device } = yield* mounted(file, pack, first);
   const { program: step, name: named } = yield* Effect.scoped(

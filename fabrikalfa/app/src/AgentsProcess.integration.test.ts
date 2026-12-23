@@ -8,15 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Effect, Layer, Schema } from "effect";
-import { Digest } from "effect/crypto";
+import { Effect, Schema } from "effect";
 
 import { DOLLARS } from "./AgentsProcess.agent.test-support.ts";
-import { Order, ours, packed, savedOn } from "./AgentsProcess.process.test-support.ts";
+import { Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
 import { database, put } from "./CI.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
@@ -26,15 +24,6 @@ const usual: Omit<typeof Order.Type, "side"> = {
   restarts: [1000, 1000, 1000, 1000, 1000],
   patience: 1000,
 };
-
-// Once and before every law, or each project that a law starts compiles them by itself, and is killed before it is done.
-beforeAll(
-  () =>
-    Effect.runPromise(
-      packed.pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
-    ),
-  300_000,
-);
 
 /** One project's folder, and the processes that a law starts in it. */
 const world = Effect.gen(function* () {
