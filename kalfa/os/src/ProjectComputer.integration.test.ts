@@ -38,7 +38,7 @@ const decode = Schema.decodeUnknownSync(Line);
 let temp = "";
 let kalfa = "";
 
-/** Builds the small project's own command from `root`, a checkout's `kalfa/os`, with this pack and the repo's own config. */
+/** Builds the small project's own command from `root`, a checkout's `kalfa/os`, with this pack and the small project's config. */
 const build = async (root: string, output: string, pack = "src/fixtures/sample") => {
   const child = spawn(
     process.execPath,
@@ -48,7 +48,7 @@ const build = async (root: string, output: string, pack = "src/fixtures/sample")
       "--entry",
       "src/fixtures/entry.ts",
       "--config",
-      "../../.kalfa/etc/config.fab.ts",
+      "src/fixtures/config.fab.ts",
       "--pack",
       pack,
     ],

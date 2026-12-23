@@ -12,28 +12,18 @@ import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import {
-  Arbitrary,
-  Context,
-  Duration,
-  Effect,
-  Logger,
-  Option,
-  Predicate,
-  Schema,
-  Stream,
-} from "effect";
+import { Arbitrary, Context, Duration, Effect, Logger, Option, Predicate, Schema } from "effect";
 
-import * as config from "../../../.kalfa/etc/config.fab.ts";
-import { answers } from "../../../.kalfa/etc/settings.ts";
 import { repository } from "./AccessFile.test-support.ts";
+import * as config from "./fixtures/config.fab.ts";
+import { configOf } from "./fixtures/config.ts";
 import { SendDoor, Tree } from "./index.ts";
 import { interpreter } from "./InstalledBindings.ts";
 import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { bin, Computer, openWith, roomsOf } from "./node.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import { prepare, type ProjectPrograms, withoutActions } from "./Project.ts";
-import { type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
+import { type ProjectPlace } from "./ProjectSetup.ts";
 import { read } from "./Send.test-support.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
 
@@ -93,17 +83,10 @@ const programsOf = (heard: Heard[], own = true): ProjectPrograms<ProjectPlace> =
     packs: [{ name: "sample", files }],
     install: () => Effect.succeed(Context.empty()),
     ...(own && {
-      config: {
-        file: {
-          version: configVersion,
-          load: Effect.succeed({ ...config, version: configVersion }),
-        },
-        answers: (place: ProjectPlace, version) =>
-          answers({ repo: place.settings, version }).pipe(
-            Effect.mapError(settingsRefused),
-            Effect.provide(NodeServices.layer),
-          ),
-      },
+      config: configOf({
+        version: configVersion,
+        load: Effect.succeed({ ...config, version: configVersion }),
+      }),
     }),
   };
 };

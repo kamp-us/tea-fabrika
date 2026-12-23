@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
@@ -26,6 +27,16 @@ const Report = Schema.fromJsonString(
   }),
 );
 const decode = Schema.decodeUnknownSync(Report);
+/** What a start file was accepted with. */
+const Activated = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      record: Schema.Struct({
+        answers: Schema.Array(Schema.Struct({ answer: Schema.Json, source: Schema.String })),
+      }),
+    }),
+  ),
+);
 
 it("the built kalfa starts the pack's ci and the project's config once, and finds them again after a kill", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "programs-")));
@@ -130,10 +141,12 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
       ),
     });
     expect(await wrong.ended).toBe(1);
-    await configure(jobs);
-    // The same fault in the person's own file is not this project's setting.
+    await configure(broken.replace("soon", "40 seconds"));
+    // A person's own file says nothing about this project's setting: first another value, then the same fault.
     await mkdir(join(home, ".kalfa"), { mode: 0o700 });
-    await give(".kalfa/kalfa.toml", '[delivery]\nreview-max-age = "soon"\n');
+    const person = (age: string) =>
+      give(".kalfa/kalfa.toml", `[delivery]\nreview-max-age = "${age}"\n`);
+    await person("7 seconds");
     // The builds file is where the program's host keeps its work. A folder in its place cannot open, and text is no database.
     const builds = join(home, ".kalfa-mini", "builds.db");
     for (const [spoil, reason] of [
@@ -169,12 +182,26 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
     expect((await first.next()).state).toBe("ready");
     first.child.kill("SIGKILL");
     expect(await first.ended).toBe("SIGKILL");
+    await person("soon");
     const second = open(home, "project serve");
     for (const one of started) expect(await second.next()).toEqual({ ...one, status: "running" });
     expect((await second.next()).state).toBe("ready");
     second.child.stdin.end("stop\n");
     expect((await second.next()).state).toBe("stopped");
     expect(await second.ended).toBe(0);
+    const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"), { readOnly: true });
+    try {
+      const accepted = history
+        .prepare(
+          "SELECT body FROM ledger_entries WHERE stream = 'os/startup' AND type = 'activated'",
+        )
+        .all();
+      expect(accepted.map(({ body }) => Activated(body).record.answers)).toEqual(
+        Array(2).fill([{ answer: { _tag: "Millis", value: 40_000 }, source: "project file" }]),
+      );
+    } finally {
+      history.close();
+    }
   } finally {
     for (const child of children) child.kill("SIGKILL");
     await rm(temp, { recursive: true, force: true });

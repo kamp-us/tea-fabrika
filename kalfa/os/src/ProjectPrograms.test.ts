@@ -7,7 +7,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Schema } from "effect";
 import * as esbuild from "esbuild";
 
-import * as config from "../../../.kalfa/etc/config.fab.ts";
+import * as config from "./fixtures/config.fab.ts";
+import * as review from "./fixtures/sample/review.fab.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import type { PackRefused } from "./Pack.ts";
 import { type Pack, prepare, type ProjectPrograms } from "./Project.ts";
@@ -86,7 +87,7 @@ it.effect.prop(
       for (const own of [version(first), version(first + apart)]) {
         const { answers, changes, installation } = yield* prepare<string>(
           {
-            packs: [],
+            packs: [{ name: "sample", files: [native("review", review)] }],
             install,
             config: {
               file: { version: own, load: Effect.succeed({ ...config, version: own }) },
@@ -106,9 +107,12 @@ it.effect.prop(
         );
         expect(installation.entries.get("/etc/config")!.version).toBe(own);
         // The project's tree lists the same version, so that a start file may name it.
-        expect(changes).toMatchObject([
-          { parent: "etc", entry: { kind: "program", name: "config", id: own } },
-        ]);
+        expect(changes[0]).toMatchObject({
+          parent: "etc",
+          entry: { kind: "program", name: "config", id: own },
+        });
+        // The pack comes with it, unchanged.
+        expect(installation.entries.has("/packs/sample/review")).toBe(true);
         expect(yield* answers("here")).toMatchObject([{ version: own, answer: "here" }]);
       }
     }),
