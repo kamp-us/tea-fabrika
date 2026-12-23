@@ -46,20 +46,23 @@ const sheet = signer();
 const otherSheet = signer();
 
 const members = Membership.layer.pipe(Layer.provide(MembershipLedger.layer));
-export const services = Layer.mergeAll(
-  Layer.succeed(
-    Turns,
-    Turns.of({
-      contract: operation,
-      call: () => Effect.die("unexpected turn"),
-      retire: () => Effect.void,
-    }),
-  ),
-  members,
-  JournalLedger.layer(),
-  SupervisorMemory.layer,
-  Process.layerMemory(),
-).pipe(Layer.provideMerge(Memory.layer()));
+/** Everything a start needs, over the given shared book. */
+export const servicesOver = <E>(book: Layer.Layer<Ledger | RemoteLedger, E>) =>
+  Layer.mergeAll(
+    Layer.succeed(
+      Turns,
+      Turns.of({
+        contract: operation,
+        call: () => Effect.die("unexpected turn"),
+        retire: () => Effect.void,
+      }),
+    ),
+    members,
+    JournalLedger.layer(),
+    SupervisorMemory.layer,
+    Process.layerMemory(),
+  ).pipe(Layer.provideMerge(book));
+export const services = servicesOver(Memory.layer());
 
 export const membership = (book: RemoteLedger["Service"]) =>
   Layer.build(Layer.fresh(members).pipe(Layer.provide(Layer.succeed(RemoteLedger, book)))).pipe(

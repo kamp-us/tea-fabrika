@@ -1,17 +1,27 @@
-import { generateKeyPairSync } from "node:crypto";
-import { constants } from "node:fs";
+import { createHash, generateKeyPairSync } from "node:crypto";
 
 import { Change, KeyId, Signed, type Sender } from "@kalfa/identity";
-import type { Ledger } from "@kalfa/ledger";
+import { Ledger } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
-import { Cause, Effect, Option, Schema } from "effect";
+import {
+  type Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
+import { computer, image } from "./Containers.test-support.ts";
 import { NoSession, type Permissions } from "./index.ts";
 import { memory, normal } from "./Ledger.test-support.ts";
 import * as Mac from "./mac.ts";
-import { type Disk, inspectWith } from "./mac/worker.ts";
-import { handshake, options, peer } from "./Peer.test-support.ts";
+import { options, peer, type Wire } from "./Peer.test-support.ts";
 import {
   first,
   type inputs,
@@ -20,13 +30,7 @@ import {
   setup,
   view,
 } from "./Program.test-support.ts";
-import {
-  type makeTurns,
-  type Reply,
-  Turns,
-  type TurnOperation,
-  Work as MacWork,
-} from "./program.ts";
+import { type Reply, Turns, type TurnOperation } from "./program.ts";
 import type { Origin } from "./program/work.ts";
 import { client, until } from "./ProgramTurn.test-support.ts";
 
@@ -40,7 +44,7 @@ const windowKey = () =>
         .subarray(-32)
         .toString("base64url"),
   );
-const keys = [windowKey(), windowKey()] as const;
+export const keys = [windowKey(), windowKey()] as const;
 const target = (role: string, input = "note") =>
   Program.make(role, {
     args: {},
@@ -55,50 +59,94 @@ const target = (role: string, input = "note") =>
     startup: { actions: [] },
     needs: [],
   });
-const folder = (path: string, inode: number) => ({
-  path,
-  inode: String(inode),
-  device: "1",
-});
-export const roots = { service: folder("/service", 1), book: folder("/book", 2) };
-export const modes = [constants.R_OK, constants.X_OK, constants.W_OK];
-export const diskFor = (place: Mac.Place) => {
-  const { folder, objects, home, uid } = place;
-  const stats = new Map(
-    [folder, objects, home, { ...folder, path: folder.path + "/.git", inode: "777777" }].map(
-      (f) => [
-        f.path,
-        {
-          dev: BigInt(f.device),
-          ino: BigInt(f.inode),
-          mode: 0o700n,
-          uid: BigInt(uid),
-          isDirectory: (): boolean => true,
-          isFile: (): boolean => false,
-        },
-      ],
-    ),
-  );
-  const files = new Map<string, string>();
-  const entries: string[] = [];
-  const probes: [string, number][] = [];
-  const disk: Disk = {
-    uid: () => uid,
-    euid: () => uid,
-    realpath: (path) => Promise.resolve(path),
-    stat: (path) =>
-      stats.has(path) ? Promise.resolve(stats.get(path)!) : Promise.reject({ code: "ENOENT" }),
-    read: (path: string) =>
-      files.has(path) ? Promise.resolve(files.get(path)!) : Promise.reject({ code: "ENOENT" }),
-    list: () => Promise.resolve(entries),
-    access: (path, mode) => {
-      probes.push([path, mode]);
-      return Promise.reject({ code: "EACCES" });
+/** Places in a worker's life where it can end, in the order it reaches them. */
+export const points = [
+  "asked first",
+  "before make",
+  "after make",
+  "after began",
+  "before open",
+  "after open",
+  "in fill",
+  "after fill",
+  "after filled",
+  "in the sign-in",
+  "after the sign-in",
+  "asked again",
+  "at the harness",
+  "after opened",
+  "after ready",
+  "after dispatch",
+  "after ended",
+] as const;
+export type Point = (typeof points)[number];
+
+/** A process that ends at its point: nothing it calls answers any more, and it cleans nothing up. */
+export const ending = (at: Point | undefined, ended = () => {}) => {
+  let gone = false;
+  const here = (point?: string) =>
+    Effect.suspend(() => {
+      if (!gone && point !== undefined && point === at) {
+        gone = true;
+        ended();
+      }
+      return gone ? Effect.never : Effect.void;
+    });
+  return {
+    here,
+    gone: () => gone,
+    end: () => {
+      gone = true;
     },
   };
-  const config: Mac.Configuration = { place, login: place.owner, clean: true, inherited: [] };
-  return { disk, stats, probes, config, files, entries };
 };
+/** The private book as one process sees it. */
+export const seen = (book: Ledger["Service"], { here }: ReturnType<typeof ending>) =>
+  Ledger.of({
+    ...book,
+    append: (name, id, row, options) =>
+      here().pipe(
+        Effect.andThen(book.append(name, id, row, options)),
+        Effect.tap(() => here("after " + row.type)),
+      ),
+    read: (...args) => Stream.unwrap(Effect.as(here(), book.read(...args))),
+    wait: (...args) => Effect.andThen(here(), book.wait(...args)).pipe(Effect.tap(() => here())),
+    transaction: (step) =>
+      Effect.suspend(() => {
+        const saved: string[] = [];
+        return here().pipe(
+          Effect.andThen(
+            book.transaction((tx) => {
+              saved.length = 0;
+              return step({
+                ...tx,
+                append: (name, id, row) => {
+                  saved.push(row.type);
+                  return tx.append(name, id, row);
+                },
+              });
+            }),
+          ),
+          Effect.tap(() => Effect.forEach(saved, (type) => here("after " + type))),
+        );
+      }),
+  });
+
+/** What the plan says a job's home is called: SHA-256 of the job's key. */
+export const homeOf = ({ start, work }: Pick<Origin, "start" | "work">) => {
+  const { starter, room, agent, role, job } = work;
+  const digest = createHash("sha256")
+    .update(JSON.stringify([start, starter, room, agent, role, job]))
+    .digest("hex");
+  return { digest, folder: "/session/" + digest, name: "kalfa-" + digest.slice(0, 32) };
+};
+
+const small = { bytes: 10_000, time: Duration.seconds(5) };
+/** Writes one file of a stand-in home, over standard input. */
+export const put = (home: Mac.SessionHome, name: string, text: string) =>
+  home.read(["put", name], small, Stream.make(new TextEncoder().encode(text)));
+export const said = <E>(home: Mac.SessionHome<E>, ...args: readonly [string, ...string[]]) =>
+  home.read(args, small).pipe(Effect.map((bytes) => new TextDecoder().decode(bytes)));
 
 export const fixture = Effect.fnUntraced(function* (
   draw: Draw,
@@ -125,41 +173,64 @@ export const fixture = Effect.fnUntraced(function* (
   const senders = keys.map((k) => Option.getOrThrow(membership.sender(k)));
   const local = yield* memory();
   const roles = ["builder", "planner", "reviewer"];
+  /** How a harness answers a prompt when the law gives it no script of its own. */
+  const answers = { prompt: (wire: Wire, _text: string): void => wire.respond(normal) };
+  /** Known once the agent has started, which is before any prompt. */
+  let start: Origin["start"];
   const jobs = Array.from({ length: count }, (_, i) => {
     const n = draw.n + i;
-    const root = "/draft-" + n;
-    const place: Mac.Place = {
-      project,
-      owner: human,
-      harness: "first",
-      uid: 501 + n,
-      setup: "worker-" + n,
-      folder: folder(root, n * 3),
-      objects: folder(root + "/.git/objects", n * 3 + 1),
-      home: folder("/home-" + n, n * 3 + 2),
-    };
-    const p = peer(n, script ?? [...handshake(n), normal, normal, normal]);
+    const wires: Wire[] = [];
+    const p: ReturnType<typeof peer> = peer(
+      n,
+      script ??
+        Array.from({ length: 40 }, () => (wire: Wire) => {
+          const { method, params } = p.calls.at(-1)!;
+          if (method === "initialize")
+            return wire.respond({
+              protocolVersion: 1,
+              agentCapabilities: { sessionCapabilities: { resume: {} } },
+            });
+          if (method !== "session/prompt") return wire.respond({ sessionId: p.remote });
+          wires.push(wire);
+          return answers.prompt(wire, Object(params).prompt[0].text);
+        }),
+    );
     const work = {
       agent: draw.id,
       starter: i === 4 ? human : other,
       room: "room/|:" + draw.text,
       role: roles[i] ?? "builder",
-      job: "job/|:" + draw.n + (i === 3 ? "/second" : ""),
+      job: "job/|:" + draw.n + (i < 3 || i === 4 ? "" : "/" + i),
     };
-    const disk = diskFor(place);
-    const after = { inspect: (): void => {} };
-    const row: Mac.Workers["rows"][number] = {
-      place,
-      harness: p.row,
-      inspect: (excluded) =>
-        inspectWith(disk.disk, disk.config, excluded).pipe(
-          Effect.tap(() => Effect.sync(after.inspect)),
-        ),
+    return {
+      p,
+      work,
+      wires,
+      get home() {
+        return homeOf({ start, work });
+      },
     };
-    return { p, work, place, row, after, ...disk };
   });
   const job = jobs[0]!;
-  const { work, place, p } = job;
+  const { work, p } = job;
+  const box = computer();
+  /** What the project puts into each home, how often, and whether an agent had been there. */
+  const fills: { readonly job: string; readonly found: string; readonly used: boolean }[] = [];
+  const signIns: { readonly origin: Origin; readonly owner: string }[] = [];
+  /** Each start of a harness: in which folder, and in whose container. */
+  const entered: { readonly folder: string; readonly name: string | undefined }[] = [];
+  const parts: {
+    fill: Mac.Sessions["fill"];
+    signIn: NonNullable<Mac.Sessions["harnesses"][string]["signIn"]>;
+    /** Runs as the harness starts. */
+    harness: Effect.Effect<void>;
+    at: Parameters<typeof box.process>[0];
+  } = {
+    fill: () => Effect.void,
+    signIn: () => Effect.void,
+    harness: Effect.void,
+    at: () => Effect.void,
+  };
   const origins = new Map<string, Origin>();
   const replies: Reply[] = [],
     errors: Cause.Cause<unknown>[] = [],
@@ -176,9 +247,7 @@ export const fixture = Effect.fnUntraced(function* (
     permissions: { _tag: "reject" } as Permissions,
   };
   const paid = paidBy();
-  const locate = (origin: Origin) =>
-    jobs.find((j) => Schema.toEquivalence(MacWork)(j.work, origin.work)) ?? job;
-  const callbacks: Parameters<typeof makeTurns<ReturnType<typeof target>, string>>[1] = {
+  const callbacks: Mac.Host<ReturnType<typeof target>, string> = {
     lookup: (input) =>
       Effect.suspend(() => {
         const origin = origins.get(input.reference);
@@ -189,7 +258,6 @@ export const fixture = Effect.fnUntraced(function* (
     authorize: (o, a) =>
       a === "start" && !grants.start ? new NoSession() : Effect.succeed(o.work),
     open: (o) => ({
-      folder: locate(o).place.folder.path,
       permissions: grants.permissions,
       declaration: target(opened?.name ?? o.work.role, opened?.input),
       caller: {
@@ -225,61 +293,162 @@ export const fixture = Effect.fnUntraced(function* (
     [human, [] as string[]],
   ]);
   const current = (o: Origin) => ({
-    refuse: (r: { readonly _tag: "access" | "separation" }) =>
+    refuse: (r: Parameters<Effect.Success<ReturnType<Mac.Sessions["current"]>>["refuse"]>[0]) =>
       Effect.sync(() => {
-        inbox.get(o.work.starter)!.push(r._tag);
-        refusals.push(r._tag);
+        const words = r._tag === "access" ? "access" : r.why;
+        inbox.get(o.work.starter)!.push(words);
+        refusals.push(words);
       }),
     origin: o,
     senders: [...contributors, senders[o.work.starter === other ? 1 : 0]!],
     owner: human,
     payer: human,
-    place: locate(o).place,
   });
   const contributors: Sender[] = [];
   const change: {
     current: (o: Origin) => ReturnType<typeof current>;
-    before?: (action: Parameters<Mac.Workers["current"]>[1]) => Effect.Effect<void>;
+    before?: (action: Parameters<Mac.Sessions["current"]>[1]) => Effect.Effect<void>;
   } = { current };
-  const workers: Mac.Workers = {
-    rows: jobs.map((j) => j.row),
-    storage: Effect.succeed(roots),
-    current: (o, action) =>
-      Effect.gen(function* () {
-        if (change.before) yield* change.before(action);
-        return change.current(o);
+  /** The sessions of one process on this computer. */
+  const sessionsOf = (process: ReturnType<typeof ending>): Mac.Sessions => {
+    const { here, gone } = process;
+    return {
+      containers: box.process(
+        (moment, name) =>
+          Effect.andThen(
+            here(moment),
+            Effect.suspend(() => parts.at!(moment, name)),
+          ),
+        gone,
+      ),
+      spec: { image, size: "1G" },
+      harnesses: {
+        first: {
+          harness: {
+            start: Effect.fnUntraced(function* (folder) {
+              const name = box.nameOf(yield* ChildProcessSpawner.ChildProcessSpawner);
+              yield* here("at the harness");
+              entered.push({ folder, name });
+              yield* Effect.suspend(() => parts.harness);
+              const found = jobs.find((j) => j.home.folder === folder) ?? job;
+              return yield* found.p.row.start(folder);
+            }),
+          },
+          signIn: Effect.fnUntraced(function* (home, who) {
+            signIns.push(who);
+            yield* here("in the sign-in");
+            yield* parts.signIn(home, who);
+            yield* here("after the sign-in");
+          }),
+        },
+      },
+      fill: Effect.fnUntraced(function* (o, home) {
+        const { name, folder } = homeOf(o);
+        fills.push({
+          job: o.work.job,
+          found: yield* said(home, "names"),
+          used: entered.some((one) => one.name === name),
+        });
+        yield* put(home, folder + "/first", "files of " + o.work.job);
+        yield* here("in fill");
+        yield* parts.fill(o, home);
+        yield* put(home, folder + "/second", "more files of " + o.work.job);
+        yield* here("after fill");
       }),
-    mayUse: (s) => Effect.sync(() => grants.room || s.actsFor === other),
+      current: (o, action) =>
+        Effect.gen(function* () {
+          yield* here(signIns.length ? "asked again" : "asked first");
+          if (change.before) yield* change.before(action);
+          return change.current(o);
+        }),
+      mayUse: (s) => Effect.sync(() => grants.room || s.actsFor === other),
+    };
   };
-  const connect = (book: Ledger["Service"] = local, pool = workers) =>
-    Mac.make(book, callbacks, pool).pipe(
+  const sessions = sessionsOf(ending(undefined));
+  const connect = (
+    book: Ledger["Service"] = local,
+    using: Partial<Mac.Sessions> = {},
+    host = callbacks,
+  ) =>
+    Mac.make(book, host, { ...sessions, ...using }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
   const host = yield* connect();
+  const route = { to: host, moved: Deferred.makeUnsafe<void>() };
+  /** One more process on the same computer and book, which gets what the agent asks from now on. It ends at its point. */
+  const life = Effect.fnUntraced(function* (at?: Point, own: Partial<typeof callbacks> = {}) {
+    const process = ending(at);
+    const scope = yield* Scope.make();
+    yield* Effect.addFinalizer(() => {
+      process.end();
+      return Effect.forkDetach(Scope.close(scope, Exit.void));
+    });
+    const { here } = process;
+    const next = yield* connect(seen(local, process), sessionsOf(process), {
+      ...callbacks,
+      ...own,
+      send: (receipt, message) => Effect.andThen(here(), callbacks.send(receipt, message)),
+      failure: (cause) => Effect.andThen(here(), callbacks.failure(cause)),
+      project: {
+        admit: (ask) => Effect.andThen(here(), callbacks.project.admit(ask)),
+        changed: callbacks.project.changed,
+        record: (report) => Effect.andThen(here(), callbacks.project.record(report)),
+      },
+    }).pipe(Scope.provide(scope));
+    route.to = next;
+    return {
+      host: next,
+      gone: process.gone,
+      /** The process ends here, wherever it is. */
+      end: () => process.end(),
+      /** The agent asks this process for everything again, as it does after a restart. */
+      moved: Effect.gen(function* () {
+        yield* Deferred.succeed(route.moved, undefined);
+        for (const op of calls) yield* next.provider.call(op);
+      }),
+    };
+  });
   const provider = Turns.of({
     ...host.provider,
     call: (op) =>
       Effect.suspend(() => {
         calls.push(op);
-        return host.provider.call(op);
+        const { to } = route;
+        const moved = Effect.suspend(() => (route.to === to ? Effect.never : Effect.void));
+        // An ended process never lets go of what it was doing, so nobody waits for it.
+        return Effect.flatMap(
+          Effect.forkDetach(to.provider.call(op), { startImmediately: true }),
+          (asked) =>
+            Effect.raceFirst(
+              Fiber.join(asked),
+              Deferred.await(route.moved).pipe(
+                Effect.andThen(moved),
+                Effect.andThen(Effect.suspend(() => route.to.provider.call(op))),
+              ),
+            ).pipe(Effect.onInterrupt(() => Fiber.interrupt(asked))),
+        );
       }),
+    retire: (id, how) => Effect.suspend(() => route.to.provider.retire(id, how)),
   });
   const summon = (agent: typeof draw.id) =>
     session
       .summon({ ...request, model: { typed: null, resolved: null } }, agent)
       .pipe(Effect.provideService(Turns, provider));
-  const { id: start } = yield* summon(draw.id);
+  start = (yield* summon(draw.id)).id;
   const origin = { start, work, caller: "caller-" + draw.n };
   const prompt = { _tag: "prompt" as const, text: "private-" + draw.n + draw.text };
-  const send = Effect.fnUntraced(function* (w = work, text = prompt.text) {
-    const o = { ...origin, work: w };
-    const data = yield* host.issue(o, { ...prompt, text });
+  const issue = Effect.fnUntraced(function* (w = work, text = prompt.text, from = origin) {
+    const o = { ...from, work: w };
+    const data = yield* route.to.issue(o, { ...prompt, text });
     origins.set(data.reference, o);
-    yield* process.send(address, { _tag: "prompt", data }, { id: data.reference });
     return data.reference;
   });
-  const finish = Effect.fnUntraced(function* (w = work, text = prompt.text) {
-    const ref = yield* send(w, text);
+  const deliver = (reference: string) =>
+    process.send(address, { _tag: "prompt", data: { reference } }, { id: reference });
+  const send = (...args: Parameters<typeof issue>) =>
+    Effect.tap(issue(...args), (reference) => deliver(reference));
+  const finish = Effect.fnUntraced(function* (w = work, text = prompt.text, from = origin) {
+    const ref = yield* send(w, text, from);
     yield* until(() => replies.some((r) => r.reference === ref) || errors.length > 0);
     return replies.find((r) => r.reference === ref);
   });
@@ -287,19 +456,27 @@ export const fixture = Effect.fnUntraced(function* (
     Effect.flatMap(Signed.make(Change.Revoked.make({ project, key }), first), members.submit);
   return {
     ...session,
-    workers,
+    sessions,
     callbacks,
     local,
     job,
     jobs,
     origin,
     work,
-    place,
+    box,
+    fills,
+    signIns,
+    entered,
+    parts,
+    answers,
+    life,
     p,
     prompt,
     paid,
     host,
     connect,
+    issue,
+    deliver,
     send,
     finish,
     replies,

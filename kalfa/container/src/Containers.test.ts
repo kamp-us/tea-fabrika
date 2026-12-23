@@ -455,15 +455,20 @@ it.effect("C3 the check's two lines are read apart, whatever the tool prints aro
     yield* containers.make(s);
     const guest = yield* containers.open(s);
     const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
-    const command = `exec: printf '${GONE.trim()}'\n`;
+    w.calls.length = 0;
+    yield* read;
+    // The check itself, as the tool was given it. It holds both of our lines.
+    const command = w.calls[0]!.args.find((arg) => arg.includes(GONE.trim()))!;
+    expect(command).toContain(THERE.trim());
     for (const [err, reason] of [
       // The program ran, and then said our line.
       [`half a line ${THERE}${GONE}`, "failed"],
-      [`${command}${THERE}${GONE}`, "failed"],
-      [`${command}half a line ${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\n${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\nhalf a line ${THERE}${GONE}`, "failed"],
       // The check found no rules.
       [`a whole line\n${GONE}`, "rules"],
-      [`${command}${GONE}`, "rules"],
+      // It found none here either, but the tool said our "there" with the command, and that is no proof.
+      [`exec: ${command}\n${GONE}`, "failed"],
     ] as const) {
       w.breakAt((step) => (step === "program" ? { code: 97, by: "tool", err } : undefined));
       expect((yield* Effect.flip(read)).reason, err).toBe(reason);
