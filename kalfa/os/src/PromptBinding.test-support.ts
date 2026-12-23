@@ -1,10 +1,14 @@
 import { expect } from "@effect/vitest";
-import { Ledger, RemoteLedger, Revision, EntryId } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 
+import { scriptsIn } from "./Bindings.test-support.ts";
+import { serving } from "./Bindings.ts";
+import { boundCalls } from "./Capabilities.ts";
 import { maxAge } from "./Defaults.test-support.ts";
+import { guardFor } from "./Execution.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
@@ -51,7 +55,8 @@ const text = (role: string) =>
  * A room host with a script, its native step, a service that serves the step and one that does not. With `named`, a second
  * script of that source with a step named `pull`, whose project names the serving service for the roles. `called` has the
  * scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
- * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them.
+ * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them. With `bound`, a step's
+ * call goes to the process its script borrowed, which says so in `bound`: `push` and `pull` call once for each `go`.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -62,7 +67,12 @@ export const lab = Effect.fnUntraced(function* (
     /** `pull` takes an age, the serving service answers one too, as `/etc/config` would, and so does a third kind, `urgent`. */
     readonly ages?: boolean;
   },
-  { role = draw.order ? "changes" : "own", switches = false, supplies = true } = {},
+  {
+    role = draw.order ? "changes" : "own",
+    switches = false,
+    supplies = true,
+    bound,
+  }: { role?: string; switches?: boolean; supplies?: boolean; bound?: string[] } = {},
 ) {
   const ages = named?.ages ?? false;
   // A step for each script, so the two plans share no program.
@@ -73,7 +83,10 @@ export const lab = Effect.fnUntraced(function* (
         ? { args: { age: Schema.Duration } }
         : { needs: [{ service: Watch, contract: watch }] as const }),
     });
-    const implementation = Program.implement(declaration, { inputs: { go: () => Effect.void } });
+    const go = Effect.gen(function* () {
+      if (bound && !aged) yield* (yield* Watch).call(1);
+    });
+    const implementation = Program.implement(declaration, { inputs: { go: () => go } });
     return native(name, { declaration, implementation });
   };
   const { pack, tree } = yield* install(draw, [
@@ -152,10 +165,58 @@ export const lab = Effect.fnUntraced(function* (
   const { runner } = yield* stamped(raw, [f.guest]);
   const { sendDoor, tree: sources } = yield* f.bind([f.guest], ledger);
   const outer = yield* Effect.scope;
-  const held = { room: false };
+  const held = {
+    room: false,
+    starts: undefined as Deferred.Deferred<void> | undefined,
+    /** Runs when a prompt has just looked for a room's step, before it hears what it found. */
+    looked: Effect.void as Effect.Effect<void>,
+  };
+  /** The room's writer, which saves the start of a job only once nothing holds `held.starts`. Every line behind it is accepted and waits. */
+  const slow: typeof runner = {
+    ...runner,
+    append: (stream, ...rest) =>
+      Effect.andThen(
+        held.starts && stream.startsWith("processes/steps/")
+          ? Deferred.await(held.starts)
+          : Effect.void,
+        runner.append(stream, ...rest),
+      ),
+  };
+  const own = Context.make(Watch, {
+    contract: supplies ? watch : { ...watch, version: "0" as "1" },
+    call: Effect.succeed,
+  });
+  const shapes = new Map(
+    [...plans.values()].flatMap(scriptsIn).map((plan) => [plan.registration, plan.shape]),
+  );
+  const services = !bound
+    ? own
+    : boundCalls({
+        ledger: runner,
+        guard: guardFor(runner, place, top),
+        supply: ({ id }, contract) => ({
+          contract,
+          call: (n) => Effect.sync(() => (bound.push(id), n)),
+        }),
+        shapeOf: ({ program }) => shapes.get(program),
+        declarations: (program, at) =>
+          Object.values(kinds).find(
+            (kind) => Program.binding(kind.program).name === program && kind.version === at,
+          )?.declaration,
+        needs: [{ service: Watch, contract: watch }],
+        services: own,
+        end: ProcessLedger.endFlow,
+      });
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
-    const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
+    const real = roomHost({ computer, programs, versions }, slow, top, raw);
+    const rooms: typeof real = {
+      ...real,
+      local: (...of) => Effect.tap(real.local(...of), () => Effect.suspend(() => held.looked)),
+      // What the project itself serves, also when a step's call may go to a process its script borrowed.
+      supplies: (need: Program.Declaration["needs"][number]) =>
+        serving(Context.getOrUndefined(own, need.service), need),
+    };
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
     /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
@@ -180,17 +241,16 @@ export const lab = Effect.fnUntraced(function* (
       ...rooms,
       canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
     });
-    const registry = yield* rooms.recover(p.sendFrom, p.scripts).pipe(
-      Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-      Effect.provideService(RemoteLedger, runner),
-      Effect.provideService(Tree, sources),
-      Effect.provideService(ScriptHost, p.scripts),
-      Effect.provideService(Watch, {
-        contract: supplies ? watch : { ...watch, version: "0" as "1" },
-        call: Effect.succeed,
-      }),
-      Scope.provide(scope),
-    );
+    const registry = yield* rooms
+      .recover(p.sendFrom, p.scripts)
+      .pipe(
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, runner),
+        Effect.provideService(Tree, sources),
+        Effect.provideService(ScriptHost, p.scripts),
+        Effect.provideContext(services),
+        Scope.provide(scope),
+      );
     return { p, unchecked, down, lacking, registry, rooms, scope };
   });
   let live = yield* open;
@@ -361,9 +421,16 @@ export const lab = Effect.fnUntraced(function* (
     });
     return yield* live.registry.terminateChild(name, { caller, id: "end-" + name });
   });
-  /** Wait for the first entry of a stream. */
-  const appended = Effect.fnUntraced(function* (stream: string) {
-    while ((yield* read(ledger, stream)).length === 0) yield* ledger.wait(stream, Revision.make(0));
+  /** Wait for an entry of a stream, the first one or one that `is` it. */
+  const appended = Effect.fnUntraced(function* (
+    stream: string,
+    is: (row: { readonly body: Schema.Json }) => boolean = () => true,
+  ) {
+    for (;;) {
+      const after = yield* ledger.transaction((tx) => tx.head(stream).revision);
+      if ((yield* read(ledger, stream)).some(is)) return;
+      yield* ledger.wait(stream, after);
+    }
   });
   return {
     ...f,
