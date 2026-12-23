@@ -491,7 +491,8 @@ it.effect(
 );
 
 // The project's own `check_after_land`, over the same steps. Every row expects the whole list of requests, so `c1` is checked once in all and
-// the last request is the check of `m1`. Plants, which the checker takes: `@job: done` to `@after.observe` or `done!`; `@after: failed` to `done!`.
+// the last request is the check of `m1`. Plants, which the checker takes: `@job: done` to `@after.observe` or `done!`; `@after: unchecked` to
+// `done!`.
 const landsThenChecks: readonly Beat[] = [
   ...written,
   ...checked("c1"),
