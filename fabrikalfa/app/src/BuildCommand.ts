@@ -44,6 +44,16 @@ const sayingLogs = (line: Line) =>
       if (typeof say === "string" && !more.length) Effect.runSync(line("waiting", { say }));
     }),
   ]);
+/** What the build host gives to its containers, from the settings of the project in this folder. */
+export const containerOptions = (settings: string) =>
+  containers.pipe(
+    Effect.provide(SettingGroup.layer(containers, { version: "0.0.0", repo: settings })),
+    Effect.mapError(settingsRefused),
+    Effect.map(({ stopWait, ...container }) => ({
+      ...container,
+      stopWait: Schema.decodeSync(Schema.DurationFromString)(stopWait),
+    })),
+  );
 const placeOf = ({ settings, git }: ApprovedPlace) => ({
   settings,
   git,
@@ -82,15 +92,11 @@ export const buildProcess: ProjectProcess = {
           SettingsError: (error) => Effect.fail(settingsRefused(error)),
         }),
       );
-      const { stopWait, ...container } = yield* containers.pipe(
-        Effect.provide(SettingGroup.layer(containers, { version: "0.0.0", repo: place.settings })),
-        Effect.mapError(settingsRefused),
-      );
+      const container = yield* containerOptions(place.settings);
       yield* gitOf(place, Worktree.PATH);
       const runner = yield* Layer.build(
         Builds.containerRunner({
           ...container,
-          stopWait: Schema.decodeSync(Schema.DurationFromString)(stopWait),
           builds: place.builds,
           gitDirectory: place.git,
         }),
