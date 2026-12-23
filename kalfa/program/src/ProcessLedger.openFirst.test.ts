@@ -1,4 +1,4 @@
-// O1 to O8: what an open waits for. It waits until everything of a restored process's own was read and checked, and never for the world
+// O1 to O9: what an open waits for. It waits until everything of a restored process's own was read and checked, and never for the world
 // outside, so a step or an init that was cut goes on after the open. Every law runs on `@kalfa/ledger/memory`, and moves the clock only
 // where it says so: an open that waits for a host never ends here.
 import { expect, it } from "@effect/vitest";
@@ -395,7 +395,7 @@ it.effect.prop(
   depth,
 );
 
-// O4. Plant: leave the registration of a process that a stop ended.
+// O4. Plant: keep a process that was stopped as one whose host was in trouble.
 for (const how of ["terminateChild", "stop", "kill"] as const)
   it.effect.prop(
     `O4 property: ${how} ends a restored process for good while it waits for its host`,
@@ -682,3 +682,34 @@ for (const then of [
     },
     depth,
   );
+
+// O9. Plant: report also when another registry opened the journal again.
+it.effect.prop(
+  "O9 property: a close, a stop, a kill and another registry that takes the process over are no fault, and nothing is reported",
+  { wait: pick(waits), supervised: both, how: pick(["close", "stop", "kill", "taken over"]) },
+  ({ wait, supervised, how }) => {
+    const { heard, reporter } = hearing();
+    return Effect.gen(function* () {
+      const d = desk(wait, supervised);
+      const w = yield* worldOf(d);
+      yield* cut(w, d, wait);
+      const life = yield* opens(w.open);
+      yield* waiting(life, d, wait);
+      if (how === "close") yield* life.close;
+      else if (how === "taken over") {
+        const next = yield* opens(w.open);
+        yield* d.up;
+        yield* untilEffect(next.p.whereis(name), Option.isSome, "it goes on there");
+        yield* settle();
+      } else {
+        const ending = yield* Effect.forkScoped((yield* w.decide(name)).carry(how));
+        yield* settle();
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(ending);
+      }
+      yield* settle();
+      expect(heard).toEqual([]);
+    }).pipe(run, Effect.scoped, Effect.provide(reporter));
+  },
+  depth,
+);

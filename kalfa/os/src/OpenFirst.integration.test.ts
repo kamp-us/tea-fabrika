@@ -201,7 +201,7 @@ const eventually = <A, E, R>(look: Effect.Effect<A, E, R>, good: (value: A) => b
     return value;
   });
 
-// OF2. Plant: wait in `restore` until the process is ready; or, for its own fault, save no end.
+// OF2. Plants: wait in `restore` until the process is ready; or spare the process its own fault, as if its host were in trouble.
 for (const then of ["the host answers", "the program's own code fails"] as const)
   it.live.prop(
     `OF2 property: the job list says a restored job still works while its step waits for the host, and what became of it once ${then}`,
@@ -237,7 +237,7 @@ for (const then of ["the host answers", "the program's own code fails"] as const
     few,
   );
 
-// OF3. Plant: wait in `restore` until the process is ready; or have a deploy ask `whereis` for the line's process.
+// OF3. Plant: wait in `restore` until the process is ready.
 for (const how of ["silent", "unavailable"] as const)
   for (const version of ["the same version", "another version"] as const)
     it.live.prop(
@@ -283,7 +283,7 @@ for (const how of ["silent", "unavailable"] as const)
       few,
     );
 
-// OF4. Plant: do not say the death of a restored life, and its row still shows a life here.
+// OF4. Plant: save an end for a process that died of its host's trouble, and its row says that it ended.
 it.live.prop(
   "OF4 property: a restored job that dies of its host's trouble after the open shows no life here in the job list, as a job that dies of it while it runs does",
   draws,
