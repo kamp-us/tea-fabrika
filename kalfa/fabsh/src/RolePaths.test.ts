@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
 import { Arbitrary, Result, Schema } from "effect";
 
-import { checkPaths, checkScript, inspectScript, type ScriptFile } from "./index.ts";
+import { checkPaths, checkScript, inspectScript, linesWith, type ScriptFile } from "./index.ts";
 import { checks, from, identifier, integer, refusal, success } from "./Line.test-support.ts";
 
 const blank = {
@@ -474,7 +474,7 @@ it("joint scenario: two endings of one event clash, or do not, whether or not th
 });
 // Plants: judge a script by its own lines alone, and look one call down and no further.
 it.prop(
-  "joint no script with an open line, in it or in a script it calls at any depth, is judged by its loops, its fix or its rounds, and the same one without is",
+  "joint no script with a line that nobody filled, in it or in a script it calls at any depth, is judged by its loops, its fix or its rounds, and the same one without is",
   { depth: integer(0, 3), shape: from("loop", "fix", "neither"), open: from("yes", "no") },
   ({ depth, shape, open }) => {
     /** The top script has the shape, and the deepest one has the open line. Each calls the one below it. */
@@ -561,7 +561,7 @@ worker as w
     file.source.split("\n").filter((line) => line.startsWith("@x")),
   );
 });
-it("joint scenario: a script that calls one with an open line loads, whether or not its `with` gives the role a program", () => {
+it("joint scenario: a script that calls one with an open line loads, and nobody has filled that line until a step does", () => {
   const reader = nested(
     script(
       "reader",
@@ -569,19 +569,73 @@ it("joint scenario: a script that calls one with an open line loads, whether or 
       [pick(sink)],
     ),
   );
-  for (const call of [
-    "reader as r",
-    "use @x\nreader with { a: @x } as r",
-    "worker as p\nreader with { a: @p } as r\n@p: edited -> heard",
-  ]) {
-    const { open, paths } = success(
+  for (const [call, left] of [
+    ["reader as r", 1],
+    ["use @x\nreader with { a: @x } as r", 1],
+    ["worker as p\nreader with { a: @p } as r\n@p: edited -> heard", 0],
+  ] as const) {
+    const { open, paths, worstCase } = success(
       inspectScript(script("host", "from . use reader, worker\n" + call, [reader, pick(worker)])),
     );
     // The line stays the called script's own.
     expect(open, call).toEqual([]);
-    expect(paths.slots.flatMap(({ paths }) => paths?.open ?? [])).toHaveLength(1);
+    expect(paths.slots.flatMap(({ paths }) => paths?.open ?? [])).toHaveLength(left);
+    expect(worstCase, call).toEqual(left ? unknown : { _tag: "known", rounds: 0 });
   }
 });
+const link = "@a: edited -> @b.edit { notes: commit }";
+// Plants: look for an open line and not for one that nobody filled; look only one call down; judge the called script's lines with another step.
+for (const [fills, code] of [
+  ["one step for both roles", "cycle"],
+  ["a step for each role", undefined],
+] as const)
+  for (const left of ["no role", "a role of the caller", "a role of the called script"] as const)
+    it.prop(
+      `joint a script whose own steps fill what its lines name is judged when it loads, however far down the line is, and one that leaves a role open is \`unknown\` until a start fills that too: ${fills}, ${left} left open`,
+      { depth: integer(0, 3), twice: from("no", "yes") },
+      ({ depth, twice }) => {
+        const named = left === "a role of the called script" ? ["a", "b", "c"] : ["a", "b"];
+        const uses = named.map((role) => `use @${role}\n`).join("");
+        const own = named.length > 2 ? "\nsink as s\n@c: edited -> @s.edit { notes: commit }" : "";
+        let below = nested(script("leaf", `from . use sink\n${uses}${link}${own}`, [pick(sink)]));
+        // Each of these only hands its roles on.
+        for (let level = 0; level < depth; level++) {
+          const { name } = below.declaration;
+          const hands = named.map((role) => `${role}: @${role}`).join(", ");
+          const source = `from . use ${name}\n${uses}${name} with { ${hands} } as i`;
+          below = nested(script("hands" + level, source, [below]));
+        }
+        const { name } = below.declaration;
+        const b = code ? "p" : "q";
+        const call = (as: string) =>
+          `${name} with { a: @p, b: @${b}${named.length > 2 ? ", c: @x" : ""} } as ${as}\n`;
+        const top = script(
+          "top",
+          `from . use ${name}, worker, sink
+${left === "no role" ? "" : "use @x\n"}worker as p
+worker as q
+sink as t
+${call("i")}${twice === "yes" ? call("j") : ""}@p: edited -> seen
+@q: edited -> seen
+${left === "a role of the caller" ? "@x: edited -> @t.edit { notes: commit }" : ""}`,
+          [below, pick(worker), pick(sink)],
+        );
+        const loaded = inspectScript(top);
+        if (left === "no role") {
+          if (code) expect(refusal(loaded).code).toBe(code);
+          else expect(success(loaded).worstCase).toEqual({ _tag: "known", rounds: 0 });
+          return;
+        }
+        const { worstCase, paths } = success(loaded);
+        expect(worstCase).toEqual(unknown);
+        // A start says which process `@x` is, and then the whole job can be judged.
+        const lines = success(linesWith(paths, new Map([["x", pick(worker)]])));
+        const judged = checkPaths(lines, { bindings: new Map([["x", "outside"]]) });
+        if (code) expect(refusal(judged).code).toBe(code);
+        else expect(success(judged).worstCase).toEqual({ _tag: "known", rounds: 0 });
+      },
+      checks,
+    );
 it("joint a shadowed actor role leaves an owned fix reachable and a disconnected fix refused", () => {
   const child = nested(
     script(
