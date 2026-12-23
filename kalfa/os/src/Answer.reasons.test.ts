@@ -90,7 +90,7 @@ it.effect.prop(
       absent.program = "/packs/sample/deliver";
       yield* blocks(...version("deliver"));
       absent.program = "/packs/sample/land";
-      yield* refuses(ada.ask(fix), ...version("t7"));
+      yield* refuses(ada.answer(fix, id), ...version("t7"));
       delete absent.program;
       yield* f.report(to, 1, "failed", "c5");
       yield* refuses(
@@ -123,27 +123,27 @@ it.effect.prop(
     Effect.gen(function* () {
       const land = asks + "\n@builder: ended -> gone";
       const f = yield* answers(draw, { files: { land }, work: { description: "" } });
-      const { ada, noor, to } = f;
+      const { ada, to } = f;
       yield* f.report(to, 1, "failed", "c4");
       const { id } = yield* ada.question(fix);
       expect(f.verdicts.at(-1)).toMatchObject({
         blocked: { _tag: "undescribed", step: "builder", input: "fix" },
       });
       expect(yield* ada.answer(fix, id)).toMatchObject({ _tag: "confirmationRequired" });
-      const ended = Effect.fnUntraced(function* (job: typeof to, who: string) {
-        yield* f.settle(f.released(job), Boolean, "the end of " + who);
-        yield* f.quiet;
+      const ended = Effect.fnUntraced(function* (id: string, who: string) {
         expect(yield* ada.answer(fix, id)).toMatchObject({
           fault: { explanation: who + " ended. Your notes weren't sent." },
         });
         expect(f.verdicts.at(-1)).toMatchObject({ why: { _tag: "ended", who } });
       });
       const builder = yield* f.child(to, 0);
-      const deliver = yield* f.child(to, 2);
       yield* ada.submit(builder, "end", { _tag: "end", data: {} });
-      yield* ended(builder, "builder");
-      yield* noor.submit(deliver, "land", { _tag: "ready", data: { commit: "land" } });
-      yield* ended(to, "@t7");
+      yield* f.settle(f.released(builder), Boolean, "the end of the builder");
+      yield* f.quiet;
+      yield* ended(id, "builder");
+      // An id that an earlier job of this name gave out. That job is what ended.
+      const earlier = "0".repeat(8) + id.slice(8);
+      yield* ended(earlier, "@t7");
     }).pipe(Effect.scoped),
   depth,
 );
