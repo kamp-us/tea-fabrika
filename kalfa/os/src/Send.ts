@@ -1249,7 +1249,9 @@ export function commands(
         const found = Option.getOrUndefined(yield* fate);
         if (found?.answered === undefined && found?.refused === undefined) return;
       }
-      yield* put(to, idOf(last + 1), namedWake, chain);
+      // It ended just now, or it is a program that takes no such message.
+      if ((yield* put(to, idOf(last + 1), namedWake, chain)) === "gone")
+        return yield* failure("denied");
     },
     Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
