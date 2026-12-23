@@ -214,7 +214,7 @@ const stuck = Object.entries(STUCK).flatMap(([why, places]) =>
         ),
   ),
 );
-// Plants: fail on any end without its request; take a refused write for one that was asked.
+// Plants: fail on any end without its request; fail on one that is not `refused`; leave out a builder whose edit is stuck.
 it.effect.each(stuck)(
   "V6 an edit that ends as $why ($what, $place) hides no other builder and stops no review, beside a good edit of $of",
   ({ why, place, way, ticket }) =>
@@ -250,7 +250,7 @@ it.effect.each(stuck)(
     }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
 );
 
-// Plant: fail on a check's row, as one without its request.
+// Plant: take a check's row for an accepted edit.
 // Only the first ticket can be reworded here, so `moved` is there alone.
 it.effect.each(
   [undefined, ...(Object.keys(FAILED) as (keyof typeof FAILED)[])].flatMap((why) =>

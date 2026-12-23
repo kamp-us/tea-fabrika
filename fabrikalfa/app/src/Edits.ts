@@ -252,7 +252,8 @@ export const buildersOf = (tx: View, project: Checked["project"]) =>
   Result.gen(function* () {
     const { asked, ended } = yield* saved(tx, project);
     const requests = new Set<string>(asked.map(({ request }) => request));
-    if ([...ended.keys()].some((request) => !requests.has(request)))
+    // A stuck one without its request was refused before anyone was asked, so it has no builder.
+    if ([...ended.values()].some((end) => Row.guards.accepted(end) && !requests.has(end.request)))
       return yield* Result.fail(unavailable("an edit without its request"));
     return asked.map(({ request, agent, ticket }) => {
       const end = ended.get(request);
