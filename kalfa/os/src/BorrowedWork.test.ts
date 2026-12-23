@@ -152,7 +152,8 @@ for (const [name, shape] of Object.entries(shapes))
           for (const left of [0, 1, 10, 100, 1000, Math.floor(most / 2), most - 1]) {
             const short = yield* ask(left);
             expect(short.code, where).toBe("size");
-            expect(short.reads, where).toBeLessThanOrEqual(left + 1);
+            // However deep it is, a read takes its part of this one budget.
+            expect(short.reads, where + " " + left).toBeLessThanOrEqual(1 + left / 100);
           }
         }
         if (apart) return;
