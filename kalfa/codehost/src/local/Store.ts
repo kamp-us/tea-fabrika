@@ -18,7 +18,7 @@ import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as Check from "../Check.ts";
 import { AlreadyOpen, HostUnavailable, HostUnreadable } from "../Errors.ts";
-import type { HostAccount } from "../HostAccount.ts";
+import { HostAccount } from "../HostAccount.ts";
 import * as RefRule from "../RefRule.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import * as Review from "../Review.ts";
@@ -98,19 +98,40 @@ const RuleRow = Schema.Struct({
 
 const entryFields = { entry: ChangeRequest.QueueEntry, terms: RefRule.Terms };
 
+/** Who asked for an entry to be taken out, and under which request. */
+const takerFields = { request: Schema.NonEmptyString, account: HostAccount };
+
 /**
- * Schema for a stored queue entry with the terms its ask came with: waiting; on its way, with the merge commit made of it and the target
- * commit that one is on; or merged, kept so the host still knows which commit it merged and answers the same request the same.
+ * Schema for a stored queue entry. Three kinds hold the terms its ask came with: waiting; on its way, with the merge commit made of it and
+ * the target commit that one is on, and with who asked to take it out meanwhile; or merged, kept so the host still knows which commit it
+ * merged and answers the same request the same. One that was taken out is kept so its request makes no entry again. It names who did it, or
+ * nulls when nobody knows.
  *
  * @category models
  */
 export const EntryRow = Schema.Union([
   Schema.TaggedStruct("Queued", entryFields),
-  Schema.TaggedStruct("Merging", { ...entryFields, as: CommitId, onto: CommitId }),
+  Schema.TaggedStruct("Merging", {
+    ...entryFields,
+    as: CommitId,
+    onto: CommitId,
+    leaving: Schema.optionalKey(Schema.Struct(takerFields)),
+  }),
   Schema.TaggedStruct("Merged", { ...entryFields, as: CommitId }),
+  Schema.TaggedStruct("Withdrawn", {
+    entry: ChangeRequest.QueueEntry,
+    request: Schema.NullOr(takerFields.request),
+    account: Schema.NullOr(takerFields.account),
+  }),
 ]);
 
 export type EntryRow = typeof EntryRow.Type;
+
+/** An entry still in the queue: neither merged nor taken out. */
+export type WaitingRow = Extract<EntryRow, { readonly _tag: "Queued" | "Merging" }>;
+
+export const isWaiting = (row: EntryRow): row is WaitingRow =>
+  row._tag === "Queued" || row._tag === "Merging";
 
 /** A stored row is not a row of its key: a throw inside a transaction that rolls it back and reads as `HostUnreadable`. */
 class Unreadable extends Error {}
@@ -344,7 +365,7 @@ export const open = (database: Database) => {
         ),
         entryAt,
       ),
-    /** Every entry of a repository, merged ones too, oldest first. */
+    /** Every entry of a repository, merged and taken out ones too, oldest first. */
     entries: (repository: RepositoryPath) =>
       run(
         "SELECT request, repository, number, row FROM queue_entries WHERE repository = ? ORDER BY position",
@@ -448,7 +469,7 @@ export const open = (database: Database) => {
           ]);
         }),
       ),
-    /** Every entry of a repository, merged ones too, oldest first. */
+    /** Every entry of a repository, merged and taken out ones too, oldest first. */
     entries: (repository: RepositoryPath) => sql(() => rows.entries(repository)),
     /** Sets the check of its name on a repository's commit: the one there before goes, and this one is the last set. */
     putCheck: (repository: RepositoryPath, commit: CommitId, check: Check.Check) =>
