@@ -11,6 +11,7 @@ import { SecureRandom } from "effect/crypto";
 
 import * as Mac from "./mac.ts";
 import { apart, minute } from "./MacApart.test-support.ts";
+import { peer } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { Turns } from "./program.ts";
 import { reach } from "./ProgramTurn.test-support.ts";
@@ -220,6 +221,71 @@ it.effect.prop(
       });
       expect(f.messages).toHaveLength(draw.gone === "the first" ? 1 : 0);
       expect(f.p.started).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A14 a session is not opened again when its agent goes down right after the project said yes",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* apart(draw);
+      const reference = yield* f.send();
+      yield* minute;
+      expect(f.answers(reference)).toEqual(["ended"]);
+      yield* f.provider.retire(f.origin.start, "kill");
+      const next = peer(draw.n, [
+        { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
+        {},
+      ]);
+      const cold = yield* f.connect(f.local, { harnesses: { first: { harness: next.row } } });
+      // It is down for this one question alone, so no other check can say the no.
+      let yes = false;
+      let down = 0;
+      f.door.lost = ({ what, action }) => {
+        f.door.up = !(yes && what === "summoned");
+        if (!f.door.up) down++;
+        yes = action === "reopen";
+        return undefined;
+      };
+      expect(yield* Effect.flip(cold.reopen(f.origin, reference))).toMatchObject({
+        _tag: "NoSession",
+      });
+      expect(down).toBe(1);
+      expect(next.started).toEqual([]);
+      f.door.lost = undefined;
+      f.door.up = true;
+      yield* cold.reopen(f.origin, reference);
+      expect(next.started).toEqual([f.job.home.folder]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A15 a program of another kind under the agent's name does not make the agent up",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* apart(draw);
+      const lifeUnder = (program: string) =>
+        Mac.projectSide({
+          current: () => Effect.die("not asked"),
+          mayUse: () => Effect.succeed(true),
+        }).pipe(
+          Effect.flatMap((side) => side.summoned({ agent: draw.id })),
+          Effect.map((one) => Option.getOrThrow(one).life),
+          Effect.provideService(Process, {
+            ...f.process,
+            whereis: (name) =>
+              Effect.map(
+                f.process.whereis(name),
+                Option.map((live) => ({ ...live, program })),
+              ),
+          }),
+        );
+      expect(yield* lifeUnder("agent")).toBe("up");
+      expect(yield* lifeUnder("agent" + draw.n)).toBe("down");
     }).pipe(Effect.provide(services)),
   runs,
 );
