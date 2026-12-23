@@ -1078,6 +1078,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (passing(error)) return yield* error;
     yield* host.failure(Cause.fail(error));
   });
+  /** Whether a request that is over used its session. A prompt refused before it had one leaves the session for the next. */
+  const spentOn = Effect.fnUntraced(function* (
+    b: Binding,
+    how: typeof Reply.Type.outcome | "denied",
+  ) {
+    if (how === "denied") return false;
+    return (
+      how !== "refused" || b.request._tag !== "prompt" || (yield* log.session(b)) !== undefined
+    );
+  });
   // One turn at a time per start, in the order its requests came in. A request that waits, or whose
   // turn is unknown, holds its own job and no other.
   const drain = Effect.fnUntraced(function* (
@@ -1104,7 +1114,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
           const { _tag, ...to } = b.request;
           selection = { ...selection, ...to };
         }
-        prior.add(name);
+        if (yield* spentOn(b, receipt.outcome)) prior.add(name);
         if (again?.has("retry") && owed.has(reference)) {
           const saved = yield* receiptOf(reference).pipe(Effect.option);
           if (Option.isSome(saved) && saved.value) yield* send(state, saved.value, false);
@@ -1152,7 +1162,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         const { _tag, ...to } = b.request;
         selection = { ...selection, ...to };
       }
-      if (done?.outcome !== "denied") prior.add(name);
+      if (!done || (yield* spentOn(b, done.outcome))) prior.add(name);
     }
   });
   /** Look again at what was held for these reasons, once however often it is asked. */
