@@ -592,6 +592,27 @@ for (const moment of ["none", "before", "after"] as const)
     depth,
   );
 
+// Plant: tell each receipt the provider saved.
+it.effect(
+  "S6 a second receipt for a change that is already confirmed changes nothing and is not told",
+  () =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      const owed = yield* b.file();
+      const update = updateFor(owed);
+      const app = yield* b.open();
+      yield* tick;
+      const receipt = yield* b.apply(app, update);
+      yield* tick;
+      const second = { ...receipt, id: "second" };
+      yield* b.answer(update, { _tag: "applied", receipt: second });
+      yield* app.confirm(update, second);
+      yield* tick;
+      expect(yield* b.events("log")).toMatchObject([{ name: "confirmed" }]);
+      expect(yield* b.standing(owed.id)).toEqual({ _tag: "confirmed", update, receipt });
+    }).pipe(Effect.scoped),
+);
+
 // Plant: check the provider before the step's own saved row.
 it.effect(
   "S6 a confirmation that was saved is told as confirmed, though the step runs again under another provider",
