@@ -9,12 +9,28 @@ It needs Python 3.13 and nothing else. Fetching a new day also needs `gh`, `jq` 
 ```sh
 python3 test_sim.py                # 11 small cases with known answers
 python3 test_adapt.py              # a made-up day, written out, read back and replayed: each pair must agree
+python3 test_window.py             # the evening replay, and the order inside one machine
 python3 policies.py burst pol 12   # one window, every option, the mean of 12 random draws
 python3 policies.py burst pol 12 now noready              # only these options
 python3 policies.py burst sens 6 now noready mut3         # slower jobs, fewer machines, random order
 ```
 
 The windows are `burst` (05:00 to 06:30 UTC), `night` (02:30 to 04:30), `busy` (07:00 to 09:30) and `day` (05:00 to 13:50). They are written in `WIN` in `policies.py`. `night` replays that night with today's rule of 5 mutation places, so compare its options with `now`, not with `REAL`. The posted numbers use 12 draws, 3 for `day` and 6 for `sens`.
+
+## The second round: hours the model had not seen
+
+The rule and the windows were [locked first](https://github.com/kamp-us/tea-fabrika/issues/4738#issuecomment-8012419019). Both windows are on 23 December, after the plain tests of `kalfa/os` were split.
+
+```sh
+export DATA=2026-12-23-evening
+python3 score.py 20:30 22:00 40          # the burst: real, replay, error, then each option against today's rules
+python3 score.py 19:00 20:00 40          # the quiet window
+python3 inner.py                         # main's full run from the inside: two tasks at once on one machine
+```
+
+`score.py` gives the mean of 40 paired draws and the middle 95% of them. `*` marks a mean that is better by more than the replay's own error, `!` one that is worse by more than chance. A `*` beside a range that holds zero is not a saving. The waits of a free machine stay those of the morning file.
+
+`inner` needs `data/2026-12-23-evening-tasks.json`: package, task, start and length in seconds of each test task in four of main's full runs, read from their logs with [this reader](https://github.com/kamp-us/tea-fabrika/issues/4738#issuecomment-8011422526). An empty start means a replayed task. It gives the longest task the first place, by the times of the full run before it.
 
 ## The options
 
@@ -29,6 +45,7 @@ The windows are `burst` (05:00 to 06:30 UTC), `night` (02:30 to 04:30), `busy` (
 | `par2`               | at most 2 test jobs at once in one pull request run        |
 | `longrun`, `longall` | longest job first, inside a run or everywhere              |
 | `queuefirst`         | the merge queue always goes first. GitHub cannot do this   |
+| `inner`              | main's full run: longest task first inside each machine    |
 | `now nolimit`        | today's rules with 1000 machines                           |
 
 ## The columns
@@ -51,6 +68,8 @@ Minutes, as p50/p95 where there are two. `pr` is pull request checks, `q` the qu
 | `unc`               | age of the oldest merge that no finished full run covers                                           |
 
 ## The data
+
+`data/2026-12-23-evening.json` holds 517 runs and 1635 jobs, with jobs from 17:00 to 23:08. A job still running then ends at that time, with the result `open`.
 
 `data/2026-12-23.json` holds 1523 runs and 4536 jobs from Actions history. Run ids, commits, branch names and pull request numbers are replaced. A pull request's new number equals the old one modulo 30, since the mutation places go by it. Times are UTC seconds. It names no person.
 
@@ -84,4 +103,6 @@ Start two hours or more before the first window, and end an hour and a half afte
 | `compare.py`           | the options, and which run follows from which   |
 | `measure.py`           | the numbers, the same way for both              |
 | `policies.py`          | the table                                       |
+| `score.py`             | the options by the locked rule                  |
+| `inner.py`             | the order of tasks inside one machine           |
 | `clean.py`, `fetch.sh` | a new day                                       |

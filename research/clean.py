@@ -26,6 +26,7 @@ def rows(raw):
         if r['event'] == 'merge_group': pr = int(re.search(r'/pr-(\d+)-', r['head_branch'])[1])
         RR.append(dict(id=rid, wf=r['name'], event=r['event'], sha=r['head_sha'], branch=r['head_branch'], pr=pr, created=t,
                        ended=ts(r['updated_at']), result=r['conclusion'] or 'open', att=1))
+    read = max(ts(j['completed_at']) or 0 for v in by.values() for j in v)     # a job still running when it was read ends there, as 'open'
     base = {r['id']: r for r in RR}
     for (rid, att), v in by.items():
         if rid not in base: continue
@@ -39,7 +40,7 @@ def rows(raw):
         for j in real:
             c, s = T(j, 'created_at'), T(j, 'started_at')
             if att == 1 and s is not None and s < c: c = s
-            JJ.append(dict(run=key, name=j['name'], created=c, started=s if j['runner_id'] else None, ended=T(j, 'completed_at'), result=j['conclusion'] or 'open'))
+            JJ.append(dict(run=key, name=j['name'], created=c, started=s if j['runner_id'] else None, ended=T(j, 'completed_at') or read, result=j['conclusion'] or 'open'))
     for r in RR:                             # the first try's own end and result
         if r['att'] == 1 and any((r['id'], a) in by for a in (2, 3)):
             v = by.get((r['id'], 1), [])

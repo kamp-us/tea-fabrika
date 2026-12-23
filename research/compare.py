@@ -1,5 +1,5 @@
 """Policies on one trace. link(): a merge group follows the pull request's verdict or an earlier group's; main's runs follow the group."""
-import copy, random
+import random, statistics as st
 from dataclasses import replace
 from sim import Sim; import adapt, measure
 
@@ -45,6 +45,10 @@ def policy(name, runs, closed):
     for part in name.split('+'):
         if part.startswith('mut'):       # mutation in n slots
             n = int(part[3:]); runs = [replace(r, jobs=[replace(j, group='mutation-slot-%d' % (int(r.info['pr']) % n)) for j in r.jobs]) if r.lane == 'mutation' else r for r in runs]
+        if part == 'inner':              # main's full run: longest task first inside each machine, by inner.py
+            import inner; left = inner.shorter(); mean = {l: st.mean(v for (_, m), v in left.items() if m == l) for l in ('test', 'integration')}
+            legs = {'tests (%s)' % l: l for l in mean}
+            runs = [replace(r, jobs=[replace(j, dur=j.dur * left.get((r.id, legs[j.id]), mean[legs[j.id]])) if j.id in legs else j for j in r.jobs]) if r.lane == 'full' else r for r in runs]
         if part.startswith('par'): k['runcaps'] = {'pr-tests': int(part[3:])}
         if part.startswith('bg'): k.setdefault('caps', {})['pr-tests'] = int(part[2:])
         if part == 'longrun':            # longest first inside each run
