@@ -54,19 +54,23 @@ const pushAt = (path: string, build = version(1)) =>
     },
     build,
   );
-const listenerAt = (path: string) =>
-  native(path, {
-    declaration: listener,
-    implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
-  });
+const listenerAt = (path: string, build = version(1)) =>
+  native(
+    path,
+    {
+      declaration: listener,
+      implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
+    },
+    build,
+  );
 const uses = "use @watcher\ninputs go p.go\npush with { changes: @watcher } as p";
 const files = [
   script("task", "from ./child use push\n" + uses),
   pushAt("child/push"),
-  listenerAt("other/listener"),
+  listenerAt("other/listener", version(77)),
 ];
 type Case = {
-  /** The one room somebody may not read: the inspected program's, its step's, or that of the program its `use` names. */
+  /** The one room somebody may not read: the inspected program's, its step's, or that of a program that could serve its role, which no answer names. */
   readonly hidden?: "task" | "push" | "listener";
   readonly reader?: "asker" | "other" | "both";
   /** Everyone reads `public`. Only the asker reads `closed`, and nobody reads `mute`, where the asker may still work. */
@@ -86,8 +90,8 @@ const cases: readonly Case[] = [
   { hidden: "push", reader: "other", lands: "mute", shown: false },
   { hidden: "push", reader: "asker", lands: "mute", shown: true },
   { hidden: "listener", reader: "both", lands: "public", shown: true },
-  { hidden: "listener", reader: "asker", lands: "public", shown: false },
-  { hidden: "listener", reader: "other", lands: "mute", shown: false },
+  { hidden: "listener", reader: "asker", lands: "public", shown: true },
+  { hidden: "listener", reader: "other", lands: "mute", shown: true },
 ];
 
 // I6. Plants: check only the person who asks, leave agents out, or leave out the room of any one program it names, and this is red.
@@ -143,6 +147,8 @@ it.effect.prop(
             name: "task",
             roles: [{ role: "watcher" }],
           });
+          for (const behind of [root + "/other/listener", version(77), secret])
+            if (hidden === "listener") expect(JSON.stringify([deps, help])).not.toContain(behind);
         } else {
           expect(deps).toEqual({ _tag: "refused", reason: "denied" });
           expect(help).toEqual({ _tag: "refused", reason: "denied" });
@@ -167,26 +173,27 @@ it.effect.prop(
 );
 
 const denied = { _tag: "refused", reason: "denied" };
-/** Take a person's or an agent's access to one room away and give it back. Each change alone decides the answer. */
+/** Take a person's or an agent's access to one room away and give it back. Each change alone decides the answer: `shown`, or `without` it. */
 const closing = Effect.fnUntraced(function* (
   f: Pick<Effect.Success<ReturnType<typeof lab>>, "grant" | "me" | "them" | "summon">,
   rooms: readonly string[],
   hidden: string,
   ask: Effect.Effect<unknown>,
   shown: unknown,
+  without: unknown = denied,
 ) {
   for (const at of rooms) for (const who of [f.me, f.them]) yield* f.grant(at, "reader", who);
   expect(yield* ask).toEqual(shown);
   for (const who of [f.me, f.them]) {
     yield* f.grant(hidden, "reader", who, "Delete");
-    expect(yield* ask, who).toEqual(denied);
+    expect(yield* ask, who).toEqual(without);
     yield* f.grant(hidden, "reader", who);
     expect(yield* ask, who).toEqual(shown);
   }
   // An agent reads the public room, but its person's access to a closed one does not reach it.
   const agent = `agent:${encodeURIComponent((yield* f.summon).id)}`;
   for (const at of rooms) if (at !== hidden) yield* f.grant(at, "agentReader", agent);
-  expect(yield* ask).toEqual(denied);
+  expect(yield* ask).toEqual(without);
   yield* f.grant(hidden, "agentReader", agent);
   expect(yield* ask).toEqual(shown);
 });
@@ -230,52 +237,13 @@ it.effect.prop(
   depth,
 );
 
-// I6. Plants: leave the rooms of a job's chosen processes out of the rule, or name in `deps` the program that serves a role.
+// I6. Plants: leave the rooms of a job's chosen processes out of the rule, or name in `deps`, or in `help --program`, what serves the role in
+// the job that runs.
 it.effect.prop(
-  "I6 property: no answer holds the program, version, process or room behind a role that the asker may not read, of a program or of a running job",
+  "I6 property: a reader without the right to the room of a job's chosen process finds its program, version, name, id and room in no answer, not of the job and not of its script, whose answer is the same with the right and names the role alone",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const files = [
-        script("task", "from ./child use push\n" + uses),
-        pushAt("child/push"),
-        native(
-          "hidden/listener",
-          {
-            declaration: listener,
-            implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
-          },
-          version(77),
-        ),
-      ];
-      const source = yield* install(draw, files);
-      const plan = yield* Script.prepare(source.pack, root, "task").pipe(
-        Effect.provideService(Tree, source.tree),
-      );
-      const g = yield* lab(draw);
-      for (const change of source.pack.changes) yield* g.change(change);
-      const secret = (yield* (yield* g.browser()).open(root + "/hidden")).read.room;
-      yield* g.change({ _tag: "restricted", room: secret });
-      const { to } = yield* g.start();
-      yield* g.run(g.p.submit(to, g.local, "go"));
-      const [asked] = yield* read(g.ledger, g.inbox);
-      const { candidates } = installation(plan.programs, plan.versions);
-      const { deps, help } = answers(
-        inspectHost({ ledger: g.runner, project: g.project, candidates }),
-      );
-      const from = { room: "bin", registration: plan.registration };
-      const program = { name: "task", version: plan.version, source: from };
-      const said = yield* Effect.all([
-        deps({ program }, asked!.metadata),
-        help({ program }, asked!.metadata),
-      ]).pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
-      for (const answer of said) {
-        // The role is named, and nothing behind it is.
-        expect(JSON.stringify(answer)).toContain("watcher");
-        for (const hidden of ["hidden/listener", secret, version(77)])
-          expect(JSON.stringify(answer)).not.toContain(hidden);
-      }
-
       const f = yield* promptLab(draw);
       yield* f.add("public", "inner", "inner", "own");
       yield* f.grant("inner", "user");
@@ -285,17 +253,36 @@ it.effect.prop(
       const job = yield* f.job(1);
       const [saved] = yield* f.run(f.p.find());
       const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
-      const running = answers(
-        inspectHost({ ledger: f.ledger, project: f.project, candidates: () => [] }),
-      )
-        .help({ process: job.name }, mail!.metadata)
-        .pipe(Effect.provideService(ProcessLedger.Recipient, saved!.to.id!));
-      const behind = ["svc", svc.to.id!, "inner"];
+      const { ledger, project, candidates } = f;
+      const inspect = answers(inspectHost({ ledger, project, candidates }));
+      const registration = root + "/task";
+      const [started] = yield* read(ledger, ProcessLedger.streamOf(job.name));
+      const { version } = started!.body as { version: string };
+      const program = { name: "task", version, source: { room: "bin", registration } };
+      const ask = <A>(answer: Effect.Effect<A>) =>
+        answer.pipe(Effect.provideService(ProcessLedger.Recipient, saved!.to.id!));
+      const running = ask(inspect.help({ process: job.name }, mail!.metadata));
+      const idle = Effect.all([
+        ask(inspect.deps({ program }, mail!.metadata)),
+        ask(inspect.help({ program }, mail!.metadata)),
+      ]);
+      const place = ["svc", svc.to.id!, "inner"];
+      const behind = [...place, svc.registration, svc.version];
       for (const who of [f.me, f.them]) yield* f.grant("inner", "reader", who);
-      for (const seen of behind) expect(JSON.stringify(yield* running)).toContain(seen);
+      const [deps, help] = yield* idle;
+      expect(deps).toMatchObject({
+        _tag: "listed",
+        uses: expect.arrayContaining([
+          expect.objectContaining({ role: f.role, choice: { _tag: "outstanding" } }),
+        ]),
+      });
+      expect(help).toMatchObject({ _tag: "described", roles: [{ role: f.role }] });
+      for (const each of behind) expect(JSON.stringify([deps, help])).not.toContain(each);
+      for (const each of place) expect(JSON.stringify(yield* running)).toContain(each);
       for (const who of [f.me, f.them]) {
         yield* f.grant("inner", "reader", who, "Delete");
-        for (const hidden of behind) expect(JSON.stringify(yield* running)).not.toContain(hidden);
+        expect(yield* running, who).toEqual(denied);
+        expect(yield* idle, who).toEqual([deps, help]);
         yield* f.grant("inner", "reader", who);
       }
     }).pipe(Effect.scoped),
@@ -395,7 +382,8 @@ pull --age $age as p`;
         .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
       const asks = [{ name: "age", type: "Duration", source: "asks @config.maxAge if omitted" }];
       const shown = expect.objectContaining({ _tag: "described", args: asks });
-      yield* closing(g, [other], other, listed, shown);
+      // The answer names the role alone, so whoever may read the script may read it.
+      yield* closing(g, [other], other, listed, shown, shown);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -570,7 +558,6 @@ it.effect.prop(
       const { to } = yield* f.start();
       yield* f.run(f.p.submit(to, f.local, "go"));
       const [mail] = yield* read(f.ledger, f.inbox);
-      const registration = root + "/listener";
       const lent = { ...to, name: Process.Name.make("svc"), role: "watcher" };
       for (const name of ["plain", "edge"]) {
         const plan = yield* Script.prepare(source.pack, root, name).pipe(
@@ -597,12 +584,7 @@ it.effect.prop(
           uses: expect.arrayContaining([
             expect.objectContaining({
               ...use,
-              requirement: {
-                _tag: "actor",
-                role: "watcher",
-                program: registration,
-                version: version(1),
-              },
+              requirement: { _tag: "actor", role: "watcher" },
             }),
             expect.objectContaining({
               ...use,
