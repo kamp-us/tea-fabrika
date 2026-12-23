@@ -202,7 +202,10 @@ for (const fails of [1, 3, 4, 5, 8])
         expect(yield* flow).not.toContain("released");
         left = 0;
         const host = yield* f.memory();
-        const again = yield* (yield* host.prompt()).line(f.second, f.key + "-again");
+        const again = yield* (yield* host.prompt()).line(
+          f.second,
+          Program.DeliveryId.make(f.key + "-again"),
+        );
         expect(again._tag).toBe("accepted");
         const recorded = read(f.ledger, "os/steps");
         yield* reached(Effect.map(recorded, (rows) => rows.length > 0));

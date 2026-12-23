@@ -134,6 +134,7 @@ it.effect.prop(
   depth,
 );
 
+// KC4 guards the open alone, beside KC3: no open goes on past a store it cannot read. Whose fault a death is, is held by R7, DE3 and DE4.
 it.effect("KC4 a storage failure still stops the open", () =>
   Effect.gen(function* () {
     const f = yield* lab(false);
