@@ -4,6 +4,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Array,
+  Context,
   Deferred,
   Duration,
   Effect,
@@ -173,6 +174,8 @@ const byProject = (body: Schema.Json, project: string): Schema.Json =>
       : value,
   );
 
+/** Whether a look of the watcher runs, and not a turn of the script. */
+const Looking = Context.Reference<boolean>("BorrowedLines/Looking", { defaultValue: () => false });
 /** What a process was sent by one sender, from its inbox, in saved order. */
 const Mail = Schema.Struct({
   to: ProcessLedger.Addressed.fields.to,
@@ -304,9 +307,19 @@ export const world = Effect.fnUntraced(function* (
               );
           }),
       },
-      // `of` is the room. A host that stops here has just read whether somebody may use it.
+      // `of` is the room. A turn that stops here has just read whether somebody may use it. A look asks the same, and passes.
       verify: (metadata, room) =>
-        Effect.tap(host.verify(metadata, room), () => pass("right", "after", room)),
+        Effect.tap(host.verify(metadata, room), () =>
+          Effect.flatMap(Looking, (looking) =>
+            looking ? Effect.void : pass("right", "after", room),
+          ),
+        ),
+      watch: (to, activation, wait) =>
+        host.watch(
+          to,
+          activation,
+          wait && { ...wait, look: Effect.provideService(wait.look, Looking, true) },
+        ),
       dispatch: (issuer, action, ...rest) =>
         around("send", issuer + ">" + action.to.id, host.dispatch(issuer, action, ...rest)),
     }),
@@ -666,16 +679,20 @@ export const world = Effect.fnUntraced(function* (
     }),
     /** From here on the host stops at this point. The answer waits until it is there. */
     stopAt: (point: Point) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         const reached = Deferred.makeUnsafe<void>();
+        const last = stop;
         stop = { ...point, reached, go: Deferred.makeUnsafe<void>() };
-        return comes(
+        // A host that stands at the last point goes on to this one.
+        const on = last ? Deferred.succeed(last.go, undefined) : Effect.void;
+        const there = comes(
           "the host at " + JSON.stringify(point),
           Effect.map(Deferred.isDone(reached), (done) =>
             done ? Option.some(true) : Option.none(),
           ),
           round,
         );
+        return Effect.as(on, there);
       }),
     /** Let a stopped host go on as if nothing was. */
     go: Effect.suspend(() => {

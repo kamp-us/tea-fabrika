@@ -309,7 +309,8 @@ for (const [end, how] of [
       times,
     );
 
-// B10. Plant: go on in a turn whose person lost the script's room after the turn had asked for it.
+// B10. Plant: go on in such a turn, and let the host end the step without asking again. Either of the two alone keeps the word: a step
+// whose sender lost the right saves nothing.
 it.effect.prop(
   "B10 property: a script whose person loses use of its room in the middle of a turn keeps the provider's word for when use is back",
   draws,
@@ -321,21 +322,24 @@ it.effect.prop(
       const board = yield* provider(f, there.room);
       const ends = yield* f.tracker(board, "tracker", { path: here.path });
       yield* f.still;
-      // The look that finds the word asks too, before the turn does.
-      const look = yield* f.stopAt({ at: "right", side: "after", of: there.room });
-      yield* f.tell(board.to, "synced", 1, f.owner);
-      yield* look;
-      yield* f.go;
-      const turn = yield* f.stopAt({ at: "right", side: "after", of: there.room });
+      const right = { at: "right", side: "after", of: there.room } as const;
+      const turn = yield* f.stopAt(right);
+      for (const update of [1, 2]) yield* f.tell(board.to, "synced", update, f.owner);
+      yield* f.spoke(board.to, 2);
       yield* turn;
+      // A message wakes the script for the first word. Its own timer, which has no sender, does for the second.
+      if (draw.order) yield* yield* f.stopAt(right);
       yield* f.grant(here.room, "user", f.them, "Delete");
       yield* f.go;
       yield* f.still;
-      expect(yield* f.saves(ends.job)).toEqual([]);
-      expect(yield* f.inbox(ends.log, ends.job)).toEqual([]);
+      const before = draw.order ? [["confirm", 1]] : [];
+      expect((yield* f.saves(ends.job)).map(({ passed }) => passed)).toEqual(
+        before.map(() => undefined),
+      );
       yield* f.grant(here.room, "user", f.them);
       yield* f.still;
-      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 1]]);
+      expect(yield* f.saves(ends.job)).toHaveLength(2);
+      expect((yield* f.inbox(ends.log, ends.job)).at(-1)).toEqual(["confirm", 2]);
     }).pipe(Effect.scoped),
   times,
 );
