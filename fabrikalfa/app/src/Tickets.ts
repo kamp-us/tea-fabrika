@@ -31,6 +31,11 @@ interface Message {
 
 /** This kalfa has no `plan_work`, so it cannot say what a plan was made from. `planSource` replaces this when `plan_work` is installed (4441). */
 const noPlanner = PlanSource.of(() => Result.succeed({ _tag: "absent" }));
+/** So a saved plan has nothing to be held against, and the answer says what is missing. It goes with `noPlanner`. */
+const withoutPlanner = (answer: typeof check.answer.Type): typeof check.answer.Type =>
+  answer._tag === "wait" && answer.reason === "unverified"
+    ? { ...answer, reason: "no_planner" }
+    : answer;
 
 const failure = (reason: Reason, cause?: unknown) =>
   new TicketFailure({ reason, cause: Redacted.make(cause) });
@@ -215,6 +220,7 @@ export const ticketHosts = (
               tickets.bindPlan({ ...bound, _tag: "check_plan", brief }).pipe(
                 Effect.provideService(PlanSource, noPlanner),
                 Effect.flatMap((bound) => bound.call({ brief, ...delivery })),
+                Effect.map(withoutPlanner),
               ),
             { _tag: "check", data: { brief } },
           ),

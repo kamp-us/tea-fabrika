@@ -143,7 +143,8 @@ const ROLE = "planner";
 class Ended extends Schema.TaggedError<Ended>()("Ended", {
   why: work.prepared.success.fields.outcome.cases.blocked.fields.why,
 }) {}
-const end = (why: Why) => new Ended({ why });
+const end = (why: Why | "no_planner") =>
+  new Ended({ why: why === "no_planner" ? "unverified" : why });
 /** What a person is told of a failure that will not pass. */
 const finalOf = (reason: "invalid" | "denied") => (reason === "denied" ? "denied" : "unverified");
 /** Nobody can say yet. The host looks again. */
