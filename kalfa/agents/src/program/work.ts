@@ -9,7 +9,7 @@ import { NoSession, RequestId, SessionId, StopReason, TurnId } from "../values.t
 import { Work } from "./agent.ts";
 import { HandOff, Prompt } from "./turn.ts";
 
-const Request = Schema.TaggedUnion({
+export const PrivateRequest = Schema.TaggedUnion({
   prompt: {
     text: Schema.String,
     script: Schema.optionalKey(
@@ -24,10 +24,16 @@ const Request = Schema.TaggedUnion({
   answer: { turn: TurnId, request: RequestId, reply: Schema.Literals(["allow", "reject"]) },
   cancel: { turn: TurnId },
 });
-export type PrivateRequest = typeof Request.Type;
-const Origin = Schema.Struct({ start: Process.Id, work: Work, caller: Schema.NonEmptyString });
+export type PrivateRequest = typeof PrivateRequest.Type;
+export const Origin = Schema.Struct({
+  start: Process.Id,
+  work: Work,
+  caller: Schema.NonEmptyString,
+});
 export type Origin = typeof Origin.Type;
-const Issued = Schema.Struct({ ...Origin.fields, request: Request });
+/** One private request, by where it came from and what it was issued under. Null only while it is being issued. */
+export type Requested = Origin & { readonly reference: string | null };
+const Issued = Schema.Struct({ ...Origin.fields, request: PrivateRequest });
 const Link = Schema.Struct({
   traceId: Schema.String,
   spanId: Schema.String,
@@ -117,7 +123,7 @@ export const store = (book: Ledger["Service"]) => {
     if (!Schema.is(HandOff.fields.reference)(reference)) return yield* new NoSession();
     const saved = yield* get(requests, EntryId.make(reference), "issued", Issued);
     if (!saved) return yield* new NoSession();
-    return saved;
+    return { ...saved, reference };
   });
 
   const admissions = Effect.fnUntraced(function* (start: Origin["start"]) {
