@@ -137,8 +137,6 @@ export interface StartFile {
   readonly installation: Effect.Success<ReturnType<typeof prepareStartup>>;
   readonly source: string;
   readonly answers: Answers;
-  /** The project's own programs that a script may borrow, by role. */
-  readonly actors: NonNullable<Parameters<typeof Script.prepare>[3]>;
 }
 
 /** One project file with these scripts of the pack ready to start. A person types the first one. */
@@ -173,10 +171,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     const prepared = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
     for (const path of scripts) {
       const at = path.lastIndexOf("/");
-      prepared.set(
-        path,
-        yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1), startFile?.actors),
-      );
+      prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
     }
     return { installed: yield* install(by), prepared };
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);

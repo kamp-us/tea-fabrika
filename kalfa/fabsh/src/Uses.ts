@@ -75,8 +75,6 @@ export interface Default {
   readonly arg: string;
   readonly role: string;
   readonly operation: string;
-  /** The version of the role's program the script was checked with. */
-  readonly version: string;
   /** The argument's own type, which the answer fits. */
   readonly answer: Field;
   /** In a caller's uses: the call gives a value, so nobody is asked. */

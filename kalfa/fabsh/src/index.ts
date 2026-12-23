@@ -20,6 +20,7 @@ export {
   linedRoles,
   linesOver,
   linesWith,
+  linesWritten,
   rolesNeeded,
 } from "./internal/paths.ts";
 export { allWork, spend, tooLarge, within, type Work } from "./internal/work.ts";

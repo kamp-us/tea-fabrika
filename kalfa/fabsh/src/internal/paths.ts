@@ -25,6 +25,7 @@ import {
   overlap,
   routesFor,
   unreachable,
+  type Half,
   type Route,
   type Send,
 } from "./routes.ts";
@@ -47,6 +48,10 @@ interface Script {
   readonly roles: readonly (Selection & { readonly alias: Text })[];
   readonly inputs: ReadonlyMap<string, Send>;
   readonly routes: readonly Route[];
+  /** Where each line stands that names a role with no program yet. No route stands for it. */
+  readonly open: readonly Range[];
+  /** Both ways of every line, also of an open one. */
+  readonly lines: readonly Half[];
 }
 type Path = readonly number[];
 interface Question {
@@ -98,23 +103,26 @@ function sameChoice({ declaration, registration, version, paths }: Selection) {
 function questionsOf(work: Purse, script: Script) {
   return Result.gen(function* () {
     const questions: Question[] = [];
+    const unanswered = (at: Range, slot?: number) =>
+      Result.fail(
+        fault("question", "Expose the input that takes this answer.", at, {
+          related: [...script.slots.entries()].flatMap(([i, { start }]) =>
+            i === slot ? [start.range] : [],
+          ),
+        }),
+      );
     const expose = (
       slot: number,
       inputs: readonly string[],
       q: Omit<Question, "publicInputs" | "emitted">,
-      siblings: readonly Route[],
+      siblings: readonly Half[],
     ) =>
       Result.gen(function* () {
         spend(work, 1 + script.inputs.size * inputs.length + siblings.length + q.path.length);
         const [first, ...rest] = [...script.inputs]
           .filter(([, send]) => send.slot === slot && inputs.includes(send.input))
           .map(([name]) => name);
-        if (!first)
-          return yield* Result.fail(
-            fault("question", "Expose the input that takes this answer.", q.range, {
-              related: script.slots[slot] ? [script.slots[slot].start.range] : [],
-            }),
-          );
+        if (!first) return yield* unanswered(q.range, slot);
         const ending = siblings.find((r) => Target.guards.ending(r.target));
         if (ending && q.path.length) return yield* invalid(ending.target.range, [q.range]);
         const emitted = siblings.flatMap((r) =>
@@ -122,27 +130,29 @@ function questionsOf(work: Purse, script: Script) {
         );
         questions.push({ ...q, publicInputs: [first, ...rest], emitted });
       });
-    for (const route of script.routes) {
+    for (const route of script.lines) {
       const { answer, line, otherwise, target } = route;
-      spend(work, 1 + script.routes.length);
-      if (!answer || unreachable(route)) continue;
+      spend(work, 1 + script.lines.length);
+      if (!Target.guards.question(target) || unreachable(route)) continue;
+      // The answer goes to a role with no program yet, and no input of a script reaches a role.
+      if (!answer) return yield* unanswered(target.range);
       yield* expose(
         answer.slot,
         [answer.input],
         { path: [], line, otherwise, answer, range: target.range },
-        script.routes.filter(
+        script.lines.filter(
           (r) => r.source === route.source && r.event === route.event && overlap(r, route),
         ),
       );
     }
     for (const [slot, child] of script.slots.entries()) {
       for (const q of child.paths?.questions ?? []) {
-        spend(work, 1 + script.routes.length * (1 + q.emitted.length));
+        spend(work, 1 + script.lines.length * (1 + q.emitted.length));
         yield* expose(
           slot,
           q.publicInputs,
           { ...q, path: [slot, ...q.path] },
-          script.routes.filter(
+          script.lines.filter(
             (r) => r.source === slot && q.emitted.includes(r.event) && !unreachable(r),
           ),
         );
@@ -1248,8 +1258,21 @@ function proved(work: Work, flows: readonly Flow[], triggers: readonly Trigger[]
 export const checkPaths = (paths: Paths, options: Options = {}) =>
   checkWithin(paths, options, { ...paths.rest });
 
+/** Whether this script, or one it calls, has a line whose role nobody has filled yet. */
+const hasOpen = once(
+  (paths: Paths): boolean =>
+    paths.open.length > 0 || paths.slots.some((slot) => !!slot.paths && hasOpen(slot.paths)),
+);
+
 /** The same, drawing on the work it is given. */
-export function checkWithin(paths: Paths, options: Options, work: Work) {
+export function checkWithin(paths: Paths, options: Options, work: Work): ReturnType<typeof check> {
+  // An open line can close a loop, stop one, or bring a fix to its result. What the other lines do alone would be a guess.
+  if (hasOpen(paths))
+    return Result.map(options.bindings ? filled(paths, options.bindings) : Result.void, () => ({
+      worstCase: { _tag: "unknown" },
+      outcomes: new Map(),
+      caps: [],
+    }));
   return within(
     work,
     () => check(paths, options, work),
@@ -1314,12 +1337,14 @@ export function inspectPaths(script: Script, work: Work, options: Options = {}) 
     for (const slot of script.slots) if (!sameChoice(slot)) return yield* invalid(slot.start.range);
     for (const role of script.roles) if (!sameChoice(role)) return yield* invalid(role.alias.range);
     const questions = yield* questionsOf(work, script);
-    const rest = { ...work };
-    const paths: Paths = { ...script, questions, rest };
+    const read: Paths = { ...script, questions, rest: { ...work } };
+    // Where its own steps fill every role that a line names, no start can add anything to the lines.
+    const own = hasOpen(read) && !rolesNeeded(read).size;
+    const paths = own ? yield* fill(work, read, () => undefined) : read;
     const checked = yield* checkWithin(paths, options, work);
-    Object.assign(rest, work);
-    scripts.set(script.declaration, paths);
-    return { paths, questions, ...checked };
+    Object.assign(paths.rest, work);
+    scripts.set(script.declaration, read);
+    return { paths, questions: paths.questions, ...checked };
   });
 }
 
@@ -1337,6 +1362,33 @@ function filledBy({ slots }: Pick<Paths, "slots">, slot: number, role: string) {
   const step = slots.slice(0, slot).findIndex(({ start }) => start.alias?.text === name);
   return name !== undefined && step >= 0 ? { step } : { role: name ?? role };
 }
+
+/**
+ * A script's lines as its file writes them, also the ones on a role with no program yet: who says which word, to whom and how often. What a
+ * program says of a word or an input is never here. The slots are the script's steps, then these roles.
+ */
+export const linesWritten = once((paths: Paths) => {
+  const filled = paths.roles.map(({ alias }) => alias);
+  const asked = paths.reading.nodes.filter(isRequirement).map(({ actor }) => actor);
+  const open = asked.filter(({ text }) => !filled.some((alias) => alias.text === text));
+  const roles = [...filled, ...open].map((alias) => ({ alias }));
+  const names = [
+    ...paths.slots.map(({ start }) => start.alias?.text),
+    ...roles.map(({ alias }) => alias.text),
+  ];
+  const routes = paths.lines.map(({ source, event, line, otherwise, limit, target }) => ({
+    source,
+    event,
+    line,
+    otherwise,
+    target,
+    ...(limit && { limit }),
+    ...(Target.guards.send(target) && {
+      send: { slot: names.indexOf(target.actor.text), input: target.input.text },
+    }),
+  }));
+  return { roles, routes: routes.sort((a, b) => a.line - b.line) };
+});
 
 const needed = new WeakMap<Paths, ReadonlyMap<string, Range>>();
 /** The roles this script's own caller has to fill for a line of it, or of a script it calls, each with the first such line. */
@@ -1359,6 +1411,12 @@ export function rolesNeeded(paths: Paths): ReadonlyMap<string, Range> {
   return roles;
 }
 
+/** Why a start with these roles leaves a line without its process, if it does. */
+function filled(paths: Paths, roles: { readonly has: (role: string) => boolean }) {
+  for (const [role, range] of rolesNeeded(paths)) if (!roles.has(role)) return unsaid(role, range);
+  return Result.void;
+}
+
 /**
  * A checked script's lines as one job runs them: read with the programs behind that job's roles, also in every script it calls. `programs` has the
  * program of each process the job was given. A line that does not fit its program is refused as the file's own check refuses one. Lines that
@@ -1369,8 +1427,8 @@ export function linesWith(
   programs: ReadonlyMap<string, Selection>,
   work: Work = { ...paths.rest },
 ) {
-  for (const [role, range] of rolesNeeded(paths))
-    if (!programs.has(role)) return unsaid(role, range);
+  const lacking = filled(paths, programs);
+  if (Result.isFailure(lacking)) return Result.fail(lacking.failure);
   const { left } = work;
   return within(
     work,
@@ -1394,6 +1452,8 @@ export function linesOver(paths: Paths): Paths {
     roles: [],
     inputs: new Map(),
     routes: [],
+    open: [],
+    lines: [],
     questions: [],
   };
   spent.set(paths, lines);
@@ -1427,7 +1487,12 @@ function fill(
           given.paths === role.paths)
       );
     };
-    if (paths.roles.every(loaded) && slots.every((slot, i) => slot.paths === paths.slots[i]!.paths))
+    // An open line was not read with any program yet.
+    if (
+      !paths.open.length &&
+      paths.roles.every(loaded) &&
+      slots.every((slot, i) => slot.paths === paths.slots[i]!.paths)
+    )
       return paths;
     const roles = reading.nodes.filter(isRequirement).flatMap(({ actor: alias }) => {
       const loaded = paths.roles.find((role) => role.alias.text === alias.text);
@@ -1435,8 +1500,14 @@ function fill(
       return selected ? [{ ...selected, alias }] : [];
     });
     const outputs = reading.nodes.filter(isOutputs).flatMap(({ items }) => items);
-    const { inputs, routes } = yield* linesFor(reading, slots, outputs, roles, work);
-    const script = { ...paths, slots, roles, inputs, routes };
+    // Every role here has its program, so no line stays open.
+    const {
+      inputs,
+      routes,
+      open,
+      lines: halves,
+    } = yield* linesFor(reading, slots, outputs, roles, [], work);
+    const script = { ...paths, slots, roles, inputs, routes, open, lines: halves };
     const questions = yield* questionsOf(work, script);
     const lines: Paths = { ...script, questions, rest: { ...paths.rest } };
     files.set(lines, files.get(paths) ?? paths);

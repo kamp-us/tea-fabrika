@@ -151,7 +151,7 @@ const bed = Effect.fnUntraced(function* (
         }),
       }),
     ],
-    scripts: { root, files, actors: { config: 0 } },
+    scripts: { root, files },
     extra: {
       programs: configs.slice(0, 1),
       declared: configs.map(

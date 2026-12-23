@@ -1,5 +1,5 @@
 /** A script's question to people, as the second kind beside whether a job ends. */
-import type { Reply } from "@kalfa/fabsh";
+import { linesWritten, type Reply } from "@kalfa/fabsh";
 import { type HumanId, Sender } from "@kalfa/identity";
 import type { AnswerRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
@@ -174,15 +174,18 @@ function levels(on: Machines) {
     const state = script && savedState(tx, "journal/" + holder.journal);
     const launch = holder && Option.getOrUndefined(launchOf(holder.args));
     if (!script || !state || !launch) return;
-    const { contract } = script;
-    const { ends } = rolesIn(contract.paths).length
-      ? lentTo(tx, reading, job.id, contract, launch.borrowed)
+    const loaded = script.contract;
+    // These are the lines as the file writes them, so a job still has its question while a program it was given is away. No program was
+    // behind a role when the file was loaded. An answer reads from them only what the file says: who, which word, to whom, how often and
+    // the names. What a program says, as the fields of a word, whether it is a last word or what an input does, comes from the process that
+    // runs, below.
+    const { roles, routes } = linesWritten(loaded.paths);
+    const contract = { ...loaded, routes, paths: { ...loaded.paths, roles } };
+    const { ends } = rolesIn(loaded.paths).length
+      ? lentTo(tx, reading, job.id, loaded, launch.borrowed)
       : { ends: [] };
     const slots = slotsOf(contract, state.children, ends);
-    // These are the lines as the file was loaded, so a job still has its question while a program it was given is away. An answer reads from
-    // them only what the file says: who, which word, to whom, how often and the names. Never read from them what a program says: the fields
-    // of a word, whether it is a last word, or what an input does. That comes from the process that runs, below.
-    const lent = contract.paths.roles.map(({ alias }) => {
+    const lent = roles.map(({ alias }) => {
       const program = ends.find(({ role }) => role === alias.text)?.program;
       const declaration = program && Program.binding(program).declaration;
       return declaration && { declaration, program };
