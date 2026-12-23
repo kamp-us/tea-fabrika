@@ -594,6 +594,18 @@ const orders = (steps: readonly Step[]): Step[][] =>
   steps.length === 0
     ? [[]]
     : steps.flatMap((step, at) => orders(steps.toSpliced(at, 1)).map((rest) => [step, ...rest]));
+/** B cannot end before it is asked, so an order that says so is the same order without it, and is played once. */
+const ORDERS = [
+  ...new Map(
+    orders(LATER).map((order) => {
+      const kept =
+        order.indexOf(LATER[5]!) < order.indexOf(LATER[3]!)
+          ? order.toSpliced(order.indexOf(LATER[5]!), 1)
+          : order;
+      return [JSON.stringify(kept), kept] as const;
+    }),
+  ).values(),
+];
 const EDGES = [
   undefined,
   ...(["tell", "record", "seat", "start", "lookup"] as const).flatMap((call) =>
@@ -601,21 +613,25 @@ const EDGES = [
   ),
 ];
 
-it.skipIf(!env["STATEFUL_ALL"]).each(["1/4", "2/4", "3/4", "4/4"])(
-  "every order, part %s",
-  { timeout: 1_200_000 },
-  async (part) => {
+// STATEFUL_ALL=1/4 to 4/4 runs one quarter, so four processes can share it.
+it.skipIf(!env["STATEFUL_ALL"])(
+  "every order of six events after A was asked",
+  { timeout: 1_800_000 },
+  async () => {
+    const part = env["STATEFUL_ALL"]!;
     const mine = Number(part[0]) - 1;
     const from = performance.now();
     const seen = new Set<string>();
     const failures: string[] = [];
     let world = 0;
     let merges = 0;
+    let played = 0;
     for (const slots of [1, 2])
       for (const edge of EDGES) {
         if (world++ % 4 !== mine) continue;
-        for (const order of orders(LATER)) {
+        for (const order of ORDERS) {
           const did: Step[] = [];
+          played++;
           try {
             await inWorld({ slots, queued: true }, (m) =>
               Effect.gen(function* () {
@@ -638,7 +654,7 @@ it.skipIf(!env["STATEFUL_ALL"]).each(["1/4", "2/4", "3/4", "4/4"])(
         }
       }
     console.log(
-      `every order ${part}: ${seen.size} different histories, ${merges} merges, ${failures.length} failures, ${Math.round(performance.now() - from)} ms`,
+      `every order ${part}: ${played} played, ${seen.size} different histories, ${merges} merges, ${failures.length} failures, ${Math.round(performance.now() - from)} ms`,
     );
     expect(failures.toSorted((a, b) => a.length - b.length)[0]).toBeUndefined();
   },
