@@ -3,7 +3,7 @@ import * as Identity from "@kalfa/identity/ledger";
 import { Directory, TreeChange as ChangeSchema, TreeRefused } from "@kalfa/kernel";
 import { Entry, type LedgerAdmission, Position, Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Option, Redacted, Result, Schema } from "effect";
+import { Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { permissions } from "./Access.ts";
 import { ProgramVersion } from "./version.ts";
@@ -179,6 +179,9 @@ export function layout() {
   };
 }
 
+/** Whether the project ever saved this grant, or its end. */
+export const wasSaved = (saved: readonly Entry[], body: Permissions.Change["body"]) =>
+  saved.some((row) => row.stream === Permissions.STREAM && Equal.equals(row.body, body));
 export const changes = (tx: Pick<Transaction, "read" | "head">) =>
   Result.gen(function* () {
     const tree = yield* rows(tx, stream);
