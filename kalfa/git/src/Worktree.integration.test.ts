@@ -967,9 +967,9 @@ END
 chmod +x bin/git`,
   );
 
-// Plant (W4c): take the empty tree's attributes with `GIT_ATTR_SOURCE` alone, which an older git does not know and does not refuse.
+// Plant (W4c): take the empty tree's attributes with `GIT_ATTR_SOURCE` alone, which an older git does not know and does not refuse; pin them by the option for `seed` too.
 it.live(
-  "W4c a git too old to take its attributes from a given tree stops an open and a take, and never answers without the pin",
+  "W4c a git too old to take its attributes from a given tree stops an open and a take, and never answers without the pin, but its seed is one a newer git opens",
   () =>
     really(
       Effect.gen(function* () {
@@ -1005,6 +1005,20 @@ chmod +x bin/git`,
             ),
           ),
         ).toBe(true);
+
+        const old = yield* Worktree.seed(read, {
+          store: from.dir,
+          commit: from.base,
+          limit: LIMIT,
+        });
+        yield* Worktree.open(real, {
+          folder: empty.folder,
+          commit: from.base,
+          seed: old,
+          limit: LIMIT,
+        });
+        const filled = yield* judged(from, empty);
+        expect(yield* verdict(from, filled.result), "the accepted commit and its files").toBe("0");
       }),
     ),
   LONG,
