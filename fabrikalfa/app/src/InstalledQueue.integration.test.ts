@@ -77,8 +77,8 @@ const hosted = async (label: string) => {
   return home;
 };
 
-// Plants: say `ready` before the wait; leave the command out of the line; log the commit apart from the words; name `changes.db` elsewhere for
-// the project; make the queue process a part of the project.
+// Plants: say `ready` before the wait; leave the command out of the line; log the commit apart from the words; name `changes.db` elsewhere than
+// the project does.
 it("R3 the queue process says that it waits for the build host, starts once the command it names was run, and opens the files that the project opens", async () => {
   const home = await computer("waits", FILE);
   const before = readdirSync(folder(home));
@@ -104,7 +104,7 @@ it("R3 the queue process says that it waits for the build host, starts once the 
   ).toEqual(["builds.db", "builds.db.host", "changes.db", "changes.db.queue"]);
 }, 120_000);
 
-// Plants: take no lock; keep the lock after a kill; hold the project's own lock.
+// Plants: take no lock; a lock that is a file made at the start and removed at the end.
 it.each([true, false].flatMap((up) => [true, false].map((together) => ({ up, together }))))(
   "R4 one queue process runs for a project, also while a second starts, and the next one starts once it is killed: project up $up, started together $together",
   async ({ up, together }) => {
@@ -165,7 +165,7 @@ it("R2 a queue process says which table its file lacks, or that the build host r
   );
 }, 120_000);
 
-// Plants: leave the opening of a file outside the refusals; try a file that is no database again and again; name the other file.
+// Plants: leave the opening of a file outside the refusals; try a file that is no database again and again.
 it("a queue process that cannot use one of its files says which, and ends", async () => {
   const home = await hosted("unusable");
   const queue = run(home, QUEUE);
@@ -189,7 +189,7 @@ it("a queue process that cannot use one of its files says which, and ends", asyn
   await again.stop();
 }, 120_000);
 
-// Plants: let the error through as it is; say one line for both faults.
+// Plant: say one line for both faults.
 it("a queue process says which Git it found and which it needs, or that it cannot read the project's Git folder", async () => {
   const home = await hosted("queue-git");
   const old = await programs("queue-old-git", { git: "echo git version 2.30.1" });
@@ -203,7 +203,7 @@ it("a queue process says which Git it found and which it needs, or that it canno
 }, 120_000);
 
 // The image's row is this law's own, so it holds whether the file names an image or not.
-// Plants: remove a row of the file; ask for a second setting that the file lacks.
+// Plant: remove the project's account from the file.
 it("R6 this repository's own file starts the build host, the queue process and the project, and without an image the build host asks for that alone", async () => {
   const text = readFileSync(new URL("../../../.kalfa/kalfa.toml", import.meta.url), "utf8")
     .replace(/^image = .*\n/mu, "")
@@ -252,7 +252,7 @@ const checksOf = (home: string, commit: string) => {
     db.close();
   }
 };
-// Plants: run the queue process as a part of the project; say `ready` and copy no result; keep the merge from the next process.
+// Plants: say `ready` and copy no result; read another file than the project writes.
 it.runIf(able)(
   "R7 with the project down, a change whose build passed in a container is merged once, by queue processes that are killed on the way",
   async () => {

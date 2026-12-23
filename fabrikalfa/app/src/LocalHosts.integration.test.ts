@@ -529,7 +529,7 @@ const TABLES = {
   "codehost.accounts": "[codehost.accounts]",
 } as const;
 const KEYS = Object.keys(TABLES) as (keyof typeof TABLES)[];
-// Plants: a default for the accounts; one general refusal.
+// Plant: one general refusal.
 it.live(
   "R2: a file that lacks any of the four tables stops each of the three processes, which names one that is missing",
   () =>
