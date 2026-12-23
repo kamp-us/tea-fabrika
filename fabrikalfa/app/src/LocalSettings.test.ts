@@ -337,8 +337,8 @@ it.effect.prop(
           qualified: known(qualified),
           needs: needs.map(({ from, over, person }) => {
             const ids = from.any ? ("any" as const) : known(from.ids);
-            const able = ids === "any" ? listed.size : new Set(ids).size;
-            return { from: ids, able, approvals: Math.max(0, able + over), person };
+            const able = ids === "any" ? [...listed] : [...new Set(ids)];
+            return { from: ids, able, approvals: Math.max(0, able.length + over), person };
           }),
         };
       });
@@ -387,12 +387,12 @@ it.effect.prop(
           ]),
         rules.flatMap(({ branch, needs }) =>
           needs
-            .filter(({ approvals, able }) => approvals > able)
+            .filter(({ approvals, able }) => approvals > able.length)
             .map(({ approvals, able }) => [
               "[codehost.rules]",
               branch,
               `${approvals} approval`,
-              able,
+              ...able,
             ]),
         ),
       ];
