@@ -1,7 +1,7 @@
 // One job whose step asks its provider for an answer no older than an age, for the laws M3 and M4 of ticket 3831.
 import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Context, Duration, Effect, Logger, Result, Schema } from "effect";
+import { Context, Deferred, Duration, Effect, Logger, Result, Schema } from "effect";
 
 import { blank, served, type Way, type world } from "./Bindings.test-support.ts";
 import { maxAge } from "./Defaults.test-support.ts";
@@ -114,6 +114,18 @@ export const bed = Effect.fnUntraced(function* (
       ...options.asks,
     },
   });
+  let changed: Effect.Effect<void> = Effect.void;
+  /** Do this once, just before the leaf asks next. The `ask` that brings it there waits until it is done, so the clock stands still for it. */
+  const before = (run: Parameters<typeof s.before>[0]) => {
+    const done = Deferred.makeUnsafe<void>();
+    changed = Deferred.await(done);
+    s.before((n) => Effect.ensuring(run(n), Deferred.succeed(done, undefined)));
+  };
+  const ask = (...given: Parameters<typeof s.ask>) =>
+    Effect.andThen(
+      s.ask(...given),
+      Effect.suspend(() => changed),
+    );
   /** Another process takes the provider's name, and checks this often at most. */
   const swap = (shortest: number, program = keeper) =>
     Effect.andThen(s.leave, s.come(program, { shortest: seconds(shortest) }));
@@ -128,7 +140,7 @@ export const bed = Effect.fnUntraced(function* (
       starts: starts.length,
     };
   });
-  return { ...s, swap, seen, work: () => work };
+  return { ...s, before, ask, swap, seen, work: () => work };
 });
 
 /** A read of the ledger in which the step's age, or its process's interval, was saved as this. */

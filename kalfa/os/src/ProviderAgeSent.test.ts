@@ -8,12 +8,12 @@ import {
   cross,
   every,
   reopen,
-  still,
   stop,
   times,
   until,
   ways,
 } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 // M3, a call that was sent. Plant: check the age of a call that was already sent, and it waits after the crash.

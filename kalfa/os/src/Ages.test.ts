@@ -413,6 +413,7 @@ it.effect.prop(
           yield* Effect.addFinalizer(() => Deferred.succeed(over, undefined));
           let hold = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(over));
           let first = "";
+          const swapped = yield* Deferred.make<void>();
           let swap: Effect.Effect<unknown> = Effect.void;
           yield* on(
             draw,
@@ -428,12 +429,18 @@ it.effect.prop(
                 const job = yield* f.register(f.lent(svc));
                 const slower = Effect.orDie(f.replace({ shortest: seconds(60) }));
                 first = job.step(0);
-                if (cut === "nested") swap = Effect.asVoid(slower);
+                // Once, before the called script hears its first message. A second swap would leave nobody there for a moment.
+                if (cut === "nested")
+                  swap = Effect.suspend(() => {
+                    swap = Effect.void;
+                    return Effect.andThen(slower, Deferred.succeed(swapped, undefined));
+                  });
                 yield* job.submit(wake);
                 if (cut === "unsaved") yield* Deferred.await(reached);
                 else expect(yield* f.settled(job)).toBe("started");
                 hold = Effect.void;
-                if (cut !== "nested") {
+                if (cut === "nested") yield* Deferred.await(swapped);
+                else {
                   if (cut === "saved") yield* f.saved(job.to, 1);
                   yield* slower;
                   yield* cut === "saved" ? f.restart : f.up;
@@ -446,7 +453,10 @@ it.effect.prop(
                     Effect.as(f.pause, "stuck"),
                   ),
                 );
-                const waits = Effect.as(f.stalled, "waits");
+                // The line is the step's own call: a runner that finds nobody saves a deadline too, and says nothing.
+                const waits = Effect.promise(
+                  () => new Promise<void>((done) => setTimeout(done, 5)),
+                ).pipe(Effect.repeat({ until: () => told.length > 0 }), Effect.as("waits"));
                 expect(yield* Effect.raceFirst(waits, heard), cut).toBe("waits");
                 expect(f.calls).toEqual([]);
                 yield* f.replace({ shortest: seconds(age) });

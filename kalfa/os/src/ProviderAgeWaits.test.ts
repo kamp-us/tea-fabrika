@@ -3,7 +3,8 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import { AGE, bed, keeper, plain, seconds, tooSlow, tried } from "./ProviderAges.test-support.ts";
-import { cross, limit, reopen, still, times, until, ways } from "./ProviderCalls.test-support.ts";
+import { cross, limit, reopen, times, until, ways } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 const waits = cross(["first look", "already waiting"] as const, [
