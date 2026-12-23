@@ -99,14 +99,16 @@ const deathsOf = pointNames
   .flatMap((point) => [false, true].map((saved) => ({ point, saved })))
   .map((death, at) => ({
     ...death,
-    then: pointNames.map((_, i) => pointNames[(at + i * 4) % pointNames.length]!).slice(0, seconds),
+    nexts: pointNames
+      .map((_, i) => pointNames[(at + i * 4) % pointNames.length]!)
+      .slice(0, seconds),
   }));
 
 it.effect.each(deathsOf)(
   "R3 scenario: a host that dies at $point (saved: $saved), and then once more anywhere, starts each step once and passes its event on once",
-  ({ point, saved, then }) =>
+  ({ point, saved, nexts }) =>
     Effect.gen(function* () {
-      for (const [at, next] of [undefined, ...then].entries()) {
+      for (const [at, next] of [undefined, ...nexts].entries()) {
         const f = yield* lab({ id: at + 1, word: at, order: saved });
         const first = yield* f.life(row, (p) => p.deploy(line(f)), crashAt(point, saved));
         expect(first.died, "the first host reaches " + point).toBe(true);
@@ -338,6 +340,7 @@ it.effect.prop(
       const other = f.installation.entries.get(packed + "sink")!;
       const wrong: Readonly<Record<string, readonly [Job, object?]>> = {
         "another program": [job, { program: packed + "sink", version: other.version }],
+        "another program at the same version": [job, { program: packed + "sink" }],
         "another version of its program": [job, { version: other.version }],
         "another name": [job, { process: "flow/other" }],
         "another room": [job, { room: "public" }],
@@ -357,14 +360,28 @@ it.effect.prop(
       expect(yield* f.ledger.transaction((tx) => starts!.acts(tx, job))).toBe("may");
       expect(yield* f.startsOf(body.process)).toEqual([]);
       expect(yield* claim(job)).toHaveProperty("position");
-      // Once the script is closed, it starts nothing.
-      const life = yield* f.life(rows, (p) => {
-        ({ starts } = p);
-        return p.stop(job);
-      });
-      expect(life.died).toBe(false);
-      expect(yield* f.ledger.transaction((tx) => starts!.acts(tx, job))).toBe("no");
-      expect(yield* f.ledger.transaction((tx) => starts!.begins(tx, job, body))).toBe("no");
+      // From the moment its end is saved, before the host has closed it and after, it starts nothing.
+      const closing: Crash = {
+        saved: false,
+        at: (stream, entry) => stream === "processes/job" && entry.type === "released",
+      };
+      for (const crash of [closing, undefined]) {
+        const life = yield* f.life(
+          rows,
+          (p) => {
+            ({ starts } = p);
+            // The next host finishes the end by itself.
+            return crash ? p.stop(job) : Effect.void;
+          },
+          crash,
+        );
+        expect(life.died).toBe(!!crash);
+        const types = (yield* f.rowsOf("processes/job")).map(({ type }) => type);
+        expect(types).toContain("closing");
+        expect(types.includes("released")).toBe(!crash);
+        expect(yield* f.ledger.transaction((tx) => starts!.acts(tx, job))).toBe("no");
+        expect(yield* f.ledger.transaction((tx) => starts!.begins(tx, job, body))).toBe("no");
+      }
     }).pipe(Effect.scoped),
   depth,
 );

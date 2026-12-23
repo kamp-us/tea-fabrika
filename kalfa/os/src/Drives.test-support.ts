@@ -77,7 +77,7 @@ const ordinary = [
   "sink as b",
   "@a: made -> @b.take { n: n }",
 ].join("\n");
-export const scripts = {
+const scripts = {
   drive: ordinary,
   /** The same script under another name, with its own row. */
   other: ordinary,
@@ -86,7 +86,7 @@ export const scripts = {
   /** Its steps say nothing by themselves. */
   still: ["from . use sink", "inputs take b.take", "sink as b"].join("\n"),
 };
-export type ScriptName = keyof typeof scripts;
+type ScriptName = keyof typeof scripts;
 
 /** Where a host dies: by the write, and whether that write is saved. */
 export interface Crash {
@@ -416,4 +416,3 @@ export const lab = Effect.fnUntraced(function* (
     file,
   };
 });
-export type Lab = Effect.Success<ReturnType<typeof lab>>;

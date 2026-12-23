@@ -14,6 +14,8 @@ import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
 import { Effect, Option, Schema, Stream } from "effect";
 
+import * as sinkProgram from "./fixtures/drives/sink.fab.ts";
+import * as sourceProgram from "./fixtures/drives/source.fab.ts";
 import { Tree } from "./index.ts";
 import { disk } from "./node.test-support.ts";
 import { computer, lines, usage } from "./ProjectLines.ts";
@@ -404,7 +406,7 @@ it("M1 the installed kalfa applies the approved file before it starts anything, 
 }, 120_000);
 
 /** The rows of a stopped project's own history whose stream has this start, in the order of the writes. */
-const rowsIn = (home: string, start: string) =>
+const historyIn = (home: string, start: string) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const ledger = yield* disk(join(home, ".kalfa-mini", "history.db"));
@@ -443,7 +445,7 @@ it("I1 the installed kalfa refuses a script's line without its row, and with the
     ["plain", "started", undefined],
     [undefined, undefined, undefined],
   ]);
-  expect(await rowsIn(home, "processes/job")).toEqual([]);
+  expect(await historyIn(home, "processes/job")).toEqual([]);
 
   await give(home, { "kalfa.toml": settings("sample/drives").replace("relationships = []", row) });
   await run(home, ...configure(home)).all(0);
@@ -457,19 +459,24 @@ it("I1 the installed kalfa refuses a script's line without its row, and with the
   // Nothing tells a person that a step ran, so give the script a while and read the history of the stopped project.
   await new Promise((done) => setTimeout(done, 3000));
   await second.stop();
-  const starts = (await rowsIn(home, "processes/flow/")).filter((row) => row.type === "starting");
+  const starts = (await historyIn(home, "processes/flow/")).filter((row) => row.type === "starting");
   expect(starts.map((row) => row.stream)).toEqual(
     [0, 1].map((slot) => `processes/flow/${job!["id"]}/${slot}`),
   );
+  expect(starts.map(({ body }) => body)).toMatchObject(
+    [sourceProgram, sinkProgram].map(({ declaration }) => ({
+      program: "/packs/drives/" + declaration.name,
+    })),
+  );
   const sink = `flow/${job!["id"]}/1`;
-  const mail = await rowsIn(home, "inbox/" + sink);
+  const mail = await historyIn(home, "inbox/" + sink);
   expect(mail.map(({ body }) => body)).toMatchObject([
     {
       senders: [{ _tag: "program", id: "drives/drive" }],
       message: { _tag: "take", data: { n: 1 } },
     },
   ]);
-  const takes = await rowsIn(home, "os/takes");
+  const takes = await historyIn(home, "os/takes");
   expect(takes.filter(({ body }) => quoted(body).includes(quoted(sink)))).toHaveLength(1);
 }, 120_000);
 
