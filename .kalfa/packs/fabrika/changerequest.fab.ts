@@ -113,14 +113,36 @@ const reasons = {
 } satisfies Record<Why, string>;
 const failed = (reason: string) =>
   ({ _tag: "step", result: "failed", text: "failed to publish: " + reason }) as const;
+/** A new patch set of the change request, whoever made it. */
+const Pushed = Schema.Struct({
+  repository: Words,
+  change: Positive,
+  patchSet: Positive,
+  commit: Commit,
+  /** Whose request made it. Null when no request of this writer did, as for a push by hand. */
+  asker: Schema.NullOr(Schema.Struct(asker)),
+  /** The account the code host says pushed it, never the commit's author. Null when the host does not say. */
+  account: Schema.NullOr(Words),
+});
+/** An account's name shows here as it does for a canceled check: the host gave it, and nobody can write it into a commit. */
+const saidOf = ({ commit, patchSet, change, asker, account }: typeof Pushed.Type) =>
+  asker !== null
+    ? "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change
+    : (account ?? "Someone") +
+      " pushed " +
+      short(commit) +
+      " to change " +
+      change +
+      ". It is patch set " +
+      patchSet +
+      ". No job here asked for it" +
+      (account === null ? ", and the code host does not say who did." : ".");
 const events = {
-  pushed: Program.say(
-    Schema.Struct({ ...PushReceipt.fields, account: Words }),
-    ({ commit, patchSet, change }) => ({
-      _tag: "notice",
-      text: "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change,
-    }),
-  ),
+  /**
+   * Any new patch set, also one that nobody here asked for. So it proves nothing by itself: a script that passes it on, as in
+   * `@writer: pushed -> pushed`, must first check `isReceiptFor`, or a person's push goes on as the job's own.
+   */
+  pushed: Program.say(Pushed, (event) => ({ _tag: "notice", text: saidOf(event) })),
   /** `head` is the last commit this writer knows of its own on the branch: one it put there, or the one it took the branch over at. After a move
    * the branch is at another one. */
   refused: Program.say(
@@ -145,9 +167,10 @@ const Event = Schema.TaggedUnion({
 });
 export type Event = typeof Event.Type;
 
-/** Whether a `pushed` event is the receipt for this one request: every field of the receipt must agree. */
-export const isReceiptFor: (event: typeof events.pushed.Type, want: PushReceipt) => boolean =
-  Schema.toEquivalence(PushReceipt);
+const isSame = Schema.toEquivalence(PushReceipt);
+/** Whether a `pushed` event is the receipt for this one request: it has an asker, and every field of the receipt agrees. */
+export const isReceiptFor = (event: typeof Pushed.Type, want: PushReceipt): boolean =>
+  event.asker !== null && isSame({ ...event, ...event.asker }, want);
 
 const Writer = Schema.Struct({
   change: Schema.NullOr(Positive),
@@ -262,7 +285,7 @@ const settle = (
         head: commit,
         patchSets: [...writer.patchSets, { patchSet, commit, parent, ...asker }],
       },
-      event: { _tag: "pushed", repository, change, patchSet, commit, ...asker, account } as const,
+      event: { _tag: "pushed", repository, change, patchSet, commit, asker, account } as const,
     }),
     refused: ({ why, head: confirmed }) => {
       const head = confirmed ?? writer.head;
@@ -311,11 +334,13 @@ export const step = <R>(
   }
 };
 
+/** An event that waits for the answer to its request. Only that answer sends it, so it goes to the one who asked and to nobody else. */
+const Late = Schema.Struct({ request: Program.DeliveryId, event: Event });
+
 /** The writer, with each event whose request was settled before its own answer came. */
 export interface Turning {
   readonly writer: Writer;
-  /** Only the answer to its request sends one, so it goes to the one who asked and to nobody else. */
-  readonly kept: ReadonlyArray<Event>;
+  readonly kept: ReadonlyArray<typeof Late.Type>;
 }
 
 /**
@@ -334,8 +359,8 @@ export const turn = <R>(
     if (msg._tag === "Answered") {
       const late = kept.find(({ request }) => request === msg.request);
       if (!late) return { writer: yield* step(ports, args, writer, msg), kept };
-      yield* ports.emit(late);
-      return { writer, kept: kept.filter((event) => event !== late) };
+      yield* ports.emit(late.event);
+      return { writer, kept: kept.filter((one) => one !== late) };
     }
     const request = writer.unsettled?.request;
     const answer = request === undefined ? null : yield* ports.outcome(request);
@@ -343,7 +368,7 @@ export const turn = <R>(
       request === undefined || answer === null ? undefined : settle(args, writer, request, answer);
     return {
       writer: yield* step(ports, args, ended?.writer ?? writer, msg),
-      kept: ended ? [...kept, ended.event] : kept,
+      kept: ended && request !== undefined ? [...kept, { request, event: ended.event }] : kept,
     };
   });
 
@@ -422,7 +447,7 @@ export const declaration = Program.make("changerequest", {
 const Saved = State.make("writer", { schema: Writer, defaultValue: () => empty });
 
 /** Not an output: these are for the ones who asked. */
-const Kept = State.make("kept", { schema: Schema.Array(Event), defaultValue: () => [] });
+const Kept = State.make("kept", { schema: Schema.Array(Late), defaultValue: () => [] });
 
 const ports: Parameters<
   typeof turn<Program.Step | Publish | Outcome | Program.Listed<typeof published.answer.Type>>
