@@ -176,7 +176,8 @@ export class Write extends Program.Service<Write, Program.Provider<typeof write>
 export const declaration = Program.make("edit", {
   args,
   inputs: {
-    write: Work.annotate({ actions: ["write"] }),
+    // `turn`, since a builder is paid for each one. A question that leads here names who pays.
+    write: Work.annotate({ actions: ["turn", "write"] }),
     "@edited": edited.answer.annotate({ actions: [] }),
   },
   events,
