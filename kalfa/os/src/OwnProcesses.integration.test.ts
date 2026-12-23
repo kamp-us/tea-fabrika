@@ -1,0 +1,768 @@
+// Ticket 4432 on an opened project: real SQLite, `setUp` and then `openWith`, as `kalfa project serve` joins them. Every
+// member may use the project's own processes in `/etc` and `/packs`. Using one gives no control of it and starts no job there.
+// The expected answers are the tables below, written from the owner's decision. The permission model is never asked.
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { Change, HumanId, ProjectId, Sender } from "@kalfa/identity";
+import * as Identity from "@kalfa/identity/ledger";
+import { Door, TreeRefused } from "@kalfa/kernel";
+import { EntryId, Ledger, LedgerMiddleware, Revision } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { ConnectWait } from "@kalfa/transport";
+import {
+  Arbitrary,
+  type Array as Arrays,
+  Context,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+
+import { actions, approve } from "./AccessFile.test-support.ts";
+import { approvals } from "./Control.test-support.ts";
+import { status } from "./Fabsh.test-support.ts";
+import { settings } from "./HostSettings.ts";
+import { SendDoor, Tree } from "./index.ts";
+import { copy, delivery, fileOf, loopback, scratch, seed, waitFor } from "./node.test-support.ts";
+import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
+import { native, version } from "./Pack.test-support.ts";
+import { roomName } from "./Pause.ts";
+import { prepare, withoutActions } from "./Project.ts";
+import { lab as binding, line as withLine } from "./PromptBinding.test-support.ts";
+import { decisions, programFor } from "./RoomFlow.test-support.ts";
+import { read } from "./Send.test-support.ts";
+import { depth, draws, fixture } from "./Tree.test-support.ts";
+
+/** Every member in a room of the project's own: they see it and use what runs there, and change nothing. */
+const own = { read: true, write: false, use: true };
+/** A room of the system that nobody uses. */
+const system = { read: true, write: false, use: false };
+/** A room with access of its own gets nothing from the room above it. */
+const closed = { read: false, write: false, use: false };
+const everything = { read: true, write: true, use: true };
+const people = ["project", "member", "agent"] as const;
+type Person = (typeof people)[number];
+/** What an allowed control answers at a prompt. A pause and a resume end nothing. */
+const allowed = { pause: "accepted", resume: "accepted", stop: "ending", kill: "ending" } as const;
+type Action = (typeof actions)[number];
+const lineFor = (action: Action, name: string) =>
+  `${action} @${name}${allowed[action] === "ending" ? " --yes" : ""}`;
+const controls = Arbitrary.schema(Schema.Record(Schema.Literals(actions), Schema.Boolean));
+const all = { pause: true, resume: true, stop: true, kill: true };
+const none = { pause: false, resume: false, stop: false, kill: false };
+
+const accessText = (given: Readonly<Record<Action, boolean>>) =>
+  [
+    "[access]",
+    'repository = "acme/shop"',
+    "roles = []",
+    "rooms = []",
+    "relationships = []",
+    `controls = { ${actions.map((a) => `${a} = "${given[a] ? "allow" : "deny"}"`).join(", ")} }`,
+  ].join("\n");
+
+/** The project's own service: the one program of the pack `sample`, which the start file starts in the pack's room. */
+const worker = (got: unknown[]) => {
+  const declaration = Program.make("worker", {
+    args: {},
+    inputs: { accept: Schema.Int.annotate({ actions: [] }) },
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      accept: (n: number) =>
+        Effect.gen(function* () {
+          const { metadata } = yield* Program.Step;
+          got.push({ n, identity: metadata.identity });
+        }),
+    },
+  });
+  return { declaration, implementation };
+};
+const startFile = "from /packs/sample use worker\nsummon worker as one\n";
+
+const Step = Schema.Struct({ result: Schema.Struct({ to: ProcessLedger.Addressed.fields.to }) });
+type Ref = typeof ProcessLedger.Addressed.Type.to;
+
+/** A project on disk with a member, their agent, a pack, a start file and an approved file with these controls. */
+const project = Effect.fnUntraced(function* (
+  draw: { id: number; word: number; order: boolean },
+  given: Readonly<Record<Action, boolean>> = all,
+) {
+  const ci = yield* programFor(Effect.void);
+  const f = yield* fixture(draw);
+  const helper = yield* f.summon;
+  const chains: Record<Person, Arrays.NonEmptyReadonlyArray<Sender>> = {
+    project: [f.host],
+    member: [f.guest],
+    agent: [helper],
+  };
+  const release = version(draw.word + 1);
+  const got: unknown[] = [];
+  const ready = yield* prepare(
+    {
+      packs: [{ name: "sample", files: [native("worker", worker(got), version(1))] }],
+      install: () => Effect.succeed(Context.empty()),
+    },
+    { restart: ProcessLedger.restartAfter([10]) },
+  );
+  for (const change of ready.changes) yield* f.change(change);
+  const pack = ready.changes.find((change) => change.parent === "packs")!.entry.id;
+  yield* f.add(pack, "inner", "inner");
+  yield* f.add(pack, "closed", "closed", "own");
+  yield* f.change({
+    _tag: "added",
+    parent: "bin",
+    entry: { kind: "program", id: release, name: "ci" },
+  });
+  const rooms = [
+    { id: "etc", path: "/etc" },
+    { id: "packs", path: "/packs" },
+    { id: pack, path: "/packs/sample" },
+    { id: "inner", path: "/packs/sample/inner" },
+  ];
+  const machine = Computer.cases.project.make({ project: f.project, place: f.computer });
+  const file = yield* fileOf;
+  const home = yield* scratch;
+  const book = approvals();
+  yield* Effect.scoped(
+    openWith({ file, computer: machine, senders: [f.host], programs: [ci.program] }, () =>
+      Effect.succeed(Context.empty()),
+    ),
+  );
+  yield* seed(file, f.ledger);
+  let revision = 0;
+  const set = (controls: Readonly<Record<Action, boolean>>) =>
+    setUp({
+      file,
+      computer: machine,
+      sender: f.host,
+      approved: approve(accessText(controls), ++revision),
+      installed: ready.changes,
+    });
+  let access = yield* set(given);
+  const approveControls = Effect.fnUntraced(function* (
+    controls: Readonly<Record<Action, boolean>>,
+  ) {
+    access = yield* set(controls);
+  });
+  const direct = new Map([
+    [ci.registration, { room: "bin", version: release, declaration: ci.declaration }],
+  ]);
+  const open = Effect.fnUntraced(function* (chain: Arrays.NonEmptyReadonlyArray<Sender>) {
+    let ledger: Ledger["Service"] | undefined;
+    const runner = yield* openWith(
+      {
+        file,
+        computer: machine,
+        access,
+        senders: chain,
+        programs: [ci.program],
+        versions: new Map([[ci.program, release]]),
+        authority: book.authority,
+        authorityHome: home,
+        startup: { installation: ready.installation, grants: withoutActions },
+      },
+      (host) => {
+        ledger = host.ledger;
+        return Effect.succeed(Context.empty());
+      },
+    );
+    const bound = yield* Effect.all({ tree: Tree, door: Door, send: SendDoor }).pipe(
+      Effect.provide(Tree.layer({ project: f.project, computer: f.computer, senders: chain })),
+      Effect.provideService(Ledger, ledger!),
+    );
+    const ask = Effect.provideService(SendDoor, bound.send);
+    const prompt = Effect.fnUntraced(function* (path: string, confirm?: Effect.Effect<"ready">) {
+      const made = yield* ask(
+        runner.fabsh({ direct, ...(confirm ? { confirm: () => confirm } : {}) }).prompt(path),
+      );
+      return (line: string, key?: string) =>
+        ask(made.line(line, key === undefined ? undefined : delivery(key)));
+    });
+    return { ...bound, runner, ledger: ledger!, ask, prompt };
+  });
+  /** Starts or reports the start file's service. Its room is the pack's room. */
+  const start = Effect.fnUntraced(function* (opened: Effect.Success<ReturnType<typeof open>>) {
+    const [report] = yield* opened.ask(opened.runner.startup!.deploySource(startFile));
+    const actual = report!.actual!;
+    yield* Effect.repeat(opened.runner.whereis(actual.name), { until: Option.isSome });
+    const to: Ref = { name: actual.name, id: actual.id, room: pack, computer: f.computer };
+    return { status: report!.status, to };
+  });
+  /** Starts `ci` in the room of this prompt, and waits until it runs. */
+  const job = Effect.fnUntraced(function* (
+    opened: Effect.Success<ReturnType<typeof open>>,
+    say: Effect.Success<ReturnType<Effect.Success<ReturnType<typeof open>>["prompt"]>>,
+    alias: string,
+  ) {
+    const before = (yield* read(opened.ledger, "os/steps")).length;
+    status(yield* say("ci --ticket 1 as " + alias), "accepted");
+    const body = (yield* decisions(opened.ledger, before + 1)).at(-1);
+    const { to } = Schema.decodeUnknownSync(Step)(body).result;
+    yield* Effect.repeat(opened.runner.whereis(to.name), { until: Option.isSome });
+    return to;
+  });
+  /**
+   * Puts the jobs `t7` and `after` into each of the project's own rooms. No product path starts a job there, so the
+   * project's person is given `use` by hand, as only the installer can, and it is taken back before the law looks.
+   */
+  const occupy = Effect.gen(function* () {
+    for (const room of ["etc", "packs"]) yield* f.grant(room, "user", f.me);
+    yield* seed(file, f.ledger);
+    const jobs = yield* Effect.gen(function* () {
+      const opened = yield* open(chains.project);
+      const service = yield* start(opened);
+      const found = new Map<string, Ref>();
+      for (const { id, path } of rooms) {
+        const say = yield* opened.prompt(path);
+        status(yield* say("from /bin use ci"), "local");
+        found.set(id, yield* job(opened, say, "t7"));
+        yield* job(opened, say, "after");
+      }
+      return { service: service.to, found };
+    }).pipe(Effect.scoped);
+    for (const room of ["etc", "packs"]) yield* f.grant(room, "user", f.me, "Delete");
+    yield* seed(file, f.ledger);
+    return jobs;
+  });
+  /** Waits for the job's program to hear this word, from these senders. */
+  const heard = Effect.fnUntraced(function* (word: string, chain: readonly Sender[]) {
+    const said = (input: unknown) =>
+      Predicate.hasProperty(input, "data") &&
+      Predicate.hasProperty(input.data, "commit") &&
+      input.data.commit === word;
+    yield* waitFor(() => ci.inputs.some(said));
+    expect(ci.inputs.find(said)).toMatchObject({
+      identity: { _tag: "stamped", senders: chain },
+    });
+  });
+  const ids = draw.order ? rooms : rooms.toReversed();
+  const who = draw.order ? people : people.toReversed();
+  return {
+    ...f,
+    helper,
+    chains,
+    file,
+    pack,
+    rooms: ids,
+    who,
+    got,
+    approveControls,
+    open,
+    start,
+    job,
+    occupy,
+    heard,
+  };
+});
+
+/** The answer each person gets for one right in one room. */
+const rights = Effect.fnUntraced(function* (tree: Tree["Service"], room: string) {
+  const answer: Record<string, boolean> = {};
+  for (const right of ["read", "write", "use"] as const)
+    answer[right] = Result.isSuccess(yield* Effect.result(tree.check(room, right)));
+  return answer;
+});
+
+const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+const slow = { ...depth, timeout: 60_000 };
+
+it.live.prop(
+  "P1 property: every person and agent of the project reads and uses the rooms in /etc and /packs, writes none of them, and no other room changes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const table = [
+        ...f.rooms.map(({ id }) => [id, own] as const),
+        ["closed", closed],
+        ["bin", system],
+        ["proc", system],
+        ["users", system],
+        ["private", system],
+        ["public", everything],
+      ] as const;
+      for (const who of f.who)
+        yield* Effect.gen(function* () {
+          const { tree } = yield* f.open(f.chains[who]);
+          for (const [room, expected] of table)
+            expect(yield* rights(tree, room), `${who} ${room}`).toEqual(expected);
+        }).pipe(Effect.scoped);
+    }).pipe(provided),
+  slow,
+);
+
+it.live.prop(
+  "P2 property: a member's send to a process that runs in /etc or /packs is accepted, is heard, and names the sender",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const { service } = yield* f.occupy;
+      for (const who of f.who)
+        yield* Effect.gen(function* () {
+          const opened = yield* f.open(f.chains[who]);
+          for (const [at, { path }] of f.rooms.entries()) {
+            const say = yield* opened.prompt(path);
+            const word = `${who}${at}`;
+            status(yield* say(`@t7 check --commit ${word}`), "accepted");
+            yield* f.heard(word, f.chains[who]);
+          }
+          // The start file's own service, which no prompt names yet.
+          const n = people.indexOf(who);
+          const receipt = yield* opened.ask(
+            opened.runner.submit(service, delivery("work-" + who), { _tag: "accept", data: n }),
+          );
+          expect(receipt).toMatchObject({ _tag: "accepted" });
+          const said = (value: unknown) => Predicate.hasProperty(value, "n") && value.n === n;
+          yield* waitFor(() => f.got.some(said));
+          expect(f.got.find(said)).toMatchObject({
+            identity: { _tag: "stamped", senders: f.chains[who] },
+          });
+        }).pipe(Effect.scoped);
+    }).pipe(provided),
+  slow,
+);
+
+it.live.prop(
+  "P3 property: nobody pauses, resumes, stops or kills a process in /etc or /packs, whatever the approved file allows, and it goes on answering",
+  { ...draws, given: controls },
+  ({ given, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const { service, found } = yield* f.occupy;
+      // A file that allows every control, and then the drawn one.
+      for (const [round, file] of [all, given].entries()) {
+        yield* f.approveControls(file);
+        for (const who of f.who)
+          yield* Effect.gen(function* () {
+            const opened = yield* f.open(f.chains[who]);
+            const targets = [
+              ...f.rooms.map(({ id, path }) => ({ path, to: found.get(id)!, name: "t7" })),
+              { path: "/packs/sample", to: service, name: "one" },
+            ];
+            for (const { path, to, name } of targets) {
+              const say = yield* opened.prompt(path);
+              for (const action of actions)
+                expect(
+                  yield* say(lineFor(action, name)),
+                  `${who} ${action} ${path} @${name}`,
+                ).toMatchObject({ _tag: "refused", fault: { code: "denied" } });
+              const where = yield* opened.runner.whereis(to.name);
+              expect(Option.map(where, ({ id }) => id)).toEqual(Option.some(to.id));
+              if (name !== "t7") continue;
+              const word = `${round}${who}${path.replaceAll("/", "x")}`;
+              status(yield* say(`@t7 check --commit ${word}`), "accepted");
+              yield* f.heard(word, f.chains[who]);
+            }
+            // The same controls in /public do what the file says, so this law can tell an allowed control from a barred one.
+            const say = yield* opened.prompt("/public");
+            status(yield* say("from /bin use ci"), "local");
+            for (const action of actions) {
+              const alias = `${who}${round}${action}`;
+              yield* f.job(opened, say, alias);
+              expect(yield* say(lineFor(action, alias)), `${who} ${action} public`).toMatchObject(
+                file[action]
+                  ? { _tag: allowed[action] }
+                  : { _tag: "refused", fault: { code: "denied" } },
+              );
+            }
+          }).pipe(Effect.scoped);
+      }
+    }).pipe(provided),
+  { ...depth, timeout: 120_000 },
+);
+
+it.live.prop(
+  "P4 property: nobody starts a job or makes a connection in /etc or /packs, at a prompt or through the start door, and the same start in /public runs",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const denied = { _tag: "refused", fault: { code: "denied" } };
+      // Each person types a start in rooms that no room flow has yet.
+      for (const who of f.who)
+        yield* Effect.gen(function* () {
+          const opened = yield* f.open(f.chains[who]);
+          for (const { id, path } of f.rooms) {
+            const say = yield* opened.prompt(path);
+            status(yield* say("from /bin use ci"), "local");
+            expect(yield* say("ci --ticket 2 as mine"), `${who} ${path}`).toMatchObject(denied);
+            expect(
+              yield* read(opened.ledger, ProcessLedger.streamOf(roomName(id))),
+              `${who} ${path} flow`,
+            ).toEqual([]);
+          }
+        }).pipe(Effect.scoped);
+      // Then in rooms whose flow already runs, with two jobs to connect.
+      yield* f.occupy;
+      for (const who of f.who)
+        yield* Effect.gen(function* () {
+          const opened = yield* f.open(f.chains[who]);
+          const steps = Effect.map(read(opened.ledger, "os/steps"), (rows) => rows.length);
+          const before = yield* steps;
+          const sends = Effect.map(read(opened.ledger), (rows) => rows.length);
+          const sent = yield* sends;
+          for (const { id, path } of f.rooms) {
+            const say = yield* opened.prompt(path);
+            status(yield* say("from /bin use ci"), "local");
+            expect(yield* say("ci --ticket 2 as mine"), `${who} ${path}`).toMatchObject(denied);
+            expect(yield* say("@t7: progress -> @after.verify"), `${who} ${path}`).toMatchObject(
+              denied,
+            );
+            // The start door, which a host asks in a person's name. An agent has no way through it at all.
+            const name = Process.Name.make(`${who}-${id}`);
+            const through = yield* Effect.result(
+              opened.door.check({ room: id, name, id: delivery(name) }),
+            );
+            expect(Result.isFailure(through) && through.failure.reason, `${who} ${id} door`).toBe(
+              who === "agent" ? "unauthenticated" : "denied",
+            );
+          }
+          expect(yield* steps).toBe(before);
+          expect(yield* sends).toBe(sent);
+          const say = yield* opened.prompt("/public");
+          status(yield* say("from /bin use ci"), "local");
+          yield* f.job(opened, say, who + "t7");
+          yield* f.job(opened, say, who + "after");
+          status(yield* say(`@${who}t7: progress -> @${who}after.verify`), "accepted");
+          if (who !== "agent")
+            yield* opened.door.check({
+              room: "public",
+              name: Process.Name.make("open-" + who),
+              id: delivery("open-" + who),
+            });
+        }).pipe(Effect.scoped);
+    }).pipe(provided),
+  { ...depth, timeout: 120_000 },
+);
+
+it.effect.prop(
+  "P4 property: a member's start in /public may use a service that runs in /packs, lent to it by `with`",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* binding(draw);
+      const service = yield* f.serve("svc" + draw.word, "listener", "packs");
+      const prompt = yield* f.prompt({ chosen: service });
+      expect(yield* prompt.line(withLine(f.role, "chosen"))).toMatchObject({ _tag: "accepted" });
+      const job = yield* f.job(1);
+      expect(job.room).toBe("public");
+      expect(yield* f.asked(service.to)).toBe("goes on");
+    }).pipe(Effect.scoped),
+  { arbitrary: depth.arbitrary },
+);
+
+// Fixed: one path. The right to start is there when the line is read, and gone when the line is accepted.
+it.live(
+  "P5 scenario: a start whose right goes away between the prompt and the accept is refused",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* project({ id: 5, word: 7, order: true });
+      yield* f.grant("etc", "user", f.me);
+      yield* seed(f.file, f.ledger);
+      const opened = yield* f.open(f.chains.project);
+      const first = yield* opened.prompt("/etc");
+      status(yield* first("from /bin use ci"), "local");
+      // With the right, the start runs, so the room's flow is there for the next line.
+      yield* f.job(opened, first, "a");
+      let asked = 0;
+      // The room asks this between its own check of the line and the accept.
+      const takeBack = Effect.gen(function* () {
+        asked++;
+        yield* f.grant("etc", "user", f.me, "Delete");
+        yield* copy(f.ledger, opened.ledger);
+        return "ready" as const;
+      }).pipe(Effect.orDie);
+      const second = yield* opened.prompt("/etc", takeBack);
+      status(yield* second("from /bin use ci"), "local");
+      expect(yield* second("ci --ticket 2 as b")).toMatchObject({
+        _tag: "refused",
+        fault: { code: "denied" },
+      });
+      expect(asked).toBe(1);
+      expect(yield* read(opened.ledger, "os/steps")).toHaveLength(1);
+    }).pipe(provided),
+  60_000,
+);
+
+it.live.prop(
+  "P6 property: a removed member, an agent that left, a person who is not in yet and another project's sender get nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const { service } = yield* f.occupy;
+      const invite = yield* f.key("late-invite");
+      yield* f.submit(
+        Change.Invited.make({
+          project: f.project,
+          human: HumanId.make("late" + draw.id),
+          invite: invite.key,
+          brings: { _tag: "newHuman" },
+        }),
+      );
+      yield* seed(f.file, f.ledger);
+      const refused = Effect.fnUntraced(function* (
+        opened: Effect.Success<ReturnType<typeof f.open>>,
+        chain: Arrays.NonEmptyReadonlyArray<Sender>,
+        who: string,
+        projectId = f.project,
+      ) {
+        const { tree, send } = yield* Effect.all({ tree: Tree, send: SendDoor }).pipe(
+          Effect.provide(Tree.layer({ project: projectId, computer: f.computer, senders: chain })),
+          Effect.provideService(Ledger, opened.ledger),
+        );
+        for (const { id } of f.rooms)
+          for (const right of ["read", "use"] as const) {
+            const answer = yield* Effect.result(tree.check(id, right));
+            expect(Result.isFailure(answer) && answer.failure.reason, `${who} ${id} ${right}`).toBe(
+              "unauthenticated",
+            );
+          }
+        const answer = yield* Effect.result(
+          opened.runner
+            .submit(service, delivery("no-" + who), { _tag: "accept", data: 99 })
+            .pipe(Effect.provideService(SendDoor, send)),
+        );
+        expect(Result.isFailure(answer), `${who} send`).toBe(true);
+      });
+      // A member who is in gets the send through. Then their laptop is removed.
+      yield* Effect.gen(function* () {
+        const opened = yield* f.open(f.chains.member);
+        const receipt = yield* opened.ask(
+          opened.runner.submit(service, delivery("yes"), { _tag: "accept", data: 1 }),
+        );
+        expect(receipt).toMatchObject({ _tag: "accepted" });
+        const other = Sender.cases.command.make({
+          key: invite.key,
+          actsFor: HumanId.make("late" + draw.id),
+        });
+        yield* refused(opened, [other], "invited");
+        yield* refused(opened, f.chains.member, "other-project", ProjectId.make(f.project + "x"));
+        const say = yield* opened.prompt("/packs/sample");
+        yield* f.revoke;
+        yield* copy(f.ledger, opened.ledger);
+        yield* refused(opened, f.chains.member, "removed");
+        for (const line of ["@t7 check --commit gone", "stop @one --yes"])
+          expect(yield* say(line), line).toMatchObject({ _tag: "refused" });
+      }).pipe(Effect.scoped);
+      yield* Effect.gen(function* () {
+        const opened = yield* f.open(f.chains.agent);
+        yield* f.leave(f.helper.id);
+        yield* copy(f.ledger, opened.ledger);
+        yield* refused(opened, f.chains.agent, "left");
+      }).pipe(Effect.scoped);
+      expect(f.got).toEqual([expect.objectContaining({ n: 1 })]);
+    }).pipe(provided),
+  { ...depth, timeout: 120_000 },
+);
+
+it.live.prop(
+  "P7 property: after a close and an open the rights are the same and the service runs on by the same id, a saved refusal stands, and no right was saved",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const saved = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+        return yield* Stream.runCollect(ledger.read(Permissions.STREAM, Revision.make(0)));
+      });
+      const message = { _tag: "accept", data: 1 };
+      const first = yield* Effect.gen(function* () {
+        const opened = yield* f.open(f.chains.project);
+        const service = yield* f.start(opened);
+        expect(service.status).toBe("started");
+        return { to: service.to, rows: yield* saved(opened.ledger) };
+      }).pipe(Effect.scoped);
+      // The answer a kalfa without this right saved: its door gave the member no use of the room.
+      yield* Effect.gen(function* () {
+        const opened = yield* f.open(f.chains.member);
+        const door = SendDoor.of((tx) =>
+          Result.map(SendDoor.bound(f.project, f.computer, f.chains.member)(tx), (found) => ({
+            ...found,
+            gate: { check: () => Result.fail(new TreeRefused({ reason: "denied" })) },
+          })),
+        );
+        const answer = yield* opened.runner
+          .submit(first.to, delivery("old"), message)
+          .pipe(Effect.provideService(SendDoor, door));
+        expect(answer).toEqual({ _tag: "refused", reason: "denied" });
+      }).pipe(Effect.scoped);
+      for (const who of f.who)
+        yield* Effect.gen(function* () {
+          const opened = yield* f.open(f.chains[who]);
+          for (const { id } of f.rooms) expect(yield* rights(opened.tree, id)).toEqual(own);
+          if (who === "member") {
+            expect(
+              yield* opened.ask(opened.runner.submit(first.to, delivery("old"), message)),
+            ).toEqual({ _tag: "refused", reason: "denied" });
+            expect(
+              yield* opened.ask(opened.runner.submit(first.to, delivery("new"), message)),
+            ).toMatchObject({ _tag: "accepted" });
+          }
+          expect(yield* saved(opened.ledger)).toEqual(first.rows);
+        }).pipe(Effect.scoped);
+      yield* Effect.gen(function* () {
+        const again = yield* f.start(yield* f.open(f.chains.project));
+        expect(again).toEqual({ status: "running", to: first.to });
+      }).pipe(Effect.scoped);
+    }).pipe(provided),
+  slow,
+);
+
+it.live.prop(
+  "P8 property: nobody can save the right of a visitor, not even the installer",
+  { ...draws, type: Arbitrary.schema(Schema.Literals(["Write", "First"])) },
+  ({ type, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw);
+      const opened = yield* f.open(f.chains.project);
+      const append = Effect.fnUntraced(function* (
+        object: string,
+        relation: string,
+        subject: string,
+        sender: Sender,
+      ) {
+        const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+          Effect.provide(Identity.stamp),
+          Effect.provideService(Identity.Senders, Effect.succeed([sender] as const)),
+        );
+        return yield* Effect.result(
+          opened.ledger.append(
+            Permissions.STREAM,
+            EntryId.make(crypto.randomUUID()),
+            stamp({
+              type,
+              body: { object, relation, subject },
+              metadata: { tree: { project: f.project, sentAt: 1 } },
+            }),
+          ),
+        );
+      });
+      for (const room of [...f.rooms.map(({ id }) => id), "public", "closed", "bin"])
+        for (const subject of [f.me, f.them])
+          for (const sender of [f.host, f.guest]) {
+            const answer = yield* append("room:" + room, "visitor", subject, sender);
+            expect(
+              Result.isFailure(answer) && answer.failure._tag,
+              `${type} ${room} ${subject}`,
+            ).toBe("AdmissionRefused");
+          }
+      // The installer can still save a right that is one, so the refusal above is about this word.
+      if (type === "Write")
+        expect(Result.isSuccess(yield* append("room:closed", "user", f.them, f.host))).toBe(true);
+      // And the member uses the room with nothing saved for them.
+      expect(yield* rights(opened.tree, "etc")).toEqual(own);
+      expect(yield* rights((yield* f.bind(f.chains.member, opened.ledger)).tree, "etc")).toEqual(
+        own,
+      );
+    }).pipe(provided),
+  slow,
+);
+
+/** What a person reads when a control of a process of the project's own rooms is refused. */
+const belongs = (action: Action, name: string) =>
+  `@${name} belongs to the project. Nobody can ${action} it from a room.`;
+
+it.live.prop(
+  "P9 property: a refused control in /etc or /packs says that the process is the project's, at the project and on a joined laptop, and elsewhere the old words stand",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw, none);
+      yield* f.occupy;
+      const told = Effect.fnUntraced(function* (
+        say: (line: string) => Effect.Effect<unknown, unknown>,
+        name: string,
+        where: string,
+        words: (action: Action) => string,
+      ) {
+        for (const action of actions)
+          expect(yield* say(lineFor(action, name)), `${where} ${action}`).toMatchObject({
+            _tag: "refused",
+            fault: { code: "denied", explanation: words(action) },
+          });
+      });
+      const missing = {
+        _tag: "refused",
+        fault: {
+          code: "NoProcess",
+          explanation: "No such job in this room. Check the name and try again.",
+        },
+      };
+      // At the project's computer.
+      for (const who of f.who)
+        yield* Effect.gen(function* () {
+          const opened = yield* f.open(f.chains[who]);
+          for (const { path } of f.rooms)
+            yield* told(yield* opened.prompt(path), "t7", `${who} ${path}`, (action) =>
+              belongs(action, "t7"),
+            );
+          yield* told(yield* opened.prompt("/packs/sample"), "one", who + " service", (action) =>
+            belongs(action, "one"),
+          );
+          const say = yield* opened.prompt("/public");
+          // From another room the name is not known.
+          for (const action of actions)
+            expect(yield* say(lineFor(action, "one")), `${who} far ${action}`).toMatchObject(
+              missing,
+            );
+          status(yield* say("from /bin use ci"), "local");
+          yield* f.job(opened, say, who);
+          yield* told(say, who, who + " public", () => "The computer cannot accept this line.");
+        }).pipe(Effect.scoped);
+      // On a laptop that joined the project.
+      yield* Effect.gen(function* () {
+        yield* loopback;
+        const opened = yield* f.open(f.chains.project);
+        const { gateway } = opened.runner;
+        if (!gateway) return yield* Effect.die("no gateway");
+        const home = yield* scratch;
+        const laptopFile = yield* personal(f.project, f.member, f.other, home);
+        const registered = yield* gateway.register(laptopFile);
+        const at = { name: "laws", hostname: "mini.local", bind: "127.0.0.1", port: 0 };
+        const setup = JSON.stringify(yield* gateway.setup(at));
+        const laptop = yield* openWith(
+          {
+            computer: Computer.cases.personal.make({
+              project: f.project,
+              place: Process.Place.make("personal"),
+              owner: registered.sender.actsFor,
+            }),
+            file: yield* fileOf,
+            programs: [],
+            senders: [registered.sender],
+          },
+          () => Effect.succeed(Context.empty()),
+        );
+        const calls = yield* laptop.attach(registered, []);
+        const { remote } = yield* calls.connect(setup);
+        const ask = Effect.provideService(SendDoor, calls.door);
+        const prompt = Effect.fnUntraced(function* (path: string) {
+          const made = yield* ask(laptop.fabsh({ remote }).prompt(path));
+          return (line: string) => ask(made.line(line));
+        });
+        for (const { path } of f.rooms)
+          yield* told(yield* prompt(path), "t7", "laptop " + path, (action) =>
+            belongs(action, "t7"),
+          );
+        const say = yield* prompt("/public");
+        status(yield* say("from /bin use ci"), "local");
+        const steps = (yield* read(opened.ledger, "os/steps")).length;
+        status(yield* say("ci --ticket 3 as lap"), "accepted");
+        yield* decisions(opened.ledger, steps + 1);
+        yield* told(say, "lap", "laptop public", () => "The project could not accept this line.");
+      }).pipe(Effect.scoped, Effect.provide(ConnectWait.layer((yield* settings).connectWait)));
+    }).pipe(provided),
+  { ...depth, timeout: 120_000 },
+);
