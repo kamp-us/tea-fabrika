@@ -17,7 +17,7 @@ import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Context,
@@ -30,6 +30,7 @@ import {
   Option,
   Redacted,
   Result,
+  Schedule,
   Schema,
   Scope,
 } from "effect";
@@ -58,7 +59,6 @@ from ./work use push, check_push
 args   --reviewMaxAge push.reviewMaxAge
        --branch changerequest.branch
 inputs submit publisher.submit
-       push writer.push
 `;
 const steps = `
 push --reviewMaxAge $reviewMaxAge as publisher
@@ -66,26 +66,26 @@ changerequest --repository ${repository} --branch $branch --target main as write
 check_push as receipts
 
 @publisher: propose -> @writer.propose
-@publisher: push    -> asks
 @publisher: stuck   -> stuck
 @receipts: pushed   -> pushed
 @receipts: stuck    -> stuck
 `;
-/**
- * The lines that `build_change` will have between the three, but one. The checker takes `@publisher: push -> @writer.push` only once the
- * writer's list of commits is `Program.CommitIds`, which is part 0 of ticket 3833. Until then a law hands that one event on, through the
- * script, so the writer still hears it from the script. That the line itself is taken is a law of its own.
- */
-const WIRED = `${head}${steps}@writer: pushed      -> @receipts.pushed
+/** The lines that `build_change` will have between the three. */
+const WIRED = `${head}${steps}@publisher: push    -> @writer.push
+@writer: pushed      -> @receipts.pushed
 @writer: refused     -> @receipts.refused
 @writer: moved       -> @receipts.moved
 `;
-/** The same, but what the writer said goes to nobody: a law hands on what it wants the check to hear. It can also ask the writer itself. */
-const HANDED = `${head}       propose writer.propose
+/**
+ * The same, but a `push` and what the writer said go to nobody. A law hands on what it wants the writer and the check to hear, so it can
+ * keep a request back, send it with another turn, or tell of a push that never was.
+ */
+const HANDED = `${head}       push writer.push
        pushed receipts.pushed
        refused receipts.refused
        moved receipts.moved
-${steps}@writer: pushed      -> wrote
+${steps}@publisher: push    -> asks
+@writer: pushed      -> wrote
 @writer: refused     -> declined
 @writer: moved       -> shifted
 `;
@@ -220,6 +220,8 @@ export const scene = Effect.gen(function* () {
   let waits = 0;
   /** How each read of the project's rows ends for the two programs, while a law wants none to work. */
   let broken: "fails" | "dies" | undefined;
+  /** What a law does in the host's place with each request that the writer hands over: it keeps it back, or refuses it with no row saved. */
+  let instead: "wait" | { readonly refuse: changerequest.Why } | undefined;
   let stop: { readonly at: Point; readonly met: Deferred.Deferred<void> } | undefined;
   /** Stops here for good when the law asked for this point. */
   const pass = (at: Point) =>
@@ -389,6 +391,31 @@ export const scene = Effect.gen(function* () {
             Effect.andThen(answer ? pass(answer) : Effect.void, bound.answer(...reply)),
         })),
     });
+    /** The host of the writer, with a law in its place while the law wants that. */
+    const hearing = Effect.fnUntraced(function* (
+      real: Context.Service.Shape<typeof changerequest.Publish>,
+      { bind }: Node.PayingHost,
+    ) {
+      const scope = yield* Effect.scope;
+      const call: typeof real.call = (input) =>
+        Effect.gen(function* () {
+          while (instead === "wait") yield* Effect.sleep(poll);
+          if (!instead) return yield* real.call(input);
+          const { id, message, token } = input;
+          const answer = { _tag: "refused", why: instead.refuse, head: null } as const;
+          const reply = { _tag: "@published", data: Tool.succeed(token, { request: id, answer }) };
+          const [, version] = known.get(paths.writer)!;
+          const saved = yield* Schema.decodeUnknownEffect(Schema.Json)(message);
+          const bound = yield* bind(paths.writer, version, id, saved);
+          return yield* bound
+            .answer(token.id, yield* Schema.decodeUnknownEffect(Schema.Json)(reply))
+            .pipe(Effect.repeat({ while: (told) => !told, schedule: Schedule.spaced(poll) }));
+        }).pipe(Effect.orDie, Effect.forkIn(scope), Effect.asVoid);
+      return {
+        ...real,
+        call: (input) => (instead ? call(input) : real.call(input)),
+      } as typeof real;
+    });
     const runner = yield* Node.openWith(
       {
         file,
@@ -410,7 +437,9 @@ export const scene = Effect.gen(function* () {
           const writer = yield* changes.services(
             stopping(given, "the request was sent", "its reply was lost"),
           );
+          const heard = yield* hearing(Context.get(writer, changerequest.Publish), given);
           return writer.pipe(
+            Context.add(changerequest.Publish, heard),
             Context.add(push.Submit, Context.get(publisher, push.Submit)),
             Context.add(check.Records, Context.get(receipts, check.Records)),
             Context.add(Tree, tree),
@@ -595,6 +624,10 @@ export const scene = Effect.gen(function* () {
     /** The host takes this many writes from now on, and refuses each one after them. */
     takes: (count: number) => {
       takes = count;
+    },
+    /** From now on a law stands in the host's place, or the host itself does again. */
+    hears: (how: typeof instead) => {
+      instead = how;
     },
     /** The rows cannot be read from now on, or can be again. */
     breaks: (how: typeof broken) => {

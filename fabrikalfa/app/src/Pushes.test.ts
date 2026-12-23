@@ -116,13 +116,6 @@ it.effect.each(orders.map((order) => [order[0], order] as const))(
         let job: Job | undefined;
         for (const [n, point] of order.entries()) {
           line = [...line, ...(yield* s.commits(line.at(-1)?.commit ?? s.root, ["a" + n, "b"]))];
-          /** Hands `push` on to the writer, once however often it is seen: the same id is the same message. */
-          const hand = Effect.fnUntraced(function* (life: Life, to: Job) {
-            const publisher = yield* life.step(to.to.id, "publisher");
-            const last = (yield* publisher.told(n + 1))[n]!;
-            const { name, data } = eventOf(last);
-            if (name === "push") yield* life.send(to, "push-" + n, { _tag: "push", data });
-          });
           yield* living(s.life, (life) =>
             Effect.gen(function* () {
               job ??= yield* life.start("wired", 1);
@@ -134,14 +127,12 @@ it.effect.each(orders.map((order) => [order[0], order] as const))(
                 _tag: "submit",
                 data: { edit: made.edit as unknown as Schema.JsonObject, check: made.check },
               });
-              if (!["submit arrived", "given was saved"].includes(point)) yield* hand(life, job);
               yield* stopped;
             }),
           );
           s.goOn();
           yield* living(s.life, (life) =>
             Effect.gen(function* () {
-              yield* hand(life, job!);
               const receipts = yield* life.step(job!.to.id, "receipts");
               const told = yield* receipts.told(n + 1);
               yield* quiet;
@@ -625,7 +616,7 @@ it.effect(
 
 // Plant (R2): keep a list of the reasons, and drop one that is not in it.
 it.effect(
-  "R2 every reason of the writer is handed on as it is, also one that nobody knows yet and one with no row",
+  "R2 every reason that the writer has is handed on as it is, also with no row of the host's",
   () =>
     law((s) =>
       Effect.gen(function* () {
@@ -633,26 +624,127 @@ it.effect(
         const h = yield* hands(s, life, 1);
         const line = yield* s.commits(s.root, ["a", "b"]);
         const { why: known } = changerequest.declaration.events.refused.fields;
-        const stopped = yield* s.stopAt("the request was sent");
-        for (const why of [...known.literals, "a reason of next year"]) {
+        for (const why of known.literals) {
+          s.hears({ refuse: why });
           yield* h.submit(yield* s.verified(life, h.job, line));
           expect(yield* h.next("publisher"), why).toMatchObject({
             name: "propose",
             data: { base: s.root, commits: line.map(({ commit }) => commit) },
           });
-          yield* stopped;
-          yield* quiet;
-          const request = (yield* s.inbox(life, h.steps.writer.name)).at(-1)!;
+          const said = yield* h.next("writer");
+          expect(said, why).toMatchObject({ name: "refused", data: { why } });
           // It is about another request, so it ends nothing.
-          yield* h.report({ name: "refused", data: { request: "another", why: "not this one" } });
-          yield* h.report({ name: "refused", data: { request, why } });
+          yield* h.report({ name: "refused", data: { request: "another", why } });
+          yield* h.report(said);
           expect(yield* h.next("receipts"), why).toEqual({ name: "stuck", data: { why } });
         }
         expect(yield* h.silent("receipts")).toBe(true);
         expect(yield* h.branch).toEqual([]);
+        expect(yield* life.rows("os/branch-outcomes")).toEqual([]);
       }),
     ),
   60_000,
+);
+
+/** A report that no record holds: nothing is told, no end is saved, and nobody is warned, since the true one can still come. */
+const unheard = Effect.fnUntraced(function* (s: Scene, h: Hands, said: Event) {
+  const [logged, rows] = [s.logs.length, yield* h.rows];
+  yield* h.report(said);
+  expect(yield* h.silent("receipts"), JSON.stringify(said)).toBe(true);
+  expect(yield* h.rows, JSON.stringify(said)).toEqual(rows);
+  expect(s.logs.slice(logged), JSON.stringify(said)).toEqual([]);
+});
+// Plants (R2): take a report when the host has no answer.
+it.effect.each([
+  { name: "moved", data: {} },
+  { name: "refused", data: { why: "busy" } },
+  { name: "refused", data: { why: "a reason of next year" } },
+])(
+  "R2 a report by somebody else, before the host or the writer has any answer, ends nothing, and the true push is checked after it: $name $data",
+  ({ name, data }) =>
+    law((s) =>
+      Effect.gen(function* () {
+        const life = yield* s.life;
+        const h = yield* hands(s, life, 1);
+        const line = yield* s.commits(s.root, ["a"]);
+        s.hears("wait");
+        yield* h.submit(yield* s.verified(life, h.job, line));
+        yield* h.next("publisher");
+        yield* quiet;
+        const request = (yield* s.inbox(life, h.steps.writer.name)).at(-1)!;
+        yield* unheard(s, h, { name, data: { ...data, request } });
+        s.hears(undefined);
+        const said = yield* h.next("writer");
+        expect(said).toMatchObject({ name: "pushed", data: { request } });
+        yield* h.report(said);
+        const commit = said.data["commit"];
+        expect(yield* h.next("receipts")).toEqual({ name: "pushed", data: { commit } });
+        yield* quiet;
+        expect(yield* h.silent("receipts")).toBe(true);
+        expect((yield* h.rows).filter(({ _tag }) => _tag === "ended")).toMatchObject([
+          { end: { _tag: "pushed", commit } },
+        ]);
+      }),
+    ),
+);
+
+// Plants (R2): read the host's rows alone; compare the request and not the reason.
+it.effect(
+  "R2 what the writer said by itself is proven by its own saved event, and only in its own words",
+  () =>
+    law((s) =>
+      Effect.gen(function* () {
+        const life = yield* s.life;
+        const h = yield* hands(s, life, 1);
+        const line = yield* s.commits(s.root, ["a"]);
+        yield* whole(h, yield* s.verified(life, h.job, line));
+        const by = yield* s.commits(line[0]!.commit, ["b"]);
+        const hand = yield* s.verified(life, h.job, [...line, ...by]);
+        const all = [...line, ...(yield* s.commits(line[0]!.commit, ["c"]))];
+        yield* h.submit(yield* s.verified(life, h.job, all));
+        const asked = yield* h.next("publisher");
+        // Somebody else's push gets there first, so the writer refuses this one without asking the host.
+        yield* life.sendTo(h.job, "writer", "by-hand", {
+          _tag: "push",
+          data: { ...asked.data, turn: hand.edit.turn, commits: [by[0]!.commit] },
+        });
+        expect(yield* h.next("writer")).toMatchObject({ name: "pushed" });
+        yield* h.send({ _tag: "push", data: asked.data });
+        const said = yield* h.next("writer");
+        expect(said).toMatchObject({ name: "refused", data: { why: "stale" } });
+        const { request } = said.data;
+        yield* unheard(s, h, { name: "refused", data: { request: request!, why: "denied" } });
+        yield* unheard(s, h, { name: "moved", data: { request: request! } });
+        yield* h.report(said);
+        expect(yield* h.next("receipts")).toEqual({ name: "stuck", data: { why: "stale" } });
+      }),
+    ),
+);
+
+// Plant (R2): take a move only from the host's rows.
+it.effect(
+  "R2 a move that the host found before it saved a row of the request is told on all the same",
+  () =>
+    law((s) =>
+      Effect.gen(function* () {
+        const life = yield* s.life;
+        const h = yield* hands(s, life, 1);
+        const line = yield* s.commits(s.root, ["a", "b"]);
+        s.takes(1);
+        const first = yield* whole(h, yield* s.verified(life, h.job, line));
+        expect(first.checked).toEqual({ name: "stuck", data: { why: "host" } });
+        s.takes(9);
+        yield* s.foreign(own + 1);
+        const { said, checked } = yield* whole(h, yield* s.verified(life, h.job, line));
+        expect(said.name).toBe("moved");
+        const rows = yield* life.rows("os/branch-outcomes");
+        const { request } = said.data;
+        expect(rows.filter((row) => row["request"] === request).map(({ _tag }) => _tag)).toEqual([
+          "answered",
+        ]);
+        expect(checked).toEqual({ name: "stuck", data: { why: "moved" } });
+      }),
+    ),
 );
 
 // Plants (R2): log the words of the report; let a push go on after the branch was moved.
