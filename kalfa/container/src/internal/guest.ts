@@ -46,18 +46,23 @@ export const asRoot = (name: string, args: ReadonlyArray<string>) => [
   ...args,
 ];
 
+/** Holds a program to the limit on processes, soft and hard. Nothing in the container has the right to raise it again. */
+export const limited = ({ processes }: Pick<Spec, "processes">) => [
+  "/usr/bin/prlimit",
+  `--nproc=${processes}:${processes}`,
+];
+
 const FILTER = "/usr/lib/kalfa/vsock-filter.bpf";
 /**
  * The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. The limit on processes is
- * set first, soft and hard, and nothing in the container has the right to raise it. Linux never holds root to such a limit.
+ * set first, while the program is still root's, whom Linux never holds to one.
  */
 export const asAgent = (
-  { processes }: Pick<Spec, "processes">,
+  spec: Pick<Spec, "processes">,
   folder: string,
   args: ReadonlyArray<string>,
 ) => [
-  "/usr/bin/prlimit",
-  `--nproc=${processes}:${processes}`,
+  ...limited(spec),
   "/usr/bin/setpriv",
   "--reuid=1000",
   "--regid=1000",

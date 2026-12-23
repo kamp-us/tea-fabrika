@@ -15,7 +15,7 @@ import {
   type Spec,
   Start,
 } from "../values.ts";
-import { asAgent, asRoot, gone, TOLD } from "./guest.ts";
+import { asAgent, asRoot, gone, limited, TOLD } from "./guest.ts";
 import type { Run } from "./tool.ts";
 
 /** Where a job's programs put what they need for a while. `/tmp` is in memory and small. */
@@ -140,6 +140,12 @@ const STOP = `${FIND}
   if (!ends($wait)) { for (1 .. 50) { signal "KILL"; last if ends(0.1) } }
   told ended() ? "ended" : "running"`;
 
+/**
+ * Tries the limit on processes on a program that does nothing, and only then starts the keeper. Once there is a keeper,
+ * a limit that the machine does not allow would look like the job's own end.
+ */
+const TRIED = '"$0" "$1" /usr/bin/true || exit; shift; exec "$@"';
+
 const perl = (script: string, start: Start, ...args: ReadonlyArray<string>) => [
   "/usr/bin/perl",
   "-e",
@@ -205,7 +211,13 @@ export const kept = (
       if (!(yield* found)) return yield* no("no container has this name");
       const job = asAgent(spec, cwd, [`TMPDIR=${TEMPORARY}`, ...command]);
       const keeper = perl(KEEPER, start, String(bytes), String(Duration.toSeconds(wait)), ...job);
-      const ended = yield* run(asRoot(name, ["/usr/bin/bash", "-c", TOLD, start, ...keeper]));
+      const ended = yield* run(
+        asRoot(name, [
+          ...["/usr/bin/bash", "-c", TOLD, start],
+          ...["/usr/bin/bash", "-c", TRIED, ...limited(spec)],
+          ...keeper,
+        ]),
+      );
       if (gone(ended))
         return yield* new Refused({ reason: "rules", detail: "gone when the job was to start" });
       const said = new TextDecoder().decode(ended.stdout);

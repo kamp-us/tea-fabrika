@@ -47,7 +47,7 @@ export const Spec = Schema.Struct({
    * How many processes and threads the agent's user may have at once in the container. Without it one job that starts
    * endless programs can keep the tool from every other container. Each program takes the number as it starts, so a new
    * one makes no new container. The start test alone runs three programs for each address of this computer, and 128
-   * leaves it room for about 40. More than the container's own machine allows is refused by the next `open`.
+   * leaves it room for about 40. More than the container's own machine allows is refused, and nothing starts.
    */
   processes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(128)).pipe(
     Schema.withConstructorDefault(Effect.succeed(1024)),
