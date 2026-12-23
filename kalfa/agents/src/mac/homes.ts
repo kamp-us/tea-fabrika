@@ -81,7 +81,8 @@ const PAUSE = Duration.minutes(1);
 
 /** `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
  * is saved after `fill`: from there the files are the agent's. `removing` is saved once nothing in the home is needed: from
- * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal. */
+ * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal, and never where the
+ * container service may look into another data folder. */
 const Began = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
 const rows = { began: Began, filled: Empty, removing: Empty, removed: Empty };
@@ -250,7 +251,11 @@ export const makeHomes = Effect.fnUntraced(function* (
   /** The container, then the volume with the files, then the network. After a cut it begins again with what is left. */
   const remove = Effect.fnUntraced(function* (digest: string, project: ProjectId) {
     if (yield* get("removed", digest)) return;
-    yield* containers.remove(specOf(digest, project));
+    if ((yield* containers.remove(specOf(digest, project))) === "unsure")
+      return yield* new Refused({
+        reason: "image",
+        detail: "nothing of this home is here, and neither is the approved image",
+      });
     yield* save("removed", digest, {});
   });
   /** `release` closes the job's session, and answers false while that has something to do. */
