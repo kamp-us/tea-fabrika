@@ -16,6 +16,7 @@
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 
+import { hostWork } from "./internal/hostWork.ts";
 import { runnableOf } from "./internal/parts.ts";
 import {
   type CallOptions,
@@ -124,7 +125,7 @@ const traced =
       inTool
         ? Effect.andThen(Effect.annotateCurrentSpan(attributes), effect)
         : Effect.withSpan(effect, call, { attributes }),
-    );
+    ).pipe(hostWork);
 
 /** The attributes of a call on `name` by `caller`. */
 const attributesOf = (name: Name, caller: Caller | undefined) => ({

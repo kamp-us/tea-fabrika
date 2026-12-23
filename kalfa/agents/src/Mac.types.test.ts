@@ -1,5 +1,6 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { NoSession } from "@kalfa/agents";
+import type { AgentsUnavailable } from "@kalfa/agents/ledger";
 import type { make, Workers } from "@kalfa/agents/mac";
 import type { makeTurns } from "@kalfa/agents/program";
 import type { Membership } from "@kalfa/identity";
@@ -23,4 +24,9 @@ it("type: M1 the Mac entry needs host authority and worker inspection", () => {
   >();
   expectTypeOf<Workers["rows"][number]["inspect"]>().toBeFunction();
   expectTypeOf<Workers["current"]>().toBeFunction();
+});
+
+it("type: C5 a read of the last message is told a final no or look again, and nothing else", () => {
+  type Said = Effect.Success<ReturnType<typeof make>>["said"];
+  expectTypeOf<Effect.Error<ReturnType<Said>>>().toEqualTypeOf<NoSession | AgentsUnavailable>();
 });

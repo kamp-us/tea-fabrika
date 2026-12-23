@@ -1,13 +1,13 @@
 // What the laws of an untrusted worktree share: a repository to start from, a private worktree opened from it, a way to run a program where it is, and the
 // shell an agent would use there. Real programs run in temp folders, so only an integration law imports this file.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Config, Duration, Effect, Result, Schema, Stream, type Scope } from "effect";
+import { Config, Duration, Effect, Option, Result, Schema, Stream, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as CommitId from "./CommitId.ts";
-import { bareRepository, git, openRepository } from "./ProcessSeed.test-support.ts";
+import { bareRepository, git, openRepository, underPath } from "./ProcessSeed.test-support.ts";
 import { settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import type * as Settings from "./Settings.ts";
@@ -88,6 +88,16 @@ export const shimmed =
       limit,
       stdin,
     );
+
+// A folder with the git of our side alone, which `seed` and `check` run, for a run by hand with an older one than the worktree's. CI does not set it.
+const OURS = Config.option(Config.String("KALFA_GIT_OURS"));
+
+/** The read of our side, for `seed`. */
+export const ours = Effect.gen(function* () {
+  const [folder, read] = [yield* OURS, yield* local];
+
+  return Option.isSome(folder) ? shimmed(read, folder.value) : read;
+}).pipe(Effect.orDie);
 
 /** Runs a shell script the way an agent would in `dir`: a name and an email for its commits, and every git setting git finds by itself. It must end well. */
 export const agent = (
@@ -183,7 +193,15 @@ export const store = (
     yield* git(dir, ["fetch", "--quiet", made, "+refs/heads/main:refs/heads/main"]);
     const config: Settings.Settings = settings(limits);
 
-    return { dir, old, base, repository: yield* openRepository(dir, config) };
+    const folder = yield* OURS;
+    const open = openRepository(dir, config);
+
+    return {
+      dir,
+      old,
+      base,
+      repository: yield* Option.isSome(folder) ? underPath(folder.value)(open) : open,
+    };
   }).pipe(Effect.orDie);
 
 /** Where a worktree is: its folder, a folder for scratch files beside it, and a folder for what a law needs. */
@@ -207,7 +225,11 @@ export const opened = (from: Store) =>
   Effect.gen(function* () {
     const read = yield* local;
     const at = yield* place;
-    const seed = yield* Worktree.seed(read, { store: from.dir, commit: from.base, limit: LIMIT });
+    const seed = yield* Worktree.seed(yield* ours, {
+      store: from.dir,
+      commit: from.base,
+      limit: LIMIT,
+    });
     yield* Worktree.open(read, { folder: at.folder, commit: from.base, seed, limit: LIMIT });
 
     return at;
