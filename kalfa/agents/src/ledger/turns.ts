@@ -9,6 +9,7 @@ import {
   HarnessFailed,
   NoSession,
   type SessionId,
+  type SignedOut,
   TurnId,
   TurnIdReused,
   type Update,
@@ -22,6 +23,7 @@ type Failure =
   | History.UnknownTurn
   | HarnessFailed
   | NoSession
+  | SignedOut
   | TurnIdReused;
 type Reader = Queue.Enqueue<Update | Ended, Failure | Cause.Done>;
 interface Job {
