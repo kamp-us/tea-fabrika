@@ -17,6 +17,7 @@ import { Computer, openWith, prepare as personal } from "./node.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { words } from "./ServiceCheck.test-support.ts";
 import { prepareStartup } from "./StartFile.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -39,6 +40,7 @@ class Odd extends Context.Service<Odd, Program.Provider<typeof odd>>()(
 class Feed extends Context.Service<Feed, Program.Provider<typeof feed>>()(
   "start-file-roles-test/feed",
 ) {}
+const reads = (role: string) => ({ ...watch, role, path: [role], operation: "read_" + role });
 class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "start-file-roles-test/watch",
 ) {}
@@ -51,10 +53,10 @@ const Step = Schema.Struct({
 
 // Nothing is handed to a prompt here, as the installed product hands nothing over: the scripts are those of the project's installation.
 // Plants: give the prompt no way to the start file (main); fill the role with the process of the first open by a remembered id; give the
-// prompts of the project, or the laptop's, no scripts (main).
+// prompts of the project, or the laptop's, no scripts (main); tell everybody that an installed program serves a step, also in a closed pack.
 // Live: the real host waits for its clock now and then, and nothing here moves a test clock.
 it.live.prop(
-  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself, all also after the file is closed and opened again, and a joined laptop gets the same for the same line",
+  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself, one that nobody supplies names a start line only when the person may read a program that serves it, all also after the file is closed and opened again, and a joined laptop gets the same for the same line",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -71,6 +73,17 @@ it.live.prop(
       const slow = Program.make("slow", { ...spec, args: { age: Schema.Duration } });
       const pull = Program.make("pull", { ...spec, needs: needs.pull });
       const sip = Program.make("sip", { ...spec, needs: needs.sip });
+      // A step that nobody supplies. A pack that everybody reads can serve the first, one closed to the person who types the second, and none the third.
+      const unsupplied = ["shown", "secret", "absent"].flatMap((role) => {
+        const contract = reads(role);
+        const service = Context.Service<Program.Provider<typeof contract>>("roles-test/" + role);
+        const ask = Program.make("ask-" + role, { ...spec, needs: [{ service, contract }] });
+        const implementation = Program.implement(ask, inputs);
+        return [
+          script("needs-" + role, `from . use ask-${role}\nask-${role} as a`),
+          native("ask-" + role, { declaration: ask, implementation }),
+        ];
+      });
       const pack = yield* build([
         script("fills", "use @own\nfrom . use pull\npull with { changes: @own } as p"),
         script("picks", "use @any\nfrom . use pull\npull with { changes: @any } as p"),
@@ -82,6 +95,7 @@ it.live.prop(
         script("filled", "from . use ask, keeper\nkeeper as k\nask with { Odd: @k } as a"),
         native("ask", { declaration: ask, implementation: Program.implement(ask, inputs) }),
         native("keeper", keeper),
+        ...unsupplied,
         // The installation cannot load this one, as it imports a program that is not there.
         script("wrong", "from . use absent\nabsent as a"),
         // Its line leaves the age out, so the project's own value counts.
@@ -90,11 +104,17 @@ it.live.prop(
         native("pull", { declaration: pull, implementation: Program.implement(pull, inputs) }),
         native("sip", { declaration: sip, implementation: Program.implement(sip, inputs) }),
       ]);
-      const listener = source("listener", "listener", [], [watch, feed, maxAge]);
+      const listener = source("listener", "listener", [], [watch, feed, reads("shown"), maxAge]);
       const services = yield* assemble("services", [native("listener", listener, version(7))]).pipe(
         Effect.provide(Digest.layerWebCrypto),
       );
+      const closed = yield* assemble("closed", [
+        native("holder", source("holder", "holder", [], [reads("secret")])),
+      ]).pipe(Effect.provide(Digest.layerWebCrypto));
       for (const change of [...pack.changes, ...services.changes]) yield* f.change(change);
+      for (const change of closed.changes)
+        yield* f.change(change.parent === "packs" ? { ...change, access: "own" } : change);
+      yield* f.setup(closed.changes.find(({ entry }) => entry.name === "holder")!.parent);
       yield* f.grant("packs", "user", f.them);
       // Here the person who types may read, and start nothing.
       yield* f.add("public", "closed", "closed", "own");
@@ -105,7 +125,7 @@ it.live.prop(
       const room = services.changes.find(({ entry }) => entry.name === "listener")!.parent;
       const own = { declaration: listener.declaration, registration, version: version(7), room };
       const installation = yield* prepareStartup({
-        packs: [pack, services],
+        packs: [pack, services, closed],
         script: ({ path }) =>
           Script.prepare(
             pack,
@@ -234,6 +254,17 @@ it.live.prop(
                   explanation: "No @Odd here. Choose a process for it: with { Odd: @name }.",
                 },
               });
+              for (const [name, explanation] of [
+                ["shown", words.missing("shown")],
+                ["secret", words.nobody("needs-secret", "secret")],
+                ["absent", words.nobody("needs-absent", "absent")],
+              ] as const) {
+                status(yield* type(use("needs-" + name)), "local");
+                expect(yield* type(`needs-${name} as no`)).toMatchObject({
+                  _tag: "refused",
+                  fault: { explanation },
+                });
+              }
               const reader = yield* at("/public/closed");
               for (const name of ["fills", "ghost"]) yield* reader(use(name));
               yield* answers(reader, (name) => name + " as no", ["fills", "ghost"]);

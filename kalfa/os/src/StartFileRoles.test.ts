@@ -102,6 +102,42 @@ const launchOf = Effect.fnUntraced(function* (f: Lab, n: number) {
   return { job, ...args };
 });
 
+/** The same line typed on a laptop that joined the project, and the project's answer to one that is older: it knows only what it says it does. */
+const onLaptop = Effect.fnUntraced(function* (f: Lab) {
+  const host = yield* projectHost(
+    f.ledger,
+    { project: f.project, place: f.computer },
+    f.root,
+    f.programs,
+    { rooms: f.rooms, options: f.options({}) },
+  );
+  const a = yield* laptop(f.member);
+  const prepared = yield* a.home.prepare(f.project, f.member, f.other);
+  const binding = yield* host.register(prepared);
+  const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+  const calls = routing({
+    ledger: a.ledger,
+    computer: { project: f.project, place },
+    root: prepared.issuer,
+    binding,
+    programs: [],
+    senders: [binding.sender],
+  });
+  const source = "named as job";
+  const line = {
+    id: delivery("launch"),
+    entry: "prompt" as const,
+    source,
+    choices: [{ room: "/packs/sample", name: "named", origin: { start: 0, end: 5 } }],
+  };
+  const pin = yield* pinOf(host, binding, "/public");
+  const typed = yield* calls.remote(link).prepare(id(), "/public", line, pin);
+  const prepare = { _tag: "prepare", keep: true, prompt: id(), path: "/public" } as const;
+  const ask = { ...prepare, pin, line };
+  const older = (knows: object) => link.exchange({ ...ask, ...knows });
+  return { typed, older };
+});
+
 // Plants: drop the binding (main); give both roles the first process; look the role up through the room's names; mark the role as chosen.
 for (const shape of ["for a script's own use", "through a called script", "for two roles"] as const)
   it.effect.prop(
@@ -729,37 +765,8 @@ for (const which of [
           own: [kind[which as "misfit"] ?? "listener", room],
         });
         if (which === "down") yield* f.stop(own!.to.name);
-        const host = yield* projectHost(
-          f.ledger,
-          { project: f.project, place: f.computer },
-          f.root,
-          f.programs,
-          { rooms: f.rooms, options: f.options({}) },
-        );
-        const a = yield* laptop(f.member);
-        const prepared = yield* a.home.prepare(f.project, f.member, f.other);
-        const binding = yield* host.register(prepared);
-        const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
-        const calls = routing({
-          ledger: a.ledger,
-          computer: { project: f.project, place },
-          root: prepared.issuer,
-          binding,
-          programs: [],
-          senders: [binding.sender],
-        });
-        const source = "named as job";
-        const line = {
-          id: delivery("launch"),
-          entry: "prompt" as const,
-          source,
-          choices: [{ room: "/packs/sample", name: "named", origin: { start: 0, end: 5 } }],
-        };
-        const pin = yield* pinOf(host, binding, "/public");
-        const typed = yield* calls.remote(link).prepare(id(), "/public", line, pin);
-        const prepare = { _tag: "prepare", keep: true, prompt: id(), path: "/public" } as const;
-        const ask = { ...prepare, pin, line };
-        const older = yield* link.exchange({ ...ask, reasons: true, waits: true });
+        const { typed, older: exchange } = yield* onLaptop(f);
+        const older = yield* exchange({ reasons: true, waits: true });
         if (which === "serving") {
           expect(typed).toMatchObject({ _tag: "dispatch" });
           expect(older).toMatchObject({
@@ -788,7 +795,7 @@ for (const which of [
           reason: which === "denied" ? "denied" : "invalid",
         });
         // One that knows unknown names, and none of our newer reasons, hears what it heard before them.
-        expect(yield* link.exchange({ ...ask, reasons: true, waits: true, names: true })).toEqual(
+        expect(yield* exchange({ reasons: true, waits: true, names: true })).toEqual(
           which.startsWith("that")
             ? { _tag: "launchRefused", lacking: { name: "Own", why: "unknown-actor" } }
             : older,
@@ -796,8 +803,7 @@ for (const which of [
         // One that knows every reason but the newest hears of such a role what it heard before, and nothing it could not read.
         if (which.startsWith("that"))
           expect(
-            yield* link.exchange({
-              ...ask,
+            yield* exchange({
               reasons: true,
               waits: true,
               names: true,
@@ -805,8 +811,63 @@ for (const which of [
             }),
           ).toEqual({ _tag: "launchRefused", lacking: { name: "Own", why: "unknown-actor" } });
         // The connection still answers.
-        expect(yield* link.exchange({ ...ask, reasons: true, waits: true })).toEqual(older);
+        expect(yield* exchange({ reasons: true, waits: true })).toEqual(older);
         expect(yield* read(f.ledger, "os/prepared")).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Plants: name a start line in both cases (main); say in both that this project does not supply it; compare the operation's name alone; drop
+// the reason on the way; send it to a laptop that does not know it.
+for (const which of [
+  "that an installed program serves",
+  "that none serves",
+  "that an installed program serves, for a name no process can have",
+  "that none serves, for a name no process can have",
+  "that no step needs, only the script",
+] as const)
+  it.effect.prop(
+    `R16 property: a role nobody supplies is refused with the start line or the binding only if that can help, else with what the script needs, the same on the project and on a laptop, and an older laptop gets the plain refusal it knows, for a role ${which}`,
+    { ...draws, own: one(true, false), called: one(true, false) },
+    ({ own, called, ...draw }) =>
+      Effect.gen(function* () {
+        const served = which.startsWith("that an");
+        const lone = which.startsWith("that no step");
+        // Only a script's own name for the role can be one that no process can have.
+        const odd = which.endsWith("have");
+        const role = odd ? "Own" : own || lone ? "own" : "changes";
+        const source = lone
+          ? holds
+          : role === "changes"
+            ? "from . use pull\npull as p"
+            : direct.replaceAll("@own", "@" + role);
+        const f = yield* lab(
+          draw,
+          called ? { ...calls, called: { inner: source }, roles: [] } : { source, roles: [] },
+          { switches: true, supplies: lone, served },
+        );
+        const helps = served || lone;
+        const why = !helps
+          ? words.nobody("named", role)
+          : odd
+            ? unnamed(role)
+            : words.missing(role);
+        const p = yield* f.prompt({});
+        expect(yield* nothing(f, p.line("named as job"))).toMatchObject(fault(why));
+        const { typed, older } = yield* onLaptop(f);
+        expect(typed).toMatchObject(fault(why));
+        // One that knows no reason at all, and one that knows every reason but the newest.
+        expect(yield* older({ waits: true })).toEqual({ _tag: "launchRefused", reason: "invalid" });
+        const before = yield* older({ reasons: true, waits: true, names: true, services: true });
+        expect(before).toEqual(
+          helps
+            ? {
+                _tag: "launchRefused",
+                lacking: { name: role, why: odd ? "unknown-actor" : "no-line" },
+              }
+            : { _tag: "launchRefused", reason: "invalid" },
+        );
+        expect(yield* older({ waits: true })).toEqual({ _tag: "launchRefused", reason: "invalid" });
       }).pipe(Effect.scoped),
     depth,
   );

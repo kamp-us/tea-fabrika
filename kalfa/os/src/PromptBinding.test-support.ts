@@ -60,7 +60,7 @@ const text = (role: string) =>
  * scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
  * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them. With `bound`, a step's
  * call goes to the process its script borrowed, or else to the project's own service. `bound` gets the id of that process, or `project`.
- * `push` and `pull` call once for each `go`.
+ * `push` and `pull` call once for each `go`. With `served` false, no service here serves what the steps need: each has another version of it.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -75,6 +75,7 @@ export const lab = Effect.fnUntraced(function* (
     role = draw.order ? "changes" : "own",
     switches = false,
     supplies = true,
+    served = true,
     bound,
     services,
     hold = (host: ScriptHost["Service"]): ScriptHost["Service"] => host,
@@ -82,6 +83,7 @@ export const lab = Effect.fnUntraced(function* (
     role?: string;
     switches?: boolean;
     supplies?: boolean;
+    served?: boolean;
     bound?: string[];
     /** The project's own services, beside its folders, in place of its `Watch`. */
     services?: Context.Context<never>;
@@ -128,14 +130,15 @@ export const lab = Effect.fnUntraced(function* (
       }),
     };
   };
+  const offer = served ? watch : { ...watch, version: "2" };
   const kinds = {
-    listener: { ...service("listener", ages ? [watch, maxAge] : [watch]), version: version(7) },
+    listener: { ...service("listener", ages ? [offer, maxAge] : [offer]), version: version(7) },
     // A later build of the listener.
-    newer: { ...service("listener", ages ? [watch, maxAge] : [watch]), version: version(9) },
+    newer: { ...service("listener", ages ? [offer, maxAge] : [offer]), version: version(9) },
     other: { ...service("other", []), version: version(8) },
     urgent: { ...service("urgent", [maxAge]), version: version(9) },
     // It dies of an input and starts again an hour later.
-    frail: { ...service("frail", [watch], Effect.die("frail"), [3_600_000]), version: version(10) },
+    frail: { ...service("frail", [offer], Effect.die("frail"), [3_600_000]), version: version(10) },
   };
   const { declaration: listener } = kinds.listener;
   const actor = {
