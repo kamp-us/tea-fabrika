@@ -681,6 +681,21 @@ law("K4 a job that used up its limit is still looked at, stopped and saved", () 
   }),
 );
 
+quick(
+  "K4 vector: more processes than the machine itself allows are refused, in words that say so",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { containers, spec } = yield* place({ processes: 2 ** 22 });
+        const refused = yield* Effect.flip(containers.keep(spec, nothing));
+        expect(refused).toMatchObject({
+          reason: "failed",
+          detail: expect.stringContaining("prlimit"),
+        });
+      }),
+    ),
+);
+
 quick("K4 a job ends though a child it left prints on and on", () =>
   run(
     Effect.gen(function* () {
