@@ -26,6 +26,8 @@ type World = Effect.Success<ReturnType<typeof fixture>>;
 const LINES: Readonly<Record<Refused["reason"], string>> = {
   missing:
     "The agent did not start: this computer cannot run the container tool that keeps agents apart. It tries again by itself.",
+  service:
+    "The agent did not start: the container service on this computer does not run. It tries again by itself.",
   image:
     "The agent did not start: the approved agent image is not on this computer. It tries again by itself.",
   foreign:
@@ -430,7 +432,7 @@ const fail = (
 };
 
 const acts = ["mend", "cancel", "stop", "lost access"] as const;
-/** Each reason at each part, 40 in all, and each act at each part. The other 120 mixes of the three are left out. */
+/** Each reason at each part, 44 in all, and each act at each part. The other 132 mixes of the three are left out. */
 const table = parts.flatMap((part, i) =>
   reasons.map((reason, n) => ({ part, reason, act: acts[(i + n) % acts.length]!, n })),
 );
@@ -757,7 +759,7 @@ for (const by of ["a reopen", "a change of the settings"] as const)
         parts.flatMap((part, i) =>
           by === "a reopen" && (part === "make" || part === "fill")
             ? []
-            : reasons.map((reason, n) => ({ part, reason, n: i * 10 + n })),
+            : reasons.map((reason, n) => ({ part, reason, n: i * reasons.length + n })),
         ),
         ({ part, reason, n }) =>
           Effect.gen(function* () {

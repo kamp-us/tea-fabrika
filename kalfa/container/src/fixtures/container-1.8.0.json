@@ -1,4 +1,11 @@
 {
+  "down-list": {
+    "code": 1,
+    "stderr": "XPC connection error: Connection invalid\nEnsure container system service has been started"
+  },
+  "down-status": {
+    "status": "unregistered"
+  },
   "image": [
     {
       "configuration": {
