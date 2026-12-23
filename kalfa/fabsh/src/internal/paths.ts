@@ -1418,7 +1418,11 @@ const hasOpen = once(
 export function checkWithin(paths: Paths, options: Options, work: Work): ReturnType<typeof check> {
   // An open line can close a loop, stop one, or bring a fix to its result. What the other lines do alone would be a guess.
   if (hasOpen(paths))
-    return Result.succeed({ worstCase: { _tag: "unknown" }, outcomes: new Map(), caps: [] });
+    return Result.map(options.bindings ? filled(paths, options.bindings) : Result.void, () => ({
+      worstCase: { _tag: "unknown" },
+      outcomes: new Map(),
+      caps: [],
+    }));
   return within(
     work,
     () => check(paths, options, work),
@@ -1529,13 +1533,19 @@ export function rolesNeeded(paths: Paths): ReadonlyMap<string, Range> {
   return roles;
 }
 
+/** Why a start with these roles leaves a line without its process, if it does. */
+function filled(paths: Paths, roles: { readonly has: (role: string) => boolean }) {
+  for (const [role, range] of rolesNeeded(paths)) if (!roles.has(role)) return unsaid(role, range);
+  return Result.void;
+}
+
 /**
  * A checked script's lines as one job runs them: read with the programs behind that job's roles, also in every script it calls. `programs` has the
  * program of each process the job was given. A line that does not fit its program is refused as the file's own check refuses one.
  */
 export function linesWith(paths: Paths, programs: ReadonlyMap<string, Selection>) {
-  for (const [role, range] of rolesNeeded(paths))
-    if (!programs.has(role)) return unsaid(role, range);
+  const lacking = filled(paths, programs);
+  if (Result.isFailure(lacking)) return Result.fail(lacking.failure);
   const work = { ...paths.rest };
   return within(
     work,

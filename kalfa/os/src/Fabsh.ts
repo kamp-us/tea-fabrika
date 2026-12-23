@@ -7,6 +7,7 @@ import {
   type Range,
   read as parse,
   type Reply,
+  rolesNeeded,
   Step,
   type Traced,
   usesOf,
@@ -200,11 +201,13 @@ export const Lacking = Schema.Union([
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
 ]);
+const startLine = (name: string) =>
+  `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`;
 export const sentence = (lacking: typeof Lacking.Type) => {
   const { name } = lacking;
   switch (lacking.why) {
     case "no-line":
-      return `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`;
+      return startLine(name);
     case "name-taken":
       return `A different process holds @${name}.`;
     case "not-running":
@@ -237,7 +240,8 @@ export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
 export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
   Schema.decodeUnknownOption(Lacking)({
     name: expected,
-    why: code,
+    // The one missing binding that says a start line can help.
+    why: code === "binding" && explanation === startLine(expected ?? "") ? "no-line" : code,
     says: explanation,
     ...(actor === undefined ? {} : { role: actor, fromScript: true }),
   });
@@ -989,8 +993,14 @@ export function fabsh(
               );
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
               const { refusal } = project;
-              // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
-              if (refusal?._tag === "refused" && refusal.fault.code !== "no-line") return refusal;
+              if (refusal?._tag === "refused") {
+                const { code, expected } = refusal.fault;
+                if (code !== "no-line") return refusal;
+                // A line needs its process whatever else the script says. The words are the same: they say what to add.
+                if (rolesNeeded(contract.paths).has(expected ?? ""))
+                  return { ...refusal, fault: { ...refusal.fault, code: "binding" } };
+              }
+              // Where the start file has no line for a role that only a step needs, the script's own check speaks first.
               yield* Effect.fromResult(script.check(args, lent));
               if (refusal) return refusal;
               filled = project.filled;
