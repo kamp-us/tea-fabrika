@@ -1,4 +1,4 @@
-// The laws every adapter of `Repository` passes (S1 to S46). Not published: this
+// The laws every adapter of `Repository` passes (S1 to S48). Not published: this
 // package's own adapters run them. A runner gives a `Subject`: how to
 // seed a history into its own kind of store, and `suite` runs every group of SharedLaws.test-support.ts on it. A subject
 // that passes these laws answers as every other one does.

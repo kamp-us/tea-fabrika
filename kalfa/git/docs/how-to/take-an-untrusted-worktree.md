@@ -7,7 +7,7 @@ its commits through a check of your own. What it wrote about its work does not m
 
 `open` and `take` run where the worktree is. Give them a `Read`: a function that runs a program there, holds it to a limit
 and answers what it printed. A container's own `read` fits as it is. `seed` takes one too, for the place your store is in.
-The worktree's side needs git 2.41 or newer, and yours, where `seed` and `check` run, 2.38.
+The worktree's side needs git 2.41 or newer. Yours needs 2.38 for `seed` and 2.39 for `check`.
 
 ```ts
 import * as Worktree from "@kalfa/git/Worktree";
