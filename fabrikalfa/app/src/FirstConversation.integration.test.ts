@@ -134,7 +134,7 @@ it.runIf(able)(
       await writeFile(join(work, "note.txt"), NOTE + "\n");
       git("add", "note.txt");
       git("commit", "--quiet", "--message", "A note");
-      const store = join(mini, ".kalfa-mini", "repository.git");
+      const store = join(mini, ".kalfa-mini", ".kalfa", "repository.git");
       git("push", "--quiet", store, "main");
 
       // 2. The agents process, then the project. Neither makes a container.
@@ -142,7 +142,9 @@ it.runIf(able)(
       createInterface({ input: agents.child.stdout }).on("line", (line) => said.push(line));
       agents.child.stderr.on("data", (data) => said.push("stderr " + data));
       await until("the agents process", async () => said.some((line) => line.includes('"ready"')));
-      const project = await service(mini, "project serve invitation.json answer.json members.json");
+      const project = await service(mini, "project serve invitation.json answer.json members.json", "program");
+      // The first word is about a program of the pack that this project has no use for.
+      expect(await project.ask("")).toBe("ready");
       for (const home of [a, b]) await transfer(mini, home, "connection");
       const left = await service(a, "up connection.json");
       const right = await service(b, "up connection.json");
