@@ -9,7 +9,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { make } from "@kalfa/container";
 import { able, tool } from "@kalfa/container/test/image";
-import { Effect, Exit, Schedule } from "effect";
+import { Effect, Schedule } from "effect";
 
 import type { Script } from "./ClaudeAgent.test-support.ts";
 import { check, NAME, TURNS } from "./ClaudeCheck.test-support.ts";
@@ -122,9 +122,12 @@ law("I1 the ninth turn is not sent, and the agent counted eight", () =>
               counted = text;
             }),
           );
-          for (let turn = 1; ; turn += 3) {
-            const open = { ...subject.open, ...subject.choose, permissions: { _tag: "allow" } };
-            const { id } = yield* agents.open({ ...open, permissions: { _tag: "allow" } });
+          for (;;) {
+            const { id } = yield* agents.open({
+              ...subject.open,
+              ...subject.choose,
+              permissions: { _tag: "allow" },
+            });
             for (const _ of [1, 2, 3]) yield* Effect.exit(agents.prompt(id, { text: "one more" }));
           }
         }),
@@ -165,11 +168,8 @@ law("I1 closing a session ends its adapter inside the container", () =>
         }
         return [];
       }).pipe(Effect.orDie);
-    const { said } = yield* run({}, suite).pipe(
-      Effect.exit,
-      Effect.flatMap(Exit.match({ onFailure: Effect.failCause, onSuccess: Effect.succeed })),
-    );
+    const { said } = yield* run({}, suite);
     expect(most, said).toBe(1);
-    expect(said).toContain("0 turns were taken");
+    expect(said).toContain(`FAILED: the suite took too few turns. 0 of ${TURNS} turns`);
   }),
 );

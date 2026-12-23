@@ -45,7 +45,10 @@ it.effect.prop(
             how === "open" ? { sessionId: saved.remote } : {},
           ]);
           const outcome = yield* Agents.use((a) =>
-            how === "open" ? a.open(options(n)) : a.reopen(saved, options(n)),
+            Effect.gen(function* () {
+              if (how === "open") yield* a.open(options(n));
+              else yield* a.reopen(saved, options(n));
+            }),
           ).pipe(Effect.result, Effect.provide(layer({ first: p.row })));
           const session = how === "open" ? "session/new" : "session/resume";
           expect(p.calls.map(({ method }) => method)).toStrictEqual([

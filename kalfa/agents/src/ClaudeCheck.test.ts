@@ -196,20 +196,18 @@ const computer = (row: Harness, stays = false) => {
       }),
     open: () =>
       Effect.acquireRelease(
-        Effect.sync((): Guest => {
+        Effect.sync(() => {
           expect(there).toBe(true);
           open++;
-          return {
-            spawner,
-            read: (args, _limit, stdin) =>
-              Effect.gen(function* () {
-                const given = stdin
-                  ? new TextDecoder().decode(yield* Stream.mkUint8Array(stdin))
-                  : undefined;
-                reads.push({ args, stdin: given });
-                return new TextEncoder().encode("v26.15.1\n");
-              }),
-          } as Guest;
+          const read: Guest["read"] = (args, _limit, stdin) =>
+            Effect.gen(function* () {
+              const given = stdin
+                ? new TextDecoder().decode(yield* Stream.mkUint8Array(stdin))
+                : undefined;
+              reads.push({ args, stdin: given });
+              return new TextEncoder().encode("v26.15.1\n");
+            });
+          return { spawner, read } as Guest;
         }),
         () => Effect.sync(() => void open--),
       ),
@@ -437,7 +435,8 @@ it.effect.prop(
         expect(run.said()).not.toContain(secret);
         for (const text of [subject!.permission, ...subject!.next])
           expect(run.said()).not.toContain(text);
-        expect(run.box.left()).toBe(false);
+        // A run that was refused before it began has touched nothing.
+        expect(run.box.left()).toBe(run.box.removals() === 0);
       }
     }),
 );
