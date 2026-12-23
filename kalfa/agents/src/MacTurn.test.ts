@@ -1,13 +1,16 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { IdentityUnavailable } from "@kalfa/identity";
+import { StorageFailed } from "@kalfa/ledger";
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { NoSession, type TurnId } from "./index.ts";
 import { zero } from "./Ledger.test-support.ts";
+import { AgentsUnavailable } from "./ledger.ts";
 import { fixture } from "./Mac.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { Turns } from "./program.ts";
-import { reach } from "./ProgramTurn.test-support.ts";
+import { all, reach } from "./ProgramTurn.test-support.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
 type Draw = Parameters<typeof fixture>[0];
@@ -264,11 +267,14 @@ for (const [name, lose] of Object.entries(lost))
     (draw) =>
       Effect.gen(function* () {
         const f = yield* waiting(draw);
+        expect(yield* f.host.said(f.reference)).toBeUndefined();
         yield* lose(f);
         f.says(true);
         if (draw.news) yield* f.news;
         yield* looks;
         expect(f.outcomes()).toEqual(["refused"]);
+        // Nobody has the access any more, and the asker still learns that it was refused.
+        expect(yield* f.host.said(f.reference)).toEqual({ how: "refused" });
         expect(f.refusals).toEqual(["access"]);
         expect(f.prompts()).toBe(0);
         expect(f.paid.asks).toHaveLength(1);
@@ -329,6 +335,27 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "C5 the last message needs the access its turn had: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* waiting(draw);
+        f.says(true);
+        yield* f.news;
+        yield* looks;
+        expect(yield* f.host.said(f.reference)).toEqual({
+          how: "ended",
+          reason: "end_turn",
+          text: "",
+          whole: true,
+        });
+        yield* lose(f);
+        expect(yield* Effect.flip(f.host.said(f.reference))).toEqual(new NoSession());
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
 
 it.effect.prop(
   "A24 a place that changes under the check refuses no waiting turn",
@@ -353,3 +380,211 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+type Fixture = Effect.Success<ReturnType<typeof fixture>>;
+const offline = new StorageFailed({ cause: Redacted.make("offline") });
+const shared = <K extends string>(on: Record<K, unknown>, name: K, put: unknown) => {
+  const was = on[name];
+  Object.assign(on, { [name]: put });
+  return () => Object.assign(on, { [name]: was });
+};
+const down = "the agent's process is not up";
+/** Trouble that passes. It says nothing about who may. */
+const troubles: Readonly<Record<string, (f: Fixture) => () => void>> = {
+  "identity storage is away": (f) =>
+    shared(f.members, "view", Effect.fail(new IdentityUnavailable({ reason: offline }))),
+  [down]: (f) => shared(f.process, "whereis", () => Effect.succeed(Option.none())),
+  "the receiver cannot read who asked": (f) =>
+    shared(f.workers, "current", () => Effect.fail(new AgentsUnavailable({ reason: offline }))),
+  "the receiver cannot read the room": (f) =>
+    shared(f.workers, "mayUse", () => Effect.fail(new AgentsUnavailable({ reason: offline }))),
+  ...Object.fromEntries(
+    Object.entries(breaks).map(([name, fail]) => [name, (f: Fixture) => fail(f as World)]),
+  ),
+};
+const answered = { how: "ended", reason: "end_turn", text: "", whole: true };
+
+for (const [name, fail] of Object.entries(troubles))
+  it.effect.prop(
+    "C5 trouble that passes says look again, tells nobody, and then the words are there: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const reference = yield* f.send();
+        yield* looks;
+        expect(yield* f.host.said(reference)).toEqual(answered);
+        const mend = fail(f);
+        for (let i = 0; i < 10; i++)
+          expect(yield* Effect.flip(f.host.said(reference))).toBeInstanceOf(AgentsUnavailable);
+        expect(f.refusals).toEqual([]);
+        mend();
+        expect(yield* f.host.said(reference)).toEqual(answered);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "C5 a final no tells nobody, however often it is asked and whatever else fails: " + name,
+    { ...inputs, how: Schema.Literals(["nothing", down, ...Object.keys(breaks)]) },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const reference = yield* f.send();
+        yield* looks;
+        yield* lose(f as World);
+        const mend = troubles[draw.how]?.(f);
+        for (let i = 0; i < 10; i++)
+          expect(yield* Effect.exit(f.host.said(reference))).toEqual(Exit.fail(new NoSession()));
+        expect(f.refusals).toEqual([]);
+        mend?.();
+        if (name === "a revoked key") return;
+        f.change.current = f.current;
+        f.grants.room = true;
+        expect(yield* f.host.said(reference)).toEqual(answered);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "C5 a read answers no when access goes away during its last folder check: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const reference = yield* f.send();
+        yield* looks;
+        // Every folder check reads the service's own folders last.
+        const { storage } = f.workers;
+        let reads = 0;
+        let last = Infinity;
+        Object.assign(f.workers, {
+          storage: Effect.tap(storage, () =>
+            Effect.suspend(() => (++reads === last ? lose(f as World) : Effect.void)),
+          ),
+        });
+        expect(yield* f.host.said(reference)).toEqual(answered);
+        last = reads;
+        reads = 0;
+        expect(yield* Effect.exit(f.host.said(reference))).toEqual(Exit.fail(new NoSession()));
+        expect(reads).toBe(last);
+        expect(f.refusals).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+it.effect.prop(
+  "A24 while the agent's process is not up, only a prompt waits: its state and a new cancel get a no",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* waiting(draw);
+      const { turn } = Object(f.calls[0]) as { turn: TurnId };
+      const cancel = f.host.issue(f.origin, { _tag: "cancel", turn });
+      const mend = troubles[down]!(f);
+      expect(yield* Effect.exit(f.host.state(f.reference))).toEqual(Exit.fail(new NoSession()));
+      expect(yield* Effect.exit(cancel)).toEqual(Exit.fail(new NoSession()));
+      yield* looks;
+      expect(f.outcomes()).toEqual([]);
+      mend();
+      expect(yield* f.host.state(f.reference)).toEqual({ _tag: "idle" });
+      yield* cancel;
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+/** A prompt that was asked for and is not yet with the agent's step. */
+const asked = Effect.fnUntraced(function* (f: Fixture) {
+  const { reference } = yield* f.host.issue(f.origin, f.prompt);
+  f.origins.set(reference, f.origin);
+  const handOver = f.process.send(
+    f.address,
+    { _tag: "prompt", data: { reference } },
+    { id: reference },
+  );
+  const outcomes = () => f.replies.filter((r) => r.reference === reference).map((r) => r.outcome);
+  const prompts = () => f.p.calls.filter((c) => c.method === "session/prompt").length;
+  return { reference, handOver, outcomes, prompts };
+});
+
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "A24 a prompt whose access is gone before its step hands it over is refused for good: " + name,
+    { ...inputs, restart: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const p = yield* asked(f);
+        yield* lose(f as World);
+        yield* p.handOver;
+        yield* looks;
+        expect(yield* f.host.said(p.reference)).toEqual({ how: "refused" });
+        expect(p.outcomes()).toEqual(["refused"]);
+        expect(f.refusals).toEqual(["access"]);
+        f.change.current = f.current;
+        f.grants.room = true;
+        const host = draw.restart ? yield* f.connect() : f.host;
+        yield* Effect.exit(host.provider.call(f.calls[0]!));
+        yield* looks;
+        expect(yield* host.said(p.reference)).toEqual({ how: "refused" });
+        expect(new Set(p.outcomes())).toEqual(new Set(["refused"]));
+        expect(p.prompts()).toBe(0);
+        expect(f.paid.asks).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "A24 a setting whose access is gone before its step hands it over is not kept: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const { reference } = yield* f.host.issue(f.origin, { _tag: "config", model: "any" });
+        f.origins.set(reference, f.origin);
+        const before = yield* all(f.local);
+        yield* lose(f as World);
+        yield* f.process.send(
+          f.address,
+          { _tag: "config", data: { reference } },
+          { id: reference },
+        );
+        yield* looks;
+        expect(f.calls.map((c) => c._tag)).toEqual(["config"]);
+        expect(yield* f.host.provider.call(f.calls[0]!)).toBe(false);
+        yield* looks;
+        // A worker writes down that it began, with or without a request.
+        const rows = (yield* all(f.local)).filter((row) => row.type !== "life");
+        expect(rows).toEqual(before);
+        expect(f.replies).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const [name, fail] of Object.entries(troubles))
+  it.effect.prop(
+    "A24 trouble that passes refuses no prompt while its step hands it over: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const p = yield* asked(f);
+        const mend = fail(f);
+        yield* p.handOver;
+        yield* looks;
+        expect(p.outcomes()).toEqual([]);
+        expect(yield* f.host.said(p.reference)).toBeUndefined();
+        expect((yield* all(f.local)).map((row) => row.type)).not.toContain("closed");
+        expect(p.prompts()).toBe(0);
+        mend();
+        yield* looks;
+        expect(p.outcomes()).toEqual(["ended"]);
+        expect(yield* f.host.said(p.reference)).toEqual(answered);
+        expect(p.prompts()).toBe(1);
+        expect(f.refusals).not.toContain("access");
+      }).pipe(Effect.provide(services)),
+    runs,
+  );

@@ -281,6 +281,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
             return origin ? Effect.succeed({ ...input, ...origin }) : new NoSession();
           },
           authorize: (origin) => Effect.succeed(origin.work),
+          look: (origin) => Effect.succeed(origin.work),
           open: (origin) => ({
             folder: workers.find((w) => w.agent.id === origin.work.agent)!.place.folder.path,
             permissions: { _tag: "reject" },

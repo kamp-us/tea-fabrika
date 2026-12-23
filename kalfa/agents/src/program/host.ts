@@ -42,7 +42,7 @@ import {
   TurnId,
 } from "../values.ts";
 import { account, type Spent } from "./account.ts";
-import { checkWork, whereis, Work } from "./agent.ts";
+import { checkWork, seat, whereis, Work } from "./agent.ts";
 import * as Attempts from "./attempts.ts";
 import { original } from "./receipts.ts";
 import * as Reports from "./reports.ts";
@@ -74,8 +74,8 @@ export type Decision = typeof Decision.Type;
 export type Unstarted = "queued" | "starting";
 interface Host<D extends Program.Declaration, S> {
   readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
-  /** Authenticate the original delivery, including on an empty wake. NoSession drops the delivery and saves nothing, so say it
-   * only for one this host did not make. Who may run it is `authorize`'s to say. */
+  /** Authenticate the original delivery, including on an empty wake. A prompt it does not know is
+   * not refused, since anybody could have handed it over. Lost access is for authorize to say. */
   readonly lookup: (input: Delivery) => Required<Delivery & Origin>;
   /** The project decides which turns start, and hears how each one went. Every call can be
    * repeated, and a lost answer is asked for again under the same attempt. */
@@ -103,6 +103,9 @@ interface Host<D extends Program.Declaration, S> {
     action: Action,
     prompt?: Unstarted,
   ) => Effect.Effect<typeof Work.Type, NoSession>;
+  /** Who may read an answer, asked by somebody who only looks, as often as once a second. So it
+   * tells nobody anything. NoSession is final. AgentsUnavailable is trouble that can pass. */
+  readonly look: (origin: Origin) => Required<typeof Work.Type>;
   readonly open: (origin: Origin) => Pick<Open, "folder" | "permissions"> & {
     readonly declaration: D;
     readonly caller: Parameters<typeof ProgramMcp.server<D, S>>[1];
@@ -263,14 +266,21 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     gate.withPermit,
     hidden,
   );
-  const verify = Effect.fnUntraced(function* (origin: Origin, action: Action, as?: Unstarted) {
+  const guarded = Effect.fnUntraced(function* <E>(
+    origin: Origin,
+    ask: Effect.Effect<typeof Work.Type, E>,
+  ) {
     if (retired.has(origin.start)) return yield* new NoSession();
-    const work = yield* host.authorize(origin, action, as);
+    const work = yield* ask;
     if (!Schema.is(Work)(work) || !same(work, origin.work)) return yield* new NoSession();
     return work;
   });
-  /** The issued request behind a delivery that is its own. It says nothing about who may. */
-  const delivered = Effect.fnUntraced(function* (input: Delivery) {
+  type May = (origin: Origin, action: Action, as?: Unstarted) => Required<typeof Work.Type>;
+  const verify = (origin: Origin, action: Action, as?: Unstarted) =>
+    guarded(origin, host.authorize(origin, action, as));
+  const look: May = (origin) => guarded(origin, host.look(origin));
+  /** The request this delivery was issued for. It does not say who may run it now. */
+  const known = Effect.fnUntraced(function* (input: Delivery) {
     const { agent, delivery, reference, _tag } = input;
     const saved = yield* log.issued(reference);
     const caller = yield* host.lookup({ agent, delivery, reference, _tag });
@@ -287,19 +297,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       saved.request._tag !== _tag
     )
       return yield* new NoSession();
-    return saved;
-  });
-  const resolve = Effect.fnUntraced(function* (input: Delivery, as?: Unstarted) {
-    const saved = yield* delivered(input);
-    const { started, request } = yield* original(input.agent).pipe(
-      Effect.provideService(Ledger, shared),
-    );
+    const { started, request } = yield* original(agent).pipe(Effect.provideService(Ledger, shared));
     if (started.id !== saved.start) return yield* new NoSession();
-    yield* verify(saved, "accept", as);
     return { saved, request };
   });
-  const checked = Effect.fnUntraced(function* (b: Binding, as?: Unstarted) {
-    const { saved, request } = yield* resolve(b, as);
+  const checked = Effect.fnUntraced(function* (b: Binding, as?: Unstarted, may: May = verify) {
+    const { saved, request } = yield* known(b);
+    yield* may(saved, "accept", as);
     if (
       saved.caller !== b.caller ||
       saved.start !== b.start ||
@@ -421,29 +425,27 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     return yield* inbox(reference, current.value.session, current.value.turn);
   }, hidden);
 
-  const ended = Effect.fnUntraced(function* (b: Binding) {
+  const ended = Effect.fnUntraced(function* (b: Binding, may: May = verify) {
     const session = yield* log.session(b);
     if (!session || b.request._tag !== "prompt") return yield* new UnknownTurn();
     const saved = yield* read(book, session);
-    const expected = yield* checkWork(() => verify(b, "turn"))({
-      operation: "session",
-      id: session,
-    });
+    const { caller, job } = seat(yield* may(b, "turn"));
     const turn = saved.turns.get(b.turn);
     if (
       !turn?.end ||
       turn.claim.text !== b.request.text ||
-      turn.claim.job !== expected.job ||
-      turn.claim.caller !== expected.caller
+      turn.claim.job !== job ||
+      turn.claim.caller !== caller
     )
       return yield* new UnknownTurn();
-    return turn.end;
+    const { reason } = turn.end;
+    return { reason, ...turn.last, session };
   });
   /** A saved answer. One from before endings had a reason gets it from the session. */
-  const receiptOf = Effect.fnUntraced(function* (reference: string) {
+  const receiptOf = Effect.fnUntraced(function* (reference: string, may?: May) {
     const receipt = yield* log.receipt(reference);
     if (receipt?.outcome !== "ended" || receipt.reason !== undefined) return receipt;
-    const { reason } = yield* ended(yield* log.binding(receipt.start, reference));
+    const { reason } = yield* ended(yield* log.binding(receipt.start, reference), may);
     return { ...receipt, reason };
   });
   /** What `issue` was given for this reference. */
@@ -490,13 +492,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new UnknownTurn();
   });
   // Validate before admission, then check the same evidence independently in the answer step.
-  const validated = Effect.fnUntraced(function* (reference: string) {
-    const receipt = yield* receiptOf(reference);
+  const validated = Effect.fnUntraced(function* (reference: string, may: May = verify) {
+    const receipt = yield* receiptOf(reference, may);
     if (!receipt || receipt.reference !== reference) return yield* new NoSession();
     const b = yield* log.binding(receipt.start, reference);
     // Malformed, stuck and refused carry no answer. The live step alone may hear them.
     const bare = b.request._tag === "prompt" && receipt.outcome !== "ended";
-    if (!bare) yield* checked(b);
+    if (!bare) yield* checked(b, undefined, may);
     if (
       (receipt.outcome === "set" && b.request._tag !== "config") ||
       b.delivery !== receipt.delivery ||
@@ -506,9 +508,9 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       !same(b.work, receipt.work)
     )
       return yield* new NoSession();
-    if (receipt.outcome === "ended") yield* ended(b);
+    if (receipt.outcome === "ended") yield* ended(b, may);
     if (receipt.outcome === "set") yield* configured(b);
-    if (!bare) yield* verify(b, "deliver");
+    if (!bare) yield* may(b, "deliver");
     return receipt;
   });
   const deliver = Effect.fnUntraced(function* (reply: unknown) {
@@ -519,6 +521,35 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!Schema.toEquivalence(Reply)(receipt, value)) return yield* new NoSession();
     if (!(yield* host.send(receipt, message(receipt)))) return yield* new UnknownTurn();
   }, hidden);
+  /** How a prompt's turn ended and what the agent said last, or nothing while it has not ended.
+   * The words need every check that telling the step needs. An end without words needs none, so an
+   * asker who lost access still learns that the turn was refused. It is a look: it tells nobody
+   * anything. NoSession is final, and AgentsUnavailable means look again. */
+  const said = Effect.fnUntraced(
+    function* (reference: string) {
+      const { start, request } = yield* log.issued(reference);
+      if (request._tag !== "prompt") return yield* new NoSession();
+      const receipt = yield* log.receipt(reference);
+      // A stopped start says no more words, and a turn it left open never gets its end here. The
+      // row says so to a later life too.
+      if (!receipt || receipt.outcome === "ended")
+        if (retired.has(start) || (yield* own.stopped(start))) return yield* new NoSession();
+      if (!receipt) return;
+      const { outcome, turn } = yield* validated(reference, look);
+      if (outcome === "set") return yield* new NoSession();
+      if (outcome !== "ended") return { how: outcome };
+      const b = yield* log.binding(start, reference);
+      const { reason, text, whole, session } = yield* ended(b, look);
+      return { how: outcome, reason, text, whole: whole && (yield* own.whole(session, turn)) };
+    },
+    Effect.catchTags({
+      UnknownTurn: () => new NoSession(),
+      SummonRefused: () => new NoSession(),
+      // A read asks the book to keep nothing, so there is nothing to refuse.
+      AgentsRefused: Effect.die,
+    }),
+    hidden,
+  );
   const report = (cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : host.failure(cause);
   const send = Effect.fnUntraced(function* (state: Group, receipt: Reply, loud = true) {
@@ -753,14 +784,14 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       delete live.receiving;
       delete live.request;
     };
+    let dropped = false;
     const finish = (body: Parameters<typeof own.end>[1], paid: boolean) =>
       Effect.gen(function* () {
         const now = () => Attempts.paidOf(run.spent ?? { cost: null });
-        yield* persist(own.end(id, body, paid ? now : undefined));
+        yield* persist(own.end(id, body, paid ? now : undefined, !dropped));
         run.endedAt = yield* Clock.currentTimeMillis;
       });
     let index = 0;
-    let dropped = false;
     /** Save one update. One that no row can hold is left out, and costs the turn nothing else. */
     const keep = (item: Parameters<typeof own.update>[3]) =>
       persist(own.update(id, rows, index, item)).pipe(
@@ -1273,27 +1304,33 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         Equal.equals(input.answer, message(receipt).data)
       );
     }
-    const saved = yield* resolve(input).pipe(
-      Effect.map((found) => found.saved),
-      Effect.catchTag("NoSession", (error) =>
-        Effect.andThen(
-          remember(input),
-          // Nothing asks for a dropped prompt again, so it still takes its place. The queue looks once more, and saves the
-          // refusal of one that never can run.
-          input._tag === "prompt" ? delivered(input) : Effect.fail(error),
-        ),
+    const { saved } = yield* known(input).pipe(
+      Effect.tapErrorTag("NoSession", () => remember(input)),
+    );
+    // A prompt asks only who may. It starts nothing yet, and its own step checks all the rest.
+    const prompt = input._tag === "prompt";
+    const lost = yield* verify(saved, "accept", prompt ? "queued" : undefined).pipe(
+      Effect.as(false),
+      Effect.catch((error) =>
+        prompt
+          ? Effect.as(report(Cause.fail(error)), true)
+          : Effect.andThen(remember(input), Effect.fail(error)),
       ),
     );
     const state = yield* group(saved.start);
     const request = saved.request;
     if (input._tag === "prompt" || input._tag === "config") {
       const b = { ...saved, ...input };
-      const retry = yield* state.admission.withPermit(
-        Effect.gen(function* () {
-          yield* log.admit(b, link);
-          return yield* receiptOf(reference);
-        }),
-      );
+      const retry = yield* state.admission
+        .withPermit(
+          Effect.gen(function* () {
+            yield* log.admit(b, link);
+            // Saved before anything can start it, so access that comes back starts nothing.
+            if (lost) yield* Effect.andThen(own.begin, own.close(b));
+            return yield* receiptOf(reference);
+          }),
+        )
+        .pipe(Effect.tapErrorTag("NoSession", () => remember(input)));
       const action = state.gate.withPermit(
         retry ? send(state, retry) : drain(state, b.start, reference),
       );
@@ -1367,6 +1404,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   return {
     provider,
     state,
+    said,
     recipient,
     take,
     reopen,

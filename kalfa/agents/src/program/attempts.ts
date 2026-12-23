@@ -68,6 +68,9 @@ const told = "agents/told";
 export const costs = "agents/costs";
 /** Costs of turns that still run. They are apart because a row in `costs` says its turn is over. */
 const spending = "agents/spending";
+/** Turns whose session holds every update. A turn with no row here lost one, or is from a worker
+ * that did not say. */
+const wholes = "agents/whole";
 
 const zero = Revision.make(0);
 const strict = { onExcessProperty: "error" } as const;
@@ -265,6 +268,7 @@ export const store = (book: Ledger["Service"], now: number) => {
       if (ready) retire(tx, ready.id);
     });
   });
+  const stopped = (start: Origin["start"]) => step((tx) => has(tx, stops, EntryId.make(start)));
   /** No attempt and no claim of this start can follow. */
   const stop = (start: Origin["start"]) =>
     step((tx) => {
@@ -273,7 +277,6 @@ export const store = (book: Ledger["Service"], now: number) => {
       put(tx, stops, id, "stopped", Stopped.make({ start }));
       for (const attempt of open(tx)) if (attempt.start === start) retire(tx, attempt.id);
     });
-  const stopped = (start: Origin["start"]) => step((tx) => has(tx, stops, EntryId.make(start)));
 
   /** Save one update of a turn that is still open. */
   const update = Effect.fnUntraced(function* (
@@ -318,11 +321,13 @@ export const store = (book: Ledger["Service"], now: number) => {
     });
   });
   /** Save how a turn ended, with its cost. The first ending is the one that counts. A cost of
-   * "saved" takes the last one a worker saved while the turn ran. */
+   * "saved" takes the last one a worker saved while the turn ran. `whole` says that no update was
+   * left out, and is saved in the same write, so no crash can come between the two. */
   const end = Effect.fnUntraced(function* (
     session: SessionId,
     body: Ended | Over,
     now: (() => Paid) | "saved" | undefined,
+    whole = false,
   ) {
     const { turn } = body;
     const rows = yield* rowsOf(turn);
@@ -331,11 +336,18 @@ export const store = (book: Ledger["Service"], now: number) => {
     yield* step((tx) => {
       if (rows.over.some((o) => has(tx, stream(session), o))) return;
       put(tx, stream(session), id, entry.type, entry.body);
+      // A row nobody wrote here takes this place away, and costs the turn nothing else.
+      if (whole && !has(tx, wholes, parent)) put(tx, wholes, parent, "whole", {});
       if (!now) return;
       const paid = now === "saved" ? paidIn(tx, spending, parent).paid : now();
       const { id: first } = paidIn(tx, costs, parent);
       put(tx, costs, first, "cost", Spent.make({ session, turn, ...paid, count: 0 }));
     });
+  });
+
+  const whole = Effect.fnUntraced(function* (session: SessionId, turn: TurnId) {
+    const id = yield* idOf(session, turn);
+    return yield* step((tx) => Option.exists(tx.get(wholes, id), (row) => row.type === "whole"));
   });
 
   const tell = (attempt: string, what: typeof Told.Type.what, count = 0) =>
@@ -458,6 +470,7 @@ export const store = (book: Ledger["Service"], now: number) => {
     update,
     spend,
     end,
+    whole,
     tell,
     view,
   };
