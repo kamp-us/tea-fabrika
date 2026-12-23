@@ -23,6 +23,7 @@ import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
 import { Journal, Process, Program, State, Supervisor } from "./index.ts";
+import { EndOwner, Writer } from "./internal/self.ts";
 import { entriesOf, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { mail, on, place, ready } from "./ProcessLedger.recover.test-support.ts";
@@ -306,8 +307,19 @@ const everyWay = Effect.fnUntraced(function* (
   /** How the next version reads the state that the one before it saved. */
   saved: Schema.Codec<string, string, unknown, unknown> = Schema.String,
 ) {
-  const ledger = yield* memoryLedger();
+  const memory = yield* memoryLedger();
+  /** Each row that a journal saved, with the build that a host would stamp on it. */
+  const rows: { readonly stream: string; readonly build: unknown }[] = [];
+  const ledger: typeof memory = {
+    ...memory,
+    append: (stream, ...row) =>
+      Effect.andThen(
+        Effect.map(ProcessLedger.writerBuild, (build) => rows.push({ stream, build })),
+        memory.append(stream, ...row),
+      ),
+  };
   const stage: number[] = [];
+  const builds = { first: new Set<unknown>(), next: new Set<unknown>() };
   yield* on(
     ledger,
     Effect.gen(function* () {
@@ -336,12 +348,15 @@ const everyWay = Effect.fnUntraced(function* (
         }),
       );
       expect(moved).toBe(true);
+      const before = rows.length;
       yield* call(w.send(service, "main", "look", "after"));
       stage.push(w.looks.length);
+      for (const [index, { stream, build }] of rows.entries())
+        if (stream.startsWith("journal/")) builds[index < before ? "first" : "next"].add(build);
       yield* Scope.close(scope, Exit.void).pipe(Effect.provideContext(opener));
     }),
   );
-  return { ledger, stage };
+  return { ledger, stage, builds };
 });
 
 // Plants: add to the answer; take one way of starting out; one rule for both kinds of host.
@@ -359,12 +374,14 @@ it.effect.prop(
             : from("kid", kid);
       const drawn = { one, two, kid };
       const w = world();
-      const { stage } = yield* everyWay(
+      const { stage, builds } = yield* everyWay(
         w,
         Context.merge(from("opener", opener), settings(7)),
         Context.merge(from("caller", caller), settings(9)),
         answers(w),
       );
+      // A host stamps each row with the build that wrote it.
+      expect(builds).toEqual({ first: new Set(["1"]), next: new Set(["2"]) });
       // The same work where nobody holds anything of their own shows the runtime's parts.
       const none = { a: false, b: false, c: false, d: false };
       const bare = world();
@@ -553,19 +570,20 @@ it.effect.prop(
 
 // Plant: tell `opened` all that a process starts from.
 it.effect.prop(
-  "C6 property: outputs read from outside find no part of the runtime that starts, sends or writes, and save nothing",
+  "C6 property: outputs read from outside find no part of a running process, also when the installation answers with one, and save nothing",
   { one: held, reader: held },
   ({ one, reader }) =>
     Effect.gen(function* () {
       const w = world();
       let given: ((program: object) => Context.Context<never>) | undefined;
+      let parts = Context.empty() as Context.Context<never>;
       const ledger = yield* Ledger.pipe(Effect.provide(MemoryLedger.layer()));
       yield* on(
         ledger,
         Effect.gen(function* () {
           const service = yield* w.open(
             ledger,
-            () => from("one", one),
+            () => Context.merge(from("one", one), parts),
             (of) => {
               given = of;
             },
@@ -581,6 +599,15 @@ it.effect.prop(
           const before = yield* saved;
           w.looks.length = 0;
           w.act();
+          parts = Context.mergeAll(
+            Context.make(Process, service),
+            Context.make(Journal, yield* Journal),
+            Context.make(Supervisor, yield* Supervisor),
+            Context.make(Program.AskWait, Duration.millis(1)),
+            Context.make(ProcessLedger.Recipient, id),
+            Context.make(Writer, "1"),
+            Context.make(EndOwner, () => Effect.void),
+          ) as Context.Context<never>;
           const { read } = yield* ledger.transaction((tx) => ({
             read: ProcessLedger.observation(tx, {
               name: nameOf("main"),
@@ -606,6 +633,8 @@ it.effect.prop(
             Supervisor,
             Program.AskWait,
             ProcessLedger.Recipient,
+            Writer,
+            EndOwner,
           ])
             expect(look!.keys).not.toContain(key);
           yield* w.quiet;

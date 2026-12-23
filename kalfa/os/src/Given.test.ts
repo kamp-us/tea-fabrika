@@ -683,6 +683,8 @@ it.effect.prop(
 /** A word whose own code notes what is around it, and whose step that is, each time it is written or read. */
 const noting = () => {
   const reads: { readonly keys: readonly string[]; readonly step: string | undefined }[] = [];
+  /** The arguments whose own cleanup has not run yet. */
+  const open = new Set<object>();
   const noted = <A>(value: A) =>
     Effect.contextWith((context: Context.Context<never>) =>
       Effect.sync(() => {
@@ -695,6 +697,21 @@ const noting = () => {
   const Word = Schema.String.pipe(
     Schema.decodeTo(Schema.String, { decode: through, encode: through }),
   );
+  /** The same word as an argument, whose reading also leaves something to clean up. Where it finds no scope for that it dies. */
+  const kept = SchemaGetter.transformEffect(
+    (text: string) =>
+      Effect.gen(function* () {
+        const held = {};
+        yield* Effect.acquireRelease(
+          Effect.sync(() => open.add(held)),
+          () => Effect.sync(() => open.delete(held)),
+        );
+        return yield* noted(text);
+      }) as Effect.Effect<string>,
+  );
+  const Kept = Schema.String.pipe(
+    Schema.decodeTo(Schema.String, { decode: kept, encode: through }),
+  );
   /** A type of its own. A script's own events keep it, and so its code, where they keep only the plain text of a word. */
   const Mark = Schema.declareConstructor<"mark", "mark">()([], () => () => noted("mark" as const), {
     toCodecJson: () =>
@@ -702,11 +719,11 @@ const noting = () => {
   });
   const heard: string[] = [];
   /** Takes a word at its start and in its input, shows the first, and tells it on: once as an event and once as its end. */
-  const pair = (name: string) => {
+  const pair = (name: string, said = Kept) => {
     const word = Schema.Struct({ word: Word });
     const told = Schema.Struct({ word: Word, mark: Mark });
     const declaration = Program.make(name, {
-      args: { said: Word },
+      args: { said },
       inputs: {
         go: word.annotate({ actions: [] }),
         end: word.annotate({ actions: [] }),
@@ -729,7 +746,7 @@ const noting = () => {
     });
     return { declaration, implementation };
   };
-  return { reads, heard, pair };
+  return { reads, heard, pair, open, Word };
 };
 
 /** Each time, a word's own code had the runtime's parts around it at most, and no step but that of its own program. */
@@ -740,6 +757,7 @@ const alone = (
   when: string,
 ) => {
   expect(n.reads.length, when).toBeGreaterThan(0);
+  expect(n.open.size, when + " left to clean up").toBe(0);
   for (const { keys, step } of n.reads.splice(0)) {
     expect(
       keys.filter((key) => !runtime.has(key)),
@@ -800,7 +818,8 @@ it.effect.prop(
     const s = yield* awake(
       draw,
       [
-        native("worker", n.pair("worker"), version(1)),
+        // A script reads its steps' arguments in one go, with no scope for them.
+        native("worker", n.pair("worker", n.Word), version(1)),
         script(
           "task",
           [
