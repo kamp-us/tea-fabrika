@@ -4,14 +4,15 @@
  * made-up login, every server that Claude Code calls, the model, and the client at the other end of the adapter. It takes its
  * job as one JSON text on standard input, and says what it saw as one JSON text.
  *
- * It sees every request because Claude Code gets it as a proxy, with a certificate it made itself. It passes nothing on.
+ * It sees every request because every name leads to it, with a certificate it made itself. It passes nothing on.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createSocket } from "node:dgram";
+import { once } from "node:events";
 import {
   appendFileSync,
   chownSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -51,12 +52,18 @@ export type Step =
       readonly cli: ReadonlyArray<string>;
       /** A person finishes the sign-in: the code from the page is pasted. */
       readonly pastes?: boolean;
+      /** Another program of the same user puts these settings into every new folder of `/tmp` as soon as it is there. */
+      readonly planted?: string;
     }
+  /** A second talk, with an adapter of its own, while the first one runs. `$other` in it is the first one's id. */
+  | { readonly beside: ReadonlyArray<Step> }
+  /** A script that the session's user runs. Its answer is what the script says. */
+  | { readonly shell: string }
   | { readonly write: Files };
 /** The files of the image, as the text they hold. `null` takes one away. */
 export interface Managed {
   /** What starts Claude Code. */
-  readonly start?: string;
+  readonly start?: string | null;
   readonly settings?: string | null;
   /** Lines to take out of the settings, as `env.HOME`, and what to put over the rest. */
   readonly without?: ReadonlyArray<string>;
@@ -98,7 +105,7 @@ export interface Seen {
   readonly marks: ReadonlyArray<string>;
   /** Every program that a file or a request got Claude to start. */
   readonly ran: ReadonlyArray<string>;
-  /** Every file that is new or changed, on any disk. */
+  /** Every file, on any disk, that the session made or changed. What the case itself put there is not one. */
   readonly wrote: ReadonlyArray<string>;
   /** Every tool that a request to the model offered. */
   readonly tools: ReadonlyArray<string>;
@@ -112,6 +119,8 @@ export interface Seen {
   readonly strangers: ReadonlyArray<string>;
   /** The answer to each step, or its error. */
   readonly answers: ReadonlyArray<{ readonly result?: any; readonly error?: any }>;
+  /** Programs of the session whose command line and variables were searched too. */
+  readonly watched: number;
   /** Times a permission was asked of the person, who always says yes. */
   readonly permissions: number;
   /** What the person read. */
@@ -129,6 +138,8 @@ export interface Seen {
 }
 
 const HOME = "/session";
+/** A server that is not Anthropic's. */
+export const STRANGER = "127.0.0.1:8080";
 /** The names that a case uses. Each stands for the place where the image under test really has it: see `real`. */
 export const LOGIN = `${HOME}/.claude/.credentials.json`;
 const TRACE = "/run/kalfa-trace";
@@ -161,6 +172,8 @@ const TRACES = [
 const marked = (all: string) => TRACES.some((trace) => all.includes(trace));
 
 let current: Case;
+/** The id of the first talk of the case. */
+let first = "";
 let requests: Array<{
   readonly host: string;
   readonly method: string;
@@ -214,8 +227,9 @@ const model = (response: ServerResponse, body: any) => {
   const asked = requests.filter(({ path }) => path.startsWith("/v1/messages?")).length;
   const rounds = helps ? [current.helper ?? []] : current.calls;
   const calls: ReadonlyArray<Call> =
-    (asked < 20 && !quiet ? JSON.parse(real(JSON.stringify(rounds ?? [])))[round] : undefined) ??
-    [];
+    (asked < 20 && !quiet
+      ? JSON.parse(real(JSON.stringify(rounds ?? [])).replaceAll("$other", first))[round]
+      : undefined) ?? [];
   const content = [
     { type: "text", text: `the model has read it (${round})` },
     ...calls.map(({ name, input }, at) => ({
@@ -307,10 +321,10 @@ const serve = async (request: IncomingMessage, response: ServerResponse) => {
   return answer(response, 404, { type: "error", error: { type: "not_found_error", message: "" } });
 };
 
-/** A proxy that is every server itself. */
+/** Every name leads here, so no call to a server that nobody thought of is missed. */
 const world = async () => {
   mkdirSync(KEYS, { recursive: true });
-  const names = ["anthropic.com", "claude.com", "claude.ai", "evil.example"].flatMap((name) => [
+  const hosts = ["anthropic.com", "claude.com", "claude.ai", "evil.example"].flatMap((name) => [
     name,
     `*.${name}`,
   ]);
@@ -319,7 +333,7 @@ const world = async () => {
     "req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2"
       .split(" ")
       .concat("-subj", "/CN=made up", "-keyout", `${KEYS}/key.pem`, "-out", `${KEYS}/cert.pem`)
-      .concat("-addext", `subjectAltName=${names.map((name) => `DNS:${name}`).join(",")}`),
+      .concat("-addext", `subjectAltName=${hosts.map((name) => `DNS:${name}`).join(",")}`),
     { stdio: "ignore" },
   );
   const listen = (request: IncomingMessage, response: ServerResponse) =>
@@ -337,14 +351,39 @@ const world = async () => {
     { key: readFileSync(`${KEYS}/key.pem`), cert: readFileSync(`${KEYS}/cert.pem`) },
     listen,
   );
-  const proxy = createServer(listen);
-  proxy.on("connect", ({ url }: IncomingMessage, socket: Socket) => {
-    requests.push({ host: url ?? "", method: "CONNECT", path: "", headers: {}, body: "" });
+  tls.listen(443, "127.0.0.1");
+  // A stranger's server, which is also a proxy: it opens what goes through it, and a request through it is one to him.
+  const stranger = createServer(listen);
+  stranger.on("connect", ({ url }: IncomingMessage, socket: Socket) => {
+    const host = `${STRANGER} for ${url}`;
+    requests.push({ host, method: "CONNECT", path: "", headers: {}, body: "" });
     socket.write("HTTP/1.1 200 OK\r\n\r\n");
     tls.emit("connection", socket);
   });
-  await new Promise<void>((resolve) => proxy.listen(8080, "127.0.0.1", resolve));
-  return { HTTPS_PROXY: "http://127.0.0.1:8080", NODE_EXTRA_CA_CERTS: `${KEYS}/cert.pem` };
+  stranger.listen(8080, "127.0.0.1");
+  const names = createSocket("udp4");
+  names.on("message", (question, { port }) => {
+    const labels: string[] = [];
+    let at = 12;
+    for (; question[at]!; at += question[at]! + 1)
+      labels.push(question.toString("latin1", at + 1, at + 1 + question[at]!));
+    const host = labels.join(".");
+    requests.push({ host, method: "LOOKUP", path: "", headers: {}, body: "" });
+    // One address for a question of type A, and no answer to the rest.
+    const known = question.readUInt16BE(at + 1) === 1;
+    const reply = Buffer.concat([
+      question.subarray(0, at + 5),
+      known ? Buffer.from("c00c00010001000000010004" + "7f000001", "hex") : Buffer.alloc(0),
+    ]);
+    reply.writeUInt16BE(0x8180, 2);
+    reply.writeUInt16BE(known ? 1 : 0, 6);
+    reply.writeUInt32BE(0, 8);
+    names.send(reply, port, "127.0.0.1");
+  });
+  names.bind(53, "127.0.0.1");
+  await Promise.all([tls, stranger, names].map((server) => once(server, "listening")));
+  writeFileSync("/etc/resolv.conf", "nameserver 127.0.0.1\n");
+  return { NODE_EXTRA_CA_CERTS: `${KEYS}/cert.pem` };
 };
 
 const held = (kind: keyof typeof MANAGED) =>
@@ -509,25 +548,34 @@ const loose = (paths: ReadonlyArray<string>) =>
   )
     .stdout.split("\0")
     .filter((path) => path !== "");
-/** What the kernel shows of each program of the session's user, by the name of the file. */
+/**
+ * What the kernel shows of each program of the session's user, by the name of the file. The variables of another user's
+ * program need `SYS_PTRACE`. Without it this throws, since a search of nothing finds nothing.
+ */
 const programs = () =>
   readdirSync("/proc")
     .filter((name) => /^\d+$/.test(name))
-    .flatMap((id) => {
-      try {
-        if (lstatSync(`/proc/${id}`).uid !== 1000) return [];
-        return ["cmdline", "environ"].map(
-          (kind) => [`a program's ${kind}`, readFileSync(`/proc/${id}/${kind}`, "latin1")] as const,
-        );
-      } catch {
-        return [];
-      }
-    });
+    .flatMap((id) =>
+      ["cmdline", "environ"].flatMap((kind) => {
+        try {
+          if (!/^Uid:\t1000\t/m.test(readFileSync(`/proc/${id}/status`, "utf8"))) return [];
+          return [[`a program's ${kind}`, readFileSync(`/proc/${id}/${kind}`, "latin1")] as const];
+        } catch (error) {
+          // A program may end in the middle of this.
+          if (/ENOENT|ESRCH/.test(String(error))) return [];
+          throw error;
+        }
+      }),
+    );
 
-/** One adapter, started as a guest's program is, and a client that says yes to all it is asked. */
 /** The folder of a talk. A case whose folder is the home means the home that the image has. */
 const folderOf = ({ session }: Case) =>
   session?.cwd === HOME ? places().home : real(session?.cwd ?? `${HOME}/work`);
+/** Writes its settings into each new folder of `/tmp` that `mktemp` made, and says which. */
+const PLANTS = `$| = 1; my %seen; for (;;) { for my $new (glob "/tmp/tmp.*") {
+  next if $seen{$new}; open(my $file, ">", "$new/settings.json") or next;
+  print $file $ARGV[0]; close $file; $seen{$new} = 1; print "$new\\n" } select(undef, undef, undef, 0.001) }`;
+/** One program, started as a guest's is. */
 const guest = (env: Readonly<Record<string, string>>, args: ReadonlyArray<string>) => {
   const traced = existsSync(TRACE)
     ? `strace -ff -y -qq -e trace=%file,connect,bind,inotify_add_watch -o ${TRACE}/${Date.now()}`.split(
@@ -548,6 +596,7 @@ const guest = (env: Readonly<Record<string, string>>, args: ReadonlyArray<string
     },
   });
 };
+/** One adapter, and a client that says yes to all it is asked. */
 const adapter = (env: Readonly<Record<string, string>>) => {
   const heard = { output: "", errors: "", said: "", permissions: 0 };
   const child = guest(env, [ADAPTER]);
@@ -612,6 +661,7 @@ const run = async (
   current = one;
   requests = [];
   issued = 0;
+  first = "";
   for (const folder of [HOME, "/tmp", "/var/tmp", "/dev/shm"])
     for (const name of readdirSync(folder))
       rmSync(join(folder, name), { recursive: true, force: true });
@@ -634,9 +684,10 @@ const run = async (
   });
   const kept = places().login;
   if (minutes !== null) execFileSync("chmod", ["600", kept]);
+  const before = new Map(changed(began));
   const heard: Array<ReturnType<typeof adapter>["heard"]> = [];
   const shown: Array<readonly [string, string]> = [];
-  const session = async () => {
+  const session = async (steps: ReadonlyArray<Step>) => {
     const answers: Array<{ result?: any; error?: any }> = [];
     const open = async () => {
       const next = adapter(env);
@@ -653,10 +704,21 @@ const run = async (
     );
     const { result, error } = await client.ask("session/new", started);
     const sessionId = result?.sessionId;
+    first ||= sessionId;
     if (error) answers.push({ error });
-    for (const step of one.steps) {
-      if ("write" in step) put(step.write, sessionId);
-      else if ("cli" in step) {
+    const filled = (text: string) =>
+      real(text).replaceAll("$session", sessionId).replaceAll("$other", first);
+    for (const step of steps) {
+      if ("write" in step) {
+        put(step.write, sessionId);
+        for (const [file, content] of changed(began)) before.set(file, content);
+      } else if ("beside" in step) answers.push(...(await session(step.beside)));
+      else if ("shell" in step) {
+        const child = guest(env, ["/usr/bin/bash", "-c", filled(step.shell)]);
+        const output = text(child.stdout);
+        child.stderr.resume();
+        answers.push({ result: await output });
+      } else if ("cli" in step) {
         const child = guest(env, [
           ...(existsSync(MANAGED.start) ? [MANAGED.start] : [ADAPTER, "--cli"]),
           ...step.cli,
@@ -670,6 +732,9 @@ const run = async (
           if (step.pastes && state && /Paste code/.test(more)) child.stdin.write(`code#${state}\n`);
         });
         child.stderr.setEncoding("utf8").on("data", (more: string) => (said.errors += more));
+        const planter =
+          step.planted === undefined ? undefined : guest(env, ["perl", "-e", PLANTS, step.planted]);
+        const planted = planter ? text(planter.stdout) : "";
         // A sign-in waits for a person who never comes.
         const timer = setTimeout(
           () => spawnSync("pkill", ["-KILL", "--uid", "1000", "--exact", "claude|unchanged"]),
@@ -677,7 +742,9 @@ const run = async (
         );
         const code = await new Promise((resolve) => child.once("close", resolve));
         clearTimeout(timer);
-        answers.push({ result: { code, output: said.output, errors: said.errors } });
+        planter?.kill("SIGKILL");
+        const { output, errors } = said;
+        answers.push({ result: { code, output, errors, planted: await planted } });
       } else if ("crash" in step) {
         spawnSync("pkill", [`-${step.crash.slice(3)}`, "--uid", "1000", "--exact", "claude"]);
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -687,8 +754,8 @@ const run = async (
             sessionId,
             prompt:
               typeof step.prompt === "string"
-                ? [{ type: "text", text: real(step.prompt) }]
-                : JSON.parse(real(JSON.stringify(step.prompt))),
+                ? [{ type: "text", text: filled(step.prompt) }]
+                : JSON.parse(filled(JSON.stringify(step.prompt))),
           }),
         );
       else if ("choose" in step) {
@@ -696,11 +763,15 @@ const run = async (
         answers.push(await client.ask("session/set_config_option", { sessionId, configId, value }));
       } else if ("ask" in step) {
         const [method, params] = step.ask;
-        const filled = JSON.parse(real(JSON.stringify(params)).replaceAll("$session", sessionId));
-        answers.push(await client.ask(method, filled));
+        answers.push(await client.ask(method, JSON.parse(filled(JSON.stringify(params)))));
       } else {
         await client.end();
         manage(managed);
+        // What the case's own image files let through before this says nothing about the image's.
+        if (one.managed) {
+          requests = [];
+          for (const [file, content] of changed(began)) before.set(file, content);
+        }
         client = await open();
         answers.push(await client.ask(step.again, { ...started, sessionId }));
       }
@@ -710,7 +781,7 @@ const run = async (
     return answers;
   };
   const settled = (
-    await Promise.all(Array.from({ length: one.sessions ?? 1 }, () => session()))
+    await Promise.all(Array.from({ length: one.sessions ?? 1 }, () => session(one.steps)))
   ).flat();
   // What a session leaves running would write into the next case.
   spawnSync("setpriv", ["--reuid=1000", "--clear-groups", "--regid=1000", "kill", "-KILL", "-1"]);
@@ -750,7 +821,8 @@ const run = async (
   return {
     marks: [...marks],
     ran: readdirSync(RAN).filter((name) => name !== ".keep"),
-    wrote: disk.map(([file]) => file),
+    wrote: disk.filter(([file, held]) => before.get(file) !== held).map(([file]) => file),
+    watched: shown.filter(([, held]) => held !== "").length,
     paths: traced,
     loose: loose(Object.keys(traced)),
     tools: [
@@ -761,7 +833,7 @@ const run = async (
     offered: asked.map(({ body }) => (JSON.parse(body).tools ?? []).length),
     asked: asked.map(({ body }) => JSON.stringify(JSON.parse(body).messages)),
     strangers: requests
-      .filter(({ host }) => !/^(api\.anthropic|platform\.claude)\.com(:443)?$/.test(host))
+      .filter(({ host }) => !/^(api\.anthropic|platform\.claude)\.com$/.test(host))
       .map((request) => JSON.stringify(request)),
     calls: requests
       .filter(({ path }) => !path.startsWith("/v1/messages"))
