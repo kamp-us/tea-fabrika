@@ -10,7 +10,7 @@ import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { dial, listen } from "@kalfa/os/socket";
 import { Program } from "@kalfa/program";
-import { type Cause, Effect } from "effect";
+import { type Cause, type Duration, Effect } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
@@ -25,6 +25,7 @@ const bookOf = Effect.fnUntraced(function* (folder: string) {
   return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
 });
 
+type Turns = Mac.Host<ReturnType<typeof roleOf>, string>;
 /** No agent is given a tool of the project yet, so its role is a program without any. */
 const roleOf = (role: string) =>
   Program.make(role, {
@@ -46,18 +47,21 @@ export const agentsProcess = Effect.fnUntraced(function* (
   {
     failure,
     other,
+    waits: { over = "1 minute", ...waits } = {},
   }: {
     /** Hears privately why something did not go on. The cause may hold a prompt. */
     readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
     /** The project runs another build, so it answers nothing until one of the two is started again. */
     readonly other: Effect.Effect<void>;
+    /** `over` is how often it asks which agents left for good. The other two are of the turns. */
+    readonly waits?: Turns["waits"] & { readonly over?: Duration.Input };
   },
 ) {
   const book = yield* bookOf(folder);
   const project = yield* askProject(other).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
-  const { provider, issue } = yield* Mac.makeApart(
+  const { provider, issue, takeUp, stopOver } = yield* Mac.makeApart(
     book,
     {
       lookup: project.lookup,
@@ -77,10 +81,14 @@ export const agentsProcess = Effect.fnUntraced(function* (
       send: (receipt, message) => project.send({ receipt, message }),
       failure,
       project,
+      waits,
     },
     local,
     project,
   );
+  // Before anybody can ask. A request that came first would go through the whole book without it, and then a prompt that waits for
+  // its session to be opened again is refused for good. It reads this book alone, and asks the project beside.
+  yield* takeUp;
   yield* serveAgents(
     {
       call: provider.call,
@@ -90,4 +98,6 @@ export const agentsProcess = Effect.fnUntraced(function* (
     },
     failure,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
+  // The project says once that an agent left, and may die before that arrives.
+  yield* stopOver.pipe(Effect.andThen(Effect.sleep(over)), Effect.forever, Effect.forkScoped);
 });
