@@ -1,4 +1,4 @@
-import { check, read, type Reading, type Selected } from "@kalfa/fabsh";
+import { read, type Reading, type Selected } from "@kalfa/fabsh";
 import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
@@ -6,7 +6,9 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
+import { check } from "./Checked.ts";
 import { installed, mount, type PackRefused } from "./Pack.ts";
+import { runsPlain } from "./RunsWith.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -256,7 +258,9 @@ export function review(file: File, { tree, entries }: Installation) {
       const { start, alias } = result.success;
       const found = programs.get(start.program.name)!;
       const args = found.declaration.args;
-      const wire = Schema.encodeUnknownResult(Schema.toCodecJson(Schema.Struct(args)))(start.args);
+      const wire = runsPlain(() =>
+        Schema.encodeUnknownResult(Schema.toCodecJson(Schema.Struct(args)))(start.args),
+      );
       const roles = new Map(start.bindings.map((b) => [b.role, b.actor]));
       const required = new Set(found.declaration.needs.map((n) => n.contract.role));
       if (found.plan) for (const role of found.plan.actors.keys()) required.add(role);

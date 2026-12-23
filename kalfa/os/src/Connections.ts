@@ -1,4 +1,4 @@
-import { inspectScript, isName } from "@kalfa/fabsh";
+import { isName } from "@kalfa/fabsh";
 import { type ProjectId, Sender } from "@kalfa/identity";
 import { STREAM as members } from "@kalfa/identity/ledger";
 import {
@@ -14,6 +14,7 @@ import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
+import { inspectScript } from "./Checked.ts";
 import {
   already,
   author,

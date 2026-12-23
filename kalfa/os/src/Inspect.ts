@@ -15,6 +15,7 @@ import { Context, Effect, Option, Result, Schema } from "effect";
 
 import { Borrowed, BorrowedList } from "./Bindings.ts";
 import { takenDefault } from "./Defaults.ts";
+import { runsPlain } from "./RunsWith.ts";
 
 const { role, to } = Borrowed.cases.process.fields;
 /** A role the caller supplies: its name alone, or with the process its launch saved for it. A step of the calling script stays unnamed. */
@@ -213,7 +214,7 @@ function shownArg(
   taken: ReturnType<typeof takenDefault>,
 ): typeof Arg.Type {
   const text = (saved: Schema.Json) => {
-    const value = Schema.decodeUnknownOption(Schema.toCodecJson(answer))(saved);
+    const value = runsPlain(() => Schema.decodeUnknownOption(Schema.toCodecJson(answer))(saved));
     return Option.isSome(value) ? { value: valueText(value.value) } : {};
   };
   if (Object.hasOwn(given, arg))

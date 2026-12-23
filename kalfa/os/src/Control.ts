@@ -1,4 +1,3 @@
-import { check } from "@kalfa/fabsh";
 import { type ProjectId, type Sender } from "@kalfa/identity";
 import { control, ControlDoor, ControlFailed, ControlOutcome, ProcessControl } from "@kalfa/kernel";
 import { type Entry, type Ledger, type Prefix, type Transaction } from "@kalfa/ledger";
@@ -7,6 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { check } from "./Checked.ts";
 import { consequences, submitJob, prepareJob, bindJob, type Binding } from "./Confirmation.ts";
 import {
   admission,

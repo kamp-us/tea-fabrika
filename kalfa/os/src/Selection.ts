@@ -1,16 +1,10 @@
-import {
-  check,
-  type checkPaths,
-  type Fault,
-  type LineHost,
-  type Range,
-  type Selected,
-} from "@kalfa/fabsh";
+import type { checkPaths, Fault, LineHost, Range, Selected } from "@kalfa/fabsh";
 import type { Visible } from "@kalfa/fabsh/terminal";
 import { Entry, TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
+import { check } from "./Checked.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { mismatch, PackRefused } from "./Pack.ts";
 import { Read } from "./Read.ts";

@@ -207,7 +207,7 @@ const trouble = (
 const dispatched = ({ _tag }: Reply) => _tag === "accepted" || _tag === "pending";
 /** A program's own code writes this value, with nothing of the call around it. */
 const encode = (schema: Schema.Codec<unknown, unknown>, value: unknown) =>
-  Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value).pipe(runsWith());
+  runsWith()(() => Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value));
 type Programs = ReturnType<typeof selection>["programs"];
 type StartedScript = NonNullable<ReturnType<typeof scriptStart>>;
 const start = Effect.fnUntraced(function* (

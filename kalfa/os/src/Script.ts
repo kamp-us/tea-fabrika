@@ -1,18 +1,11 @@
-import {
-  checkPaths,
-  checkGiven,
-  importPath,
-  inspectScript,
-  type Default,
-  type Fault,
-  type ScriptFile,
-} from "@kalfa/fabsh";
+import { checkPaths, importPath, type Default, type Fault, type ScriptFile } from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
 import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
+import { checkGiven, inspectScript } from "./Checked.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
 import { runsWith } from "./RunsWith.ts";
@@ -261,10 +254,11 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         return yield* mismatch();
       const tree = yield* Tree;
       for (const selection of launch.selections) yield* tree.resume(selection.read);
-      const args = yield* Schema.decodeUnknownEffect(
-        Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
-        { onExcessProperty: "error" },
-      )(launch.args).pipe(runsWith());
+      const args = yield* runsWith()(() =>
+        Schema.decodeUnknownEffect(Schema.toCodecJson(Schema.Struct(contract.declaration.args)), {
+          onExcessProperty: "error",
+        })(launch.args),
+      );
       const checked = yield* Effect.fromResult(check(args, launch.borrowed));
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();

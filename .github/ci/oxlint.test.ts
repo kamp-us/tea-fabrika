@@ -86,7 +86,7 @@ describe("L2: where oxlint's configs sit", () => {
         "node_modules/oxlint/configuration_schema.json",
       );
       const overrides = config.overrides ?? [];
-      const expectedOverrides = file === O6 ? 6 : file === W10 ? 2 : 1;
+      const expectedOverrides = file === O6 ? 7 : file === W10 ? 2 : 1;
       expect(overrides).toHaveLength(expectedOverrides);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
       for (const override of overrides) {

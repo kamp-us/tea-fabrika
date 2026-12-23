@@ -4,6 +4,32 @@
   "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
   "overrides": [
     {
+      "files": ["src/*.ts"],
+      "excludeFiles": ["src/Checked.ts", "**/*.test.ts", "**/*.test-support.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@kalfa/fabsh",
+                "importNames": [
+                  "check",
+                  "checkArgs",
+                  "checkGiven",
+                  "checkScript",
+                  "checkStart",
+                  "inspectScript"
+                ],
+                "allowTypeImports": true,
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/programs/**"],
       "rules": {
         "no-restricted-imports": [
@@ -50,6 +76,21 @@
         "no-restricted-imports": [
           "error",
           {
+            "paths": [
+              {
+                "name": "@kalfa/fabsh",
+                "importNames": [
+                  "check",
+                  "checkArgs",
+                  "checkGiven",
+                  "checkScript",
+                  "checkStart",
+                  "inspectScript"
+                ],
+                "allowTypeImports": true,
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them."
+              }
+            ],
             "patterns": [
               {
                 "group": [

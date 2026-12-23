@@ -1,8 +1,5 @@
 import {
   Step,
-  check,
-  checkArgs,
-  inspectScript,
   read,
   type Checked,
   type Fault,
@@ -17,6 +14,7 @@ import type { Sender } from "@kalfa/identity";
 import { type Process, Program } from "@kalfa/program";
 import { type Array as Lists, Effect, Equal, Match, Option, Result, Schema } from "effect";
 
+import { check, checkArgs, inspectScript } from "./Checked.ts";
 import { Saved, isProfile, type File, type At } from "./FileLedger.ts";
 import type { Local } from "./Files.ts";
 import {

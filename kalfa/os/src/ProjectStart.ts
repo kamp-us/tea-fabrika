@@ -12,7 +12,7 @@ import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
-import { runsWith } from "./RunsWith.ts";
+import { runsPlain, runsWith } from "./RunsWith.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
@@ -568,10 +568,12 @@ function choose(
     if (first) return { dispatch: first };
     let launch;
     if (plan) {
-      const args = Schema.decodeUnknownResult(
-        Schema.toCodecJson(Schema.Struct(plan.declaration.args)),
-        strict,
-      )(def.args ?? {});
+      const args = runsPlain(() =>
+        Schema.decodeUnknownResult(
+          Schema.toCodecJson(Schema.Struct(plan.declaration.args)),
+          strict,
+        )(def.args ?? {}),
+      );
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
       const spec = plan.spec(name, def.room, args.success, borrowed, chosen);
       if (Result.isFailure(spec)) return refused(name, spec.failure.explanation);
@@ -710,12 +712,11 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       : choice.args === undefined
         ? {}
         : {
-            args: yield* Schema.decodeUnknownEffect(
-              Schema.toCodecJson(Schema.Struct(entry.declaration.args)),
-              strict,
-            )(choice.args).pipe(
-              Effect.mapError(history),
-              runsWith(catalog.executable.given(entry.program)),
+            args: yield* runsWith(catalog.executable.given(entry.program))(() =>
+              Schema.decodeUnknownEffect(
+                Schema.toCodecJson(Schema.Struct(entry.declaration.args)),
+                strict,
+              )(choice.args).pipe(Effect.mapError(history)),
             ),
           };
     const child: ProcessLedger.ChildSpec<Program.Any> = {

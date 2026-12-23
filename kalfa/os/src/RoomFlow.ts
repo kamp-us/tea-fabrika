@@ -535,10 +535,9 @@ export function roomHost<P extends readonly Program.Any[]>(
       const spec = found.script?.spec;
       const prepared = yield* Effect.result(
         Effect.gen(function* () {
-          const decoded = yield* Schema.decodeUnknownEffect(
-            Schema.toCodecJson(Schema.Struct(fields)),
-            strict,
-          )(args).pipe(runsWith(installed.executable.given(found.program)));
+          const decoded = yield* runsWith(installed.executable.given(found.program))(() =>
+            Schema.decodeUnknownEffect(Schema.toCodecJson(Schema.Struct(fields)), strict)(args),
+          );
           if (!spec) return Object.keys(fields).length ? { args: decoded } : {};
           const saved = yield* Schema.decodeUnknownEffect(Changes)(step.metadata.changes ?? {});
           const changes = new Map(Object.entries(saved));

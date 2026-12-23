@@ -5,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, type Option, Result, Schema } from "effect";
 
 import { Pinned } from "./Defaults.ts";
-import { runsWith } from "./RunsWith.ts";
+import { runsPlain, runsWith } from "./RunsWith.ts";
 
 export const ScriptAction = Schema.Struct({
   to: ProcessLedger.Addressed.fields.to,
@@ -127,7 +127,9 @@ function shape(occurrence: Occurrence, route: Route) {
   const { event } = occurrence;
   const value = ProcessLedger.Event.guards.ended(event)
     ? { reason: event.reason }
-    : Schema.decodeUnknownSync(Schema.toCodecJson(route.schema), strict)(event.data);
+    : runsPlain(() =>
+        Schema.decodeUnknownSync(Schema.toCodecJson(route.schema), strict)(event.data),
+      );
   const fields = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(value);
   return Object.fromEntries(
     [...route.mapping].flatMap(([key, source]) =>
@@ -279,13 +281,9 @@ export const pick = Effect.fnUntraced(function* (
     const fields = shape(current, route);
     if (route.send) {
       const { input, schema, slot: target } = route.send;
-      const data = yield* Schema.encodeUnknownEffect(
-        Schema.toCodecJson(schema),
-        strict,
-      )(fields).pipe(
-        Effect.orDie,
-        // Here and below a step's own code writes or reads the value, with nothing of the script around it.
-        runsWith(),
+      // Here and below a step's own code writes or reads the value, with nothing of the script around it.
+      const data = yield* runsWith()(() =>
+        Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(fields).pipe(Effect.orDie),
       );
       choice.send(route.send, {
         to: state.children[target]!,
@@ -296,10 +294,12 @@ export const pick = Effect.fnUntraced(function* (
     } else if ("event" in route.target && contract.declaration && contract.events) {
       const emitted = route.target.event.text;
       if (Object.hasOwn(contract.declaration.outputs, emitted)) {
-        const data = yield* Schema.encodeUnknownEffect(
-          Schema.toCodecJson(contract.events[emitted]!),
-          strict,
-        )(fields).pipe(Effect.orDie, runsWith());
+        const data = yield* runsWith()(() =>
+          Schema.encodeUnknownEffect(
+            Schema.toCodecJson(contract.events![emitted]!),
+            strict,
+          )(fields).pipe(Effect.orDie),
+        );
         answer = { _tag: "ending", name: emitted, data };
       } else
         yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadataFor(route));
@@ -331,9 +331,11 @@ export const choose = Effect.fnUntraced(function* (
   const { answer } = choice;
   yield* save(choice.next(answer), "again");
   if (answer) {
-    const data = yield* Schema.decodeUnknownEffect(
-      Schema.toCodecJson(contract.events[answer.name]!),
-    )(answer.data).pipe(Effect.orDie, runsWith());
+    const data = yield* runsWith()(() =>
+      Schema.decodeUnknownEffect(Schema.toCodecJson(contract.events![answer.name]!))(
+        answer.data,
+      ).pipe(Effect.orDie),
+    );
     yield* ProcessLedger.republish(contract.declaration, answer.name, data, metadata);
   }
 });

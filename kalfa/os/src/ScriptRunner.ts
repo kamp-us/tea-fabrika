@@ -50,6 +50,7 @@ import {
   sliceFor,
 } from "./Bindings.ts";
 import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
+import { runsPlain } from "./RunsWith.ts";
 import {
   choose,
   Current,
@@ -270,7 +271,9 @@ const checkedInput = (contract: Inspected) =>
         !!forward &&
         Object.keys(message).length === 2 &&
         Result.isSuccess(
-          Schema.decodeUnknownResult(Schema.toCodecJson(forward.schema), strict)(message.data),
+          runsPlain(() =>
+            Schema.decodeUnknownResult(Schema.toCodecJson(forward.schema), strict)(message.data),
+          ),
         )
       );
     }),
@@ -660,7 +663,7 @@ export function runner(
       Schema.toCodecJson(Schema.make<Schema.Codec<unknown>>(contract.fields.get(arg)!.ast)),
       strict,
     );
-    return (answer: Schema.Json) => Result.isSuccess(decode(answer));
+    return (answer: Schema.Json) => Result.isSuccess(runsPlain(() => decode(answer)));
   };
   /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
   const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started) {

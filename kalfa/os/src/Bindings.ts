@@ -14,6 +14,7 @@ import {
   SchemaTransformation,
 } from "effect";
 
+import { runsPlain } from "./RunsWith.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Id = typeof Process.Id.Type;
@@ -136,9 +137,11 @@ export function shortestInterval(
     (offer) => offer.operation === operation && offer.version === version,
   )?.minimum?.argument;
   if (declaration === undefined || argument === undefined) return undefined;
-  const saved = Schema.decodeUnknownOption(
-    Schema.toCodecJson(Schema.Struct({ [argument]: declaration.args[argument]! })),
-  )(args);
+  const saved = runsPlain(() =>
+    Schema.decodeUnknownOption(
+      Schema.toCodecJson(Schema.Struct({ [argument]: declaration.args[argument]! })),
+    )(args),
+  );
   const shortest = Option.getOrUndefined(saved)?.[argument];
   return Duration.isDuration(shortest) ? shortest : undefined;
 }
