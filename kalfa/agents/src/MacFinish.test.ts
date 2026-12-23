@@ -697,6 +697,30 @@ for (const cut of ["after making", "before make", "after make", "refused halfway
   );
 
 it.effect.prop(
+  "R2 what a very first start made is removed by the next process, when its removal was cut too",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const first = yield* f.life("after make");
+      yield* f.send();
+      yield* reach("the end of the first process", first.gone);
+      const second = yield* f.life("before remove");
+      yield* stop(f);
+      yield* finishing(f, f.origin, second.host);
+      yield* reach("the end of the second process", second.gone);
+      expect(gone(f)).toBe(false);
+      const { host } = yield* f.life();
+      yield* rest;
+      expect(gone(f)).toBe(true);
+      expect(yield* host.kept).toEqual([]);
+      expect(yield* saved(f, "removed")).toHaveLength(1);
+      expect(f.errors).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
   "session home S7 a home that is not where the container service looks stays on the list, and goes once it is there again",
   {
     ...inputs,
