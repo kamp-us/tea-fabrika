@@ -971,14 +971,14 @@ it.effect("C4 every program of the agent's user starts behind the filter", () =>
 const Limit = Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 2 ** 22 }));
 it.effect.prop(
   "C4 every program of the agent's user has its spec's limit on processes, and a new one makes no new container",
-  { first: Limit, then: Limit },
-  ({ first, then }) =>
+  { first: Limit, second: Limit },
+  ({ first, second }) =>
     Effect.gen(function* () {
       const w = world();
       const s = spec({ processes: first });
       const containers = yield* w.make();
       yield* containers.make(s);
-      for (const processes of [first, then]) {
+      for (const processes of [first, second]) {
         w.calls.length = 0;
         const now = { ...s, processes };
         yield* containers.make(now);

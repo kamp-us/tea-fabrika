@@ -580,8 +580,8 @@ const TASKS = 'print scalar grep { (stat $_)[4] == 1000 } glob "/proc/[0-9]*/tas
 
 law("K4 every program has the limit on processes that its spec gives, and cannot raise it", () =>
   Effect.gen(function* () {
-    const drawn = yield* draw({ first: Few, then: Few }, runsFor({ fast: 3, full: 6 }));
-    yield* each(drawn, ({ first, then }) =>
+    const drawn = yield* draw({ first: Few, second: Few }, runsFor({ fast: 3, full: 6 }));
+    yield* each(drawn, ({ first, second }) =>
       Effect.gen(function* () {
         const command = bash(`more=$(( $(ulimit -Hu) + 1 )); ulimit -Su; ulimit -Hu
           ulimit -Hu $more 2> /dev/null && echo raised
@@ -597,9 +597,9 @@ law("K4 every program has the limit on processes that its spec gives, and cannot
         );
         expect(value).toEqual([says(first), says(first)]);
         // The number is the spec's, so a container that runs already takes another one, and keeps its start.
-        const { look, run: begin } = containers.kept({ ...spec, processes: then }, start);
+        const { look, run: begin } = containers.kept({ ...spec, processes: second }, start);
         yield* begin(Job.make({ command, bytes: 100 }));
-        expect(told(yield* settled(look))).toEqual({ ...exited(0), log: says(then) });
+        expect(told(yield* settled(look))).toEqual({ ...exited(0), log: says(second) });
       }),
     );
   }),
