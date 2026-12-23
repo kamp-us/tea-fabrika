@@ -430,6 +430,31 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const { reason } = yield* ended(yield* log.binding(receipt.start, reference));
     return { ...receipt, reason };
   });
+  /** What `issue` was given for this reference. */
+  const origin = Effect.fnUntraced(function* (reference: string) {
+    const { start, work, caller } = yield* log.issued(reference);
+    return { start, work, caller } satisfies Origin;
+  }, hidden);
+  /** How a private turn ended, from this computer's own book, whoever has access by now. Nothing while it waits or runs, or
+   * while its end is not known. The project cannot say it: it hears nothing of a turn refused before its first attempt. */
+  const settled = Effect.fnUntraced(function* (
+    reference: string,
+  ): Effect.fn.Return<Reports.Fate | undefined, NoSession | AgentsUnavailable | AgentsRefused> {
+    const { start, request } = yield* log.issued(reference);
+    if (request._tag !== "prompt") return yield* new NoSession();
+    const receipt = yield* log.receipt(reference);
+    if (receipt?.outcome === "ended" && receipt.reason)
+      return { how: "ended", reason: receipt.reason };
+    if (receipt && receipt.outcome !== "ended" && receipt.outcome !== "set")
+      return { how: receipt.outcome };
+    // No step of a stopped start is told how its turn went, so none of its turns gets a reply after the stop.
+    if (!receipt && !(yield* own.stopped(start))) return undefined;
+    if (!(yield* log.dispatched(reference))) return { how: "refused" };
+    const b = yield* log.binding(start, reference);
+    const session = yield* log.session(b);
+    // An older row can stand alone. Then the turn stopped before its prompt.
+    return session ? yield* Reports.fateOf(book, session, b.turn) : { how: "refused" };
+  }, hidden);
   const configured = Effect.fnUntraced(function* (b: Binding) {
     const session = yield* log.session(b);
     if (!session || b.request._tag !== "config") return yield* new UnknownTurn();
@@ -1313,6 +1338,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     reopen,
     deliver,
     issue: log.issue,
+    origin,
+    outcome: settled,
     bindPickup,
     pending,
   };

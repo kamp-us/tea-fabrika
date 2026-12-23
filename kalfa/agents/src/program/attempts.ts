@@ -273,6 +273,7 @@ export const store = (book: Ledger["Service"], now: number) => {
       put(tx, stops, id, "stopped", Stopped.make({ start }));
       for (const attempt of open(tx)) if (attempt.start === start) retire(tx, attempt.id);
     });
+  const stopped = (start: Origin["start"]) => step((tx) => has(tx, stops, EntryId.make(start)));
 
   /** Save one update of a turn that is still open. */
   const update = Effect.fnUntraced(function* (
@@ -453,6 +454,7 @@ export const store = (book: Ledger["Service"], now: number) => {
     closed,
     cancel,
     stop,
+    stopped,
     update,
     spend,
     end,
