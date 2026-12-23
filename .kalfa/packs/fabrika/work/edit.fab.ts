@@ -1,4 +1,4 @@
-import { Program, Tool } from "@kalfa/program";
+import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
@@ -73,8 +73,8 @@ const brief = Schema.Struct({
 });
 
 /**
- * One accepted edit of a job: which paid turn made it, and the exact commits it left in the project's own repository. A commit and a tree are
- * full ids, as git prints them. Their form is not written here: a script could not join this to a program with a copy of that check.
+ * One accepted edit of a job: which paid turn made it, and the job's whole line of commits as that turn left it, in the project's own
+ * repository. A commit and a tree are full ids, as git prints them. Their form is not written here: a script could not join this to a program with a copy of that check.
  */
 export const Edit = Schema.Struct({
   /** The job that holds the ticket. */
@@ -83,7 +83,7 @@ export const Edit = Schema.Struct({
   turn: Words,
   /** The request that asked for the edit. */
   request: Words,
-  /** The accepted commit the edit stands on. */
+  /** The job's starting commit, on which the whole line stands. */
   parent: Words,
   /** Oldest first. */
   commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
@@ -93,7 +93,7 @@ export const Edit = Schema.Struct({
 export type Edit = typeof Edit.Type;
 
 /** Each way an edit ends without one, with its sentence for the room. */
-const reasons = {
+export const reasons = {
   cut: "the builder's turn was cut off",
   stopped: "the builder stopped before it was done",
   refused: "the turn was not allowed",
@@ -107,6 +107,7 @@ const reasons = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  nothing: "there is no edit to fix yet",
 } as const;
 export const Why = Schema.Literals([
   "cut",
@@ -122,11 +123,13 @@ export const Why = Schema.Literals([
   "message",
   "size",
   "worktree",
+  "nothing",
 ]);
 const events = {
-  edited: Program.say(Schema.Struct({ edit: Edit }), ({ edit: { commits } }) => ({
+  /** `made` is how many of the edit's commits this turn left: its last ones. */
+  edited: Program.say(Schema.Struct({ edit: Edit, made: Positive }), ({ made }) => ({
     _tag: "notice",
-    text: "edited: " + commits.length + (commits.length === 1 ? " commit" : " commits"),
+    text: "edited: " + made + (made === 1 ? " commit" : " commits"),
   })),
   stuck: Program.say(Schema.Struct({ why: Why }), ({ why }) => ({
     _tag: "notice",
@@ -141,9 +144,11 @@ const Outcome = Schema.TaggedUnion({
 const args = { ticket: Positive, by: Program.ActorName };
 /** What a plan check that is ready gives. */
 const Work = Schema.Struct({ brief, plan: Recorded });
+/** What to put right, in the words of whoever sends it. The brief and the plan are read from the ticket again. */
+const Fix = Schema.Struct({ notes: Words });
 const Input = Schema.Struct({
   args: Schema.Struct(args),
-  ...Work.fields,
+  ask: Schema.TaggedUnion({ write: Work.fields, fix: Fix.fields }),
   id: Program.DeliveryId,
 });
 export const edited: Tool.Deferred<
@@ -173,10 +178,19 @@ export class Write extends Program.Service<Write, Program.Provider<typeof write>
   "@kalfa/fabrika/work/Write",
 ) {}
 
+/** Whether this step was asked to write yet, and whether any such ask has its answer. */
+const progress = State.make("progress", {
+  schema: Schema.Literals(["none", "asked", "answered"]),
+  defaultValue: () => "none" as const,
+});
+/** A fix that came while the first write still runs. This one send is refused, and nothing is paid for. */
+export class EarlyFix extends Schema.TaggedError<EarlyFix>()("EarlyFix", {}) {}
+
 export const declaration = Program.make("edit", {
   args,
   inputs: {
     write: Work.annotate({ actions: ["write"] }),
+    fix: Fix.annotate({ actions: ["fix"] }),
     "@edited": edited.answer.annotate({ actions: [] }),
   },
   events,
@@ -188,15 +202,25 @@ export const implementation = Program.implement(declaration, {
   inputs: {
     write: ({ brief, plan }, { args }) =>
       Program.gen(function* () {
-        yield* edited({ args, brief, plan, id: (yield* Program.Step).id });
+        yield* progress.update((now) => (now === "none" ? "asked" : now));
+        const ask = { _tag: "write", brief, plan } as const;
+        yield* edited({ args, ask, id: (yield* Program.Step).id });
+      }),
+    fix: ({ notes }, { args }) =>
+      Program.gen(function* () {
+        const now = yield* progress;
+        if (now === "none") return yield* Program.emit(declaration, "stuck", { why: "nothing" });
+        if (now === "asked") return yield* new EarlyFix();
+        yield* edited({ args, ask: { _tag: "fix", notes }, id: (yield* Program.Step).id });
       }),
     "@edited": ({ result }) =>
       Program.gen(function* () {
-        if (result._tag === "success")
-          yield* Outcome.match(result.value, {
-            edited: ({ edit }) => Program.emit(declaration, "edited", { edit }),
-            stuck: ({ why }) => Program.emit(declaration, "stuck", { why }),
-          });
+        if (result._tag !== "success") return;
+        yield* progress.set("answered");
+        yield* Outcome.match(result.value, {
+          edited: ({ edit, made }) => Program.emit(declaration, "edited", { edit, made }),
+          stuck: ({ why }) => Program.emit(declaration, "stuck", { why }),
+        });
       }),
   },
 });
