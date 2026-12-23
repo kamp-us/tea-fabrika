@@ -245,8 +245,6 @@ const left = ({ state }: Level, { line }: Route) =>
 function reach(on: Machines, start: Place) {
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
   const caps: (Omit<Place, "input"> & { route: Route })[] = [];
-  /** Lines with no try left. They start nothing, unless this answer can lead to the word that fills them. */
-  const spent = new Set<{ readonly level: Level; readonly route: Route }>();
   /** The connections it goes through, by their numbers. */
   const wires = new Set<number>();
   let top = start.level;
@@ -268,15 +266,13 @@ function reach(on: Machines, start: Place) {
       if (route.send && ended(on, { level, slot: route.send.slot })) continue;
       const capped = route.limit && !route.otherwise;
       if (capped) caps.push({ level, slot, route });
-      if (capped && !left(level, route)) spent.add({ level, route });
-      else goes(level, route);
+      // With no try left, a line starts nothing for good only when no word fills it. Such a word can come from anybody, at any time.
+      if (capped && !route.limit?.refill && !left(level, route)) continue;
+      const { send, target } = route;
+      if (send) takes({ level, ...send });
+      else if (target && "event" in target && parent)
+        says(parent.level, parent.slot, target.event.text);
     }
-  };
-  const goes = (level: Level, { send, target }: Route) => {
-    const parent = around(level);
-    if (send) takes({ level, ...send });
-    else if (target && "event" in target && parent)
-      says(parent.level, parent.slot, target.event.text);
   };
   const takes = (place: Place, typed = false): void => {
     const { level, slot, input } = place;
@@ -290,11 +286,6 @@ function reach(on: Machines, start: Place) {
   takes(start, true);
   const refilled = (level: Level, { limit }: Route) =>
     !!limit?.refill && done.has(heard(level, limit.refill.source, limit.refill.event));
-  // Filling one line can lead to the word that fills another, so a line that goes on starts the search again.
-  for (let next; (next = [...spent].find(({ level, route }) => refilled(level, route)));) {
-    spent.delete(next);
-    goes(next.level, next.route);
-  }
   return {
     steps,
     caps: caps.map((cap) => ({ ...cap, unknown: refilled(cap.level, cap.route) })),
