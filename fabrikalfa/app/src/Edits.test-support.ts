@@ -357,17 +357,22 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
               reason: new StorageFailed({ cause: Redacted.make(MARK) }),
             });
           }
-          turn.sent = true;
           const asked = turn.asked as { readonly request: readonly string[] } | undefined;
           // The project knows no such turn and takes no report of it, so it never ends, and the builder's next prompts wait behind it.
           jammed ||= !asked;
-          if (!asked || jammed) return;
+          if (!asked || jammed) {
+            turn.sent = true;
+            return;
+          }
           // The project says no to a turn whose asker has ended.
           if (script.ended.has(asked.request[2]!)) {
+            turn.sent = true;
             turn.outcome = { how: "refused" };
             return;
           }
           if (real) yield* loud(real.open(turn.origin, files, db.ledger, port));
+          // After the session is filled: a stop in the middle of that is taken up again.
+          turn.sent = true;
           paid.push(reference);
           for (const other of turns.values())
             if (
