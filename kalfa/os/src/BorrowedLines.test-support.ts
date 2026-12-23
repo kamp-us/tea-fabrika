@@ -1,5 +1,5 @@
 import type { Sender } from "@kalfa/identity";
-import { type Entry, type EntryId, type Ledger, type NewEntry } from "@kalfa/ledger";
+import { type Entry, EntryId, type Ledger, type NewEntry } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -19,6 +19,7 @@ import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
 import { lab, type More } from "./PromptBinding.test-support.ts";
+import { approve, save } from "./Restart.ts";
 import { comes, published, saves, stream } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 
@@ -212,14 +213,16 @@ export const world = Effect.fnUntraced(function* (
   switches = false,
 ) {
   const made = programs();
-  let stop: (Point & { readonly reached: Deferred.Deferred<void> }) | undefined;
+  let stop:
+    | (Point & { readonly reached: Deferred.Deferred<void>; readonly go: Deferred.Deferred<void> })
+    | undefined;
   const cut = new Error("the host stopped");
-  /** Every place a law can stop at passes here. A host stopped there never goes on. */
+  /** Every place a law can stop at passes here. A host stopped there goes on only when the law says so. */
   const pass = (at: Point["at"], side: Point["side"], of: string) =>
     Effect.suspend(() => {
       if (!stop || stop.at !== at || stop.side !== side || !of.startsWith(stop.of))
         return Effect.void;
-      return Effect.andThen(Deferred.succeed(stop.reached, undefined), Effect.never);
+      return Effect.andThen(Deferred.succeed(stop.reached, undefined), Deferred.await(stop.go));
     });
   const around = <A, E, R>(at: "step" | "send", of: string, work: Effect.Effect<A, E, R>) =>
     pass(at, "before", of).pipe(
@@ -234,6 +237,8 @@ export const world = Effect.fnUntraced(function* (
     }),
     version: version(at),
   });
+  /** While this is set, the host does not get to close the process of that name. */
+  let closing: { readonly name: string; readonly opened: Deferred.Deferred<void> } | undefined;
   const more: More = {
     scripts: { sync_tickets: sync, ...scripts },
     steps: {
@@ -283,6 +288,17 @@ export const world = Effect.fnUntraced(function* (
       dispatch: (issuer, action, ...rest) =>
         around("send", issuer + ">" + action.to.id, host.dispatch(issuer, action, ...rest)),
     }),
+    registry: (runner) => ({
+      ...runner,
+      append: (name: string, key: EntryId, entry: NewEntry, options) =>
+        Effect.suspend(() => {
+          const shut =
+            closing && name === "processes/" + closing.name && entry.type === "closing"
+              ? Deferred.await(closing.opened)
+              : Effect.void;
+          return Effect.andThen(shut, runner.append(name, key, entry, options));
+        }),
+    }),
     remote: (runner) => ({
       ...runner,
       append: (name: string, key: EntryId, entry: NewEntry, options) => {
@@ -294,6 +310,10 @@ export const world = Effect.fnUntraced(function* (
     }),
   };
   const f = yield* lab(draw, undefined, { more, switches });
+  // It runs before the host closes, so a law that fails does not hold its own host.
+  yield* Effect.addFinalizer(() =>
+    closing ? Deferred.succeed(closing.opened, undefined) : Effect.void,
+  );
   const { ledger } = f;
   const owner: Chain = [f.second];
   const guest: Chain = [f.guest];
@@ -463,6 +483,32 @@ export const world = Effect.fnUntraced(function* (
         Effect.all([read(ledger, stream(to)), read(ledger, ProcessLedger.streamOf(to.name))]),
         (rows) => JSON.stringify(rows.flat().map(({ body }) => body)),
       ),
+    /** From here on the host takes its time to close this process. The answer lets it go on. */
+    holdClosing: (to: To) =>
+      Effect.sync(() => {
+        const opened = Deferred.makeUnsafe<void>();
+        closing = { name: to.name, opened };
+        return Deferred.succeed(opened, undefined);
+      }),
+    /** Give a provider that ran out of restarts one more life, with the rows a member's yes saves. */
+    restart: (to: To) =>
+      f.saving.transaction((tx) => {
+        const { holder, life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name, to.id));
+        if (!holder || !ProcessLedger.isHeld(life)) throw new Error("the provider is not held");
+        const row = {
+          id: to.id,
+          failed: life.started!.pid,
+          next: Process.Pid.make(crypto.randomUUID()),
+          by: {
+            _tag: "member",
+            human: f.second.actsFor,
+            request: EntryId.make("yes"),
+            proof: null,
+          },
+        } as const;
+        save(tx, holder, row);
+        approve(tx, holder, row);
+      }),
     /** Break a provider, and wait until it is away. */
     crash: Effect.fnUntraced(function* (to: To) {
       made.crashing.on = true;
@@ -510,7 +556,7 @@ export const world = Effect.fnUntraced(function* (
     stopAt: (point: Point) =>
       Effect.sync(() => {
         const reached = Deferred.makeUnsafe<void>();
-        stop = { ...point, reached };
+        stop = { ...point, reached, go: Deferred.makeUnsafe<void>() };
         return comes(
           "the host at " + JSON.stringify(point),
           Effect.map(Deferred.isDone(reached), (done) =>
@@ -519,6 +565,12 @@ export const world = Effect.fnUntraced(function* (
           round,
         );
       }),
+    /** Let a stopped host go on as if nothing was. */
+    go: Effect.suspend(() => {
+      const held = stop;
+      stop = undefined;
+      return held ? Deferred.succeed(held.go, undefined) : Effect.void;
+    }),
     /** Open the host again after a stop. */
     revive: Effect.suspend(() => {
       stop = undefined;

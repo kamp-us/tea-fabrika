@@ -251,7 +251,7 @@ it.effect.prop(
       yield* f.revive;
       yield* f.ended(inner);
       expect(yield* f.children(inner)).toEqual([]);
-      expect(yield* f.reasons(inner)).toContain("BindingRefused");
+      expect(yield* f.reasons(inner)).toContain("BindingLost");
       yield* f.still;
       expect(yield* f.over(job)).toBe(false);
       expect((yield* f.emitted(job)).filter((name) => name === "alone")).toHaveLength(1);

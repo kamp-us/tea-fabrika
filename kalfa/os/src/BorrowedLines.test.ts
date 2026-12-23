@@ -246,7 +246,7 @@ it.effect.prop(
 // B6. Plants: take the process that has the name now; or wait for one that is gone.
 it.effect.prop(
   "B6 property: a provider that is over ends the script at once, and a new one of its name is never heard and gets nothing",
-  { ...draws, how: Arbitrary.schema(Schema.Literals(["stopped", "its last word"])) },
+  { ...draws, how: Arbitrary.schema(Schema.Literals(["ended", "stop", "kill", "its last word"])) },
   ({ how, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* world(draw);
@@ -254,13 +254,15 @@ it.effect.prop(
       const ends = yield* f.tracker(old);
       yield* f.tell(ends.updates, "look", 3);
       yield* f.still;
-      if (how === "stopped") yield* f.stop(old.to.name);
-      else yield* f.tell(old.to, "quit");
+      if (how === "ended") yield* f.stop(old.to.name);
+      else if (how === "its last word") yield* f.tell(old.to, "quit");
+      else expect((yield* f.act(old.to, how))._tag).toBe("ending");
       yield* f.ended(old.to);
       const next = yield* board(f);
       expect(next.to.id).not.toBe(old.to.id);
       yield* f.tell(next.to, "synced", 6);
       yield* f.ended(ends.job);
+      expect(yield* f.reasons(ends.job)).toContain("BindingLost");
       expect(yield* f.inbox(next.to, ends.job)).toEqual([]);
       expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 3]]);
       expect(yield* f.over(next.to)).toBe(false);
@@ -285,6 +287,37 @@ it.effect.prop(
       if (draw.order) yield* board(f);
       yield* f.revive;
       const job = yield* f.last;
+      yield* f.ended(job);
+      expect(yield* f.reasons(job)).toContain("BindingLost");
+      expect(yield* f.children(job)).toEqual([]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B6. Plant: count a provider that a person stopped as away until its host has closed it.
+it.effect.prop(
+  "B6 property: a provider that a person stopped or killed is over before its host has closed it, so a script that starts then ends before any step starts",
+  { ...draws, how: Arbitrary.schema(Schema.Literals(["stop", "kill"])) },
+  ({ how, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const old = yield* board(f);
+      yield* f.tracker(old, "first");
+      const typed = yield* f.stopAt({ at: "send", side: "before", of: yield* f.room });
+      expect((yield* f.type(start, { board: old }))._tag).toBe("accepted");
+      yield* typed;
+      const close = yield* f.holdClosing(old.to);
+      expect((yield* f.act(old.to, how))._tag).toBe("ending");
+      yield* f.go;
+      const job = yield* f.last;
+      // The host ends one process after the other, so the script's own end waits for the provider's. What it ends for is saved now.
+      yield* round;
+      yield* round;
+      expect(yield* f.over(old.to)).toBe(false);
+      expect(yield* f.reasons(job)).toContain("BindingLost");
+      expect(yield* f.children(job)).toEqual([]);
+      yield* close;
+      yield* f.ended(old.to);
       yield* f.ended(job);
       expect(yield* f.children(job)).toEqual([]);
     }).pipe(Effect.scoped),
@@ -342,6 +375,73 @@ it.effect.prop(
       const expected = yield* whole(f, ends, since);
       expect(expected.provider).toHaveLength(updates.length);
       expect(yield* f.refusals(ends.job)).toEqual([]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B6, B8. Plants: refuse a word for a provider that is out of restarts; or count such a provider as over.
+it.effect.prop(
+  "B6 property: a provider that is out of restarts keeps its scripts waiting, and once a person restarts it, a word from before the outage and one from after arrive once each",
+  { ...draws, updates: some(2), minute: Arbitrary.schema(Schema.Literals([0, 3, 12])) },
+  ({ updates, minute, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* board(f));
+      const since = yield* f.typed;
+      const leaving = yield* f.stopAt({
+        at: "send",
+        side: "before",
+        of: ends.job.id + ">" + ends.provider.id,
+      });
+      for (const [i, update] of updates.entries())
+        yield* f.tell(ends.updates, "look", 10 * i + update);
+      yield* leaving;
+      yield* f.tell(ends.provider, "synced", 60);
+      yield* f.crash(ends.provider);
+      yield* f.revive;
+      yield* round;
+      yield* TestClock.adjust(minutes(minute));
+      yield* round;
+      expect(yield* f.over(ends.job)).toBe(false);
+      expect(yield* f.refusals(ends.job)).toEqual([]);
+      yield* f.restart(ends.provider);
+      yield* f.still;
+      yield* f.tell(ends.updates, "look", 30);
+      yield* f.tell(ends.provider, "synced", 61);
+      yield* f.still;
+      const expected = yield* whole(f, ends, since);
+      expect(expected.provider).toEqual([
+        ...updates.map((update, i) => ["apply", 10 * i + update]),
+        ["apply", 30],
+      ]);
+      expect(expected.log).toEqual(
+        expect.arrayContaining([
+          ["confirm", 60],
+          ["confirm", 61],
+        ]),
+      );
+      expect(yield* f.over(ends.job)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B6. Plant: count a provider that is out of restarts as over.
+it.effect.prop(
+  "B6 property: a provider that is out of restarts and that nobody restarts ends its script at the deadline and not before",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* board(f));
+      yield* f.crash(ends.provider);
+      yield* round;
+      yield* TestClock.adjust(minutes(14));
+      yield* round;
+      expect(yield* f.over(ends.job)).toBe(false);
+      yield* TestClock.adjust(minutes(1));
+      yield* f.ended(ends.job);
+      expect(yield* f.reasons(ends.job)).toContain("BindingExpired");
+      expect(yield* f.over(ends.provider)).toBe(false);
     }).pipe(Effect.scoped),
   times,
 );

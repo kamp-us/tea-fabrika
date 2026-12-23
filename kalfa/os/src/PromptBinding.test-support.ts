@@ -5,6 +5,8 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 
+import { job as ending, line as typed } from "./Confirmation.test-support.ts";
+import { controls } from "./Control.ts";
 import { maxAge } from "./Defaults.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
@@ -64,6 +66,8 @@ export interface More {
   readonly roles: Readonly<Record<string, string>>;
   /** What stands between the jobs and their host, for a law that stops the host at a point. */
   readonly scriptHost?: (scripts: ScriptHost["Service"]) => ScriptHost["Service"];
+  /** The same for what the registry says of a process. */
+  readonly registry?: (runner: Ledger["Service"]) => Ledger["Service"];
   readonly remote?: (runner: Ledger["Service"]) => Ledger["Service"];
 }
 
@@ -157,7 +161,8 @@ export const lab = Effect.fnUntraced(function* (
   ]);
   const all = [...programs, shared.program];
   const known = installation(all, new Map(versions).set(shared.program, shared.version));
-  const f = yield* fixture(draw, all, undefined, known.resolve, ages);
+  let mayStop: ProcessLedger.MayStop = () => Result.fail("denied");
+  const f = yield* fixture(draw, all, (...given) => mayStop(...given), known.resolve, ages);
   for (const change of pack.changes) yield* f.change(change);
   // The membership check on the members' ledger takes no write of the project's runner. A project's host holds a copy of it.
   const ledger = switches
@@ -178,7 +183,8 @@ export const lab = Effect.fnUntraced(function* (
   const held = { room: false };
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
-    const rooms = roomHost({ build: undefined, computer, programs, versions }, runner, top, raw);
+    const own = more?.registry?.(runner) ?? runner;
+    const rooms = roomHost({ build: undefined, computer, programs, versions }, own, top, raw);
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
     /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
@@ -370,6 +376,20 @@ export const lab = Effect.fnUntraced(function* (
       caller: { name: "root", pid: Process.Pid.make("root") },
       id: "stop-" + name,
     });
+  const bound = yield* controls(place, [f.host], {
+    verify: () => Result.fail("denied"),
+    policy: () => ({}),
+  });
+  mayStop = bound.mayStop;
+  const saving = (yield* stamped(raw, [f.host])).runner;
+  /** End a service as its owner does, with a saved stop or kill that the host reads. */
+  const act = (
+    { name, id, computer, room }: Binding["to"],
+    action: Parameters<typeof ending>[1],
+  ) => {
+    const ask = ending({ name, id, computer, room }, action, action + count++);
+    return bound.forRunner(saving, top)(typed(ask), "prompt", ask);
+  };
   /** Wait for the first entry of a stream. */
   const appended = Effect.fnUntraced(function* (stream: string) {
     while ((yield* read(ledger, stream)).length === 0) yield* ledger.wait(stream, Revision.make(0));
@@ -420,6 +440,9 @@ export const lab = Effect.fnUntraced(function* (
     asked,
     deadlines,
     scope: () => live.scope,
+    /** The project's runner, for a row that its owner has it save. */
+    saving,
+    act,
     sends,
     appended,
     stop,
