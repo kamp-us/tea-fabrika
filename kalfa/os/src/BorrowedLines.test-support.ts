@@ -23,7 +23,7 @@ import { lab, type More } from "./PromptBinding.test-support.ts";
 import { approve, save } from "./Restart.ts";
 import { comes, published, saves, stream } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
-import { keyOf } from "./Send.ts";
+import { keyOf, ScriptHost } from "./Send.ts";
 
 type Draw = Parameters<typeof lab>[0];
 export type Chain = Array.NonEmptyReadonlyArray<Sender>;
@@ -127,6 +127,41 @@ export const programs = () => {
     });
   const [provider, owned] = [providerOf("provider"), providerOf("own_provider")];
   const [provides, ownedProvides] = [implement(provider), implement(owned)];
+  const quiet = Object.fromEntries(
+    Object.keys(provider.inputs).map((name) => [name, () => Effect.void]),
+  );
+  /** A later build of the provider, whose `synced` has one field more. */
+  const noted = Program.make("provider", {
+    ...provider,
+    events: {
+      ...provider.events,
+      synced: Schema.Struct({ update: Schema.Int, note: Schema.String }),
+    },
+  });
+  const notes = Program.implement(noted, {
+    inputs: {
+      ...quiet,
+      synced: ({ update }: typeof word.Type) =>
+        Program.emit(noted, "synced", { update, note: "note " + update }),
+      failed: (data: typeof word.Type) => Program.emit(noted, "failed", data),
+      quit: (data: typeof word.Type) => Program.emit(noted, "closed", data),
+    },
+  } as never);
+  /** Whether a script's own service was there, each time the provider below showed something. */
+  const shown: boolean[] = [];
+  /** A provider that shows something, so whoever reads what it says runs its code. */
+  const showing = Program.make("showing", { ...provider, outputs: { n: Schema.Int } });
+  const shows = Program.implement(showing, {
+    inputs: {
+      ...quiet,
+      synced: (data: typeof word.Type) => Program.emit(showing, "synced", data),
+    },
+    outputs: () =>
+      Effect.map(Effect.serviceOption(ScriptHost), (host) => {
+        shown.push(Option.isSome(host));
+        return { n: 1 };
+      }),
+  } as never);
   /** A step that says one word for each word it is told. */
   const says = <const E extends string>(name: string, inputs: string, event: E) => {
     const declaration = Program.make(name, {
@@ -153,6 +188,23 @@ export const programs = () => {
     } as never);
     return { declaration, implementation };
   };
+  /** A step that also hears a note, if there is one. */
+  const noteLog = Program.make("note_log", {
+    ...blank,
+    inputs: {
+      confirm: Schema.Struct({
+        update: Schema.Int,
+        note: Schema.optionalKey(Schema.String),
+      }).annotate({ actions: [] }),
+    },
+    events: {},
+  });
+  const noting = {
+    declaration: noteLog,
+    implementation: Program.implement(noteLog, {
+      inputs: { confirm: ({ update }: typeof word.Type) => hear("confirm", update) },
+    } as never),
+  };
   /** The steps of the decided script, by their names. */
   const steps = {
     pending_updates: says("pending_updates", "look", "pending"),
@@ -170,6 +222,10 @@ export const programs = () => {
     ownedProvides,
     says,
     steps,
+    noting,
+    noted: { declaration: noted, implementation: notes },
+    showing: { declaration: showing, implementation: shows },
+    shown,
   };
 };
 
@@ -279,10 +335,13 @@ export const world = Effect.fnUntraced(function* (
       Effect.andThen(work),
       Effect.tap(() => pass(at, "after", of)),
     );
-  const bound = Program.bind({ declaration: made.provider, implementation: made.provides });
-  const service = (at: number) => ({
-    declaration: made.provider,
-    program: Program.supervise(Result.getOrThrow(bound), {
+  const first = { declaration: made.provider, implementation: made.provides };
+  const service = (
+    at: number,
+    pair: { readonly declaration: Program.Declaration; readonly implementation: unknown } = first,
+  ) => ({
+    declaration: pair.declaration,
+    program: Program.supervise(Result.getOrThrow(Program.bind(pair as never)), {
       restart: ProcessLedger.restartAfter(waits),
     }),
     version: version(at),
@@ -302,8 +361,14 @@ export const world = Effect.fnUntraced(function* (
       // A provider that a script starts itself.
       "tickets/own_provider": { declaration: made.owned, implementation: made.ownedProvides },
       "tickets/relay": made.says("relay", "pass", "passed"),
+      "tickets/note_log": made.noting,
     },
-    services: { provider: service(20), later: service(21) },
+    services: {
+      provider: service(20),
+      later: service(21),
+      noted: service(22, made.noted),
+      showing: service(23, made.showing),
+    },
     roles,
     scriptHost: (host) => ({
       ...host,

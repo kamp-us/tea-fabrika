@@ -28,6 +28,23 @@ const roomFor = Effect.fnUntraced(function* (f: World, id: string, ...people: re
   return { room: id, path: "/public/" + id };
 });
 
+// B10. Plant: read it with the services of the script that reads.
+it.effect.prop(
+  "B10 property: what a borrowed process shows runs with nothing of the script that reads its words",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {}, [], { provider: "showing" });
+      const ends = yield* f.tracker(yield* f.serve("board", "showing"));
+      yield* f.tell(ends.provider, "synced", 1);
+      yield* f.still;
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 1]]);
+      expect(f.made.shown.length).toBeGreaterThan(0);
+      expect(f.made.shown).not.toContain(true);
+    }).pipe(Effect.scoped),
+  times,
+);
+
 // B10. Plants: hold the script for somebody else's word; let that word spend a line's limit; or leave its sender out.
 it.effect.prop(
   "B10 property: a word whose sender may not use the script's room is passed over once: it spends no limit, ends nothing, and the script goes on",
