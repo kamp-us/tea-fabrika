@@ -162,7 +162,9 @@ const packed = (repository: string, by: string, { two, finishes }: Kind) =>
       : []),
     {
       path: "job.fab",
-      bytes: new TextEncoder().encode(finishes ? finishing(repository, by) : job(repository, by, two)),
+      bytes: new TextEncoder().encode(
+        finishes ? finishing(repository, by) : job(repository, by, two),
+      ),
     },
   ]);
 /** For a process whose laws are about other programs. Nobody may ask it for a review. */
