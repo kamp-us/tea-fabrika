@@ -83,12 +83,18 @@ it.live(
       const door = SendDoor.bound(project, place, [caller]);
       const asked: Agent.TurnOperation[] = [];
       const lent = new Set<string>();
+      /** The names of all that an agent holds as it asks for a turn, by the open it was in, and what a program with no needs holds. */
+      const held: { readonly open: number; readonly id: string; readonly keys: string[] }[] = [];
+      let opens = 0;
+      let bare: readonly string[] = [];
       const turns = Agent.Turns.of({
         contract: Agent.operation,
         call: (operation) =>
           Effect.contextWith((context: Context.Context<never>) =>
             Effect.sync(() => {
               asked.push(operation);
+              const id = Context.get(context, ProcessLedger.Recipient)!;
+              held.push({ open: opens, id, keys: [...context.mapUnsafe.keys()] });
               for (const { key } of [Ledger, Membership])
                 if (context.mapUnsafe.has(key)) lent.add(key);
               return true;
@@ -106,10 +112,18 @@ it.live(
       let inStep: (name: typeof AgentName.Type) => Effect.Effect<void> = () => Effect.void;
       const implementation = Program.implement(declaration, {
         init: () => Effect.void,
-        inputs: { summon: ({ name }) => inStep(name) },
+        inputs: {
+          summon: ({ name }) =>
+            Effect.contextWith((context: Context.Context<never>) => {
+              // An agent asks inside a tool use, where the runtime adds the key of that use.
+              bare = [...context.mapUnsafe.keys(), "@kalfa/program/UseKey"];
+              return inStep(name);
+            }),
+        },
       });
       const desk = Result.getOrThrow(Program.bind({ declaration, implementation }));
       const open = Effect.gen(function* () {
+        opens++;
         let given: Node.ProjectHost | undefined;
         const named = new Map<string, NonNullable<ReturnType<NonNullable<Top>>>>();
         const runner = yield* Node.openWith(
@@ -230,24 +244,26 @@ it.live(
           expect(yield* at.mention("scout", scout, "scout-1")).toEqual(past);
 
           expect(asked).toEqual([]);
-          const to = {
-            name: kite.name,
-            id: kite.id,
-            computer: place,
-            room: yield* at.roomOf("kite-1"),
-          };
-          const prompt = at.runner
-            .submit(to, call("ask"), {
-              _tag: "prompt",
-              data: { reference: "0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02" },
-            })
-            .pipe(Effect.provideService(SendDoor, door));
-          expect(yield* prompt).toMatchObject({ _tag: "accepted" });
-          expect(yield* prompt).toMatchObject({ _tag: "accepted" });
-          yield* Effect.repeat(
-            Effect.sync(() => asked.length),
-            { until: (n) => n > 0, schedule: Schedule.spaced("20 millis") },
-          );
+          const prompt = Effect.fnUntraced(function* (agent: typeof kite, id: string) {
+            const room = yield* at.roomOf(id);
+            const ask = at.runner
+              .submit(
+                { name: agent.name, id: agent.id, computer: place, room },
+                call("ask-" + id),
+                {
+                  _tag: "prompt",
+                  data: { reference: "0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02" },
+                },
+              )
+              .pipe(Effect.provideService(SendDoor, door));
+            expect(yield* ask).toMatchObject({ _tag: "accepted" });
+            expect(yield* ask).toMatchObject({ _tag: "accepted" });
+            yield* Effect.repeat(
+              Effect.sync(() => held.some((one) => one.id === agent.id)),
+              { until: (found) => found, schedule: Schedule.spaced("20 millis") },
+            );
+          });
+          yield* prompt(kite, "kite-1");
 
           // In a step the project asks whether whoever the step works for may still use the room of its program.
           const told: unknown[] = [];
@@ -303,6 +319,9 @@ it.live(
           yield* tell("hawk");
           yield* answers(1);
           expect(told[0]).toMatchObject({ _tag: "Success", success: { _tag: "started" } });
+          const summoned = (told[0] as { readonly success: typeof kite & { agent: string } })
+            .success;
+          yield* prompt(summoned, summoned.agent);
           const [hawk] = yield* startsOf("hawk");
           expect(hawk!.metadata.initiator).toMatchObject({ identity: { senders: [caller] } });
           yield* tell("owl");
@@ -324,7 +343,7 @@ it.live(
           yield* answers(2);
           expect(told[1]).toMatchObject({ _tag: "Failure", failure: { reason: "not_started" } });
           expect(yield* startsOf("owl")).toEqual([]);
-          return { kite, scout, room, rows: yield* treeRows(at.ledger) };
+          return { kite, scout, hawk: summoned, room, rows: yield* treeRows(at.ledger) };
         }),
       );
       for (const _ of [1, 2])
@@ -342,16 +361,26 @@ it.live(
               _tag: "already_started",
               id: saved.scout.id,
             });
-            expect(asked.length).toBeGreaterThan(0);
+            for (const agent of [saved.kite, saved.hawk])
+              yield* Effect.repeat(
+                Effect.sync(() => held.some(({ open, id }) => open === opens && id === agent.id)),
+                { until: (found) => found, schedule: Schedule.spaced("20 millis") },
+              );
             expect([...lent]).toEqual([]);
             expect(yield* at.roomOf("scout-1")).toBe(saved.room);
             expect(yield* at.mention("kite", saved.kite, "kite-1")).toEqual(past);
             expect(yield* treeRows(at.ledger)).toEqual(saved.rows);
           }),
         );
-      // The saved hand-off is offered again at each open. The host of the turns knows it by its turn.
+      // Summoned from a step or not, in its first life or after a reopen, an agent has the turns it declares beside the runtime's own parts.
+      for (const { open, id, keys } of held)
+        expect(
+          keys.filter((key) => !bare.includes(key)),
+          id + " in open " + open,
+        ).toEqual([Agent.Turns.key]);
+      // The saved hand-offs, one of each agent, are offered again at each open. The host of the turns knows each by its turn.
       expect(new Set(asked.map((one) => (one._tag === "prompt" ? one.turn : one._tag))).size).toBe(
-        1,
+        2,
       );
       // Stopped and summoned again, by the project as it is after a reopen: another agent, the same room.
       yield* Effect.scoped(

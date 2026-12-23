@@ -1732,7 +1732,10 @@ it.live(
   "A7 scenario: the installer takes its hosts when it is installed, so the services of the runner name none of them",
   () =>
     Effect.gen(function* () {
-      const probed = probe();
+      const probed = probe([
+        { service: changerequest.Publish, contract: changerequest.publish },
+        { service: changerequest.Outcome, contract: changerequest.outcome },
+      ]);
       const f = yield* sceneOf(packWith([probed.file]));
       const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
       yield* app.startOther("probe as p", "/public", "probe");

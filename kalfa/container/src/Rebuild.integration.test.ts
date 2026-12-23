@@ -9,10 +9,11 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { able, image, tool } from "./Image.test-support.ts";
+import { able, build, tool } from "./Image.test-support.ts";
 import { make, Spec } from "./index.ts";
 
 const exec = promisify(execFile);
+const image = await build("kalfa-container-rebuild-test:1");
 
 /** The approved image with one more step, as `name@digest`. */
 const changed = (name: string, step: string) =>
