@@ -9,7 +9,8 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 const name = "/packs/fabrika/changerequest";
-const program = Result.getOrThrow(Program.bind(changerequest, { name }));
+const { declaration, implementation } = changerequest;
+const program = Result.getOrThrow(Program.bind({ declaration, implementation }, { name }));
 type Input = Stream.Success<Parameters<ReturnType<typeof program>>[0]>;
 type Pushed = Extract<changerequest.Event, { _tag: "pushed" }>;
 
