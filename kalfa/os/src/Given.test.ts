@@ -5,7 +5,18 @@ import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Exit, Layer, Option, Result, Schedule, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  SchemaGetter,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { KnownPrograms } from "./Bindings.ts";
@@ -427,17 +438,15 @@ const noted = () => {
   return { held, over };
 };
 
-/** A person's job, and a script with one step that ran, in a project whose Ledger notes what each process holds. */
-const scripted = Effect.fnUntraced(function* (
+/** A script of these files that somebody woke, beside one more program, in a project whose Ledger notes what each process holds. */
+const awake = Effect.fnUntraced(function* (
   draw: Parameters<typeof lab>[0],
-  own: { readonly worker: Held; readonly other: Held },
-  programs: ReadonlyMap<Program.Any, string>,
+  files: Parameters<typeof build>[0],
+  other: Watched["pair"] extends (...given: never) => infer P ? P : never,
+  args: Readonly<Record<string, unknown>> = {},
+  programs: ReadonlyMap<Program.Any, string> = new Map(),
 ) {
-  const w = watched();
-  const pack = yield* build([
-    native("worker", w.pair("worker", "worker", own.worker), version(1)),
-    script("task", "from . use worker\nworker as only"),
-  ]);
+  const pack = yield* build(files);
   const view = yield* fixture(draw);
   for (const change of pack.changes) yield* view.change(change);
   const tree = yield* view.browser();
@@ -446,7 +455,7 @@ const scripted = Effect.fnUntraced(function* (
   );
   const f = yield* lab(draw, {
     names: ["other"],
-    pack: [native("other", w.pair("other", "other", own.other), version(2))],
+    pack: [native("other", other, version(2))],
     programs: new Map([...plan.versions, ...programs]),
     installer: Context.add(installer, Tree, tree),
     inspector: inspector({ read: () => Effect.die("no look") }),
@@ -454,7 +463,6 @@ const scripted = Effect.fnUntraced(function* (
   for (const change of pack.changes) if (change.entry.kind === "program") yield* f.change(change);
   const book = noted();
   const p = yield* f.open([f.guest], book.over(f.ledger)).pipe(around("opener"));
-  const typed = yield* p.job("other", "typed").pipe(around("typist"));
   const caller = { name: "root", pid: Process.Pid.make("root") };
   const start = Effect.fnUntraced(function* (name: string, spec: object) {
     const answer = yield* p.registry
@@ -467,7 +475,7 @@ const scripted = Effect.fnUntraced(function* (
     if (answer._tag !== "started") return yield* Effect.die(answer);
     return answer.id!;
   });
-  const job = yield* start("job", Result.getOrThrow(plan.spec(nameOf("job"), "public", {}, [])));
+  const job = yield* start("job", Result.getOrThrow(plan.spec(nameOf("job"), "public", args, [])));
   const { sendDoor } = yield* f.bind([f.guest]);
   /** A message from the person whose job this is. */
   const send = Effect.fnUntraced(function* (
@@ -484,8 +492,29 @@ const scripted = Effect.fnUntraced(function* (
     ).toMatchObject({ _tag: "accepted" });
   });
   yield* send({ name: nameOf("job"), id: job }, "wake", { _tag: "@wake" });
+  return { f, p, book, start, job: { name: nameOf("job"), id: job }, send, sendDoor };
+});
+
+/** A person's job, and a script with one step that ran. */
+const scripted = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  own: { readonly worker: Held; readonly other: Held },
+  programs: ReadonlyMap<Program.Any, string>,
+) {
+  const w = watched();
+  const s = yield* awake(
+    draw,
+    [
+      native("worker", w.pair("worker", "worker", own.worker), version(1)),
+      script("task", "from . use worker\nworker as only"),
+    ],
+    w.pair("other", "other", own.other),
+    {},
+    programs,
+  );
+  const typed = yield* s.p.job("other", "typed").pipe(around("typist"));
   yield* until(() => w.looks.some(({ who }) => who === "worker"), "the script's step");
-  return { w, f, p, book, typed, start, job: { name: nameOf("job"), id: job }, send, sendDoor };
+  return { ...s, w, typed };
 });
 
 // Plants: give the runner the room's service; give the room's process the runner's; give `help` the service of `deps`.
@@ -623,6 +652,176 @@ it.effect.prop(
       );
     }
     exact(w, base, { other: keysOf(other) });
+  }, Effect.scoped),
+  depth,
+);
+
+/** A word whose own code notes what is around it, and whose step that is, each time it is written or read. */
+const noting = () => {
+  const reads: { readonly keys: readonly string[]; readonly step: string | undefined }[] = [];
+  const through = SchemaGetter.transformEffect((text: string) =>
+    Effect.contextWith((context: Context.Context<never>) =>
+      Effect.sync(() => {
+        const step = context.mapUnsafe.get("@kalfa/program/Self") as { name: string } | undefined;
+        reads.push({ keys: [...context.mapUnsafe.keys()], step: step?.name });
+        return text;
+      }),
+    ),
+  );
+  const Word = Schema.String.pipe(
+    Schema.decodeTo(Schema.String, { decode: through, encode: through }),
+  );
+  const heard: string[] = [];
+  /** Takes a word at its start and in its input, and tells it on: once as an event and once as its end. */
+  const pair = (name: string) => {
+    const word = Schema.Struct({ word: Word });
+    const declaration = Program.make(name, {
+      args: { said: Word },
+      inputs: {
+        go: word.annotate({ actions: [] }),
+        end: word.annotate({ actions: [] }),
+      },
+      outputs: {},
+      events: { told: word, over: word },
+      startup: { actions: [] },
+      needs: [],
+    });
+    const implementation = Program.implement(declaration, {
+      inputs: {
+        go: ({ word }) =>
+          Effect.andThen(
+            Effect.sync(() => heard.push(name + ":" + word)),
+            Program.emit(declaration, "told", { word }),
+          ),
+        end: ({ word }) => Program.emit(declaration, "over", { word }),
+      },
+    });
+    return { declaration, implementation };
+  };
+  return { reads, heard, pair };
+};
+
+/** Each time, a word's own code had the runtime's parts around it at most, and no step but that of its own program. */
+const alone = (
+  n: ReturnType<typeof noting>,
+  runtime: ReadonlySet<string>,
+  own: (step: string) => boolean,
+  when: string,
+) => {
+  expect(n.reads.length, when).toBeGreaterThan(0);
+  for (const { keys, step } of n.reads.splice(0)) {
+    expect(
+      keys.filter((key) => !runtime.has(key)),
+      when,
+    ).toEqual([]);
+    expect(step === undefined || own(step), when + " in " + step).toBe(true);
+  }
+};
+const runtimeKeys = Effect.map(
+  runtimeOn(),
+  (base) =>
+    new Set([...(["init", "step", "output", "read"] as const).flatMap(base), "effect/ParentSpan"]),
+);
+
+// Plants: write an argument or an input with what is around the prompt; read the arguments in the room's own step; read those of a start line
+// with what is around the deploy.
+it.effect.prop(
+  "C7 property: the code of a program's arguments and inputs has nothing of a person, a room or a start file around it",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const n = noting();
+    const f = yield* lab(draw, {
+      names: ["worker"],
+      pack: [native("worker", n.pair("worker"), version(1))],
+      installer,
+    });
+    const runtime = yield* runtimeKeys;
+    const p = yield* f.open([f.host]).pipe(around("opener"));
+    const mine = (step: string) => step === "line" || step.startsWith("steps/");
+    const check = (when: string) => alone(n, runtime, mine, when);
+    n.reads.length = 0;
+    const typed = yield* p.job("worker --said hello", "typed").pipe(around("typist"));
+    check("a start at the prompt");
+    expect(yield* p.line("@typed go --word hello", "go").pipe(around("typist"))).toMatchObject({
+      _tag: "accepted",
+    });
+    yield* until(() => n.heard.length === 1, typed.name);
+    check("an input at the prompt");
+    const [line] = yield* p
+      .deploy({
+        request: EntryId.make("one"),
+        deploy: "one",
+        source: "from /packs/sample use worker\nsummon worker --said hello as line",
+      })
+      .pipe(around("deployer"));
+    expect(line!.status).toBe("started");
+    check("a start line");
+  }, Effect.scoped),
+  depth,
+);
+
+// Plants: write a step's input, an event, the end or the script's own argument with what the script's runner holds.
+it.effect.prop(
+  "C7 property: the code of a step's arguments, inputs and events has nothing of the script around it",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const n = noting();
+    const s = yield* awake(
+      draw,
+      [
+        native("worker", n.pair("worker"), version(1)),
+        script(
+          "task",
+          [
+            "from . use worker",
+            "args    --said",
+            "inputs  go left.go",
+            "        end left.end",
+            "outputs finished { word }",
+            "worker --said $said as left",
+            "worker --said $said as right",
+            "@left: told -> @right.go",
+            "@left: over -> finished!",
+            "@right: told -> passed",
+            "@right: over -> passed",
+          ].join("\n"),
+        ),
+      ],
+      watched().pair("other", "other", nobody),
+      { said: "hello" },
+    );
+    const runtime = yield* runtimeKeys;
+    const mine = (step: string) => step !== s.job.name && !step.startsWith("rooms/");
+    const check = (when: string) => alone(n, runtime, mine, when);
+    // No watcher runs here, so the script is woken until it has taken what its steps told.
+    const wakes = <E>(done: Effect.Effect<boolean, E>, what: string) =>
+      Effect.gen(function* () {
+        for (let i = 0; !(yield* done); i++) {
+          if (i === 50) return yield* Effect.die(new Error("not seen: " + what));
+          yield* s.send(s.job, what + i, { _tag: "@wake" });
+          yield* Effect.repeat(
+            Effect.andThen(
+              TestClock.adjust(1),
+              Effect.promise(() => new Promise((next) => setImmediate(next))),
+            ),
+            { times: 20 },
+          );
+        }
+      });
+    yield* s.send(s.job, "go", { _tag: "go", data: { word: "hello" } });
+    yield* wakes(
+      Effect.sync(() => n.heard.length === 2),
+      "second-step",
+    );
+    check("a script's step");
+    yield* s.send(s.job, "end", { _tag: "end", data: { word: "bye" } });
+    yield* wakes(
+      Effect.map(read(s.f.ledger, ProcessLedger.streamOf(s.job.name)), (rows) =>
+        rows.some(({ type }) => type === "closing" || type === "released"),
+      ),
+      "end-of-job",
+    );
+    check("a script's end");
   }, Effect.scoped),
   depth,
 );
