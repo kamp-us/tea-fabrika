@@ -466,8 +466,9 @@ export function ticketSync(append: Append) {
   });
 
   /**
-   * Bound by the host for one step of a provider. `write` puts the exact content of the saved revision at the provider. Asked again for the
-   * same update, it must give the same answer. The right is asked before each call of it, since any of them may be the one that writes.
+   * Bound by the host for one step of a provider. `write` puts the exact content of the saved revision at the provider. It may be asked
+   * again for the same update, and once an update is applied it must give the same receipt each time. An answer before that may change, as
+   * `unknown` does when it turns out to be `applied`. The right is asked before each call of it, since any of them may be the one that writes.
    */
   const bindProvider = Effect.fn("TicketSync.bindProvider")(function* (
     origin: Origin,
