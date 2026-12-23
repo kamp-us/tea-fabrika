@@ -235,6 +235,30 @@ export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced): Tra
   };
 }
 
+/** Whether the program a launch chose for a script's own role serves what the script needs from it. A version nobody knows may come back. */
+export function suits(
+  tx: Reads,
+  entry: Borrowed | undefined,
+  uses: ReadonlyArray<Traced>,
+  declarations: Declarations,
+): boolean {
+  if (entry?._tag !== "process") return true;
+  const read = ProcessLedger.registration(tx, entry.to.name, entry.to.id);
+  const choice = Result.isSuccess(read) ? launched(read.success, entry) : undefined;
+  if (choice?.version === undefined) return true;
+  const { program: registration, version } = choice;
+  const declaration = declarations(registration, version);
+  return (
+    !declaration ||
+    uses.every(
+      (use) =>
+        use.role !== entry.role ||
+        !("need" in use) ||
+        Result.isSuccess(serves(use, { declaration, registration, version })),
+    )
+  );
+}
+
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */
 export interface Shape {
   readonly uses: ReadonlyArray<Traced>;

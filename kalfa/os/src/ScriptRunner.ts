@@ -45,6 +45,7 @@ import {
   ownerOf,
   type RefusedCause,
   resolve,
+  suits,
   type Resolved,
   type Shape,
   sliceFor,
@@ -315,6 +316,9 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation. Nobody chose it, so its calls go to the host's own service.
       if (!entry && "need" in use) return [];
+      // No version of another program can come back for the job, so it ends and does not wait.
+      if (!("need" in use) && !suits(tx, entry, open, declarations))
+        return [{ _tag: "refused", role: use.role, cause: "program" }];
       const asked = chosen(tx, entry, use);
       const { program, version } = "need" in asked ? {} : asked.requirement;
       if ("defaults" in use && program !== undefined && version !== undefined)
