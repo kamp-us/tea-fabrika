@@ -16,6 +16,7 @@ import {
   Result,
   Schema,
   SchemaGetter,
+  SchemaTransformation,
   Scope,
   Stream,
 } from "effect";
@@ -62,7 +63,7 @@ const Said = Schema.String.pipe(
 /** What a program's own argument code could reach each time it ran, and what the cleanup it left could reach. */
 interface Read {
   readonly who: string;
-  readonly at: "decode" | "encode" | "check" | "end";
+  readonly at: "decode" | "encode" | "check" | "end" | "save";
   readonly values: readonly unknown[];
   readonly runtime: boolean;
 }
@@ -826,6 +827,94 @@ it.effect.prop(
         });
         alone("the words of an event");
       }).pipe(around);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: ask for what `runsWith` is to run before it has set the services aside, and the first check sees those of the flow.
+it.effect.prop(
+  "C7 property: a flow that tells on a step's event runs none of that event's code with its own services, its first plain check and the way it is saved among them",
+  { flow: held, first: Arbitrary.schema(Schema.Boolean) },
+  ({ flow, first }) =>
+    Effect.gen(function* () {
+      const reads: Read[] = [];
+      const Said = noting(reads, "event");
+      const Marked = Schema.declare((value: unknown): value is "mark" => value === "mark", {
+        toCodecJson: () => {
+          const all = Fiber.getCurrent()?.context.mapUnsafe;
+          const values = keys.flatMap((key) => all?.get(tags[key].key) ?? []);
+          reads.push({ who: "event", at: "save", values, runtime: !!all?.has(Journal.key) });
+          return Schema.link<"mark">()(Schema.Literal("mark"), SchemaTransformation.passthrough());
+        },
+      });
+      const declaration = Program.make("steps", {
+        args: {},
+        inputs: {},
+        outputs: {},
+        events: { said: Schema.Struct({ word: Said, mark: Marked }) },
+        startup: { actions: [] },
+        needs: [],
+      });
+      const own: unknown[] = [];
+      const steps = Program.make("steps").pipe(
+        Program.inputs(Schema.String, (word) =>
+          Effect.gen(function* () {
+            const { metadata } = yield* Program.Step;
+            const tell = ProcessLedger.republish(
+              declaration,
+              "said",
+              { word, mark: "mark" },
+              metadata,
+            );
+            const look = Effect.contextWith((context: Context.Context<never>) =>
+              Effect.sync(() =>
+                own.push(keys.flatMap((key) => context.mapUnsafe.get(tags[key].key) ?? [])),
+              ),
+            );
+            yield* first ? Effect.andThen(tell, look) : Effect.andThen(look, tell);
+          }),
+        ),
+        Program.flow(declaration, () => Effect.void),
+      );
+      const program = Program.supervise(steps, { restart: ProcessLedger.restartAfter([]) });
+      const ledger = yield* memoryLedger();
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const service = yield* ProcessLedger.recover({
+            place,
+            programs: [program],
+            versions: new Map([[program, "1"]]),
+            installation: {
+              contextOf: () => from("flow", flow),
+              waiting: new Set(),
+              resolve: () => program,
+              accepts: () => true,
+              build: () => "1",
+            },
+          });
+          ready(
+            yield* service.startChild(
+              { name: nameOf("main"), program, version: "1" },
+              { id: "start" },
+            ),
+          );
+          reads.length = 0;
+          yield* service.send(nameOf("main"), "hello", { id: "say" });
+          for (let i = 0; own.length === 0 || !reads.some(({ at }) => at === "decode"); i++) {
+            if (i === 200) return yield* Effect.die(new Error("the flow said nothing"));
+            yield* TestClock.adjust(1);
+            yield* Effect.promise(() => new Promise((next) => setImmediate(next)));
+          }
+        }),
+      );
+      // What the flow held itself, before or after it told, stayed as it was.
+      expect(own).toEqual([said("flow", flow)]);
+      expect(new Set(reads.map(({ at }) => at))).toEqual(
+        new Set(["save", "check", "encode", "decode", "end"]),
+      );
+      for (const { at, values, runtime } of reads)
+        expect([at, values, runtime]).toEqual([at, [], false]);
     }).pipe(Effect.scoped),
   depth,
 );

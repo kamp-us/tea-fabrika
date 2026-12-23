@@ -27,8 +27,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { KnownPrograms } from "./Bindings.ts";
-import { shortestInterval } from "./Bindings.ts";
+import { KnownPrograms, shortestInterval } from "./Bindings.ts";
 import { connectionsOf } from "./Connections.ts";
 import { answer, on, wire } from "./Defaults.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
@@ -47,7 +46,7 @@ import {
 import { open, openWith } from "./node.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { FlowSteps } from "./programs/Flow.ts";
-import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
+import { depth, lab, nameOf, needs } from "./ProjectStart.test-support.ts";
 import { setup } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
 import { packOf, send } from "./ScriptOrder.test-support.ts";
@@ -703,7 +702,6 @@ const noting = () => {
   /** A plain check is no effect. It sees whatever fiber runs it. */
   const plain = Schema.makeFilter(() => {
     note(Fiber.getCurrent()?.context.mapUnsafe ?? new Map());
-    //DEV
     return true;
   });
   const through = SchemaGetter.transformEffect((text: string) => noted(text));
@@ -725,8 +723,10 @@ const noting = () => {
   const Kept = Plain.pipe(Schema.decodeTo(Plain, { decode: kept, encode: through }));
   /** A type of its own. A script's own events keep it, and so its code, where they keep only the plain text of a word. */
   const Mark = Schema.declareConstructor<"mark", "mark">()([], () => () => noted("mark" as const), {
-    toCodecJson: () =>
-      Schema.link<"mark">()(Schema.Literal("mark"), SchemaTransformation.passthrough()),
+    toCodecJson: () => {
+      note(Fiber.getCurrent()?.context.mapUnsafe ?? new Map());
+      return Schema.link<"mark">()(Schema.Literal("mark"), SchemaTransformation.passthrough());
+    },
   });
   const heard: string[] = [];
   /** Takes a word at its start and in its input, shows the first, and tells it on: once as an event and once as its end. */
@@ -968,7 +968,8 @@ it.effect.prop(
   depth,
 );
 
-// Plants: read a job's saved shortest interval, its given value for a reader or its saved default on the fiber that asks.
+// Plants: read a job's saved shortest interval, its given value for a reader or its saved default on the fiber that asks; write that value, or the word
+// for a type, there.
 it.effect.prop(
   "C7 property: the plain checks of a saved interval, of a default and of a value shown to a reader have nothing of who asks around them",
   draws,
@@ -1034,8 +1035,227 @@ it.effect.prop(
         const seen = yield* inspect.help({ process: job.to.name }, {}).pipe(around("reader"));
         expect(seen).toMatchObject({ args: [{ name: "age", value: "1min" }] });
         alone("a shown value");
+        // What a type is, and what a value of it says of itself, is the program's own code too.
+        const note = <A>(value: A) => {
+          reads.push([...(Fiber.getCurrent()?.context.mapUnsafe.keys() ?? [])]);
+          return value;
+        };
+        const Said = Schema.declare((value: unknown): value is { toJSON: () => string } => !!value);
+        const Told = Schema.Duration.pipe(
+          Schema.decodeTo(Said, {
+            decode: SchemaGetter.transform(() => ({ toJSON: () => note("a while") })),
+            encode: SchemaGetter.transform(() => Duration.zero),
+          }),
+        );
+        const shown = answers({
+          read: (_, step) =>
+            f.ledger
+              .transaction((tx) =>
+                step({
+                  tx,
+                  select: () =>
+                    Option.some({
+                      registration: "shown",
+                      version: version(1),
+                      room: "home",
+                      declaration: Program.make("shown", {
+                        args: {},
+                        inputs: {},
+                        outputs: {},
+                        events: {},
+                        startup: { actions: [] },
+                        needs: [],
+                      }),
+                      uses: [],
+                      defaults: plan.defaults.map((one) => ({
+                        ...one,
+                        answer: Schema.suspend(() => note(Schema.String)),
+                      })),
+                    }),
+                  canRead: () => true,
+                  programRoom: () => "home",
+                  defaults: () => plan.defaults.map((one) => ({ ...one, answer: Told })),
+                }),
+              )
+              .pipe(Effect.orDie),
+        });
+        expect(
+          yield* shown.help({ process: job.to.name }, {}).pipe(around("reader")),
+        ).toMatchObject({ args: [{ name: "age", value: '"a while"' }] });
+        alone("a shown value of a type of its own");
+        const program = { name: "shown", version: "1" };
+        expect(yield* shown.help({ program }, {}).pipe(around("reader"))).toMatchObject({
+          args: [{ name: "age", type: "Text" }],
+        });
+        alone("the word for a type");
       }),
     );
+  }, Effect.scoped),
+  depth,
+);
+
+/** A type of one word with no name of its own. Whoever compares it with that word runs its test, which notes what is around it. */
+const near = () => {
+  const reads: { readonly what: string; readonly keys: readonly string[] }[] = [];
+  const Near = (what: string) =>
+    Schema.declare((value: unknown): value is "mark" => {
+      reads.push({ what, keys: [...(Fiber.getCurrent()?.context.mapUnsafe.keys() ?? [])] });
+      return value === "mark";
+    });
+  return { reads, Near };
+};
+
+// Plants: compare what a program offers with what a step needs, or with a default, on the fiber that asks; check the paths of a start there.
+it.effect.prop(
+  "C7 property: the plain checks of what one program offers and another needs have nothing around them of whoever chose the program",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const { reads, Near } = near();
+    const Word = Schema.Literal("mark");
+    const Told = Near("told");
+    const [need] = needs;
+    const asked = {
+      ...need.contract,
+      input: Word,
+      answer: Near("answer"),
+      events: { said: Near("event") },
+    };
+    const contract = asked as unknown as typeof need.contract;
+    type Field = Program.Declaration["args"][string];
+    const mark = (field: Field) => Schema.Struct({ mark: field }).annotate({ actions: [] });
+    interface Parts {
+      readonly args?: Program.Declaration["args"];
+      readonly needs?: readonly (typeof need)[];
+      readonly provides?: NonNullable<Program.Declaration["provides"]>;
+      /** The mark its one event tells, and the mark its one input takes. */
+      readonly told?: Field;
+      readonly takes?: Field;
+    }
+    const program = (
+      name: string,
+      { args = {}, needs = [], provides = [], told, takes = Word }: Parts,
+    ) => {
+      const declaration = Program.make(name, {
+        args,
+        inputs: { go: mark(takes) },
+        outputs: {},
+        events: (told ? { told: mark(told) } : {}) as Program.Declaration["events"],
+        startup: { actions: [] },
+        needs,
+        provides,
+      });
+      const implementation = Program.implement(declaration, { inputs: { go: () => Effect.void } });
+      return native(name, { declaration, implementation });
+    };
+    const provides = [
+      { ...asked, input: Near("input"), answer: Word, events: { said: Word } },
+      { operation: "mark", version: "1", input: Schema.Struct({}), answer: Word, events: {} },
+    ];
+    const f = yield* lab(draw, {
+      names: ["good", "other"],
+      needs: [{ ...need, contract }],
+      serving: ["good"],
+      pack: [
+        program("good", { told: Word, takes: Near("sent"), provides }),
+        program("other", { told: Told, provides }),
+        program("asks", { needs: [{ ...need, contract }] }),
+        program("marked", { args: { mark: Near("default") } }),
+        program("hears", { takes: Told }),
+        program("says", { told: Word }),
+        script(
+          "defaults",
+          "use @config\nfrom . use marked\ninputs go m.go\nargs --mark = @config.mark\nmarked --mark $mark as m",
+        ),
+        script(
+          "reads",
+          "use @other\nfrom . use hears, says\ninputs go s.go\nhears as h\nsays as s\n@other: told -> @h.go { mark: mark }\n@s: told -> @other.go { mark: mark }",
+        ),
+        script(
+          "paths",
+          "use @config\nfrom . use reads\ninputs go r.go\nreads with { other: @config } as r",
+        ),
+      ],
+      script: "task",
+      lines: "from . use asks\ninputs go only.go\nasks as only",
+      actors: { config: "good", other: "other" },
+      installer,
+    });
+    const runtime = yield* runtimeKeys;
+    const p = yield* f.open([f.host]).pipe(around("opener"));
+    const check = (when: string, ...what: readonly string[]) => {
+      const seen = reads.splice(0);
+      expect(new Set(seen.map((read) => read.what)), when).toEqual(new Set(what));
+      for (const { what, keys } of seen)
+        expect(
+          keys.filter((key) => !runtime.has(key)),
+          when + ": " + what,
+        ).toEqual([]);
+    };
+    const start = (key: string, line: string) =>
+      p
+        .deploy({
+          request: EntryId.make(key),
+          deploy: key,
+          source:
+            "from /packs/sample use good, other, task, defaults, paths\nsummon good as good\nsummon other as other\n" +
+            line,
+        })
+        .pipe(
+          around("deployer"),
+          Effect.map((reports) => reports.find(({ name }) => line.endsWith(" as " + name))!),
+        );
+    reads.length = 0;
+    const job = yield* start("one", "summon task with { ci: @good } as job");
+    expect(job.status).toBe("started");
+    check("a start line that chooses a program for a step", "input", "answer", "event");
+    // Nothing has accepted an answer of the other program, which is looked at once its type fits.
+    const asks = yield* start("two", "summon defaults with { config: @other } as asks");
+    expect(asks.reason).toContain("@other has no accepted answer for mark");
+    check("a start line that chooses who answers a default", "default");
+    // A runner cannot hand on a lent event, which is looked at once the paths are checked.
+    const lent = yield* start("three", "summon paths with { config: @good } as lent");
+    expect(lent.reason).toContain("cannot deliver a borrowed connection");
+    check("a start line of a script with paths", "told", "sent");
+    const { sendDoor } = yield* f.bind([f.host]);
+    const { name, id, room } = job.actual!;
+    yield* p.p
+      .submit({ name, id, room, computer: f.computer }, delivery("wake"), {
+        _tag: "@wake",
+      })
+      .pipe(
+        Effect.provideService(SendDoor, sendDoor),
+        around("sender"),
+        Effect.tap((answer) =>
+          Effect.sync(() => expect(answer).toMatchObject({ _tag: "accepted" })),
+        ),
+      );
+    yield* until(() => reads.length > 0, "the job's step");
+    check("a job that looks its provider up", "input", "answer", "event");
+    for (const program of ["good", "other"]) yield* p.job(program, "my-" + program);
+    const prompt = yield* p.p
+      .fabsh({
+        packs: f.packs,
+        script: ({ name }) =>
+          Effect.succeed(f.installation.entries.get("/packs/sample/" + name)!.declaration),
+      })
+      .prompt("/public")
+      .pipe(Effect.provideService(SendDoor, sendDoor), around("typist"));
+    const type = (text: string) =>
+      prompt
+        .line(text, delivery(text.replaceAll(/[^a-z]/gu, "")))
+        .pipe(Effect.provideService(SendDoor, sendDoor), around("typist"));
+    yield* type("from /packs/sample use task, defaults, paths");
+    reads.length = 0;
+    expect(yield* type("task with { ci: @my-good } as typed")).toMatchObject({ _tag: "accepted" });
+    check("a line that chooses a program for a step", "input", "answer", "event");
+    expect(yield* type("defaults with { config: @my-other } as asked")).toMatchObject({
+      fault: { explanation: expect.stringContaining("@my-other has no accepted answer for mark") },
+    });
+    check("a line that chooses who answers a default", "default");
+    expect(yield* type("paths with { config: @my-good } as passed")).toMatchObject({
+      fault: { code: "unsupported" },
+    });
+    check("a line of a script with paths", "told", "sent");
   }, Effect.scoped),
   depth,
 );

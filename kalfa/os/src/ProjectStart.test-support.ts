@@ -1,3 +1,4 @@
+import type { ScriptFile } from "@kalfa/fabsh";
 // One project with rooms and a start file on one Ledger: the rooms' own recovery and guard, real membership and the
 // real start-up. `node.ts` joins the two in the same way over SQLite, which ProjectStart.integration.test.ts runs.
 import type { Sender } from "@kalfa/identity";
@@ -270,7 +271,7 @@ export const lab = Effect.fnUntraced(function* (
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
     /** The pack's files, in place of the ones made here. */
-    readonly pack?: ReturnType<typeof native>[];
+    readonly pack?: Parameters<typeof build>[0];
     /** A later build of the pack, which the project can move its services to. */
     readonly later?: ReturnType<typeof native>[];
     /** Programs of the host itself, beside the pack's, with their versions. */
@@ -283,6 +284,8 @@ export const lab = Effect.fnUntraced(function* (
     readonly script?: string;
     /** That script's lines, in place of the one step. */
     readonly lines?: string;
+    /** The program of the pack that the project names for each role a script uses itself. */
+    readonly actors?: Readonly<Record<string, string>>;
     /** What the first program does with each message, beside the rest. `build` says which installed build did it. */
     readonly work?: DoesWork;
     /** What the program with the needs does first in its init. */
@@ -305,24 +308,36 @@ export const lab = Effect.fnUntraced(function* (
     });
   const made = filesOf();
   /** One build of this kalfa: its pack, and what it installs. */
-  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
+  const built = Effect.fnUntraced(function* (made: Parameters<typeof build>[0]) {
     const text =
       options.lines ?? "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
     const pack = yield* build([...made, ...(options.script ? [script(options.script, text)] : [])]);
-    const plan = Effect.gen(function* () {
+    const plan = Effect.fnUntraced(function* (name: string) {
       const f = yield* fixture(draw);
       for (const change of pack.changes) yield* f.change(change);
       const tree = yield* f.browser();
-      return yield* Script.prepare(pack, "/packs/sample", options.script!, new Map()).pipe(
-        Effect.provideService(Tree, tree),
-      );
+      return yield* Effect.gen(function* () {
+        const actors: ScriptFile["actors"] = new Map(
+          yield* Effect.forEach(Object.entries(options.actors ?? {}), ([role, program]) =>
+            Effect.gen(function* () {
+              const selected = yield* pack.inspect("/packs/sample", program);
+              const { name, version, declaration } = yield* pack.resolve(selected);
+              const actor = { registration: name, version, room: selected.room, declaration };
+              return [role, actor] as const;
+            }),
+          ),
+        );
+        return yield* Script.prepare(pack, "/packs/sample", name, actors);
+      }).pipe(Effect.provideService(Tree, tree));
     });
     const installation: Installation = yield* prepareStartup({
       packs: [pack],
       changes: [],
       direct: [],
       restart: ProcessLedger.restartAfter([0, 0]),
-      ...(options.script && { script: () => Effect.orDie(Effect.scoped(plan)) }),
+      ...(options.script && {
+        script: ({ path }) => Effect.orDie(Effect.scoped(plan(path.slice(packed.length)))),
+      }),
     });
     return { pack, installation };
   });
