@@ -16,6 +16,7 @@ import {
   points,
   question,
   questionText,
+  rooms,
   scene,
 } from "./Planning.test-support.ts";
 
@@ -791,37 +792,61 @@ it.effect("C4 the same question answered again in a later job counts with its la
   }).pipe(play),
 );
 
-// Plants: save the pick before the sender's rights are read; save the repeat of a question before they are.
-it.effect("C4 a pick is saved only for a sender who may write", () =>
+/** Each right missing in one room, of a ticket in the job's own room and of one in another. */
+const missing = [[rooms.job], [rooms.job, rooms.other]].flatMap((both) =>
+  both.flatMap((room) =>
+    (["use", "read", "write"] as const).map((right) => ({ filed: both.at(-1)!, room, right })),
+  ),
+);
+
+// Plants: save the pick, or the repeat of a question, before the sender's rights are read; ask only for the ticket's room, or only
+// for the job's; leave out one of the three rights.
+it.effect("C4 a pick is saved only for a sender who could publish it", () =>
   Effect.gen(function* () {
-    for (const right of ["write", "use"] as const)
+    for (const { filed, room, right } of missing)
       for (const [refused, allowed] of [
         ["support", "vendor"],
         ["vendor", "support"],
         ["elsewhere", "support"],
       ] as const)
         yield* Effect.gen(function* () {
-          const place = yield* scene();
+          const name = [filed, room, right, refused].join(" ");
+          const place = yield* scene({ filed });
           const { at, job, letter } = yield* begun(place);
           const { other } = place.people();
-          yield* at.right(other, right, "Delete");
+          yield* at.right(other, right, "Delete", room);
           const said = yield* at.answer(job, letter.id, refused, other);
-          expect([right, refused, said.answer]).toEqual([right, refused, blocked("denied")]);
-          expect([right, refused, yield* at.rows("chosen"), yield* at.rows("reasked")]).toEqual([
-            right,
-            refused,
-            [],
-            [],
-          ]);
-          // The next person who may write picks as if nothing was said.
+          expect([name, said.answer]).toEqual([name, blocked("denied")]);
+          const rows = [yield* at.rows("chosen"), yield* at.rows("reasked")];
+          expect([name, ...rows]).toEqual([name, [], []]);
+          // The next person who may publish picks as if nothing was said.
           const next = yield* at.answer(job, letter.id, allowed);
-          expect([right, refused, next.answer]).toMatchObject([
-            right,
-            refused,
+          expect([name, next.answer]).toMatchObject([
+            name,
             allowed === "vendor" ? blocked("another") : { _tag: "ready", choice: allowed },
           ]);
           expect(yield* at.rows("chosen")).toMatchObject([{ choice: allowed }]);
         }).pipe(play);
+  }),
+);
+
+// Plants: ask only for the ticket's room, or only for the job's.
+it.effect("C1 nobody pays for a plan that they could not publish, in either room", () =>
+  Effect.gen(function* () {
+    for (const { filed, room, right } of missing)
+      yield* Effect.gen(function* () {
+        const name = [filed, room, right].join(" ");
+        const place = yield* scene({ filed });
+        const { at, job, brief } = yield* place.begin();
+        at.planner.state.says = ended(planText());
+        yield* at.right(place.people().asker, right, "Delete", room);
+        const letter = yield* at.prepare(job, brief);
+        yield* at.until(() => at.outcome(letter) !== undefined, 8);
+        // Whoever may not use the job's room hears nothing there.
+        const heard = room === rooms.job && right === "use" ? undefined : blocked("denied");
+        expect([name, at.outcome(letter)]).toEqual([name, heard]);
+        expect([name, yield* at.counts]).toEqual([name, nothing]);
+      }).pipe(play);
   }),
 );
 

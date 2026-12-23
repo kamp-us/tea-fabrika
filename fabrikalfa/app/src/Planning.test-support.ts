@@ -78,7 +78,10 @@ type Command = typeof Sender.cases.command.Type;
 const START = Process.Id.make("00000000-0000-4000-8000-0000000000aa");
 const PLAN_WORK = "/packs/fabrika/work/plan_work";
 const VERSION = ProgramVersion.make("a".repeat(64));
+/** The room that every job starts in, and another one that a ticket can be filed in. */
 const ROOM = "team";
+export const rooms = { job: ROOM, other: "desk" } as const;
+type Room = (typeof rooms)[keyof typeof rooms];
 const readAll = (ledger: Ledger["Service"], stream: string) =>
   Stream.runCollect(ledger.read(stream, Revision.make(0)));
 
@@ -117,7 +120,7 @@ const signer = Effect.fnUntraced(function* (name: string) {
   return Result.getOrThrow(Sheet.signer(sheet.words, label));
 });
 
-/** The project's people, one agent and one room, as rows of its own Ledger. Everybody may use the room until a law takes that away. */
+/** The project's people, one agent and two rooms, as rows of its own Ledger. Everybody may use the rooms until a law takes that away. */
 const settle = Effect.fnUntraced(function* (store: Store) {
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -182,31 +185,34 @@ const settle = Effect.fnUntraced(function* (store: Store) {
     who: Sender,
     action: "use" | "read" | "write",
     type: "Write" | "Delete",
+    room: Room = ROOM,
   ) => {
     const plain = { use: "user", read: "reader", write: "writer" }[action];
     const relation = Sender.guards.agent(who)
       ? "agent" + plain.charAt(0).toUpperCase() + plain.slice(1)
       : plain;
     return write(ledger, Permissions.STREAM, type, {
-      object: "room:" + ROOM,
+      object: "room:" + room,
       relation,
       subject: subject(who),
     });
   };
-  yield* write(store.ledger, "os/tree", "changed", {
-    _tag: "added",
-    parent: "public",
-    entry: { kind: "room", id: ROOM, name: ROOM },
-    access: "own",
-  });
-  yield* write(store.ledger, Permissions.STREAM, "First", {
-    object: "room:" + ROOM,
-    relation: "owner",
-    subject: "human:ada",
-  });
-  for (const who of [owner, asker, other, agent])
-    for (const action of ["use", "read", "write"] as const)
-      yield* right(store.ledger, who, action, "Write");
+  for (const room of Object.values(rooms)) {
+    yield* write(store.ledger, "os/tree", "changed", {
+      _tag: "added",
+      parent: "public",
+      entry: { kind: "room", id: room, name: room },
+      access: "own",
+    });
+    yield* write(store.ledger, Permissions.STREAM, "First", {
+      object: "room:" + room,
+      relation: "owner",
+      subject: "human:ada",
+    });
+    for (const who of [owner, asker, other, agent])
+      for (const action of ["use", "read", "write"] as const)
+        yield* right(store.ledger, who, action, "Write", room);
+  }
   return { owner, asker, other, agent, right, leave };
 });
 
@@ -352,6 +358,8 @@ interface Given {
     Scope.Scope
   >;
   readonly part?: number;
+  /** The room its ticket is filed in. */
+  readonly filed?: Room;
   readonly source?: Pick<Effect.Success<typeof sources>, "git" | "branches" | "move"> & {
     readonly commits: readonly [CommitId, ...CommitId[]];
   };
@@ -368,6 +376,7 @@ export const scene = Effect.fnUntraced(function* ({
   dollars = 20,
   open,
   part = 60,
+  filed = ROOM,
   source: given,
 }: Given = {}) {
   const lasting = open ? undefined : yield* inMemory;
@@ -603,7 +612,7 @@ export const scene = Effect.fnUntraced(function* ({
       senders: [sender] as const,
       writer: VERSION,
     });
-    const tickets = connectCriteria(env, store, by(asker));
+    const tickets = connectCriteria(env, store, { ...by(asker), room: filed });
     const shelf = operations(env, store, by(asker));
     const post = (job: Job, sender: Command, message: Schema.Json, local = "m" + ++serial) => {
       const letter: Mail = {
@@ -922,8 +931,12 @@ export const scene = Effect.fnUntraced(function* ({
       end,
       passed,
       ledger: raw,
-      right: (who: Sender, action: "use" | "read" | "write", type: "Write" | "Delete") =>
-        Effect.orDie(people.right(raw, who, action, type)),
+      right: (
+        who: Sender,
+        action: "use" | "read" | "write",
+        type: "Write" | "Delete",
+        room: Room = ROOM,
+      ) => Effect.orDie(people.right(raw, who, action, type, room)),
       isDown: () => isDown,
     };
   });
