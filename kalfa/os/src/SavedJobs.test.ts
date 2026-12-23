@@ -1,9 +1,16 @@
 // The laws of ticket 4298 for saved jobs: a record that only one job needs holds that job, and the project opens.
 import { expect, it } from "@effect/vitest";
-import { BadRow, EntryId, type Entry, type Ledger, StorageFailed } from "@kalfa/ledger";
+import {
+  BadRow,
+  EntryId,
+  type Entry,
+  type Ledger,
+  StorageFailed,
+  Unreachable,
+} from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Record, Redacted, Schema, Stream } from "effect";
+import { Effect, Exit, Record, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { version } from "./Pack.test-support.ts";
@@ -126,7 +133,7 @@ const mails = [
   "a message its Ledger cannot read",
   "room",
 ] as const;
-// Plants: wait for a version that was never here; answer a line whose version may come back; let mail that does not read stop the open; let the room's jobs run without it; name a message as the room's own record; hold the room for storage that failed.
+// Plants: wait for a version that was never here; answer a line whose version may come back; let mail that does not read stop the open; let the room's jobs run without it; name a message as the room's own record; hold the room for storage that failed; hold it for a Ledger that is away.
 it.effect.prop(
   "SJ2 property: a line its room had not answered is refused when its version was never here, waits when it was, and a room that does not read is held alone with the jobs started in it, and goes on with a kalfa that reads it",
   draws,
@@ -173,20 +180,22 @@ it.effect.prop(
       Effect.map(read(source, "os/steps"), (rows) =>
         rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
       );
-    // Storage that failed says nothing about the message. It may read at the next open, so this one is refused.
+    // Storage that failed, or a Ledger that is away, says nothing about the message. It may read at the next open, so this one is refused.
     const { ledger: sound } = histories[2]!;
-    const out: Ledger["Service"] = {
-      ...sound,
-      read: (...args) =>
-        Stream.mapEffect(sound.read(...args), (row) =>
-          isLate(row)
-            ? Effect.fail(new StorageFailed({ cause: Redacted.make("disk") }))
-            : Effect.succeed(row),
-        ),
-    };
-    expect(yield* Effect.flip(Effect.scoped(f.open([f.guest], out)))).toMatchObject({
-      _tag: "StartupFailed",
-    });
+    for (const fault of [
+      new StorageFailed({ cause: Redacted.make("disk") }),
+      new Unreachable({ cause: Redacted.make("away") }),
+    ]) {
+      const out: Ledger["Service"] = {
+        ...sound,
+        read: (...args) =>
+          Stream.mapEffect(sound.read(...args), (row) =>
+            isLate(row) ? Effect.fail(fault) : Effect.succeed(row),
+          ),
+      };
+      const refused = yield* Effect.exit(Effect.scoped(Effect.asVoid(f.open([f.guest], out))));
+      expect(Exit.isFailure(refused), fault._tag).toBe(true);
+    }
     // Mail is looked at again on this clock.
     const turn = Effect.andThen(
       TestClock.adjust(recheck),

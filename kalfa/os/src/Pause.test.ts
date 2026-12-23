@@ -2,7 +2,18 @@ import { expect, it } from "@effect/vitest";
 import { BadEntry, EntryId, Ledger, Position, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
@@ -12,12 +23,28 @@ import { guardFor } from "./Execution.ts";
 import { type ControlRules, Script, SendDoor } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
+import { knownName, stepName } from "./Pause.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { acceptedOn, commands, Decision } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 hashInPlace();
+
+// Plant: decode the last part of every `steps/` name.
+it.prop(
+  "P0 property: a job typed in a prompt is known by the name typed there, and one whose saved name holds none by its saved name",
+  { alias: Arbitrary.schema(Schema.NonEmptyString), odd: Arbitrary.schema(Schema.String) },
+  ({ alias, odd }) => {
+    const owner = id();
+    // A lone surrogate has no such name to save.
+    if (!/\p{Surrogate}/u.test(alias)) expect(knownName(stepName(owner, alias))).toBe(alias);
+    for (const last of ["zz", "6", "", "z" + odd.replaceAll("/", "")]) {
+      const name = "steps/" + owner + "/" + last;
+      expect(knownName(name)).toBe(name);
+    }
+  },
+);
 
 it.effect.prop(
   "P2 prompt and exec bind the public room name and skip shell callbacks",
