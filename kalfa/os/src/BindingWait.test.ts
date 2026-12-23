@@ -604,7 +604,6 @@ for (const [kind, provider] of [
             const { f, leaf, job, opens } = yield* blocked(draw, kind, {
               wait: Duration.millis(long),
               recheck: Duration.millis(every),
-              guarded: when === "paused",
             });
             expect(yield* f.blocked(job.to, 1), name).toBe((yield* Clock.currentTimeMillis) + long);
             let now = 0;
@@ -688,7 +687,6 @@ const promised = Effect.fnUntraced(function* (
   const { f, leaf, job, opens } = yield* blocked(draw, opening ? "opens" : "back", {
     wait: Duration.millis(long),
     recheck: Duration.millis(every),
-    guarded: away?.how === "pause",
   });
   expect(yield* f.blocked(job.to, 1), why).toBe((yield* Clock.currentTimeMillis) + long);
   const checks = regular(every, long, away);

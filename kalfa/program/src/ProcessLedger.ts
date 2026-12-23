@@ -31,7 +31,7 @@ import {
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
-import { Guard } from "./internal/guard.ts";
+import { abandon, Guard } from "./internal/guard.ts";
 import {
   appendFact,
   inboxOf,
@@ -51,9 +51,18 @@ import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
-import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
-import { InTool, SelfKey, selfIn, Writer } from "./internal/self.ts";
+import {
+  type Defect,
+  Id,
+  Name,
+  NoProcess,
+  Pid,
+  Place,
+  type SendError,
+} from "./internal/schemas.ts";
+import { EndOwner, InTool, Recipient, SelfKey, selfIn, UseKey, Writer } from "./internal/self.ts";
 import type { Change } from "./internal/serviceChange.ts";
+import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
@@ -292,6 +301,41 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
   );
 });
 
+/**
+ * Who the running body acts for, for a host that answers its calls: its registration, its delivery, and the sender whose access counts. A
+ * step acts for the sender of its delivery. An init has no delivery, so under an installed guard it acts for the sender whose message
+ * started it, read from the exact saved start. `call` says which of the body's equal requests one is, the same again when the body runs
+ * again: the key of the tool use it is made in, or its number among them. None outside a body, or in an init with no guard.
+ */
+export const acting = Effect.contextWith((context: Context.Context<never>) =>
+  Effect.gen(function* () {
+    const guard = yield* Guard;
+    const id = yield* Recipient;
+    const use = yield* UseKey;
+    const self = selfIn(context);
+    const buffer = timerBufferIn(context);
+    const call = (request: string) => use ?? String(buffer?.count(request) ?? 1);
+    if (self?.source && self.delivery && id)
+      return {
+        job: { name: Name.make(self.name), id },
+        delivery: self.delivery as string,
+        init: false,
+        metadata: structuredClone(self.source),
+        call,
+      };
+    if (!guard || buffer?.body !== "init") return undefined;
+    const metadata = yield* guard.timer(Effect.succeed("init"));
+    return { job: guard.owner, delivery: "init", init: true, metadata, call };
+  }),
+);
+export { deny } from "./internal/guard.ts";
+/**
+ * End the process that started the running one, for this reason, as a defect of it: a script, from inside a call of its step. A stop, a kill
+ * or an end that came first keeps its own reason. With no reason, only wait for the end that is already coming. The caller never goes on.
+ */
+export const endFlow = (reason?: Defect): Effect.Effect<never> =>
+  Effect.flatMap(EndOwner, (end) => abandon(end?.(reason) ?? Effect.void));
+
 export { foreignStarts, registrationsOn } from "./internal/ledgerRecovery.ts";
 export { canBeHeld, isHeld, isShared, Starting } from "./internal/facts.ts";
 /** The Ledger position of a job's last step that ended, well or with a typed error: 0 when none did. */
@@ -378,6 +422,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.holdOnExhaustion,
       options.installation,
       options.guard?.endedBy,
+      options.guard !== undefined,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -518,6 +563,7 @@ export const deliver = (
 export {
   childOrigin,
   deliveryResult,
+  finishing,
   deliveryResults,
   hostedPublications,
   observation,
