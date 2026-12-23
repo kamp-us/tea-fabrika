@@ -142,7 +142,11 @@ it.runIf(able)(
       createInterface({ input: agents.child.stdout }).on("line", (line) => said.push(line));
       agents.child.stderr.on("data", (data) => said.push("stderr " + data));
       await until("the agents process", async () => said.some((line) => line.includes('"ready"')));
-      const project = await service(mini, "project serve invitation.json answer.json members.json", "program");
+      const project = await service(
+        mini,
+        "project serve invitation.json answer.json members.json",
+        "program",
+      );
       // The first word is about a program of the pack that this project has no use for.
       expect(await project.ask("")).toBe("ready");
       for (const home of [a, b]) await transfer(mini, home, "connection");

@@ -19,7 +19,7 @@ import {
 } from "@kalfa/os/command";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Option, Redacted, Result, Schedule, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Option, Redacted, Schedule, Schema, Stream } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
 import { Talk, talk } from "../test-packs/rehearsal/talk.fab.ts";
