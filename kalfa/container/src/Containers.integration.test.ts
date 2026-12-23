@@ -415,33 +415,36 @@ standInLaw(
     ),
 );
 
-law("C5 whatever a program leaves in its home, the next open starts and the files are there", () =>
-  run(
-    Effect.gen(function* () {
-      const at = yield* place;
-      const { containers, spec } = at;
-      yield* containers.make(spec);
-      const leave = (script: string) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* said(yield* containers.open(spec), "/usr/bin/bash", "-c", script);
-          }),
-        );
-      // Start files that end a shell, names that look like the look's own output, a link out, and a deep tree.
-      yield* leave(`
-        for file in .bashrc .bash_profile .profile .bash_login .bash_logout; do echo 'echo planted; exit 7' > $file; done
-        for name in $'x\\nwritable /etc\\nlooked 0' $'\\e[2J' '-delete' '*' ' '; do > "$name"; done
-        echo turn > log
-        /usr/bin/perl -e 'symlink "/", "root"; for (1..300) { mkdir "deep"; chdir "deep" } for (1..5000) { open F, ">", $_ }'`);
-      let turns = "turn";
-      for (const mode of ["0000", "0555", "7077"]) {
-        yield* leave(`/usr/bin/chmod ${mode} /session`);
-        turns += " turn";
-        expect(yield* write(at), mode).toBe(`${turns}\n`);
-      }
-    }),
-  ),
-);
+/** Start files that end a shell, names that look like the look's own output, a link out, and a deep tree. */
+const LITTER = `
+  for file in .bashrc .bash_profile .profile .bash_login .bash_logout; do echo 'echo planted; exit 7' > $file; done
+  for name in $'x\\nwritable /etc\\nlooked 0' $'\\e[2J' '-delete' '*' ' '; do > "$name"; done
+  echo turn > log
+  /usr/bin/perl -e 'symlink "/", "root"; for (1..300) { mkdir "deep"; chdir "deep" } for (1..5000) { open F, ">", $_ }'`;
+// A container for each way the home is left, since each open looks through all of it.
+for (const [left, last] of [
+  ["open", ""],
+  ...["0000", "0555", "7077"].map((mode) => [mode, `/usr/bin/chmod ${mode} /session`] as const),
+] as const)
+  law(
+    `C5 whatever a program leaves in its home (${left}), the next open starts and the files are there`,
+    () =>
+      run(
+        Effect.gen(function* () {
+          const at = yield* place;
+          const { containers, spec } = at;
+          yield* containers.make(spec);
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const guest = yield* containers.open(spec);
+              yield* said(guest, "/usr/bin/bash", "-c", `${LITTER}\n${last}`);
+            }),
+          );
+          expect(yield* write(at)).toBe("turn turn\n");
+          expect(yield* write(at), "and once more").toBe("turn turn turn\n");
+        }),
+      ),
+  );
 
 realLaw(
   "C5 (Apple's tool alone) a full volume opens again, and has room once a file is deleted",
