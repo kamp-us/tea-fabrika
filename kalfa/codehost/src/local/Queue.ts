@@ -552,7 +552,7 @@ export const queue = (held: Held) => {
 
   /**
    * Whether a merge of this commit has begun that landed or can still land. The entries are read before the target branch: a move starts from
-   * the commit its entry saw, so once the branch is elsewhere without the merge, that merge is lost.
+   * the commit its entry saw, so once the branch is elsewhere without the merge, that merge is lost. While the branch is gone, it is not.
    */
   const begun = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId, commit: CommitId) {
     const entries = (yield* entriesOf(id)).filter((each) => each.entry.commit === commit);
@@ -571,8 +571,9 @@ export const queue = (held: Held) => {
     const git = yield* repositoryOf(held, id.repository);
     const target = yield* headOf(git, row.value.target);
 
+    // The branch can come back where it was, and then the move still lands.
     if (Option.isNone(target)) {
-      return false;
+      return true;
     }
 
     for (const { as, onto } of under) {
