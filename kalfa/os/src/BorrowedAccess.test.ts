@@ -10,6 +10,8 @@ import {
   owed,
   round,
   sizes,
+  sync,
+  type To,
   type World,
   world,
 } from "./BorrowedLines.test-support.ts";
@@ -222,6 +224,108 @@ for (const lost of ["script", "provider"] as const)
       }).pipe(Effect.scoped),
     times,
   );
+
+// B10. Plants: do not ask for the room of a provider that is over; ask for no room of one that is away; or say that it is over first.
+for (const [end, how] of [
+  ["nothing", "lives on"],
+  ["restarts", "runs out of restarts"],
+  ["stop", "is stopped"],
+  ["quit", "says its last word"],
+] as const)
+  for (const first of [false, true])
+    it.effect.prop(
+      `B10 property: a script whose person may not use the provider's room ${first ? "starts no step" : "does nothing"} and does not say why when the provider ${how}, and goes on when use is back`,
+      { ...draws, line: Arbitrary.schema(Schema.Boolean) },
+      ({ line, ...draw }) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw, {
+            mine: `${sync.replace("use @provider\n", "use @provider\ninputs look updates.look\n")}${line ? `\n@provider: ${end === "quit" ? "closed" : "ended"} -> alone` : ""}`,
+          });
+          const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
+          const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
+          const board = yield* provider(f, there.room);
+          const typed = "mine with { provider: @board } as tracker";
+          const at = { path: here.path };
+          let log: To | undefined;
+          if (first) {
+            yield* f.tracker(board, "first", at);
+            const waiting = yield* f.stopAt({
+              at: "send",
+              side: "before",
+              of: yield* f.flowIn(here.room),
+            });
+            expect((yield* f.type(typed, { board }, at))._tag).toBe("accepted");
+            yield* waiting;
+          } else {
+            log = yield* f.child((yield* f.start(typed, { board }, at)).id, 1, here.room);
+            yield* f.still;
+          }
+          yield* f.grant(there.room, "user", f.them, "Delete");
+          yield* f.tell(board.to, "synced", 77, f.owner);
+          yield* f.spoke(board.to, 1);
+          if (end === "stop") yield* f.stop(board.to.name);
+          if (end === "quit") yield* f.tell(board.to, "quit", 0, f.owner);
+          if (end === "restarts") yield* f.crash(board.to, f.owner);
+          else if (end !== "nothing") yield* f.ended(board.to);
+          if (first) yield* f.revive;
+          const job = yield* f.last;
+          yield* f.still;
+          // A provider that lives sets no limit to this wait, so one that does not sets none either.
+          yield* TestClock.adjust(minutes(16));
+          yield* f.still;
+          expect(yield* f.over(job)).toBe(false);
+          expect(yield* f.emitted(job)).toEqual([]);
+          expect(yield* f.reasons(job)).not.toContain("Binding");
+          if (first) expect(yield* f.children(job)).toEqual([]);
+          else expect(yield* f.inbox(log!, job)).toEqual([]);
+          yield* f.grant(there.room, "user", f.them);
+          // A script whose start was set aside starts with the next input.
+          if (first) yield* f.tell(job, "look", 3);
+          if (end === "restarts") yield* f.restart(board.to);
+          const lost = !line && (end === "stop" || end === "quit");
+          if (lost) yield* f.ended(job);
+          else yield* f.still;
+          expect(yield* f.over(job)).toBe(lost);
+          if (lost) expect(yield* f.reasons(job)).toContain("BindingLost");
+          if (lost && first) return expect(yield* f.children(job)).toEqual([]);
+          log ??= yield* f.child(job.id, 1, here.room);
+          expect((yield* f.inbox(log, job))[0]).toEqual(["confirm", 77]);
+          const over = end === "stop" || end === "quit";
+          expect(yield* f.emitted(job)).toEqual(over && line ? ["alone"] : []);
+        }).pipe(Effect.scoped),
+      times,
+    );
+
+// B10. Plant: go on in a turn whose person lost the script's room after the turn had asked for it.
+it.effect.prop(
+  "B10 property: a script whose person loses use of its room in the middle of a turn keeps the provider's word for when use is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
+      const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
+      const board = yield* provider(f, there.room);
+      const ends = yield* f.tracker(board, "tracker", { path: here.path });
+      yield* f.still;
+      // The look that finds the word asks too, before the turn does.
+      const look = yield* f.stopAt({ at: "right", side: "after", of: there.room });
+      yield* f.tell(board.to, "synced", 1, f.owner);
+      yield* look;
+      yield* f.go;
+      const turn = yield* f.stopAt({ at: "right", side: "after", of: there.room });
+      yield* turn;
+      yield* f.grant(here.room, "user", f.them, "Delete");
+      yield* f.go;
+      yield* f.still;
+      expect(yield* f.saves(ends.job)).toEqual([]);
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([]);
+      yield* f.grant(here.room, "user", f.them);
+      yield* f.still;
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 1]]);
+    }).pipe(Effect.scoped),
+  times,
+);
 
 // B10. Plant: ask for the provider's room only at the moment a chosen word leaves.
 for (const lost of ["script", "provider"] as const)

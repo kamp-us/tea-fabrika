@@ -145,7 +145,7 @@ export const programs = () => {
  * another), or after a room has read what it needs to answer a typed line.
  */
 export type Point = {
-  readonly at: "step" | "send" | "record" | "survey";
+  readonly at: "step" | "send" | "record" | "survey" | "right";
   readonly side: "before" | "after";
   readonly of: string;
 };
@@ -304,6 +304,9 @@ export const world = Effect.fnUntraced(function* (
               );
           }),
       },
+      // `of` is the room. A host that stops here has just read whether somebody may use it.
+      verify: (metadata, room) =>
+        Effect.tap(host.verify(metadata, room), () => pass("right", "after", room)),
       dispatch: (issuer, action, ...rest) =>
         around("send", issuer + ">" + action.to.id, host.dispatch(issuer, action, ...rest)),
     }),
@@ -618,9 +621,9 @@ export const world = Effect.fnUntraced(function* (
         approve(tx, holder, row);
       }),
     /** Break a provider, and wait until it is away. */
-    crash: Effect.fnUntraced(function* (to: To) {
+    crash: Effect.fnUntraced(function* (to: To, by?: Chain) {
       made.crashing.on = true;
-      yield* tell(to, "crash");
+      yield* tell(to, "crash", 0, by);
       yield* comes(
         "the crash of " + to.name,
         ledger

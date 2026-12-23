@@ -11,6 +11,7 @@ import {
   type Point,
   round,
   sync,
+  type To,
   type World,
   world,
 } from "./BorrowedLines.test-support.ts";
@@ -356,6 +357,71 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   times,
 );
+
+// B7. Plants: look only for a line on `ended`; or look at the lines of one role only.
+for (const [end, role, word, taken] of [
+  ["stop", "x", "ended", true],
+  ["last word", "x", "closed", true],
+  ["stop", "y", "ended", true],
+  ["last word", "y", "closed", true],
+  ["stop", "x", "closed", false],
+  ["last word", "x", "ended", false],
+] as const)
+  it.effect.prop(
+    `B7 property: a provider's ${end} means the same before the script's first turn as after it, ${taken ? "and goes" : "and the script ends, with no step started before it,"} where its only line for an end is @${role}: ${word}`,
+    draws,
+    (draw) =>
+      Effect.forEach(
+        [true, false],
+        (early) =>
+          Effect.gen(function* () {
+            const f = yield* world(
+              draw,
+              {
+                last: `from ./tickets use sync_log
+use @x
+${role === "y" ? "use @y\n" : ""}sync_log as log
+@x: synced -> @log.confirm
+@${role}: ${word} -> alone`,
+              },
+              [],
+              { x: "provider", y: "provider", provider: "provider" },
+            );
+            const a = yield* f.serve("a", "provider");
+            const line = `last with { x: @a${role === "y" ? ", y: @a" : ""} } as job`;
+            let log: To | undefined;
+            if (early) {
+              yield* f.tracker(a, "first");
+              const there = yield* f.stopAt({ at: "send", side: "before", of: yield* f.room });
+              expect((yield* f.type(line, { a }))._tag).toBe("accepted");
+              yield* there;
+            } else {
+              log = yield* f.child((yield* f.start(line, { a })).id, 0);
+              yield* f.still;
+            }
+            yield* f.tell(a.to, "synced", 5);
+            yield* f.spoke(a.to, 1);
+            if (!early) yield* f.still;
+            if (end === "stop") yield* f.stop(a.to.name);
+            else yield* f.tell(a.to, "quit");
+            yield* f.ended(a.to);
+            if (early) yield* f.revive;
+            const job = yield* f.last;
+            if (taken) yield* f.still;
+            else yield* f.ended(job);
+            expect(yield* f.over(job)).toBe(!taken);
+            const alone = (yield* f.emitted(job)).filter((name) => name === "alone");
+            expect(alone).toHaveLength(taken ? 1 : 0);
+            if (!taken) expect(yield* f.reasons(job)).toContain("BindingLost");
+            // With no line for the end, a script that comes too late starts nothing and handles nothing.
+            if (!taken && early) return expect(yield* f.children(job)).toEqual([]);
+            log ??= yield* f.child(job.id, 0);
+            expect(yield* f.inbox(log, job)).toEqual([["confirm", 5]]);
+          }).pipe(Effect.scoped),
+        { discard: true },
+      ),
+    times,
+  );
 
 /** When a provider breaks, it is away this long. */
 const away = [minutes(2), minutes(2)];

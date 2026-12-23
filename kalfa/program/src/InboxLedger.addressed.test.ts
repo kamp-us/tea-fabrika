@@ -63,61 +63,72 @@ it.effect.prop(
   check(6),
 );
 
-// Plants: refuse all mail for a kept name; or let in mail that is not addressed to the kept start.
+// Plants: refuse all mail for a kept name; let in mail that is not addressed to the kept start; or do not ask whether the name is kept.
 it.effect.prop(
-  "S9 property: a name kept after its last restart takes only mail addressed to that start, until a person ends it",
+  "S9 property: a name kept after its last restart takes only mail addressed to that start, until a person ends it. One that may not be kept takes none",
   draw,
   ({ drawn, n }) =>
-    Effect.gen(function* () {
-      const ledger = yield* admittingLedger;
-      const name = Process.Name.make(drawn);
-      const id = Process.Id.make(crypto.randomUUID());
-      const life = { id, process: name, program: "p", place: "here", journal: name + "#" + id };
-      const parent = { process: "root", id: crypto.randomUUID(), pid: "root" };
-      let count = 0;
-      const fact = (type: string, body: object) =>
-        ledger.append("processes/" + name, EntryId.make("fact" + count++), {
-          type,
-          body: { _tag: type, ...body },
-        });
-      const mail = (to: string, type = "addressed") =>
-        ledger
-          .append("inbox/" + name, EntryId.make("mail" + count++), {
-            type,
-            body: {
-              to: { name, id: to, room: "r", computer: "here" },
-              send: { issuer: parent.id, local: "mail" + count },
-              senders: [{}],
-              message: n,
-            },
-          })
-          .pipe(
-            Effect.result,
-            Effect.map((kept) =>
-              Result.isSuccess(kept) ? "kept" : "reason" in kept.failure && kept.failure.reason,
-            ),
-          );
-      yield* fact("starting", {
-        ...life,
-        parent,
-        shutdown: 1,
-        request: JSON.stringify([parent.id, "start"]),
-        role: "root",
-        room: "r",
-        version: "v",
-        waits: [],
-      });
-      yield* fact("started", { ...life, pid: "p1", parent });
-      const local = { _tag: "stop", id, version: "v", restarts: 0, at: 1 };
-      const reason = { _tag: "defect", class: "Bad" };
-      yield* fact("exited", { pid: "p1", down: true, reason, local });
-      expect(yield* mail(id)).toBe("down");
-      yield* fact("ended", { pid: "p1" });
-      expect(yield* mail(id)).toBe("kept");
-      expect(yield* mail(crypto.randomUUID())).toBe("no process");
-      expect(yield* mail(id, "message")).toBe("no process");
-      yield* fact("stopping", { process: name, id, operation: "stop" });
-      expect(yield* mail(id)).toBe("no process");
-    }).pipe(Effect.scoped),
+    Effect.forEach(
+      [["root", "stopping"], ["root", "closing"], ["flow"]],
+      ([role, over]) =>
+        Effect.gen(function* () {
+          const ledger = yield* admittingLedger;
+          const name = Process.Name.make(drawn);
+          const id = Process.Id.make(crypto.randomUUID());
+          const life = { id, process: name, program: "p", place: "here", journal: name + "#" + id };
+          const parent = { process: "root", id: crypto.randomUUID(), pid: "root" };
+          let count = 0;
+          const fact = (type: string, body: object) =>
+            ledger.append("processes/" + name, EntryId.make("fact" + count++), {
+              type,
+              body: { _tag: type, ...body },
+            });
+          const mail = (to: string, type = "addressed") =>
+            ledger
+              .append("inbox/" + name, EntryId.make("mail" + count++), {
+                type,
+                body: {
+                  to: { name, id: to, room: "r", computer: "here" },
+                  send: { issuer: parent.id, local: "mail" + count },
+                  senders: [{}],
+                  message: n,
+                },
+              })
+              .pipe(
+                Effect.result,
+                Effect.map((kept) =>
+                  Result.isSuccess(kept) ? "kept" : "reason" in kept.failure && kept.failure.reason,
+                ),
+              );
+          yield* fact("starting", {
+            ...life,
+            parent,
+            shutdown: 1,
+            request: JSON.stringify([parent.id, "start"]),
+            role,
+            room: "r",
+            version: "v",
+            // Only a root start may have waits.
+            ...(over && { waits: [] }),
+          });
+          yield* fact("started", { ...life, pid: "p1", parent });
+          const local = { _tag: "stop", id, version: "v", restarts: 0, at: 1 };
+          const reason = { _tag: "defect", class: "Bad" };
+          yield* fact("exited", { pid: "p1", down: true, reason, ...(over && { local }) });
+          expect(yield* mail(id)).toBe("down");
+          yield* fact("ended", { pid: "p1" });
+          expect(yield* mail(id)).toBe(over ? "kept" : "no process");
+          expect(yield* mail(crypto.randomUUID())).toBe("no process");
+          expect(yield* mail(id, "message")).toBe("no process");
+          if (!over) return;
+          yield* fact(over, {
+            process: name,
+            id,
+            ...(over === "stopping" && { operation: "stop" }),
+          });
+          expect(yield* mail(id)).toBe("no process");
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
   check(6),
 );
