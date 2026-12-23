@@ -96,8 +96,14 @@ const { _tag: _failure, ...failing } = record_failure.fields;
 export const declaration = Program.make("sync_log", {
   args: {},
   inputs: {
-    confirm: Schema.Struct(confirming).annotate({ actions: ["sync_log"] }),
-    record_failure: Schema.Struct(failing).annotate({ actions: ["sync_log"] }),
+    confirm: Schema.Struct(confirming).annotate({
+      actions: ["sync_log"],
+      description: "Record that a ticket is synced.",
+    }),
+    record_failure: Schema.Struct(failing).annotate({
+      actions: ["sync_log"],
+      description: "Record that a ticket could not be synced.",
+    }),
   },
   events,
   outputs: {},
