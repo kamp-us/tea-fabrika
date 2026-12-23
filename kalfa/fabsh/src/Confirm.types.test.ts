@@ -34,7 +34,7 @@ it("CF4 type: a question that may be on the screen is never read as none", () =>
   expectTypeOf<Stamp["_tag"]>().toEqualTypeOf<"full" | "unsure" | "none">();
   type At<Tag> = Extract<Stamp, { _tag: Tag }>;
   expectTypeOf<At<"full">["shown"]>().toEqualTypeOf<Shown>();
-  // It names the question, so it cannot pass for a pane without one. It is not `Shown`, so it confirms nothing.
-  expectTypeOf<At<"unsure">["question"]>().toEqualTypeOf<Offer>();
+  // It names what may be there, so it cannot pass for a pane without one. It is not `Shown`, so it confirms nothing.
+  expectTypeOf<At<"unsure">["questions"]>().toEqualTypeOf<readonly [Offer, ...Offer[]]>();
   expectTypeOf<At<"none">>().toEqualTypeOf<{ readonly _tag: "none" }>();
 });

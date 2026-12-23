@@ -108,6 +108,8 @@ export const open = Effect.fnUntraced(function* (
     size = small,
     /** What each frame waits for before its bytes reach the screen. */
     write = Effect.void,
+    /** What each frame waits for after its bytes reached the screen. */
+    written = Effect.void,
   }: {
     label?: string;
     destination?: string;
@@ -116,6 +118,7 @@ export const open = Effect.fnUntraced(function* (
     canColor?: boolean;
     size?: Terminal.Size;
     write?: Effect.Effect<void>;
+    written?: Effect.Effect<void>;
   } = {},
   options: Parameters<typeof runWithCompletion>[0]["preferences"] | Submit = {},
   offers?:
@@ -151,6 +154,7 @@ export const open = Effect.fnUntraced(function* (
         yield* write;
         output.push(frame);
         yield* Queue.offer(frames, frame);
+        yield* written;
       }),
   });
   const fiber = yield* runWithCompletion(

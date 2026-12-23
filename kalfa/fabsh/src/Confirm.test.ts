@@ -19,7 +19,7 @@ const Move = Schema.Struct({
     ...(["raced", "raced", "raced"] as const),
     ...(["stop", "stop", "grows", "over", "stuck", "stuck", "unstuck"] as const),
     ...(["narrow", "short", "wide", "wide", "squeeze", "wake", "close"] as const),
-    ...(["holdRead", "holdSend", "holdReply", "holdWrite", "drop"] as const),
+    ...(["holdRead", "holdSend", "holdReply", "holdWrite", "holdWritten", "drop"] as const),
     ...(["release", "release", "release", "one", "one"] as const),
   ]),
   n: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 39 })),
@@ -28,6 +28,15 @@ type Move = typeof Move.Type;
 const moves = Arbitrary.schema(
   Schema.Array(Move).check(Schema.isMinLength(5), Schema.isMaxLength(40)),
 );
+/** What stands still for a whole play: every frame, before or after its bytes, and every read and send. Each move lets a few go on. */
+const Pace = Schema.Struct({
+  frame: Schema.Literals(["", "write", "written"]),
+  read: Schema.Boolean,
+  send: Schema.Boolean,
+  /** Whether the host can check a notice again. A prompt draws its questions later there. */
+  notices: Schema.Boolean,
+});
+const paces = Arbitrary.schema(Pace);
 const list = (...names: readonly (Move["name"] | readonly [Move["name"], number])[]) =>
   names.map((name): Move =>
     typeof name === "string" ? { name, n: 0 } : { name: name[0], n: name[1] },
@@ -78,6 +87,9 @@ const ending = ({ n, face, action, version }: Ending): Question => ({
 const ends = [
   ...(["script", "stop", "kill", "restart"] as const),
   ...(["late", "changed", "blocked", "small", "again", "moved"] as const),
+  // Plays in which a key came while a frame was held, one frame or several, also behind a slow read and a slow send.
+  ...(["key in a frame", "keys in frames", "key in a frame and a read"] as const),
+  ...(["key in a frame and a send", "key in a frame that can be seen"] as const),
 ];
 const reached = new Map<(typeof ends)[number], number>();
 const tally = (name: (typeof ends)[number]) => reached.set(name, (reached.get(name) ?? 0) + 1);
@@ -85,7 +97,10 @@ const quiet = Effect.repeat(Effect.yieldNow, { times: 60 });
 const wide = { columns: 100, rows: 16 };
 
 /** Play these moves into a real prompt, over a project that knows nothing about the prompt, and check every message that leaves. */
-const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
+const play = Effect.fnUntraced(function* (
+  moves: readonly Move[],
+  { more = true, pace }: { more?: boolean; pace?: typeof Pace.Type } = {},
+) {
   let serial = 0;
   let asked: Asked[] = [];
   let stops: Ending[] = [];
@@ -99,11 +114,32 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
   let returned: { words: string; at: number }[] = [];
   let log = "";
   const gates = new Map<string, Deferred.Deferred<void>>();
+  /** What stands still right now, each with its own number. */
+  const still = new Map<string, number>();
+  let waits = 0;
   const wait = (at: string) =>
     Effect.suspend(() => {
       const gate = gates.get(at);
-      return gate ? Deferred.await(gate) : Effect.void;
+      if (!gate) return Effect.void;
+      still.set(at, ++waits);
+      return Effect.ensuring(
+        Deferred.await(gate),
+        Effect.sync(() => still.delete(at)),
+      );
     });
+  const slow = new Set<(typeof ends)[number]>();
+  const keyed = new Set<number>();
+  const send = (...keys: Parameters<typeof s.send>) => {
+    const frame = still.get("write") ?? still.get("written");
+    if (frame !== undefined) {
+      keyed.add(frame);
+      slow.add(keyed.size > 1 ? "keys in frames" : "key in a frame");
+      if (still.has("written")) slow.add("key in a frame that can be seen");
+      if (still.has("read")) slow.add("key in a frame and a read");
+      if (still.has("send")) slow.add("key in a frame and a send");
+    }
+    return s.send(...keys);
+  };
   // What stood on the screen at each Enter that can still lead to a message.
   let pressed: { frame: string; known: ReadonlySet<string> }[] = [];
   let size = wide;
@@ -252,14 +288,14 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
   const start = Effect.suspend(() =>
     open(
       submit,
-      { size, write: wait("write") },
+      { size, write: wait("write"), written: wait("written") },
       refresh,
       Effect.gen(function* () {
         yield* wait("read");
         know();
         return [...stops.map((q) => ({ ...ending(q), kind: "job" as const })), ...restart()];
       }),
-      { readNotices: Effect.succeed([]), look },
+      { ...(pace?.notices === false ? {} : { readNotices: Effect.succeed([]) }), look },
     ),
   );
   s = yield* start;
@@ -269,11 +305,11 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
     screen.resize(size);
     return s.resize(size);
   };
-  const press = (...before: Parameters<typeof s.send>) => {
+  const press = (...before: Parameters<typeof send>) => {
     const frame = seen();
     if (frame.includes("Enlarge")) tally("small");
     pressed.push({ frame, known: new Set(facts.keys()) });
-    return s.send(...before, enter);
+    return send(...before, enter);
   };
   const release = Effect.suspend(() => {
     const held = [...gates.values()];
@@ -292,12 +328,31 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
     settled.set(q.n, "noor answered.");
     asked = asked.filter((other) => other !== q);
   };
-  const paste = (line = "@t7 fix") => s.send(clear, type(`${line} --notes "mine${++words}"`));
+  const paste = (line = "@t7 fix") => send(clear, type(`${line} --notes "mine${++words}"`));
   opens("@t7 fix", 0);
   yield* paste();
   yield* press();
   yield* quiet;
-  for (const { name, n } of [...moves, ...(more ? list("release", "wide", "enter") : [])]) {
+  /** Let one go on, and hold the next. */
+  const step = Effect.fnUntraced(function* (at: string) {
+    const gate = gates.get(at);
+    gates.delete(at);
+    yield* hold(at);
+    if (gate) yield* Deferred.succeed(gate, undefined);
+    yield* quiet;
+  });
+  const held = [
+    ...(pace?.frame ? [pace.frame] : []),
+    ...(pace?.read ? ["read"] : []),
+    ...(pace?.send ? ["send"] : []),
+  ];
+  const all = [...moves, ...(more ? list("release", "wide", "enter") : [])];
+  for (const [i, { name, n }] of all.entries()) {
+    if (i < moves.length)
+      for (const [j, at] of held.entries()) {
+        yield* hold(at);
+        for (let go = (n >> j) % 3; go > 0; go--) yield* step(at);
+      }
     know();
     const q = asked[n % Math.max(1, asked.length)];
     if (name === "stop" || (name === "raced" && !stops.length && n % 3 === 0)) {
@@ -309,7 +364,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
       });
       yield* s.show({ invalidate: true });
       yield* quiet;
-      yield* s.send(clear, tab);
+      yield* send(clear, tab);
     }
     const stop = stops[n % Math.max(1, stops.length)];
     if (name === "enter") yield* press();
@@ -318,14 +373,14 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
         yield* press();
         yield* quiet;
       }
-    else if (name === "tab") yield* s.send(tab);
-    else if (name === "back") yield* s.send(back);
+    else if (name === "tab") yield* send(tab);
+    else if (name === "back") yield* send(back);
     // Both keys at once, so the Enter is pressed on the frame before the Tab.
     else if (name === "quick") yield* press(tab);
     else if (name === "paste") yield* paste(q?.line);
-    else if (name === "type") yield* s.send(type(" "));
-    else if (name === "erase") yield* s.send(key("backspace"));
-    else if (name === "escape") yield* s.send(escape);
+    else if (name === "type") yield* send(type(" "));
+    else if (name === "erase") yield* send(key("backspace"));
+    else if (name === "escape") yield* send(escape);
     else if (name === "won" && q) wins(q);
     else if (name === "cost" && q) q.version++;
     else if (name === "payer" && q) q.payer = !q.payer;
@@ -334,7 +389,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
     else if (name === "opens") opens(n % 2 ? "@t7 fix" : "@t8 raise", n);
     else if (name === "raced") {
       // The facts change, or somebody else wins, after the last look and before the project reads the answer.
-      if (stop) yield* s.send(clear, tab);
+      if (stop) yield* send(clear, tab);
       yield* quiet;
       yield* hold("send");
       yield* press();
@@ -352,7 +407,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
       stuck = ++serial;
       yield* s.show({ invalidate: true });
       yield* quiet;
-      yield* s.send(clear, n % 2 ? tab : type(restarts[(n / 2) % restarts.length]!));
+      yield* send(clear, n % 2 ? tab : type(restarts[(n / 2) % restarts.length]!));
     } else if (name === "unstuck") stuck = undefined;
     else if (name === "narrow") yield* resize({ columns: 20 + (n % 20), rows: n % 3 ? 16 : 7 });
     else if (name === "short") yield* resize({ columns: 100, rows: 2 + (n % 4) });
@@ -365,6 +420,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
     else if (name === "holdSend") yield* hold("send");
     else if (name === "holdReply") yield* hold("reply");
     else if (name === "holdWrite") yield* hold("write");
+    else if (name === "holdWritten") yield* hold("written");
     else if (name === "drop") drop = true;
     else if (name === "wake") yield* s.show({ invalidate: true });
     else if (name === "release") yield* release;
@@ -400,6 +456,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
       yield* quiet;
     }
   }
+  for (const name of slow) tally(name);
   const text = log + strip(s.output.join(""));
   const last = seen();
   yield* Fiber.interrupt(s.fiber);
@@ -408,9 +465,9 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[], more = true) {
 
 it.effect.prop(
   "CF1 a message leaves only when the frame on the screen at its Enter showed that same question in full: a script's, its cost, stop, kill and restart",
-  { moves },
-  ({ moves }) => play(moves),
-  { arbitrary: { runs: runsFor({ fast: 60, full: 600 }) }, timeout: 60_000 },
+  { moves, pace: paces },
+  ({ moves, pace }) => play(moves, { pace }),
+  { arbitrary: { runs: runsFor({ fast: 150, full: 1000 }) }, timeout: 60_000 },
 );
 
 it("CF1 the drawn moves reached every way an Enter can end", () => {
@@ -508,6 +565,18 @@ for (const [name, moves, kinds] of cases)
     }),
   );
 
+it.effect("CF2 a line under a question that came with the frame being written", () =>
+  Effect.gen(function* () {
+    // It can be read already. The prompt has not heard that its frame is out, and somebody else answers it.
+    const before = list("escape", "holdRead", "tab", ["short", 0], "holdWritten", "wide", "won");
+    const { sent } = yield* play(
+      [...before, ...list(["one", 0], "paste", "enter", "release", "escape", "escape")],
+      { pace: { frame: "", read: false, send: false, notices: false } },
+    );
+    expect(sent).toEqual([]);
+  }),
+);
+
 it.effect("CF3 notes stay in the log when their person typed on while the answer was out", () =>
   Effect.gen(function* () {
     const { sent, text } = yield* play(
@@ -559,7 +628,7 @@ it.effect("CF3 a question that changed says which keys to press for the line tha
       [list("holdSend", "enter", "cost", "release"), changed, arrived],
       [list("holdSend", "enter", "type", "erase", "cost", "release"), arrived, changed],
     ] as const) {
-      const { last } = yield* play(moves, false);
+      const { last } = yield* play(moves, { more: false });
       expect(last).toContain("$2v");
       expect(last).toContain(says);
       expect(last).not.toContain(not);
