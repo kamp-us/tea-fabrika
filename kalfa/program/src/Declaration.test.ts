@@ -542,6 +542,19 @@ it.prop(
   check,
 );
 
+it.prop(
+  "D9 an actor's name fits only as a record that holds a non-empty name, and is shown as ActorName",
+  { name: Schema.String },
+  ({ name }) => {
+    expectTypeOf<typeof Program.ActorName.Type>().toEqualTypeOf<{ readonly name: string }>();
+    expect(Schema.is(Program.ActorName)({ name })).toBe(name !== "");
+    for (const value of [name, "scribe", "@scribe", "", {}, { name: 1 }, null, undefined])
+      expect(Schema.is(Program.ActorName)(value)).toBe(false);
+    expect(Program.ActorName.ast.annotations?.identifier).toBe("ActorName");
+  },
+  check,
+);
+
 // D10. Plants: leave out the check of a member's contract; leave the members out of what inspection shows.
 it.effect.prop(
   "D10 property: each optional member is checked and shown as a contract, and the author's own contract is kept",

@@ -7,7 +7,7 @@ import { Supervisor } from "../Supervisor.ts";
 import { Guard } from "./guard.ts";
 import { AskWait } from "./refused.ts";
 import type { Installation } from "./registry.ts";
-import { Recipient, Writer } from "./self.ts";
+import { EndOwner, Recipient, Writer } from "./self.ts";
 import { withoutStep } from "./step.ts";
 
 type Services = Context.Context<never>;
@@ -71,6 +71,6 @@ export const goesOnWith = (
   return (life) =>
     Context.merge(
       start(life),
-      Context.pick(Guard, Recipient, Scope.Scope, Writer)(life),
+      Context.pick(EndOwner, Guard, Recipient, Scope.Scope, Writer)(life),
     ) as Services;
 };

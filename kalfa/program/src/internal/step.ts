@@ -3,9 +3,10 @@ import { Cause, Context, Effect, type Exit, identity, Option, Schema, Tracer } f
 import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
 import { type Declaration, isFinal } from "./declaration.ts";
+import { refusable, Refusable } from "./guard.ts";
 import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
-import { InTool, type Self, SelfKey } from "./self.ts";
+import { InTool, type Self, SelfKey, UseKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
@@ -78,6 +79,8 @@ export class StepBuffer {
   readonly started: Array<Timer> = [];
   /** The refs this body canceled that it did not start. */
   readonly canceled = new Set<Ref>();
+  /** How often this run of the body asked for the same thing, by the request. */
+  private readonly asked = new Map<string, number>();
   /** The body's own span, read once when it begins: the link each timer it starts keeps. */
   span: Link | undefined;
 
@@ -125,6 +128,13 @@ export class StepBuffer {
         }),
       ),
     );
+  }
+
+  /** Which of this run's equal requests this one is, from 1. A body run again counts the same way. */
+  count(request: string): number {
+    const nth = (this.asked.get(request) ?? 0) + 1;
+    this.asked.set(request, nth);
+    return nth;
   }
 
   /** Keeps a started timer for the end of the body, linked to the body's span. */
@@ -274,7 +284,16 @@ const stepContext = (
 export const withoutStep = (context: Context.Context<never>): Context.Context<unknown> =>
   Context.merge(
     erased,
-    Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, Tracer.ParentSpan)(context),
+    Context.omit(
+      BufferKey,
+      Step,
+      UsesKey,
+      SelfKey,
+      InTool,
+      UseKey,
+      Refusable,
+      Tracer.ParentSpan,
+    )(context),
   );
 
 /** Runs this with these services and no others: the code of one program, called by another or by a host. */
@@ -358,7 +377,7 @@ export const runStep = (
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
-    Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
+    Effect.flatMap((message) => refusable(Effect.suspend(() => body(message, given)))),
     Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes): Ended => {

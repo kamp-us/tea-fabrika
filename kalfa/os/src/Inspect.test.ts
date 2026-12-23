@@ -86,7 +86,9 @@ const lab = Effect.fnUntraced(function* (
     const to = yield* f.run(program === deps ? "deps" : "help", program, args);
     const version = f.versions.get(program)!;
     const view = f.ledger
-      .transaction((tx) => ({ read: ProcessLedger.publications(tx, { ...to, program, version }) }))
+      .transaction((tx) => ({
+        read: ProcessLedger.publications(tx, { ...to, owner: f.root, program, version }),
+      }))
       .pipe(
         Effect.flatMap((s) => s.read),
         Effect.map(Option.getOrUndefined),
