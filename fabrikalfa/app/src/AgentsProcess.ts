@@ -14,6 +14,7 @@ import { type Cause, type Duration, Effect } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
+import { resuming } from "./AgentsResume.ts";
 import { askProject, serveAgents } from "./AgentsSocket.ts";
 
 /** What this process knows that nobody else may: every prompt, every answer and which harness ran. */
@@ -61,7 +62,7 @@ export const agentsProcess = Effect.fnUntraced(function* (
   const project = yield* askProject(other).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
-  const { provider, issue, takeUp, stopOver } = yield* Mac.makeApart(
+  const { provider, issue, takeUp, stopOver, origin, state, reopen } = yield* Mac.makeApart(
     book,
     {
       lookup: project.lookup,
@@ -89,12 +90,13 @@ export const agentsProcess = Effect.fnUntraced(function* (
   // Before anybody can ask. A request that came first would go through the whole book without it, and then a prompt that waits for
   // its session to be opened again is refused for good. It reads this book alone, and asks the project beside.
   yield* takeUp;
+  const resume = resuming({ origin, state, reopen, summoned: project.summoned });
   yield* serveAgents(
     {
       call: provider.call,
       retire: ({ start, how }) => provider.retire(start, how),
       issue: ({ origin, request }) => issue(origin, request),
-      resume: () => Effect.fail("not built yet"),
+      resume: ({ reference }) => resume(reference),
     },
     failure,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
