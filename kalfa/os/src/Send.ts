@@ -120,7 +120,7 @@ export const permitted = (
 type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
 export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
-const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+export const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,

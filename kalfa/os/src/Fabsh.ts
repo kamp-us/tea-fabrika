@@ -128,6 +128,7 @@ export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
   call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
 });
+const isProcessName = Schema.is(Process.Name);
 const faultOf = (
   code: string,
   range: Range,
@@ -338,11 +339,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     if (admission.rooms && !(yield* admission.rooms.publicActor(binding.to))) return;
     return (yield* seen(read, binding.to.room)) ? binding : undefined;
   });
-  /** What a typed `@name` means: that process, else the one the start file has under the name. */
+  /** What a typed `@name` means: that process, else the one the start file has under the name. A start that waits in the room keeps its name. */
   const typedAt = Effect.fnUntraced(function* (read: Read, name: string) {
     const actor = yield* actorAt(read, name);
-    if (actor || !admission.rooms) return actor;
-    const found = yield* admission.rooms.summonedAs(Process.Name.make(name), false);
+    if (actor || !admission.rooms || !isProcessName(name)) return actor;
+    if (yield* admission.rooms.claimed(read.room, name)) return;
+    const found = yield* admission.rooms.summonedAs(name, false);
     const process = found && "process" in found ? found.process : undefined;
     return process && (yield* seen(read, process.to.room)) ? process : undefined;
   });
@@ -365,8 +367,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const required = own.some((use) => !("need" in use));
       if (!required && own.every((use) => "need" in use && admission.rooms!.supplies(use.need)))
         continue;
-      const name = Process.Name.make(role);
-      const found = yield* admission.rooms!.summonedAs(name, required);
+      // No process can have such a name, so the start file has no line for it.
+      if (!isProcessName(role)) {
+        if (required) return { filled, refusal: refuse("unknown-actor", range) };
+        continue;
+      }
+      const found = yield* admission.rooms!.summonedAs(role, required);
       if (!found) continue;
       const room = "process" in found ? found.process.to.room : found.room;
       const taken = "lacking" in found && found.lacking.why === "name-taken";
@@ -378,7 +384,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if ("lacking" in found) return { filled, refusal: lacks(found.lacking, range) };
       const { to, ...program } = found.process;
       const says = cannotFill({ actors, uses }, role, role, { ...program, room: to.room });
-      if (says) return { filled, refusal: lacks({ name, why: "unfit", says }, range) };
+      if (says) return { filled, refusal: lacks({ name: role, why: "unfit", says }, range) };
       filled.set(role, found.process);
     }
     return { filled };

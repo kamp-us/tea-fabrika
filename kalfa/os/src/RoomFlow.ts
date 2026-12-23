@@ -9,7 +9,7 @@ import {
   type Transaction,
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Context,
   type Duration,
@@ -38,6 +38,8 @@ import {
   current as running,
   failure,
   keyOf,
+  readAddress,
+  refusals,
   deliveryOf,
   type ScriptHost,
   type SendFailed,
@@ -379,6 +381,29 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.mapError((cause) => failure("unavailable", cause)),
         Effect.catchDefect(unavailable),
       );
+  /** Whether a start accepted in this room has the name: its step holds it already, or the room has yet to answer that start. */
+  const claimed = (room: string, alias: string) =>
+    ledger
+      .transaction((tx) => {
+        const flow = choice(tx, room)?.to;
+        if (!flow) return false;
+        const { holder } = Result.getOrThrow(
+          ProcessLedger.registration(tx, stepName(flow.id, alias)),
+        );
+        if (holder) return true;
+        return Result.getOrThrow(rows(tx, InboxLedger.streamOf(flow.name))).some((row) => {
+          if (row.type !== "addressed") return false;
+          const { to, send, message } = readAddress(row.body);
+          if (to.id !== flow.id || !Input.guards.start(message) || message.alias !== alias)
+            return false;
+          const key = keyOf(send);
+          return Option.isNone(tx.get(stream, key)) && Option.isNone(tx.get(refusals, key));
+        });
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
   /** The job of this room that a start file or the host started under this name. */
   const named = Effect.fnUntraced(function* (room: string, name: typeof Process.Name.Type) {
     const to = yield* ledger
@@ -623,6 +648,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     local,
     named,
     publicActor,
+    claimed,
     summonedAs,
     supplies,
     resolve,
@@ -647,6 +673,7 @@ export type Rooms = Pick<
   | "local"
   | "named"
   | "publicActor"
+  | "claimed"
   | "summonedAs"
   | "supplies"
   | "matches"
