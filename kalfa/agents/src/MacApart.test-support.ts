@@ -35,7 +35,7 @@ export const apart = Effect.fnUntraced(function* (
     /** The questions whose answer does not arrive. */
     shut: [] as (keyof Mac.ProjectSide)[],
     /** Whether this one answer is lost: the project is away for a moment, or something of ours broke. */
-    lost: (_: Question): "away" | "a fault" | undefined => undefined,
+    lost: undefined as ((question: Question) => "away" | "a fault" | undefined) | undefined,
     /** Who stands behind a request, when a law gives each request people of its own. */
     people: undefined as ((ask: Mac.Ask, usual: People) => People) | undefined,
     /** While false, the agent's own process has not come back yet. */
@@ -55,16 +55,17 @@ export const apart = Effect.fnUntraced(function* (
     action?: Mac.Ask["action"],
   ) =>
     Effect.suspend((): Effect.Effect<A, E | typeof shut, R> => {
-      const lost = door.lost({ what, ...(action ? { action } : {}) });
+      const lost = door.lost?.({ what, ...(action ? { action } : {}) });
       if (lost === "a fault") return Effect.die(new Error("a fault of ours"));
       return lost || door.shut.some((one) => one === what) ? shut : answer;
     });
   const install: Install = Effect.fnUntraced(function* (book, host, { current, mayUse, ...local }) {
     const side = yield* Mac.projectSide({
       current: (ask) =>
-        Effect.map(current(ask.origin, ask.action), ({ refuse: _, ...usual }) =>
-          door.people ? door.people(ask, usual) : usual,
-        ),
+        Effect.map(current(ask.origin, ask.action), ({ origin, senders, owner, payer }) => {
+          const usual = { origin, senders, owner, payer };
+          return door.people ? door.people(ask, usual) : usual;
+        }),
       mayUse: (sender, origin) =>
         Effect.suspend(() => {
           door.rooms.push({ room: origin.work.room, agent: origin.work.agent });

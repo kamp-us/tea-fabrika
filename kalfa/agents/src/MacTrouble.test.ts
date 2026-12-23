@@ -149,7 +149,7 @@ it.effect.prop(
       yield* deliver;
       yield* minute;
       expect(f.door.up).toBe(false);
-      f.door.lost = () => undefined;
+      f.door.lost = undefined;
       expect(f.answers(reference)).toEqual([]);
       f.door.up = true;
       yield* minute;
