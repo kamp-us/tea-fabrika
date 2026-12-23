@@ -20,6 +20,7 @@ import {
   type Connection,
   jobOf,
   lookWith,
+  linesIn,
   type Reading,
   STREAM as listening,
   typedIn,
@@ -233,7 +234,7 @@ export function inspect(
     if (!found || !start) return [];
     const { declaration, version } = found;
     const choice = { declaration, version, registration: start.program, room: start.room! };
-    return [[alias({ id }), { ...choice, ...(job ? { paths: job.paths } : {}) }] as const];
+    return [[alias({ id }), { ...choice, ...(job ? { paths: job.lines[0].paths } : {}) }] as const];
   });
   const source = [
     ...ids.map((id) => "use @" + alias({ id })),
@@ -254,8 +255,9 @@ export function inspect(
     },
   );
 }
-/** The scripts among these steps, with the processes each one was given. */
-const jobsAt = (ids: Iterable<Id>, ends: Ends) => [...ids].flatMap((id) => ends.get(id)?.job ?? []);
+/** The scripts among these steps and behind them, with the processes each one was given. */
+const jobsAt = (ids: readonly Id[], ends: Ends) =>
+  linesIn(ids.flatMap((id) => ends.get(id)?.job ?? []));
 
 type Seen<A> = Effect.Effect<Option.Option<A>>;
 /** The newest state a script or a room's flow saved, and the turn that saved it. */
@@ -318,11 +320,16 @@ const roomLines = (flow: To, live: readonly Live[], ends: Ends): ReturnType<Read
       const edges = lines.flatMap(({ number, edge }) =>
         near.has(number) && idsOf([edge]).every((id) => ends.get(id)?.found) ? [edge] : [],
       );
-      const inspected = inspect(edges, ends);
-      if (Result.isFailure(inspected)) return [];
-      const ids = idsOf(edges);
-      const bindings = new Map(ids.map((id, i) => ["p" + i, id]));
-      return [{ paths: inspected.success.paths, bindings }, ...jobsAt(ids, ends)];
+      // Each line by itself, so one that cannot be read hides no other.
+      const read = edges.map((edge) => ({ edge, checked: inspect([edge], ends) }));
+      const known = read.flatMap(({ edge, checked }) => {
+        const bindings = new Map(idsOf([edge]).map((id, i) => ["p" + i, id]));
+        return Result.isSuccess(checked) ? [{ paths: checked.success.paths, bindings }] : [];
+      });
+      const unread = read.flatMap(({ edge, checked }) =>
+        Result.isFailure(checked) ? [edge.from.actor] : [],
+      );
+      return { read: [...known, ...jobsAt(idsOf(edges), ends)], unread };
     },
   };
 };
@@ -384,9 +391,17 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
     () => beside(tx, readingOf(room, flow, own), stepsOf(flow, edge), look),
     () => ({ jobs: [], rooms: new Map() }),
   );
-  const group = live.filter(({ number }) => near.rooms.get(flow.id)?.near.has(number));
+  const mine = live.filter(({ number }) => near.rooms.get(flow.id)?.near.has(number));
+  // One that does not pass its own check would hide what the rest does.
+  const bad = mine.filter(
+    ({ edge }) =>
+      endsOf(edge).every(({ id }) => ends.get(id)?.found) &&
+      Result.isFailure(inspect([edge], ends)),
+  );
+  const group = mine.filter((item) => !bad.includes(item));
   for (const id of near.rooms.keys()) pin(connectionsOf(id));
-  const others = [...near.jobs, ...typedIn(near, { room: flow.id })];
+  const typed = typedIn(near, { room: flow.id });
+  const others = [...linesIn(near.jobs), ...typed.read];
   const edges = [...group.map((item) => item.edge), edge];
   const { original } = registration(tx, flow);
   const program = original && room.executable(original);
@@ -460,6 +475,8 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
       const { code } = result.failure;
       return Option.some({ over, fault: code === "cycle" || code === "size" ? code : "fields" });
     }
+    const [wrong] = [...bad.map(({ edge }) => edge.from.actor), ...typed.unread];
+    if (wrong !== undefined) return Option.some({ over, fault: "unread", actor: wrong });
     const { worstCase } = result.success;
     return Option.some({ over, ...(worstCase._tag === "known" && { rounds: worstCase.rounds }) });
   });
