@@ -12,7 +12,7 @@ import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import { Journal, Process, Program } from "@kalfa/program";
-import { JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import { look } from "./ChangeReads.ts";
@@ -189,13 +189,21 @@ export const world = Effect.gen(function* () {
     id: "00000000-0000-4000-8000-000000000010",
     pid: "pid-10",
   };
-  /** One `changerequest` process for a branch. */
+  /** One `changerequest` process for a branch, or for the one it gets from its own id. Its rows name that branch, also when `args` does not. */
   const writer = Effect.fnUntraced(function* (
-    branch: string,
-    other: { readonly version?: string; readonly repository?: string } = {},
+    to: string | ((id: Id) => string),
+    other: {
+      readonly version?: string;
+      readonly repository?: string;
+      /** What it was started with, in place of the repository, the branch and the target. Null is a start that saved no arguments. */
+      readonly args?: Schema.JsonObject | null;
+    } = {},
   ) {
     const n = ++serial;
-    const id = Process.Id.make("00000000-0000-4000-a000-" + String(n).padStart(12, "0"));
+    const id = Process.Id.make(
+      String(n).padStart(8, "0") + "-0000-4000-a000-" + String(n).padStart(12, "0"),
+    );
+    const branch = typeof to === "string" ? to : to(id);
     const who = {
       name: Process.Name.make("writer" + n),
       id,
@@ -219,12 +227,22 @@ export const world = Effect.gen(function* () {
       room: s.origin.room,
       shutdown: 1,
       request: JSON.stringify([parent.id, "start" + n]),
-      args: who.args,
+      ...(other.args === null ? {} : { args: other.args ?? who.args }),
     });
     const start = (pid: typeof who.pid) => fact(ledger, who, { ...common, _tag: "started", pid });
     yield* start(who.pid);
     /** The same process under a new pid, as a restart starts it. */
-    return { ...who, rise: start(Process.Pid.make(who.pid + "-again")) };
+    /** Its first publish on a branch takes that branch for good. */
+    const claims = (branch: string) =>
+      append("os/branch-outcomes", "claimed" + ++serial, "claimed", {
+        _tag: "claimed",
+        project,
+        repository: who.args.repository,
+        branch,
+        name: who.name,
+        id,
+      });
+    return { ...who, claims, rise: start(Process.Pid.make(who.pid + "-again")) };
   });
   type Writer = Effect.Success<ReturnType<typeof writer>>;
 
@@ -254,6 +272,16 @@ export const world = Effect.gen(function* () {
         request: id,
         ...body,
       });
+    });
+    const sent = append("os/sends", id, "decision", {
+      ...claim,
+      decision: {
+        _tag: "accepted",
+        stream: InboxLedger.streamOf(to.name),
+        entry: id,
+        revision: 1,
+        position: 1,
+      },
     });
     const answered = (answer: Schema.JsonObject) =>
       saved("answered", { content: "content", answer, cause: null });
@@ -302,16 +330,21 @@ export const world = Effect.gen(function* () {
       to,
       /** Its writer is down, so it is saved as still to be accepted. */
       held: append("os/pending", id, "pending", claim),
-      accepted: append("os/sends", id, "decision", {
-        ...claim,
-        decision: {
-          _tag: "accepted",
-          stream: "inbox/" + to.name,
-          entry: id,
-          revision: 1,
-          position: 1,
-        },
-      }),
+      /** The message itself goes in the writer's inbox with it. */
+      accepted: Effect.andThen(
+        append(InboxLedger.streamOf(to.name), id, "addressed", {
+          to: claim.to,
+          send: { ...claim.send, local: id },
+          senders: claim.senders,
+          message: {
+            _tag: "propose",
+            data: { job, turn: "turn", base: root.id, commits: [root.id] },
+          },
+        }),
+        sent,
+      ),
+      /** The same without the message, which the product never saves alone. */
+      sent,
       /** Nobody took it: its writer or its sender is closed. */
       denied: append("os/sends", id, "decision", {
         ...claim,
