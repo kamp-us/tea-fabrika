@@ -4,16 +4,18 @@ import { fileURLToPath } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { source } from "@kalfa/fabrika";
+import type * as ChangeRequest from "@kalfa/fabrika/changerequest";
 import { Listing, Tree } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import type * as PlanWork from "./PlanWork.test-support.ts";
+import type * as PrepareChange from "./PrepareChange.test-support.ts";
 
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
-const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
+const { assemble, loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 
 let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
@@ -22,42 +24,48 @@ beforeAll(async () => {
   );
 });
 
+/** A project tree that holds one pack and nothing else, for reading only. */
+const treeOf = Effect.fnUntraced(function* (
+  pack: Pick<Effect.Success<ReturnType<typeof loadPack>>, "changes">,
+) {
+  const rooms = new Map([["packs", "/packs"]]);
+  const listings = new Map<string, typeof Listing.Type>();
+  for (const change of pack.changes) {
+    const { entry, parent } = change;
+    const path = rooms.get(parent);
+    if (!path) return yield* Effect.die("missing parent");
+    if (entry.kind === "room") rooms.set(entry.id, path + "/" + entry.name);
+    else expect(Schema.is(ProgramVersion)(entry.id)).toBe(true);
+    listings.set(
+      path,
+      Schema.decodeUnknownSync(Listing)({
+        read: {
+          project: "example",
+          computer: "project",
+          room: parent,
+          route: ["root", "packs", parent],
+          readers: [{ _tag: "human", id: "a" }],
+          since: 1,
+        },
+        entries: [...(listings.get(path)?.entries ?? []), entry],
+        rooms: [],
+      }),
+    );
+  }
+  const open = (path: string) => Effect.succeed(listings.get(path)!);
+  return Tree.of({
+    open,
+    resume: (read) => open(rooms.get(Schema.decodeUnknownSync(Listing.fields.read)(read).room)!),
+    check: () => Effect.die("inspection attempted use"),
+  });
+});
+
 it.effect(
   "P8 R1 V8 scenario: mounted pickup uses read_ticket and reserve, and settle verifies before it records",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const rooms = new Map([["packs", "/packs"]]);
-      const listings = new Map<string, typeof Listing.Type>();
-      for (const change of pack.changes) {
-        const { entry, parent } = change;
-        const path = rooms.get(parent);
-        if (!path) return yield* Effect.die("missing parent");
-        if (entry.kind === "room") rooms.set(entry.id, path + "/" + entry.name);
-        else expect(Schema.is(ProgramVersion)(entry.id)).toBe(true);
-        listings.set(
-          path,
-          Schema.decodeUnknownSync(Listing)({
-            read: {
-              project: "example",
-              computer: "project",
-              room: parent,
-              route: ["root", "packs", parent],
-              readers: [{ _tag: "human", id: "a" }],
-              since: 1,
-            },
-            entries: [...(listings.get(path)?.entries ?? []), entry],
-            rooms: [],
-          }),
-        );
-      }
-      const open = (path: string) => Effect.succeed(listings.get(path)!);
-      const tree = Tree.of({
-        open,
-        resume: (read) =>
-          open(rooms.get(Schema.decodeUnknownSync(Listing.fields.read)(read).room)!),
-        check: () => Effect.die("inspection attempted use"),
-      });
+      const tree = yield* treeOf(pack);
       const root = "/packs/fabrika";
       const inspect = (path: string, name: string) =>
         pack.inspect(path, name).pipe(Effect.provideService(Tree, tree));
@@ -165,6 +173,75 @@ it.effect(
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
 
+// Plants: in fabsh, compare a field that may be left out with its mark on; make `commits` a list with a check.
+it.effect("P5 scenario: a script hands an edit's list of commits to propose", () =>
+  Effect.gen(function* () {
+    const { Script }: typeof import("@kalfa/os") = load("@kalfa/os");
+    const { Program }: typeof import("@kalfa/program") = load("@kalfa/program");
+    const changerequest: typeof ChangeRequest = load(
+      fileURLToPath(new URL("changerequest.fab.ts", source)),
+    );
+    const { commits, ...rest } = changerequest.declaration.inputs.propose.fields;
+    const commit = commits.schema.value;
+    const prepared = Effect.fnUntraced(function* (list: Schema.Codec<unknown, unknown>) {
+      const editor = Program.make("editor", {
+        args: {},
+        inputs: {},
+        outputs: {},
+        events: { edited: Program.Schema.Struct({ ...rest, commits: list }) },
+        startup: { actions: [] },
+        needs: [],
+      });
+      const real = {
+        changerequest,
+        editor: {
+          declaration: editor,
+          implementation: Program.implement(editor, { inputs: {} }),
+        },
+      };
+      const made = yield* assemble("fabrika", [
+        ...Object.entries(real).map(([name, module], n) => {
+          const version = ProgramVersion.make((n + 1).toString(16).repeat(64));
+          return { path: name + ".fab.ts", version, load: Effect.succeed({ ...module, version }) };
+        }),
+        {
+          path: "land.fab",
+          bytes: new TextEncoder().encode(`from . use changerequest, editor
+
+outputs opened { change }
+
+editor as editor
+changerequest --repository example/app --branch help --target main as writer
+
+@editor: edited -> @writer.propose
+@writer: pushed -> opened!
+@writer: refused -> refused
+@writer: moved -> moved
+`),
+        },
+      ]);
+      return yield* Script.prepare(made, "/packs/fabrika", "land").pipe(
+        Effect.provideService(Tree, yield* treeOf(made)),
+        Effect.map((plan) => plan.children.map((child) => child.registration)),
+        Effect.result,
+      );
+    });
+    const steps = ["/packs/fabrika/editor", "/packs/fabrika/changerequest"];
+    // The declaration's own list, one a program made of the same commits, and one that is never empty, as an edit's is.
+    for (const list of [
+      commits.schema,
+      Program.Schema.Array(commit),
+      Program.Schema.NonEmptyArray(commit),
+    ])
+      expect(yield* prepared(list)).toMatchObject({ _tag: "Success", success: steps });
+    for (const list of [commit, Program.Schema.Array(Program.Schema.String)])
+      expect(yield* prepared(list)).toMatchObject({
+        _tag: "Failure",
+        failure: { code: "contract" },
+      });
+  }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
 const { scene }: typeof PlanWork = load("./PlanWork.test-support.ts");
 // Plants: give `plan_work` a fifth event; make its `by` text.
 it.effect(
@@ -202,5 +279,43 @@ it.effect(
       expect(ready.filter((data) => "answered" in Object(data))).toMatchObject([
         { answered: { question: f.asked[0]!.id, choice: "support" } },
       ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
+const { desk }: typeof PrepareChange = load("./PrepareChange.test-support.ts");
+// Plants: drop `inputs answer`; send `closed` to the planner. The build of the pack refuses both.
+it.effect(
+  "P0 scenario: the decided prepare_change script has its four steps, its four endings and its one input, and takes a name only as @scribe",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const f = yield* desk(dir + "/project.db", pack, {
+        ticket: "missing",
+        slot: "held",
+        owner: "kept",
+        change: "absent",
+        plan: "none",
+        turn: "ready",
+      });
+      const { children, declaration } = f.script;
+      expect(children.map((child) => child.registration)).toEqual([
+        "/packs/fabrika/work/pickup",
+        "/packs/fabrika/tickets/assign_ticket",
+        "/packs/fabrika/work/read_change_request",
+        "/packs/fabrika/work/plan",
+      ]);
+      expect(Object.keys(declaration.args)).toEqual(["ticket", "by"]);
+      expect(Object.keys(declaration.inputs)).toEqual(["answer"]);
+      expect(Object.keys(declaration.events).sort()).toEqual([
+        "delivering",
+        "open",
+        "ready",
+        "stopped",
+      ]);
+      const life = yield* f.open;
+      yield* f.start(life);
+      expect(
+        yield* life.type("prepare_change --ticket 12 --by scribe as other", "text"),
+      ).toMatchObject({ _tag: "refused" });
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
