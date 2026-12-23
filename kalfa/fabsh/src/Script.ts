@@ -8,6 +8,7 @@ import { inspectPaths, type Options, type Paths } from "./internal/paths.ts";
 import { argsOf, described, sizeOf, weightOf } from "./internal/programs.ts";
 import { read } from "./internal/read.ts";
 import {
+  actorsOf,
   connections,
   fits,
   get,
@@ -292,16 +293,7 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
       work,
     );
     spend(work, traced.length);
-    const named = new Set([
-      ...handed(starts),
-      ...nodes.flatMap((node) => {
-        if (!Line.isAnyOf(["edge"])(node)) return [];
-        const { from, to, cap } = node;
-        return [from, to, cap?.refill, cap?.otherwise].flatMap((end) =>
-          end && "actor" in end ? [end.actor.text] : [],
-        );
-      }),
-    ]);
+    const named = new Set([...handed(starts), ...nodes.flatMap(actorsOf)]);
     const found = asking(traced, defaults, named);
     const needs = new Map<string, Program.Declaration["needs"][number]>();
     const exposed = new Map(actors);
@@ -352,6 +344,7 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
     const summary = yield* inspectPaths(
       {
         declaration,
+        reading,
         handle: file.handle,
         range,
         roles,

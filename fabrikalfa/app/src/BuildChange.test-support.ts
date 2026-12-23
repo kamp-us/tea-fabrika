@@ -249,13 +249,19 @@ const sceneOf = Effect.fnUntraced(function* (
     const all = Effect.gen(function* () {
       const git = yield* on.repository;
       return {
-        publishes: yield* localPrograms(pack, at, [
-          {
-            subject: "program:fabrika/changerequest",
-            relation: "pusher",
-            object: `branches:${target.repository}/fabrikalfa/**`,
-          },
-        ]),
+        // Nobody asks it for a review.
+        publishes: yield* localPrograms(
+          pack,
+          at,
+          [
+            {
+              subject: "program:fabrika/changerequest",
+              relation: "pusher",
+              object: `branches:${target.repository}/fabrikalfa/**`,
+            },
+          ],
+          undefined,
+        ),
         edits: yield* installEdits(pack, {
           hosts: turnHosts(tickets, 100),
           builders: builders(caller),

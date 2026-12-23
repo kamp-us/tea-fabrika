@@ -701,6 +701,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
   A line on a borrowed process is checked by that process's id, together with the lines of every running job that
   shares it.
+  It is read with the program that process runs, whatever the project names for the role. A line that does not fit it is
+  refused at the start, at that line, also when the line is in a called script.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.

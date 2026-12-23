@@ -174,9 +174,9 @@ const routes = Effect.fnUntraced(function* (
   previous?: Boundary,
 ) {
   const { source, view } = owner;
-  const { start, program } = source;
+  const { start, program, lines } = source;
   const script = scriptStart(program);
-  if (!script) return;
+  if (!script || !lines) return;
   const planned = new Map<Program.DeliveryId, Proposed>();
   const passed = new Set<Program.DeliveryId>();
   const stage = Effect.fnUntraced(function* (
@@ -255,7 +255,7 @@ const routes = Effect.fnUntraced(function* (
     for (const [i, branch] of branches.entries()) {
       const target =
         "line" in branch
-          ? script.contract.routes.find(
+          ? lines.routes.find(
               (r) => r.line === branch.line && !!r.otherwise === (branch.branch === "otherwise"),
             )?.send
           : script.contract.inputs.get(trigger._tag === "input" ? trigger.input : "");
@@ -263,7 +263,7 @@ const routes = Effect.fnUntraced(function* (
       if (target && branch.branch !== "refill" && !action) return yield* unavailable();
       // A process the script's caller gave it is no part of this picture. It may be in a room this reader may not see.
       if (action && target && target.slot >= children.length) {
-        const role = script.contract.paths.roles[target.slot - children.length];
+        const role = lines.paths.roles[target.slot - children.length];
         if (!role || children.some((child) => child.id === action.to.id))
           return yield* unavailable();
         continue;

@@ -30,7 +30,7 @@ import { Digest } from "effect/crypto";
 import { Reader, readersOf, takesFrom } from "./Access.ts";
 import { pathOf } from "./AccessSetup.ts";
 import { arrival, plain, say, type Verdict } from "./Answer.ts";
-import { lend } from "./Bindings.ts";
+import { lend, standingOf } from "./Bindings.ts";
 import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
@@ -45,7 +45,7 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf } from "./Script.ts";
 import { aliasOf, type Mark, markOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
 import { namedWake, ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
@@ -56,6 +56,8 @@ import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { watcher } from "./Watcher.ts";
 import { isMention, stamped } from "./Writers.ts";
+
+export { standingOf } from "./Bindings.ts";
 
 const stream = "os/sends";
 const waiting = "os/pending";
@@ -284,19 +286,6 @@ export function current(tx: Transaction, to: Destination, held = false) {
     return undefined;
   return { holder, life, to };
 }
-
-/**
- * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
- * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
- * stopped or killed never comes back, though its host may still be closing it.
- */
-export const standingOf = (
-  { holder, life }: Pick<ReturnType<typeof resolve>, "holder" | "life">,
-  id: typeof Process.Id.Type,
-) => {
-  if (holder?.id !== id || life.closing || life.stopping) return "gone";
-  return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
-};
 
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 /** Decide a typed line by the question that waits at its input. Undefined when none does, and the line is an ordinary send. */
@@ -983,9 +972,13 @@ export function commands(
     executable: Object.assign((start: ProcessLedger.Starting) => executable?.(start), {
       given: (program: object) => executable?.given(program) ?? Context.empty(),
     }),
-    contractOf: (program) => scriptStart(program)?.contract,
+    contractOf,
     standingOf,
-    linesOf: (tx, flow) => rooms?.linesOf(tx, flow) ?? { lines: [], connections: () => [] },
+    linesOf: (tx, flow, look) =>
+      rooms?.linesOf(tx, flow, look) ?? {
+        lines: [],
+        connections: () => ({ read: [], unread: false }),
+      },
   };
   const watches = watcher(ledger);
   /**

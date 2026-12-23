@@ -11,11 +11,11 @@ const commit = Schema.Struct({ commit: Schema.String });
 const notes = Schema.Struct({ notes: Schema.String });
 const none = Schema.Struct({});
 /** A program with a paid input, and one that only makes it say a word. */
-const board = (() => {
-  const declaration = Program.make("board", {
+const boardOf = (name: string, at: number, go: string) => {
+  const declaration = Program.make(name, {
     args: {},
     inputs: {
-      go: commit.annotate({ actions: ["turn"], description: "Start a paid turn." }),
+      go: commit.annotate({ actions: ["turn"], description: go }),
       note: commit.annotate({ actions: ["note"], description: "Write to a file." }),
       say: notes.annotate({ actions: [] }),
       end: none.annotate({ actions: [] }),
@@ -33,8 +33,11 @@ const board = (() => {
       end: () => Process.finish,
     },
   });
-  return native("board", { declaration, implementation }, version(12));
-})();
+  return native(name, { declaration, implementation }, version(at));
+};
+const board = boardOf("board", 12, "Start a paid turn.");
+/** Another program that takes and says the same. */
+const second = boardOf("second", 13, "Start a turn on another machine.");
 /** A script that others borrow. It has a paid step, and says what that one says. */
 const box = `from . use board
 inputs go deep.go
@@ -445,6 +448,62 @@ it.effect.prop(
       expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
       yield* f.quiet;
       expect(yield* f.inbox(to)).toEqual([[f.owner, "rename the flag"]]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plants: name what a borrowed process can do by the program that the script was loaded with; or read no question of a job while a program it was
+// given is away.
+it.effect.prop(
+  "Q5 a question of a job that was given another program than its project names says what that one does, waits while that one is away, and its answer goes on through it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const absent: { program?: string } = {};
+      const f = yield* answers(draw, {
+        absent,
+        files: {
+          land: sends.replace("board, box", "board, second, box"),
+          box,
+          other,
+          writes: writes(),
+        },
+        extra: [board, second],
+        authority: costs(ada20).authority,
+        lend: { provider: { program: "board" }, other: { program: "second" } },
+      });
+      const { ada } = f;
+      const own = yield* f.begin("land", "t8", { given: " with { provider: @my_other }" });
+      const line = '@t8 fix --notes "rename the flag"';
+      yield* f.report(own, 1, "failed", "c4");
+      const asked = yield* ada.question(line);
+      expect(asked.details.slice(3)).toEqual([
+        "ada pays · $20",
+        "builder may push a commit.",
+        "provider may start a turn on another machine.",
+        "deliver may queue this commit for merge.",
+      ]);
+      // While that program is away the question stays, says so, and nothing is sent.
+      const rows = f.ledger.transaction((tx) => tx.head("os/sends").position);
+      yield* f.quiet;
+      const before = yield* rows;
+      absent.program = "/packs/sample/second";
+      const why =
+        "The version of provider this job uses is not installed, so @t8 fix cannot be answered.";
+      const away = yield* ada.question(line);
+      expect(away.details.slice(3)).toEqual([why]);
+      for (const id of [asked.id, away.id])
+        expect((yield* ada.answer(line, id))._tag).toBe("confirmationRequired");
+      yield* f.quiet;
+      expect([yield* rows, f.calls, (yield* f.rows).length]).toEqual([before, [], 0]);
+      delete absent.program;
+      expect((yield* ada.answer(line, asked.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+      expect(yield* f.latest(own)).toMatchObject({ questions: [] });
+      // The job on the program that its project names asks for itself.
+      yield* f.report(f.to, 1, "failed", "c4");
+      expect((yield* ada.question(fix)).details).toContain("provider may start a paid turn.");
     }).pipe(Effect.scoped),
   times,
 );
