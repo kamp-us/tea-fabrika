@@ -19,14 +19,14 @@ const host = Local.layer({
 
 | Export           | Is                                                                                                                                                                                                                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layer(options)` | `Layer<CodeHost \| CommitWriter \| OpenWriter \| PostCheckWriter \| QueueWriter \| PatchSets \| Queue \| RefRules \| Reviews, HostUnavailable \| HostUnreadable>`.                                                                                                                         |
+| `layer(options)` | `Layer<CodeHost \| CommitWriter \| OpenWriter \| PostCheckWriter \| QueueWriter \| WithdrawWriter \| PatchSets \| Queue \| RefRules \| Reviews, HostUnavailable \| HostUnreadable>`.                                                                                                       |
 | `Database`       | A synchronous SQLite the app owns: `run(query, params)` and `transaction(body)`. `@kalfa/ledger/sqlite`'s `fromNodeSqlite` fits it.                                                                                                                                                        |
 | `Options`        | `database`, `repositories` (each `Repository` by its path), `writer` (the account every write is made as) and `settings`: the core's values and `pollInterval`.                                                                                                                            |
 | `pollInterval`   | The setting `codehost.local.poll-interval`: how long a watch waits before it reads again. Duration text, `1 second` unless set.                                                                                                                                                            |
 | `PatchSet`       | One patch set: its `number` and its `commit`.                                                                                                                                                                                                                                              |
 | `PatchSetNumber` | Schema for a patch set's number: a whole number above 0.                                                                                                                                                                                                                                   |
 | `PatchSets`      | The service whose `read(id)` answers a change request's patch sets, oldest first, or none when the host has no such change request.                                                                                                                                                        |
-| `Queue`          | The service of [the queue](#the-queue): `read(id)`, `merged(id)` and `merge(repository)`, the stand-in for the host's own merge.                                                                                                                                                           |
+| `Queue`          | The service of [the queue](#the-queue): `read(id)`, `merged(id)`, `withdrawn(id)` and `merge(repository)`, the stand-in for the host's own merge.                                                                                                                                          |
 | `RefRules`       | The service whose `read(repository, target)` answers a target branch's [`RefRule`](values.md#refrule), or none, and whose `set(repository, target, rule)` puts one in place of the one before.                                                                                             |
 | `Reviews`        | The service whose `add(id, review, request)` adds a person's review at one of the change request's patch set commits, once for each `request`, whose `saved(request)` answers what a request asked for, or none, and whose `dismiss(id, reviewer)` takes back all of an account's answers. |
 
@@ -53,7 +53,8 @@ A request to add a review is a row of `review_requests(request, row)`, the row h
 and its review. It is written with the review, and `Reviews.dismiss` leaves it.
 
 A target branch's rule is a row of `ref_rules(repository, branch, row)`, and a queue entry one of
-`queue_entries(position, request, repository, number, row)`, with the terms its ask came with. A merged entry stays.
+`queue_entries(position, request, repository, number, row)`, with the terms its ask came with. A merged entry stays, and
+so does one that was taken out, with who did it and under which request.
 
 The tables are made in an untouched file. A row that does not decode, holds a field it should not, or names another
 key reads as `HostUnreadable`, never as absence. So does a name under `refs/changes/<number>/` that is no whole number
@@ -114,6 +115,18 @@ running: the app calls `Queue.merge(repository)`.
   judge again. When it does not, the next `merge` judges again and may merge nothing. No ref holds the saved commit until
   the target branch moves, so a cleanup or a power cut can take it. Then the target branch cannot hold it either, and the
   next `merge` judges again and makes a new one. A failure from the move on is `WriteMayHaveApplied`.
+- **Taking an entry out** follows the [withdraw rule](Write.md#the-withdraw-rule). One that waits is out at once. When its
+  merge commit is saved, the Git move may be running, and it can outlive the process that started it. So the ask is
+  only noted, and the next `Queue.merge` settles it:
+  - The target branch holds the commit: it is merged.
+  - The target branch has moved on without it: it is out. The move starts from the commit it saw, so it can no longer
+    land.
+  - The target branch stands where it stood: the entry goes on, and merges if it still may. If it may not, the ask stays
+    `Pending` until the target branch moves.
+- **`Queue.withdrawn(id)`** answers every entry of the change request that was taken out, each with its account and
+  request, or none when nobody knows them.
+- A host from before entries could be taken out cannot read such a row. It fails `HostUnreadable` and merges nothing in
+  that repository, so it never merges what was taken out.
 - **`Queue.read(id)`** answers the entry that waits, or none.
 - **`Queue.merged(id)`** answers the entry the change request was merged from. A `Merged` change request holds the commit
   it was merged as, and its `newest` commit can be a push that came as the merge ran: only the entry says which commit was

@@ -14,6 +14,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Array as Arr, Equal, Order, Schema } from "effect";
 
 import * as Author from "./Author.ts";
+import { HostAccount } from "./HostAccount.ts";
 import * as Issue from "./Issue.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
 
@@ -174,6 +175,21 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
 export class QueueEntry extends Schema.Class<QueueEntry, { readonly brand: unique symbol }>(
   "@kalfa/codehost/QueueEntry",
 )({ change: ChangeRequestId, commit: CommitId, request: Schema.NonEmptyString }) {}
+
+/**
+ * What came of asking for an entry to be taken out of the queue. `Out`: it is out and never merges, taken by `account`, which is none when
+ * the host does not say. `Merged`: it was too late, and the target branch holds the merge `as`. `Pending`: its merge is on its way and may
+ * still land, so the host settles it later; ask again to learn which it became.
+ *
+ * @category models
+ */
+export const Withdrawal = Schema.TaggedUnion({
+  Out: { account: Schema.Option(HostAccount) },
+  Pending: {},
+  Merged: { as: CommitId },
+});
+
+export type Withdrawal = typeof Withdrawal.Type;
 
 /** Issues in order: the repository path as exact text, then the number. */
 const byPathThenNumber: Order.Order<Issue.IssueId> = Order.combine(
