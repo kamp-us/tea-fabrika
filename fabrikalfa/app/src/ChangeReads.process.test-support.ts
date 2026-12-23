@@ -138,7 +138,7 @@ const packed = (repository: string) =>
     { path: "next.fab", bytes: text(next) },
   ]);
 const saved = Schema.fromJsonString(Target);
-export const Started = Schema.Struct({
+const Started = Schema.Struct({
   id: Process.Id,
   parent: Schema.Struct({ id: Process.Id }),
 });

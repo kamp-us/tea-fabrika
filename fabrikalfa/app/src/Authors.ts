@@ -6,7 +6,7 @@
 import type { RepositoryPath } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type { Repository } from "@kalfa/git/Repository";
-import type { AgentId, ProjectId } from "@kalfa/identity";
+import type { ProjectId } from "@kalfa/identity";
 import type { Ledger } from "@kalfa/ledger";
 import { Publications } from "@kalfa/os";
 import { Effect, Result } from "effect";

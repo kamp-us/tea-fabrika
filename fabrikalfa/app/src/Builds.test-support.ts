@@ -8,7 +8,7 @@ import { Array as Arr, DateTime, Effect, Option } from "effect";
 export const buildRepository = Build.Repository.make("local/try");
 const TESTS = Build.JobName.make("tests");
 /** The jobs that count, and one that does not. */
-export const TODAY = [
+const TODAY = [
   { name: Build.JobName.make("lint"), counts: true },
   { name: TESTS, counts: true },
   { name: Build.JobName.make("docs"), counts: false },

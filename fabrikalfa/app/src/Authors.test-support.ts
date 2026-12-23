@@ -78,7 +78,7 @@ interface Push {
   readonly answered?: boolean;
 }
 /** One push, as `os/branch-outcomes` keeps it. A commit without an id was sent, and no row says that it landed. */
-export const pushRows = (append: Append) => {
+const pushRows = (append: Append) => {
   let serial = 0;
   return Effect.fnUntraced(function* (
     { branch, repository, job, turn, answered = true }: Push,

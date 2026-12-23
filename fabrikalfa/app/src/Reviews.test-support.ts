@@ -25,15 +25,15 @@ import type { Asked, Said } from "./ReviewRows.ts";
 import { type Reviewers, reviewing } from "./Reviews.ts";
 import { plan, project, request } from "./Tracker.test-support.ts";
 
-export const BRANCH = "work/1";
-export const NAME = "/packs/fabrika/review";
+const BRANCH = "work/1";
+const NAME = "/packs/fabrika/review";
 /** One agent of the project, by its id, under the name it is asked by. */
 export const agents = {
   forge: agentOf("a-forge", "forge"),
   scout: agentOf("a-scout", "scout"),
   ranger: agentOf("a-ranger", "ranger"),
 } as const;
-export type AgentName = keyof typeof agents;
+type AgentName = keyof typeof agents;
 export const checkRow = (relation = "checker", object = `checks:${repository}`) =>
   Schema.decodeUnknownSync(
     BranchSettings.relationship(RepositoryPath.RepositoryPath.make(object.split(":")[1]!)),

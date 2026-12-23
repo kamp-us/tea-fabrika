@@ -49,7 +49,7 @@ import { plan, request } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 /** Where a life ends: before the prompt is sent, right after it, or once a row of this kind is saved. `never` works until it is told to stop. */
-export const Stop = Schema.Literals(["send", "sent", "verdict", "looked", "never"]);
+const Stop = Schema.Literals(["send", "sent", "verdict", "looked", "never"]);
 const Living = Schema.Struct({
   /** The first life files the ticket and starts the job. A later one only comes back. */
   first: Schema.Boolean,
@@ -59,7 +59,7 @@ const Living = Schema.Struct({
   may: Schema.Boolean,
 });
 export const Life = Schema.fromJsonString(Living);
-export const BRANCH = "fabrikalfa/tea";
+const BRANCH = "fabrikalfa/tea";
 const version = ProgramVersion.make("c".repeat(64));
 const agents = { forge: agentOf("a-forge", "forge"), scout: agentOf("a-scout", "scout") };
 

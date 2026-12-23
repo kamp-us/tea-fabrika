@@ -61,13 +61,11 @@ it.effect.prop(
   { arbitrary: { ...depth.arbitrary, runs: depth.arbitrary.runs * 40 } },
 );
 
-it.effect("V13 vector: a project's rows hold the right for its own repository only", () =>
-  Effect.gen(function* () {
-    const isRow = Schema.is(BranchSettings.relationship(repository));
-    const row = { subject: "program:fabrika/review", relation: "checker" };
-    expect(isRow({ ...row, object: "checks:shop/tea" })).toBe(true);
-    for (const object of ["checks:shop/teapot", "checks:shop", "checks:*", "queue:shop/tea"])
-      expect(isRow({ ...row, object }), object).toBe(false);
-    expect(isRow({ ...row, subject: "human:a", object: "checks:shop/tea" })).toBe(false);
-  }),
-);
+it("V13 vector: a project's rows hold the right for its own repository only", () => {
+  const isRow = Schema.is(BranchSettings.relationship(repository));
+  const row = { subject: "program:fabrika/review", relation: "checker" };
+  expect(isRow({ ...row, object: "checks:shop/tea" })).toBe(true);
+  for (const object of ["checks:shop/teapot", "checks:shop", "checks:*", "queue:shop/tea"])
+    expect(isRow({ ...row, object }), object).toBe(false);
+  expect(isRow({ ...row, subject: "human:a", object: "checks:shop/tea" })).toBe(false);
+});
