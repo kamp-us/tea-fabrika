@@ -1,4 +1,4 @@
-import { type Range, read as parse, type Reply } from "@kalfa/fabsh";
+import { type LineHost, type Range, read as parse, type Reply } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
@@ -9,6 +9,7 @@ import type { Link } from "./Connection.ts";
 import { type Fabsh, lacks } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { oversize } from "./MessageSize.ts";
+import { pauses } from "./Pause.ts";
 import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
 import type { Read } from "./Read.ts";
@@ -265,6 +266,18 @@ export function routing(settings: Settings) {
       settings.computer.messageBytes,
       sending,
     );
+  type Typed = Pick<Parameters<LineHost["Service"]["prepare"]>[0], "source" | "entry">;
+  const pausing = ({ source, entry }: Typed) => {
+    const node = parse(source, entry).nodes[0];
+    return node?._tag === "control" && (node.action === "pause" || node.action === "resume");
+  };
+  /** These say at once that they were not sent. The other lines keep waiting for an answer. */
+  const tellsOffline = (line: Typed) => {
+    const tag = parse(line.source, line.entry).nodes[0]?._tag;
+    return tag === "input" || tag === "edge" || pausing(line);
+  };
+  // Lines whose own prompt waits for the reply, or has a pause or a resume answered. It hears that answer itself.
+  const answering = new Set<EntryId>();
   const requests: Requests = {
     list: waits.list,
     cancel: waits.cancel,
@@ -537,6 +550,19 @@ export function routing(settings: Settings) {
         explanation: "The project could not accept this line.",
       },
     } as const;
+    const missing = {
+      ...fault,
+      fault: {
+        ...fault.fault,
+        code: "NoProcess",
+        explanation: "No such job in this room. Check the name and try again.",
+      },
+    } as const;
+    // The project does nothing before the laptop has its first answer, so a line that got none was not sent.
+    const offline = {
+      ...fault,
+      fault: { ...fault.fault, code: "offline", explanation: "Offline · nothing sent" },
+    } as const;
     const another = (range: Range): Reply => ({
       _tag: "refused",
       fault: {
@@ -548,21 +574,19 @@ export function routing(settings: Settings) {
     });
     const show = (value: Outcome): Reply => {
       if (value._tag === "failed" && value.reason === "unavailable") return { _tag: "pending" };
-      if (value._tag !== "controlReply" || value.reply._tag === "accepted") return fault;
+      if (value._tag === "lineRefused") {
+        const { _tag, ...why } = value;
+        return why.code === "unknown-actor"
+          ? { ...missing, fault: { ...missing.fault, range: why.range } }
+          : { _tag: "refused", fault: { ...why, related: [] } };
+      }
+      if (value._tag !== "controlReply") return fault;
       const answer = value.reply;
-      return answer._tag === "refused"
-        ? {
-            ...fault,
-            fault: {
-              ...fault.fault,
-              code: answer.reason,
-              explanation:
-                answer.reason === "NoProcess"
-                  ? "No such job in this room. Check the name and try again."
-                  : fault.fault.explanation,
-            },
-          }
-        : answer;
+      if (answer._tag === "accepted") return { ...answer, stream: pauses };
+      if (answer._tag !== "refused") return answer;
+      return answer.reason === "NoProcess"
+        ? missing
+        : { ...fault, fault: { ...fault.fault, code: answer.reason } };
     };
     const recovered = Effect.fnUntraced(function* (
       pin: (typeof Remote.Type)["line"]["pin"],
@@ -590,6 +614,8 @@ export function routing(settings: Settings) {
       return replies;
     });
     const uncertain = new Set<Program.DeliveryId>();
+    // What a pause or a resume came to, for as long as this prompt is open. One whose line was refused at once is not here.
+    const settled = new Map<EntryId, { item: typeof Remote.Type; reply: Reply }>();
     // What the project said each name a prompt imported stands for, for the launch that finds no connection.
     const known = new Map<string, Picked>();
     const picking = (...key: readonly [prompt: string, room: string, name: string]) =>
@@ -724,13 +750,26 @@ export function routing(settings: Settings) {
           if (result._tag !== "notices")
             return yield* failure(result._tag === "failed" ? result.reason : "invalid");
           const items = [...result.items];
-          for (const { item, reply } of yield* recovered(pin, false)) {
+          const now = yield* recovered(pin, false);
+          for (const found of now) {
+            if (!pausing(found.item.line) || found.reply._tag === "pending") continue;
+            if (answering.has(found.item.reference)) continue;
+            settled.set(found.item.reference, found);
+            yield* remember(found.item, "finished").pipe(Effect.mapError(unavailable));
+          }
+          const landed = [...settled.values()].filter(({ item }) =>
+            Equal.equals(item.line.pin, pin),
+          );
+          for (const { item, reply } of [...landed, ...now.filter((n) => !pausing(n.item.line))]) {
+            const node = parse(item.line.source, item.line.entry).nodes[0];
             const lines =
-              reply._tag === "refused"
-                ? [item.line.source + " · " + reply.fault.explanation]
-                : reply._tag === "ending"
-                  ? ["Ending @" + reply.name + "."]
-                  : [];
+              reply._tag === "accepted" && node?._tag === "control"
+                ? [(node.action === "resume" ? "Resumed @" : "Paused @") + node.actor.text + "."]
+                : reply._tag === "refused"
+                  ? [item.line.source + " · " + reply.fault.explanation]
+                  : reply._tag === "ending"
+                    ? ["Ending @" + reply.name + "."]
+                    : [];
             for (const text of lines)
               items.push({
                 id: JSON.stringify([item.reference, text]),
@@ -769,7 +808,8 @@ export function routing(settings: Settings) {
           if (!verify(link)) return fault;
           const { nodes } = parse(line.source, line.entry);
           const node = nodes[0];
-          if (node?._tag === "control" && (node.action === "stop" || node.action === "kill")) {
+          if (node?._tag === "control") {
+            const ends = node.action === "stop" || node.action === "kill";
             if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
             if (!pin) return fault;
             const request = Operation.cases.prepareControl.make({
@@ -782,7 +822,7 @@ export function routing(settings: Settings) {
               ...agent,
               ...(line.question ? { question: line.question } : {}),
             });
-            uncertain.add(line.id);
+            if (ends) uncertain.add(line.id);
             const answer = yield* link.exchange(request);
             if (answer._tag !== "failed") uncertain.delete(line.id);
             if (answer._tag !== "controlPrepared") return show(answer);
@@ -794,6 +834,26 @@ export function routing(settings: Settings) {
             return {
               _tag: "dispatch",
               request: { routed: { reference: answer.reference, line: request } },
+            } as const;
+          }
+          if (node?._tag === "input" || node?._tag === "edge") {
+            // These never wait on this computer, so they do not ask the way a launch does.
+            const result = yield* link.exchange({
+              _tag: "prepare",
+              keep: true,
+              prompt,
+              path,
+              line,
+              ...agent,
+            });
+            if (result._tag === "pending" || result._tag === "confirmationRequired")
+              return { _tag: result._tag };
+            if (result._tag === "lineRefused") return show(result);
+            const prepared = preparedCall(result, line);
+            if (!prepared) return fault;
+            return {
+              _tag: "dispatch",
+              request: { routed: { call: prepared.call, source: line.source } },
             } as const;
           }
           if (node?._tag === "start") return yield* launch({ prompt, path, line }, node.range, pin);
@@ -816,7 +876,13 @@ export function routing(settings: Settings) {
           return { _tag: "local" } as const;
         }).pipe(
           Effect.catchTag("ConnectionFailed", (cause) =>
-            Effect.succeed(cause.reason === "temporary" ? ({ _tag: "pending" } as const) : fault),
+            Effect.succeed(
+              cause.reason !== "temporary"
+                ? fault
+                : tellsOffline(line)
+                  ? offline
+                  : ({ _tag: "pending" } as const),
+            ),
           ),
           // A launch this computer could not save is not kept, so nothing says that it waits.
           Effect.catchTag("SendFailed", () => Effect.succeed(fault)),
@@ -832,14 +898,30 @@ export function routing(settings: Settings) {
                 child(EntryName.make(item.line.prompt), keyOf({ issuer: root, local }))
             )
               return fault;
-            yield* remember(item, "control");
-            const answer = yield* link.exchange({
-              _tag: "decideControl",
-              reference: item.reference,
-              ...agent,
-            });
-            if (answer._tag === "controlReply") yield* remember(item, "finished");
-            return show(answer);
+            let answered = false;
+            return yield* Effect.gen(function* () {
+              answering.add(item.reference);
+              yield* remember(item, "control");
+              const answer = yield* link.exchange({
+                _tag: "decideControl",
+                reference: item.reference,
+                ...agent,
+              });
+              const reply = show(answer);
+              if (answer._tag !== "controlReply") return reply;
+              answered = pausing(item.line);
+              if (answered && reply._tag === "accepted")
+                settled.set(item.reference, { item, reply });
+              yield* remember(item, "finished");
+              return reply;
+            }).pipe(
+              // A look that began before this answer may end after it, so an answered line stays marked.
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (!answered) answering.delete(item.reference);
+                }),
+              ),
+            );
           }
           const { call, source, waited } = yield* Schema.decodeUnknownEffect(
             Schema.Struct({

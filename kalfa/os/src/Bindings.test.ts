@@ -30,6 +30,16 @@ import {
 } from "./Bindings.ts";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
+import {
+  answered,
+  cross,
+  each,
+  every,
+  scene,
+  still,
+  times,
+  until,
+} from "./ProviderCalls.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { ProgramVersion } from "./version.ts";
@@ -166,7 +176,7 @@ it.effect.prop(
         (yield* ask(sibling(job.step(slots.a)), Process.Id.make(crypto.randomUUID())))._tag,
       ).toBe("waiting");
       expect((yield* ask(sibling(named.name)))._tag).toBe("waiting");
-      yield* f.registry().terminateChild(job.to.name, { id: "stop-job" });
+      yield* f.registry().terminateChild(job.to.name, { ...f.installed, id: "stop-job" });
       yield* f.released(job.step(slots.a));
       expect(yield* ask(sibling(job.step(slots.a)))).toEqual({ _tag: "waiting", role: "changes" });
     }).pipe(Effect.scoped),
@@ -245,7 +255,7 @@ it.effect.prop(
       const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
       const owned = Object.values(slots).map(job.step);
       for (const name of owned) yield* f.child(name);
-      yield* f.registry().terminateChild(job.to.name, { id: "stop-job" });
+      yield* f.registry().terminateChild(job.to.name, { ...f.installed, id: "stop-job" });
       yield* f.released(job.to.name);
       const last = yield* Effect.forEach(owned, (name) =>
         Effect.map(
@@ -469,6 +479,83 @@ it.effect.prop(
       ),
     ),
   depth,
+);
+
+// B15, moved from 3966 as O9. Plant: fail in the call while there is no provider, instead of waiting there, and the leaf sees it.
+it.effect.prop(
+  "B15 property: a leaf two scripts deep whose provider left after its runner checked waits inside its call and sees no failure, makes no call while only a process that does not serve it holds the name, and reaches the serving replacement once",
+  { ...draws, idle: pick(2) },
+  ({ idle, ...draw }) =>
+    Effect.gen(function* () {
+      let cut: (name: string) => Effect.Effect<void> = () => Effect.void;
+      const f = yield* world(draw, {
+        wait: Duration.minutes(5),
+        recheck: Duration.millis(every),
+        beforeDispatch: (name) => cut(name),
+      });
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      const runners = yield* settled(f, job);
+      const target = Script.childName(runners[leaf === "i1" ? 0 : 1]!.id, 0);
+      // Every check passes; the provider leaves just before the nested runner sends the leaf its input.
+      cut = (name) => {
+        if (name !== target) return Effect.void;
+        cut = () => Effect.void;
+        return Effect.orDie(f.stop(svc.name));
+      };
+      yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+      yield* until(every * 2);
+      for (let i = 0; i < idle; i++) {
+        const other = yield* f.start("svc", false);
+        yield* until(every * (i + 3));
+        yield* f.stop(other.name);
+      }
+      expect(f.calls).toEqual([]);
+      const serving = yield* f.start("svc");
+      yield* until(every * 6);
+      const failed = yield* Effect.raceFirst(f.failure, Effect.as(still, "no failure"));
+      expect({ failed, calls: f.calls }).toEqual({
+        failed: "no failure",
+        calls: [{ to: "svc", id: serving.id, n: 1 }],
+      });
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B16. Plants: do not ask what the holder of the name serves; or take a client whose contract is not the leaf's, and it gets the call.
+it.effect.prop(
+  "B16 property: a process that holds the provider's name and does not serve the leaf, or whose client is for another contract object, gets no call, and one that serves it does",
+  draws,
+  (draw) =>
+    each(
+      cross(
+        ["not serving", "other contract"] as const,
+        ["call", "quick", "deferred", "timer", "init"] as const,
+      ),
+      ([what, way]) =>
+        Effect.gen(function* () {
+          const why = JSON.stringify({ what, way });
+          let fits = true;
+          const s = yield* scene(draw, way, { supplied: () => fits || "other contract" });
+          s.before(() =>
+            what === "not serving"
+              ? Effect.andThen(s.leave, s.come(false))
+              : Effect.sync(() => {
+                  fits = false;
+                }),
+          );
+          yield* s.ask();
+          yield* until(every + 1000);
+          expect(s.f.calls, why).toEqual([]);
+          fits = true;
+          if (what === "not serving") yield* Effect.andThen(s.leave, s.come());
+          yield* until(every * 2);
+          expect(yield* answered(s.f, 1), why).toBe("called");
+          expect(yield* s.reasons, why).toEqual([]);
+        }),
+    ),
+  times,
 );
 
 // Plant: give `AskWait` its own default in the layer instead of the setting's value, and a set value is red.
