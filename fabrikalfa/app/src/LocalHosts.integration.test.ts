@@ -6,10 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { Build, BuildHost, CI, Read as CiRead, Settings } from "@kalfa/ci";
 import { Builds, history, layer as localBuilds } from "@kalfa/ci/local";
-import { ChangeRequest, CodeHost, Read, Write } from "@kalfa/codehost";
+import { ChangeRequest, CodeHost, Read } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
-import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
@@ -31,13 +30,13 @@ import {
   FILE,
   jobs,
   law,
-  main,
   olderGit,
+  queued,
   repository,
   scene,
   until,
 } from "./LocalHosts.test-support.ts";
-import type { Place } from "./LocalHosts.ts";
+import { buildOptions, type Place, queueProcess } from "./LocalHosts.ts";
 import { select } from "./Verdict.ts";
 
 /** The build host's file, opened by the law itself. */
@@ -58,32 +57,6 @@ const checked = Effect.fnUntraced(function* (commit: CommitId, id: string) {
     (found) => found.checks.length === 2 && found.checks.every(({ state }) => state !== "Pending"),
   );
   return Object.fromEntries(checks.map(({ name, state }): [string, string] => [name, state]));
-});
-/** Opens a branch as a change and asks to queue it, as `changerequest` and `deliver` do. */
-const queued = Effect.fnUntraced(function* (branch: string, commit: CommitId) {
-  const change = yield* (yield* (yield* ChangeHosts).opener(repository)).write(
-    Write.Write.open(
-      repository,
-      new ChangeRequest.OpenAsk({
-        source: { repository, name: Ref.BranchName.make(branch) },
-        target: main,
-        title: branch,
-        description: "",
-        draft: false,
-      }),
-    ),
-  );
-  const hosts = yield* QueueHosts;
-  const rule = Option.getOrThrow(yield* hosts.rule(repository, main));
-  yield* (yield* hosts.writer(repository)).write(
-    Write.Write.queue({
-      request: "ask " + branch,
-      change: change.id,
-      expected: commit,
-      terms: { rule, ci: [".github/**", ".kalfa/kalfa.toml"] },
-    }),
-  );
-  return change.id;
 });
 
 // Plants: save the merge after the move; no caller of the merge.
@@ -519,6 +492,69 @@ it.live(
         yield* child("builds");
         yield* checked(base, "late").pipe(Effect.provideContext(hosts));
         expect(yield* tries).toBe(2);
+      }),
+    ),
+);
+
+// Plant: read the project's file before the lock.
+it.live(
+  "R4: a queue process that waits for a killed one starts by itself, by the project's file as it is then",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { child, ready, project, write } = yield* scene;
+        yield* child("builds");
+        const first = yield* child("queue");
+        yield* Effect.scoped(ready);
+        const second = yield* child("queue");
+        // Enough for the second to start and reach the lock, and less than the 5 seconds it waits there.
+        yield* Effect.sleep("2 seconds");
+        write(FILE.replace("qualified = [12]", "qualified = [13]"));
+        const exit = yield* Effect.scoped(Effect.exit(project));
+        expect(messageOf(Option.getOrUndefined(Exit.findErrorOption(exit)))).toContain(
+          "Restart the queue process.",
+        );
+        yield* first.kill({ killSignal: "SIGKILL" });
+        // The project opens once the rule is the one of the new file.
+        yield* Effect.scoped(ready);
+        expect(yield* second.isRunning).toBe(true);
+      }),
+    ),
+);
+
+const TABLES = {
+  "ci.jobs": "[ci.jobs]",
+  "ci.local.commands": "[ci.local.commands]",
+  "codehost.rules": "[codehost.rules.main]",
+  "codehost.accounts": "[codehost.accounts]",
+} as const;
+const KEYS = Object.keys(TABLES) as (keyof typeof TABLES)[];
+// Plants: a default for the accounts; one general refusal.
+it.live(
+  "R2: a file that lacks any of the four tables stops each of the three processes, which names one that is missing",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { place, project, write } = yield* scene;
+        const opens = {
+          "build host": Effect.asVoid(buildOptions(place)),
+          "queue process": Effect.asVoid(Effect.scoped(queueProcess(place))),
+          project: Effect.asVoid(Effect.scoped(project)),
+        };
+        const tables = FILE.split(/^(?=\[)/mu);
+        for (let left = 1; left < 2 ** KEYS.length; left++) {
+          const lacks = KEYS.filter((_key, at) => (left >> at) % 2 === 1);
+          write(
+            tables.filter((table) => !lacks.some((key) => table.startsWith(TABLES[key]))).join(""),
+          );
+          for (const [name, opening] of Object.entries(opens)) {
+            const exit = yield* Effect.exit(opening);
+            const said = messageOf(Option.getOrUndefined(Exit.findErrorOption(exit)));
+            const named = KEYS.filter((key) => said.startsWith(key + " is required"));
+            expect(named, `${name} without ${lacks.join(", ")}: ${said}`).toHaveLength(1);
+            expect(lacks, name).toContain(named[0]);
+          }
+        }
       }),
     ),
 );

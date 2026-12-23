@@ -1,268 +1,58 @@
 // Ticket 4207: the build host as an installed person runs it. Every law here starts this project's own kalfa, built and copied away, and reads
 // the lines it says. Where jobs run, they run in real containers: without `KALFA_CONTAINER_TOOL` through a stand-in over Docker, so a pass says
 // nothing about Apple's command.
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
-import {
-  chmod,
-  copyFile,
-  cp,
-  mkdir,
-  mkdtemp,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { copyFile, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
-import { afterAll, beforeAll, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
-import manifest from "../package.json" with { type: "json" };
+import {
+  ask,
+  builds,
+  by,
+  children,
+  COMMIT,
+  computer,
+  configure,
+  CONFIGURE,
+  containersOf,
+  discard,
+  evidence,
+  Evidence,
+  free,
+  give,
+  kalfa,
+  programs,
+  query,
+  refusal,
+  run,
+  settings,
+  temp,
+  until,
+} from "./InstalledKalfa.test-support.ts";
 
 const exec = promisify(execFile);
-const Line = Schema.fromJsonString(
-  Schema.StructWithRest(Schema.Struct({ state: Schema.String }), [
-    Schema.Record(Schema.String, Schema.Json),
-  ]),
-);
-const decode = Schema.decodeUnknownSync(Line);
-type Said = typeof Line.Type;
 const image = await imageOf("kalfa-app-4207-installed-test:1");
-const COMMIT = "c".repeat(40);
-const CONFIGURE = "kalfa project configure start.fab kalfa.toml <commit> <sha256>";
 const SERVE = "kalfa project serve builds";
 const ANOTHER = "Another build host runs for this project. Stop it before you start this one.";
 
-let temp = "";
-let kalfa = "";
-const children = new Set<ReturnType<typeof spawn>>();
-
-beforeAll(async () => {
-  temp = await realpath(await mkdtemp(join(tmpdir(), "builds-")));
-  const built = join(temp, "built");
-  const [, script, , ...rest] = manifest.scripts["build:command"].split(" ");
-  const { status, stderr } = spawnSync(process.execPath, [script!, built, ...rest], {
-    cwd: join(import.meta.dirname, ".."),
-    encoding: "utf8",
-  });
-  expect([status, stderr]).toEqual([0, ""]);
-  kalfa = join(temp, "copied");
-  await cp(built, kalfa, { recursive: true });
-  await rm(built, { recursive: true });
-  // The same number as in Programs.integration.test.ts, which builds the same command.
-}, 180_000);
-afterAll(async () => {
-  for (const child of children) child.kill("SIGKILL");
-  await rm(temp, { recursive: true, force: true });
-});
-
-const until = async <A>(
-  what: string,
-  ask: () => A | undefined | false | Promise<A | undefined | false>,
-  seconds = 30,
-): Promise<A> => {
-  const end = Date.now() + seconds * 1000;
-  for (;;) {
-    const answer = await ask();
-    if (answer) return answer;
-    if (Date.now() > end) throw new Error("Never came: " + what);
-    await setTimeout(50);
-  }
-};
-
-/** One command in a home folder. Every line it says is a line for a person, so each is JSON and none is on stderr. */
-const run = (home: string, line: string, more: Record<string, string> = {}) => {
-  const child = spawn(process.execPath, [join(kalfa, "kalfa"), ...line.split(" ")], {
-    cwd: home,
-    env: {
-      HOME: home,
-      PATH: process.env["PATH"],
-      NODE_COMPILE_CACHE: join(temp, "cache"),
-      ...more,
-    },
-  });
-  children.add(child);
-  const said: Said[] = [];
-  let errors = "";
-  child.stderr.on("data", (data) => {
-    errors += data;
-  });
-  const closed = once(child, "close").then(([code, signal]) => {
-    children.delete(child);
-    return code ?? signal;
-  });
-  let odd: string | undefined;
-  createInterface({ input: child.stdout }).on("line", (text) => {
-    try {
-      said.push(decode(text));
-    } catch {
-      odd ??= text;
-    }
-  });
-  const ended = async () => {
-    const code = await closed;
-    expect([odd, errors], line).toEqual([undefined, ""]);
-    return code;
-  };
-  return {
-    pid: child.pid!,
-    said,
-    /** The first line of this state, or an error with all that was said. */
-    sees: (state: string, seconds?: number) =>
-      until(state, () => said.find((one) => one.state === state), seconds).catch((cause) => {
-        throw new Error(JSON.stringify([line, odd, errors, said]), { cause });
-      }),
-    /** The one line of a command that ends by itself. */
-    only: async (code: number) => {
-      child.stdin.end();
-      expect([await ended(), said.length], JSON.stringify([line, errors, said])).toEqual([code, 1]);
-      return said[0]!;
-    },
-    type: (text: string) => child.stdin.write(text + "\n"),
-    stop: async () => {
-      child.stdin.write("stop\n");
-      expect(await ended(), JSON.stringify(said)).toBe(0);
-      return said.at(-1)!;
-    },
-    kill: async () => {
-      child.kill("SIGKILL");
-      expect(await closed).toBe("SIGKILL");
-    },
-    ended,
-  };
-};
 type Running = ReturnType<typeof run>;
 
-const free = async () => {
-  const listener = createServer().listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  const address = listener.address();
-  listener.close();
-  await once(listener, "close");
-  if (!address || typeof address === "string") throw new Error("Missing port");
-  return address.port;
-};
-const give = async (home: string, files: Record<string, string>) => {
-  for (const [name, text] of Object.entries(files)) {
-    await rm(join(home, name), { force: true });
-    await writeFile(join(home, name), text, { mode: 0o600 });
-  }
-};
-/** The project's file: who may do what, the merge rule each process checks, and what the build host reads. */
-const settings = (parts: {
-  readonly jobs?: string;
-  readonly commands?: string;
-  readonly image?: string;
-  readonly more?: string;
-}) => {
-  const {
-    jobs = "lint = { counts = true }",
-    commands = 'lint = ["/usr/bin/true"]',
-    image: of = `x@sha256:${"a".repeat(64)}`,
-    more = "",
-  } = parts;
-  return [
-    "[access]",
-    'repository = "sample/one"',
-    "roles = []",
-    "rooms = []",
-    "relationships = []",
-    "[access.controls]",
-    ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
-    ...(jobs && ["[ci.jobs]", jobs]),
-    "[ci.local]",
-    'poll-interval = "50 millis"',
-    'retry-interval = "200 millis"',
-    ...(of && [`image = "${of}"`]),
-    more,
-    ...(commands && ["[ci.local.commands]", commands]),
-    "[codehost.rules.main]",
-    "qualified = [1]",
-    "needs = []",
-    "[codehost.accounts]",
-    'project = { id = 2, name = "robot" }',
-    'people = [{ id = 1, name = "ada", member = "human:a" }]',
-    "",
-  ].join("\n");
-};
-const configure = async (home: string, text: string, start = "# nothing yet\n") => {
-  await give(home, { "start.fab": start, "kalfa.toml": text });
-  const digest = createHash("sha256").update(text).digest("hex");
-  const said = run(home, `project configure start.fab kalfa.toml ${COMMIT} ${digest}`);
-  expect(await said.only(0)).toEqual({ state: "saved", repository: "sample/one" });
-};
-/** A project computer that no laptop has joined: a build host needs none. */
-const computer = async (label: string, text = settings({})) => {
-  const home = join(temp, label);
-  await mkdir(home, { mode: 0o700 });
-  expect(await run(home, `project init mini.local 127.0.0.1 ${await free()}`).only(0)).toEqual({
-    state: "saved",
-  });
-  await configure(home, text);
-  return home;
-};
-const builds = (home: string) => join(home, ".kalfa-mini", "builds.db");
-const query = (home: string, sql: string, ...values: string[]) => {
-  const db = new DatabaseSync(builds(home), { timeout: 5_000 });
-  try {
-    return db.prepare(sql).all(...values);
-  } finally {
-    db.close();
-  }
-};
-const Evidence = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.StructWithRest(
-      Schema.Struct({
-        request: Schema.Struct({ build: Schema.String, commit: Schema.String }),
-        state: Schema.Struct({ _tag: Schema.String }),
-      }),
-      [Schema.Record(Schema.String, Schema.Json)],
-    ),
-  ),
-);
-const evidence = (home: string) =>
-  query(home, "SELECT evidence FROM builds ORDER BY rowid").map((row) => Evidence(row["evidence"]));
 const stateOf = (home: string, build: string) =>
   evidence(home).find(({ request }) => request.build === build)?.state._tag;
 /** Every row of the file, to see that a refusal wrote none. */
 const rows = (home: string) =>
   ["builds", "changes", "launches", "host"].map((table) => query(home, `SELECT * FROM ${table}`));
-/** Asks the build host's file for a build as the project does, with no project. */
-const ask = (home: string, build: string, commit = COMMIT) => {
-  const request = { build, commit, jobs: ["lint"] };
-  const state = { _tag: "HostRunning", build, at: new Date().toISOString() };
-  const text = JSON.stringify({ request, outcomes: {}, state });
-  query(home, "INSERT INTO changes(id,evidence) VALUES(?,?)", build, text);
-  query(home, "INSERT INTO builds(id,evidence,changed) VALUES(?,?,0)", build, text);
-};
-/** A folder in front of the person's own `PATH`, with these programs in it. */
-const programs = async (label: string, files: Record<string, string>) => {
-  const folder = join(temp, label);
-  await mkdir(folder);
-  for (const [name, text] of Object.entries(files)) {
-    await writeFile(join(folder, name), "#!/bin/sh\n" + text + "\n");
-    await chmod(join(folder, name), 0o755);
-  }
-  return { PATH: `${folder}:${process.env["PATH"]}` };
-};
-const refusal = async (home: string, line: string, more?: Record<string, string>) => {
-  const said = await run(home, line, more).only(1);
-  expect(said.state).toBe("refused");
-  return said["reason"];
-};
 
 // Plants: one general refusal; start and let each build find out; leave out the words that say what to do.
 it("C6 a build host whose file lacks a job, a command or an image says which, and makes nothing", async () => {
@@ -345,7 +135,7 @@ it("C7 a second build host refuses, also by another path to the folder, and has 
 const MISSING =
   "lint has not started. The container tool did not start. Check that it is installed. It is tried again by itself.";
 // Plants: leave out a table of the README's step 2.
-it("the README's own rows for the builds make a build host ready", async () => {
+it("the README's own rows for the builds make a build host ready, and then the queue process", async () => {
   const readme = readFileSync(join(import.meta.dirname, "../../../kalfa/os/README.md"), "utf8");
   const rows = (after: string) =>
     readme.split(after)[1]!.split("```toml\n")[1]!.split("```")[0]!.replaceAll(/^ {3}/gmu, "");
@@ -367,6 +157,9 @@ it("the README's own rows for the builds make a build host ready", async () => {
   expect(stdout).toContain('"state":"saved"');
   const host = run(home, "project serve builds");
   await host.sees("ready");
+  const queue = run(home, "project serve queue");
+  await queue.sees("ready");
+  expect(await queue.stop()).toEqual({ state: "stopped" });
   expect(await host.stop()).toEqual({ state: "stopped" });
 }, 120_000);
 
@@ -481,7 +274,7 @@ it("C8 a person cancels a build with the host up or down, and an id that is unkn
   };
   await refused("build:one", unknown("build:one"));
   expect(await refusal(home, "project serve builds twice")).toBe(
-    "Use: kalfa project serve builds, or kalfa project cancel build BUILD",
+    "Use: kalfa project serve builds, kalfa project serve queue, or kalfa project cancel build BUILD",
   );
 
   // Without a container tool a build stays open.
@@ -527,18 +320,6 @@ it("C8 a person cancels a build with the host up or down, and an id that is unkn
   await refused("build:three", "build:three is already canceled. Nothing was changed.");
   await third.stop();
 }, 120_000);
-
-const by = (...args: string[]) => exec(tool, args).then(({ stdout }) => stdout);
-const Listed = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        configuration: Schema.Struct({ labels: Schema.Record(Schema.String, Schema.String) }),
-      }),
-    ),
-  ),
-);
 
 // Plants: start the host in the project; start each unfinished job again; take the folder's path as it was
 // typed; open another file in the project; count no job at a stop.
@@ -602,17 +383,11 @@ it.runIf(able)(
             .split("\n")
             .filter((line) => line.startsWith("create ")).length
         : 0;
-    const mark = createHash("sha256")
-      .update(JSON.stringify([builds(home)]))
-      .digest("hex")
-      .slice(0, 40);
     const names = new Set<string>();
     const containers = async () => {
-      const found = Listed(await by("list", "--all", "--format", "json")).filter(
-        ({ configuration }) => configuration.labels["kalfa.ci.builds"] === mark,
-      );
-      for (const { id } of found) names.add(id);
-      return found.map(({ id }) => id);
+      const found = await containersOf(home);
+      for (const id of found) names.add(id);
+      return found;
     };
     const hosts = new Set<Running>();
     const serve = async (from = home) => {
@@ -811,13 +586,7 @@ it.runIf(able)(
       await serving.kill();
     } finally {
       await containers().catch(() => undefined);
-      for (const id of names)
-        for (const args of [
-          ["delete", "--force"],
-          ["volume", "delete"],
-          ["network", "delete"],
-        ])
-          await by(...args, id).catch(() => undefined);
+      await discard(names);
     }
   },
   180_000,

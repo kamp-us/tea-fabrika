@@ -10,7 +10,7 @@ import type { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts } from "@kalfa
 import type { Context, Effect, Layer, Scope } from "effect";
 
 import type { installDelivery } from "./Delivery.ts";
-import type { Place, projectHosts } from "./LocalHosts.ts";
+import type { Place, projectHosts, queueProcess } from "./LocalHosts.ts";
 import type { localPrograms } from "./LocalPrograms.ts";
 import type { buildPacks } from "./Packs.ts";
 
@@ -24,6 +24,16 @@ it("T1 type: the project gets five hosts, none of which writes a check, sets a r
 // Plant: put `account` back in `Place`.
 it("R1 type: no process can be started with an account, since the project's file alone says it", () => {
   expectTypeOf<Place>().not.toHaveProperty("account");
+});
+
+// Plant: let the queue process ask for the project's `ChangeHosts`.
+it("R4 type: the queue process needs nothing that the project gives, so it runs while the project is down", () => {
+  type Hosts = Layer.Success<ReturnType<typeof projectHosts>>;
+  type Opened = ReturnType<typeof queueProcess>;
+  type Runs = ReturnType<Effect.Success<Opened>>;
+  expectTypeOf<
+    Extract<Effect.Services<Opened> | Effect.Services<Runs>, Hosts>
+  >().toEqualTypeOf<never>();
 });
 
 type Services = ReturnType<Effect.Success<ReturnType<typeof localPrograms>>["services"]>;

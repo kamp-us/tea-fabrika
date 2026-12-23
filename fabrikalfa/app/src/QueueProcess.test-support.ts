@@ -179,8 +179,8 @@ export const histories = Arbitrary.array(
   }),
 );
 
-/** One call of the process to a file: its name, and for a check what it wrote. */
-type Call = "commands" | "history" | "rule" | "set rule" | "checks" | "post" | "merge";
+/** One call of the process to a file: its name, and for a check what it wrote. The last one is no call: it says that it is ready. */
+type Call = "commands" | "history" | "rule" | "set rule" | "checks" | "post" | "merge" | "ready";
 /** What the process meets until told otherwise. A point is a call, counted from 0 since `meet`. */
 interface Plan {
   /** Dies at this call: before it reaches the file, or once it has landed. */
@@ -380,6 +380,7 @@ export const world = Effect.gen(function* () {
         commands: around("commands", history.commands, hostError),
       },
       poll: Duration.seconds(1),
+      ready: Effect.sync(() => void calls.push("ready")),
     }).pipe(
       Effect.provideContext(services),
       Effect.provideService(Clock.Clock, {
