@@ -230,6 +230,78 @@ it.effect.prop(
   depth,
 );
 
+// I6. Plants: leave the rooms of a job's chosen processes out of the rule, or name in `deps` the program that serves a role.
+it.effect.prop(
+  "I6 property: no answer holds the program, version, process or room behind a role that the asker may not read, of a program or of a running job",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const files = [
+        script("task", "from ./child use push\n" + uses),
+        pushAt("child/push"),
+        native(
+          "hidden/listener",
+          {
+            declaration: listener,
+            implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
+          },
+          version(77),
+        ),
+      ];
+      const source = yield* install(draw, files);
+      const plan = yield* Script.prepare(source.pack, root, "task").pipe(
+        Effect.provideService(Tree, source.tree),
+      );
+      const g = yield* lab(draw);
+      for (const change of source.pack.changes) yield* g.change(change);
+      const secret = (yield* (yield* g.browser()).open(root + "/hidden")).read.room;
+      yield* g.change({ _tag: "restricted", room: secret });
+      const { to } = yield* g.start();
+      yield* g.run(g.p.submit(to, g.local, "go"));
+      const [asked] = yield* read(g.ledger, g.inbox);
+      const { candidates } = installation(plan.programs, plan.versions);
+      const { deps, help } = answers(
+        inspectHost({ ledger: g.runner, project: g.project, candidates }),
+      );
+      const from = { room: "bin", registration: plan.registration };
+      const program = { name: "task", version: plan.version, source: from };
+      const said = yield* Effect.all([
+        deps({ program }, asked!.metadata),
+        help({ program }, asked!.metadata),
+      ]).pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+      for (const answer of said) {
+        // The role is named, and nothing behind it is.
+        expect(JSON.stringify(answer)).toContain("watcher");
+        for (const hidden of ["hidden/listener", secret, version(77)])
+          expect(JSON.stringify(answer)).not.toContain(hidden);
+      }
+
+      const f = yield* promptLab(draw);
+      yield* f.add("public", "inner", "inner", "own");
+      yield* f.grant("inner", "user");
+      const svc = yield* f.serve("svc", "listener", "inner");
+      const p = yield* f.prompt({ chosen: svc });
+      status(yield* p.line(line(f.role, "chosen")), "accepted");
+      const job = yield* f.job(1);
+      const [saved] = yield* f.run(f.p.find());
+      const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
+      const running = answers(
+        inspectHost({ ledger: f.ledger, project: f.project, candidates: () => [] }),
+      )
+        .help({ process: job.name }, mail!.metadata)
+        .pipe(Effect.provideService(ProcessLedger.Recipient, saved!.to.id!));
+      const behind = ["svc", svc.to.id!, "inner"];
+      for (const who of [f.me, f.them]) yield* f.grant("inner", "reader", who);
+      for (const seen of behind) expect(JSON.stringify(yield* running)).toContain(seen);
+      for (const who of [f.me, f.them]) {
+        yield* f.grant("inner", "reader", who, "Delete");
+        for (const hidden of behind) expect(JSON.stringify(yield* running)).not.toContain(hidden);
+        yield* f.grant("inner", "reader", who);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // D10 and I6 on a project host. Plants: leave the borrowed service's room, or the room of a program a script uses, out of the rule, or answer no
 // defaults, and this is red.
 it.effect.prop(
