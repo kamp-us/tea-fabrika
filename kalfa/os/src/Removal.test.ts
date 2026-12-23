@@ -35,7 +35,7 @@ import {
   type World,
 } from "./Removal.test-support.ts";
 import { setup } from "./RoomFlow.test-support.ts";
-import { place } from "./Routing.test-support.ts";
+import { pinOf, place } from "./Routing.test-support.ts";
 import { type Call, mail } from "./RoutingLedger.ts";
 import { id } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -315,9 +315,11 @@ it.effect.prop(
             rooms,
             options: f.options,
           });
+          const pin = yield* pinOf(host, binding, f.path);
           point.arm();
           const reply = yield* host.exchange(binding, {
             _tag: "prepare",
+            pin,
             prompt: id(),
             path: f.path,
             line: {

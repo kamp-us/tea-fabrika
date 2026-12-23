@@ -156,7 +156,7 @@ const serve = Effect.fnUntraced(function* (
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
-  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  const { gateway, records: ledger, startup } = yield* host(computer, sender, folder, start);
   if (start && startup)
     for (const { actual, name, ...report } of yield* startup.deploySource(
       start.source,

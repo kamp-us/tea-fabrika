@@ -1,5 +1,6 @@
-import { Cause, Exit, Schema } from "effect";
+import { Cause, Exit, Redacted, Schema } from "effect";
 
+import { isHostTrouble, type SaveErrors } from "./hostWork.ts";
 import { TakenOver } from "./owned.ts";
 import { classOf, type ExitReason } from "./schemas.ts";
 
@@ -8,6 +9,40 @@ const takenOver = Schema.is(TakenOver);
 
 export const isTakenOver = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.some((reason) => Cause.isDieReason(reason) && takenOver(reason.defect));
+
+/** The Ledger counts an entry before it keeps any of it, so a save refused for its size is certain: nothing of the step was kept. */
+const tooLarge = (saves: SaveErrors, cause: Cause.Cause<unknown>): boolean =>
+  cause.reasons.some((reason) => Cause.isDieReason(reason) && saves.tooLarge(reason.defect));
+
+/** Whether a failed save is anywhere in a value: as it is, or inside the errors that wrap it. */
+const holdsFailure = (saves: SaveErrors, value: unknown, seen = new Set<unknown>()): boolean => {
+  if (typeof value !== "object" || value === null || seen.has(value)) return false;
+  seen.add(value);
+  if (saves.failed(value)) return true;
+  if (Redacted.isRedacted(value)) return holdsFailure(saves, Redacted.value(value), seen);
+  if (Cause.isCause(value))
+    return value.reasons.some((reason) =>
+      Cause.isDieReason(reason)
+        ? holdsFailure(saves, reason.defect, seen)
+        : Cause.isFailReason(reason) && holdsFailure(saves, reason.error, seen),
+    );
+  return (
+    ("cause" in value && holdsFailure(saves, value.cause, seen)) ||
+    ("reason" in value && holdsFailure(saves, value.reason, seen))
+  );
+};
+
+/**
+ * Whether the program's own fault ended its run: its code died, with `broke`, or the save of its new state was refused for its size. Trouble of
+ * the host, in either cause, wins.
+ */
+export const isOwnFault = (
+  saves: SaveErrors,
+  broke: Cause.Cause<unknown> | undefined,
+  end: Cause.Cause<unknown>,
+): boolean =>
+  ((broke !== undefined && Cause.hasDies(broke)) || tooLarge(saves, end)) &&
+  [broke ?? end, end].every((cause) => !isHostTrouble(saves, cause) && !holdsFailure(saves, cause));
 
 /**
  * Why a pid ended, from how its run ended and whether a terminate asked it to stop: the one place an exit reason is made. A die of `TakenOver`

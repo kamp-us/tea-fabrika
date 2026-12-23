@@ -158,6 +158,14 @@ export function evidence(tx: Transaction, host: Host, c: Choice, position: numbe
   return { start: { ...c, id, pid: answer.pid, at: ready.arrivedAt }, position: ready.position };
 }
 
+/** Whether a person stopped or killed this exact start before it was ready. */
+export function endedByPerson(tx: Transaction, host: Host, c: Choice) {
+  const { starts, facts } = registration(tx, c.name);
+  const request = call(host, c);
+  const start = starts.find((s) => s.start.request === request)?.start;
+  return !!start && facts.some((row) => row.id === "stopping:" + start.id);
+}
+
 const runnerBuild = Schema.decodeUnknownSync(
   Schema.Struct({ registration: Schema.Literal("/bin/runner"), version: ProgramVersion }),
   strict,

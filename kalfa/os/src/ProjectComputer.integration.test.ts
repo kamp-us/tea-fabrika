@@ -524,7 +524,7 @@ it("C9 a script that cannot be read is refused on its own line and the project o
 
   const home = await paired("scripts");
   await give(home, {
-    "start.fab": aged + "\nfrom /packs/sample use broken\nsummon broken as lost\n" + start("one"),
+    "start.fab": aged + "\nfrom /packs/sample use lost\nsummon lost as unread\n" + start("one"),
     "kalfa.toml": settings("sample/one"),
   });
   await run(home, ...configure(home)).all(0);
@@ -532,8 +532,8 @@ it("C9 a script that cannot be read is refused on its own line and the project o
   expect(told(await first.upTo("ready"))).toEqual([
     ["config", "started"],
     ["job", "started"],
-    ["from /packs/sample use broken", "refused"],
-    ["summon broken as lost", "refused"],
+    ["from /packs/sample use lost", "refused"],
+    ["summon lost as unread", "refused"],
     ["one", "started"],
   ]);
   await first.stop();
@@ -548,16 +548,43 @@ it("C9 a script that cannot be read is refused on its own line and the project o
       ["config", "running"],
       ["from /packs/sample use land", "refused"],
       ["summon land as job", "refused"],
-      ["from /packs/sample use broken", "refused"],
-      ["summon broken as lost", "refused"],
-      ["one", "changed"],
-      ["job", "removed"],
+      ["from /packs/sample use lost", "refused"],
+      ["summon lost as unread", "refused"],
+      ["one", "waiting"],
+      ["job", "waiting"],
     ]);
     await next.stop();
   } finally {
     kalfa = older;
   }
 }, 180_000);
+
+// Plant: let the death in the `init` fail the open. Each serve then says `refused` and ends, and no other program ever runs.
+it("L30 a start file's program whose init throws is refused by name, and the project and its other programs run, now and at the next serve", async () => {
+  const home = await paired("broken");
+  const file =
+    "from /packs/sample use broken, worker\nsummon broken as bad\nsummon worker as one\n";
+  await give(home, { "start.fab": file, "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  // One quick restart, so the law does not sit through the usual 71 seconds of them.
+  const user = join(temp, "broken", "user");
+  await mkdir(user, { mode: 0o700 });
+  await give(user, { "kalfa.toml": '[project]\nrestart-after = ["10 millis"]\n' });
+  for (const status of ["started", "running"]) {
+    const serving = runWith({ KALFA_HOME: user }, home, ...serve);
+    expect(await serving.upTo("ready")).toEqual([
+      expect.objectContaining({
+        name: "bad",
+        status: "refused",
+        reason: "Initialization failed.",
+      }),
+      expect.objectContaining({ name: "one", status }),
+      { state: "ready", role: computer },
+    ]);
+    await serving.stop();
+  }
+  expect(await work(home)).toBe("began sample/one lint\n");
+}, 120_000);
 
 // Fixed: one line, whose own words show which command took it.
 it("a project's own command opens a room prompt too", async () => {
