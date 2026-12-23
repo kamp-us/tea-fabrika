@@ -29,7 +29,7 @@ import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
 import { pathOf } from "./AccessSetup.ts";
-import { lend } from "./Bindings.ts";
+import { lend, standingOf } from "./Bindings.ts";
 import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
@@ -55,6 +55,8 @@ import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { watcher } from "./Watcher.ts";
 import { isMention, stamped } from "./Writers.ts";
+
+export { standingOf } from "./Bindings.ts";
 
 const stream = "os/sends";
 const waiting = "os/pending";
@@ -279,19 +281,6 @@ export function current(tx: Transaction, to: Destination, held = false) {
     return undefined;
   return { holder, life, to };
 }
-
-/**
- * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
- * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
- * stopped or killed never comes back, though its host may still be closing it.
- */
-export const standingOf = (
-  { holder, life }: Pick<ReturnType<typeof resolve>, "holder" | "life">,
-  id: typeof Process.Id.Type,
-) => {
-  if (holder?.id !== id || life.closing || life.stopping) return "gone";
-  return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
-};
 
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 type Mode = "normal" | "answer" | "step" | "route" | "private";

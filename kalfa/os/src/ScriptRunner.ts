@@ -64,8 +64,6 @@ import {
   heard,
   joined,
   listen,
-  type Look,
-  lookWith,
   type Reading,
   rolesIn,
   scriptLines,
@@ -498,8 +496,6 @@ function continuing(prior: Saved): Saved {
 type Lent = ReturnType<typeof endsOf> & {
   /** The lines of the script, read with this job's own processes. See `scriptLines`. */
   readonly lines: ReturnType<typeof scriptLines>;
-  /** The look that read them. */
-  readonly look?: Look;
 };
 /** The borrowed processes a job has lines on, as they are now. A job without such a line reads nothing for it. */
 const lentTo = (
@@ -511,11 +507,10 @@ const lentTo = (
 ): Effect.Effect<Lent, Failure | Refusal> =>
   // A script checks the lines of those it calls before its first step starts. After that they read their own.
   rolesIn(contract.paths).length || (!started && borrows(contract.paths))
-    ? ledger.transaction((tx) => {
-        const look = lookWith(contract.paths.rest);
-        const lines = scriptLines(tx, reading, contract, borrowed, look);
-        return { ...endsOf(tx, reading, job, contract, borrowed), lines, look };
-      })
+    ? ledger.transaction((tx) => ({
+        ...endsOf(tx, reading, job, contract, borrowed),
+        lines: scriptLines(tx, reading, contract, borrowed),
+      }))
     : Effect.succeed({ since: 0, ends: [], lines: Result.succeed(contract) });
 /** Those lines when a turn can go by them. */
 const readable = ({ lines }: Lent) =>
@@ -553,26 +548,22 @@ const lastWords = (program: Program.Any | undefined) => [
 ];
 /**
  * A borrowed process that this turn cannot go on without: what it said last cannot be read, or it was over before the script's first turn and
- * no line hears that. A script that has started first handles what the process still said, as long as its lines can be read.
+ * no line hears that. A script that has started first handles what the process still said.
  */
 const missed = Effect.fnUntraced(function* (
   { ledger, reading }: ScriptHost["Service"],
   contract: Inspected,
   lent: Lent,
-  started: Saved | undefined,
-  readable: boolean,
+  started: boolean,
 ) {
   for (const end of lent.ends) {
     if (end.standing === "lost") return { role: end.role, reason: end.standing };
-    if (end.standing !== "gone" || (started && readable)) continue;
+    if (end.standing !== "gone" || started) continue;
     const source = end.to.id;
     const { read } = yield* ledger.transaction((tx) => ({
       read: heard(tx, reading, end, lent.since),
     }));
-    const all = Option.getOrUndefined(yield* read) ?? [];
-    const said = all.at(-1)?.event;
-    // There is more to handle than its last word.
-    if (started && (!said || oldestUnhandled(all, started.progress)?.event !== said)) continue;
+    const said = Option.getOrUndefined(yield* read)?.at(-1)?.event;
     if (said && !ProcessLedger.Event.guards.event(said)) {
       const last = lastWord(contract, [], lent, { source, event: said });
       if (!last.heard) return last;
@@ -848,7 +839,7 @@ const committed = (
       if (verdict._tag === "refused" && verdict.cause === "access")
         return { blocked: "access " + verdict.role };
       const lines = readable(lent);
-      if (lines && (yield* missed(host, lines, lent, state, true)))
+      if (lines && (yield* missed(host, lines, lent, true)))
         return { id: local("news-over", turn) };
       if (!lines || verdict._tag !== "ready") return { id: local("news-service", turn) };
       // A turn that could not read left an input held back.
@@ -1037,8 +1028,10 @@ export function runner(
             return yield* refuseLines(cause, explanation);
           }
           const lines = readable(lent);
-          // Which words the lines hear is the same with every program.
-          const gone = yield* missed(host, lines ?? contract, lent, prior ?? undefined, !!lines);
+          const lost = lent.ends.find(({ standing }) => standing === "lost");
+          const gone = lines
+            ? yield* missed(host, lines, lent, !!prior)
+            : lost && { role: lost.role, reason: "lost" };
           if (gone) return yield* overBy(gone.role, gone.reason);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
@@ -1120,7 +1113,7 @@ export function runner(
             // now: another job may have started since, and a room checks nothing for somebody who may not use the process.
             const listening = borrows(contract.paths)
               ? yield* host.ledger.transaction((tx) =>
-                  listen(tx, host.reading, start, holder.root, lines, args.borrowed, lent.look),
+                  listen(tx, host.reading, start, holder.root, contract, args.borrowed),
                 )
               : Result.void;
             if (Result.isFailure(listening)) {

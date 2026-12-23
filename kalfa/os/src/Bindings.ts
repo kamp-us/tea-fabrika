@@ -101,6 +101,15 @@ export const BorrowedList = Schema.Array(
 );
 
 type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>;
+/**
+ * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
+ * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
+ * stopped or killed never comes back, though its host may still be closing it.
+ */
+export const standingOf = ({ holder, life }: Pick<Registered, "holder" | "life">, id: Id) => {
+  if (holder?.id !== id || life.closing || life.stopping) return "gone";
+  return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
+};
 const changesOf = ({ selections }: Registered, id: Id) =>
   Array.from(selections.values(), ({ fact }) => fact).filter((fact) => fact.id === id);
 /** The program and version a launch's choice of a process saw, and whether the process has changed version since. */

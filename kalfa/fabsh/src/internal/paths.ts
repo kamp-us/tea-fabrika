@@ -1374,6 +1374,21 @@ export function linesWith(
     () => tooLarge(paths.range),
   );
 }
+const spent = new WeakMap<Paths, Paths>();
+/** The lines of a script that is over: none. It says and does nothing more. What it declares stays, so a line that names it still fits. */
+export function linesOver(paths: Paths): Paths {
+  const lines = spent.get(paths) ?? {
+    ...paths,
+    slots: [],
+    roles: [],
+    inputs: new Map(),
+    routes: [],
+    questions: [],
+  };
+  spent.set(paths, lines);
+  files.set(lines, files.get(paths) ?? paths);
+  return lines;
+}
 function fill(
   work: Work,
   paths: Paths,
