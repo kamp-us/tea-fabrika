@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -565,6 +565,50 @@ it.effect.prop(
       });
       yield* regain;
       expect(yield* ask, "back").toEqual({ _tag: "Live", message: stored, process });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: read the entry with a decode that throws, and the wait for it never ends.
+it.effect.prop(
+  "SB9 a saved entry that is no message to this process has nobody waiting, and a failed read of it is still a failed read",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, ask, answered, listed, stored } = yield* teamed(draw);
+      const inbox = InboxLedger.streamOf(listed[0]!.process);
+      const over = (alter: (entry: Entry) => Entry) =>
+        wrap(ledger, (tx) => ({
+          ...tx,
+          get: (stream, key) =>
+            stream === inbox ? Option.map(tx.get(stream, key), alter) : tx.get(stream, key),
+        }));
+      expect(yield* ask({ ledger: over((entry) => entry) })).toEqual({
+        _tag: "Live",
+        message: stored,
+      });
+      const { to, ...rest } = Schema.decodeUnknownSync(
+        Schema.StructWithRest(Schema.Struct({ to: Schema.Record(Schema.String, Schema.Json) }), [
+          Schema.Record(Schema.String, Schema.Json),
+        ]),
+      )((yield* read(ledger, inbox)).find(({ id }) => String(id) === listed[0]!.id)!.body);
+      const damaged: Readonly<Record<string, (entry: Entry) => Entry>> = {
+        "another type": (entry) => ({ ...entry, type: "note" }),
+        "no body": (entry) => ({ ...entry, body: null }),
+        "a missing field": (entry) => ({ ...entry, body: rest }),
+        "another process": (entry) => ({
+          ...entry,
+          body: { ...rest, to: { ...to, id: crypto.randomUUID() } },
+        }),
+      };
+      for (const [name, alter] of Object.entries(damaged)) {
+        expect(yield* ask({ ledger: over(alter) }), name).toEqual({ _tag: "Gone" });
+        expect(yield* answered(over(alter)), name).toEqual({ _tag: "Gone" });
+      }
+      const broken = over(() => {
+        throw new Error("the disk");
+      });
+      expect((yield* Effect.flip(ask({ ledger: broken }))).reason).toBe("unavailable");
     }).pipe(Effect.scoped),
   depth,
 );
