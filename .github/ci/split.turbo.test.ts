@@ -50,30 +50,18 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
   }
 });
 
-/** The two integration tasks a merge queue group plans; a pull request plans the first alone. */
-const OS = "@kalfa/os#test:integration";
-const APP = "@kampus/fabrikalfa#test:integration";
-
-it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the app's too for a merge queue group, apart there while other tests are cached, neither for any other event, and only the fast-times label plans tasks the change does not reach", () => {
-  // Plant: drop $INTEGRATION from either command; or give a task to every event; or drop either task from
-  // `merge_group`; or drop `--affected` from the unlabeled command; or give it to the labeled one; or give the queue the
-  // pull request's `--per-job`; or lower `--most` to 1; or add a third planning command, as an `elif` of its own or as a line that overwrites
-  // dry.json before split.ts.
+it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
+  // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
+  // from the unlabeled command; or give it to the labeled one; or add a third planning command that
+  // gives `merge_group` the task by name, as an `elif` of its own or as a line that overwrites dry.json before split.ts.
   const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
   const [, labeled = "", other = ""] =
     /"\$FORCED" = true \]; then\s+pnpm exec turbo run (.+) --dry=json[^]*?\selse\s+pnpm exec turbo run (.+) --dry=json/.exec(
       workflow,
     ) ?? [];
-  const [, onPull = "", onQueue = ""] =
-    /INTEGRATION: \$\{\{ github\.event_name == 'pull_request' && '([^']+)' \|\| github\.event_name == 'merge_group' && '([^']+)' \|\| '' \}\}/.exec(
-      workflow,
-    ) ?? [];
-  const [, queuePerJob, perJob] =
-    /PER_JOB: \$\{\{ github\.event_name == 'merge_group' && (\d+) \|\| (\d+) \}\}/.exec(workflow) ??
+  const [, only, task = ""] =
+    /INTEGRATION: \$\{\{ github\.event_name == '(\w+)' && '(\S+)' \|\| '' \}\}/.exec(workflow) ??
     [];
-  const most = [...workflow.matchAll(/split\.ts --dry .+ --most (\d+) /g)].map(([, jobs]) =>
-    Number(jobs),
-  );
   const plain = dry(["test"])
     .tasks.filter((each) => each.command !== NONE)
     .map((each) => each.taskId);
@@ -84,49 +72,33 @@ it("W2: check.yaml plans @kalfa/os's integration tests for a pull request, the a
 
   expect(script.match(/\bturbo\b/g), "the step's turbo calls").toHaveLength(2);
   expect(workflow.match(/split\.ts --dry/g), "the plans").toHaveLength(2);
-  expect(script.match(/--per-job "\$PER_JOB"/g), "the plans' job size").toHaveLength(2);
 
   // The `fast-times` label lists every task; every other run, only those the change reaches.
   expect(labeled.split(" "), "the labeled command").not.toContain("--affected");
   expect(other.split(" "), "the unlabeled command").toContain("--affected");
 
-  // The expression above gives every other event, a push included, the empty string.
-  for (const [integration, size, wanted] of [
-    [onPull, perJob, [OS]],
-    [onQueue, queuePerJob, [OS, APP]],
-    ["", perJob, []],
+  // The expression above gives every other event, the merge queue and a push included, the empty string.
+  expect(only).toBe("pull_request");
+
+  for (const [integration, wanted] of [
+    [task, [...plain, "@kalfa/os#test:integration"]],
+    ["", plain],
   ] as const) {
-    for (const [at, plan] of [labeled, other].entries()) {
+    for (const plan of [labeled, other]) {
       // The shell drops an empty word.
       const args = plan
         .replace("$INTEGRATION", integration)
         .split(" ")
         .filter((word) => word !== "");
       // Turbo cannot read a change from this base, so `--affected` counts every package as changed, in any checkout.
-      const real = dry(args, { TURBO_SCM_BASE: "0".repeat(40) });
-      const planned = split(real, { most: 8, perJob: 4, ignoreCache: true });
+      const planned = split(dry(args, { TURBO_SCM_BASE: "0".repeat(40) }), {
+        most: 8,
+        perJob: 4,
+        ignoreCache: true,
+      });
       const ids = planned._tag === "split" ? planned.jobs.flatMap((job) => [...job.tasks]) : [];
 
-      expect(ids.toSorted(), args.join(" ")).toEqual([...plain, ...wanted].toSorted());
-
-      // With every plain test cached, as after a green pull request, only the integration tasks weigh. In the queue no
-      // job holds two of them then. With more uncached tasks than `--most` jobs, two can still share one.
-      const cached = {
-        tasks: real.tasks.map((each) => ({
-          ...each,
-          cache: { status: wanted.some((id) => id === each.taskId) ? "MISS" : "HIT" },
-        })),
-      };
-      const spread = split(cached, {
-        most: most[at] ?? 0,
-        perJob: Number(size),
-        ignoreCache: false,
-      });
-
-      expect(
-        spread._tag === "split" ? Math.max(...spread.jobs.map((job) => job.weight)) : undefined,
-        args.join(" "),
-      ).toBe(Math.min(wanted.length, 1));
+      expect(ids.toSorted(), args.join(" ")).toEqual(wanted.toSorted());
     }
   }
 });
