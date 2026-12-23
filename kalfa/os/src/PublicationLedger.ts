@@ -248,17 +248,16 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
     return [...requests.values()];
   });
 
-/** The first branch of a repository that one writer claimed, or none. A claim is for good. */
-export const claimedBy = (view: View, at: Pick<Place, "project" | "repository" | "id">) =>
+/** The first branch that one writer claimed, with its repository, or none. A claim is for good. */
+export const claimedBy = (view: View, at: Pick<Place, "project" | "id">) =>
   Result.map(rowsOf(view), (all) => {
     const own = all.find(
-      (row) =>
-        Row.guards.claimed(row) &&
-        row.project === at.project &&
-        row.repository === at.repository &&
-        row.id === at.id,
+      (row) => Row.guards.claimed(row) && row.project === at.project && row.id === at.id,
     );
-    return Option.map(Option.fromUndefinedOr(own), ({ branch }) => branch);
+    return Option.map(Option.fromUndefinedOr(own), ({ repository, branch }) => ({
+      repository,
+      branch,
+    }));
   });
 
 /** One accepted push, as the rows tell it so far. */

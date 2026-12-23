@@ -171,6 +171,32 @@ it.effect(
     ),
 );
 
+// Plant (N1): ask only whether the writer was told both names.
+it.effect(
+  "N1 scenario: a writer that was told the project's own target as its branch, and no target, hears that a change cannot go from a branch to itself",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(
+          yield* Effect.promise(() => packed("--branch main ")),
+          undefined,
+          "",
+        );
+        const life = yield* f.open;
+        yield* f.file(life);
+        const begun = yield* f.begins(life);
+        yield* proposes(f, life, begun);
+        expect(yield* told(life, begun)).toMatchObject({
+          name: "refused",
+          data: { why: "target", head: null },
+        });
+        yield* passes(25);
+        expect(yield* f.outcomes(life)).toEqual([]);
+        expect(f.bare("rev-parse", "main")).toBe(f.base);
+      }),
+    ),
+);
+
 // Two ids that begin alike are one in four billion for two writers, so here another writer is told that name by hand.
 it.effect(
   "N1 scenario: a name that another writer has already is never shared: the second one is refused, and nothing of its own reaches the branch",

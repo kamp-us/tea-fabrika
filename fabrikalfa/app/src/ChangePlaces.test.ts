@@ -37,7 +37,7 @@ const asks = Effect.fnUntraced(function* (w: World, issuer: Id, job: string) {
 
 const count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 }));
 // Plants (N1): leave out the writer's id; name the branch anew over a claim; take the job at its word; take the ticket that the job holds now;
-// take the first ticket it ever held; let what was saved win over what the writer was told.
+// take the first ticket it ever held; let what was saved win over what the writer was told; look for a claim only in the app's repository.
 it.effect.prop(
   "N1 property: what a writer was told counts first, then what was saved of the request, then its claim, then the last ticket its job took before it asked; a job that held none, or one the sender is no part of, gives no branch",
   {
@@ -48,7 +48,8 @@ it.effect.prop(
       }),
     ),
     saved: Arbitrary.schema(Schema.Boolean),
-    claimed: Arbitrary.schema(Schema.Boolean),
+    // `elsewhere`: the project published another repository when the writer claimed its branch.
+    claimed: Arbitrary.schema(Schema.Literals(["none", "here", "elsewhere"])),
     before: Arbitrary.schema(count),
     after: Arbitrary.schema(count),
     from: Arbitrary.schema(Schema.Literals(["owner", "helper", "deep"])),
@@ -64,7 +65,8 @@ it.effect.prop(
       for (let n = 0; n < before; n++) ticket = yield* takes(w, own);
       const named = { "its own": own.owner.id, another: other.owner.id }[job as string] ?? job;
       const request = yield* asks(w, own[from].id, named);
-      if (claimed) yield* request.to.claims("claimed-branch");
+      const claimedAt = claimed === "elsewhere" ? "claimed/repository" : repository;
+      if (claimed !== "none") yield* request.to.claims("claimed-branch", claimedAt);
       for (let n = 0; n < after; n++) yield* takes(w, own);
       // SAFETY: a saved row has a checked repository and branch.
       const row = saved
@@ -75,8 +77,9 @@ it.effect.prop(
           ? `fabrikalfa/${ticket}-${request.start}`
           : undefined;
       const wanted = {
-        repository: told.repository ?? (saved ? "saved/repository" : repository),
-        branch: told.branch ?? (saved ? "saved-branch" : claimed ? "claimed-branch" : made),
+        repository: told.repository ?? (saved ? "saved/repository" : claimedAt),
+        branch:
+          told.branch ?? (saved ? "saved-branch" : claimed === "none" ? made : "claimed-branch"),
       };
       expect(yield* place(w, request, told, row)).toEqual(wanted);
       // A restart of the writer changes nothing.

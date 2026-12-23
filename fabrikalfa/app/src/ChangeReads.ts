@@ -207,7 +207,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
         return found;
       });
     const all = [];
-    for (const { to, id, issuer, refused } of sent) {
+    for (const { to, id, issuer, refused, kind } of sent) {
       // A process that was started with nothing at all may have saved no arguments.
       const args = yield* readArgs(to.args ?? {});
       const key = JSON.stringify([to.name, to.id, id]);
@@ -220,6 +220,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
       all.push({
         to,
         id,
+        kind,
         place,
         isOurs: own.has(issuer),
         changes: [...(row?.changes ?? [])],
@@ -238,7 +239,7 @@ const recordsIn = (tx: Transaction, { project, repository, writer, ticket, asker
        * Of the job that asks alone, since nothing turns its sends away. One of an earlier job can go through only until that job is gone,
        * which `ending` waits for. After that its row stays here and nothing takes it up any more.
        */
-      held: held.filter(({ issuer }) => present.has(issuer)).map(({ to }) => to.name),
+      held: held.filter(({ issuer }) => present.has(issuer)),
     };
   });
 
@@ -248,7 +249,12 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
     .transaction((tx) => recordsIn(tx, ask))
     .pipe(Effect.flatMap(Effect.fromResult));
   if (!read) return;
-  const { all, ending, held } = read;
+  const { ending } = read;
+  // In the writer a wake has no actions, so it cannot start a push, and no row would ever say that it is over.
+  const isRequest = ({ kind }: Pick<(typeof read.held)[number], "kind">) =>
+    Effect.map(kind, (what) => what === "request");
+  const all = yield* Effect.filter(read.all, isRequest);
+  const held = yield* Effect.filter(read.held, isRequest);
   const refusals = new Map<string, ReadonlySet<string>>();
   for (const { to } of all)
     if (!refusals.has(to.id)) {
@@ -282,7 +288,7 @@ const records = Effect.fnUntraced(function* (ledger: Ledger["Service"], ask: Ask
   return {
     holds: true,
     ending,
-    coming: Arr.dedupe([...held, ...coming]),
+    coming: Arr.dedupe([...held.map(({ to }) => to.name), ...coming]),
     elsewhere: requests.some((each) => each.isOurs && each.asked && !isAt(each)),
     branches,
   };

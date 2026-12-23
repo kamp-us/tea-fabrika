@@ -12,19 +12,21 @@ import { DatabaseSync } from "node:sqlite";
 
 import { BuildHost } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
-import { CodeHost, RepositoryPath, Settings } from "@kalfa/codehost";
+import { Check, CodeHost, Read, RepositoryPath, Settings, Write } from "@kalfa/codehost";
 import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
+import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
+import { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
+import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { gitSettings } from "./LocalGit.ts";
 import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
+import type { SavedVerdict } from "./ReviewRows.ts";
 
 /** Where one project's local hosts are. The three processes get the same one. */
 export const Place = Schema.Struct({
@@ -231,6 +233,51 @@ export const projectHosts = (place: Place) =>
             withdrawer: writer(CodeHost.WithdrawWriter),
           }),
         ),
+      );
+    }),
+  );
+
+/** The one check that a review writes. */
+const review = Check.CheckName.make("review");
+const reviewHost = (
+  repository: RepositoryPath.RepositoryPath,
+  {
+    host,
+    poster,
+  }: {
+    readonly host: CodeHost.CodeHost["Service"];
+    readonly poster: CodeHost.PostCheckWriter["Service"];
+  },
+) => ({
+  /** The check `review` that a commit has now, whoever wrote it. */
+  look: (commit: CommitId) =>
+    Effect.map(host.get(Read.Read.checks(repository, commit)), ({ checks }) =>
+      Option.fromUndefinedOr(checks.find(({ name }) => name === review)),
+    ),
+  /** Puts a verdict on its own commit. */
+  publish: Effect.fnUntraced(function* ({ commit, check }: SavedVerdict) {
+    yield* MayCheck;
+    yield* poster.write(Write.Write.postCheck(repository, commit, { name: review, ...check }));
+  }),
+});
+/** What a review may do on the code host: look at its own check, and publish a saved verdict as that check. */
+export class ReviewHost extends Context.Service<ReviewHost, ReturnType<typeof reviewHost>>()(
+  "@kampus/fabrikalfa/ReviewHost",
+) {
+  static readonly over = reviewHost;
+}
+
+/** The hosts of `review` alone. They stand apart from `projectHosts`, so no other program can come to a way to write a check. */
+export const reviewHosts = (place: Place) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const repo = yield* repositoryAt(place);
+      const rows = yield* readRows(place.settings);
+      const context = yield* (yield* changeHost(place, rows, repo)).host;
+      const host = Context.get(context, CodeHost.CodeHost);
+      const poster = Context.get(context, CodeHost.PostCheckWriter);
+      return Context.make(ReviewHost, reviewHost(place.repository, { host, poster })).pipe(
+        Context.add(Repository, repo),
       );
     }),
   );
