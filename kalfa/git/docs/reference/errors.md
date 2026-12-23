@@ -29,7 +29,7 @@ Every failure is a tagged error, a Schema `TaggedError` class with `_tag` set to
 | `TimedOut`         | `after`             | A call took longer than its limit, `after`: `limits.remote` for `fetch`, `limits.time` for every other call.                                                   |
 | `GitUnavailable`   | `reason`            | git could not answer. `reason` is one of the four below, and is also the error's JavaScript `cause`.                                                           |
 | `NoRepository`     | `path`              | The path holds no git repository. Only building a `/process` layer fails with it.                                                                              |
-| `GitTooOld`        | `found`, `needs`    | git is older than a call needs. A layer fails with it directly (`needs: "2.38"`); `mergeTrees` fails `GitUnavailable` with it as the reason (`needs: "2.40"`). |
+| `GitTooOld`        | `found`, `needs`    | git is older than the calls are held to. Building a `/process` layer fails with it, and so does `check`, each with `needs: "2.39"`. No call on the layer does. |
 
 The reasons of `GitUnavailable`:
 
@@ -48,6 +48,7 @@ The reasons of `GitUnavailable`:
 | `BadRefName`         | `/Ref`         | `text`                  | The text is not a ref name.                                                                                                                                                                                                           |
 | `BadBranchName`      | `/Ref`         | `text`                  | The text is not a branch name.                                                                                                                                                                                                        |
 | `NoChange`           | `/CommitEdit`  | none                    | `commitEdit`'s edit changes no file, so nothing was written.                                                                                                                                                                          |
+| `NeedsMode`          | `/CommitEdit`  | none                    | `readEdit`'s commit adds an executable, changes a mode, or touches a link, which an edit cannot carry.                                                                                                                                |
 | `UnrelatedHistories` | `/MergeCommit` | none                    | `mergeCommit`'s two commits share no history.                                                                                                                                                                                         |
 | `SeveralMergeBases`  | `/MergeCommit` | `bases`                 | `mergeCommit`'s two commits have more than one merge base, sorted by id.                                                                                                                                                              |
 | `NoSuchRemote`       | `/Remote`      | `remote`                | This repository's config has no remote of that name.                                                                                                                                                                                  |

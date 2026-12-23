@@ -113,7 +113,8 @@ it.effect.prop(
       const first = yield* inspect();
       const resolve = (selection: typeof first, as = tree) =>
         pack.resolve(selection).pipe(Effect.provideService(Tree, as));
-      yield* refused(tree.check(first.room, "use"), "denied");
+      // A pack's room is the project's own: a member uses it with nothing granted to them.
+      yield* tree.check(first.room, "use");
       const owner = yield* browser([host]);
       yield* Effect.flip(resolve(first, owner));
       yield* change({ _tag: "restricted", room: first.room });
