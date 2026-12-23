@@ -218,3 +218,42 @@ it.effect.prop(
   }, Effect.scoped),
   each,
 );
+
+// Plant: answer a line as soon as one version it names is here.
+it.effect.prop(
+  "SJ4 property: a script's line that its room had not answered waits while a program it runs has another version, and starts in the build it was accepted for",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const f = yield* lab(draw, { names: ["ci", "board"], script: "check" });
+    const by = yield* f.another(["ci", "board"], ["ci"]);
+    yield* Effect.scoped(Effect.flatMap(f.open(), (p) => p.job("check", "late")));
+    const all = yield* f.history(f.ledger);
+    const mail = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
+    const accepted = all.find((row) => row.stream === "os/sends" && row.position > mail.position)!;
+    const ledger = yield* f.cut(f.ledger, accepted.position);
+    const answers = Effect.map(read(ledger, "os/steps"), (rows) =>
+      rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
+    );
+    const turn = Effect.andThen(
+      TestClock.adjust(recheck),
+      Effect.repeat(Effect.yieldNow, { times: 100 }),
+    );
+    for (const _ of [1, 2]) {
+      yield* Effect.scoped(
+        Effect.andThen(
+          f.open([f.guest], ledger, false, by.installation),
+          Effect.repeat(turn, { times: 5 }),
+        ),
+      );
+      expect(yield* answers).toEqual([]);
+    }
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* f.open([f.guest], ledger);
+        for (let left = 50; left > 0 && !(yield* answers).length; left--) yield* turn;
+      }),
+    );
+    expect(yield* answers).toEqual(["started"]);
+  }, Effect.scoped),
+  each,
+);

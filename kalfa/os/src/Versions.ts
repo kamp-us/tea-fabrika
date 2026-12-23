@@ -313,10 +313,14 @@ export function installation(
             // The room answers a start that it cannot make. It waits only for a version that was here once and may come back.
             if (Option.isNone(root) || (selected !== undefined && Option.isNone(choice))) continue;
             const needs = needsOf(root.value, Option.getOrUndefined(choice));
-            const gone = needs.filter(({ available }) => !available);
+            const unmet = needs.filter(({ available }) => !available);
+            const gone = unmet.filter(
+              ({ item }) => candidates(item.registration, item.version).length === 0,
+            );
             const loaded = gone.length ? yield* everLoaded : undefined;
-            if (gone.every(({ item }) => loaded?.has(key(item.registration, item.version))))
-              require(needs);
+            const may = gone.every(({ item }) => loaded?.has(key(item.registration, item.version)));
+            // With every version here and the start still not possible, nothing that comes back would help.
+            if (!unmet.length || (gone.length && may)) require(needs);
           }
           mail.delete(id);
         }
