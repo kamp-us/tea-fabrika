@@ -267,9 +267,15 @@ it.effect.prop(
       yield* Fiber.interrupt(running);
       yield* Fiber.interrupt(waiting);
       yield* Deferred.succeed(go, undefined);
-      // The next one waits for what still runs, so its answer comes after it.
+      // Nobody asks again yet: the work that was running ends by itself.
+      const joins = Effect.map(kinds, (all) => all.filter((kind) => kind === "joined").length);
+      yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 millis"), joins), {
+        until: (count) => count === 1,
+        times: 500,
+      });
+      expect(yield* joins).toBe(1);
       expect(yield* host.exchange(mine.binding, ask)).toEqual(runs);
-      expect((yield* kinds).filter((kind) => kind === "joined")).toHaveLength(1);
+      expect(yield* joins).toBe(1);
       expect(desk.calls.map(({ ask }) => ask.id)).toEqual([first.id, first.id]);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },

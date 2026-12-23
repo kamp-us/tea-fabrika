@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import { AgentId, Signed } from "@kalfa/identity";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -13,12 +14,13 @@ import { Arbitrary, Context, Effect, Option, Result, Schedule, Schema } from "ef
 import { approve } from "./AccessFile.test-support.ts";
 import { signedPair, standIn } from "./AgentDesk.test-support.ts";
 import { settings } from "./HostSettings.ts";
+import { membership } from "./MiniMember.ts";
 import { host } from "./MiniReceiver.ts";
 import { fileOf, loopback, scratch, seed } from "./node.test-support.ts";
-import { type AgentHost, Computer, openWith, prepare as personal, setUp } from "./node.ts";
+import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { openPersonal } from "./Personal.ts";
-import { prepare, type ProjectPrograms } from "./Project.ts";
+import { prepare, type ProjectAgents, type ProjectPrograms } from "./Project.ts";
 import type { ProjectPlace } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
@@ -32,6 +34,7 @@ const text = [
   "relationships = []",
   'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
 ].join("\n");
+const slotVersion = version(7);
 const contract = {
   role: "agents",
   operation: "turn",
@@ -46,13 +49,16 @@ interface Turns {
 }
 const Turns = Context.Service<Turns, Program.Provider<typeof contract>>("test/slot/Turns");
 const declaration = Program.make("agent", {
-  args: {},
+  args: { agent: AgentId },
   inputs: { ask: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) },
   outputs: {},
   events: {},
   startup: { actions: [] },
   needs: [{ service: Turns, contract }],
 });
+
+const decode = Schema.decodeUnknownSync(Signed.Json);
+const unused = Turns.of({ contract, call: () => Effect.die("the host of whoever summoned") });
 
 it.live.prop(
   "S13 the agent program and its host come from the slot, over two opens, and without the slot a summon says there are no agents",
@@ -82,7 +88,7 @@ it.live.prop(
       });
       const program = Result.getOrThrow(Program.bind({ declaration, implementation }));
       const desk = standIn({ harnesses: harnesses ? ["claude_code"] : [] });
-      let given: AgentHost | undefined;
+      const opened: Parameters<ProjectAgents<ProjectPlace>["desk"]>[1][] = [];
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const programs: ProjectPrograms<ProjectPlace> = {
         packs: [{ name: "sample", files }],
@@ -91,7 +97,7 @@ it.live.prop(
           ? {
               agents: {
                 program: () => program,
-                version: "1",
+                version: slotVersion,
                 turns: {
                   admissions: [],
                   install: () =>
@@ -100,7 +106,7 @@ it.live.prop(
                     ),
                 },
                 desk: (_place, agents) => {
-                  given = agents;
+                  opened.push(agents);
                   return Effect.succeed(desk.desk);
                 },
               },
@@ -135,11 +141,10 @@ it.live.prop(
       const home = yield* scratch;
       const laptop = yield* personal(f.project, f.member, f.other, home);
       const at = { name: "laws", hostname: "mini.local", bind: "127.0.0.1", port: 0 };
-      const agent = Process.Name.make(f.member + "/scout");
+      const agent = Process.Name.make(f.member + "/scout0");
       let first: typeof Process.Id.Type | undefined;
       for (const turn of [0, 1])
         yield* Effect.gen(function* () {
-          given = undefined;
           const { gateway } = yield* open;
           yield* gateway.register(laptop);
           const input = JSON.stringify(yield* turn ? gateway.listen(at) : gateway.setup(at));
@@ -161,27 +166,40 @@ it.live.prop(
               ? { _tag: "agentRuns", takesTurns: false }
               : { _tag: "agentRefused", reason: "noAgents" },
           );
+          const given = opened.pop();
           expect(given === undefined).toBe(!slot);
           if (!given) return;
-          const { home: own, services } = given;
-          yield* Effect.gen(function* () {
-            const process = yield* Process;
-            if (!turn) {
-              const started = yield* process.startChild(
-                { name: agent, program, args: {}, room: "public", version: "1" },
+          const { home: own, services, ledger } = given;
+          const process = Context.get(services, Process);
+          if (!turn) {
+            // Joined already when the desk took the summon. The same change again adds nothing.
+            yield* (yield* membership(ledger)).submit(decode(signed.joined));
+            const started = yield* process
+              .startChild(
+                {
+                  name: agent,
+                  program,
+                  args: { agent: signed.id },
+                  room: yield* own.room(signed.id),
+                  version: slotVersion,
+                },
                 { id: "start", caller: own.caller, root: own.root, retryOnPending: true },
+              )
+              .pipe(
+                // What the project gives the agent wins over this, as with a real summon.
+                Effect.provideService(Turns, unused),
+                Effect.provideContext(services),
               );
-              if (started._tag !== "started") return yield* Effect.die(started);
-              first = started.id;
-            }
-            // The second open takes the agent back: the same start, with the program and the host of the slot.
-            const live = yield* Effect.repeat(process.whereis(agent), {
-              until: Option.isSome,
-              schedule: Schedule.spaced("10 millis"),
-              times: 200,
-            });
-            expect(Option.getOrUndefined(live)?.id).toBe(first);
-          }).pipe(Effect.provideContext(services));
+            if (started._tag !== "started") return yield* Effect.die(started);
+            first = started.id;
+          }
+          // The second open takes the agent back: the same start, with the program and the host of the slot.
+          const live = yield* Effect.repeat(process.whereis(agent), {
+            until: Option.isSome,
+            schedule: Schedule.spaced("10 millis"),
+            times: 200,
+          });
+          expect(Option.getOrUndefined(live)?.id).toBe(first);
         }).pipe(Effect.scoped);
       expect(inits).toHaveLength(slot ? 1 : 0);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
