@@ -5,6 +5,9 @@ import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Result, Schema, SchemaAST, Stream } from "effect";
 
+import * as ci from "../ci.fab.ts";
+import * as deliver from "../deliver.fab.ts";
+import * as review from "../review.fab.ts";
 import * as plan from "./check_plan.fab.ts";
 import * as edit from "./edit.fab.ts";
 import * as verify from "./verify.fab.ts";
@@ -23,7 +26,7 @@ it.effect.prop(
   "P1 edit and verify ask their host once for each request, with all it said and its own id",
   {
     data: Arbitrary.schema(edit.declaration.inputs.write),
-    fix: Arbitrary.schema(edit.declaration.inputs.fix),
+    fix: Arbitrary.schema(Schema.Struct({ notes: Program.NonBlankString })),
     checked: Arbitrary.schema(verify.declaration.inputs.check),
     id: Program.DeliveryId,
   },
@@ -120,19 +123,46 @@ const marked = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
 };
 // A script joins two programs only where each checked part is the very same schema object, so a copy of a check cannot be joined. Plant (P1):
 // write the form of a commit as a pattern in each file.
-it("P1 a script can join a ready plan to edit, an accepted edit to verify and the notes of a review to a fix", () => {
-  // What a review that asks for changes gives. Its program is not here yet.
-  const changes = Schema.Struct({ notes: Program.NonBlankString, commit: Program.NonBlankString });
-  expect(Object.keys(edit.declaration.inputs.fix.fields)).toEqual(["notes"]);
+it("P1 a script can join a ready plan to edit, and an accepted edit to verify", () => {
   for (const [from, to] of [
     [plan.check.events.ready, edit.declaration.inputs.write],
     [edit.declaration.events.edited, verify.declaration.inputs.check],
-    [changes, edit.declaration.inputs.fix],
   ] as const) {
     const theirs = marked(from.ast);
     expect(theirs.length).toBeGreaterThan(0);
     expect(marked(to.ast).length).toBeGreaterThan(0);
     marked(to.ast).forEach((part, at) => expect(part === theirs[at], String(at)).toBe(true));
+  }
+});
+
+// Each program checks its words in its own way, so a fix takes any text and `edit` itself refuses a blank one (F4). This pack may not import the
+// script checker, which asks the same of these joins in `fabrikalfa/app/src/EditsRunner.integration.test.ts`. Plant (P1): put a check back on `notes`.
+it("P1 a script can join the notes of a review, and the reason of each program that stops, to a fix", () => {
+  const fix = edit.declaration.inputs.fix;
+  expect(Object.keys(fix.fields)).toEqual(["notes"]);
+  expect(SchemaAST.isString(SchemaAST.toType(fix.fields.notes.ast))).toBe(true);
+  expect(marked(fix.ast)).toEqual([]);
+  const texts = {
+    "changes of review": review.declaration.events.changes.fields.notes,
+    "stuck of review": review.declaration.events.stuck.fields.why,
+    "stuck of edit": edit.declaration.events.stuck.fields.why,
+    "failed of verify": verify.declaration.events.failed.fields.why,
+    "failed of ci": ci.declaration.events.failed.fields.why,
+    "failed of deliver": deliver.declaration.events.failed.fields.why,
+  };
+  for (const [name, { ast }] of Object.entries(texts)) {
+    const type = SchemaAST.toType(ast);
+    // A closed list of words is a union, and each of its words is text. A name or a brand would make a text more than its words.
+    for (const each of SchemaAST.isUnion(type) ? type.types : [type]) {
+      const text = SchemaAST.isLiteral(each)
+        ? typeof each.literal === "string"
+        : SchemaAST.isString(each);
+      expect(text, name).toBe(true);
+      expect([each.annotations?.identifier, each.annotations?.brands], name).toEqual([
+        undefined,
+        undefined,
+      ]);
+    }
   }
 });
 

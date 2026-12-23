@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { Digest } from "effect/crypto";
 
 import { really } from "./EditsReal.test-support.ts";
-import { GOES_ON, scene, sceneOf } from "./EditsRunner.test-support.ts";
+import { GOES_ON, refusedOf, scene, sceneOf } from "./EditsRunner.test-support.ts";
 
 // Plants: read a write's request under the name of `verify`; write the form of a commit as a pattern in both program files.
 it.live(
@@ -113,6 +113,33 @@ it.live(
           "taken input-0:new",
           "accepted input-0:new",
         ]);
+      }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    ),
+  120_000,
+);
+
+// The pack's own law in `Edit.test.ts` holds the same by hand, since the pack may not import the checker. Plant: put a check back on `notes` of a fix.
+it.live(
+  "P1 the script checker joins the notes of a review, and the reason of each program that stops, to a fix",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const again = " max 1 then -> stopped";
+        const lines = [
+          "@reviewer: changes -> @worker.fix { notes: notes }",
+          "@reviewer: stuck -> @worker.fix { notes: why }",
+          "@worker: stuck -> @worker.fix { notes: why }" + again,
+          "@checker: failed -> @worker.fix { notes: why }",
+          "@build: failed -> @worker.fix { notes: why }",
+          "@lander: failed -> @worker.fix { notes: why }",
+        ];
+        // The last one shows that it does look: a number is no text.
+        const wrong = "@worker: edited -> @worker.fix { notes: made }";
+        const [none, ...said] = yield* refusedOf(["", ...lines, wrong + again]);
+        expect(none).toBe(null);
+        const last = said.pop();
+        expect(last).toContain("made");
+        expect(said).toEqual(lines.map(() => null));
       }).pipe(Effect.provide(Digest.layerWebCrypto)),
     ),
   120_000,

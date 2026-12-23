@@ -21,7 +21,7 @@ import {
 } from "./Edits.test-support.ts";
 import { rulesOf } from "./Edits.ts";
 import { nowhere } from "./SessionFiles.test-support.ts";
-import { agent, request, runWithJournal } from "./Tracker.test-support.ts";
+import { agent, request, journalOf } from "./Tracker.test-support.ts";
 import { empty, member } from "./Work.test-support.ts";
 
 type World = Effect.Success<typeof building>;
@@ -2256,7 +2256,7 @@ type Input = Stream.Success<Parameters<ReturnType<typeof program>>[0]>;
 const lives = (...all: readonly (readonly ((calls: readonly Call[]) => Input)[])[]) =>
   Effect.gen(function* () {
     const calls: Call[] = [];
-    const { events } = yield* runWithJournal(
+    const { events, refused } = yield* journalOf(
       "edit",
       Effect.forEach(all, (messages) =>
         Stream.fromIterable(messages).pipe(
@@ -2275,7 +2275,7 @@ const lives = (...all: readonly (readonly ((calls: readonly Call[]) => Input)[])
         ),
       ),
     );
-    return { asked: calls.map(({ ask }) => ask), events, calls };
+    return { asked: calls.map(({ ask }) => ask), events, calls, refused };
   });
 const Answer = edit.edited.success.cases;
 const answerTo =
@@ -2336,5 +2336,31 @@ it.effect(
       ]);
       expect(later.calls.map(({ id }) => id)).toEqual(["w1", "f1", "w2", "f2"]);
       expect(later.events).toEqual([stuckCut, stuckCut]);
+    }).pipe(Effect.scoped),
+);
+// A script may hand on any text as the notes, so the step itself looks for words in them. Plant: leave out that look.
+it.effect(
+  "F4 a fix whose notes are blank is refused without a word and asks the host for nothing, whatever the step did before, and the next good fix starts one turn",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const write = { _tag: "write", data: world.data } as const;
+      const fix = (notes: string) => ({ _tag: "fix", data: { notes } }) as const;
+      const cut = Answer.stuck.make({ why: "cut" });
+      const stuckCut = { _tag: "event", name: "stuck", data: { why: "cut" } };
+      const blank = (name: string) => [
+        deliver(fix(""), name + "-empty"),
+        deliver(fix("   "), name + "-spaces"),
+        deliver(fix("\n\t "), name + "-lines"),
+      ];
+      const { events, calls, refused } = yield* lives(
+        [...blank("never"), deliver(write, "w1"), ...blank("running")],
+        [answerTo(0, cut), ...blank("answered"), deliver(fix(NOTES), "f1"), ...blank("fixing")],
+        [answerTo(1, cut), ...blank("restarted")],
+      );
+      expect(calls.map(({ id }) => id)).toEqual(["w1", "f1"]);
+      expect(calls[1]!.ask).toEqual({ _tag: "fix", notes: NOTES });
+      expect(events).toEqual([stuckCut, stuckCut]);
+      expect(refused).toBe(15);
     }).pipe(Effect.scoped),
 );

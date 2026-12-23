@@ -1,6 +1,9 @@
 // `edit` and `verify` as the app installs them: on the real project runner, over the project's own file, as steps of one typed script. What pays is a
 // stand-in, and the builder's worktree is a real one.
 import { NoSession } from "@kalfa/agents";
+import * as ci from "@kalfa/fabrika/ci";
+import * as deliver from "@kalfa/fabrika/deliver";
+import * as review from "@kalfa/fabrika/review";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
 import * as Repository from "@kalfa/git/Repository";
@@ -123,14 +126,65 @@ export const guards = Effect.map(memory, (store) => ({
   },
 }));
 
+/** A program file of a pack, at a version of our own. */
+const native = (path: string, sign: string, program: object) => {
+  const version = ProgramVersion.make(sign.repeat(64));
+  return { path, version, load: Effect.succeed({ ...program, version }) };
+};
+
+const steps = { worker: edit, checker: verify, reviewer: review, build: ci, lander: deliver };
+/** A script that starts each program of a job and passes on whatever it says, with one line more. */
+const withLine = (line: string) => `from ./work use edit, verify
+from . use review, ci, deliver
+
+args --ticket --by --reviewer --age
+
+edit --ticket $ticket --by $by as worker
+verify as checker
+review --by $reviewer --reviewMaxAge $age as reviewer
+ci as build
+deliver as lander
+
+${Object.entries(steps)
+  .flatMap(([step, { declaration }]) =>
+    Object.keys(declaration.events).map((event) => `@${step}: ${event} -> ${event}`),
+  )
+  .join("\n")}
+${line}
+`;
+const Refused = Schema.Struct({ range: Schema.Struct({ start: Schema.Int, end: Schema.Int }) });
+/** What the project's own script checker refuses of each line, as the words it points at. It gives null for a line that it takes. */
+export const refusedOf = Effect.fnUntraced(function* (lines: readonly string[]) {
+  const file = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/project.db`;
+  const pack = yield* assemble("fabrika", [
+    native("work/edit.fab.ts", "a", edit),
+    native("work/verify.fab.ts", "b", verify),
+    native("review.fab.ts", "c", review),
+    native("ci.fab.ts", "d", ci),
+    native("deliver.fab.ts", "e", deliver),
+    ...lines.map((line, at) => ({
+      path: `joined${at}.fab`,
+      bytes: new TextEncoder().encode(withLine(line)),
+    })),
+  ]);
+  const { caller } = yield* mounted(file, pack, true);
+  const tree = Tree.layer({ project, computer: place, senders: [caller] }).pipe(
+    Layer.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
+  );
+  return yield* Effect.forEach(lines, (line, at) =>
+    Script.prepare(pack, "/packs/fabrika", "joined" + at).pipe(
+      Effect.as(null),
+      Effect.catchIf(Schema.is(Refused), ({ range }) =>
+        Effect.succeed(withLine(line).slice(range.start, range.end)),
+      ),
+    ),
+  ).pipe(Effect.provide(tree));
+});
+
 /** One project file with one ticket in it, and any number of lives of its runner. */
 export const sceneOf = Effect.fnUntraced(function* (text: string) {
   const { real, turn } = yield* world;
   const file = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/project.db`;
-  const native = (path: string, sign: string, program: typeof edit | typeof verify) => {
-    const version = ProgramVersion.make(sign.repeat(64));
-    return { path, version, load: Effect.succeed({ ...program, version }) };
-  };
   const pack = yield* assemble("fabrika", [
     native("work/edit.fab.ts", "a", edit),
     native("work/verify.fab.ts", "b", verify),
