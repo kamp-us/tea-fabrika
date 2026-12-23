@@ -30,6 +30,11 @@ const watch = {
   events: {},
 } as const;
 const feed = { ...watch, role: "feed", path: ["feed"], operation: "read_feed" } as const;
+/** No process can have the name of its role, so the start file has no line for it. */
+const odd = { ...watch, role: "Odd", path: ["odd"], operation: "read_odd" } as const;
+class Odd extends Context.Service<Odd, Program.Provider<typeof odd>>()(
+  "start-file-roles-test/odd",
+) {}
 /** Nobody on this host gives it. */
 class Feed extends Context.Service<Feed, Program.Provider<typeof feed>>()(
   "start-file-roles-test/feed",
@@ -58,7 +63,10 @@ it.live.prop(
       const needs = {
         pull: [{ service: Watch, contract: watch }],
         sip: [{ service: Feed, contract: feed }],
+        ask: [{ service: Odd, contract: odd }],
       } as const;
+      const ask = Program.make("ask", { ...spec, needs: needs.ask });
+      const keeper = source("keeper", "keeper", [], [odd]);
       const seconds = 30 + draw.word;
       const slow = Program.make("slow", { ...spec, args: { age: Schema.Duration } });
       const pull = Program.make("pull", { ...spec, needs: needs.pull });
@@ -69,6 +77,11 @@ it.live.prop(
         // Roles that no script names: this host answers the first one itself, and has nothing for the second.
         script("given", "from . use pull\npull as p"),
         script("needy", "from . use sip\nsip as s"),
+        // A step whose need nobody supplies, and the same step with one that its own script starts.
+        script("bare", "from . use ask\nask as a"),
+        script("filled", "from . use ask, keeper\nkeeper as k\nask with { Odd: @k } as a"),
+        native("ask", { declaration: ask, implementation: Program.implement(ask, inputs) }),
+        native("keeper", keeper),
         // The installation cannot load this one, as it imports a program that is not there.
         script("wrong", "from . use absent\nabsent as a"),
         // Its line leaves the age out, so the project's own value counts.
@@ -173,6 +186,7 @@ it.live.prop(
         ["given as three"],
         ["needy as four", ["feed", "feed"]],
         ["aged as five", ["own", "own"]],
+        ["filled as six"],
       ] as const;
       const ids: Record<string, string> = {};
       const names = ["own", "changes", "feed"];
@@ -213,6 +227,13 @@ it.live.prop(
               });
               const use = (name: string) => "from /packs/sample use " + name;
               yield* answers(type, use, ["wrong", "ghost"]);
+              status(yield* type(use("bare")), "local");
+              expect(yield* type("bare as no")).toMatchObject({
+                _tag: "refused",
+                fault: {
+                  explanation: "No @Odd here. Choose a process for it: with { Odd: @name }.",
+                },
+              });
               const reader = yield* at("/public/closed");
               for (const name of ["fills", "ghost"]) yield* reader(use(name));
               yield* answers(reader, (name) => name + " as no", ["fills", "ghost"]);

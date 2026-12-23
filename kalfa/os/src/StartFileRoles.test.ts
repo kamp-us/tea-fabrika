@@ -590,7 +590,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: answer the step with the project's own service; skip a role that no script names (main); skip what the step asks of it; fill it although the project's own service answers the step.
+// Plants: answer the step with the project's own service; skip a role that no script names (main); accept one that nobody supplies; skip what the step asks of it; fill it although the project's own service answers the step.
 for (const which of [
   "serves it",
   "does not serve it",
@@ -624,11 +624,12 @@ for (const which of [
         if (which === "does not run") yield* f.stop(changes!.to.name);
         const p = yield* f.prompt({});
         const line = p.line("named as job");
-        if (which === "does not serve it" || which === "does not run") {
-          const why =
-            which === "does not run"
-              ? words.down("changes")
-              : words.unserved("changes", called ? "i > p" : "p");
+        if (which === "does not serve it" || which === "does not run" || which === "has no line") {
+          const why = {
+            "does not serve it": words.unserved("changes", called ? "i > p" : "p"),
+            "does not run": words.down("changes"),
+            "has no line": words.missing("changes"),
+          }[which];
           expect(yield* nothing(f, line)).toMatchObject(fault(why));
           return;
         }
@@ -636,8 +637,6 @@ for (const which of [
         const to = { role: "changes", to: changes?.to, project: true };
         expect((yield* f.accepted(1)).bindings).toEqual(which === "serves it" ? [to] : []);
         const { job } = yield* launchOf(f, 1);
-        // A step that nobody can serve is not asked anything here: its script says so in its own time.
-        if (which === "has no line") return;
         yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
         expect(yield* f.asked(job)).toBe("goes on");
         // Both calls were answered: by the process the step was lent, or else by the project itself, and by no other.
@@ -656,7 +655,7 @@ for (const which of [
   );
 
 // Plants: ask only whether the project has the service, and not its parts; leave every role that no script names to the project.
-for (const which of ["serves it", "does not serve it", "does not run"] as const)
+for (const which of ["serves it", "does not serve it", "does not run", "has no line"] as const)
   it.effect.prop(
     `R15 property: a role that only a step's operation needs is not left to a project whose own service has a part nobody here knows, where the start file's process ${which}`,
     { ...draws, called: one(true, false) },
@@ -673,22 +672,26 @@ for (const which of ["serves it", "does not serve it", "does not run"] as const)
             services: Context.make(Watch, { ...own, ...(draw.order && { more: { ...own } }) }),
           },
         );
-        const { changes } = yield* summon(f, "first", {
-          changes: [which === "does not serve it" ? "other" : "listener"],
-        });
+        const { changes } =
+          which === "has no line"
+            ? {}
+            : yield* summon(f, "first", {
+                changes: [which === "does not serve it" ? "other" : "listener"],
+              });
         if (which === "does not run") yield* f.stop(changes!.to.name);
         const p = yield* f.prompt({});
         const line = p.line("named as job");
         if (draw.order && which !== "serves it") {
-          const why =
-            which === "does not run"
-              ? words.down("changes")
-              : words.unserved("changes", called ? "i > p" : "p");
+          const why = {
+            "does not serve it": words.unserved("changes", called ? "i > p" : "p"),
+            "does not run": words.down("changes"),
+            "has no line": words.missing("changes"),
+          }[which];
           expect(yield* nothing(f, line)).toMatchObject(fault(why));
           return;
         }
         status(yield* line, "accepted");
-        const to = { role: "changes", to: changes!.to, project: true };
+        const to = { role: "changes", to: changes?.to, project: true };
         expect((yield* f.accepted(1)).bindings).toEqual(draw.order ? [to] : []);
       }).pipe(Effect.scoped),
     depth,
