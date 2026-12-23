@@ -71,12 +71,15 @@ export const until = (ledger: Ledger["Service"], cut: () => number, whole?: stri
   wrap(ledger, (tx) => {
     const through = cut();
     const seen = (row: Entry) => row.position <= through || row.stream === whole;
+    // Positions grow with revisions, so the last row a reader saw is found by halving, with one row read at each step.
     const head = (name: string) => {
       let last: Entry | undefined;
-      for (let after = Option.some(Revision.make(0)); Option.isSome(after);) {
-        const found = tx.read(name, after.value);
-        last = found.entries.findLast(seen) ?? last;
-        after = found.entries.every(seen) ? found.next : Option.none();
+      let low = 0;
+      for (let high: number = tx.head(name).revision; low < high;) {
+        const middle = Math.ceil((low + high) / 2);
+        const [row] = tx.read(name, Revision.make(middle - 1), { limit: 1 }).entries;
+        if (row && seen(row)) [last, low] = [row, middle];
+        else high = middle - 1;
       }
       return last
         ? { revision: last.revision, position: last.position }
