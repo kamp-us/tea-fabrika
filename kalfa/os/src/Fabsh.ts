@@ -191,7 +191,7 @@ export const Lacking = Schema.Union([
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
     /** Set when a script calls it so, and nobody typed it. No process can have the name, so only a binding helps. */
-    role: Schema.optional(Schema.String),
+    role: Schema.optionalKey(Schema.String),
   }),
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
@@ -234,7 +234,7 @@ export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
     name: expected,
     why: code,
     says: explanation,
-    role: actor,
+    ...(actor === undefined ? {} : { role: actor }),
   });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
