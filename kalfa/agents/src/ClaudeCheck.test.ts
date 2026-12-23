@@ -202,11 +202,13 @@ const computer = (
 ) => {
   const { spawner, commands } = scripted(undefined, () => row);
   let there = true;
+  /** It is there, in a folder where the tool does not look. */
+  let hidden = false;
   let removals = 0;
   let open = 0;
   const reads: { readonly args: ReadonlyArray<string>; readonly stdin: string | undefined }[] = [];
   const containers = {
-    find: () => Effect.sync(() => (there ? [{ name: NAME, labels: {} }] : [])),
+    find: () => Effect.sync(() => (there && !hidden ? [{ name: NAME, labels: {} }] : [])),
     make: ({ name }) =>
       Effect.suspend(() => {
         expect(name).toBe(NAME);
@@ -237,8 +239,8 @@ const computer = (
         expect(open, "removed while it is open").toBe(0);
         if (stays === "from the start" || (stays && removals > 0)) return trouble;
         removals++;
-        if (unsure === (removals === 1 ? "at the start" : "at the end"))
-          return Effect.succeed("unsure" as const);
+        hidden = unsure === (removals === 1 ? "at the start" : "at the end");
+        if (hidden) return Effect.succeed("unsure" as const);
         there = false;
         return Effect.succeed("gone" as const);
       }),
