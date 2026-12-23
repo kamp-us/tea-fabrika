@@ -36,6 +36,7 @@ end and say the same, so use `read` where running it twice would do harm.
 | `find(labels)` | The containers that have all of these labels.                                                           |
 | `make(spec)`   | Makes the network, the volume and the container that are missing.                                       |
 | `open(spec)`   | Gives a guest. It never makes a volume: use it alone, without `make`, when there must be files already. |
+| `stop(spec)`   | Stops the container if there is one. The files stay. A kept job in it ends.                             |
 | `remove(spec)` | Deletes the container, then the volume with its files, then the network. Run it again after a crash.    |
 | `keep`, `kept` | Leave a container running for one job that outlives this process. See [below](#keep-a-job).             |
 
@@ -129,11 +130,11 @@ yield * job.stop; // asks the job to end, and kills it after the `stopWait` sett
 Each command of the tool has the `time` setting, 30 seconds unless you give another, and then up to 3 seconds to be
 killed. A started container's first program is tried again until it runs, for the same time in all.
 
-- **On a tool that hangs,** `find`, `make` and `remove` end within 33 seconds of the hang. An `open` ends within 66, since
+- **On a tool that hangs,** `find`, `make`, `stop` and `remove` end within 33 seconds of the hang. An `open` ends within 66, since
   it then stops the container, which may hang too. So may the stop when a guest's scope closes: 33 seconds.
 - **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
   makes the container twice: 15 minutes if each takes just under its time. The tries of the first program count as one,
-  since they share one limit. `make` runs at most 8, and `remove` 6.
+  since they share one limit. `make` runs at most 8, `remove` 6 and `stop(spec)` 2.
 - **A service that is down** adds up to three commands and the list once more, so 132 seconds if each hangs just short of
   its limit. One that hangs ends the call as above.
 - **A kept job.** `look` runs 3 commands, `run` 2 and `stop` 3, where the last may take `stopWait` longer. `keep` takes as

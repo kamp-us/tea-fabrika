@@ -285,6 +285,13 @@ export const makeWith = (
           stop: Effect.andThen(right, job.stop),
         };
       },
+      stop: Effect.fn("container.stop")(function* (input) {
+        const spec = yield* checked(input);
+        yield* Effect.gen(function* () {
+          // The tool stops whatever has the name, and fails for a name that nothing has. A stopped one stops again without an error.
+          if (yield* look("container", spec)) yield* ran(["stop", spec.name]);
+        }).pipe(Semaphore.withPermit(lock(spec.name)));
+      }),
       remove: Effect.fn("container.remove")(function* (input) {
         const spec = yield* checked(input);
         const { name } = spec;

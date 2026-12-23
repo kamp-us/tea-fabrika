@@ -223,8 +223,8 @@ export interface Kept {
 }
 
 /**
- * The containers on this computer. In one process, `make`, `open`, `keep` and `remove` of one name wait for each other,
- * and an open guest holds its name until its scope closes.
+ * The containers on this computer. In one process, `make`, `open`, `keep`, `stop` and `remove` of one name wait for each
+ * other, and an open guest holds its name until its scope closes.
  */
 export interface Containers {
   /** The containers that have all of these labels. */
@@ -247,6 +247,11 @@ export interface Containers {
   ) => Effect.Effect<{ readonly start: Start; readonly value: A }, Refused | E, R>;
   /** The job of a start that `keep` gave, in this process or in one before it. */
   readonly kept: (spec: Spec, start: Start) => Kept;
+  /**
+   * Stops the container if there is one, whoever started it. It ends a kept job too, and starts nothing. The files stay. One
+   * that is not there is no failure, since then nothing of it runs.
+   */
+  readonly stop: (spec: Spec) => Effect.Effect<void, Refused>;
   /**
    * Removes the container, then the volume with its files, then the network. It can run again after a crash. `unsure` when
    * there was nothing to remove and the spec's image is not there either: the service may run over another data folder, and
