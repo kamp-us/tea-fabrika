@@ -1,0 +1,21 @@
+from /packs/fabrika/tickets use read_ticket
+from /packs/fabrika/work use reserve
+from . use talk
+
+args    --ticket read_ticket.ticket
+        --agent talk.agent
+        --prompt talk.prompt
+outputs answered { outcome }
+        blocked { why }
+
+read_ticket --ticket $ticket as lookup
+reserve --work land as slot
+talk --agent $agent --prompt $prompt as talker
+
+@lookup: found    -> @slot.take
+@lookup: missing  -> blocked!
+@slot: held       -> @talker.ask
+@slot: busy       -> blocked!
+@slot: failed     -> blocked!
+@talker: answered -> answered!
+@talker: failed   -> blocked!

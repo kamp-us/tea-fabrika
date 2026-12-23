@@ -30,7 +30,15 @@ interface Installed {
   readonly turns: Agent.Turns["Service"];
   readonly harnesses: AgentDesk["harnesses"];
   readonly takesTurns: boolean;
+  /** What a program of this project needs to ask such an agent for work. */
+  readonly asks?: Pick<Effect.Success<ReturnType<typeof agentsHost>>, "issue"> & {
+    readonly files: ReturnType<ReturnType<typeof tracker>["files"]>;
+  };
 }
+/** The host that each open project installed, for its desk and for whoever asks its agents for work. */
+const installed = new WeakMap<ProjectPlace, Installed>();
+/** Nothing until the project's hosts are installed, and nothing when it approved no harness. */
+export const asksOf = (place: ProjectPlace) => installed.get(place)?.asks;
 /** A project that approved no harness. It says no at once, since a host that never answers would keep the project from opening again. */
 const closed: Installed = {
   turns: Agent.Turns.of({
@@ -183,8 +191,6 @@ const noAgents = new ProjectRefused({
 export const projectAgents = (
   tickets: Pick<ReturnType<typeof tracker>, "files">,
 ): ProjectAgents<ProjectPlace> => {
-  /** The host that each open project installed, for its desk. */
-  const installed = new WeakMap<ProjectPlace, Installed>();
   const install: ProjectAgents<ProjectPlace>["turns"]["install"] = Effect.fnUntraced(function* (
     place,
     host,
@@ -193,8 +199,9 @@ export const projectAgents = (
     const harnesses = yield* readHarnesses(folder).pipe(Effect.mapError(settingsRefused));
     let agents = closed;
     if (harnesses.length) {
-      const { turns } = yield* agentsHost({ folder, project }, host, {
-        files: tickets.files({ project, jobOf: host.jobOf }),
+      const files = tickets.files({ project, jobOf: host.jobOf });
+      const { turns, issue } = yield* agentsHost({ folder, project }, host, {
+        files,
         version,
         // Its cause may hold a prompt, so nothing of it is printed. The other side asks again.
         failure: () => Effect.logDebug("The agents process is asked to ask again"),
@@ -202,7 +209,7 @@ export const projectAgents = (
           "The agents process runs another build of kalfa, so no agent takes a turn. Start both with the same one.",
         ),
       }).pipe(Effect.catchTag("ConnectionFailed", () => Effect.fail(noAgents)));
-      agents = { turns, harnesses, takesTurns: true };
+      agents = { turns, harnesses, takesTurns: true, asks: { files, issue } };
     }
     installed.set(place, agents);
     return Context.make(Agent.Turns, agents.turns);
