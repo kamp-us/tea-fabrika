@@ -199,17 +199,22 @@ const Asked = Schema.Struct({
 it.effect.prop(
   "W2 many calls at once, answered in any order: each gets its own answer or its own no, as it was given",
   {
-    asked: Arbitrary.array(Arbitrary.all([Arbitrary.schema(Asked), Arbitrary.all(every)]), {
-      minLength: 1,
-      maxLength: 12,
-    }),
+    // Each draws only for its own call: drawing for every call throws too many draws away.
+    asked: Arbitrary.array(
+      Arbitrary.schema(Asked).pipe(
+        Arbitrary.flatMap((one) =>
+          Arbitrary.map(every[calls[one.call]!.name], (given) => [one, given] as const),
+        ),
+      ),
+      { minLength: 1, maxLength: 12 },
+    ),
   },
   ({ asked }) =>
     Effect.gen(function* () {
       const open = yield* Effect.forEach(asked, ([{ call, no, turn }, given]) =>
         Effect.map(Deferred.make<void>(), (gate) => ({
           ...calls[call]!,
-          ...given[calls[call]!.name],
+          ...given,
           says: no && calls[call]!.no,
           turn,
           gate,
