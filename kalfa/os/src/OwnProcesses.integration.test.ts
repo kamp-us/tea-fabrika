@@ -516,16 +516,19 @@ it.live(
   60_000,
 );
 
-/** Every saved start and every line set aside, once there are more starts than `starts` or a line was set aside. */
-const afterRoom = (ledger: Ledger["Service"], starts: number) =>
-  Effect.repeat(Effect.all([read(ledger, "os/steps"), read(ledger, refusals)]), {
-    until: ([saved, aside]) => saved.length > starts || aside.length > 0,
-  }).pipe(
-    Effect.map(([saved, aside]) => ({
-      starts: saved.length,
-      aside: aside.map((row) => row.body),
-    })),
-  );
+/**
+ * Every saved start and every line set aside, once there are more starts than `starts` or a line was set aside. With
+ * `room`, only a line of that room's flow counts, and not what a job there was sent.
+ */
+const afterRoom = (ledger: Ledger["Service"], starts: number, room?: string) => {
+  const lines = (rows: readonly { readonly body: unknown }[]) =>
+    rows
+      .map((row) => row.body as { readonly to: Ref })
+      .filter(({ to }) => room === undefined || to.name === roomName(room));
+  return Effect.repeat(Effect.all([read(ledger, "os/steps"), read(ledger, refusals)]), {
+    until: ([saved, aside]) => saved.length > starts || lines(aside).length > 0,
+  }).pipe(Effect.map(([saved, aside]) => ({ starts: saved.length, aside: lines(aside) })));
+};
 
 // Fixed: one path. The second line is accepted while its sender may start a job there, and the room runs it after that right is gone.
 it.live(
@@ -605,10 +608,10 @@ it.effect.prop(
       status(yield* say(`task with { ${f.role}: @chosen } as again`), "accepted");
       yield* f.use("packs", "Delete");
       yield* f.reopen();
-      // It is the room's line that is set aside, so no job was made that could be set aside later.
-      expect(yield* afterRoom(f.ledger, 1)).toMatchObject({
+      // It is the room's line that is set aside, so no job was made. The first job may still have to take its own start.
+      expect(yield* afterRoom(f.ledger, 1, job.room)).toMatchObject({
         starts: 1,
-        aside: [{ reason: "denied", to: { name: roomName(job.room) } }],
+        aside: [{ reason: "denied" }],
       });
       expect(yield* f.asked(service.to)).toBe("goes on");
     }).pipe(Effect.scoped),
