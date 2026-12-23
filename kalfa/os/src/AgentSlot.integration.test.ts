@@ -1,6 +1,6 @@
 // Ticket 4387: a project's agents plug in through a slot of their own. S13, on the project that `kalfa project serve`
 // opens: a real file, `setUp` and then `host`, and a laptop over a real socket.
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -16,7 +16,7 @@ import { signedPair, standIn } from "./AgentDesk.test-support.ts";
 import { settings } from "./HostSettings.ts";
 import { membership } from "./MiniMember.ts";
 import { host } from "./MiniReceiver.ts";
-import { fileOf, loopback, scratch, seed } from "./node.test-support.ts";
+import { loopback, scratch, seed } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { openPersonal } from "./Personal.ts";
@@ -72,8 +72,8 @@ it.live.prop(
     Effect.gen(function* () {
       const f = yield* fixture({ ...drawn, order: true });
       const computer = Computer.cases.project.make({ project: f.project, place: f.computer });
-      const file = yield* fileOf;
-      const folder = dirname(file);
+      const folder = yield* scratch;
+      const file = join(folder, "history.db");
       // The file is this computer's first, and then holds the members.
       yield* Effect.scoped(
         openWith({ file, computer, senders: [f.host], programs: [] }, () =>
