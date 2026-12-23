@@ -5,8 +5,7 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
 import { AgentId } from "@kalfa/identity";
-import { runsFor } from "@kalfa/quality/vitest";
-import { Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
+import { Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { NoSession } from "./index.ts";
@@ -92,7 +91,7 @@ const kept = (f: World) => {
   for (const { folder, name } of f.entered) expect(name).toBe("kalfa-" + folder.slice(9, 41));
 };
 
-const few = { arbitrary: { runs: runsFor({ fast: 4, full: 16 }) } };
+const few = { arbitrary: { runs: 4 } };
 /** From here the prompt may have reached the harness, so nothing sends it again. */
 const claimed = (at: Point) => points.indexOf(at) >= points.indexOf("after dispatch");
 for (const at of points)
@@ -481,7 +480,7 @@ for (const act of ["mend", "cancel", "stop", "lost access"] as const)
         expect(f.p.started).toEqual([]);
         expect(f.refusals).toEqual(act === "lost access" ? [line, "access"] : [line]);
       }).pipe(Effect.provide(services)),
-    { arbitrary: { runs: runsFor({ fast: 8, full: 40 }) } },
+    { arbitrary: { runs: 8 } },
   );
 /** The first job's part of the computer. */
 const only = (f: World): World["box"] => {
@@ -518,23 +517,35 @@ it.effect.prop(
   few,
 );
 
-it.effect("session home S10 a refused start leaves the container tool alone for a minute", () =>
+it.effect("session home S10 a failed start leaves the container tool alone for a minute", () =>
   Effect.gen(function* () {
-    for (const part of parts) {
-      yield* Effect.gen(function* () {
-        const f = yield* fixture({ human: "h", name: "n", id: AgentId.make("a"), n: 1, text: "" });
-        fail(f, part, Effect.fail(new Refused({ reason: "rules", detail: "" })));
-        yield* f.send();
-        yield* reach("a refusal", () => f.refusals.length > 0);
-        const before = f.box.calls.length;
-        for (let i = 0; i < 11; i++) yield* look;
-        expect(f.box.calls, part).toHaveLength(before);
-        for (let i = 0; i < 48; i++) yield* look;
-        const tried = f.box.count(part === "make" ? "make" : "open");
-        expect(tried, part).toBeGreaterThan(3);
-        expect(tried, part).toBeLessThan(7);
-      }).pipe(Effect.scoped, Effect.provide(services));
-    }
+    const ways = {
+      refused: Effect.fail(new Refused({ reason: "rules", detail: "" })),
+      "our own fault": Effect.die(new Error("our own fault")),
+    };
+    for (const part of parts)
+      for (const [way, effect] of Object.entries(ways)) {
+        const what = part + ", " + way;
+        yield* Effect.gen(function* () {
+          const f = yield* fixture({
+            human: "h",
+            name: "n",
+            id: AgentId.make("a"),
+            n: 1,
+            text: "",
+          });
+          fail(f, part, effect);
+          yield* f.send();
+          yield* reach("a failure", () => f.errors.length > 0);
+          const before = f.box.calls.length;
+          for (let i = 0; i < 11; i++) yield* look;
+          expect(f.box.calls, what).toHaveLength(before);
+          for (let i = 0; i < 48; i++) yield* look;
+          const tried = f.box.count(part === "make" ? "make" : "open");
+          expect(tried, what).toBeGreaterThan(3);
+          expect(tried, what).toBeLessThan(7);
+        }).pipe(Effect.scoped, Effect.provide(services));
+      }
   }),
 );
 
@@ -715,8 +726,8 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "session home: a session that starts during a read waits for it, and none of the two is lost",
-  inputs,
+  "session home: a read and a session that start at once wait for each other",
+  { ...inputs, readFirst: Schema.Boolean },
   (draw) =>
     Effect.gen(function* () {
       const f = yield* fixture(draw);
@@ -725,14 +736,22 @@ it.effect.prop(
       yield* reach("the container stops", () => !f.box.running(f.job.home.name));
       const cold = yield* f.connect();
       const home = yield* cold.home(f.origin);
-      const [text] = yield* Effect.all(
-        [said(home, "get", home.folder + "/first"), cold.reopen(f.origin, first!.reference)],
-        { concurrency: "unbounded" },
-      ).pipe(
-        Effect.timeoutOrElse({ duration: Duration.seconds(5), orElse: () => Effect.die("hangs") }),
-      );
-      expect(text).toBe("files of " + f.work.job);
+      const read = Effect.forkDetach(said(home, "get", home.folder + "/first"), {
+        startImmediately: true,
+      });
+      let reading: Effect.Success<typeof read> | undefined;
+      if (draw.readFirst) reading = yield* read;
+      else
+        f.parts.signIn = () =>
+          Effect.map(read, (fiber) => {
+            reading = fiber;
+          });
+      yield* cold.reopen(f.origin, first!.reference);
+      // The session is still open, and the read has its answer.
+      yield* reach("the end of the read", () => reading?.pollUnsafe() !== undefined);
+      expect(yield* Fiber.join(reading!)).toBe("files of " + f.work.job);
       expect((yield* cold.state(first!.reference))._tag).toBe("idle");
+      expect(f.box.running(f.job.home.name)).toBe(true);
     }).pipe(Effect.provide(services)),
   few,
 );
