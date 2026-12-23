@@ -179,11 +179,14 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
   Result.map(rowsOf(view), (all) => {
     const requests = new Map<
       string,
-      Pick<Place, "name" | "id" | "branch"> & {
+      Pick<Place, "name" | "id" | "repository" | "branch"> & {
         readonly request: EntryId;
         /** The job it names, which is only its sender's word, or none before it was `asked`. */
         job: string | undefined;
-        answered: boolean;
+        /** The branch its change goes to, or none before it was `asked`. */
+        target: typeof Ref.BranchName.Type | undefined;
+        /** How it ended, or none while it goes on. */
+        answer: Answer | undefined;
         /** Every change it opened or pushed to. */
         readonly changes: Set<typeof ChangeRequest.ChangeNumber.Type>;
       }
@@ -191,26 +194,44 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
     for (const row of all) {
       if (Row.guards.claimed(row)) continue;
       if (row.project !== project) continue;
-      const { name, id, branch, request } = row;
+      const { name, id, repository, branch, request } = row;
       const key = JSON.stringify([name, id, request]);
       const one = requests.get(key) ?? {
         name,
         id,
+        repository,
         branch,
         request,
         job: undefined,
-        answered: false,
+        target: undefined,
+        answer: undefined,
         changes: new Set(),
       };
       requests.set(key, one);
-      if (Row.guards.asked(row)) one.job = row.job;
+      if (Row.guards.asked(row)) {
+        one.job = row.job;
+        one.target = row.target;
+      }
       if (Row.guards.opened(row)) one.changes.add(row.change);
       if (Row.guards.answered(row)) {
-        one.answered = true;
+        one.answer = row.answer;
         if (Answer.guards.pushed(row.answer)) one.changes.add(row.answer.change);
       }
     }
     return [...requests.values()];
+  });
+
+/** The first branch of a repository that one writer claimed, or none. A claim is for good. */
+export const claimedBy = (view: View, at: Pick<Place, "project" | "repository" | "id">) =>
+  Result.map(rowsOf(view), (all) => {
+    const own = all.find(
+      (row) =>
+        Row.guards.claimed(row) &&
+        row.project === at.project &&
+        row.repository === at.repository &&
+        row.id === at.id,
+    );
+    return Option.map(Option.fromUndefinedOr(own), ({ branch }) => branch);
   });
 
 /** One accepted push, as the rows tell it so far. */

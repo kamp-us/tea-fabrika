@@ -216,7 +216,7 @@ const recordsIn = (tx: Transaction, { project, writer, ticket, asker }: Ask) =>
         asked: row?.job !== undefined,
         isForeign: tickets.some((each) => each !== ticket),
         // Its writer can still refuse it by itself, which only its journal says.
-        over: row?.answered || refused || (!row?.job && to.standing === "gone"),
+        over: row?.answer !== undefined || refused || (!row?.job && to.standing === "gone"),
       });
     }
     // Nobody can say who asked for a row without its request.

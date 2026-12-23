@@ -395,7 +395,8 @@ it.effect.each([args, ...partly].map((on) => [Object.keys(on).join(" and ") || "
       yield* Stream.make(
         Program.deliver(propose(J1, BASE, goodCommits(1, "a")), { id: id("d1") }),
       ).pipe(
-        program(on as writer.Args),
+        // SAFETY: a program's arguments that may be left out are typed as if they were always there.
+        program(on as Required<writer.Args>),
         Stream.runDrain,
         Effect.provide(Journal.layerMemory),
         Effect.provideService(writer.Publish, host),

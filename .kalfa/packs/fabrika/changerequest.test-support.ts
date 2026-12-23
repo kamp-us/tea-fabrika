@@ -163,7 +163,7 @@ export const writerOf = ({ opened, heads, patchSets, waiting, moved }: Model): W
  * Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. A writer that knows no
  * commit of its own cannot say what the branch holds, so it judges no commit a request builds on, and no request that names none.
  */
-export const faultsOf = (model: Model, message: Message, on = args): ReadonlyArray<Why> => {
+export const faultsOf = (model: Model, message: Message, on: Args = args): ReadonlyArray<Why> => {
   const faults: Array<Why> = [];
   const head = model.heads.at(-1);
   if (message._tag === "propose" && model.opened) faults.push("exists");

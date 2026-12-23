@@ -46,7 +46,7 @@ export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* 
     ...values
   } = yield* group.pipe(Effect.provide(SettingGroup.layer(group, file)));
   const look = yield* queueGroup.pipe(Effect.provide(SettingGroup.layer(queueGroup, file)));
-  const { repository } = place;
+  const { repository, target } = place;
   const changing = { repository, relationships, poll: duration(look.pollInterval) };
   const hosts = yield* Layer.build(projectHosts(place));
   return yield* Effect.gen(function* () {
@@ -58,7 +58,7 @@ export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* 
       duration(pollInterval),
       why,
     );
-    const changes = yield* installChanges(pack, changing);
+    const changes = yield* installChanges(pack, { ...changing, target });
     const delivery = yield* installDelivery(pack, { ...changing, ci: paths });
     const reads = yield* installChangeReads(pack, changing);
     const programs = [ci.program, changes.program, delivery.program, reads.program] as const;

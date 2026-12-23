@@ -203,7 +203,12 @@ export const empty: Writer = {
   moved: null,
 };
 
-const args = { repository: Words, branch: Words, target: Words };
+/** Each may be left out. The app that publishes then says it, and a branch gets the ticket of the request's job and this process in its name. */
+const args = {
+  repository: Schema.optionalKey(Words),
+  branch: Schema.optionalKey(Words),
+  target: Schema.optionalKey(Words),
+};
 const Args = Schema.Struct(args);
 export type Args = typeof Args.Type;
 
@@ -218,7 +223,14 @@ export type Ask = typeof Ask.Type;
 
 /** How a publish ended. `head` is the last commit the host confirmed on the branch, or null when this publish confirmed none. */
 const Answer = Schema.TaggedUnion({
-  pushed: { change: Positive, patchSet: Positive, commit: Program.CommitId, account: Words },
+  pushed: {
+    /** Where the host published it: the args may name no repository. */
+    repository: Words,
+    change: Positive,
+    patchSet: Positive,
+    commit: Program.CommitId,
+    account: Words,
+  },
   refused: { why: Why, head: Schema.NullOr(Program.CommitId) },
   moved: {
     expected: Schema.NullOr(Program.CommitId),
@@ -248,7 +260,7 @@ const parentOf = (message: Message) =>
 /** Why this writer refuses a request by itself, or nothing when the host may have it. */
 const refusal = ({ branch, target }: Args, writer: Writer, message: Message): Why | undefined => {
   const proposing = Message.guards.propose(message);
-  if (proposing && branch === target) return "target";
+  if (proposing && branch !== undefined && branch === target) return "target";
   if (proposing && writer.change !== null) return "exists";
   if (!proposing && writer.change === null) return "none";
   if (writer.unsettled !== null) return "busy";
@@ -276,7 +288,6 @@ const asked = <R>(
 
 /** The writer once its unsettled request has ended, and the one event that tells its asker. None when the answer is for another request. */
 const settle = (
-  { repository }: Args,
   writer: Writer,
   request: DeliveryId,
   answer: Answer,
@@ -286,7 +297,7 @@ const settle = (
   const { parent, ...asker } = unsettled;
   const settled = { ...writer, unsettled: null };
   return Answer.match(answer, {
-    pushed: ({ change, patchSet, commit, account }) => ({
+    pushed: ({ repository, change, patchSet, commit, account }) => ({
       writer: {
         ...settled,
         change,
@@ -316,12 +327,11 @@ const settle = (
 
 const answered = <R>(
   ports: Ports<R>,
-  args: Args,
   writer: Writer,
   { request, answer }: Extract<Msg, { _tag: "Answered" }>,
 ) =>
   Program.gen(function* () {
-    const ended = settle(args, writer, request, answer);
+    const ended = settle(writer, request, answer);
     if (!ended) return writer;
     yield* ports.emit(ended.event);
     return ended.writer;
@@ -338,7 +348,7 @@ export const step = <R>(
     case "Asked":
       return asked(ports, args, writer, msg);
     case "Answered":
-      return answered(ports, args, writer, msg);
+      return answered(ports, writer, msg);
   }
 };
 
@@ -350,6 +360,7 @@ const Watching = Schema.Struct({
   /** The request of that push, and the patch set it made. */
   id: Program.DeliveryId,
   own: Positive,
+  repository: Words,
   change: Positive,
 });
 const Told = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -400,8 +411,7 @@ export const turn = <R>(
     const { writer, kept, watch } = state;
     if (msg._tag === "Watched") {
       if (watch?.own !== msg.own) return state;
-      const { repository } = args;
-      const { change } = watch;
+      const { repository, change } = watch;
       const fresh = msg.sets.filter(({ patchSet }) => patchSet > state.told);
       for (const set of fresh)
         yield* ports.emit({ _tag: "pushed", repository, change, asker: null, ...set });
@@ -412,7 +422,7 @@ export const turn = <R>(
     }
     if (msg._tag === "Answered") {
       const late = kept.find(({ request }) => request === msg.request);
-      const event = late?.event ?? settle(args, writer, msg.request, msg.answer)?.event;
+      const event = late?.event ?? settle(writer, msg.request, msg.answer)?.event;
       if (late) yield* ports.emit(late.event);
       const next = {
         ...state,
@@ -421,15 +431,15 @@ export const turn = <R>(
       };
       // A push whose answer came late is older than the one that is watched, and its asker may lose access again.
       if (event?._tag !== "pushed" || (watch && watch.own > event.patchSet)) return next;
-      const { change, patchSet: own } = event;
-      const started = { id: msg.request, own, change };
+      const { repository, change, patchSet: own } = event;
+      const started = { id: msg.request, own, repository, change };
       yield* ports.watch({ ...started, args, after: state.told });
       return { ...next, watch: started };
     }
     const request = writer.unsettled?.request;
     const answer = request === undefined ? null : yield* ports.outcome(request);
     const ended =
-      request === undefined || answer === null ? undefined : settle(args, writer, request, answer);
+      request === undefined || answer === null ? undefined : settle(writer, request, answer);
     return {
       ...state,
       writer: yield* step(ports, args, ended?.writer ?? writer, msg),
@@ -461,7 +471,7 @@ export const publish = {
   role: "codehost",
   path: [],
   operation: "publish",
-  version: "3",
+  version: "4",
   input: Schema.Struct({ ...Ask.fields, token: published.token }),
   answer: Schema.Void,
   events: {},
@@ -475,7 +485,7 @@ export const outcome = {
   role: "codehost",
   path: [],
   operation: "outcome",
-  version: "1",
+  version: "2",
   input: Schema.Struct({ request: Program.DeliveryId }),
   answer: Schema.NullOr(Answer),
   events: {},

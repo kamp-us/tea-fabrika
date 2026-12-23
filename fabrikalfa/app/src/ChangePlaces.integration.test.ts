@@ -62,11 +62,11 @@ const proposes = Effect.fnUntraced(function* (
   f: World,
   life: Life,
   begun: Begun,
-  { turn = "1", base = f.base, text = "1" as string | undefined } = {},
+  { turn = "1", base = f.base, text = "1" } = {},
 ) {
   const { job } = begun;
   const data = { base, ...(yield* f.built(job.id, turn, base, text)) };
-  yield* life.send(job, job.name + "-" + turn, { _tag: "propose", data });
+  yield* life.send(job, "ask-" + job.id + "-" + turn, { _tag: "propose", data });
 });
 
 // Plants (N1): leave out the writer's id; make the name anew over a claim; take the repository or the target from nowhere.
@@ -143,7 +143,7 @@ it.effect(
         const refused = { name: "refused", data: { why: "edit", head: null } };
         yield* proposes(f, life, begun);
         expect(yield* told(life, begun)).toMatchObject(refused);
-        yield* proposes(f, life, begun, { turn: "2", text: undefined });
+        yield* proposes(f, life, begun, { turn: "2", text: "" });
         expect(yield* told(life, begun, 2)).toMatchObject(refused);
         yield* passes(25);
         expect(yield* f.outcomes(life)).toEqual([]);
@@ -151,7 +151,7 @@ it.effect(
 
         yield* begun.take;
         // It holds a ticket now, but nobody's branch has the name of this writer, so there is nothing to open a change on.
-        yield* proposes(f, life, begun, { turn: "3", text: undefined });
+        yield* proposes(f, life, begun, { turn: "3", text: "" });
         expect(yield* told(life, begun, 3)).toMatchObject({
           name: "refused",
           data: { why: "empty" },
