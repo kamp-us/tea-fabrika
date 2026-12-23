@@ -201,6 +201,8 @@ export const world = () => {
   /** Folders on a disk that is not connected, and on one that does not answer. */
   const away = new Set<string>();
   const stuck = new Set<string>();
+  /** Every folder that was asked for, each time. */
+  const looks: Array<string> = [];
   /** The folder the service runs over, or ran over last, and what it holds. */
   let folder = USUAL;
   let data = folders.get(USUAL)!;
@@ -496,9 +498,12 @@ export const world = () => {
   const computer: Computer = {
     data: USUAL,
     there: (path) =>
-      Effect.suspend(() =>
-        stuck.has(path) ? Effect.never : Effect.succeed(folders.has(path) && !away.has(path)),
-      ),
+      Effect.suspend(() => {
+        looks.push(path);
+        return stuck.has(path)
+          ? Effect.never
+          : Effect.succeed(folders.has(path) && !away.has(path));
+      }),
     addresses: Effect.succeed([
       { address: GATEWAY, family: "IPv4", cidr: `${GATEWAY}/24` },
       { address: PUBLIC, family: "IPv4", cidr: `${PUBLIC}/16` },
@@ -539,7 +544,9 @@ export const world = () => {
       folder: (path: string, image?: string) => folders.set(path, empty(image)),
       /** Whether the disk with this folder is connected. */
       connect: (path: string, there: boolean) => (there ? away.delete(path) : away.add(path)),
-      stick: (path: string) => stuck.add(path),
+      /** Whether that disk never answers. */
+      stick: (path: string, sticks = true) => (sticks ? stuck.add(path) : stuck.delete(path)),
+      looks,
     },
     /** What a person at the computer does with the tool, past this package. */
     restart: (name: string) => {

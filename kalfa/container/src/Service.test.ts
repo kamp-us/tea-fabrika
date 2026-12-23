@@ -81,8 +81,12 @@ const answer = (one: Setting, name: Call) =>
 const STARTED = "The container service did not run, so it was started.";
 const RUN =
   "The container service does not run and could not be started. Run: container system start";
-const NEVER =
-  "The container service was never started on this computer. Run: container system start";
+const NO_FOLDER =
+  "The container service does not run, and its usual data folder is not there. If it never ran on this computer, run: container system start. If it keeps its data in another folder, run: container system start --app-root <folder>";
+const SLOW =
+  "The container service did not run. A start was asked for and has not answered yet. It is asked again.";
+const stuck = (folder: string) =>
+  `The container service does not run, and its data folder has not answered: ${folder}. It is asked again.`;
 
 it.effect.each(names)("V1 %s brings a down service up, each time it is down", (name) =>
   Effect.gen(function* () {
@@ -322,13 +326,40 @@ it.effect(
         expect(w.service.over()).toBeUndefined();
         const why =
           data === undefined
-            ? NEVER
+            ? NO_FOLDER
             : `The data folder of the container service is not there: ${data}. Connect its disk, or correct the setting containers.data.`;
         expect(one.said()).toEqual([why]);
         w.service.connect(data ?? USUAL, true);
         yield* one.call("find");
         expect(w.service.over()).toBe(data ?? USUAL);
         expect(one.said()).toEqual([why, STARTED]);
+      }
+    }),
+);
+
+it.effect(
+  "V7 a folder that does not answer is not told as missing, and is asked once for each pause",
+  () =>
+    Effect.gen(function* () {
+      for (const data of [undefined, OTHER]) {
+        const one = yield* setting(data === undefined ? {} : { data });
+        const { w } = one;
+        const folder = data ?? USUAL;
+        w.service.folder(OTHER, DIGEST);
+        w.service.stop();
+        w.service.stick(folder);
+        for (const time of [1, 2]) {
+          expect(yield* inTime(answer(one, "find"))).toBe("service");
+          expect(yield* inTime(answer(one, "find"))).toBe("service");
+          expect(w.service.looks).toEqual(Array.from({ length: time }, () => folder));
+          yield* TestClock.adjust("31 seconds");
+        }
+        expect(starts(w)).toEqual([]);
+        expect(one.said()).toEqual([stuck(folder)]);
+        w.service.stick(folder, false);
+        yield* one.call("find");
+        expect(w.service.over()).toBe(folder);
+        expect(one.said()).toEqual([stuck(folder), STARTED]);
       }
     }),
 );
@@ -360,7 +391,9 @@ it.effect.prop(
       if (data !== undefined) w.service.folder(data, DIGEST);
       const reply: Reply =
         how === "ends with 1" ? { code: 1 } : how === "hangs" ? "hang" : "cannot start";
-      const sentence = data === undefined ? RUN : `${RUN} --app-root "${data}"`;
+      // One that gave no answer may work yet, so nobody is told that it failed.
+      const failure = data === undefined ? RUN : `${RUN} --app-root "${data}"`;
+      const sentence = how === "hangs" ? SLOW : failure;
       const all = Effect.all(
         Array.from({ length: callers }, () => answer(one, "find")),
         { concurrency: "unbounded" },
@@ -390,6 +423,25 @@ it.effect.prop(
       expect(one.said()).toEqual([sentence, STARTED, sentence, STARTED]);
       expect(w.children()).toBe(0);
     }),
+);
+
+it.effect("V8 a start that works and answers too late is never told as failed", () =>
+  Effect.gen(function* () {
+    const one = yield* setting();
+    const { w } = one;
+    w.service.stop();
+    w.breakAt((step, usual) => {
+      if (step !== "start service") return undefined;
+      usual();
+      return "hang";
+    });
+    const refused = yield* inTime(Effect.flip(one.call("find")));
+    expect(refused.reason).toBe("service");
+    expect(refused.message).toContain("no start of it has worked yet");
+    expect(yield* answer(one, "find")).toEqual({ value: 1 });
+    expect(starts(w)).toHaveLength(1);
+    expect(one.said()).toEqual([SLOW]);
+  }),
 );
 
 it.effect("V8 a failure is told again when the service ran in between, whoever started it", () =>
