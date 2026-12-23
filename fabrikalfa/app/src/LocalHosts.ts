@@ -16,11 +16,11 @@ import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
 import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
-import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { gitSettings } from "./LocalGit.ts";
 import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
 
@@ -40,22 +40,6 @@ export const Place = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
 });
 export type Place = typeof Place.Type;
-
-const git: GitSettings = {
-  limits: {
-    commits: 100_000,
-    refs: 100_000,
-    bytes: 1_000_000,
-    files: 100_000,
-    diff: 100_000_000,
-    blob: 10_000_000,
-    time: "1 minute",
-    remote: "10 minutes",
-    kill: "5 seconds",
-    stale: "1 day",
-  },
-  committer: { name: "kalfa", email: "kalfa@localhost" },
-};
 
 const buildSettings = SettingGroup.make(
   "kalfa",
@@ -97,7 +81,10 @@ const changeHost = Effect.fnUntraced(function* (
   return { host, poll: duration(settings.pollInterval) };
 });
 const repositoryAt = (place: Place) =>
-  Effect.map(Layer.build(Git.layer({ path: place.git, settings: git })), Context.get(Repository));
+  Effect.map(
+    Layer.build(Git.layer({ path: place.git, settings: gitSettings })),
+    Context.get(Repository),
+  );
 const buildValues = (place: Place) =>
   buildSettings.pipe(Effect.provide(SettingGroup.layer(buildSettings, from(place))));
 
