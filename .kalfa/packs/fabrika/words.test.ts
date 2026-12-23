@@ -9,6 +9,7 @@ import * as changerequest from "./changerequest.fab.ts";
 import * as ci from "./ci.fab.ts";
 import * as deliver from "./deliver.fab.ts";
 import * as listener from "./listener.fab.ts";
+import * as review from "./review.fab.ts";
 import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
@@ -144,6 +145,25 @@ const unplanned = [
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
 ];
+/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
+const undecided = [
+  "the reviewer wrote part of this change",
+  "could not tell who wrote this change",
+  "the reviewer is no longer here",
+  "no ticket is reserved for this work",
+  "the ticket has no plan that fits",
+  "a newer commit is on this change",
+  "this commit has no passing build",
+  "the change is too large to review",
+  "the person who asked may not use this agent here. Ask someone who may",
+  "nobody pays for this agent here. Its owner is not in this project, or may not use this room",
+  "the agent could not start. Look at its computer, then run review again",
+  "the reviewer's turn was cut off",
+  "the reviewer stopped before it was done",
+  "the reviewer gave no clear verdict",
+  "the ticket, plan or required jobs changed during the review",
+  "the verdict could not be published",
+];
 const by = (account: string | null) =>
   canceled(
     account === null
@@ -176,6 +196,15 @@ const tables: Readonly<Record<string, Table>> = {
     replaced: ({ commit }) =>
       notice("another commit took its place in the queue: " + short(commit)),
     withdrawn: ({ account }) => by(account),
+  }),
+  review: table(review.declaration, {
+    approved: ({ commit }) => notice("approved " + short(commit)),
+    // The notes open with their number and an empty line.
+    changes: ({ commit, notes }) =>
+      notice(
+        "asked for changes on " + short(commit) + ": " + /^\d+ notes?(?=\n\n)/u.exec(notes)![0],
+      ),
+    stuck: ({ why }) => notice("stuck: " + (undecided.includes(why) ? why : hidden)),
   }),
   listener: table(listener.declaration, {
     answered: () => "quiet",
@@ -422,6 +451,29 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     { ...watch, reason: "full" },
     failed("failed to watch: this listener already has 30 watches, the most it keeps"),
   ],
+  ["review", "approved", { commit }, notice("approved 3f2a9c1")],
+  [
+    "review",
+    "changes",
+    { commit, notes: "1 note\n\n## Note\n\n9 notes" },
+    notice("asked for changes on 3f2a9c1: 1 note"),
+  ],
+  [
+    "review",
+    "changes",
+    { commit, notes: "2 notes\n\n## Note\n\na\n\n## Note\n\nb" },
+    notice("asked for changes on 3f2a9c1: 2 notes"),
+  ],
+  ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
+  // The first is near a reason, and the second was dropped for lines that name a cause.
+  ...[
+    "the reviewer's turn was cut off.",
+    "the turn was not allowed",
+    "constructor",
+    "someone's own words",
+  ].map(
+    (why) => ["review", "stuck", { why }, notice("stuck: the reason is not shown here")] as const,
+  ),
   ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
   ...(
     [
@@ -552,6 +604,7 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   ci: ["why"],
   changerequest: ["job", "turn", "request", "repository", "account"],
   deliver: ["why"],
+  review: ["notes", "why"],
   listener: ["why", "watch", "answer", "name"],
   "tickets/file_ticket": ["why"],
   "tickets/read_ticket": [
