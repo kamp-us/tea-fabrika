@@ -211,7 +211,10 @@ function downOf(
   const start = saved.actual.get(name);
   const claim = saved.pending.get(name)?.choice;
   const choice = start && status(tx, host, start) !== "stopped" ? start : claim;
-  const why = choice && absence(host, choice);
+  const why =
+    choice &&
+    (absence(host, choice) ??
+      (start && host.catalog?.unread.has(start.id) ? ("unread" as const) : undefined));
   if (!why) return undefined;
   // A line whose program is not here reads as a fault, and it is still in the file.
   const fault = definitions.has(name) ? undefined : faults.find((f) => f.line === choice.line);

@@ -77,6 +77,8 @@ export function installation(
   const waiting = new Set<typeof Process.Id.Type>();
   /** Which process a job in `waiting` still needs, when that is all that is missing. */
   const waitsFor = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+  /** The jobs in `waiting` whose own saved state, or that of a script they call, cannot be read. */
+  const unread = new Set<typeof Process.Id.Type>();
   const where = deployment === undefined ? {} : { deployment };
   let givenOf = (_program: object): Context.Context<never> => Context.empty();
   /** What this program is given. Nothing before the registry opens. */
@@ -151,16 +153,27 @@ export function installation(
     { given },
   );
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
-  /** The processes a script's runner still needs for the roles its start gave it. A job that has begun asked for its defaults already. */
+  /**
+   * The processes a script's runner still needs for the roles its start gave it, or none when what it saved cannot be read. A job that has
+   * begun asked for its defaults already.
+   */
   const needed = Effect.fnUntraced(function* (ledger: Ledger["Service"], start: Start) {
     const program = resolve(start);
     const uses = (program && scriptStart(program)?.contract.uses) ?? [];
     const open = uses.filter((use) => use.choice._tag === "outstanding");
     if (!program || open.length === 0) return [];
-    const once = open.some((use) => "once" in use);
-    const saved =
-      once && (yield* ledger.transaction((tx) => ({ is: savedOf(tx, start, program) })));
-    const begun = saved && Option.getOrUndefined(yield* saved.is) !== undefined;
+    let begun = false;
+    if (open.some((use) => "once" in use)) {
+      // A read that fails is the storage's. A record that was read and makes no sense is this job's alone.
+      const saved = yield* ledger
+        .transaction((tx) => ({ is: savedOf(tx, start, program) }))
+        .pipe(
+          Effect.flatMap(({ is }) => is),
+          Effect.catchDefect(() => Effect.succeedNone),
+        );
+      if (Option.isNone(saved)) return undefined;
+      begun = saved.value !== undefined;
+    }
     const roles = new Set(open.filter((use) => !(begun && "once" in use)).map((use) => use.role));
     return (readChoice(start)?.borrowed ?? []).flatMap((entry) =>
       entry._tag === "process" && roles.has(entry.role) ? [entry.to.name] : [],
@@ -333,6 +346,7 @@ export function installation(
       // Nothing brings a held process back in this kalfa, so a job that still needs one waits as it does: nothing of it runs, and no deadline
       // of its own ends it.
       const helpers = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+      const unreadable = new Set<typeof Process.Id.Type>();
       const needing = yield* Effect.forEach(
         blocked.size ? [...owners.values()].filter(({ id }) => !blocked.has(id)) : [],
         (start) => Effect.map(needed(ledger, start), (names) => ({ start, names })),
@@ -341,8 +355,8 @@ export function installation(
         more = false;
         for (const { start, names } of needing) {
           if (blocked.has(start.id)) continue;
-          const helper = names.find((name) => blocked.has(holders.get(name)!));
-          if (helper === undefined) continue;
+          const helper = names?.find((name) => blocked.has(holders.get(name)!));
+          if (names && helper === undefined) continue;
           more = true;
           let top = start;
           for (let up: Start | undefined = start; up && readChoice(up);) {
@@ -350,7 +364,8 @@ export function installation(
             up = up.parent?.id && owners.get(up.parent.id);
           }
           blocked.add(top.id);
-          helpers.set(top.id, helper);
+          if (helper === undefined) unreadable.add(top.id);
+          else helpers.set(top.id, helper);
           // A start is always saved after the one above it.
           for (const { id, parent } of owners.values())
             if (parent?.id && blocked.has(parent.id)) blocked.add(id);
@@ -363,7 +378,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked, changed, helpers };
+      return { report, blocked, changed, helpers, unreadable };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -412,9 +427,10 @@ export function installation(
     held?: ReadonlySet<typeof Process.Id.Type>,
   ) {
     yield* announce(ledger);
-    const { report, blocked, changed, helpers } = yield* inspect(ledger, held);
+    const { report, blocked, changed, helpers, unreadable } = yield* inspect(ledger, held);
     for (const id of blocked) waiting.add(id);
     for (const [id, name] of helpers) waitsFor.set(id, name);
+    for (const id of unreadable) unread.add(id);
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });
@@ -427,6 +443,7 @@ export function installation(
     build,
     waiting,
     waitsFor,
+    unread,
     opened: (told: typeof givenOf) => {
       givenOf = told;
     },
