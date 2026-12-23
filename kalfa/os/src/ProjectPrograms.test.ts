@@ -25,7 +25,9 @@ import {
   ProjectRefused,
 } from "./Project.ts";
 import { lines, unloaded } from "./ProjectLines.ts";
+import { installedTree } from "./ProjectScripts.ts";
 import type { Unloaded } from "./StartFile.ts";
+import { Tree } from "./Tree.ts";
 
 const root = path.dirname(import.meta.dirname);
 /** Bundles an entry the way a Worker is bundled, and answers what it still imports and which files it carries. */
@@ -152,7 +154,6 @@ it.effect.each<{
   file?: Pack["files"][number];
   own?: Effect.Effect<unknown, PackRefused>;
 }>([
-  { why: "a pack with text that is no program", file: script("broken", "))") },
   { why: "a pack with a module without a program", file: native("broken", {}) },
   {
     why: "a pack with a module that does not start",
@@ -381,7 +382,7 @@ const ownConfig = {
   answers: () => Effect.succeed([]),
 };
 const Drawn = Schema.Struct({
-  kind: Schema.Literals(["clean", "clean", "clean", "role", "typo", "asks"]),
+  kind: Schema.Literals(["clean", "clean", "clean", "role", "typo", "asks", "syntax", "bytes"]),
   /** Which of the scripts before it are its steps, in this order. */
   calls: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))).check(
     Schema.isMaxLength(2),
@@ -389,8 +390,11 @@ const Drawn = Schema.Struct({
 });
 const at = (name: string) => "/packs/sample/" + name;
 
+/** A script whose bytes are no UTF-8 text: a letter of Latin-1. */
+const latin = (name: string) => ({ path: name + ".fab", bytes: Uint8Array.of(0x2f, 0x2f, 0xe9) });
+
 // S1. Plants: load a script that names a role; load one whose step a running process could serve; keep no reason; stop at the first script
-// that does not load.
+// that does not load; refuse the pack for a script that cannot be read; take such a script for a whole one.
 it.effect.prop(
   "S1 property: a pack with a bad script still loads the others, and every program that did not load is named once with its reason",
   {
@@ -412,9 +416,17 @@ it.effect.prop(
           ...called.map((call) => `${call} as ${call}step`),
           step + " as own",
           ...(kind === "typo" ? ["", "@own: nowhere -> @own.accept"] : []),
+          ...(kind === "syntax" ? ["", "))"] : []),
         ];
         const lost = called.find((call) => bad.has(at(call)));
-        if (kind === "role") bad.set(at(name), { _tag: "role", role: "helper" });
+        // What cannot be read says nothing of its calls.
+        if (kind === "bytes") {
+          bad.set(at(name), { _tag: "text" });
+          return latin(name);
+        }
+        if (kind === "syntax")
+          bad.set(at(name), { _tag: "fault", line: text.length, problem: expect.any(String) });
+        else if (kind === "role") bad.set(at(name), { _tag: "role", role: "helper" });
         else if (lost) bad.set(at(name), { _tag: "calls", program: at(lost) });
         else if (kind === "typo")
           bad.set(at(name), { _tag: "fault", line: text.length, problem: expect.any(String) });
@@ -456,6 +468,57 @@ it.effect.prop(
       expect(changes.filter(({ entry }) => entry.kind === "program")).toHaveLength(programs.length);
     }),
   depth,
+);
+
+// Fixed: the two ways a script cannot be read. Plants: refuse the pack for one; let `inspect` answer with what was read of it.
+it.effect.each([
+  {
+    why: "a syntax fault",
+    file: script("broken", "from . use task\n))"),
+    said: /^Line 2: .+ Correct the script, then build this kalfa again\.$/u,
+  },
+  {
+    why: "bytes that are no text",
+    file: latin("broken"),
+    said: /^It is not UTF-8 text\. Correct the script, then build this kalfa again\.$/u,
+  },
+])(
+  "S1 scenario: a script with $why is left out with its reason, the project opens, and nobody is handed what was read of it",
+  ({ file, said }) =>
+    Effect.gen(function* () {
+      const { installation } = yield* prepare(
+        {
+          packs: [
+            {
+              name: "sample",
+              files: [
+                file,
+                script("caller", "from . use broken\nbroken as step"),
+                script("fine", "from . use task\ntask as step"),
+                ...natives,
+              ],
+              documents: [],
+            },
+          ],
+          hosts: [],
+        },
+        limits,
+      );
+      const { entries, packs, tree, unloaded: left } = installation;
+      expect([...left.keys()].toSorted()).toEqual([at("broken"), at("caller")]);
+      expect(unloaded(left.get(at("broken"))!)).toMatch(said);
+      expect(left.get(at("caller"))).toEqual({ _tag: "calls", program: at("broken") });
+      expect(entries.has(at("fine"))).toBe(true);
+      const sample = packs.get("sample")!;
+      const asked = (name: string) =>
+        Effect.result(sample.inspect("/packs/sample", name)).pipe(
+          Effect.provideService(Tree, installedTree(tree, limits.scripts)),
+        );
+      expect(yield* asked("fine")).toMatchObject({ success: { _tag: "script" } });
+      expect(yield* asked("broken")).toMatchObject({
+        failure: { _tag: "PackRefused", reason: "invalid" },
+      });
+    }),
 );
 
 // Fixed: each names one way a script can name what is not there.
@@ -523,6 +586,7 @@ it("S1 format: each reason says what is wrong and what would load the program", 
       { _tag: "missing", program: at("x") },
       `It uses ${at("x")}, which its pack does not have. ${mend}`,
     ],
+    [{ _tag: "text" }, `It is not UTF-8 text. ${mend}`],
     [{ _tag: "code" }, "Its code could not be loaded. Install this kalfa again."],
   ];
   for (const [why, words] of said) expect(unloaded(why)).toBe(words);

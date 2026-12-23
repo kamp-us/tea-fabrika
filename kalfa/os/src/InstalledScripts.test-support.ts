@@ -25,7 +25,7 @@ import { fixture } from "./Tree.test-support.ts";
 /** How many `pass` steps each script has after its first step. The first step of a script is the next script, and `say` in the last one. */
 export type Graph = readonly [number, ...number[]];
 /** What a build does to one of its files. */
-type Fault = "changed" | "broken" | "gone";
+type Fault = "changed" | "broken" | "unread" | "gone";
 export type Build = Readonly<Record<string, Fault | undefined>>;
 export const scriptOf = (k: number) => "script" + k;
 const root = "/packs/story/";
@@ -45,6 +45,7 @@ const textOf = (graph: Graph, k: number, fault?: Fault) => {
     ...passes.map((name, n) => `${from(n - 1)} -> @${name}.on`),
     `${from(passes.length - 1)} -> done!`,
     ...(fault === "broken" ? ["@first: nowhere -> done!"] : []),
+    ...(fault === "unread" ? ["))"] : []),
   ].join("\n");
 };
 const filesOf = (graph: Graph, build: Build) => {

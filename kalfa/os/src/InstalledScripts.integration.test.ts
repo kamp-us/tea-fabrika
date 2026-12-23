@@ -72,7 +72,7 @@ const once = (f: Lab, jobs: Effect.Success<Opened["jobs"]>, graph: Graph) => {
 const Change = Schema.Struct({
   /** Which file of the pack the next build has otherwise. The last script, a step, and a program that no job uses are among them. */
   file: Schema.Literals(["script0", "script1", "script2", "say", "pass", "spare", "nothing"]),
-  fault: Schema.Literals(["changed", "broken", "gone"]),
+  fault: Schema.Literals(["changed", "broken", "unread", "gone"]),
   /** How many asks get an answer while this build is open. The one that the last cut left is asked again at once. */
   answers: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
 });
@@ -100,7 +100,8 @@ it.effect.prop(
       ]);
       for (const { file, fault, answers } of changes) {
         // Only a script can be there and not load.
-        const kind = fault === "broken" && !file.startsWith("script") ? "changed" : fault;
+        const unloads = fault === "broken" || fault === "unread";
+        const kind = unloads && !file.startsWith("script") ? "changed" : fault;
         const build: Build = file === "nothing" ? {} : { [file]: kind };
         const held = uses.has(file) && answered < all;
         yield* visit(

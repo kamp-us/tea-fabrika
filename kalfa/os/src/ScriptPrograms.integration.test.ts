@@ -40,6 +40,7 @@ const updates = [
   "a step",
   "the called script",
   "a script that no longer loads",
+  "a script that cannot be read",
   "no script",
 ] as const;
 /** Builds the command with the story pack, or with a later one, and answers its folder. */
@@ -62,6 +63,7 @@ const build = async (temp: string, update?: (typeof updates)[number]) => {
   if (update === "the called script") await writeFile(relay, "// A later build.\n" + text);
   if (update === "a script that no longer loads")
     await writeFile(relay, text.replace("@first: said", "@first: sayed"));
+  if (update === "a script that cannot be read") await appendFile(relay, "))\n");
   if (update === "no script") await rm(relay);
   const out = join(at, "out");
   const args = ["src/build-mini.ts", out, "--entry", entry, "--pack", pack];
@@ -151,18 +153,18 @@ const at = (name: string) => "/packs/story/" + name;
 it("S4 scenario: a script typed in a room goes on after a kill in its inner step, and the project names each program that did not load and opens without it", async () => {
   await project("from /packs/story use relay\nsummon relay --words boot as boot\n", async (p) => {
     const later = "This kalfa cannot start such a script. It needs a later kalfa.";
+    const mended = (line: number) =>
+      expect.stringMatching(
+        new RegExp(`^Line ${line}: .+ Correct the script, then build this kalfa again\\.$`, "u"),
+      );
     const unloaded = [
+      { program: at("broken"), reason: mended(3) },
       {
         program: at("calls_needy"),
         reason: `It uses ${at("needy")}, which did not load. It loads once ${at("needy")} does.`,
       },
       { program: at("needy"), reason: `It names a role with "use @helper". ${later}` },
-      {
-        program: at("typo"),
-        reason: expect.stringMatching(
-          /^Line 8: .+ Correct the script, then build this kalfa again\.$/u,
-        ),
-      },
+      { program: at("typo"), reason: mended(8) },
     ];
     const named = (service: Awaited<ReturnType<typeof p.open>>) =>
       service.said
