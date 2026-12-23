@@ -254,8 +254,18 @@ export const append = (
   return write(book.append(stream(session), updated(parent, index), { type: "updated", body }));
 };
 
+/** The parts of an update that decide what a turn's last message is. */
+const spoken = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literal("agent_message_chunk"),
+    content: Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+  }),
+);
+const called = Schema.is(Schema.Struct({ toolCallId: Schema.String }));
 interface Turn {
   readonly claim: Claim;
+  /** What the agent said after its last tool call, from the updates the book holds. */
+  text: string;
   end?: Ended;
   over?: Over["how"];
 }
@@ -273,7 +283,7 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
   const settings = new Map<string, typeof Configured.Type>();
   let initial: typeof Opened.Type | undefined;
   let session: Session | undefined;
-  let active: { turn: Turn; parent: EntryId; index: number } | undefined;
+  let active: { turn: Turn; parent: EntryId; index: number; calls: Set<string> } | undefined;
   let revision = Revision.make(0);
   for (const row of rows) {
     const body = yield* Schema.decodeUnknownEffect(Record)(row.body, {
@@ -324,7 +334,7 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
         row.id !== claimed(parent)
       )
         return yield* bad(row);
-      active = { parent, turn: { claim: body }, index: 0 };
+      active = { parent, turn: { claim: body, text: "" }, index: 0, calls: new Set() };
       turns.set(body.turn, active.turn);
       continue;
     }
@@ -335,6 +345,15 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
       const item = yield* Schema.decodeUnknownEffect(forFold)(body.item).pipe(Effect.mapError(bad));
       if (item.turn !== body.turn) return yield* bad(row);
       session = applyUpdate(session, item);
+      const { turn, calls } = active;
+      const said =
+        item._tag === "permission_request" ? item.toolCall : "update" in item && item.update;
+      if (spoken(said)) turn.text += said.content.text;
+      // A late word about an earlier call starts nothing, so it cuts nothing.
+      else if (called(said) && !calls.has(said.toolCallId)) {
+        calls.add(said.toolCallId);
+        turn.text = "";
+      }
     } else if (Schema.is(Over)(body)) {
       if (row.id !== over(active.parent)) return yield* bad(row);
       active.turn.over = body.how;

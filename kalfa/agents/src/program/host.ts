@@ -421,7 +421,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       turn.claim.caller !== expected.caller
     )
       return yield* new UnknownTurn();
-    return turn.end;
+    const { reason } = turn.end;
+    return { reason, text: turn.text, session };
   });
   /** A saved answer. One from before endings had a reason gets it from the session. */
   const receiptOf = Effect.fnUntraced(function* (reference: string) {
@@ -478,6 +479,32 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!Schema.toEquivalence(Reply)(receipt, value)) return yield* new NoSession();
     if (!(yield* host.send(receipt, message(receipt)))) return yield* new UnknownTurn();
   }, hidden);
+  /** How a prompt's turn ended and what the agent said last, or nothing while it has not ended.
+   * The words need every check that telling the step needs. An end without words needs none, so an
+   * asker who lost access still learns that the turn was refused. */
+  const said = Effect.fnUntraced(
+    function* (reference: string) {
+      const { start, request } = yield* log.issued(reference);
+      if (request._tag !== "prompt") return yield* new NoSession();
+      const receipt = yield* log.receipt(reference);
+      // A stopped start says no more words, and a turn it left open never gets its end here. The
+      // row says so to a later life too.
+      if (!receipt || receipt.outcome === "ended")
+        if (retired.has(start) || (yield* own.stopped(start))) return yield* new NoSession();
+      if (!receipt) return;
+      const { outcome, turn } = yield* validated(reference);
+      if (outcome === "set") return yield* new NoSession();
+      if (outcome !== "ended") return { how: outcome };
+      const { reason, text, session } = yield* ended(yield* log.binding(start, reference));
+      return { how: outcome, reason, text, whole: yield* own.whole(session, turn) };
+    },
+    Effect.catchTags({
+      UnknownTurn: () => new NoSession(),
+      // A read asks the book to keep nothing, so there is nothing to refuse.
+      AgentsRefused: Effect.die,
+    }),
+    hidden,
+  );
   const report = (cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : host.failure(cause);
   const send = Effect.fnUntraced(function* (state: Group, receipt: Reply, loud = true) {
@@ -712,14 +739,14 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       delete live.receiving;
       delete live.request;
     };
+    let dropped = false;
     const finish = (body: Parameters<typeof own.end>[1], paid: boolean) =>
       Effect.gen(function* () {
         const now = () => Attempts.paidOf(run.spent ?? { cost: null });
-        yield* persist(own.end(id, body, paid ? now : undefined));
+        yield* persist(own.end(id, body, paid ? now : undefined, !dropped));
         run.endedAt = yield* Clock.currentTimeMillis;
       });
     let index = 0;
-    let dropped = false;
     /** Save one update. One that no row can hold is left out, and costs the turn nothing else. */
     const keep = (item: Parameters<typeof own.update>[3]) =>
       persist(own.update(id, rows, index, item)).pipe(
@@ -1308,6 +1335,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   return {
     provider,
     state,
+    said,
     recipient,
     take,
     reopen,
