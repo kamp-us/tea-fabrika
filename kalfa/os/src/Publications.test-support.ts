@@ -355,7 +355,7 @@ export const world = Effect.fnUntraced(function* (
             : watched.diff(from, to),
         ),
       ),
-    readFile: (id, path) => met("readFiles", [id], watched.readFile(id, path)),
+    readFiles: (id, paths) => met("readFiles", [id], watched.readFiles(id, paths)),
     readRefs: (under) => (plan.probe ? Effect.fail(plan.probe) : watched.readRefs(under)),
   });
   const changes = ChangeHosts.local(repository, seen, {

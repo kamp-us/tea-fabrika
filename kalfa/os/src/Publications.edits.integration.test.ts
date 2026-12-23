@@ -105,7 +105,7 @@ const proposing = (commits: readonly CommitId[], base: CommitId) => ({
 // Plant: send the files in the message.
 it.effect(
   "N2 a change of 300 files and about 5 MB goes through whole, and its request stays under 1 KB",
-  () =>
+  ({ annotate }) =>
     Effect.gen(function* () {
       // Text that packs badly, so its size is real: 16 KB a file.
       let seed = 4446;
@@ -142,8 +142,10 @@ it.effect(
       const began = yield* TestClock.withLive(Clock.currentTimeMillis);
       const answer = yield* w.publish(w.bindingOf(at, w.request()), ask);
       const took = (yield* TestClock.withLive(Clock.currentTimeMillis)) - began;
-      yield* Effect.log(
-        `N2: request ${JSON.stringify(ask).length} bytes, change ${size} bytes, ${took} ms`,
+      yield* Effect.promise(() =>
+        annotate(
+          `N2 request ${JSON.stringify(ask).length} bytes, change ${size} bytes, ${took} ms`,
+        ),
       );
       expect(JSON.stringify(ask).length).toBeLessThan(1000);
       expect(answer).toMatchObject({ _tag: "pushed" });
