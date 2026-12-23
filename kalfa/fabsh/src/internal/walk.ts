@@ -35,7 +35,7 @@ const spentWith = (a: Route, b?: Route) =>
 type Said = ReadonlyMap<string, number>;
 export interface Trace {
   readonly at: string;
-  // How often each event has surely been said by now, this one included, and by the end of its turn.
+  // How often each event that the walk counts has surely been said by now, this one included, and by the end of its turn.
   readonly said: Said;
   readonly turn: Said;
   // Scripts that said this event, or an event behind it, in a turn that cannot be their last.
@@ -56,15 +56,36 @@ export const start = (at: string) => ({
   spared: [],
 });
 
+/**
+ * The events the walk has to count: one that ends a script once it has been said so often, and one that makes a script say such
+ * an event. How often any other event has been said decides nothing, so two routes that differ only there are the same.
+ */
+function counting(work: Purse, { says, ends }: Certain): ReadonlySet<string> {
+  spend(work, ends.size);
+  const counted = new Set(ends.keys());
+  if (!counted.size) return counted;
+  const before = new Map<string, string[]>();
+  for (const [event, sayings] of says) {
+    spend(work, sayings.length);
+    for (const { to } of sayings) if (!before.get(to)?.push(event)) before.set(to, [event]);
+  }
+  // The set grows while it is read.
+  for (const event of counted) for (const by of before.get(event) ?? []) counted.add(by);
+  return counted;
+}
+
 function follow(
   work: Purse,
   { says }: Certain,
+  counted: ReadonlySet<string>,
   prior: Trace,
   { owner, from, to, route, notice }: Hop,
 ) {
   // A fallback waits for the turn after its last allowed one.
   const wait = route?.otherwise ? route.limit!.remaining + 1 : 1;
-  const at = Math.max(prior.said.get(from)!, wait);
+  const at = Math.max(prior.said.get(from) ?? 1, wait);
+  const say = (events: Said, n: number) =>
+    counted.has(from) ? new Map(events).set(from, n) : events;
   const relay = (events: Said, all: boolean) => {
     const next = new Map(events);
     spend(work, 2 * events.size);
@@ -85,15 +106,19 @@ function follow(
         }
         sums.set(s.to, (sums.get(s.to) ?? 0) + times);
       }
-      for (const [out, n] of sums) if (n) next.set(out, Math.max(n, next.get(out) ?? 0));
+      for (const [out, n] of sums)
+        if (n && counted.has(out)) next.set(out, Math.max(n, next.get(out) ?? 0));
     }
     return next;
   };
-  const turn = relay(new Map(prior.turn).set(from, Math.max(at, prior.turn.get(from)!)), true);
+  const turn = relay(say(prior.turn, Math.max(at, prior.turn.get(from) ?? 1)), true);
   // A reply can only come back once the whole turn has been heard.
-  const said = notice ? relay(new Map(prior.said).set(from, at), false) : new Map(turn);
-  said.set(to, notice ? Math.max(1, said.get(to) ?? 0) : (said.get(to) ?? 0) + 1);
-  turn.set(to, Math.max(said.get(to)!, turn.get(to) ?? 0));
+  const said = notice ? relay(say(prior.said, at), false) : new Map(turn);
+  // An input is never counted, since no line hears one.
+  if (counted.has(to)) {
+    said.set(to, notice ? Math.max(1, said.get(to) ?? 0) : (said.get(to) ?? 0) + 1);
+    turn.set(to, Math.max(said.get(to)!, turn.get(to) ?? 0));
+  }
   return { said, turn };
 }
 
@@ -104,14 +129,21 @@ export function tracesFrom(
   certain: Certain,
   followAnswers = false,
 ) {
+  spend(work, hops.length);
+  const heard = new Map<string, Hop[]>();
+  for (const hop of hops) if (!heard.get(hop.from)?.push(hop)) heard.set(hop.from, [hop]);
+  const related: Range[] = [];
+  // Nothing follows it, so there is nothing to count.
+  if (!heard.has(first.at)) return { reached: new Map([[first.at, [first]]]), related };
+  const counted = counting(work, certain);
+  if (!counted.has(first.at)) first = { ...first, said: new Map(), turn: new Map() };
   const reached = new Map<string, Trace[]>([[first.at, [first]]]);
   const pending = [first];
-  const related: Range[] = [];
   for (const prior of pending) {
-    spend(work, hops.length);
-    for (const hop of hops) {
+    const next = heard.get(prior.at) ?? [];
+    spend(work, next.length);
+    for (const hop of next) {
       if (
-        hop.from !== prior.at ||
         (hop.question && !followAnswers) ||
         prior.ended.has(hop.owner) ||
         // This branch waits until a script has said its last, and that script has not.
@@ -127,7 +159,7 @@ export function tracesFrom(
       const ended = new Set(prior.ended);
       for (const c of hop.closed ?? []) if (c.always) ended.add(c.owner);
       if (hop.terminal) ended.add(hop.owner);
-      const order = follow(work, certain, prior, hop);
+      const order = follow(work, certain, counted, prior, hop);
       for (const [event, n] of order.said) {
         spend(work, 1 + (certain.ends.get(event)?.length ?? 0));
         for (const { owner, by } of certain.ends.get(event) ?? [])
@@ -150,7 +182,7 @@ export function tracesFrom(
         })
       )
         continue;
-      const next = {
+      const trace = {
         at: hop.to,
         ended,
         ...order,
@@ -158,9 +190,9 @@ export function tracesFrom(
         via: [...prior.via, hop.range],
         unverified: hop.opaque ? [...prior.unverified, hop.range] : prior.unverified,
       };
-      seen.push(next);
+      seen.push(trace);
       reached.set(hop.to, seen);
-      pending.push(next);
+      pending.push(trace);
     }
   }
   return { reached, related };

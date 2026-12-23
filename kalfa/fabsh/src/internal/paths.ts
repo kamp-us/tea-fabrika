@@ -943,6 +943,8 @@ function expand(
       certain.says.get(from)!.push(said);
     }
     for (const [trigger, by] of fatal) {
+      // This event never ends it.
+      if (by === Infinity) continue;
       certain.ends.set(trigger, certain.ends.get(trigger) ?? []);
       certain.ends.get(trigger)!.push({ owner: key, by });
     }
@@ -1174,7 +1176,9 @@ function outcomesOf(
         : possible.find((o) => o.final && results.includes(o.event));
       if (!route)
         return yield* Result.fail(
-          fault("fix", "This fix cannot reach its promised result.", send.range, { related }),
+          fault("fix", "This fix cannot reach its promised result.", send.range, {
+            related: [...new Set(related)],
+          }),
         );
       // Each hop of this route can happen. Only one run that takes a whole route shows that the fix can.
       const owed = {
