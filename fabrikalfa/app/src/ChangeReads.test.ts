@@ -900,9 +900,10 @@ it.effect.prop(
           w.ledger.transaction((tx) =>
             step({
               ...tx,
-              read: (stream, ...more) => {
-                if (stream.startsWith("reservations/")) reads++;
-                return tx.read(stream, ...more);
+              // A long stream comes in pages, so only a read from its first row counts.
+              read: (stream, after, ...more) => {
+                if (stream.startsWith("reservations/") && !after) reads++;
+                return tx.read(stream, after, ...more);
               },
             }),
           ),
