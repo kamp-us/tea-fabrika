@@ -109,6 +109,10 @@
       "imports": ["kalfa-turbo-cache"],
       "pure": false
     },
+    "fabrikalfa-measure": {
+      "imports": ["kalfa-config", "kalfa-github", "kalfa-quality"],
+      "pure": false
+    },
     "fabrikalfa-app": {
       "imports": [
         "fabrika-pack",
@@ -182,6 +186,7 @@
     "kalfa/telemetry": "kalfa-telemetry",
     "kalfa/turbo-cache": "kalfa-turbo-cache",
     "fabrikalfa/app": "fabrikalfa-app",
+    "fabrikalfa/measure": "fabrikalfa-measure",
     "fabrikalfa/turbo-cache": "fabrikalfa-turbo-cache",
     "kalfa/agents": "kalfa-agents",
     "kalfa/kernel": "kalfa-kernel",
