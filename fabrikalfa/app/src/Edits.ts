@@ -1073,20 +1073,20 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
         waiting: acceptedOn(host.ledger, checking)((message) => Option.isSome(readCheck(message))),
         answered: (step) =>
           host.ledger
-            .transaction(
-              (tx) =>
-                sentTo(tx, checking).sent.find(({ to }) => to.id === step)?.to.journal ??
-                Effect.succeedNone,
-            )
+            .transaction((tx) => ({
+              // What a transaction gives may not be an Effect itself.
+              journal: sentTo(tx, checking).sent.find(({ to }) => to.id === step)?.to.journal,
+            }))
             .pipe(
-              Effect.flatten,
+              Effect.flatMap(({ journal }) => journal ?? Effect.succeedNone),
               Effect.map(
                 Option.match({
                   onNone: () => [],
-                  onSome: ({ inputs }) =>
-                    inputs.flatMap(({ input }) =>
+                  // The journal lists an answer as the step that took it in, and not among the inputs.
+                  onSome: ({ turns }) =>
+                    turns.flatMap(({ answer }) =>
                       Option.toArray(
-                        Option.map(readVerified(input.message), ({ data }) => data.token.id),
+                        Option.map(readVerified(answer.cmd.message), ({ data }) => data.token.id),
                       ),
                     ),
                 }),
