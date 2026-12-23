@@ -11,7 +11,7 @@ import { Digest, SecureRandom } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
 import type { Answers } from "./Defaults.ts";
-import type { ProjectHost } from "./node.ts";
+import type { PayingHost } from "./node.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { installed as checked, mismatch, type PackRefused } from "./Pack.ts";
 import { lines } from "./ProjectLines.ts";
@@ -50,7 +50,7 @@ export interface ProjectPrograms<in Place> {
   /** Opens the hosts these programs need, for one project. */
   readonly install: (
     place: Place,
-    host: ProjectHost,
+    host: PayingHost,
   ) => Effect.Effect<Context.Context<never>, OpenFailed | ProjectRefused, Scope.Scope>;
   /** The program that answers for the project's settings, and how to read those answers. A project may have none. */
   readonly config?: {

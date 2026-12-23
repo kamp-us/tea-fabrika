@@ -17,8 +17,8 @@
   "scripts": {
     "build:command": "node ../../kalfa/os/src/build-mini.ts dist/kalfa --entry src/command.ts --config ../../.kalfa/etc/config.fab.ts --pack ../../.kalfa/packs/fabrika",
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
-    "test": "vitest run --exclude '**/*.visual.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test": "node src/installed.test-support.ts && vitest run --exclude '**/*.visual.test.*'",
+    "test:integration": "node src/installed.test-support.ts && vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

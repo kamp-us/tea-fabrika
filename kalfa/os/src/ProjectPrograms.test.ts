@@ -6,14 +6,16 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Result, Schema } from "effect";
+import { Arbitrary, Context, Effect, Result, Schema } from "effect";
 import * as esbuild from "esbuild";
 
 import * as config from "./fixtures/config.fab.ts";
 import * as review from "./fixtures/sample/review.fab.ts";
 import { interpreter } from "./InstalledBindings.ts";
+import type { ProjectHost } from "./node.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import type { PackRefused } from "./Pack.ts";
+import type { TurnHosts } from "./PaidTurns.ts";
 import { type Pack, prepare, type ProjectPrograms } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
@@ -75,6 +77,16 @@ it("L11 a project's packs and the hosts they need arrive as one value", () => {
   // @ts-expect-error a second list of program names has no place
   const named: ProjectPrograms<string> = { packs, install, programs: ["ci"] };
   expect([bare, hosts, named]).toHaveLength(3);
+});
+
+it("type: an installer reaches the paid turns of its project, and one that asks for less still fits", () => {
+  type Install = ProjectPrograms<string>["install"];
+  const paying: Install = (_place, host) => {
+    expectTypeOf(host.turns).toBeCallableWith({} as TurnHosts);
+    return Effect.succeed(Context.empty());
+  };
+  const plain: Install = (_place: string, _host: ProjectHost) => Effect.succeed(Context.empty());
+  expect([paying, plain]).toHaveLength(2);
 });
 
 const limits = { restart: ProcessLedger.restartAfter([0]) };

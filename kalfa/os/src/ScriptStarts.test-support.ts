@@ -270,7 +270,23 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
       Effect.sync(() => Option.liftPredicate(sample.calls, (calls) => calls.length >= count)),
       TestClock.adjust(recheck),
     );
-  const released = ({ name }: { readonly name: typeof Process.Name.Type }) => {
+  type Named = { readonly name: typeof Process.Name.Type };
+  /** What a stop that never ends a job left behind: the screen, its question, its answer and the job's last facts. */
+  const left = ({ name }: Named, screen: Effect.Effect<string>) =>
+    Effect.gen(function* () {
+      const from = ["os/confirmations", "os/controls", "os/endings", ProcessLedger.streamOf(name)];
+      const facts = yield* Effect.forEach(from, (stream) =>
+        Effect.map(
+          read(f.ledger, stream),
+          (rows) => `\n${stream}, the last of ${rows.length}: ${JSON.stringify(rows.slice(-2))}`,
+        ),
+      );
+      return `\nthe screen: ${yield* screen}${facts.join("")}`;
+    }).pipe(Effect.orDie);
+  const released = (
+    { name }: Named,
+    screen: Effect.Effect<string> = Effect.succeed("not looked at"),
+  ) => {
     const stream = ProcessLedger.streamOf(name);
     return comes(
       "the release of " + name,
@@ -279,6 +295,7 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
         Option.liftPredicate((rows) => rows.some((row) => row.type === "released")),
       ),
       TestClock.adjust(recheck),
+      left({ name }, screen),
     );
   };
   return {
@@ -295,6 +312,7 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
     job,
     retried,
     released,
+    left,
     reopen: Effect.andThen(Scope.close(scope, Exit.void), open),
   };
 });

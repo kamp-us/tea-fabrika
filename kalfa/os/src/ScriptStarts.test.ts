@@ -73,6 +73,27 @@ const begun = (ledger: Ledger["Service"], job: { readonly name: string; readonly
         : Option.none();
     }),
   );
+/**
+ * Answer an open question as a person does: fill its line, then press Enter on it, until the answer is saved. A late line of the room wipes the
+ * question for a moment, and a key in that moment answers nothing: only what is on the screen can be answered. F15 of the prompt holds that.
+ */
+const answer = (
+  tab: Tab,
+  f: Pick<Effect.Success<ReturnType<typeof startsHost>>, "ledger" | "left">,
+  job: Parameters<typeof f.left>[0] & { readonly id: string },
+  line: string,
+) => {
+  const saved = Effect.map(
+    read(f.ledger, "os/endings"),
+    Option.liftPredicate((rows) => rows.some(({ id }) => id === job.id)),
+  );
+  const press = Effect.gen(function* () {
+    const last = yield* tab.latest;
+    if (last.includes("> " + line)) yield* tab.send(enter);
+    else if (last.includes("? Tab  " + line)) yield* tab.send(key("tab"));
+  });
+  return comes("the saved answer to " + line, saved, press, f.left(job, tab.latest));
+};
 const close = (tab: Tab) => Effect.andThen(tab.end, Fiber.join(tab.fiber));
 
 it.effect.prop(
@@ -170,8 +191,13 @@ it.effect.prop(
       yield* f.p.scripts.setAside(job, delivery("news-aside"));
       yield* f.p.scripts.watch(job, start!.metadata);
       yield* asked;
-      yield* tab.send(key("tab"), enter);
-      yield* f.released(job);
+      yield* answer(tab, f, job, `${action} @${name} --yes`);
+      yield* f.released(job, tab.latest);
+      // The first yes ended it. A question that went void meanwhile would be asked, and answered, once more.
+      expect(yield* read(f.ledger, "os/controls")).toMatchObject([
+        { body: { decision: { _tag: "question" } } },
+        { body: { decision: { _tag: "ending" } } },
+      ]);
       const [ending, ...more] = yield* endings;
       expect(more).toEqual([]);
       expect(ending).toMatchObject({ id: job.id, body: { choice: { owned: [{}] } } });
@@ -207,8 +233,8 @@ it.effect.prop(
       yield* begun(f.ledger, first);
       yield* submit(tab, `${action} @${name}`);
       yield* shows(tab, "the question", (last) => last.includes(`? Tab  ${action} @${name} --yes`));
-      yield* tab.send(key("tab"), enter);
-      yield* f.released(first);
+      yield* answer(tab, f, first, `${action} @${name} --yes`);
+      yield* f.released(first, tab.latest);
       yield* submit(tab, "task as " + name);
       yield* f.decided(3);
       const second = yield* f.job(name);
