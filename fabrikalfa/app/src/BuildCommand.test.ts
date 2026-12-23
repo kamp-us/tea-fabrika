@@ -19,9 +19,22 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner as Process } from "effect/process";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 
 import { containerOptions } from "./BuildCommand.ts";
 import { noteLine } from "./BuildLines.ts";
+
+/** A folder on a disk that never answers, and whether it was asked. */
+const stuck = vi.hoisted(() => ({ folder: "/Volumes/Gone/containers", asked: false }));
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  const stat = (path: string) => {
+    if (path !== stuck.folder) return real.stat(path);
+    stuck.asked = true;
+    return new Promise(() => {});
+  };
+  return { ...real, stat };
+});
 
 const image = `x@sha256:${"a".repeat(64)}`;
 const PROJECT = `[ci.local]\nimage = "${image}"\n`;
@@ -110,20 +123,31 @@ it.effect("D1 a down service is started over the folder that the person's own fi
   }),
 );
 
+const comesThrough = Effect.fnUntraced(function* (name: string) {
+  const folder = `/Volumes/One Disk/${name}`;
+  const { data, ...rest } = yield* optionsBy(table(folder));
+  expect(data).toBe(folder);
+  expect(rest).toEqual(yield* optionsBy(""));
+  const set = yield* optionsBy("", "", { KALFA_CONTAINERS_DATA: folder });
+  expect(set).toEqual({ ...rest, data: folder });
+});
 // Plants: change the text of the folder; let it change another option.
 it.effect.prop(
   "D2 the folder comes through letter for letter, from the file or the variable, and changes nothing else",
   { name: Schema.String.check(Schema.isPattern(/^[^\p{C}\p{Z}/][^\p{C}/]{0,20}$/u)) },
-  ({ name }) =>
-    Effect.gen(function* () {
-      const folder = `/Volumes/One Disk/${name}`;
-      const { data, ...rest } = yield* optionsBy(table(folder));
-      expect(data).toBe(folder);
-      expect(rest).toEqual(yield* optionsBy(""));
-      const set = yield* optionsBy("", "", { KALFA_CONTAINERS_DATA: folder });
-      expect(set).toEqual({ ...rest, data: folder });
-    }),
+  ({ name }) => comesThrough(name),
   { arbitrary: { runs: runsFor({ fast: 30, full: 300 }) } },
+);
+// The names that a careless reading would change, and that are seldom drawn.
+// Plants: trim the folder; write its letters in the one form or the other; take out its quotes.
+it.effect.each([
+  { what: "a space at its end", name: "end " },
+  { what: "a letter in one piece", name: "\u00e9" },
+  { what: "a letter in two pieces", name: "e\u0301" },
+  { what: "double quotes", name: '"b"' },
+  { what: "what a shell would read", name: "$c `d` 'e' \\" },
+])("D2 vector: a folder with $what comes through letter for letter", ({ name }) =>
+  comesThrough(name),
 );
 
 // Plants: give the setting a folder of its own as its default; pass an empty one on.
@@ -190,8 +214,8 @@ it.effect(
           Effect.provide([layer, logger]),
           Effect.forkChild,
         );
-        // The look for the folder is on the real disk, and only a start that hangs waits for the clock.
-        while (!starts.length && !asked.pollUnsafe())
+        // The look for the folder is on the real disk, and only what hangs waits for the clock.
+        while (!starts.length && !asked.pollUnsafe() && !stuck.asked)
           yield* TestClock.withLive(Effect.sleep("2 millis"));
         yield* TestClock.adjust("31 seconds");
         expect(yield* Fiber.join(asked)).toMatchObject({ reason: "service" });
@@ -202,11 +226,14 @@ it.effect(
       const failed = yield* saidBy(there, "fails");
       const slow = yield* saidBy(there, "hangs");
       const away = yield* saidBy("/not there/containers", "fails");
+      const silent = yield* saidBy(stuck.folder, "fails");
       // The person at that computer always gets something to do, and a start they type opens the very folder of the setting.
       for (const say of [failed, slow])
-        expect(say).toMatch(/ [Rr]un: container system start --app-root "[^"]+"$/u);
-      for (const say of [failed, slow]) expect(say).toContain(`"${there}"`);
+        expect(say).toMatch(/ [Rr]un: container system start --app-root '[^']+'$/u);
+      for (const say of [failed, slow]) expect(say).toContain(`'${there}'`);
       expect(away).toContain("/not there/containers. Connect its disk, or correct the setting ");
+      expect(silent).toContain(`has not answered: ${stuck.folder}. `);
+      expect(silent).toMatch(/ check the disk it is on, or correct containers\.data\.$/u);
       expect(slow, "a start that may work yet").not.toContain("could not be started");
 
       const build = Build.BuildId.make("build:7f3a");
