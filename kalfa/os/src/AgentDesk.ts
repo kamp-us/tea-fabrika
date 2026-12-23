@@ -189,9 +189,9 @@ export const agentRequests = (
       Result.gen(function* () {
         const agent = agents.find((one) => one.name === name);
         if (!pin) return { agent, had: false };
-        for (const right of ["read", "use"] as const)
-          if (Result.isFailure(gate.check(pin.room, right)))
-            return yield* Result.fail(failure("denied"));
+        // Whoever may read a room may see its jobs, so they may know this too.
+        if (Result.isFailure(gate.check(pin.room, "read")))
+          return yield* Result.fail(failure("denied"));
         return { agent, had: yield* had(tx, pin, name) };
       }),
     );

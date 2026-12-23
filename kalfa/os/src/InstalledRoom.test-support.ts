@@ -19,7 +19,7 @@ dns.lookup=(host,...args)=>{
   return lookup("127.0.0.1",...args);
 };
 `;
-export const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
+const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
   const end = Date.now() + 25_000;
   while (!(await ready())) {
     if (Date.now() > end) throw Error("Still waiting for " + what);

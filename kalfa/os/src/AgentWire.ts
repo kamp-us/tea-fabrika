@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { Read } from "./Read.ts";
 
 /** A harness, a model or an effort, as a person typed it. The project knows only the harnesses. */
-export const Word = Schema.String.check(Schema.isPattern(/^\S{1,200}$/u));
+const Word = Schema.String.check(Schema.isPattern(/^\S{1,200}$/u));
 /** An agent's process has its name, so a name that no process may have is none for an agent. */
 export const Name = AgentName.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*$/u));
 /** What a person picks when they summon an agent. */

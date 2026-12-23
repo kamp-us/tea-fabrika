@@ -34,7 +34,7 @@ interface Agent {
   readonly name: AgentName;
 }
 
-export interface AgentLines {
+interface AgentLines {
   readonly project: ProjectId;
   /** The key this computer registered with as the one that signs. */
   readonly author: KeyId;
@@ -58,7 +58,7 @@ const again = (explanation: string, range: Range) => fault("offline", explanatio
 const local: Reply = { _tag: "local" };
 
 /** What a summon line asks for, or the words that say what is wrong with it. */
-export const askOf = ({ start }: Summon) => {
+const askOf = ({ start }: Summon) => {
   const given = new Map(
     start.args.flatMap(({ name, value }) =>
       value._tag === "word" || value._tag === "quoted" ? [[name.text, value.text] as const] : [],

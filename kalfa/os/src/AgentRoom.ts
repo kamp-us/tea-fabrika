@@ -34,7 +34,7 @@ const held = (
 };
 /** An agent runs in its own room, so its person needs the right to run there, as anywhere else. */
 const runnable = ({ view, grants }: State, person: `human:${string}`, room: string) =>
-  allows(view, grants, person, room, "use") ? Result.succeed(room) : denied();
+  allows(view, grants, person, room, "run") ? Result.succeed(room) : denied();
 /** Whether an agent of this name could have its room now. Asked before it joins, so that a refusal saves nothing. */
 export const canLive = (state: State, human: HumanId, name: AgentName) =>
   Result.isSuccess(
