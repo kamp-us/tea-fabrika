@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as edit from "@kalfa/fabrika/work/edit";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Program, Tool } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Result, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -1490,6 +1491,13 @@ const desk = Effect.fnUntraced(function* (world: World, tests?: readonly string[
     end,
     fix: (id: string, notes?: string) => Effect.flatMap(startFix(id, notes), end),
     write: (id: string) => Effect.flatMap(startWrite(id), end),
+    startCheck: (id: string, edit: Edit) => start("check", id, { edit }),
+    /** The step of another job asks. */
+    strange: (id: string, job: typeof made, edit: Edit) =>
+      Effect.flatMap(
+        Effect.suspend(() => ask({ kind: "check", id, by: job.step, data: { edit } })),
+        (answer) => Effect.forkChild(answer as Effect.Effect<unknown>),
+      ),
     check: (id: string, edit: Edit) => Effect.flatMap(start("check", id, { edit }), end),
     /** The service stops, and the agents process with it: no session has its connection any more. */
     restart: Effect.gen(function* () {
@@ -2087,6 +2095,253 @@ it.effect(
           expect(yield* at.check("changed" + n, edit), what).toEqual(failed("changed"));
         }
       }
+    }).pipe(Effect.scoped),
+);
+
+/** How far the turn after an edit came, and whether it can have changed the worktree of that edit. */
+const NEWER: readonly {
+  readonly what: string;
+  readonly hides: boolean;
+  readonly begins: (
+    world: World,
+    at: Effect.Success<ReturnType<typeof desk>>,
+  ) => Effect.Effect<unknown, never, Scope.Scope>;
+}[] = [
+  { what: "no newer turn", hides: false, begins: () => Effect.void },
+  {
+    what: "a newer turn that the project was asked to pay, and did not take yet",
+    hides: false,
+    begins: (world, at) =>
+      Effect.gen(function* () {
+        world.script.late.set("f2", yield* Deferred.make<void>());
+        yield* at.startFix("f2");
+        yield* settle;
+      }),
+  },
+  {
+    what: "a newer turn that was refused",
+    hides: false,
+    begins: (world, at) => {
+      world.script.outcome = { how: "refused" };
+      return at.fix("f2");
+    },
+  },
+  {
+    what: "a newer turn in a fresh home",
+    hides: false,
+    begins: (world, at) => {
+      world.script.resume.push("no");
+      return at.fix("f2");
+    },
+  },
+  {
+    what: "a newer turn that runs",
+    hides: true,
+    begins: (world, at) => {
+      world.script.outcome = "running";
+      return Effect.andThen(at.startFix("f2"), settle);
+    },
+  },
+  { what: "a newer turn that was accepted", hides: true, begins: (_, at) => at.fix("f2") },
+  {
+    what: "a newer turn that left a file over",
+    hides: true,
+    begins: (world, at) => {
+      world.script.left = { ...world.script.left, files: { "a.ts": "" } };
+      return at.fix("f2");
+    },
+  },
+  {
+    what: "a newer turn that was cut off",
+    hides: true,
+    begins: (world, at) => {
+      world.script.outcome = { how: "stuck" };
+      return at.fix("f2");
+    },
+  },
+];
+// Law V1 of ticket 4730. Every way the worktree can be, after every way the next turn can stand. Plants: let any newer turn hide a change,
+// taken or not, refused or not, wherever it ran; let none hide one; take the claimed commits for good without a look at the line.
+it.effect.each(NEWER)(
+  "V1 an edit whose commits still start its worktree is verified, and what else is there counts against it unless a newer turn began in that worktree, also after a restart: $what",
+  ({ hides, begins }) =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const at = yield* desk(world);
+      const first = yield* at.write("w1");
+      world.script.left = more(lastOf(first), 1, 2);
+      const fixed = yield* at.fix("f1");
+      const { name } = yield* at.turnOf("f1");
+      const [before, last] = fixed.edit.commits.slice(-2).map((each) => each.commit) as [
+        string,
+        string,
+      ];
+      world.script.left = more(last, 3);
+      yield* begins(world, at);
+      yield* at.restart;
+      yield* settle;
+      const beside = hides ? "verified" : "changed";
+      const lefts: readonly (readonly [string, Left, string, Hitch?])[] = [
+        ["nothing else", more(last), "verified"],
+        ["a file alone", { ...more(last), files: { "a.ts": "" } }, beside],
+        [
+          "the index alone",
+          { ...more(last), index: { "a.ts": "" }, files: { "a.ts": null } },
+          beside,
+        ],
+        ["one more commit", more(last, 9), beside],
+        [
+          "a merge on top",
+          { from: last, commits: [commit(8), { ...commit(9), on: "both" }] },
+          beside,
+        ],
+        ["a commit on top that no edit can carry", more(last, 7), beside, "mode"],
+        ["a commit fewer", more(before), "changed"],
+        ["every commit of the edit dropped", more(lastOf(first)), "changed"],
+        ["the edit it stands on rewritten", more(world.base, 1, 2), "changed"],
+        [
+          "the message of its last commit",
+          { from: before, commits: [{ ...commit(2), message: "o\n" }] },
+          "changed",
+        ],
+        [
+          "the message of its last commit, and one more",
+          { from: before, commits: [{ ...commit(2), message: "o\n" }, commit(9)] },
+          "changed",
+        ],
+      ];
+      for (const [n, [what, left, answer, hitch]] of lefts.entries()) {
+        yield* world.rework(at.made, left, name);
+        if (hitch) world.hitches.push(hitch);
+        expect(yield* at.check("c" + n, fixed.edit), what).toMatchObject(
+          answer === "verified" ? { _tag: answer } : failed(answer),
+        );
+        expect(world.hitches, what).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+);
+
+// Law V2: what V1 hides is caught here. Plant: hide a change from the newest turn's own check too.
+it.effect(
+  "V2 a change that a newer turn hides from the edit before it is caught at that newer turn",
+  () =>
+    Effect.gen(function* () {
+      for (const when of ["before its end", "after its edit"] as const) {
+        const world = yield* building;
+        const at = yield* desk(world);
+        const first = yield* at.write("w1");
+        const changed = { ...more("here", 3), files: { "a.ts": "" } };
+        world.script.left = when === "before its end" ? changed : more("here", 3);
+        const newer = yield* at.fix("f1");
+        if (when === "after its edit") yield* world.rework(at.made, { ...changed, commits: [] });
+        expect(yield* at.check("c1", first.edit), when).toMatchObject({ _tag: "verified" });
+        if (when === "before its end") expect(newer).toEqual(stuck("left"));
+        else expect(yield* at.check("c2", newer.edit), when).toEqual(failed("changed"));
+      }
+    }).pipe(Effect.scoped),
+);
+
+/** The edits whose checks were saved, in that order. */
+const checked = (world: World) =>
+  Effect.map(rowsOf(world), (all) =>
+    all.flatMap((row) => (row._tag === "verified" ? [row.edit as unknown as string] : [])),
+  );
+/** One job with a first edit and so many fixes on it, all in one worktree. */
+const fixes = Effect.fnUntraced(function* (count: number) {
+  const world = yield* building;
+  const at = yield* desk(world);
+  const edits = [yield* at.write("w1")];
+  for (let n = 1; n < count; n++) {
+    world.script.left = more("here", n);
+    edits.push(yield* at.fix("f" + n));
+  }
+  return { world, at, edits: edits.map(({ edit }) => edit) };
+});
+// Law V3. Plants: let each check go on by itself; wait only for the checks that came earlier in this life; begin again with the last one asked.
+it.effect.prop(
+  "V3 the checks of one step are saved in the order they were asked, however often a look at the worktree fails and in whatever order a new life hands them over",
+  {
+    looks: Schema.Array(Schema.Literals([0, 1, 2, 3])).check(
+      Schema.isMinLength(2),
+      Schema.isMaxLength(4),
+    ),
+    stops: Schema.Boolean,
+    turned: Schema.Boolean,
+  },
+  ({ looks, stops, turned }) =>
+    Effect.gen(function* () {
+      const { world, at, edits } = yield* fixes(looks.length);
+      const ids = looks.map((_, n) => "c" + n);
+      world.hitches.push(...looks.flatMap((n) => often("container", n)));
+      if (stops) {
+        // The first look is held back until the project stops, so nothing is answered in this life.
+        world.hitches.unshift(...often("container", 4 - looks[0]!));
+        for (const [n, id] of ids.entries()) yield* at.startCheck(id, edits[n]!);
+        yield* TestClock.adjust("1 second");
+        yield* at.restart;
+        world.hitches.length = 0;
+        world.hitches.push(...looks.flatMap((n) => often("container", n)));
+      }
+      const order = [...ids.entries()];
+      const handed = yield* Effect.forEach(
+        stops && turned ? order.toReversed() : order,
+        ([n, id]) => at.startCheck(id, edits[n]!),
+      );
+      for (const each of handed) expect(yield* at.end(each)).toMatchObject({ _tag: "verified" });
+      expect(yield* checked(world)).toEqual(edits.map(({ request }) => request));
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },
+);
+
+/** What can end a check with no yes, or leave it with nobody to tell, and what the next check is told then. */
+const DEAD: readonly {
+  readonly what: string;
+  readonly dies: (world: World) => Effect.Effect<unknown, unknown>;
+  readonly next?: object;
+}[] = [
+  {
+    what: "its worktree can never be read",
+    dies: (world) => Effect.sync(() => world.hitches.push(...often("container", 4))),
+    next: { _tag: "verified" },
+  },
+  {
+    what: "its process has ended",
+    dies: (world) => Effect.sync(() => world.script.ended.add("c1")),
+    next: { _tag: "verified" },
+  },
+  {
+    what: "the words of its ticket changed",
+    dies: (world) => world.reword,
+    next: failed("moved"),
+  },
+  // Then the next one has nobody to tell either.
+  {
+    what: "its sender may not use the room now",
+    dies: (world) => Effect.sync(() => (world.script.asker = "Lost")),
+  },
+];
+// Law V4. Plants: wait until the earlier check is answered, and not only worked out; let the checks of every step wait in one line.
+it.effect.each(DEAD)(
+  "V4 a check does not wait for good behind one that cannot say yes, and never behind one of another step: $what",
+  ({ dies, next }) =>
+    Effect.gen(function* () {
+      const { world, at, edits } = yield* fixes(2);
+      const stranger = yield* world.job(40, world.before, false);
+      yield* dies(world);
+      yield* at.startCheck("c1", edits[0]!);
+      const later = yield* at.startCheck("c2", edits[1]!);
+      if (next) {
+        // The other step is told while no time has passed for a worktree that is looked at again.
+        const other = yield* at.strange("other", stranger, edits[1]!);
+        yield* settle;
+        expect(other.pollUnsafe()).toEqual(Exit.succeed(failed("other")));
+        expect(yield* at.end(later)).toMatchObject(next);
+        return;
+      }
+      yield* settle;
+      yield* settle;
+      expect(yield* checked(world)).toEqual(["w1", "f1"]);
+      expect(world.answers.map(({ id }) => id)).toEqual(["w1", "f1"]);
     }).pipe(Effect.scoped),
 );
 
