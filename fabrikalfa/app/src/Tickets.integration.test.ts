@@ -91,6 +91,7 @@ const named = Effect.acquireRelease(
   (spy) => Effect.sync(() => spy.mockRestore()),
 );
 // B files from a computer of B's own, so there the project's own opener is another person than the author.
+// Plants in Tickets.ts: `sentAt: 0`; another `local` in the request.
 for (const who of ["a", "agent", "b"] as const)
   it.effect.prop(
     `K1 property: a filed ticket is read back as it was typed, with the one who filed it as its author for good (${who})`,
@@ -115,6 +116,11 @@ for (const who of ["a", "agent", "b"] as const)
           }).pipe(Effect.scoped);
           const [row] = yield* f.saved;
           expect(row!.body).toMatchObject({ senders: [brief.author], room: "team" });
+          // The filing job's own mail says when the project got the request, and which one it is.
+          const [mail, ...others] = yield* f.mail("file_ticket");
+          expect(others).toEqual([]);
+          expect(row!.body).toHaveProperty("sentAt", mail!.arrivedAt);
+          expect(row!.body).toHaveProperty("request", mail!.body.send);
           yield* Effect.gen(function* () {
             const host = yield* f.open("b");
             expect((yield* host.reads("/team", 1)).events).toEqual(ending("found", { brief }));

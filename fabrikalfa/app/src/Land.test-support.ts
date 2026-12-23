@@ -145,7 +145,13 @@ export const desk = Effect.fnUntraced(function* (file: string) {
     file,
     pack,
     [SCRIPT],
-    () => Effect.succeed({ programs: new Map(), services: () => Effect.succeed(Context.empty()) }),
+    // No real host says yet who pays for a turn, so in a real project nobody can answer `land` before ticket 4335. Here one does.
+    () =>
+      Effect.succeed({
+        programs: new Map(),
+        cost: () => ({ payer: "member", amount: 2 }),
+        services: () => Effect.succeed(Context.empty()),
+      }),
     { room: ROOM, line: "ci" },
     {
       installation: yield* prepareStartup({ ...etc, packs: [] }),
@@ -181,9 +187,8 @@ export const desk = Effect.fnUntraced(function* (file: string) {
         "build_change --ticket 8 --by @forge --reviewMaxAge 5min as other",
         "other",
       ),
-    /** A person's notes, for the running job. */
-    fix: (life: Life, job: typeof Target.Type, notes: string, id = "sent-" + ++sent) =>
-      life.send(job, id, { _tag: "fix", data: { notes } }),
+    /** What a person types to give these notes to `t7`, the job of ticket 7. */
+    fix: (notes: string) => `@t7 fix --notes "${notes}"`,
     /** One of its programs says an event. */
     say: Effect.fnUntraced(function* (
       life: Life,
