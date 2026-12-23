@@ -55,12 +55,14 @@ same Ledger answers as the old one did.
    and a tell that fails puts nothing on CI's record: the caller asks again under the same id. If only its answer was
    lost, the host keeps the ask, and the repeat gets the same place.
 4. The `Requested` fact, with that place, is appended under the request id with no expected revision, since it chooses nothing.
+   From here on the build is on record, and CI sees it through whatever becomes of the caller or of this copy of CI.
 5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
    conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
    `RevisionConflict`. The host starts a build only after its `Seated` is kept. On a host with
    `lookup`, CI then reads that seat once and keeps an ending it finds, since a build that was already over sends no
    change again. The rounds end when nothing is seated. When a round fails, or the `Requested` save above, the caller
-   gets `CiUnavailable` at once and CI owes one more round, below.
+   gets `CiUnavailable` at once. When a round fails, or its caller stops in the middle of it, as `Effect.timeout` makes it
+   do, CI owes one more round, below.
 
 `get(read)` reads, folds and answers the read.
 
@@ -78,7 +80,8 @@ Catch-up still tries each ending append only once per pass.
 
 Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
 running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
-then seats. With nothing running it skips `list`, but the seating rounds can still call `start`. Reads and requests
+then seats. On a host with `lookup` it reads each running build by itself instead, and tries that build again until the
+host answers. With nothing running it skips `list`, but the seating rounds can still call `start`. Reads and requests
 are available before the first `list`, after the first catch-up and its seating rounds finish, or when the first pass
 fails with a typed error. If a startup round keeps a seat first, the layer also returns for reads just before it
 calls `start`. While that start is outstanding, a read can see the seated build as `Running` and a later queued
@@ -89,15 +92,20 @@ When `changes`, `list` or the catch-up's own read fails, the fiber logs one warn
 after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the next
 pass, not for a restart.
 
-A round that fails with `CiUnavailable`, whoever ran it, is owed: a second fiber runs one more round a second later,
-and again on the same wait until one works, so a waiting build starts with no other call. However many rounds failed,
-one is owed. Each failed try logs one warning. A seat that is on record though its save failed is started too, unless
-its build is over. A `CiRefused` owes nothing. Closing the layer ends the fiber, and the next open's catch-up seats
-what waits.
+CI's record is the list of the work left, and the layer follows it with the Ledger's `follow`. Work is left when a build
+waits while a slot is free, or when a build is on record as running and nobody in this copy of CI looks after it. Each time
+the record grows with work left on it, whoever wrote, CI owes a round. A round that fails with `CiUnavailable`, whoever ran
+it, is owed too, and so is one whose caller stopped. A second fiber runs the owed round a second later, and again on the
+same wait until one works. It seats what waits. It also takes over each running build that nobody looks after: it asks the
+host, and starts the build only if the host does not have it. However many rounds are owed, one runs. Each failed try logs
+one warning. A `CiRefused` owes nothing: the seat is not tried again until the record grows. A follow that fails logs one
+warning and starts over on the same wait. Closing the layer ends these fibers, and the next open's catch-up does what is left.
 
 Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
 the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
-head, the second append is the Ledger's resend of the first, and the host's find-or-start runs the build once.
+head, the second append is the Ledger's resend of the first, and the host's find-or-start runs the build once. When one
+copy closes, or loses its caller, between two of its steps, the copy that stays open finishes the work about a second after
+the record grew. Both copies may ask the host to start the same build, and the host still runs it once.
 
 ## Wait for a verdict, watch a read, read the endings
 

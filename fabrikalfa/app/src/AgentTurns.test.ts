@@ -6,20 +6,23 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 
 import { agentTurns, turnFor, turnHosts } from "./AgentTurns.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 import { member } from "./Work.test-support.ts";
 import { empty, fact, operations, setup, startJob } from "./Work.test-support.ts";
 
+// Plant (A9 of ticket 4442): answer with a version of the host's own.
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } };
 
 it.effect.prop(
   "AT1 a turn is for the holder and version its ticket was reserved under, and for the words it accepted",
-  { order: Schema.Boolean, pid: Process.Pid, budget: Schema.Finite },
-  ({ order, pid, budget }) =>
+  { order: Schema.Boolean, pid: Process.Pid, budget: Schema.Finite, words: Schema.String },
+  ({ order, pid, budget, words }) =>
     Effect.gen(function* () {
       const env = yield* setup(order);
       const { db, origin, before } = env;
       const op = operations(env, db);
       const hosts = turnHosts(db.host, budget);
+      const roleBrief = versionOf(words);
       const job = yield* startJob(db, origin, 20);
       const next = yield* startJob(db, origin, 30, "build");
       const look = (reserved = { work: "land", version: 1 }, brief = before, more = {}) => {
@@ -27,14 +30,16 @@ it.effect.prop(
         const asked = {
           project: origin.project,
           computer: origin.computer,
-          ...turnFor(brief, reserved),
+          ...turnFor(brief, reserved, roleBrief),
           ...more,
         } as unknown as Parameters<typeof hosts.current>[1];
         return db.ledger
           .transaction((tx) => ({ found: hosts.current(tx, asked) }))
           .pipe(Effect.flatMap(({ found }) => Effect.fromResult(found)));
       };
-      expect(yield* look()).toMatchObject({ reservation: null, same: true });
+      // A9: the answer names the brief the turn was asked with. No part here can see the files of today's build.
+      const about = JSON.stringify({ ticket: 1, revision: before.revision, roleBrief });
+      expect(yield* look()).toMatchObject({ reservation: null, same: true, about });
       yield* op.take("one", job, before);
       const held = { holder: job.owner.id, version: 1 };
       expect(yield* look()).toMatchObject({ reservation: held, same: true });
@@ -45,7 +50,7 @@ it.effect.prop(
       expect(assigned.revision).toBeGreaterThan(before.revision);
       expect(yield* look()).toMatchObject({
         same: true,
-        about: JSON.stringify({ ticket: 1, revision: assigned.revision }),
+        about: JSON.stringify({ ticket: 1, revision: assigned.revision, roleBrief }),
       });
       yield* fact(
         db.ledger,
@@ -61,7 +66,7 @@ it.effect.prop(
         about: "no ticket",
       });
       // Work on one ticket never goes by the brief of another.
-      const other = turnFor({ ...before, ticket: 2 }, { work: "land", version: 1 });
+      const other = turnFor({ ...before, ticket: 2 }, { work: "land", version: 1 }, roleBrief);
       expect(yield* look(undefined, before, { about: other.about })).toMatchObject({ same: false });
     }),
   depth,

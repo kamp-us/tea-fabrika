@@ -909,7 +909,11 @@ it.effect.prop(
       state.supplied = Effect.void;
       calls.length = 0;
       yield* open;
-      expect(yield* facts).toEqual(["starting", "started"]);
+      // The open does not wait for its `init`, which may end after it.
+      const saved = yield* Effect.repeat(Effect.andThen(Effect.yieldNow, facts), {
+        until: (rows) => rows.length > 1,
+      });
+      expect(saved).toEqual(["starting", "started"]);
       expect(calls).toContainEqual(["/packs/fabrika/sync_tickets", expect.anything(), id]);
     }).pipe(Effect.scoped),
   depth,

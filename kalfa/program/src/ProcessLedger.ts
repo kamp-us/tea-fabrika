@@ -334,7 +334,10 @@ export { canBeHeld, isHeld, isShared, Starting } from "./internal/facts.ts";
 export const settled = (ledger: RemoteLedger["Service"], start: Pick<Starting, "journal">) =>
   Effect.map(settlements(ledger, start), (answers) => answers.at(-1) ?? 0);
 type Starting = facts.Starting;
-/** A blocked host action releases the opening registry without releasing this process. */
+/**
+ * Lets the open that restores this process go on, for a host that waits before the program's own code begins, as for a paused job's next input.
+ * Once that code begins the open goes on by itself, so a provider's call or a tool never needs this.
+ */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
 /**
