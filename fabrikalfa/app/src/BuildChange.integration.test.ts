@@ -61,9 +61,8 @@ it.effect(
         const life = yield* f.open;
         yield* f.files(life);
         const job = yield* f.start(life);
-        const [own] = yield* f.told(life, job, 1);
+        yield* f.told(life, job, 1);
         const { name, commits } = yield* f.branch(life, job);
-        expect(own).toEqual(pushed(commits.at(-1)!.commit));
         const foreign = yield* f.pushesByHand(name);
         const writer = yield* f.step(life, job, "writer");
         const said = yield* until(
@@ -72,7 +71,9 @@ it.effect(
         );
         expect(said).toMatchObject(pushed(foreign));
         yield* rests;
-        expect(yield* life.told(job)).toEqual([own]);
+        const told = yield* life.told(job);
+        expect(told).toHaveLength(1);
+        expect(told).toEqual([pushed(commits.at(-1)!.commit)]);
       }),
       pack,
       "fits",
