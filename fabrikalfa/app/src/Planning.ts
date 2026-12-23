@@ -13,7 +13,7 @@ import { BlobId } from "@kalfa/git/Tree";
 import { Sender } from "@kalfa/identity";
 import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import {
-  askers,
+  answering,
   BranchHosts,
   Pack,
   PackRefused,
@@ -43,7 +43,6 @@ import type { buildPacks } from "./Packs.ts";
 import { answerRules, answerVersion, type Limits, readAnswer } from "./PlanAnswer.ts";
 import { type Files, planSource, type TurnRow, type Turned } from "./PlanRows.ts";
 import { PlanSource, type Reads, sameBrief } from "./Plans.ts";
-import { storedMessages } from "./StoredMessage.ts";
 import { type Checked, history, idOf, TicketFailure, unavailable } from "./TicketHistory.ts";
 import type { tracker } from "./Tracker.ts";
 
@@ -92,14 +91,15 @@ interface From extends Omit<Checked, "senders"> {
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly name: typeof Process.Name.Type;
 }
-/** Who may hear the answer now. `Gone` never comes back. `Held` is a step that is down, and `Lost` one whose asker may not use the room. */
+/** Who may hear the answer now. `Gone` never comes back, and `Lost` is one whose asker may not use the room. */
 type Asker =
-  | { readonly _tag: "Gone" | "Held" }
+  | { readonly _tag: "Gone" }
   | { readonly _tag: "Lost" | "Live"; readonly message: Schema.Json; readonly from: From };
 type Known = Extract<Asker, { readonly from: From }>;
 /** What the host needs of the runner that its programs run on. */
 export interface Desk {
   readonly ledger: Ledger["Service"];
+  /** Waits while the step is down. */
   readonly asker: (id: Program.DeliveryId) => Effect.Effect<Asker, SendFailed>;
   readonly jobOf: PayingHost["jobOf"];
   readonly turns: Pick<ReturnType<PayingHost["turns"]>, "ask" | "status">;
@@ -420,7 +420,7 @@ export const plannerHost = Effect.fnUntraced(function* (
   const causeOf = Effect.fnUntraced(function* (asked: Asked, message: Schema.Json) {
     const asker = yield* desk.asker(asked.id);
     if (asker._tag === "Lost") return "asker";
-    if (asker._tag !== "Live") return yield* later("the step is down");
+    if (asker._tag !== "Live") return yield* later("the step ended");
     const status = yield* desk.turns.status(requestOf(asked.id, message), asked.reference);
     const now = status?._tag === "started" ? status.again : status;
     if (now?._tag !== "no") return "start";
@@ -449,7 +449,7 @@ export const plannerHost = Effect.fnUntraced(function* (
       // The agent was stopped, or the asker may not read its words any more. Only their own check tells which.
       const { _tag } = yield* desk.asker(asked.id);
       if (_tag === "Lost") return ended("asker");
-      return _tag === "Live" ? ended("cut") : yield* later("the step is down");
+      return _tag === "Live" ? ended("cut") : yield* later("the step ended");
     }
     if (said.how === "refused") return ended(yield* causeOf(asked, message));
     if (said.how !== "ended") return ended(said.how === "stuck" ? "cut" : "unreadable");
@@ -618,7 +618,6 @@ export const plannerHost = Effect.fnUntraced(function* (
       yield* Effect.logWarning("a planning request stops, its process has ended or changed");
       return true;
     }
-    if (!("from" in asker)) return false;
     if (!isSent("prepare", asker.message, brief)) {
       yield* Effect.logWarning("a planning request stops, it is not the saved request");
       return true;
@@ -665,7 +664,7 @@ export const plannerHost = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const denied = { _tag: "wait", reason: "denied" } as const;
       const asker = yield* desk.asker(id);
-      if (!("from" in asker)) return again;
+      if (asker._tag === "Gone") return again;
       if (
         asker._tag === "Lost" ||
         !isSent("check", asker.message, brief) ||
@@ -686,7 +685,7 @@ export const plannerHost = Effect.fnUntraced(function* (
   const answer: work.Answer["Service"]["call"] = ({ id, args, question: named, choice }) =>
     Effect.gen(function* () {
       const asker = yield* desk.asker(id);
-      if (!("from" in asker)) return again;
+      if (asker._tag === "Gone") return again;
       const { from, message } = asker;
       if (asker._tag === "Lost" || !isAnswer(message) || message.data.choice !== choice)
         return yield* end("denied");
@@ -772,8 +771,7 @@ const deskOf = (
   turns: Desk["turns"],
 ): Desk => {
   const { ledger } = host;
-  const stored = storedMessages(ledger, { name, version });
-  const standing = askers(ledger, { project, place: computer }, { name, version });
+  const standing = answering(ledger, { project, place: computer }, { name, version });
   const lost = (cause: unknown) =>
     new SendFailed({ reason: "unavailable", cause: Redacted.make(cause) });
   const asker = Effect.fnUntraced(function* (
@@ -781,16 +779,12 @@ const deskOf = (
   ): Effect.fn.Return<Asker, SendFailed> {
     // Life and access are read here, and the row's own senders are checked. The rest only says who and where.
     const found = yield* standing(id);
-    if (found._tag === "Gone" || found._tag === "Held") return { _tag: found._tag };
-    const { message } = found;
     const recipient = yield* ProcessLedger.Recipient;
-    const saved = yield* stored(id);
-    if (saved._tag !== "Found" || !recipient) return { _tag: "Gone" };
+    if (found._tag === "Gone" || !recipient) return { _tag: "Gone" };
+    const { message, process } = found;
     const from = yield* Effect.gen(function* () {
       const row = Option.getOrThrow(
-        yield* ledger.transaction((tx) =>
-          tx.get(InboxLedger.streamOf(saved.process), EntryId.make(id)),
-        ),
+        yield* ledger.transaction((tx) => tx.get(InboxLedger.streamOf(process), EntryId.make(id))),
       );
       const { send, to } = yield* Schema.decodeUnknownEffect(ProcessLedger.Addressed)(row.body);
       const { identity } = yield* Schema.decodeUnknownEffect(Stamped)(row.metadata);
@@ -803,7 +797,7 @@ const deskOf = (
         sentAt: row.arrivedAt,
         request: { issuer: send.issuer, local: EntryId.make(send.local) },
         senders: identity.senders,
-        name: saved.process,
+        name: process,
       };
     }).pipe(
       Effect.mapError(lost),
