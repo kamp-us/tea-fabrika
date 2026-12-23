@@ -18,6 +18,7 @@ import {
   LIMIT,
   local,
   opened,
+  ours,
   place,
   type Place,
   really,
@@ -1135,7 +1136,7 @@ chmod +x bin/git`,
         expect(taken.left).toEqual([]);
 
         const empty = yield* place;
-        const seed = yield* Worktree.seed(real, {
+        const seed = yield* Worktree.seed(yield* ours, {
           store: from.dir,
           commit: from.base,
           limit: LIMIT,
@@ -1445,7 +1446,7 @@ it.live(
         const real = yield* local;
         const at = yield* place;
         const before = yield* measured(at);
-        const seed = yield* Worktree.seed(real, {
+        const seed = yield* Worktree.seed(yield* ours, {
           store: from.dir,
           commit: from.base,
           limit: LIMIT,
@@ -1503,7 +1504,7 @@ it.live(
       Effect.gen(function* () {
         const from = yield* store();
         const read = yield* local;
-        const seed = yield* Worktree.seed(read, {
+        const seed = yield* Worktree.seed(yield* ours, {
           store: from.dir,
           commit: from.base,
           limit: LIMIT,
