@@ -39,6 +39,8 @@ const build = async (root: string, output: string) => {
       "src/fixtures/entry.ts",
       "--pack",
       "src/fixtures/sample",
+      "--pack",
+      "src/fixtures/drives",
     ],
     { cwd: root, stdio: "inherit" },
   );
@@ -399,6 +401,76 @@ it("M1 the installed kalfa applies the approved file before it starts anything, 
   expect(last.filter(({ state }) => state === "room")).toEqual([]);
   expect(last.map(({ name, status }) => [name, status])).toContainEqual(["two", "started"]);
   await third.stop();
+}, 120_000);
+
+/** The rows of a stopped project's own history whose stream has this start, in the order of the writes. */
+const rowsIn = (home: string, start: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const ledger = yield* disk(join(home, ".kalfa-mini", "history.db"));
+      const streams = yield* Stream.runCollect(ledger.streams(start));
+      const rows = yield* Effect.forEach(streams, (stream) =>
+        Stream.runCollect(ledger.read(stream, Revision.make(0))),
+      );
+      return rows.flat().toSorted((a, b) => a.position - b.position);
+    }).pipe(Effect.scoped),
+  );
+const quoted = (value: unknown) => JSON.stringify(value);
+
+it("I1 the installed kalfa refuses a script's line without its row, and with the row the script begins its steps once, over a kill", async () => {
+  const home = await paired("drives");
+  const lines = [
+    "from /packs/drives use drive, sink",
+    "summon drive as job",
+    "summon sink as plain",
+  ];
+  const row =
+    'relationships = [{ subject = "program:drives/drive", relation = "driver", object = "steps:drives/drive" }]';
+  await give(home, {
+    "start.fab": lines.join("\n") + "\n",
+    "kalfa.toml": settings("sample/drives"),
+  });
+  await run(home, ...configure(home)).all(0);
+  const without = run(home, ...serve);
+  const reports = await without.upTo("ready");
+  await without.stop();
+  expect(reports.map((line) => [line["name"], line["status"], line["reason"]])).toEqual([
+    [
+      "job",
+      "refused",
+      "The project does not let drives/drive start its own steps. Add a row [[access.relationships]] to kalfa.toml with subject 'program:drives/drive', relation 'driver', object 'steps:drives/drive'. Then run kalfa project configure again.",
+    ],
+    ["plain", "started", undefined],
+    [undefined, undefined, undefined],
+  ]);
+  expect(await rowsIn(home, "processes/job")).toEqual([]);
+
+  await give(home, { "kalfa.toml": settings("sample/drives").replace("relationships = []", row) });
+  await run(home, ...configure(home)).all(0);
+  const first = run(home, ...serve);
+  const [job] = await first.upTo("ready");
+  expect(job).toMatchObject({ name: "job", status: "started" });
+  // The kill can come before, in or after the script's first turn.
+  await first.kill();
+  const second = run(home, ...serve);
+  expect((await second.upTo("ready"))[0]).toMatchObject({ status: "running", id: job!["id"] });
+  // Nothing tells a person that a step ran, so give the script a while and read the history of the stopped project.
+  await new Promise((done) => setTimeout(done, 3000));
+  await second.stop();
+  const starts = (await rowsIn(home, "processes/flow/")).filter((row) => row.type === "starting");
+  expect(starts.map((row) => row.stream)).toEqual(
+    [0, 1].map((slot) => `processes/flow/${job!["id"]}/${slot}`),
+  );
+  const sink = `flow/${job!["id"]}/1`;
+  const mail = await rowsIn(home, "inbox/" + sink);
+  expect(mail.map(({ body }) => body)).toMatchObject([
+    {
+      senders: [{ _tag: "program", id: "drives/drive" }],
+      message: { _tag: "take", data: { n: 1 } },
+    },
+  ]);
+  const takes = await rowsIn(home, "os/takes");
+  expect(takes.filter(({ body }) => quoted(body).includes(quoted(sink)))).toHaveLength(1);
 }, 120_000);
 
 it("the kalfa of a checkout sets a project up, and says that it holds no programs", async () => {
