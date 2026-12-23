@@ -193,7 +193,7 @@ const isBlocked = Effect.fnUntraced(function* (f: Scene, life: Life, job: Job, w
   expect(yield* life.told(job)).toEqual([stuck(why), stuck("nothing")]);
   expect([yield* f.rows(life, "edits"), yield* f.turns(life)]).toEqual([edits, turns]);
 });
-// Plants: `@checked: blocked -> @builder.fix { notes: why }` in `build`; a plan check that takes what it cannot read.
+// Plants: `@checked: blocked -> @builder.fix { notes: why }` in `build`; the same for `@job: blocked`.
 it.effect.each(blocked)(
   "E2 `build` with $what says why it is stuck, and asks for no turn",
   ({ planned, ticket, why }) =>
