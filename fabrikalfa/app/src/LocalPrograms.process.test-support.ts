@@ -11,7 +11,7 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, Tree } from "@kalfa/os";
+import { Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -19,7 +19,7 @@ import type { Program } from "@kalfa/program";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, saveNewest, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -100,21 +100,24 @@ const run = Effect.fnUntraced(function* (
       object: `branches:${repository}/fabrikalfa/**`,
     },
     { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
-  ]).pipe(Effect.provide(tree), Effect.provideService(AcceptedEdits, edits.service));
-  let ledger: Node.ProjectHost["ledger"] | undefined;
+  ]).pipe(Effect.provide(tree));
+  let host: Node.RootedHost | undefined;
   let ports: string[] = [];
   const runner = yield* Node.openWith(
     { file, computer, programs, versions, senders: [caller] },
-    (host) => {
-      ledger = host.ledger;
-      return Effect.tap(services(host), (given) =>
+    (opened) => {
+      host = opened;
+      return Effect.tap(services(opened), (given) =>
         Effect.sync(() => {
           ports = [...given.mapUnsafe.keys()].toSorted();
         }),
       );
     },
   );
-  const held = ledger ?? (yield* Effect.die("installer missing"));
+  const { ledger: held, root: person } = host ?? (yield* Effect.die("installer missing"));
+  /** Makes commits, saves them as this job's checked edit, and gives the ids a request names. */
+  const accept = (...args: Parameters<typeof edits.accept>) =>
+    Effect.tap(edits.accept(...args), () => saveNewest(held, edits));
   const byName = { ci: programs[0], changerequest: programs[1], deliver: programs[2] } as const;
   const hands = (name: keyof typeof byName) => {
     const program: Program.Any = byName[name];
@@ -164,14 +167,15 @@ const run = Effect.fnUntraced(function* (
     `changerequest --repository ${repository} --branch ${BRANCH} --target main as change`,
   );
   const edit = mode === "red" ? { good: "absent" } : write("tea.md", "tea\n");
-  const first = { job: "tea", turn: "1" };
+  // A line a person types is sent by the project itself, so that is the job here.
+  const first = { job: person, turn: "1" };
   const added = [{ message: "Add tea", edit }];
   yield* writer.submit(change.to, "propose", {
     _tag: "propose",
     data: {
       ...first,
       base,
-      commits: yield* edits.accept(first, CommitId.make(base), added),
+      commits: yield* accept(first, CommitId.make(base), added),
     },
   });
   const [pushed] = yield* eventsOf("changerequest", change.target);
@@ -195,9 +199,9 @@ const run = Effect.fnUntraced(function* (
   let forged: string | undefined;
   if (mode === "red") {
     const about = { commit };
-    const next = { job: "tea", turn: "2" };
+    const next = { job: person, turn: "2" };
     const more = [{ message: "More tea", edit: write("more", "tea\n") }];
-    const ids = yield* edits.accept(next, CommitId.make(commit), more);
+    const ids = yield* accept(next, CommitId.make(commit), more);
     const lines = {
       check: checker.submit(builds.to, "check-again", { _tag: "check", data: about }),
       "observe build": checker.submit(builds.to, "observe-build", {
