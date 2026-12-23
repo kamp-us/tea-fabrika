@@ -550,6 +550,14 @@ const run = Effect.fnUntraced(function* (
       yield* send("build" + n, { _tag: "build", data: { commit } });
       // The second commit is for the second one, and the first one too when the law wants both.
       if (n === 1 || isBoth || two) yield* send("check" + n, { _tag: "check", data: { commit } });
+      // With two, the first one has its turn saved and waits for the money. Two that ask at the very same time are the law's with `both`.
+      if (two)
+        yield* eventually(
+          "the first one's turn",
+          Effect.map(read(held, "reviews/" + project), (rows) =>
+            rows.find(({ type }) => type === "asked"),
+          ),
+        );
       if (n === 2 || two) yield* send("again" + n, { _tag: "again", data: { commit } });
       return commit;
     });
