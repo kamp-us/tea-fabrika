@@ -157,7 +157,7 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
     const raw = Context.make(Ledger, f.ledger);
     const { runner, client } = yield* stamped(raw, senders);
     const rooms = roomHost(
-      { computer, programs, versions, deployment: options.deployment ?? "first" },
+      { build: undefined, computer, programs, versions, deployment: options.deployment ?? "first" },
       runner,
       owner,
       raw,

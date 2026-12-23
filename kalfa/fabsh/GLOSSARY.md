@@ -94,7 +94,8 @@ _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Ag
 **Question**:
 What a **flow** asks a person or a permitted agent to answer through a public **input**, such as what to fix
 after review. In a **script**, `-> ? -> @step.input` names the step input that sets the fields the answer needs,
-even after `then`.
+even after `then`. A **restart offer** is one too: its line `@tracker restart` answers the question, and is an ordinary
+message when none waits.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:

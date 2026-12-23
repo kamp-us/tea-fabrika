@@ -288,6 +288,7 @@ export const world = Effect.fnUntraced(function* (
         versions: plan.versions,
         computer,
         flow: flowProgram,
+        build: undefined,
       },
       runner,
       root,
