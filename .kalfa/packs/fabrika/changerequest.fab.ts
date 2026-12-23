@@ -19,7 +19,7 @@ const from = { job: Words, turn: Words };
  * The commits of one accepted edit, by id: all of it, or its last ones when the branch holds the ones before them already, as after a fix.
  * The host reads the files from the project's own repository, so a request holds none. An id says nothing about who may name it: the host checks that.
  */
-const named = Schema.Array(Commit);
+const named = Schema.Array(Program.CommitId);
 
 /** Opens the change request. With no commits it only opens it, on the commit an earlier try left the branch at. */
 const Propose = Schema.Struct({
