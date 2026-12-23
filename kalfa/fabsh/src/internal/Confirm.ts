@@ -38,33 +38,17 @@ class Confirmed {
   }
 }
 export type { Confirmed, Shown };
-/**
- * What was on the screen when a key came. `unsure` names what may be there: the pane changed, or a frame is being
- * written, with the question before it and its own. It confirms nothing, and it is not the same as no question.
- */
-export type Stamp =
-  | { readonly _tag: "full"; readonly shown: Shown }
-  | { readonly _tag: "unsure"; readonly questions: readonly [Offer, ...Offer[]] }
-  | { readonly _tag: "none" };
 /** A key or a new size, and what was on the screen when it came. */
 export interface Press {
   readonly change: Change;
-  readonly stamp: Stamp;
+  /** The question that was there in full. Only that one can be confirmed. */
+  readonly shown: Shown | undefined;
+  /** Every question that may have been listed there, the marked one first. A draft that answers one belongs to it. */
+  readonly listed: readonly Offer[];
 }
-/** The questions a person may have had before them, in full or not. A draft that answers one belongs to it. */
-export const onScreen = (stamp: Stamp): readonly Offer[] => {
-  switch (stamp._tag) {
-    case "full":
-      return [stamp.shown.question];
-    case "unsure":
-      return stamp.questions;
-    case "none":
-      return [];
-  }
-};
 
-export const confirms = ({ stamp }: Pick<Press, "stamp">, now: Offer | undefined) =>
-  stamp._tag === "full" && now && same(stamp.shown.question, now) ? new Confirmed(now) : undefined;
+export const confirms = ({ shown }: Pick<Press, "shown">, now: Offer | undefined) =>
+  shown && now && same(shown.question, now) ? new Confirmed(now) : undefined;
 
 /** A post reply carries the occurrence id of its authorized echo. */
 export type Submit = (
@@ -80,11 +64,8 @@ export const deliver =
 
 /** What the person can see right now. */
 export const glass = () => {
-  let stamp: Stamp = { _tag: "none" };
-  const doubt = (...next: Offer[]) => {
-    const [first, ...others] = [...onScreen(stamp), ...next];
-    if (first) stamp = { _tag: "unsure", questions: [first, ...others] };
-  };
+  let shown: Shown | undefined;
+  let listed: readonly Offer[] = [];
   // The pane changes before its frame does. Until a frame for the last size is written, nothing is known to be in full.
   let size: Change | undefined;
   let drawn: Change | undefined;
@@ -93,24 +74,27 @@ export const glass = () => {
     press: (change: Change): Press => {
       if (change._tag === "resize") {
         size = change;
-        doubt();
+        shown = undefined;
       }
-      return { change, stamp };
+      return { change, shown, listed };
     },
     resized: (change: Change) => {
       drawn = change;
     },
-    /** Write a frame that has this question in full, or none. */
-    frame: <A, E, R>(question: Offer | undefined, write: Effect.Effect<A, E, R>) =>
+    /** Write a frame that lists these questions, and has this one in full, or none. */
+    frame: <A, E, R>(
+      question: Offer | undefined,
+      list: readonly Offer[],
+      write: Effect.Effect<A, E, R>,
+    ) =>
       Effect.suspend(() => {
-        const next = question ? [question] : [];
-        if (stamp._tag !== "full" || !question || !same(stamp.shown.question, question))
-          doubt(...next);
+        if (!shown || !question || !same(shown.question, question)) shown = undefined;
+        // Until it is written, the frame before it may be there still.
+        listed = [...listed, ...list];
         return Effect.tap(write, () =>
           Effect.sync(() => {
-            if (!question) stamp = { _tag: "none" };
-            else if (size === drawn) stamp = { _tag: "full", shown: new Shown(question) };
-            else stamp = { _tag: "unsure", questions: [question] };
+            listed = list;
+            if (question && size === drawn) shown = new Shown(question);
           }),
         );
       }),

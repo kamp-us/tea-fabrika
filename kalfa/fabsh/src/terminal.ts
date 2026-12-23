@@ -10,7 +10,6 @@ import {
   deliver,
   glass,
   keyOf,
-  onScreen,
   type Offer,
   type Press,
   same,
@@ -208,6 +207,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const mine = new Set<string>();
   let cycling = false;
   let painted: Offer | undefined;
+  /** The list in this frame, the marked question first, with those behind `+2 more`. */
+  let rowsDrawn: readonly Offer[] = [];
   /** What a person just asked for comes before what waits by itself. */
   const listed = () => {
     const all = [...offers.values()];
@@ -294,12 +295,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const held = (menu: string) => {
     const rows = edit.rows - (menu && place !== "inline" ? 1 : 0);
     painted = undefined;
+    rowsDrawn = [];
     const offer = selected ? offers.get(keyOf(selected)) : listed()[0];
     if (choice.reviewing() || !checked || !offer || rows < 2 || (menu && place === "over"))
       return [];
     if (!fits(offer, rows)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
     painted = offer;
     const list = listed();
+    rowsDrawn = [offer, ...list.filter((other) => other !== offer)];
     const count = Math.min(3, rows - above(offer).length - 1);
     const first = Math.max(0, list.indexOf(offer) - count + 1);
     const choices = list.slice(first, first + count).map((q) => choiceRow(q, q === offer));
@@ -691,6 +694,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     if (readNotices && painted && !fresh && !retain && !drained) {
       lines = notes;
       painted = undefined;
+      rowsDrawn = [];
       redraw = !redrawing;
       redrawing = true;
     }
@@ -715,6 +719,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     ringing = false;
     const write = shows(
       painted,
+      rowsDrawn,
       display(ring + bytes).pipe(Effect.tap(() => Effect.sync(() => look.painted(bytes)))),
     );
     const written =
@@ -758,7 +763,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       const now = yield* keepScript(looked.question, source);
       selected = bind(now);
       const confirmed = confirms(pressed, now);
-      const old = onScreen(pressed.stamp).find((seen) => keyOf(seen) === keyOf(now)) ?? known;
+      const old = pressed.listed.find((seen) => keyOf(seen) === keyOf(now)) ?? known;
       if (!confirmed && old && !same(old, now)) notice = { id: now.id, text: changed };
       return confirmed;
     }
@@ -1166,17 +1171,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           const typed = node?._tag === "input" && !draft.faults.length;
           const choices = rivals(draft);
           // The draft answers the question it was written for. Else, unless two could take it, the one on the screen at this Enter.
-          const seen = pressed ? onScreen(pressed.stamp) : [];
+          const seen = pressed?.listed ?? [];
           const bound =
             selected && answers(selected, draft)
               ? selected
               : choices.length > 1
                 ? undefined
-                : bind(
-                    seen.find((offer) => offer.kind !== "job" && answers(offer, draft)) ??
-                      choices[0],
-                  );
-          if (typed && bound) selected = bound;
+                : bind(seen.find((offer) => answers(offer, draft)) ?? choices[0]);
+          if (bound && (typed || (node?._tag === "control" && node.yes))) selected = bound;
           const asking = typed && (bound ? bound.kind === "script" : choices.length > 1);
           const confirming =
             (node?._tag === "control" && node.yes) || (typed && bound?.kind === "restart");
@@ -1198,9 +1200,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             if (!checked) yield* recheck(false);
           }
           const gone = seen.find(
-            ({ kind, id }) => kind === "job" && !offers.has(id) && !mine.has(id),
+            (offer) =>
+              offer.kind === "job" &&
+              !offers.has(offer.id) &&
+              !mine.has(offer.id) &&
+              (!edit.text || line === offer.line),
           );
-          if (event._tag === "enter" && !confirmed && gone && (!edit.text || line === gone.line)) {
+          if (event._tag === "enter" && !confirmed && gone) {
             const next = listed().find((offer) => offer.kind === "job" && offer.line === gone.line);
             if (next) notice = { id: next.id, text: arrivedSince };
           }
