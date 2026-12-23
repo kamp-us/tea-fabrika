@@ -179,6 +179,46 @@ it.effect.prop(
   runs,
 );
 
+for (const at of ["answer on its way", "before dispatch"] as const) {
+  // The third order, after the two above: the yes lands once the new life has begun, before that life
+  // does anything else. A law of its own, so every run of the suite meets it.
+  it.effect.prop(
+    "A2 a late yes to a retired attempt starts nothing: the new life has only begun, " + at,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const first = yield* w.life({ at, only: true });
+        const reference = yield* w.send();
+        yield* first.reached;
+        const second = yield* w.life({ at: "after life", only: true });
+        yield* Effect.forkScoped(second.again);
+        yield* second.reached;
+        const used = all(w.local).pipe(
+          Effect.map((rows) =>
+            rows.filter((r) => r.type === "dispatch").map((r) => Object(r.body).attempt as unknown),
+          ),
+        );
+        yield* first.letGo;
+        yield* quiet;
+        // The turn is the second life's now, and that one has not started it yet.
+        expect(yield* used).toEqual([]);
+        expect(w.prompts()).toHaveLength(0);
+        expect(w.told(reference)).toEqual([]);
+        yield* second.letGo;
+        yield* w.answer(yield* w.next);
+        yield* w.hears(reference);
+        yield* quiet;
+        expect(w.prompts()).toHaveLength(1);
+        const [attempt, ...more] = yield* used;
+        expect(more).toEqual([]);
+        expect(attempt).not.toBe(w.paid.asks[0]!.attempt);
+        expect(w.told(reference)).toEqual(["end_turn"]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
 for (const kind of ["a crash before the claim", "no session", "a no"] as const) {
   it.effect.prop(
     "A3 a turn that never started never hangs: " + kind,
