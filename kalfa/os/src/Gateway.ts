@@ -522,7 +522,9 @@ export const projectHost = Effect.fnUntraced(function* (
           const known = (why: string) =>
             why === "unknown-actor"
               ? op.names
-              : op.services || why === "no-line" || why === "name-taken";
+              : why === "no-host"
+                ? op.hosts
+                : op.services || why === "no-line" || why === "name-taken";
           if (op.reasons && Option.isSome(lacking) && known(lacking.value.why))
             return { _tag: "launchRefused", lacking: lacking.value };
           if (op.waits)
