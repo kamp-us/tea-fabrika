@@ -4,6 +4,7 @@ import { Effect, Equal, Option, Result, Stream } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { projectMentions } from "./Mentions.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import { type projectRoom, type Records, unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
 import {
@@ -39,6 +40,7 @@ export function roomPage(
   request: Pull,
   gate: RoomDoor["Service"],
   most = 100,
+  _turnOf?: ReturnType<MentionStates>,
 ) {
   const { read, after } = request;
   const current = tx.head(stream).revision;
