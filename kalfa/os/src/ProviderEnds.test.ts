@@ -12,11 +12,11 @@ import {
   reopen,
   type Scene,
   scene,
-  still,
   times,
   until,
   ways,
 } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 /** How a process ended by its saved facts: the reason of each exit, then whether its name was released. */
