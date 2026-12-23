@@ -69,7 +69,7 @@ const ticketOf = (tx: Transaction, { name, request }: Asked, jobs: Jobs) =>
 
 /**
  * The repository and the branch of one request. What its writer was started with counts first, then what was saved of the request, then the
- * branch its writer claimed. Only then is a branch named, as `fabrikalfa/7-1a2b3c4d`: the ticket and the start of the writer's id, which a
+ * place its writer claimed. Only then is a branch named, as `fabrikalfa/7-1a2b3c4d`: the ticket and the start of the writer's id, which a
  * restart keeps. Another job of the ticket has another writer, and so another branch. There is no branch when the job holds no ticket.
  */
 export const placeOf = (
@@ -80,11 +80,16 @@ export const placeOf = (
 ) =>
   Result.gen(function* () {
     const { args, id, row } = asked;
-    const repository = args.repository ?? row?.repository ?? at.repository;
-    const known = args.branch ?? row?.branch;
-    if (known !== undefined) return { repository, branch: known };
-    const claimed = yield* Result.mapError(Publications.claimed(tx, { ...at, id }), unavailable);
-    if (Option.isSome(claimed)) return { repository, branch: claimed.value };
+    if (args.repository !== undefined && args.branch !== undefined)
+      return { repository: args.repository, branch: args.branch };
+    const known =
+      row ??
+      Option.getOrUndefined(
+        yield* Result.mapError(Publications.claimed(tx, { project: at.project, id }), unavailable),
+      );
+    const repository = args.repository ?? known?.repository ?? at.repository;
+    const named = args.branch ?? known?.branch;
+    if (named !== undefined) return { repository, branch: named };
     const ticket = yield* ticketOf(tx, asked, jobs);
     const branch =
       ticket === undefined

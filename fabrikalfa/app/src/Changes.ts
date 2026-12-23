@@ -139,6 +139,8 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       if (place.repository !== repository) return refused("denied");
       if (branch === undefined) return refused("ticket");
       if (!Schema.is(Ref.BranchName)(branch)) return refused("host");
+      // The writer sees this by itself only when it was told both.
+      if (message._tag === "propose" && branch === target) return refused("target");
       const binding = {
         entry: loaded,
         repository,
