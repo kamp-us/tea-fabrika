@@ -1,6 +1,7 @@
 /** The words a person reads about builds, from the build host, from the project and from a cancel. They change here alone. */
 import type { Build } from "@kalfa/ci";
 import { Note, type Trouble } from "@kalfa/ci/local";
+import * as Worktree from "@kalfa/git/Worktree";
 
 /** What starts the build host. The last word is its key in `command.ts`. */
 const serveBuilds = "kalfa project serve builds";
@@ -26,6 +27,9 @@ const TROUBLES: Readonly<Record<Trouble, string>> = {
 /** The trouble, and what goes on by itself. The one whose own words say that already gets no second sentence. */
 const troubled = (reason: Trouble, next: string) =>
   reason === "service" ? TROUBLES.service : `${TROUBLES[reason]} ${next}`;
+/** A started job whose container and image are both gone. The advice for a job that has not started, to build the image, would lose its result. */
+const elsewhere = (job: string) =>
+  `${job} was started, but its container and its image cannot be found. Do not build the image yet: that would lose the result. The container service may be running from another data folder. Check that first, as the README says. Kalfa keeps asking by itself.`;
 /** What a person does for a build that never gets a result: the check they ask for next is a new build. */
 const askAgain = (build: Build.BuildId) =>
   `It is not run again. To get a result, close this check and ask for it again. To close it, run: ${cancelBuild(build)}`;
@@ -44,7 +48,10 @@ export const noteLine = (build: Build.BuildId, note: Note): NoteLine =>
     }),
     NoAnswer: ({ job, reason }): NoteLine => ({
       state: "waiting",
-      say: `${job} was started, and its container has not answered for a while. ${troubled(reason, "It is asked again by itself.")}`,
+      say:
+        reason === "image"
+          ? elsewhere(job)
+          : `${job} was started, and its container has not answered for a while. ${troubled(reason, "It is asked again by itself.")}`,
     }),
     NoCommand: ({ job }): NoteLine => ({
       state: "waiting",
@@ -57,6 +64,7 @@ export const noteLine = (build: Build.BuildId, note: Note): NoteLine =>
   });
 
 const same = "Nothing was changed.";
+const folders = Worktree.PATH.replaceAll(":", ", ");
 const later = `once the build host runs. Start it with: ${serveBuilds}`;
 export const lines = {
   jobsLeft: (jobs: number) =>
@@ -64,9 +72,8 @@ export const lines = {
       ? "1 job goes on in its container. The next start reads its result."
       : `${jobs} jobs go on in their containers. The next start reads their results.`,
   gitTooOld: (found: string, needs: string) =>
-    `The build host needs Git ${needs} or newer, and found Git ${found}. Install a newer Git and run this again.`,
-  noGit:
-    "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.",
+    `The build host needs Git ${needs} or newer, and found Git ${found}. It looks for Git in these folders, in this order: ${folders}. Install a newer Git there and run this again.`,
+  noGit: `The project's Git folder could not be read. Check that Git 2.39 or newer is in one of these folders and run this again: ${folders}.`,
   tmpTooLarge: (tmp: string, memory: string) =>
     `ci.local.tmp is ${tmp}, and it has to be below ci.local.memory, which is ${memory}. Change one of them and run this again.`,
   taken: `The build host stopped: another one took its place. Stop every other one, then run: ${serveBuilds}`,

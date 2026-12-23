@@ -368,7 +368,7 @@ Two calls need no project and no host that runs:
 
 | Call                      | What it does                                                                                                                                                                                        |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `running({ database })`   | names the jobs that go on in their containers, for a host that has just stopped                                                                                                                     |
+| `running({ database })`   | names the jobs that go on in their containers, as far as the host that has just stopped knew                                                                                                        |
 | `cancel({ database }, b)` | ends the build `b` for a person, and names no account. `Done`: nobody had taken it, so it is over. `Asked`: its host ends it, now or at its next start. `Refused` says why, and then wrote nothing. |
 
 A file has one host. When a second `serve` opens it, the first one ends with `HostError` at its next step and writes
@@ -379,7 +379,8 @@ nothing more.
 `serve` needs a `JobRunner` and gives none. `containerRunner(options)` is the one to use. It gives each job a
 [container](../container/README.md) of its own with the files of the build's commit in `/session/work`, and nothing else
 of this computer. The commit in the evidence is what the container says it has, read before any program of the job runs.
-A job gets no environment of its own, so a command that needs one starts with `/usr/bin/env`.
+A job gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. A
+command that needs more starts with `/usr/bin/env`.
 
 ```ts
 const runner = containerRunner({

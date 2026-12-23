@@ -41,7 +41,6 @@ export const Place = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
 });
 export type Place = typeof Place.Type;
-type BuildPlace = Pick<Place, "settings" | "git" | "builds">;
 
 /** The build host's file of the project in this folder: the one place that names it, for the host, the project and a cancel. */
 export const buildsOf = (settings: string) => join(settings, "builds.db");
@@ -174,14 +173,6 @@ export const buildOptions = Effect.fnUntraced(function* (place: Pick<Place, "set
     retry: duration(retryInterval),
   };
 });
-
-/** Runs the project's jobs for each build it is asked for, until it is stopped. The runner it is given says where they run. */
-export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: BuildPlace) {
-  // First, so a host that waited here works by the file as it is now, and the lock goes last, after the jobs have ended.
-  yield* holdBuilds(place);
-  const options = yield* buildOptions(place);
-  return yield* Builds.serve({ ...options, database: yield* open(place.builds) });
-}, Effect.scoped);
 
 /** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
 export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {

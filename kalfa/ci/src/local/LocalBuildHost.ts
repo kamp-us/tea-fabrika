@@ -86,7 +86,7 @@ export const history = ({
     ),
   }));
 
-/** The jobs that go on in their places with no host. The next host reads their results. */
+/** The jobs that go on in their places with no host, as far as the last host knew. The next host reads their results. */
 export const running = Effect.fn("ci.local.running")(function* ({
   database,
 }: Pick<ClientOptions, "database">): Effect.fn.Return<ReadonlyArray<JobKey>, HostError> {
@@ -96,9 +96,8 @@ export const running = Effect.fn("ci.local.running")(function* ({
     if (_tag !== "HostRunning") continue;
     const found = Option.getOrUndefined(yield* store.read(build));
     const at = found && (yield* store.standing(found.request));
-    // One that waits for a try has not started, and nobody can say what became of a lost one. One with no answer may well go on.
-    const stands = found?.note && ["NotStarted", "ResultLost"].includes(found.note._tag);
-    if (at?.launch?.start && !stands) keys.push({ build, job: at.job });
+    // A note says why the build does not go on, or that nobody knows what its job does.
+    if (at?.launch?.start && !found?.note) keys.push({ build, job: at.job });
   }
   return keys;
 });

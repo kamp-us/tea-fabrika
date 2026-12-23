@@ -247,14 +247,22 @@ A laptop on an older `kalfa` reads the second line for a missing host too. Updat
 The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
 
 1. Build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md).
-2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files and gets no environment, so one that needs `PATH` starts with `/usr/bin/env`.
+2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which every process of the project checks at its start. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
 
    ```toml
    [ci.local]
    image = "example/agent@sha256:DIGEST"
 
    [ci.local.commands]
-   lint = ["/usr/bin/env", "PATH=/usr/bin:/bin", "make", "lint"]
+   lint = ["/usr/bin/env", "make", "lint"]
+
+   [codehost.rules.main]
+   qualified = [1]
+   needs = []
+
+   [codehost.accounts]
+   project = { id = 2, name = "kalfa" }
+   people = [{ id = 1, name = "b", member = "human:b" }]
    ```
 
 3. Run `kalfa project configure` again with the new file, as above. A setup from before this version has no record of its approval that the build host can read, so it needs this once too, also when nothing changed.
@@ -274,6 +282,12 @@ The build host says why a job waits, in a line with state `waiting`, and tries a
 Type `stop` to stop it. Its jobs go on in their containers, and the line says how many. The next start reads their results.
 
 `kalfa project cancel build BUILD` ends one build, by the id in its line. It works with the project and the build host down. A build whose job runs ends once the build host has stopped that job. An id that is unknown or already over is refused, and nothing changes.
+
+**`Do not build the image yet`.** The host started a job, and now finds neither its container nor its image. Most likely the container service runs from another data folder, and the job still goes on in the old one.
+
+1. Run `container system status`. The folder the service runs from is at `paths.appRoot`.
+2. If that is not the folder you built the image in, go back to that one, as [the wrong data folder](../container/README.md#the-container-service) says. Then the host finds the job again and reads its result.
+3. If it is the right folder, somebody deleted the container and the image, and the result is lost. Run `kalfa project cancel build BUILD`, build the image again, and ask for the check again.
 
 Both commands take only the files that `configure` saved: a copy that somebody changed is refused.
 
