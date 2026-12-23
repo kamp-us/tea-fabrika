@@ -12,7 +12,7 @@ import { read } from "./Send.test-support.ts";
 import { drive, type Job } from "./ServiceBinding.test-support.ts";
 import { StartupFailed } from "./Start.ts";
 import { until } from "./StartActs.test-support.ts";
-import { key, lab, name, type Part } from "./Startup.test-support.ts";
+import { key, lab, name, type Part, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type Lab = Effect.Success<ReturnType<typeof lab>>;
@@ -34,6 +34,29 @@ const givenTo = Effect.fnUntraced(function* (f: Lab, job: Pick<Job, "id">, slot:
   const rows = read(f.ledger, ProcessLedger.streamOf(Script.childName(job.id, slot)));
   yield* until(Effect.map(rows, (all) => all.length > 0));
   return ((yield* rows)[0]!.body as { args?: unknown }).args;
+});
+/** What a saved turn of a job answered: the word, whose it was, and that a line took it. */
+const Taken = Schema.Struct({
+  record: Schema.Struct({
+    msg: Schema.Struct({
+      value: Schema.Struct({
+        writes: Schema.Struct({
+          script: Schema.Struct({
+            choice: Schema.Struct({
+              trigger: Schema.Struct({
+                source: Schema.String,
+                event: Schema.Union([
+                  Schema.TaggedStruct("ended", {}),
+                  Schema.Struct({ name: Schema.String }),
+                ]),
+              }),
+              branches: Schema.NonEmptyArray(Schema.Struct({ branch: Schema.Literal("take") })),
+            }),
+          }),
+        }),
+      }),
+    }),
+  }),
 });
 const age = (seconds: number) => ({ age: { _tag: "Millis", value: seconds * 1000 } });
 const shuffled = <A>(items: readonly A[], by: readonly number[]) =>
@@ -177,15 +200,15 @@ it.effect.prop(
   depth,
 );
 
-// Plant: start a script that has an open line, or calls one that does.
+// Plants: start the job and listen to no process it was given; listen to the start file's own `config` whatever the `with` says.
 it.effect.prop(
-  "R3 property: a script with a line to its role, and one that calls it, load, and their start is refused in the known words while the others start",
+  "R3 property: a script with a line to its role, and one that calls it, start, and the line in each hears the end of the very process its own start line chose, and of no other",
   draws,
   ({ id, order }) =>
     Effect.gen(function* () {
       const f = yield* lab(id, 0, "default");
       const d = yield* drive(f);
-      const lines = [
+      const jobLines = [
         "summon hears as own",
         "summon calls as called",
         "summon hears with { config: @spare } as chosen",
@@ -195,19 +218,52 @@ it.effect.prop(
         [
           imports + "summon config as config",
           "summon urgent as spare",
-          ...(order ? lines : lines.toReversed()),
+          ...(order ? jobLines : jobLines.toReversed()),
         ].join("\n"),
         [answer("/etc/config", 1, 10 + id)],
       );
-      const of = (name: string) => reports.find((report) => report.name === name)!;
-      for (const refused of ["own", "called", "chosen"]) {
-        expect(of(refused), refused).toMatchObject({
-          status: "refused",
-          reason: "This runner cannot deliver a borrowed connection.",
-        });
-        expect(yield* read(f.ledger, ProcessLedger.streamOf(name(refused)))).toEqual([]);
+      expect(reports.map(({ status }) => status)).toEqual(Array(6).fill("started"));
+      const of = (job: string) => reports.find((report) => report.name === job)!.actual!;
+      expect(yield* d.woken(of("good"))).toBe("started");
+      /** The words that the lines of this runner took, and the process that said each. */
+      const took = ({ name, id }: Pick<Job, "name" | "id">) =>
+        Effect.map(read(f.ledger, "journal/" + name + "#" + id), (rows) =>
+          rows.flatMap(({ body }) =>
+            Option.toArray(Schema.decodeUnknownOption(Taken)(body)).map(({ record }) => {
+              const { source, event } = record.msg.value.writes.script.choice.trigger;
+              return [source, "_tag" in event ? event._tag : event.name];
+            }),
+          ),
+        );
+      const jobs = ["own", "called", "chosen"];
+      // The steps run first, so the lines are there.
+      for (const job of jobs) expect(yield* d.woken(of(job)), job).toBe("started");
+      const below = Script.childName(of("called").id, 0);
+      const facts = yield* f.ledger.transaction((tx) => ProcessLedger.registration(tx, below));
+      const inner = { name: below, id: Result.getOrThrow(facts).holder!.id };
+      expect(yield* d.woken(inner)).toBe("started");
+      const ends = order ? (["spare", "config"] as const) : (["config", "spare"] as const);
+      const lines = {
+        spare: [[of("chosen"), of("spare").id, "ended"]],
+        config: [
+          [of("own"), of("config").id, "ended"],
+          [inner, of("config").id, "ended"],
+        ],
+      } as const;
+      const over: string[] = [];
+      for (const end of ends) {
+        yield* stop(d.project(), f.host.root, of(end));
+        over.push(end);
+        for (const [job, ...word] of lines[end]) {
+          // A waiting job looks again at the recheck.
+          const heard = Effect.map(took(job), (all) => all.length > 0);
+          yield* until(Effect.andThen(TestClock.adjust("5 seconds"), heard));
+          expect(yield* took(job), job.name).toEqual([word]);
+        }
+        for (const other of ends)
+          if (!over.includes(other))
+            for (const [job] of lines[other]) expect(yield* took(job), job.name).toEqual([]);
       }
-      expect(yield* d.woken(of("good").actual!)).toBe("started");
     }).pipe(Effect.scoped),
   depth,
 );

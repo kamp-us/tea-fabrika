@@ -4,7 +4,7 @@ import { Arbitrary, Deferred, Effect, Schema } from "effect";
 
 import { roomFor, world } from "./BorrowedLines.test-support.ts";
 import { read } from "./Send.test-support.ts";
-import { summon, words } from "./ServiceCheck.test-support.ts";
+import { summon } from "./ServiceCheck.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
@@ -90,13 +90,35 @@ it.effect.prop(
   times,
 );
 
-// B16. Plant: fill the role with whatever program the start file's process runs.
+// B16. Plants: refuse any program but the one the script was read with; or look at no line of the program that the start file's process runs.
 for (const [kind, what] of [
-  ["noted", "events"],
-  ["later", "build"],
+  ["noted", "says one more field"],
+  ["later", "is another build"],
 ] as const)
   it.effect.prop(
-    `B16 property: a role nobody chose keeps the program the script was checked with, so a start file's process with other ${what} is refused at the prompt before anything is saved`,
+    `B16 property: a role nobody chose takes the start file's process also when its program ${what}, as long as it fits: the lines run, here and in a script it calls`,
+    { ...draws, deep: Arbitrary.schema(Schema.Boolean) },
+    ({ deep, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, { called }, [], roles);
+        const { provider } = yield* summon(f, "first", { provider: [kind] });
+        const outer = yield* f.start((deep ? "called" : "sync_tickets") + " as job", {});
+        const job = deep ? yield* f.child(outer.id, 0) : outer;
+        const ends = yield* f.endsOf(job, provider!.to);
+        yield* f.still;
+        yield* f.tell(provider!.to, "synced", 2);
+        yield* f.still;
+        expect(yield* f.inbox(ends.log, job)).toEqual([["confirm", 2]]);
+        expect(yield* f.over(outer)).toBe(false);
+      }).pipe(Effect.scoped),
+    times,
+  );
+for (const [kind, what] of [
+  ["mute", "never says the event of a line"],
+  ["deaf", "does not take the input of a line"],
+] as const)
+  it.effect.prop(
+    `B16 property: a role nobody chose does not take the start file's process when its program ${what}: the start is refused at the prompt before anything is saved`,
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -104,9 +126,9 @@ for (const [kind, what] of [
         yield* summon(f, "first", { provider: [kind] });
         const rows = (yield* read(f.ledger)).length;
         for (const script of ["sync_tickets", "called"])
-          expect(yield* f.type(script + " as job", {})).toMatchObject({
+          expect(yield* f.type(script + " as job", {}), script).toMatchObject({
             _tag: "refused",
-            fault: { explanation: words.differs("provider", "version") },
+            fault: { code: "contract" },
           });
         expect((yield* read(f.ledger)).length).toBe(rows);
       }).pipe(Effect.scoped),

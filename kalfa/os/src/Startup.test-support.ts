@@ -10,13 +10,14 @@ import { type Declarations, KnownPrograms } from "./Bindings.ts";
 import { assemble } from "./build-pack.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
-import { bare, none } from "./Given.test-support.ts";
+import { none } from "./Given.test-support.ts";
 import { contextOf } from "./Given.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
+import { contractOf } from "./Script.ts";
 import { id } from "./Send.test-support.ts";
-import { ScriptHost } from "./Send.ts";
+import { ScriptHost, standingOf } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
@@ -448,11 +449,11 @@ export const lab = Effect.fnUntraced(function* (
             Context.add(ScriptHost, {
               ledger: runner,
               place: computer.place,
-              // No script here has a line on a process it borrowed.
+              // As the real host reads a job's lines. No room here has a line of its own.
               reading: {
-                executable: bare(() => undefined),
-                contractOf: () => undefined,
-                standingOf: () => "live",
+                executable: installation.executable,
+                contractOf,
+                standingOf,
                 linesOf: () => ({ lines: [], connections: () => [] }),
               },
               verify: () => Effect.succeed(true),
