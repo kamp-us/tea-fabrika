@@ -1,0 +1,127 @@
+// The laws of `edit` and `verify` as programs: what each hands to its host, and what neither can ask for. What they say with the answer is
+// proven where a host answers, in `fabrikalfa/app/src/Edits.test.ts`.
+import { expect, expectTypeOf, it } from "@effect/vitest";
+import { Journal, Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Result, Schema, SchemaAST, Stream } from "effect";
+
+import * as plan from "./check_plan.fab.ts";
+import * as edit from "./edit.fab.ts";
+import * as verify from "./verify.fab.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 5, full: 30 }) } };
+const args = { ticket: 7, by: { name: "scribe" } };
+const write = Result.getOrThrow(
+  Program.bind({ declaration: edit.declaration, implementation: edit.implementation }),
+);
+const check = Result.getOrThrow(
+  Program.bind({ declaration: verify.declaration, implementation: verify.implementation }),
+);
+
+// Plant (P1): leave the builder out of what the host is asked; leave the edit out of it.
+it.effect.prop(
+  "P1 edit and verify ask their host once for each request, with all it said and its own id",
+  {
+    data: Arbitrary.schema(edit.declaration.inputs.write),
+    checked: Arbitrary.schema(verify.declaration.inputs.check),
+    id: Program.DeliveryId,
+  },
+  ({ data, checked, id }) =>
+    Effect.gen(function* () {
+      const asked: unknown[] = [];
+      const note = (input: object) =>
+        Effect.sync(() => {
+          asked.push(input);
+        });
+      yield* Stream.make(Program.deliver({ _tag: "write", data } as const, { id })).pipe(
+        write(args),
+        Stream.runDrain,
+        Effect.provideService(edit.Write, { contract: edit.write, call: note }),
+        Effect.provide(Journal.layerMemory),
+      );
+      yield* Stream.make(Program.deliver({ _tag: "check", data: checked } as const, { id })).pipe(
+        check(),
+        Stream.runDrain,
+        Effect.provideService(verify.Check, { contract: verify.check, call: note }),
+        Effect.provide(Journal.layerMemory),
+      );
+      expect(asked).toEqual([
+        { args, ...data, id, token: { tool: "edit.write", id: expect.any(String) } },
+        { ...checked, id, token: { tool: "verify.check", id: expect.any(String) } },
+      ]);
+    }),
+  depth,
+);
+
+// A program file imports only `@kalfa/program`, so each writes the shapes it shares by itself. Plant (P1): leave a field out of one of them.
+it.effect(
+  "P1 a ready plan goes into edit, and an accepted edit into verify, with nothing left out",
+  () =>
+    Effect.gen(function* () {
+      expectTypeOf<typeof edit.declaration.inputs.write.Type>().toEqualTypeOf<
+        typeof plan.check.events.ready.Type
+      >();
+      expectTypeOf<
+        (typeof verify.declaration.inputs.check.Type)["edit"]
+      >().toEqualTypeOf<edit.Edit>();
+      const strict = { onExcessProperty: "error" } as const;
+      const pairs = [
+        [plan.check.events.ready, edit.declaration.inputs.write],
+        [edit.declaration.events.edited, verify.declaration.inputs.check],
+      ] as const;
+      for (const [from, to] of pairs)
+        for (const [one, other] of [
+          [from, to],
+          [to, from],
+        ] as const)
+          for (const value of yield* Arbitrary.sampleEffect(Arbitrary.schema(one as typeof from), {
+            count: runsFor({ fast: 10, full: 100 }),
+          }))
+            expect(
+              Schema.decodeUnknownSync(Schema.toType(other as typeof from), strict)(value),
+            ).toEqual(value);
+    }),
+);
+
+/** Every part of a shape that a script holds to be more than its words: one with a check, a name or a brand. */
+const marked = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
+  const type = SchemaAST.toType(ast);
+  if (SchemaAST.isObjects(type)) return type.propertySignatures.flatMap(({ type }) => marked(type));
+  if (SchemaAST.isArrays(type)) return type.rest.flatMap(marked);
+  return type.checks || type.annotations?.identifier ? [type] : [];
+};
+// A script joins two programs only where each checked part is the very same schema object, so a copy of a check cannot be joined. Plant (P1):
+// write the form of a commit as a pattern in each file.
+it("P1 a script can join a ready plan to edit and an accepted edit to verify", () => {
+  for (const [from, to] of [
+    [plan.check.events.ready, edit.declaration.inputs.write],
+    [edit.declaration.events.edited, verify.declaration.inputs.check],
+  ] as const) {
+    const theirs = marked(from.ast);
+    expect(theirs.length).toBeGreaterThan(0);
+    marked(to.ast).forEach((part, at) => expect(part === theirs[at], String(at)).toBe(true));
+  }
+});
+
+// Plant (P1): let edit take a `fix`, which nothing answers before part 3.
+it.effect("P1 type: neither edit nor verify can push, and no script can count on a fix yet", () =>
+  Effect.gen(function* () {
+    const told = [edit.declaration, verify.declaration].map((declaration) =>
+      Result.getOrThrow(Program.inspect(declaration)),
+    );
+    expect(told.map(({ needs }) => needs.map(({ operation }) => operation))).toEqual([
+      ["write"],
+      ["check"],
+    ]);
+    expect(told.map(({ inputs }) => Object.keys(inputs).toSorted())).toEqual([
+      ["@edited", "write"],
+      ["@verified", "check"],
+    ]);
+    // Nobody but the host may send the answer.
+    for (const { inputs } of told)
+      for (const [name, { actions }] of Object.entries(inputs))
+        expect(actions, name).toEqual(name.startsWith("@") ? [] : [name]);
+    const [some] = yield* Arbitrary.sampleEffect(Arbitrary.schema(edit.Edit), { count: 1 });
+    expect(Schema.is(edit.Edit)({ ...some, commits: [] })).toBe(false);
+  }),
+);

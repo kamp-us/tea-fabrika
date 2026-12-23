@@ -27,6 +27,8 @@ export interface Call {
   /** How long the command's scope waits after the first signal before it kills the child outright, if it says. */
   readonly forceKillAfter: Duration.Duration | undefined;
   readonly env: Readonly<Record<string, string>>;
+  /** The folder the command is started in, when it names one: none is the folder of the process that starts it. */
+  readonly cwd: string | undefined;
   /** Every byte the command was given on stdin: none at all when it was given nothing. */
   readonly input: Uint8Array;
   /** The command is a pipe of two commands, which the stand-in does not run apart. Its `verb` is `<piped>`. */
@@ -145,6 +147,7 @@ const commandFrom = (
       extendEnv: undefined,
       forceKillAfter: undefined,
       env: {},
+      cwd: undefined,
       input: new Uint8Array(),
       piped: true,
       fds: {},
@@ -175,6 +178,7 @@ const commandFrom = (
     extendEnv: command.options.extendEnv,
     forceKillAfter,
     env,
+    cwd: command.options.cwd,
     input,
     piped: false,
     fds,
@@ -324,7 +328,7 @@ export const gitTable =
       case "rev-parse":
         return {
           code: 0,
-          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : "/work/repo.git\n",
         };
       case "cat-file": {
         if (!call.rest.includes("--batch-check")) {
