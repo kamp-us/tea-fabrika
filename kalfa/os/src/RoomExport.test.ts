@@ -1687,3 +1687,42 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// E1. Plant: where no message gave the answer, take the name from the event's own stamp.
+it.effect(
+  "E1 example: an answer that a message gives names its sender, and one that a timer gives names nobody and releases no file, though a person set the timer",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* withJob({ id: 1, word: 1, order: true });
+      const { member, job } = f;
+      const tell = Effect.fnUntraced(function* (commit: string, saved: string) {
+        expect((yield* member.exec("@after check --commit " + commit))._tag).toBe("accepted");
+        yield* Effect.repeat(read(f.ledger, "journal/" + job.name + "#" + job.id), {
+          until: (rows) =>
+            rows.some(
+              ({ type, body }) => type === "message" && JSON.stringify(body).includes(saved),
+            ),
+        });
+      });
+      yield* tell("ask", "Proceed?");
+      // The file waits for the job to take in what it saved.
+      yield* Effect.repeat(member.files(), {
+        until: (files) =>
+          files.every((file) => rowsOf(file).some(({ text }) => text === "Proceed?")),
+      });
+      yield* tell("later", '"text":"Yes"');
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      for (const file of yield* member.files())
+        expect(file).toMatchObject({ failure: { reason: "unavailable" } });
+      const other = yield* withJob({ id: 2, word: 2, order: false });
+      for (const commit of ["ask", "answer"])
+        expect((yield* other.member.exec("@after check --commit " + commit))._tag).toBe("accepted");
+      const [json] = yield* Effect.repeat(other.member.files(), {
+        until: (files) => files.every((file) => rowsOf(file).some(({ text }) => text === "Yes")),
+      });
+      expect(rowsOf(json!).find(({ text }) => text === "Yes")).toMatchObject({
+        _tag: "answer",
+        author: other.owner,
+      });
+    }).pipe(Effect.scoped),
+);
