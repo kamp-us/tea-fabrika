@@ -34,4 +34,6 @@ it. So the image and the code change together.
 
 Change the version in [`package.json`](./package.json) and run `npm install --package-lock-only --ignore-scripts` in this
 folder. Then change the paths in the [`Containerfile`](./Containerfile), `command` in
-[`claude.ts`](../src/claude.ts), this page, and the rows in [the project's README](../../os/README.md#run-the-agents). The laws C5 and I2 hold them together, and name the version too.
+[`claude.ts`](../src/claude.ts), and this page. The laws C5 and I2 hold them together, and name the version too.
+
+Then change both rows in [the project's README](../../os/README.md#run-the-agents). A law of the installed `kalfa` holds the command there. No law reads the version in the image's name there, so check that one yourself.

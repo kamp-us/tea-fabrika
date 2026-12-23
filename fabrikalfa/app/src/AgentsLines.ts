@@ -18,14 +18,17 @@ export const lines = {
   noSocket: `The agents process could not open its socket agents.sock in the project's folder. Check that only this account may open that folder. ${again}`,
   away: "The project does not run, so no agent gets work. Start it with: kalfa project serve. The agents process goes on by itself once it is there.",
   other: `The project runs another version of kalfa, so no agent gets work. Stop both, and start them again from the same one: ${serveAgents}, and kalfa project serve.`,
+  stuck:
+    "The project runs, and for a minute it gave no answer that its agents can use, so some of their work waits. It is asked again by itself. If agents stay quiet, stop the project and start it again with: kalfa project serve.",
   failed:
     "Something failed in the agents process. A prompt that waits is tried again by itself. If this line comes back, start the agents process again.",
 } as const;
 
 /** What is wrong with this computer, whichever agent asks. */
-const TROUBLES: Partial<Record<Refused["reason"], string>> = {
+const TROUBLES: Partial<Record<Refused["reason"], string | null>> = {
   missing: "The container tool did not start. Check that it is installed.",
-  service: "The container service on this computer is not running. Kalfa keeps trying to start it.",
+  // The container package says one line for each case where its service stays down, and it alone knows whether a start was tried.
+  service: null,
   image:
     "The image in agents.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it.",
   failed:
@@ -34,7 +37,7 @@ const TROUBLES: Partial<Record<Refused["reason"], string>> = {
 const rebuild =
   "The image in agents.image was built without a part that keeps agents apart. Build it again as the README says.";
 const troubleOf = ({ reason, rebuild: old }: Pick<Refused, "reason" | "rebuild">) =>
-  old ? rebuild : (TROUBLES[reason] ?? Mac.words[reason]);
+  old ? rebuild : reason in TROUBLES ? TROUBLES[reason] : Mac.words[reason];
 
 const isRefused = Schema.is(Refused);
 /** A trouble that goes on comes back at least each minute. One that was gone for longer than this is a new one. */
@@ -50,10 +53,14 @@ export const saying = (line: Line) => {
       heard.set(say, now);
       return last !== undefined && now - last < Duration.toMillis(GONE) ? Effect.void : wait(say);
     });
-  const trouble = (refused: Parameters<typeof troubleOf>[0]) => once(troubleOf(refused));
+  const trouble = (refused: Parameters<typeof troubleOf>[0]) => {
+    const say = troubleOf(refused);
+    return say ? once(say) : Effect.void;
+  };
   return {
     away: wait(lines.away),
     other: wait(lines.other),
+    stuck: wait(lines.stuck),
     trouble,
     /** A cause may hold a prompt, so none of its text is said. */
     failure: (cause: Cause.Cause<unknown>) => {
@@ -63,12 +70,14 @@ export const saying = (line: Line) => {
         return [error];
       });
       if (isRefused(first)) return trouble(first);
-      return isAway(first) || Cause.hasInterruptsOnly(cause) ? Effect.void : once(lines.failed);
+      return isUnreachable(first) || Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : once(lines.failed);
     },
   };
 };
-/** The project did not answer, and `away` or `other` says so already. */
-const isAway = Schema.is(
+/** The project did not answer, or an agent of it is not up yet. `away`, `other` and `stuck` say it when that is news: only the socket knows. */
+const isUnreachable = Schema.is(
   Schema.Struct({
     _tag: Schema.Literal("AgentsUnavailable"),
     reason: Schema.Struct({ _tag: Schema.Literal("Unreachable") }),

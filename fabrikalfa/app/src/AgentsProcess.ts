@@ -64,6 +64,7 @@ export const agentsProcess = Effect.fnUntraced(function* (
     failure,
     other,
     away,
+    stuck,
     waits: { over = "1 minute", ...waits } = {},
   }: {
     /** Hears privately why something did not go on. The cause may hold a prompt. */
@@ -71,13 +72,15 @@ export const agentsProcess = Effect.fnUntraced(function* (
     /** The project runs another build, so it answers nothing until one of the two is started again. */
     readonly other: Effect.Effect<void>;
     /** The project does not run, so every prompt waits. It runs once, and again only after the project was there in between. */
-    readonly away?: Effect.Effect<void>;
+    readonly away: Effect.Effect<void>;
+    /** The project runs, and a call to it gets no answer for a minute. It runs once for as long as that goes on. */
+    readonly stuck: Effect.Effect<void>;
     /** `over` is how often it asks which agents left for good. The other two are of the turns. */
     readonly waits?: Turns["waits"] & { readonly over?: Duration.Input };
   },
 ) {
   const book = yield* bookOf(folder);
-  const project = yield* askProject(other, away).pipe(
+  const project = yield* askProject(other, away, stuck).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
   const { provider, issue, takeUp, stopOver } = yield* Mac.makeApart(

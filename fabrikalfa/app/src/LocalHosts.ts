@@ -1,8 +1,9 @@
 /**
- * The three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
+ * Three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
  * and the hosts the project itself gets. Each reads the project's own file at its start and stops when the others work by another one.
  *
- * The build host and the queue process each run once at a time for a project: a second one stops and says so.
+ * The build host, the queue process and the agents process each run once at a time for a project: a second one stops and says so. Of the
+ * agents process only that lock is here. The rest is in `AgentsCommand.ts`.
  *
  * After a change to the file, start them again in this order: build host, queue process, project.
  */
