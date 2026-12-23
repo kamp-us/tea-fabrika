@@ -226,6 +226,7 @@ export const localHost = Effect.gen(function* () {
           return Context.get(context, Local.Reviews).add(
             new ChangeRequest.ChangeRequestId(id),
             new Review.Approve({ reviewer: account(100 + changes), commit: first }),
+            `review-${changes}`,
           );
         case "checks":
           return Check.postCheck(repository, first, {

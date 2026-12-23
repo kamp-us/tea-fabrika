@@ -628,3 +628,32 @@ it.effect.prop(
     }),
   depth,
 );
+
+// Plant: count a process that is being stopped as live. The change read of the app takes a request with no `asked` row for over once its
+// writer is closing or being stopped.
+it.effect.prop(
+  "P19 a process that is closing or being stopped saves no `asked` row, also when it ends while its request is checked",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const how of ["closing", "stopping"] as const)
+        for (const when of ["before", "between the checks and the row"] as const) {
+          const at = yield* w.site();
+          const b = w.bindingOf(at, w.request());
+          const { stop, stopping } = at.process;
+          const end =
+            how === "closing" ? Effect.orDie(Effect.asVoid(stop)) : Effect.orDie(stopping);
+          if (when === "before") yield* end;
+          w.meet(
+            when === "before" ? {} : { before: (name) => (name === "trees" ? end : Effect.void) },
+          );
+          const answer = yield* w.publish(b, w.propose(w.chain().commits));
+          expect(answer, `${how} ${when}`).toEqual(refused("denied"));
+          expect(w.sends()).toBe(0);
+          const asked = (yield* w.rowsOf(outcomes)).filter(({ type }) => type === "asked");
+          expect(asked, `${how} ${when}`).toEqual([]);
+        }
+    }),
+  depth,
+);

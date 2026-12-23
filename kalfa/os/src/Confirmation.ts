@@ -412,6 +412,7 @@ export const submitJob = Effect.fnUntraced(
 );
 
 export type Binding = Omit<JobRequest, "to"> & { room: string };
+/** The job that a stop or kill means from now on, or nothing when no job has the name and no process can. */
 export const bindJob = Effect.fnUntraced(
   function* (ledger: Ledger["Service"], host: Host, issuer: Id, root: Id, input: Binding) {
     const { room, ...request } = input;
@@ -443,8 +444,10 @@ export const bindJob = Effect.fnUntraced(
           return previous.request;
         }
         const job = resolveJob(tx, room, input.name, root);
+        const name = job?.process ?? input.name;
+        if (!Schema.is(Process.Name)(name)) return;
         const to = {
-          name: job?.process ?? input.name,
+          name,
           id: job?.id ?? fallback,
           computer: host.computer,
           room,
@@ -461,7 +464,7 @@ export const bindJob = Effect.fnUntraced(
         return bound;
       })
       .pipe(Effect.mapError(unavailable));
-    if (result._tag === "ControlFailed") return yield* result;
+    if (result?._tag === "ControlFailed") return yield* result;
     return result;
   },
   Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),

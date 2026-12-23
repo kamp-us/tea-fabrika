@@ -7,7 +7,7 @@ command: container, volume, network, image, exec. It knows no session and no bui
 
 **Guest**:
 A running container that passed the **start test**, with what it takes to run programs inside it. It ends with the
-open that gave it.
+open that gave it, or with the `ready` of a keep.
 _Avoid_: VM, box, sandbox, worker
 
 **Start test**:
@@ -33,3 +33,16 @@ _Avoid_: worker account, root
 What a container was created with, kept on it as a label. A container with another setup is made again on the same
 volume.
 _Avoid_: config, version
+
+**Start**:
+One start of one container, from its **start test** until it stops. It has a name of its own, which a caller may save. A
+restart is another start.
+_Avoid_: run, session, boot
+
+**Job**:
+The one program that a **start** may be kept for. It goes on without the process that asked for it.
+_Avoid_: task, build, command
+
+**Keeper**:
+The small root program that starts a **job** and holds its result, where the **agent's user** cannot reach it.
+_Avoid_: supervisor, shim, agent
