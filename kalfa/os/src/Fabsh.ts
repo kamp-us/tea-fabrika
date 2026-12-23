@@ -955,8 +955,11 @@ export function fabsh(
               const chosen = lent.map(({ role }) => role);
               const project = yield* filling(read, contract, chosen, node.range);
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
+              const { refusal } = project;
+              // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
+              if (refusal?._tag === "refused" && refusal.fault.code !== "no-line") return refusal;
               yield* Effect.fromResult(script.check(args, lent));
-              if (project.refusal) return project.refusal;
+              if (refusal) return refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;
               const typed = ("bindings" in line && line.bindings) || [];

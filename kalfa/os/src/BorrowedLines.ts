@@ -409,7 +409,10 @@ export const loopBeside = (
     if (Result.isFailure(check(rest))) needed = rest;
   }
   // A line typed in a room is no job, so there is none to name.
-  if (!needed.length) return failure;
+  if (!needed.length) {
+    const advice = "A line typed in a room is part of it. There, disconnect takes a line out.";
+    return { ...failure, explanation: `${failure.explanation} ${advice}` };
+  }
   const named = needed.find((one) => places.get(one) !== undefined);
   const shares = (jobs: readonly Job[]) =>
     given.find(({ id }) => jobs.some((one) => [...one.bindings!.values()].includes(id)))?.role;
