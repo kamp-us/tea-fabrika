@@ -343,8 +343,9 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           launches.delete(folder);
           if (!entry) return yield* deny();
           const { spawner } = yield* enter(entry).pipe(
-            // An open that fails goes to the provider with its cause. A reopen answers its caller, so the cause stays here.
-            later(entry.action === "open"),
+            // One for a request that waits goes to the provider with its cause. A `reopen` answers its caller, so the cause
+            // stays here.
+            later(entry.action === "open" || entry.prompt),
             Effect.tapError((error) =>
               error._tag === "NoSession" ? Effect.void : host.failure(Cause.fail(error)),
             ),
