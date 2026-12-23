@@ -84,7 +84,7 @@ const RUN =
 const NO_FOLDER =
   "The container service does not run, and its usual data folder is not there. If it never ran on this computer, run: container system start. If it keeps its data in another folder, run: container system start --app-root <folder>";
 const SLOW =
-  "The container service did not run. A start was asked for and has not answered yet. It is asked again.";
+  "The container service did not run. A start was asked for and has not answered yet. It is asked again. If this goes on, run: container system start";
 const stuck = (folder: string) =>
   `The container service does not run, and its data folder has not answered: ${folder}. It is asked again.`;
 
@@ -396,8 +396,8 @@ it.effect.prop(
       const reply: Reply =
         how === "ends with 1" ? { code: 1 } : how === "hangs" ? "hang" : "cannot start";
       // One that gave no answer may work yet, so nobody is told that it failed.
-      const failure = data === undefined ? RUN : `${RUN} --app-root "${data}"`;
-      const sentence = how === "hangs" ? SLOW : failure;
+      const told = how === "hangs" ? SLOW : RUN;
+      const sentence = data === undefined ? told : `${told} --app-root "${data}"`;
       const all = Effect.all(
         Array.from({ length: callers }, () => answer(one, "find")),
         { concurrency: "unbounded" },

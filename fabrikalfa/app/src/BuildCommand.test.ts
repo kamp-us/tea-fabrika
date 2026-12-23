@@ -1,21 +1,27 @@
 // Ticket 4569: where the build host's containers get their data folder from. The files are in memory, and the container tool is a stand-in.
 import { expect, it } from "@effect/vitest";
+import { Sentence } from "@kalfa/agents/mac";
+import { Build } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   ConfigProvider,
   Duration,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
+  Logger,
   Path,
   Schema,
   Sink,
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner as Process } from "effect/process";
+import { TestClock } from "effect/testing";
 
 import { containerOptions } from "./BuildCommand.ts";
+import { noteLine } from "./BuildLines.ts";
 
 const image = `x@sha256:${"a".repeat(64)}`;
 const PROJECT = `[ci.local]\nimage = "${image}"\n`;
@@ -38,8 +44,8 @@ const table = (folder: string) => `[containers]\ndata = ${JSON.stringify(folder)
 const reasonOf = (...from: Parameters<typeof optionsBy>) =>
   Effect.map(Effect.flip(optionsBy(...from)), ({ reason }) => reason);
 
-/** A container tool whose service is down until somebody starts it, and every start it was asked for. */
-const downService = () => {
+/** A container tool whose service is down until a start works, and every start it was asked for. */
+const downService = (start: "works" | "fails" | "hangs" = "works") => {
   const starts: Array<ReadonlyArray<string>> = [];
   const answer = ([program, ...args]: ReadonlyArray<string>) => {
     const asked = args.slice(0, 2).join(" ");
@@ -47,14 +53,16 @@ const downService = () => {
     if (asked === "system status") return { code: 1, out: '{"status":"unregistered"}' };
     if (asked === "system start") {
       starts.push(args);
-      return { code: 0 };
+      return { code: start === "works" ? 0 : 1, hangs: start === "hangs" };
     }
-    return starts.length ? { code: 0, out: "[]" } : { code: 1, err: "Connection invalid" };
+    return starts.length && start === "works"
+      ? { code: 0, out: "[]" }
+      : { code: 1, err: "Connection invalid" };
   };
   const text = (words = "") => Stream.make(new TextEncoder().encode(words));
   const spawner = Process.make((command) =>
     Effect.sync(() => {
-      const { code, out, err } = answer(
+      const { code, out, err, hangs } = answer(
         ChildProcess.isStandardCommand(command)
           ? [command.command, ...command.args.map(String)]
           : [],
@@ -62,7 +70,7 @@ const downService = () => {
       return Process.makeHandle({
         pid: Process.ProcessId(1),
         exitStatus: Effect.succeed({ _tag: "Exited", code: Process.ExitCode(code) }),
-        exitCode: Effect.succeed(Process.ExitCode(code)),
+        exitCode: hangs ? Effect.never : Effect.succeed(Process.ExitCode(code)),
         kill: () => Effect.void,
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
@@ -78,6 +86,18 @@ const downService = () => {
   return { starts, layer: Layer.succeed(Process.ChildProcessSpawner, spawner) };
 };
 
+/** What the build host does first: it asks for the containers that an earlier one left. */
+const look = (options: Effect.Success<ReturnType<typeof optionsBy>>) =>
+  Builds.JobRunner.use(({ left }) => left).pipe(
+    Effect.provide(
+      Builds.containerRunner({
+        ...options,
+        builds: "/project/builds.db",
+        gitDirectory: "/project/repository.git",
+      }),
+    ),
+  );
+
 // Plants: leave the setting out of the group; read it and pass nothing on.
 it.effect("D1 a down service is started over the folder that the person's own file names", () =>
   Effect.gen(function* () {
@@ -85,15 +105,7 @@ it.effect("D1 a down service is started over the folder that the person's own fi
     const folder = import.meta.dirname;
     const { starts, layer } = downService();
     const options = yield* optionsBy(table(folder));
-    yield* Builds.JobRunner.use(({ left }) => left).pipe(
-      Effect.provide(
-        Builds.containerRunner({
-          ...options,
-          builds: "/project/builds.db",
-          gitDirectory: "/project/repository.git",
-        }).pipe(Layer.provide(layer)),
-      ),
-    );
+    yield* look(options).pipe(Effect.provide(layer));
     expect(starts).toEqual([["system", "start", "--disable-kernel-install", "--app-root", folder]]);
   }),
 );
@@ -157,6 +169,63 @@ it.effect(
         const variable = yield* reasonOf("", "", { KALFA_CONTAINERS_DATA: folder });
         expect(variable, folder).toContain(`KALFA_CONTAINERS_DATA ${why}`);
         expect(variable, folder).toMatch(/ Change or unset that variable and run this again\.$/u);
+      }
+    }),
+);
+
+// Plants: end the slow start without a command; leave its folder out of the command; tell a person to build before they looked at the folder.
+it.effect(
+  "D6 each sentence about a service that is down, its folder, a slow start or a missing image says what to do, and none speaks against another",
+  () =>
+    Effect.gen(function* () {
+      /** What the terminal of the build host says while its service does not come up. */
+      const saidBy = Effect.fnUntraced(function* (folder: string, start: "fails" | "hangs") {
+        const said: string[] = [];
+        const logger = Logger.layer([
+          Logger.make(({ message }) => void said.push(String(message))),
+        ]);
+        const asked = yield* look(yield* optionsBy(table(folder))).pipe(
+          Effect.flip,
+          Effect.provide([downService(start).layer, logger]),
+          Effect.forkChild,
+        );
+        // Each command of the tool has 30 seconds. The question for the folder goes to the real disk, so give it a moment too.
+        for (let second = 0; second < 40; second++) {
+          yield* TestClock.adjust("1 second");
+          yield* TestClock.withLive(Effect.sleep("2 millis"));
+        }
+        expect(yield* Fiber.join(asked)).toMatchObject({ reason: "service" });
+        expect(said).toHaveLength(1);
+        return said[0]!;
+      });
+      const there = import.meta.dirname;
+      const failed = yield* saidBy(there, "fails");
+      const slow = yield* saidBy(there, "hangs");
+      const away = yield* saidBy("/not there/containers", "fails");
+      // The person at that computer always gets something to do, and a start they type opens the very folder of the setting.
+      for (const say of [failed, slow])
+        expect(say).toMatch(/ [Rr]un: container system start --app-root "[^"]+"$/u);
+      for (const say of [failed, slow]) expect(say).toContain(`"${there}"`);
+      expect(away).toContain("/not there/containers. Connect its disk, or correct the setting ");
+      expect(slow, "a start that may work yet").not.toContain("could not be started");
+
+      const build = Build.BuildId.make("build:7f3a");
+      const job = Build.JobName.make("lint");
+      const builds = (["service", "image"] as const).flatMap((reason) =>
+        (["NotStarted", "NoAnswer"] as const).map(
+          (tag) => noteLine(build, Builds.Note.cases[tag].make({ job, reason })).say,
+        ),
+      );
+      const agents = Sentence.literals.filter((say) => /container service|image/u.test(say));
+      expect(agents).toHaveLength(2);
+      for (const say of [...builds, ...agents]) {
+        // Whoever reads these may sit elsewhere, so they say what goes on without them.
+        expect(say).toMatch(/ by itself\.$|Kalfa keeps trying to start it\.$/u);
+        if (!say.includes("image")) continue;
+        const folder = say.indexOf("another data folder");
+        expect(folder, say).toBeGreaterThan(0);
+        const toBuild = say.search(/(?<!not )build (?:it|the image)/iu);
+        if (toBuild >= 0) expect(folder, say).toBeLessThan(toBuild);
       }
     }),
 );
