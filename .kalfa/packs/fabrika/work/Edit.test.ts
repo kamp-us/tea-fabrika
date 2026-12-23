@@ -104,32 +104,31 @@ it("P1 a script can join a ready plan to edit and an accepted edit to verify", (
 });
 
 // Plant (P1): let the parent, or a commit, of an edit be any words, in one of the two files.
-it.effect.prop(
+it.prop(
   "P1 an edit whose parent, or any of whose commits, is no full commit id is no edit, for edit and for verify",
   { edit: Arbitrary.schema(edit.Edit), text: Schema.String, at: Schema.Natural },
-  ({ edit: made, text, at }) =>
-    Effect.gen(function* () {
-      const id = "3f2a9c1".padEnd(40, "0");
-      const commits = made.commits.map((each) => ({ ...each, commit: id }));
-      const whole = { ...made, parent: id, commits };
-      const shapes = {
-        edited: Schema.is(edit.declaration.events.edited),
-        check: Schema.is(verify.declaration.inputs.check),
-        verified: Schema.is(verify.declaration.events.verified),
-      };
-      const other = [text, "words", id.slice(1), id + "0", id.toUpperCase(), " " + id, id + "\n"];
-      for (const [name, is] of Object.entries(shapes)) {
-        const takes = (edit: object) => is({ edit, check: "c1" });
-        expect(takes(whole), name).toBe(true);
-        for (const bad of other) {
-          const spoiled = commits.map((each, n) =>
-            n === at % commits.length ? { ...each, commit: bad } : each,
-          );
-          expect(takes({ ...whole, parent: bad }), name + " parent " + bad).toBe(false);
-          expect(takes({ ...whole, commits: spoiled }), name + " commit " + bad).toBe(false);
-        }
+  ({ edit: made, text, at }) => {
+    const id = "3f2a9c1".padEnd(40, "0");
+    const commits = made.commits.map((each) => ({ ...each, commit: id }));
+    const whole = { ...made, parent: id, commits };
+    const shapes = {
+      edited: Schema.is(edit.declaration.events.edited),
+      check: Schema.is(verify.declaration.inputs.check),
+      verified: Schema.is(verify.declaration.events.verified),
+    };
+    const other = [text, "words", id.slice(1), id + "0", id.toUpperCase(), " " + id, id + "\n"];
+    for (const [name, is] of Object.entries(shapes)) {
+      const takes = (edit: object) => is({ edit, check: "c1" });
+      expect(takes(whole), name).toBe(true);
+      for (const bad of other) {
+        const spoiled = commits.map((each, n) =>
+          n === at % commits.length ? { ...each, commit: bad } : each,
+        );
+        expect(takes({ ...whole, parent: bad }), name + " parent " + bad).toBe(false);
+        expect(takes({ ...whole, commits: spoiled }), name + " commit " + bad).toBe(false);
       }
-    }),
+    }
+  },
   depth,
 );
 
