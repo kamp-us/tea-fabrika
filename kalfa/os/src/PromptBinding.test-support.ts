@@ -83,10 +83,6 @@ export interface More {
   readonly steps: Readonly<Record<string, unknown>>;
   /** Services, by the kind `serve` starts them as. */
   readonly services: Readonly<Record<string, Kind>>;
-  /** The kind the project names for each role. */
-  readonly roles: Readonly<Record<string, string>>;
-  /** The room that those kinds run in, when it is not the public one. */
-  readonly roleRoom?: string;
   /** What stands between the jobs and their host, for a law that stops the host at a point. */
   readonly scriptHost?: (scripts: Rooming) => Rooming;
   /** The same for what the registry says of a process. */

@@ -22,7 +22,6 @@ relay as r
 @r: passed -> told`;
 /** A limit, with somewhere for the words above it. */
 const capped = " max 2 then -> @log.confirm";
-const roles = { x: "provider", y: "provider", provider: "provider", source: "hearing" };
 const loops = "An automatic loop can run without a limit.";
 const advice = " A line typed in a room is part of it. There, disconnect takes a line out.";
 const listening = "os/borrowed-lines";
@@ -33,7 +32,7 @@ it.effect.prop(
   { ...draws, size: Arbitrary.schema(Schema.Literals([2, 3])) },
   ({ size, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { pass: pass(), capped: pass(capped) }, [], roles);
+      const f = yield* world(draw, { pass: pass(), capped: pass(capped) });
       const providers = [];
       for (let i = 0; i < 4; i++) providers.push(yield* f.serve("p" + i, "provider"));
       const actors = Object.fromEntries(providers.map((one, i) => ["p" + i, one]));
@@ -64,7 +63,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { pass: pass() }, [], roles);
+      const f = yield* world(draw, { pass: pass() });
       const actors = {
         one: yield* f.serve("one", "provider"),
         two: yield* f.serve("two", "provider"),
@@ -98,16 +97,11 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        {
-          pass: pass(),
-          // A person can stop the outermost script, so that is the one it names.
-          outer: `from . use pass\nuse @x\nuse @y\npass as p`,
-        },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, {
+        pass: pass(),
+        // A person can stop the outermost script, so that is the one it names.
+        outer: `from . use pass\nuse @x\nuse @y\npass as p`,
+      });
       const shut = "shut" + draw.id;
       yield* f.add("public", shut, shut, "own");
       for (const relation of ["reader", "writer", "user"]) yield* f.grant(shut, relation, f.me);
@@ -210,7 +204,7 @@ const leads = (arcs: readonly Arc[], from: string, to: string): boolean => {
 type Draw = Parameters<typeof world>[0];
 /** A room with that many steps, and what a law does with the lines between them. */
 const ring = Effect.fnUntraced(function* (draw: Draw, size: number) {
-  const f = yield* world(draw, joins, [], roles);
+  const f = yield* world(draw, joins);
   const room = "ring" + draw.id;
   yield* f.add("public", room, room, "own");
   for (const who of [f.me, f.them])
@@ -616,16 +610,11 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        {
-          same: nested("provider", "provider"),
-          other: nested("x", "x"),
-          deeper: `from . use other\nuse @y\nother with { x: @y } as mid`,
-        },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, {
+        same: nested("provider", "provider"),
+        other: nested("x", "x"),
+        deeper: `from . use other\nuse @y\nother with { x: @y } as mid`,
+      });
       const provider = yield* f.serve("board", "provider");
       yield* f.tracker(provider, "first");
       const room = yield* f.room;
@@ -684,7 +673,7 @@ for (const [end, how] of [
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* world(draw, lender, [], roles);
+        const f = yield* world(draw, lender);
         const job = yield* f.start("lender as lends", {});
         const [step, inner] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
         const ends = yield* f.endsOf(inner, step);
@@ -717,7 +706,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, lender, [], roles);
+      const f = yield* world(draw, lender);
       const there = yield* f.stopAt({ at: "record", side: "before", of: "inside>" });
       const job = yield* f.start("lender as lends", {});
       const [step, inner] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
@@ -817,7 +806,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const scripts = Object.fromEntries(forms.map(({ lines }, i) => ["form" + i, script(lines)]));
-      const f = yield* world(draw, scripts, [], roles);
+      const f = yield* world(draw, scripts);
       const actors = { a: yield* f.serve("a", "provider"), b: yield* f.serve("b", "provider") };
       for (const [i, form] of forms.entries()) {
         const job = yield* f.start(`form${i} with { x: @a, y: @b } as job${i}`, actors);
@@ -863,8 +852,6 @@ it.effect.prop(
       const f = yield* world(
         draw,
         Object.fromEntries(all.map(([, line], i) => ["limited" + i, limited(own, line)])),
-        [],
-        roles,
       );
       const a = yield* f.serve("a", "provider");
       const { jobs } = yield* f.as(f.guest);
@@ -974,12 +961,9 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        { twice: script("@x: synced -> @log.confirm\n@y: synced -> @log.record_failure") },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, {
+        twice: script("@x: synced -> @log.confirm\n@y: synced -> @log.record_failure"),
+      });
       const a = yield* f.serve("a", "provider");
       const job = yield* f.start("twice with { x: @a, y: @a } as both", { a });
       const log = yield* f.child(job.id, 0);

@@ -372,9 +372,7 @@ export const world = Effect.fnUntraced(function* (
   scripts: Readonly<Record<string, string>> = {},
   /** How long a provider is away after each crash. */
   waits: readonly number[] = [],
-  roles: Readonly<Record<string, string>> = { provider: "provider" },
   switches = false,
-  roleRoom = "public",
 ) {
   const made = programs();
   let stop:
@@ -434,8 +432,6 @@ export const world = Effect.fnUntraced(function* (
       ticker: service(27, made.ticking),
       hearing: service(25, made.says("hearing", "pass", "heard")),
     },
-    roles,
-    roleRoom,
     scriptHost: (host) => ({
       ...host,
       ledger: {

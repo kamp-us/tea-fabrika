@@ -27,7 +27,6 @@ import { lab as startup, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
-const roles = { provider: "provider", source: "hearing" };
 /** Its log takes a note, which only the later build of the provider says. */
 const noting = `from ./tickets use note_log
 use @provider
@@ -59,7 +58,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { noting }, [], roles);
+      const f = yield* world(draw, { noting });
       // At first the host has no later build of the provider.
       f.absent.add("noted");
       yield* f.revive;
@@ -99,7 +98,7 @@ for (const [end, how] of [
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* world(draw, { noting }, [], roles);
+        const f = yield* world(draw, { noting });
         const board = yield* f.serve("board", "noted");
         const job = yield* f.start("noting with { provider: @board } as job", { board });
         const log = yield* f.child(job.id, 0);
@@ -206,13 +205,7 @@ for (const [end, how] of [
     (draw) => {
       const { all, layer } = logged();
       return Effect.gen(function* () {
-        const f = yield* world(
-          draw,
-          { ...asks, ...below },
-          [],
-          { provider: "noted" },
-          end === "version",
-        );
+        const f = yield* world(draw, { ...asks, ...below }, [], end === "version");
         const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
         const here = yield* f.serve("here", "noted");
         const board = yield* f.serve("board", "provider", there.room);
@@ -317,7 +310,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { middle, quiet, back }, [], roles);
+      const f = yield* world(draw, { middle, quiet, back });
       const board = yield* f.serve("board", "provider");
       const still = yield* f.start("quiet as still", {});
       const on = { board: "over_board", still: "over_still" };
@@ -355,7 +348,6 @@ it.effect.prop(
   times,
 );
 
-const both = { provider: "provider", a: "provider", b: "provider" };
 const apply = "@u: pending -> @provider.apply";
 const given = {
   notes: lined("@provider: synced -> @log.confirm"),
@@ -399,7 +391,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, chosen, [], roles);
+      const f = yield* world(draw, chosen);
       const boards = [
         // Its `synced` says a note too.
         ["noted", yield* f.serve("board", "noted")],
@@ -450,10 +442,7 @@ const asked = {
 };
 
 /** The same scripts and programs for a project with a start file. */
-const ownOf = (
-  scripts: Readonly<Record<string, string>>,
-  roles: Readonly<Record<string, string>>,
-) => {
+const ownOf = (scripts: Readonly<Record<string, string>>) => {
   const made = programs();
   const own = {
     "tickets/note_log": made.noting,
@@ -464,7 +453,7 @@ const ownOf = (
     deaf: made.deaf,
     hearing: made.says("hearing", "pass", "heard"),
   };
-  return { scripts, programs: own, roles };
+  return { scripts, programs: own };
 };
 
 // Plants: look at no line at the prompt, in the room, or in the start file.
@@ -473,8 +462,8 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, asked, [], both);
-      const file = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(asked, both) });
+      const f = yield* world(draw, asked);
+      const file = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(asked) });
       const p = yield* file.open;
       let nth = 0;
       for (const [name, { kind, code }] of Object.entries(wrong)) {
@@ -521,7 +510,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const scripts = { event: asked.event, fits: lined("@provider: failed -> @log.confirm") };
       const f = yield* startup(draw.id, 0, "", draw.order, {
-        own: ownOf(scripts, { provider: "provider" }),
+        own: ownOf(scripts),
       });
       const p = yield* f.open;
       const names = draw.order ? (["event", "fits"] as const) : (["fits", "event"] as const);
@@ -570,7 +559,7 @@ it.effect.prop(
     const { all, layer } = logged();
     return Effect.gen(function* () {
       const scripts = { quiet, loop, loop_below };
-      const f = yield* world(draw, scripts, [], both);
+      const f = yield* world(draw, scripts);
       const still = yield* f.start("quiet as still", {});
       const board = yield* f.serve("board", "provider");
       yield* f.still;
@@ -614,7 +603,7 @@ it.effect.prop(
         const inner = name === "loop" ? job : yield* f.child(job.id, 0);
         expect(yield* f.inbox(still, inner), name).toEqual([["synced", 5]]);
       }
-      const file = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(scripts, both) });
+      const file = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(scripts) });
       const reports = yield* (yield* file.open).deploy({
         request: EntryId.make("loops"),
         source: `from /packs/fabrika use quiet, loop, loop_below
@@ -637,7 +626,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { ...asks, ...below }, [], { provider: "noted" }, true);
+      const f = yield* world(draw, { ...asks, ...below }, [], true);
       const board = yield* f.serve("board", "noted");
       const script = draw.order ? "needs" : "needs_below";
       const job = yield* f.start(`${script} with { provider: @board } as job`, { board });
@@ -675,7 +664,7 @@ for (const [over, how] of [
       draws,
       (draw) =>
         Effect.gen(function* () {
-          const f = yield* world(draw, { middle, top }, [], roles);
+          const f = yield* world(draw, { middle, top });
           const board = yield* f.serve("board", "noted");
           const mid = yield* f.start("middle with { provider: @board } as mid", { board });
           yield* f.child(mid.id, 0);
@@ -727,7 +716,7 @@ it.effect.prop(
       const holds = `from ./tickets use own_provider
 own_provider as p
 ${["synced", "failed", "answer", "closed"].map((word) => `@p: ${word} -> said`).join("\n")}`;
-      const f = yield* world(draw, { middle, quiet, holds }, [], roles);
+      const f = yield* world(draw, { middle, quiet, holds });
       const still = yield* f.start("quiet as still", {});
       const loud = yield* f.start("own_provider as loud", {});
       for (const name of ["still", "loud"]) {
@@ -771,7 +760,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { middle, after, near, returns, holds }, [], roles);
+      const f = yield* world(draw, { middle, after, near, returns, holds });
       const loud = yield* f.start("own_provider as loud", {});
       const last = yield* f.start("own_provider as last", {});
       const jobs: To[] = [];
@@ -857,7 +846,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { middle, after, back, holds }, [], roles);
+      const f = yield* world(draw, { middle, after, back, holds });
       yield* f.start("own_provider as loud", {});
       const one = yield* f.start("middle with { provider: @loud } as one", {});
       yield* f.child(one.id, 0);
@@ -883,7 +872,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const scripts = { middle, after, back };
-      const f = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(scripts, roles) });
+      const f = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(scripts) });
       const p = yield* f.open;
       const source = `from /packs/fabrika use provider, middle, after, back
 summon provider as board

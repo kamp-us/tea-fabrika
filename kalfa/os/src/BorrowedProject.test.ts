@@ -14,7 +14,6 @@ use @y
 sync_log as log
 @x: synced -> @y.synced`;
 const below = "from . use pass\nuse @x\nuse @y\npass as p";
-const roles = { x: "provider", y: "provider", provider: "provider" };
 const called = `from . use sync_tickets
 use @provider
 sync_tickets as i`;
@@ -25,7 +24,7 @@ it.effect.prop(
   { ...draws, deep: Arbitrary.schema(Schema.Boolean) },
   ({ deep, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { called }, [], roles, false, "there" + draw.id);
+      const f = yield* world(draw, { called });
       const { room } = yield* roomFor(f, "there" + draw.id, f.them);
       const { provider } = yield* summon(f, "first", { provider: ["provider", room] });
       const board = provider!.to;
@@ -64,7 +63,7 @@ it.effect.prop(
   { ...draws, deep: Arbitrary.schema(Schema.Boolean) },
   ({ deep, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { pass, below }, [], roles);
+      const f = yield* world(draw, { pass, below });
       const { room, path } = yield* roomFor(f, "shut" + draw.id, f.me);
       yield* summon(f, "first", { x: ["provider"], y: ["provider"] });
       const crossed = "pass with { x: @y, y: @x } as other";
@@ -100,7 +99,7 @@ for (const [kind, what] of [
     { ...draws, deep: Arbitrary.schema(Schema.Boolean) },
     ({ deep, ...draw }) =>
       Effect.gen(function* () {
-        const f = yield* world(draw, { called }, [], roles);
+        const f = yield* world(draw, { called });
         const { provider } = yield* summon(f, "first", { provider: [kind] });
         const outer = yield* f.start((deep ? "called" : "sync_tickets") + " as job", {});
         const job = deep ? yield* f.child(outer.id, 0) : outer;
@@ -122,7 +121,7 @@ for (const [kind, what] of [
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* world(draw, { called }, [], roles);
+        const f = yield* world(draw, { called });
         yield* summon(f, "first", { provider: [kind] });
         const rows = (yield* read(f.ledger)).length;
         for (const script of ["sync_tickets", "called"])

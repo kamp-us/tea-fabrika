@@ -133,11 +133,8 @@ for (const [name, shape] of Object.entries(shapes))
     () =>
       Effect.gen(function* () {
         const { wide, levels, apart } = shape;
-        const roles = Object.fromEntries(
-          ["provider", ...rolesOf(wide)].map((role) => [role, "provider"]),
-        );
         const scripts = { some: hears(wide), one: hears(1) };
-        const f = yield* world({ id: 1, word: 1, order: true }, scripts, [], roles);
+        const f = yield* world({ id: 1, word: 1, order: true }, scripts);
         const given = yield* built(f, shape);
         yield* f.still;
         const under = apart
@@ -179,9 +176,7 @@ it.effect(
   "W2 a script as large as its check allows starts with the project's own program, at the prompt and in the room",
   () =>
     Effect.gen(function* () {
-      const f = yield* world({ id: 1, word: 1, order: true }, { large }, [], {
-        provider: "provider",
-      });
+      const f = yield* world({ id: 1, word: 1, order: true }, { large });
       const board = yield* f.serve("board", "provider");
       expect(yield* f.type("large with { provider: @board } as big", { board })).toMatchObject({
         _tag: "accepted",
