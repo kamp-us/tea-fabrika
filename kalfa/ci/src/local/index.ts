@@ -79,6 +79,12 @@ export const memory = Setting.make("ci.local.memory", Spec.fields.memory).pipe(
   Setting.withDefault("2G"),
   Setting.withDescription("How much memory one job gets, as a number and M or G."),
 );
+export const processes = Setting.make("ci.local.processes", Spec.fields.processes).pipe(
+  Setting.withDefault(1024),
+  Setting.withDescription(
+    "How many processes and threads one job may have at once. A job on many processors may need more.",
+  ),
+);
 export const tmp = Setting.make("ci.local.tmp", Spec.fields.tmp).pipe(
   Setting.withDefault("256M"),
   Setting.withDescription(

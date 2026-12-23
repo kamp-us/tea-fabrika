@@ -14,7 +14,7 @@ import { failure } from "./Store.ts";
 /** Where the containers come from, and what each one gets. */
 export interface ContainerOptions extends Pick<
   Container.Spec,
-  "image" | "size" | "cpus" | "memory" | "tmp"
+  "image" | "size" | "cpus" | "memory" | "processes" | "tmp"
 > {
   /**
    * The absolute path of the build host's file. The containers are marked with it, so the hosts of two projects leave each other's alone. Give the
@@ -80,7 +80,16 @@ const reader =
 /** The runner over these containers. */
 export const runnerOver = Effect.fnUntraced(function* (
   containers: Container.Containers,
-  { builds, gitDirectory, image, size, cpus, memory, tmp }: Omit<ContainerOptions, "stopWait">,
+  {
+    builds,
+    gitDirectory,
+    image,
+    size,
+    cpus,
+    memory,
+    processes,
+    tmp,
+  }: Omit<ContainerOptions, "stopWait">,
 ): Effect.fn.Return<
   JobRunner["Service"],
   HostError,
@@ -102,6 +111,7 @@ export const runnerOver = Effect.fnUntraced(function* (
       size,
       cpus,
       memory,
+      processes,
       tmp,
     }));
   // Said once at the start, and not as a refusal of each job.
