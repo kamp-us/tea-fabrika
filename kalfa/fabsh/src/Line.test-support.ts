@@ -22,6 +22,19 @@ export const note = Arbitrary.map(
   (parts) => parts.join(""),
 );
 
+/** `--yes` in every place among two other arguments, alone or in an unnamed start, with everything that can follow. */
+export const yesPlaces = {
+  gap,
+  first: identifier,
+  second: Arbitrary.map(identifier, (name) => "m" + name),
+  place: integer(0, 2),
+  tail: from("", "as job", "with { changes: @sandbox }", "with { changes: @sandbox } as job"),
+  entry: from("prompt", "exec", "script"),
+  value: ticket,
+};
+export const placed = (flags: readonly string[], place: number, gap: string, flag: string) =>
+  flags.toSpliced(place, 0, flag).join(gap);
+
 export const quote = (text: string) => JSON.stringify(text);
 export const entries = ["prompt", "exec", "script"] as const;
 export const checks = { arbitrary: { runs: runsFor({ fast: 30, full: 100 }) } };
