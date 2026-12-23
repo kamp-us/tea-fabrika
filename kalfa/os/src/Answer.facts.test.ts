@@ -578,6 +578,22 @@ it.effect.prop(
       delete absent.program;
       expect(yield* ada.question(fix)).toEqual(ready);
       expect((yield* ada.answer(fix, ready.id))._tag).toBe("accepted");
+      // The script inside asked, and it did not end: this host only cannot read it.
+      const g = yield* answers(draw, {
+        absent,
+        files: { land: asks, outer: around(asks) },
+        start: "outer",
+      });
+      yield* g.report(yield* g.child(g.to, 0), 1, "failed", "c4");
+      const line = '@t7 repair --notes "rename the flag"';
+      const { id } = yield* g.ada.question(line);
+      absent.program = "/packs/sample/land";
+      expect(yield* g.ada.answer(line, id)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: says("child").replace("fix", "repair") },
+      });
+      delete absent.program;
+      expect((yield* g.ada.answer(line, id))._tag).toBe("accepted");
     }).pipe(Effect.scoped),
   depth,
 );
@@ -868,22 +884,26 @@ it.effect.prop(
   draws,
   Effect.fnUntraced(function* (draw) {
     const line = "@builder: pushed -> @deliver.ready";
-    for (const service of ["public", "vault"]) {
+    const more = line + "\n@builder: pushed -> @watch.go";
+    // In the last one no answer starts the step that borrows it. The job still takes nothing from a person who may not use the service.
+    for (const [service, lines, blocked] of [
+      ["public", more, false],
+      ["vault", more, true],
+      ["vault", line, true],
+    ] as const) {
       const f = yield* answers(draw, {
-        files: { land: borrows(asks).replace(line, line + "\n@builder: pushed -> @watch.go") },
+        files: { land: borrows(asks).replace(line, lines) },
         service,
       });
       yield* f.report(f.to, 1, "failed", "c4");
       const shown = yield* f.noor.question(fix);
       const hidden = ["This answer can do something you may not see, so you cannot give it."];
-      if (service === "vault") expect(shown.details).toEqual(hidden);
+      if (blocked) expect(shown.details).toEqual(hidden);
       else expect(shown.details).toContain("builder may push a commit.");
       expect((yield* f.noor.answer(fix, shown.id))._tag).toBe(
-        service === "vault" ? "confirmationRequired" : "accepted",
+        blocked ? "confirmationRequired" : "accepted",
       );
-      expect((yield* f.ada.ask(fix))._tag).toBe(
-        service === "vault" ? "confirmationRequired" : "accepted",
-      );
+      expect((yield* f.ada.ask(fix))._tag).toBe(blocked ? "confirmationRequired" : "accepted");
     }
   }, Effect.scoped),
   depth,
