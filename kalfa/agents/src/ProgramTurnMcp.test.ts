@@ -6,7 +6,7 @@ import { Effect, Option, Tracer } from "effect";
 import { normal } from "./Ledger.test-support.ts";
 import { handshake, hold, options, peer, reports } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { all, fixture, settle, until } from "./ProgramTurn.test-support.ts";
+import { all, fixture, idle, until } from "./ProgramTurn.test-support.ts";
 
 it.effect.prop(
   "T8 ordinary inputs check fresh authority through the registered MCP server",
@@ -102,7 +102,7 @@ it.effect.prop(
         const a = yield* first.wire;
         yield* f.send();
         yield* until(() => f.calls.length === 2);
-        yield* settle;
+        yield* idle;
         const before = yield* f.history;
         a.notify({ sessionUpdate: "session_info_update", title: marker });
         a.notify({
@@ -110,7 +110,7 @@ it.effect.prop(
           content: { type: "text", text: "answer-" + draw.n },
         });
         a.notify({ sessionUpdate: "tool_call", toolCallId: "id-1", title: "tool-title-" + draw.n });
-        yield* settle;
+        yield* idle;
         expect(yield* f.history).toEqual(before);
         expect(f.replies).toHaveLength(0);
         a.respond(normal);
@@ -118,7 +118,7 @@ it.effect.prop(
         yield* f.send();
         yield* until(() => f.errors.length > 0);
         yield* until(() => f.heard.length === 3);
-        yield* settle;
+        yield* idle;
         return f;
       }).pipe(Effect.provide(services), Effect.provideService(Tracer.Tracer, tracer));
       const { asks, reports: told } = f.paid;
