@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import type { Entry, Ledger } from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Record, Schema } from "effect";
+import { Effect, Record, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { version } from "./Pack.test-support.ts";
@@ -96,7 +96,7 @@ it.effect.prop(
             const reports = statuses(yield* p.deploy(f.file("open" + n, lines)));
             expect(reports.get(nameOf("good"))).toMatchObject({ status: "running" });
             expect(reports.get(nameOf("own"))).toMatchObject({ status: "running" });
-            expect(p.rooms.installed.unreadable()).toMatchObject([{ id }]);
+            expect(p.rooms.installed.unreadable()).toMatchObject([{ id, what: "job" }]);
             const count = f.seen.work.length;
             yield* p.work(jobs.well, n);
             yield* Effect.repeat(Effect.yieldNow, { until: () => f.seen.work.length > count });
@@ -115,45 +115,49 @@ it.effect.prop(
 );
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
-const mails = ["never here", "once here", "does not read"] as const;
-// Plants: wait for a version that was never here; answer a line whose version may come back; let mail that does not read stop the open.
+const mails = ["never here", "once here", "message", "room"] as const;
+// Plants: wait for a version that was never here; answer a line whose version may come back; let mail that does not read stop the open; let the room's jobs run without it; name a message as the room's own record.
 it.effect.prop(
-  "SJ2 property: a line its room had not answered is refused when its version was never here, waits when it was, and one that does not read holds its room alone",
+  "SJ2 property: a line its room had not answered is refused when its version was never here, waits when it was, and a room that does not read is held alone with the jobs started in it, and goes on with a kalfa that reads it",
   draws,
   Effect.fnUntraced(function* (draw) {
     const f = yield* lab(draw, { names: ["board", "ci"] });
     const gone = yield* f.another(["board"], []);
     const lines = ["summon board as good"];
-    yield* Effect.scoped(
+    const early = yield* Effect.scoped(
       Effect.gen(function* () {
         const p = yield* f.open();
         yield* p.deploy(f.file("one", lines));
-        yield* p.job("board", "early");
+        const early = yield* p.job("board", "early");
         yield* p.job("ci", "late");
+        return early;
       }),
     );
     const all = yield* f.history(f.ledger);
     const late = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
     const accepted = all.find((row) => row.stream === "os/sends" && row.position > late.position)!;
-    // The build that lacks the program is the only one this history knows, or its mail is no line at all.
-    const changes = {
-      "never here": { stream: "os/code", from: "/packs/sample/ci", to: "/packs/sample/none" },
-      "once here": undefined,
-      "does not read": { stream: late.stream, from: '"_tag":"start"', to: '"_tag":"none"' },
-    };
+    const room = (late.body as { readonly to: { readonly id: string } }).to.id;
+    const text = (body: Schema.Json, from: string, to: string) =>
+      JSON.parse(JSON.stringify(body).replaceAll(from, to)) as Schema.Json;
     // Every history is made before the clock moves.
-    const histories = yield* Effect.forEach(mails, (mail) => {
-      const change = changes[mail];
-      const bodyOf = (row: Entry): Schema.Json =>
-        row.stream === change?.stream &&
-        (row.stream === "os/code" || row.position === late.position)
-          ? (JSON.parse(JSON.stringify(row.body).replaceAll(change.from, change.to)) as Schema.Json)
-          : row.body;
-      return Effect.map(
-        f.cut(f.ledger, accepted.position, undefined, bodyOf, mail === "does not read"),
+    const histories = yield* Effect.forEach(mails, (mail) =>
+      Effect.map(
+        // In the first, a build without the program is the only one this history knows.
+        f.cut(f.ledger, accepted.position, undefined, (row: Entry) =>
+          mail === "never here" && row.stream === "os/code"
+            ? text(row.body, "/packs/sample/ci", "/packs/sample/none")
+            : row.body,
+        ),
         (ledger) => ({ mail, ledger }),
-      );
-    });
+      ),
+    );
+    /** The same history, as a kalfa meets it that cannot read this one row. */
+    const seenBy = (mail: (typeof mails)[number], row: Entry): Schema.Json =>
+      mail === "message" && row.stream === late.stream && row.id === late.id
+        ? text(row.body, '"_tag":"start"', '"_tag":"none"')
+        : mail === "room" && row.type === "starting" && (row.body as Body)["id"] === room
+          ? { ...(row.body as Body), args: 1 }
+          : row.body;
     const answers = (source: Ledger["Service"]) =>
       Effect.map(read(source, "os/steps"), (rows) =>
         rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
@@ -164,19 +168,29 @@ it.effect.prop(
       Effect.repeat(Effect.yieldNow, { times: 100 }),
     );
     for (const { mail, ledger } of histories) {
+      const held = mail === "message" || mail === "room";
+      const met: Ledger["Service"] = {
+        ...ledger,
+        read: (...args) =>
+          Stream.map(ledger.read(...args), (row) => ({ ...row, body: seenBy(mail, row) })),
+      };
       for (const n of [1, 2]) {
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const p = yield* f.open([f.guest], ledger, false, gone.installation);
+            const p = yield* f.open([f.guest], met, false, held ? undefined : gone.installation);
             const reports = statuses(yield* p.deploy(f.file("open" + n, lines)));
             expect(reports.get(nameOf("good"))).toMatchObject({ status: "running" });
-            yield* Effect.repeat(turn, { times: 5 });
-            const room = (late.body as { readonly to: { readonly id: string } }).to.id;
             expect(p.rooms.installed.unreadable()).toMatchObject(
-              mail === "does not read" ? [{ id: room }] : [],
+              held ? [{ id: room, room: "public", what: mail }] : [],
             );
-            if (mail !== "never here") return;
-            yield* p.job("board", "more" + n);
+            if (held) {
+              const count = f.seen.work.length;
+              expect((yield* p.line("board as more" + n, "more" + n))._tag).toBe("pending");
+              expect((yield* p.work(early, n))._tag).toBe("pending");
+              yield* Effect.repeat(turn, { times: 5 });
+              expect(f.seen.work).toHaveLength(count);
+            } else yield* Effect.repeat(turn, { times: 5 });
+            if (mail === "never here") yield* p.job("board", "more" + n);
           }),
         );
         expect(yield* answers(ledger), mail).toEqual(
@@ -185,14 +199,21 @@ it.effect.prop(
             : ["started"],
         );
       }
-      if (mail !== "once here") continue;
+      if (mail === "never here") continue;
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* f.open([f.guest], ledger);
+          const p = yield* f.open([f.guest], ledger);
+          expect(p.rooms.installed.unreadable()).toEqual([]);
           for (let left = 50; left > 0 && (yield* answers(ledger)).length < 2; left--) yield* turn;
+          expect(yield* answers(ledger), mail).toEqual(["started", "started"]);
+          if (!held) return;
+          const count = f.seen.work.length;
+          yield* p.work(early, 3);
+          yield* Effect.repeat(Effect.yieldNow, { until: () => f.seen.work.length > count });
+          expect(f.seen.work.at(-1)).toMatchObject({ process: early.id, n: 3 });
+          yield* p.job("board", "after");
         }),
       );
-      expect(yield* answers(ledger)).toEqual(["started", "started"]);
     }
   }, Effect.scoped),
   each,

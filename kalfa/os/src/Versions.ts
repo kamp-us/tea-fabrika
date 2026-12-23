@@ -14,6 +14,8 @@ import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Start = ProcessLedger.Starting;
+/** A saved job that this open holds, and what of it does not read: its own record, or a message its room has not answered. */
+type Unread = Start & { readonly what: "job" | "room" | "message" };
 const Required = Schema.Struct({
   ...Selection.fields,
   process: Process.Name,
@@ -70,7 +72,7 @@ export function installation(
   const byName = new Map<string, Entry[]>();
   const builds = new Map<object, typeof Build.Type>();
   const waiting = new Set<typeof Process.Id.Type>();
-  let broken: readonly Start[] = [];
+  let broken: readonly Unread[] = [];
   const where = deployment === undefined ? {} : { deployment };
   const candidates = (name: string, version?: string) => byName.get(key(name, version)) ?? [];
   for (const item of entries) {
@@ -156,7 +158,9 @@ export function installation(
           }),
         ),
       );
-      const unreadable: Start[] = [];
+      const unreadable: Unread[] = [];
+      /** The rooms whose messages are being read. */
+      const mail = new Set<typeof Process.Id.Type>();
       /** The unreadable jobs and what is under them. */
       const lost = new Set<typeof Process.Id.Type>();
       /** The args must read as this program saved them. Whether its needs are here is asked when it runs. */
@@ -285,6 +289,7 @@ export function installation(
         if (process.startsWith("rooms/") && start.role === "flow") {
           const inbox = InboxLedger.streamOf(process);
           const messages = yield* Stream.runCollect(ledger.read(inbox, Revision.make(0)));
+          mail.add(id);
           for (const row of messages) {
             if (row.type !== "addressed") continue;
             const { to, send, message } = Schema.decodeUnknownSync(
@@ -313,6 +318,7 @@ export function installation(
             if (gone.every(({ item }) => loaded?.has(key(item.registration, item.version))))
               require(needs);
           }
+          mail.delete(id);
         }
         if (!blocked.has(id)) {
           const match = resolve(start);
@@ -328,7 +334,12 @@ export function installation(
           Effect.catchDefect(() =>
             Effect.sync(() => {
               lost.add(start.id);
-              unreadable.push(start);
+              const what = mail.has(start.id)
+                ? "message"
+                : ProcessLedger.isShared(start.process)
+                  ? "room"
+                  : "job";
+              unreadable.push({ ...start, what });
             }),
           ),
         );

@@ -21,6 +21,7 @@ import {
 } from "effect";
 
 import { Approval } from "./AccessFile.ts";
+import { roomPath } from "./AccessSetup.ts";
 import { terminal, trust } from "./ApprovalWords.ts";
 import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
@@ -163,9 +164,14 @@ const serve = Effect.fnUntraced(function* (
         ...report,
         ...(actual ? { program: actual.program, version: actual.version, id: actual.id } : {}),
       });
-  for (const { process: name, program, version, id } of unreadable) {
-    const about = { name, program, ...(version ? { version } : {}), id };
-    yield* say("program", { ...about, status: "waiting", reason: words.unreadable });
+  for (const { what, process: name, room, program, version, id } of unreadable) {
+    const why = { status: "waiting", reason: words.unreadable[what] };
+    if (what === "job" || room === undefined)
+      yield* say("program", { name, program, ...(version ? { version } : {}), id, ...why });
+    else {
+      const path = yield* roomPath(ledger, computer.project, room).pipe(Effect.mapError(storage));
+      yield* say("room", { path, ...why });
+    }
   }
   const members = yield* membership(ledger);
   const old = yield* saved(ledger, "bindings");

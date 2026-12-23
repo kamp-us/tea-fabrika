@@ -394,6 +394,12 @@ function idleIn(state: State, project: Project, me: string) {
   return found;
 }
 
+/** The path a person knows this room by. */
+export const roomPath = (ledger: Ledger["Service"], project: ProjectId, room: string) =>
+  ledger
+    .transaction((tx) => Result.map(fold(tx, project), ({ view }) => pathOf(view, room)))
+    .pipe(Effect.flatMap(Effect.fromResult));
+
 /** Writes the tree and its rights in the name of the project's own command key. */
 export const saver = Effect.fnUntraced(function* (project: ProjectId, sender: Sender) {
   const fill = yield* identityOf([sender]);

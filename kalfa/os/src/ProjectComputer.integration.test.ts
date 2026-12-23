@@ -261,22 +261,24 @@ it("the installed project starts its program once, and a second project runs fro
     ["ready", undefined, undefined],
   ]);
   await third.stop();
-  // A job outside the start file whose record does not read. Such a one is told before `ready`, and everything else runs.
+  // A job outside the start file and a room, whose records do not read. Both are told before `ready`, and everything else runs.
   const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
   const two = String(reports[0]!["id"]);
-  const loose = randomUUID();
-  history.function("renamed", (text) =>
-    String(text)
-      .replaceAll(two, loose)
-      .replaceAll("processes/two", "processes/loose")
-      .replaceAll("journal/two", "journal/loose")
-      .replaceAll('"two', '"loose')
-      .replaceAll('\\"two', '\\"loose'),
-  );
-  history.exec(`INSERT INTO ledger_entries
-    SELECT position + (SELECT max(position) FROM ledger_entries), renamed(stream), revision, renamed(id), arrived_at, type,
-      CASE type WHEN 'starting' THEN json_set(renamed(body), '$.args', 1) ELSE renamed(body) END, metadata
-    FROM ledger_entries WHERE stream = 'processes/two' OR stream LIKE 'journal/two#%'`);
+  const broken = { loose: randomUUID(), "rooms/7075626c6963": randomUUID() };
+  for (const [name, id] of Object.entries(broken)) {
+    history.function("renamed", (text) =>
+      String(text)
+        .replaceAll(two, id)
+        .replaceAll("processes/two", "processes/" + name)
+        .replaceAll("journal/two", "journal/" + name)
+        .replaceAll('"two', '"' + name)
+        .replaceAll('\\"two', '\\"' + name),
+    );
+    history.exec(`INSERT INTO ledger_entries
+      SELECT position + (SELECT max(position) FROM ledger_entries), renamed(stream), revision, renamed(id), arrived_at, type,
+        CASE type WHEN 'starting' THEN json_set(renamed(body), '$.args', 1, '$.room', 'public') ELSE renamed(body) END, metadata
+      FROM ledger_entries WHERE stream = 'processes/two' OR stream LIKE 'journal/two#%'`);
+  }
   history.close();
   const fourth = run(home, ...serve);
   const held = await fourth.upTo("ready");
@@ -285,9 +287,16 @@ it("the installed project starts its program once, and a second project runs fro
     ["program", undefined, "refused"],
     ["program", "one", "removed"],
     ["program", "loose", "waiting"],
+    ["room", undefined, "waiting"],
     ["ready", undefined, undefined],
   ]);
-  expect(held[3]).toMatchObject({ id: loose, reason: unreadable });
+  expect(held[3]).toMatchObject({ id: broken.loose, reason: unreadable.job });
+  expect(held[4]).toEqual({
+    state: "room",
+    path: "/public",
+    status: "waiting",
+    reason: unreadable.room,
+  });
   await fourth.stop();
 
   const other = await paired("two");
