@@ -10,6 +10,7 @@ import { type Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
+import { mayAnswer } from "./Answer.ts";
 import { Origin } from "./ScriptDecision.ts";
 import { evidence, failure, keyOf } from "./Send.ts";
 
@@ -73,8 +74,9 @@ export function unsent(
     send,
     decision,
     held,
+    senders,
     outcome,
-  }: Pick<ReturnType<typeof evidence>["saved"], "send" | "decision" | "held"> & {
+  }: Pick<ReturnType<typeof evidence>["saved"], "send" | "decision" | "held" | "senders"> & {
     readonly outcome?: SendResult;
   },
 ): string | undefined {
@@ -89,7 +91,8 @@ export function unsent(
   const mark = held ?? (Schema.is(Origin)(origin) ? origin : undefined);
   // An answer that was refused before its script took it leaves its question open.
   const line = Schema.is(Waits)(row?.body) ? row.body.line : mark?.by === "answer" && mark.words;
-  return line ? line + " waits for an answer. Nothing was sent." : undefined;
+  const tab = mayAnswer(senders) ? " Press Tab to answer it." : "";
+  return line ? line + " waits for an answer." + tab + " Nothing was sent." : undefined;
 }
 /** Whether this is the saved refusal of this message, for either of the two reasons. */
 export const refuses = (body: Schema.Json, fact: object) =>

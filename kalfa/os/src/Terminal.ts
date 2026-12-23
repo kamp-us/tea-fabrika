@@ -75,7 +75,7 @@ type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
     >
   >;
 type Bound = Pick<Prompt, "line" | "postId"> &
-  Partial<Pick<Prompt, "submit" | "exportHistory" | "canExport">> & {
+  Partial<Pick<Prompt, "submit" | "look" | "exportHistory" | "canExport">> & {
     /** Where a typed file name points, when the person's folder is not this process's. */
     readonly locate?: (path: string) => string;
     readonly display: Effect.Effect<View, SendFailed>;
@@ -464,12 +464,6 @@ export const inTerminal = Effect.fnUntraced(function* (
       return [];
     return rows.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local)));
   }).pipe(Effect.catchTag("SendFailed", () => Effect.succeed([])));
-  // This prompt cannot tell yet which question a draft was written for. So once it has shown one, a line to that input only looks.
-  const shown = new Set<string>();
-  const ask: Prompt["line"] = (source, id) =>
-    prompt.submit && shown.has(source.trim().split(/\s+/u, 2).join(" "))
-      ? prompt.submit({ source, look: true })
-      : prompt.line(source, id);
   const options = {
     ...(questions
       ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
@@ -496,6 +490,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         ...jobs,
         ...waiting.map(({ id, line, text, waits }) => ({
           id,
+          kind: "restart" as const,
           line,
           details: [text] as const,
           tail: waits,
@@ -506,21 +501,18 @@ export const inTerminal = Effect.fnUntraced(function* (
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
     ),
-    refresh: ask,
-    submit: (source, id, question) =>
+    refresh: prompt.line,
+    ...(prompt.look ? { look: prompt.look } : {}),
+    submit: (source, id, question, kind) =>
       (question
         ? prompt.submit
-          ? prompt.submit({ source, question }, id)
+          ? prompt.submit({ source, question, ...(kind ? { kind } : {}) }, id)
           : Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
               _tag: "confirmationRequired",
             })
-        : ask(source, id)
+        : prompt.line(source, id)
       ).pipe(
         Effect.map((reply) => {
-          const asked =
-            (reply._tag === "confirmationRequired" && reply.question) ||
-            (reply._tag === "refused" && reply.questions?.[0]);
-          if (asked && asked.line.startsWith("@")) shown.add(asked.line);
           const local = prompt.postId(id);
           if (project && !local && reply._tag === "accepted") observeStart(source);
           return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;

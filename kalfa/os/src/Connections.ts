@@ -79,8 +79,10 @@ export interface Room {
   readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
 }
 
+type Reads = Pick<Transaction, "read" | "head" | "get">;
+
 /** Every line a flow answered, by its number, and the numbers that were removed. Rows are never changed. */
-function recordOf(tx: Transaction, flow: Id) {
+function recordOf(tx: Reads, flow: Id) {
   const decided = new Map<RevisionType, Decided>();
   const removed = new Set<RevisionType>();
   for (const row of Result.getOrThrow(rows(tx, connectionsOf(flow)))) {
@@ -127,7 +129,7 @@ export function toldOf(
 
 /** Whether everyone behind a line kept use without a break. A break ends it, and a new grant does not bring it back. */
 export const standing = (
-  tx: Transaction,
+  tx: Reads,
   { project }: Pick<Room, "project">,
   flow: To,
   senders: Decided["contributors"],
@@ -135,7 +137,7 @@ export const standing = (
 ) => continuity(tx, { senders, project, room: flow.room }, since, flow);
 
 /** The connections that are neither removed nor ended, oldest first. `settled` is false while access cannot be read. */
-export function liveOf(tx: Transaction, room: Pick<Room, "project">, flow: To) {
+export function liveOf(tx: Reads, room: Pick<Room, "project">, flow: To) {
   const { decided, removed } = recordOf(tx, flow.id);
   return [...decided].flatMap(([number, { result, contributors, since }]) => {
     if (result._tag !== "connected" || removed.has(number)) return [];
@@ -149,7 +151,7 @@ export type Live = ReturnType<typeof liveOf>[number];
 
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
-  tx: Transaction,
+  tx: Reads,
   { executable }: Pick<Room, "executable">,
   flow: To,
   { actor, id }: Pick<Edge["from"], "actor" | "id">,

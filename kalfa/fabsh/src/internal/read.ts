@@ -133,10 +133,11 @@ export function read(source: string, entry: Entry, handle?: SourceHandle): Readi
   return reading;
 }
 
-/** Only a complete stop or kill answer can match a question. Keep the submitted text for retries. */
+/** The line that a question names. Only a complete stop or kill matches one. A typed input matches by its job and its name, since a person adds the words. */
 export function answerLine({ nodes, faults, source }: Reading) {
-  const node = nodes[0];
-  return !faults.length && nodes.length === 1 && node?._tag === "control" && node.yes
+  const node = faults.length || nodes.length !== 1 ? undefined : nodes[0];
+  if (node?._tag === "input") return "@" + node.actor.text + " " + node.input.text;
+  return node?._tag === "control" && node.yes
     ? node.action + " @" + node.actor.text + " --yes"
     : source;
 }

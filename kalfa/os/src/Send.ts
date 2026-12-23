@@ -28,7 +28,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
-import { arrival, plain, say, type Verdict } from "./Answer.ts";
+import { arrival, looked, plain, say, type Verdict } from "./Answer.ts";
 import { lend } from "./Bindings.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
@@ -1148,9 +1148,38 @@ export function commands(
           .transaction((tx) => authenticate(tx, door, computer, senders))
           .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       }),
+      waits: Effect.fnUntraced(function* (local, { actor, to, message: input, question }) {
+        const installed = bound ?? (yield* controls(computer, senders));
+        if (!executable || !actor || !Schema.is(AnswerRequest.fields.input)(input))
+          return looked(undefined);
+        const door = yield* SendDoor;
+        const name = Process.Name.make(aliasOf(to.name));
+        const about = question ? { question } : {};
+        const request = { _tag: "answer", name, to, local, input, ...about } as const;
+        const verdict = yield* ledger
+          .transaction((tx) =>
+            Result.map(authenticate(tx, door, computer, senders), () =>
+              installed.look({
+                // Only what reads. A look has nothing to write with.
+                tx: { read: tx.read, head: tx.head, get: tx.get },
+                root,
+                executable,
+                request,
+              }),
+            ),
+          )
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          );
+        return Schema.is(ControlFailed)(verdict)
+          ? yield* failure(verdict.reason, verdict)
+          : looked(verdict);
+      }),
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
-        const { to, question, look = false, message } = request;
+        const { to, question, message } = request;
         const name = Process.Name.make(aliasOf(to.name));
         const about = question ? { question } : {};
         const outcome = yield* execute<Verdict>(
@@ -1173,7 +1202,6 @@ export function commands(
                   root,
                   executable,
                   issuer,
-                  look,
                   place,
                   request: { _tag: "answer", name, to, local, input: message, ...about },
                 });

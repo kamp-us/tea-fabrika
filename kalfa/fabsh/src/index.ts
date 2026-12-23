@@ -4,7 +4,7 @@ export { ProgramSelection, Step, typeText, valueText } from "./internal/fields.t
 export { hint, read } from "./internal/read.ts";
 export { afterResult } from "./internal/result.ts";
 export { isName, mentions } from "./internal/cursor.ts";
-export { LineHost, openPrompt, type Reply } from "./Prompt.ts";
+export { LineHost, openPrompt, type Look, type Looked, type Reply } from "./Prompt.ts";
 export {
   checkArgs,
   checkGiven,

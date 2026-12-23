@@ -1,8 +1,20 @@
-import type { Program } from "@kalfa/program";
+import { Program } from "@kalfa/program";
 import { Clock, Deferred, Effect, Equal, Match, Queue, Schema, Stream, Terminal } from "effect";
 import { CliOutput, TerminalCapabilities } from "effect/cli";
+import { SecureRandom } from "effect/crypto";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
+import {
+  type Confirmed,
+  confirms,
+  deliver,
+  glass,
+  keyOf,
+  type Offer,
+  type Press,
+  same,
+  type Submit,
+} from "./internal/Confirm.ts";
 import { Action, Change, graphemes, initial, keyboard, openEditor } from "./internal/Editor.ts";
 import { exportMenu, type Save } from "./internal/Export.ts";
 import type { Selection } from "./internal/LookBack.ts";
@@ -11,25 +23,31 @@ import { answerLine, parse, read } from "./internal/read.ts";
 import { after, counts, type Reminder, type Reminders } from "./internal/Reminders.ts";
 import { safe, format, Row, type Spoken, stepLine } from "./internal/Rows.ts";
 import { fit, screen } from "./internal/Screen.ts";
-import type { Reply } from "./Prompt.ts";
+import type { Kind, Look, Question, Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
+export type { Submit } from "./internal/Confirm.ts";
 export type { Question, Questions } from "./internal/Questions.ts";
 export type { Reminder, Reminders } from "./internal/Reminders.ts";
+export type { Look, Looked } from "./Prompt.ts";
 export { Row, Preferences, type Visible };
 export type Action = typeof Action.Type;
-/** A post reply carries the occurrence id of its authorized echo. */
-export type Submit = (
-  source: string,
-  id: Program.DeliveryId,
-  question?: string,
-) => Effect.Effect<Reply & { readonly occurrence?: string }>;
-type Question = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
-/** A line that answers a waiting question. With `tail` it is one row by itself: the line, then who may answer and for how long it waits. */
-type Offer = Question & { readonly tail?: string };
-/** The same question, however long it has waited by now. */
-const same = (a: Offer | undefined, b: Offer | undefined) =>
-  !!a && !!b && a.id === b.id && a.line === b.line && Equal.equals(a.details, b.details);
+/** One text over as many rows as it needs, broken between words. */
+const wrap = (text: string, columns: number) => {
+  const rows = [""];
+  for (const word of safe(text).split(" ")) {
+    const row = rows.at(-1)!;
+    const longer = row ? row + " " + word : word;
+    if (row && CliOutput.displayWidth(longer) >= columns) rows.push(word);
+    else rows[rows.length - 1] = longer;
+  }
+  return rows;
+};
+const changed = "This changed. Check it and press Enter again.";
+const arrivedSince =
+  "Something new arrived, so nothing was sent. Check the line, then press Tab and Enter again.";
+const offline = { _tag: "away", why: "Offline · nothing sent" } as const;
+const newId = () => Program.DeliveryId.make(SecureRandom.uuidV4Unsafe());
 type Membership = { readonly joined: boolean; readonly revision: number };
 /** A checked page. Acknowledge only after the writer has applied the rows. */
 export interface RoomFrame<E, R> {
@@ -59,18 +77,34 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly inspect?: (job?: string) => Effect.Effect<readonly Selection[], E, R>;
   readonly readPosts?: Effect.Effect<readonly Row[], E, R>;
   readonly questions?: Questions | undefined;
+  /** Read a stop or a kill question again, under the request that asked it. */
   readonly refresh?: Submit;
+  /** Read what waits at a typed input. */
+  readonly look?: Look;
   readonly readNotices?: Effect.Effect<Checked | undefined, E, R>;
-  readonly recovered?: Effect.Effect<readonly Offer[] | undefined, E, R>;
+  /** What waits already. An offer without a kind is the end of a job. */
+  readonly recovered?: Effect.Effect<
+    readonly (Omit<Offer, "kind"> & { readonly kind?: Kind })[] | undefined,
+    E,
+    R
+  >;
   readonly reminders?: Reminders | undefined;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
+/** The question a draft is for. It outlives the question itself, so the draft never moves on to another one. */
+type Binding = Pick<Offer, "kind" | "line"> & {
+  /** Which question it is, whatever its facts are now. */
+  readonly key: string;
+  readonly id: string;
+};
 type Entry = typeof Action.cases.entered.Type & {
   revision: number;
   at: number;
-  question?: string;
+  answer?: Confirmed;
+  /** The script's question that its draft was for. */
+  binding?: Binding;
   kind: Line["_tag"] | undefined;
 };
 
@@ -106,23 +140,28 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const keys = yield* terminal.readInput;
   const sizes = yield* terminal.size;
   yield* Effect.addFinalizer(() => display(output.close()).pipe(Effect.ignore({ log: "Debug" })));
+  const send = deliver(submit);
   const commands = yield* Queue.unbounded<Entry>();
   const replies = Stream.fromQueue(commands).pipe(
     Stream.mapEffect((entry) =>
-      submit(entry.source, entry.id, entry.question).pipe(
-        Effect.map((reply) => ({ entry, reply })),
-      ),
+      send(entry.source, entry.id, entry.answer).pipe(Effect.map((reply) => ({ entry, reply }))),
     ),
   );
+  const { press, resized, frame: shows } = glass();
+  // A full buffer would hold the next key back, and mark it with a frame that came after it.
+  const unbounded = { capacity: "unbounded" } as const;
   const keyboardInput = Stream.fromQueue(keys).pipe(
     Stream.map(key),
     Stream.filter((v) => v !== undefined),
-    Stream.concat(Stream.succeed<Change>({ _tag: "close" })),
+    Stream.map(press),
+    Stream.buffer(unbounded),
+    Stream.concat(Stream.sync(() => press({ _tag: "close" }))),
   );
   const changes = Stream.merge(
     keyboardInput,
     Stream.fromQueue(sizes).pipe(
-      Stream.map(({ columns, rows }): Change => ({ _tag: "resize", columns, rows })),
+      Stream.map(({ columns, rows }) => press({ _tag: "resize", columns, rows })),
+      Stream.buffer(unbounded),
     ),
   );
   const questions = canPrompt ? options.questions : undefined;
@@ -161,27 +200,66 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   };
   // The binding belongs to the draft, including an undo of that draft.
   // Its display and authority always come from the current offers.
-  const bind = (offer: Offer | undefined) => offer && { id: offer.id, line: offer.line };
-  let selected: ReturnType<typeof bind>;
+  const bind = (offer: Offer | undefined): Binding | undefined =>
+    offer && { key: keyOf(offer), id: offer.id, line: offer.line, kind: offer.kind };
+  let selected: Binding | undefined;
+  /** Why the last Enter on this question sent nothing. */
+  let notice: { readonly id: string; readonly text: string } | undefined;
   let cycling = false;
   let painted: Offer | undefined;
+  /** What a person just asked for comes before what waits by itself. */
+  const listed = () => {
+    const all = [...offers.values()];
+    const own = all.filter(({ kind }) => kind === "job");
+    return [...own, ...all.filter(({ kind }) => kind !== "job")];
+  };
+  /** The questions that a typed input could answer. */
+  const rivals = (line: string) =>
+    listed().filter((offer) => offer.kind !== "job" && offer.line === line);
   const answer = () => {
     if (!offers.size) return;
     const line = answerLine(read(edit.text, "prompt"));
-    if (selected?.line === line) return offers.get(selected.id);
-    return [...offers.values()].find((offer) => offer.line === line);
+    if (selected?.line === line) return offers.get(selected.key);
+    // Between two questions for one typed input the person chooses.
+    return rivals(line).length > 1 ? undefined : listed().find((offer) => offer.line === line);
+  };
+  const keep = (offer: Offer, source: Entry) => {
+    offers.set(keyOf(offer), offer);
+    sourceOf.set(keyOf(offer), source);
+  };
+  /** Keep a script's question with the line that a look at it needs. */
+  const keepScript = Effect.fnUntraced(function* (question: Question, source: string) {
+    const offer: Offer = { ...question, kind: "script" };
+    const id = sourceOf.get(keyOf(offer))?.id ?? newId();
+    const at = yield* Clock.currentTimeMillis;
+    keep(offer, {
+      ...Action.cases.entered.make({ id, source }),
+      revision: edit.revision,
+      at,
+      kind: "input",
+    });
+    return offer;
+  });
+  const drop = (key: string) => {
+    offers.delete(key);
+    const source = sourceOf.get(key);
+    if (source) output.remove(source.id);
+    sourceOf.delete(key);
   };
   const remove = Effect.fnUntraced(function* (offer: Offer) {
-    if (before?.binding?.id === offer.id) {
+    const key = keyOf(offer);
+    if (offer.kind === "script") {
+      // Its person's notes stay, and stay bound to it. The next Enter reads why it is over.
+      if (answer() === offer) selected = bind(offer);
+      return drop(key);
+    }
+    if (before?.binding?.key === key) {
       before = undefined;
       list = false;
       openedAt = undefined;
     }
-    const bound = answer()?.id === offer.id;
-    offers.delete(offer.id);
-    const source = sourceOf.get(offer.id);
-    if (source) output.remove(source.id);
-    sourceOf.delete(offer.id);
+    const bound = answer() === offer;
+    drop(key);
     if (bound) {
       selected = undefined;
       before = undefined;
@@ -190,32 +268,39 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       edit = (yield* change({ _tag: "clear" })).edit;
     }
   });
-  const above = (offer: Offer) => (offer.tail === undefined ? offer.details.map(safe) : []);
+  const above = (offer: Offer) => [
+    ...(offer.kind === "restart"
+      ? []
+      : offer.kind === "job"
+        ? offer.details.map(safe)
+        : offer.details.flatMap((text) => wrap(text, edit.columns))),
+    ...(notice?.id === offer.id ? wrap(notice.text, edit.columns) : []),
+  ];
   const choiceRow = (offer: Offer, marked: boolean) => {
-    if (offer.tail === undefined) return (marked ? "? Tab  " : "?      ") + safe(offer.line);
+    if (offer.kind !== "restart") return (marked ? "? Tab  " : "?      ") + safe(offer.line);
     const line = (marked ? "? <tab> " : "?       ") + safe(offer.line);
     // A narrow pane loses the end of the row, never the line that answers.
-    return fit(graphemes(line + "   " + safe(offer.tail)), edit.columns - 1);
+    return fit(graphemes(line + "   " + safe(offer.tail ?? "")), edit.columns - 1);
   };
   const fits = (offer: Offer, rows: number) =>
     canPrompt &&
     !("offset" in edit.focus) &&
     rows >= above(offer).length + 2 &&
-    [(offer.tail === undefined ? "? Tab  " : "? <tab> ") + offer.line, ...above(offer)].every(
+    [(offer.kind === "restart" ? "? <tab> " : "? Tab  ") + offer.line, ...above(offer)].every(
       (line) => CliOutput.displayWidth(safe(line)) < edit.columns,
     );
   const held = (menu: string) => {
     const rows = edit.rows - (menu && place !== "inline" ? 1 : 0);
     painted = undefined;
-    const offer = selected ? offers.get(selected.id) : offers.values().next().value;
+    const offer = selected ? offers.get(selected.key) : listed()[0];
     if (choice.reviewing() || !checked || !offer || rows < 2 || (menu && place === "over"))
       return [];
     if (!fits(offer, rows)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
     painted = offer;
-    const list = [...offers.values()];
+    const list = listed();
     const count = Math.min(3, rows - above(offer).length - 1);
     const first = Math.max(0, list.indexOf(offer) - count + 1);
-    const choices = list.slice(first, first + count).map((q) => choiceRow(q, q.id === offer.id));
+    const choices = list.slice(first, first + count).map((q) => choiceRow(q, q === offer));
     const extra = list.length - first - count;
     if (extra > 0) {
       const last = choices.length - 1;
@@ -428,18 +513,32 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     // An offer may have changed in transit, even when the room is still readable.
     if (recovered?.length && readNotices && options.recovered) recovered = yield* options.recovered;
     if (!recovered) return;
-    const current = new Map(recovered.map((offer) => [offer.id, offer]));
+    const current = new Map(
+      recovered.map((found) => {
+        const offer: Offer = { ...found, kind: found.kind ?? "job" };
+        return [keyOf(offer), offer];
+      }),
+    );
     for (const [id, source] of direct) {
+      const saved = offers.get(id);
+      if (!saved) continue;
+      if (saved.kind === "script") {
+        const looked = yield* (
+          options.look?.({ source: source.source, question: saved.id }) ?? Effect.succeed(offline)
+        );
+        if (looked._tag === "open") current.set(id, { ...looked.question, kind: "script" });
+        if (looked._tag === "away") current.set(id, saved);
+        continue;
+      }
       if (!options.refresh) {
-        const saved = offers.get(id);
-        if (saved) current.set(id, saved);
+        current.set(id, saved);
         continue;
       }
       const fresh = yield* options.refresh(source.source, source.id);
       if (fresh._tag === "pending" || (fresh._tag === "refused" && fresh.fault.code === "offline"))
         return;
       if (fresh._tag === "confirmationRequired" && fresh.question?.id === id)
-        current.set(id, fresh.question);
+        current.set(id, { ...fresh.question, kind: "job" });
     }
     // A delayed control reply can arrive after the original read ended.
     if (current.size && readNotices && !(yield* readNotices)) return;
@@ -612,8 +711,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     );
     const ring = ringing ? "\x07" : "";
     ringing = false;
-    const write = display(ring + bytes).pipe(
-      Effect.tap(() => Effect.sync(() => look.painted(bytes))),
+    const write = shows(
+      painted,
+      display(ring + bytes).pipe(Effect.tap(() => Effect.sync(() => look.painted(bytes)))),
     );
     const written =
       ready && first && paintedPrompt
@@ -621,10 +721,66 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         : write;
     return redraw ? Effect.andThen(written, recheck(false)) : written;
   };
+  /** Put a line in the log as its person's own, with why it was not taken, so that it can be used again. */
+  const explain = (
+    { id, source, at }: Pick<Entry, "id" | "source" | "at">,
+    why?: string,
+    question?: string,
+  ) => {
+    const fields = { room, project, id, at };
+    output.append(
+      { id, text: source, source, local: true, ...(question ? { question } : {}) },
+      render({ ...fields, _tag: "line", senders, text: source }),
+    );
+    if (why)
+      output.append(
+        { id, text: why, local: true },
+        render({ ...fields, _tag: "refusal", text: why, reader }),
+      );
+  };
+  /** Read what waits at the line in the prompt once more. Only the question that this Enter was pressed on can be answered. */
+  const settle = Effect.fnUntraced(function* (
+    pressed: Press,
+    line: string,
+    bound: Binding | undefined,
+  ) {
+    const source = edit.text;
+    const known = bound && offers.get(bound.key);
+    // A read that began before this one says less.
+    version++;
+    const looked = yield* (
+      options.look?.({ source, ...(bound ? { question: bound.id } : {}) }) ??
+      Effect.succeed(offline)
+    );
+    if (looked._tag === "open") {
+      const now = yield* keepScript(looked.question, source);
+      selected = bind(now);
+      const confirmed = confirms(pressed, now);
+      const seen = pressed.shown?.question;
+      const old = seen && keyOf(seen) === bound?.key ? seen : known;
+      if (!confirmed && old && !same(old, now)) notice = { id: now.id, text: changed };
+      return confirmed;
+    }
+    if (looked._tag === "choose") {
+      for (const question of looked.questions) yield* keepScript(question, source);
+      selected = undefined;
+    }
+    if (looked._tag === "over") {
+      for (const offer of bound ? [bound] : rivals(line).map(bind)) {
+        selected = offer;
+        if (offer) drop(offer.key);
+      }
+    }
+    explain({ id: newId(), source, at: yield* Clock.currentTimeMillis }, looked.why, bound?.key);
+    failed = true;
+    return undefined;
+  });
   yield* recheck();
   yield* events.pipe(
-    Stream.runForEachWhile((event) =>
+    Stream.runForEachWhile((arrived) =>
       Effect.gen(function* () {
+        const pressed = "change" in arrived ? arrived : undefined;
+        const event = "change" in arrived ? arrived.change : arrived;
         if ("notice" in event) {
           const { notice, items } = event;
           if (event.before !== writes && items && !obscured()) {
@@ -776,12 +932,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             },
             confirmationRequired: ({ question }) => {
               if (!question) return "Please confirm this command.";
+              if (kind === "input") return undefined;
               version++;
               const old = sourceOf.get(question.id);
               if (old) output.remove(old.id);
-              offers.set(question.id, question);
-              sourceOf.set(question.id, event.entry);
-              if (!readNotices) displayQuestion(event.entry, question);
+              keep({ ...question, kind: "job" }, event.entry);
+              if (event.entry.answer && event.entry.answer.question.id !== question.id)
+                notice = { id: question.id, text: arrivedSince };
+              if (!readNotices) displayQuestion(event.entry, { ...question, kind: "job" });
               return undefined;
             },
             ending: ({ entry, name }) => receipt("ending:" + entry, entry, "Ending @" + name + "."),
@@ -810,11 +968,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 : why;
             },
           });
-          if (
-            reply._tag === "confirmationRequired" &&
-            reply.question &&
-            (!checked || readNotices)
-          ) {
+          const asks = "question" in reply ? reply.question : undefined;
+          const choices = "questions" in reply ? reply.questions : undefined;
+          const { binding, answer: given } = event.entry;
+          if (kind === "input" && (asks || choices)) {
+            version++;
+            for (const question of asks ? [asks] : choices!) {
+              const offer = yield* keepScript(question, source);
+              if (!readNotices) displayQuestion(sourceOf.get(keyOf(offer))!, offer);
+            }
+            if (asks && given && given.question.id !== asks.id)
+              notice = { id: asks.id, text: changed };
+          }
+          if ((asks || choices) && (!checked || readNotices)) {
             if (ended) yield* apply(yield* inspect(new Map(sourceOf)));
             else yield* recheck();
           }
@@ -823,37 +989,35 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             answered.add(occurrence);
           }
           if (why) {
-            const fields = { room, project, id, at };
-            output.append(
-              {
-                id,
-                text: source,
-                source,
-                local: true,
-                ...(event.entry.question ? { question: event.entry.question } : {}),
-              },
-              render({ ...fields, _tag: "line", senders, text: source }),
-            );
-            output.append(
-              { id, text: why, local: true },
-              render({ ...fields, _tag: "refusal", text: why, reader }),
-            );
+            explain(event.entry, why, binding?.key ?? given?.question.id);
             failed = latest === id;
-            if (
-              !ended &&
-              "fault" in reply &&
-              reply.fault.code === "offline" &&
-              edit.revision === revision
-            ) {
-              // Restore an answer only with its original, still authorized question.
-              const original = event.entry.question;
-              if (!original || offers.has(original)) {
-                selected = original ? bind(offers.get(original)) : undefined;
-                edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
-              }
+          }
+          // A line that was not taken goes back into the prompt while nobody typed there since. Else it stays in the log.
+          const untouched = !ended && edit.revision === revision;
+          const forScript = kind === "input" && (asks || choices);
+          if (canPrompt && (forScript || (binding && !("position" in reply)))) {
+            if (untouched) {
+              selected = asks ? bind({ ...asks, kind: "script" }) : choices ? undefined : binding;
+              edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
+            } else if (!why) {
+              const tab = ended ? "" : " Press Tab to answer it.";
+              const waits = asks && `${asks.line} waits for an answer.${tab} Nothing was sent.`;
+              explain(
+                event.entry,
+                waits,
+                binding?.key ?? (asks && keyOf({ ...asks, kind: "script" })),
+              );
+            }
+          } else if (untouched && "fault" in reply && reply.fault.code === "offline") {
+            // Restore an answer only with its original, still authorized question.
+            const original = given && keyOf(given.question);
+            if (!original || offers.has(original)) {
+              selected = original ? bind(offers.get(original)) : undefined;
+              edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
             }
           }
         } else {
+          if (Change.guards.resize(event)) resized(event);
           if (ended) return true;
           if (reminder?.gap && !Change.guards.resize(event))
             reminder = { ...reminder, gap: undefined };
@@ -878,7 +1042,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               cycling &&
               selected &&
               jobs &&
-              [...offers.keys()].at(-1) === selected.id;
+              keyOf(listed().at(-1)!) === selected.key;
             if (!firstJob && choice.key(event, afterJob ? { ...edit, text: "" } : edit)) {
               if (afterJob) {
                 edit = (yield* change({ _tag: "clear" })).edit;
@@ -994,13 +1158,23 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
           if (event._tag !== "tab" && event._tag !== "resize") cycling = false;
           let input: Change = event;
-          const node =
-            event._tag === "enter" && !("offset" in edit.focus)
-              ? read(edit.text, "prompt").nodes[0]
-              : undefined;
-          // A question in one row is a restart, which its line answers here. A script's question is shown here and answered by `exec`.
-          const waited = node?._tag === "input" && answer()?.tail !== undefined;
-          const confirming = (node?._tag === "control" && node.yes) || waited;
+          const draft = read("offset" in edit.focus ? "" : edit.text, "prompt");
+          const line = answerLine(draft);
+          const node = event._tag === "enter" ? draft.nodes[0] : undefined;
+          const typed = node?._tag === "input" && !draft.faults.length;
+          const choices = rivals(line);
+          // The draft answers the question it was written for. Else, unless two could take it, the one on the screen at this Enter.
+          const seen = pressed?.shown?.question;
+          const bound =
+            selected?.line === line
+              ? selected
+              : choices.length > 1
+                ? undefined
+                : bind(seen?.line === line && seen.kind !== "job" ? seen : choices[0]);
+          if (typed && bound) selected = bound;
+          const asking = typed && (bound ? bound.kind === "script" : choices.length > 1);
+          const confirming =
+            (node?._tag === "control" && node.yes) || (typed && bound?.kind === "restart");
           if (confirming && checked) {
             // A synchronous authorization at Enter supersedes any observation
             // that began before this answer.
@@ -1009,6 +1183,25 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             fresh = true;
           }
           const offered = confirming ? answer() : undefined;
+          const confirmed = asking
+            ? yield* settle(pressed!, line, bound)
+            : checked
+              ? confirms(pressed!, offered)
+              : undefined;
+          if (asking) {
+            fresh = true;
+            if (!checked) yield* recheck(false);
+          }
+          if (
+            event._tag === "enter" &&
+            !confirmed &&
+            seen?.kind === "job" &&
+            !offers.has(seen.id) &&
+            (!edit.text || line === seen.line)
+          ) {
+            const next = listed().find((offer) => offer.kind === "job" && offer.line === seen.line);
+            if (next) notice = { id: next.id, text: arrivedSince };
+          }
           if (
             checked &&
             event._tag === "tab" &&
@@ -1016,9 +1209,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             (!edit.text || (cycling && selected))
           ) {
             cycling = true;
-            const items = [...offers.values()];
+            const items = listed();
             const index = selected
-              ? items.findIndex((offer) => offer.id === selected?.id)
+              ? items.findIndex((offer) => keyOf(offer) === selected?.key)
               : event.back
                 ? items.length
                 : -1;
@@ -1027,6 +1220,22 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             // Tab only fills an already visible line. Its optional follow-up
             // read must not keep the editor from processing the next key.
             if (sourceOf.size && options.refresh) yield* recheck(false);
+          } else if (
+            event._tag === "tab" &&
+            edit.text &&
+            !advice?.replacement &&
+            (choices.length > 1 || (choices[0] && keyOf(choices[0]) !== selected?.key))
+          ) {
+            // With two questions for the line in the prompt, Tab goes from one to the other.
+            const at = choices.findIndex((offer) => keyOf(offer) === selected?.key);
+            const next = event.back ? (at < 0 ? choices.length : at) - 1 : at + 1;
+            selected = bind(choices.at(next % choices.length));
+          } else if (asking && !confirmed) {
+            before = undefined;
+            openedAt = undefined;
+            list = false;
+            dismissed = true;
+            input = { _tag: "tab", back: false };
           } else if (confirming && !checked) {
             input = { _tag: "tab", back: false };
           } else if (event._tag === "escape" && !before && selected && !("offset" in edit.focus)) {
@@ -1035,11 +1244,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           } else if (
             confirming &&
             selected &&
-            !offers.has(selected.id) &&
+            !offers.has(selected.key) &&
             selected.line === answerLine(read(edit.text, "prompt"))
           ) {
             input = { _tag: "clear" };
-          } else if (event._tag === "enter" && offered && !same(painted, offered)) {
+          } else if (event._tag === "enter" && offered && !confirmed) {
             selected = bind(offered);
             before = undefined;
             openedAt = undefined;
@@ -1060,6 +1269,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                   }
                 : event,
             );
+          const binding = selected;
           const frame = yield* change(input);
           edit = frame.edit;
           if (!edit.text) {
@@ -1074,12 +1284,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           if (Action.guards.closed(frame.action)) ended = true;
           if (Change.guards.escape(event) || Change.guards.resize(event)) yield* resume();
           if (Action.guards.entered(frame.action)) {
-            if (offered) {
-              const old = sourceOf.get(offered.id);
-              if (old) output.remove(old.id);
-              offers.delete(offered.id);
-              sourceOf.delete(offered.id);
-            }
+            if (confirmed) drop(keyOf(confirmed.question));
             const node = parse(frame.action.source, "prompt").reading.nodes[0];
             if (node && Line.guards.imports(node)) {
               imports++;
@@ -1090,7 +1295,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             latest = frame.action.id;
             yield* Queue.offer(commands, {
               ...frame.action,
-              ...(offered ? { question: offered.id } : {}),
+              ...(confirmed ? { answer: confirmed } : {}),
+              // An unfinished line is still the draft of an answer.
+              ...(binding?.kind === "script" && (binding.line === line || draft.faults.length)
+                ? { binding }
+                : {}),
               kind: node?._tag,
               revision: edit.revision,
               at: yield* Clock.currentTimeMillis,
