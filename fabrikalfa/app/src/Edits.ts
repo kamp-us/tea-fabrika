@@ -17,7 +17,7 @@ import { askers, Pack, PackRefused, SendFailed, type TurnHosts } from "@kalfa/os
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Array, Context, Duration, Effect, Option, Result, Schedule, Schema } from "effect";
+import { Array, Context, Duration, Effect, Option, Result, Schedule, Schema, Stream } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
 
@@ -619,3 +619,36 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
       })({ edit: writing, verify: checking }),
   };
 });
+
+/** Who the builder's commits are by, the same for each. It names no person and no agent. */
+const identity = new TextEncoder().encode("[user]\n\tname = kalfa\n\temail = kalfa@localhost\n");
+const small = { bytes: 1000, time: Duration.seconds(10) };
+
+/**
+ * Fills a session's folder with the commit its job starts from, before any agent runs there. Each step can run again on what a stopped one
+ * left. A fault of our own side is a defect, so the turn waits and its asker is not told.
+ */
+export const filling =
+  <O>(
+    ledger: Ledger["Service"],
+    project: Checked["project"],
+    /** Our repository, and a way to run a program beside it. */
+    ours: { readonly store: string; readonly read: Worktree.Read<O> },
+    limit: Worktree.Limit,
+  ) =>
+  <E>({ work }: Origin, { folder, read }: Pick<Home<E>, "folder" | "read">) =>
+    Effect.gen(function* () {
+      const { asked } = yield* ledger
+        .transaction((tx) => Result.getOrThrow(saved(tx, project)))
+        .pipe(Effect.orDie);
+      const row = asked.find(({ home, agent }) => home === work.job && agent === work.agent);
+      if (!row) return yield* new NoSession();
+      const commit = row.parent;
+      const seed = yield* Worktree.seed(ours.read, { store: ours.store, commit, limit }).pipe(
+        Effect.orDie,
+      );
+      // Written whole: a stopped `git config` leaves a lock that fails each later one.
+      yield* read(["/bin/sh", "-c", 'cat >"$HOME/.gitconfig"'], small, Stream.make(identity));
+      yield* read(["/bin/mkdir", "-p", `${folder}/.git/objects`], small);
+      yield* Worktree.open(read, { folder, commit, seed, limit });
+    });
