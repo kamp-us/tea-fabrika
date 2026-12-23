@@ -21,7 +21,7 @@ import { lab } from "./PromptBinding.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
 import { read } from "./Send.test-support.ts";
-import { standingOf } from "./Send.ts";
+import { keyOf, standingOf } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
 import { lab as startup, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -905,6 +905,182 @@ summon after with { source: @one } as two`;
       );
       yield* stop(p, f.root, { name: one.process, id: one.id });
       expect(yield* last("over")).toMatchObject({ status: "started" });
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** Listens to a script and to a process, and passes on only what the process says. */
+const mixed = `from ./tickets use relay
+use @source
+use @provider
+relay as r
+@source: ended -> gone
+@provider: synced -> @r.pass
+@r: passed -> heard`;
+const pass = `from ./tickets use sync_log
+use @x
+use @y
+sync_log as log
+@x: synced -> @y.synced`;
+/** Processes in the room, and a line typed from a script that was lent a running script, which can have been lent one itself. */
+const reached = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  deep: boolean,
+  under: string,
+) {
+  const sides = { ...roles, x: "provider", y: "provider" };
+  const f = yield* world(draw, { middle, mixed, pass, holds }, [], sides);
+  const board = yield* f.serve("board", under);
+  const start = (as: string) => f.start("own_provider as " + as, {});
+  const pa = yield* start("pa");
+  const pb = yield* start("pb");
+  yield* start("pc");
+  const pd = yield* start("pd");
+  const pe = yield* start("pe");
+  const go = Effect.fnUntraced(function* (line: string) {
+    const job = yield* f.start(line, { board });
+    yield* f.child(job.id, 0);
+    yield* f.still;
+    return job;
+  });
+  const one = yield* go("middle with { provider: @board } as one");
+  if (deep) yield* go("mixed with { source: @one, provider: @pc } as mid");
+  const two = yield* go(`mixed with { source: ${deep ? "@mid" : "@one"}, provider: @pb } as two`);
+  expect(yield* f.type("@two: heard -> @pa.synced", {})).toMatchObject({ _tag: "accepted" });
+  yield* f.still;
+  const room = yield* f.ledger.transaction(
+    (tx) =>
+      Result.getOrThrow(ProcessLedger.registration(tx, two.name, two.id)).original!.parent!.id!,
+  );
+  const words = (to: To) =>
+    Effect.map(f.said(to), (all) => all.map(({ event, update }) => [event, update]));
+  /** The room still takes a line that has nothing to do with the others, and a start. */
+  const goesOn = Effect.fnUntraced(function* (rest: typeof f.still | typeof looks = f.still) {
+    expect(yield* f.type("@pd: synced -> @pe.synced", {})).toMatchObject({ _tag: "accepted" });
+    yield* rest;
+    yield* f.tell(pd, "synced", 90, f.owner);
+    yield* rest;
+    expect(yield* words(pe)).toEqual([["synced", 90]]);
+    expect(yield* f.type("own_provider as more", {})).toMatchObject({ _tag: "accepted" });
+  });
+  return { f, one, two, pa, pb, room, words, goesOn };
+});
+
+for (const deep of [false, true]) {
+  const how = deep ? "a script that was lent another one" : "a running script";
+  // Plants: hand a script to a check without the ones behind it; or let the room's turn throw when a line fails its check.
+  it.effect.prop(
+    `C13 property: a typed line from a script that was lent ${how} carries its word once, and the room takes the next line`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, pa, pb, words, goesOn } = yield* reached(draw, deep, "provider");
+        yield* f.tell(pb, "synced", draw.word, f.owner);
+        yield* f.still;
+        expect(yield* words(pa)).toEqual([["synced", draw.word]]);
+        yield* goesOn();
+      }).pipe(Effect.scoped),
+    times,
+  );
+  // Plant: hand a script to a check without the ones behind it.
+  it.effect.prop(
+    `C13 property: a start that closes a loop through a typed line from a script that was lent ${how} is refused at the prompt with the name of that script, and again before its first step`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f } = yield* reached(draw, deep, "provider");
+        const old = yield* f.prompt({}, f.unchecked);
+        const line = "pass with { x: @pa, y: @pb } as x";
+        const words = /shares @[xy]: @two in \/public\.$/u;
+        expect(yield* f.type(line, {})).toMatchObject({
+          _tag: "refused",
+          fault: { code: "cycle", explanation: expect.stringMatching(words) },
+        });
+        expect(yield* old.line(line)).toMatchObject({ _tag: "accepted" });
+        const job = yield* f.job(deep ? 9 : 8);
+        yield* f.ended(job);
+        expect(yield* f.reasons(job)).toContain("BindingRefused");
+      }).pipe(Effect.scoped),
+    times,
+  );
+  // Plant: hand a script to a check without the ones behind it.
+  for (const change of ["ended", "without a life", "without its program", "over itself"] as const)
+    it.effect.prop(
+      `C13 property: the room goes on when what stands behind a typed line changed before its word is taken, and the word comes once it can: ${how}, ${change}`,
+      draws,
+      (draw) =>
+        Effect.gen(function* () {
+          const { f, one, two, pa, pb, words, goesOn } = yield* reached(draw, deep, "noted");
+          yield* f.sleep;
+          yield* f.tell(pb, "synced", draw.word, f.owner);
+          yield* f.still;
+          expect(yield* words(two)).toEqual([["heard", draw.word]]);
+          expect(yield* words(pa)).toEqual([]);
+          if (change === "ended") yield* f.end(one);
+          if (change === "over itself") yield* f.end(two);
+          if (change === "without a life") yield* f.away(one);
+          if (change === "without its program") f.absent.add("noted");
+          yield* f.revive;
+          // A job that waits for what it was given saves each look, so nothing comes to rest.
+          const rest = change.startsWith("without") ? looks : f.still;
+          yield* rest;
+          yield* goesOn(rest);
+          if (change === "without its program") {
+            expect(yield* words(pa)).toEqual([]);
+            f.absent.clear();
+            yield* f.revive;
+            yield* f.still;
+          }
+          expect(yield* words(pa)).toEqual([["synced", draw.word]]);
+        }).pipe(Effect.scoped),
+      times,
+    );
+}
+
+// Plants: let the room's turn throw when a line fails its check; count such a line as none; or let it hide the lines beside it.
+it.effect.prop(
+  "C13 property: a typed line that is a loop by itself holds back only itself: the room goes on, a start that shares its process is refused in words of its own, and one that does not is started",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, pa, pb, room, words, goesOn } = yield* reached(draw, false, "provider");
+      // No build of today accepts such a line. An older one could have saved it.
+      const stream = "os/connections/" + room;
+      const [row] = yield* read(f.ledger, stream);
+      const body = row!.body as unknown as {
+        readonly send: { readonly issuer: string };
+        readonly result: { readonly edge: { readonly from: object; readonly to: object } };
+      };
+      const { edge } = body.result;
+      const send = { ...body.send, local: Program.DeliveryId.make("bad") } as never;
+      const { id, actor } = edge.to as { readonly id: string; readonly actor: string };
+      const round = { ...edge, from: { ...edge.from, id, actor, event: "synced" } };
+      yield* f.saving.append(stream, keyOf(send), {
+        type: row!.type,
+        body: {
+          ...body,
+          send,
+          entry: "bad",
+          contributors: f.owner,
+          result: { ...body.result, edge: round },
+        } as never,
+      });
+      yield* f.still;
+      const line = (x: string, y: string, as: string) =>
+        `pass with { x: @${x}, y: @${y} } as ${as}`;
+      expect(yield* f.type(line("pa", "pc", "x"), {})).toMatchObject({
+        _tag: "refused",
+        fault: { code: "unread", explanation: expect.stringContaining("disconnect") },
+      });
+      // What is a loop without it is told as one.
+      expect(yield* f.type(line("pa", "pb", "x"), {})).toMatchObject(refused);
+      expect(yield* f.type(line("pd", "pc", "x"), {})).toMatchObject({ _tag: "accepted" });
+      yield* f.still;
+      yield* f.tell(pb, "synced", draw.word, f.owner);
+      yield* f.still;
+      expect(yield* words(pa)).toEqual([["synced", draw.word]]);
+      yield* goesOn();
+      expect(yield* words(pa)).toEqual([["synced", draw.word]]);
     }).pipe(Effect.scoped),
   times,
 );

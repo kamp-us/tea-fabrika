@@ -410,6 +410,8 @@ export const world = Effect.fnUntraced(function* (
   const nameless = new Set<number>();
   /** What each answer to a typed line read. */
   const surveyed: string[][] = [];
+  /** While this is set, no room saves anything more, so none takes a word. */
+  let asleep: Deferred.Deferred<void> | undefined;
   /** While this is set, the host does not get to close the process of that name. */
   let closing: { readonly name: string; readonly opened: Deferred.Deferred<void> } | undefined;
   const more: More = {
@@ -528,6 +530,8 @@ export const world = Effect.fnUntraced(function* (
     remote: (runner) => ({
       ...runner,
       append: (name: string, key: EntryId, entry: NewEntry, options) => {
+        if (asleep && name.startsWith("journal/rooms/"))
+          return Effect.andThen(Deferred.await(asleep), Effect.interrupt);
         const about = JSON.stringify(entry.body);
         const nobody =
           name.startsWith("journal/") &&
@@ -859,6 +863,10 @@ export const world = Effect.fnUntraced(function* (
         Effect.map(over(to), (done) => (done ? Option.some(true) : Option.none())),
       );
     }),
+    /** From here on no room takes a word, until the host opens again. */
+    sleep: Effect.sync(() => {
+      asleep = Deferred.makeUnsafe<void>();
+    }),
     /** From here on the host stops at this point. The answer waits until it is there. */
     stopAt: (point: Point) =>
       Effect.suspend(() => {
@@ -884,16 +892,14 @@ export const world = Effect.fnUntraced(function* (
     }),
     /** Open the host again after a stop. */
     revive: Effect.suspend(() => {
-      const held = stop;
+      const held = stop ? stop.go : asleep;
       stop = undefined;
+      asleep = undefined;
       // What waits at a stop breaks off once the host is closing. Otherwise the host gives it five real seconds to end first.
       return f.reopen(
         undefined,
         held &&
-          Effect.andThen(
-            Effect.repeat(Effect.yieldNow, { times: 200 }),
-            Deferred.interrupt(held.go),
-          ),
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 200 }), Deferred.interrupt(held)),
       );
     }),
   };
