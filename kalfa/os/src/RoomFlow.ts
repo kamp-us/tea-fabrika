@@ -473,12 +473,13 @@ export function roomHost<P extends readonly Program.Any[]>(
     Effect.mapError((cause) => failure("unavailable", cause)),
     Effect.catchDefect(unavailable),
   );
-  /** Which connection a typed line would remove, or what is connected here. It only reads. Nothing while the room's flow cannot be used. */
+  /** Which connection a typed line would remove, or what is connected here. It only reads. Nothing while the room's flow is not ready. */
   const disconnecting = Effect.fnUntraced(
     function* (room: string, typed?: Typed) {
       return yield* ledger.transaction((tx) => {
         const flow = choice(tx, room);
-        return flow && !flow.to ? undefined : choose(tx, wiring, flow?.to, typed);
+        if (flow && !(typed ? flow.ready : flow.to)) return;
+        return choose(tx, wiring, flow?.to, typed);
       });
     },
     Effect.mapError((cause) => failure("unavailable", cause)),

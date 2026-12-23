@@ -1,6 +1,13 @@
 import type { Line } from "@kalfa/fabsh";
 import { STREAM as members } from "@kalfa/identity/ledger";
-import { type Entry, EntryId, type Ledger, type Revision, type Transaction } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  type Ledger,
+  type Prefix,
+  type Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import type { Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -18,6 +25,7 @@ import {
 } from "./Connections.ts";
 import { author, type LineOf, partsOf, render } from "./ConnectionWords.ts";
 import { breakOf } from "./Continuity.ts";
+import { kept } from "./Kept.ts";
 import { Input } from "./programs/Flow.ts";
 import { keyOf } from "./Send.ts";
 import { rows, stream as tree } from "./TreeLedger.ts";
@@ -76,34 +84,61 @@ const difference = (live: Words, yours: Words) => parts.find((part) => live[part
 /** What a flow's inbox holds after one row, or all of it. A flow that had the name before took its own. */
 const mailOf = (tx: Transaction, flow: To, after?: Entry) =>
   Result.getOrThrow(rows(tx, InboxLedger.streamOf(flow.name), undefined, after)).flatMap(
-    ({ type, body }) => {
+    ({ type, body, revision }) => {
       if (type !== "addressed") return [];
       const mail = Schema.decodeUnknownSync(ProcessLedger.Addressed)(body);
-      return mail.to.id === flow.id ? [mail] : [];
+      return mail.to.id === flow.id ? [{ ...mail, revision }] : [];
     },
   );
+const Turned = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Union([
+        Schema.Struct({ _tag: Schema.Literals(["input", "ignored"]), inbox: Schema.Int }),
+        Schema.Struct({ _tag: Schema.Literal("step_ok") }),
+      ]),
+    }),
+  }),
+);
+/**
+ * What the flow has not done yet, by its own journal: a message it set aside is done, whether or not a refusal was saved, and one it took is
+ * done with its turn. It takes one at a time, in order.
+ */
+function waitingIn(tx: Transaction, flow: To) {
+  let taken = 0;
+  let done = 0;
+  for (const { body } of Result.getOrThrow(rows(tx, `journal/${flow.name}#${flow.id}`))) {
+    const msg = Option.getOrUndefined(Turned(body))?.record.msg;
+    if (msg && "inbox" in msg) taken = msg.inbox;
+    if (msg && msg._tag !== "input") done = taken;
+  }
+  return mailOf(tx, flow).filter(({ revision }) => revision > done);
+}
 const edgeOf = Schema.decodeUnknownOption(Input.cases.edge);
 const removalOf = Schema.decodeUnknownOption(Input.cases.disconnect);
-
-/**
- * The connections that a `disconnect` in the inbox names, or only one that waits behind this delivery. A removal counts from the moment the
- * project saved the line, so a look that stands before it in the queue chooses nothing more for them.
- */
-export function leaving(tx: Transaction, flow: To, delivery?: Program.DeliveryId) {
-  const own =
-    delivery && Option.getOrThrow(tx.get(InboxLedger.streamOf(flow.name), EntryId.make(delivery)));
-  return new Set(
-    mailOf(tx, flow, own).flatMap(({ message }) =>
+/** The connections that a `disconnect` among these names. */
+const named = (mail: ReturnType<typeof mailOf>) =>
+  new Set(
+    mail.flatMap(({ message }) =>
       Option.match(removalOf(message), { onNone: () => [], onSome: (one) => [one.connection] }),
     ),
   );
-}
+
+/**
+ * The connections that a `disconnect` behind this delivery names. A removal counts from the moment the project saved the line, so a look that
+ * stands before it in the queue chooses nothing more for them.
+ */
+export const leaving = (tx: Transaction, flow: To, delivery: Program.DeliveryId) => {
+  const inbox = InboxLedger.streamOf(flow.name);
+  return named(mailOf(tx, flow, Option.getOrThrow(tx.get(inbox, EntryId.make(delivery)))));
+};
 
 /** Find what a typed line would remove, or list what it could. A connection is found by the words of its saved line. */
 export function choose(tx: Transaction, room: Room, flow: To | undefined, typed?: Typed): Choice {
   // A removal that waits counts already. Else a line typed again behind it would be taken for the one that is going.
-  const going = flow && leaving(tx, flow);
-  const live = flow ? liveOf(tx, room, flow).filter(({ number }) => !going?.has(number)) : [];
+  const waiting = flow ? waitingIn(tx, flow) : [];
+  const going = named(waiting);
+  const live = flow ? liveOf(tx, room, flow).filter(({ number }) => !going.has(number)) : [];
   if (!typed) {
     // A step that is gone says nothing more, so what listened to it is over too.
     const lines = live.flatMap(({ edge }) =>
@@ -129,13 +164,9 @@ export function choose(tx: Transaction, room: Room, flow: To | undefined, typed?
   }
   if (flow) {
     // A line that waits is newer than every answer, so it goes before a connection that is over.
-    const waits = mailOf(tx, flow).some(({ message, send }) => {
-      const edge = Option.getOrUndefined(edgeOf(message));
-      const answered = [connectionsOf(flow.id), "os/refusals"].some((stream) =>
-        Option.isSome(tx.get(stream, keyOf(send))),
-      );
-      return !!edge && !answered && joins(wordsOf(edge));
-    });
+    const waits = waiting.some(({ message }) =>
+      Option.exists(edgeOf(message), (edge) => joins(wordsOf(edge))),
+    );
     if (waits)
       return no("waiting", "the room has not answered that line yet. Type this again in a moment.");
     const { decided, removed } = recordOf(tx, flow.id);
@@ -177,6 +208,9 @@ export function toldOff(tx: Transaction, flow: To, key: EntryId, connection: Rev
   return { at: own.arrivedAt, text };
 }
 
+/** When each connection of a flow ended. An ending never moves, so it is worked out once. */
+const endings = kept(() => new Map<number, Entry>());
+
 /**
  * What the room says of its connections after one place: each line that connected, its first removal, and its end when somebody behind it lost
  * the room. All of it is worked out from saved rows. While none of them grew, only their ends are read.
@@ -186,13 +220,25 @@ export function roomLines(
   { project }: Pick<Room, "project">,
   flow: To,
   after: number,
+  prefix?: Prefix,
 ) {
-  const heads = [connectionsOf(flow.id), members, grants, tree].map((stream) => tx.head(stream));
+  const access = [members, grants, tree];
+  const heads = [connectionsOf(flow.id), ...access].map((stream) => tx.head(stream));
   if (!heads[0]!.revision) return;
   const through = Math.max(...heads.map(({ position }) => position));
   if (through <= after) return { through, lines: [] };
   const { decided, removed } = recordOf(tx, flow.id);
-  const lines = [...decided].flatMap(([number, { result, contributors, since, row }]) => {
+  const key = JSON.stringify([project, flow.id]);
+  const ended = endings(tx, prefix, key, access, (found, next) => {
+    for (const stream of access) next(stream);
+    for (const [number, { result, contributors: senders, since }] of decided) {
+      const off = removed.get(number)?.row.position ?? Infinity;
+      if (result._tag !== "connected" || found.has(number) || off <= after) continue;
+      const broke = breakOf(tx, { senders, project, room: flow.room }, since, flow);
+      if (broke) found.set(number, broke);
+    }
+  });
+  const lines = [...decided].flatMap(([number, { result, contributors, row }]) => {
     if (result._tag !== "connected") return [];
     const { edge } = result;
     const line = render(edge);
@@ -203,12 +249,13 @@ export function roomLines(
       at: arrivedAt,
       starter: readersOf([by[0]])[0],
       ends: endsOf(edge),
+      /** The sender typed these names to do this. They read it, whatever else they may see. */
+      own: kind === "disconnected",
       ...(kind === "ended"
         ? { name: "room", text: line + " has ended. To go on, type it again." }
         : { name: author(by), text: `${kind} ${line}` }),
     });
-    const request = { senders: contributors, project, room: flow.room };
-    const broke = off && off.row.position <= after ? undefined : breakOf(tx, request, since, flow);
+    const broke = ended.get(number);
     return [
       say("connected", row, contributors),
       ...(off ? [say("disconnected", off.row, off.contributors)] : []),
@@ -219,4 +266,4 @@ export function roomLines(
   });
   return { through, lines: lines.filter(({ position }) => position > after) };
 }
-export type RoomLine = NonNullable<ReturnType<typeof roomLines>>["lines"][number];
+export type RoomLines = NonNullable<ReturnType<typeof roomLines>>;

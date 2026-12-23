@@ -754,11 +754,12 @@ a project ticket and need no provider argument. An outside issue is brought into
   `disconnect` is the one that changes the flow: it takes a connection out.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
   `summon` stays a word and `schedule` is a program in `/bin` ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
-- `disconnect @ci: passed -> @reviewer.check` removes that connection. Anybody with `use` on the room may type it, whoever
-  connected it. From the moment the project saved the line, the room chooses nothing more for the connection. What was
+- `disconnect @ci: passed -> @reviewer.check` removes that connection. Anybody who may start a job in the room may type it,
+  whoever connected it: that is `use` on the room, and in `/etc` and `/packs` no visitor has it. From the moment the project saved the line, the room chooses nothing more for the connection. What was
   chosen before keeps its fate ([3852](https://github.com/kamp-us/tea-fabrika/issues/3852)).
 - The line is found by its words, so it can still be removed when a step is gone. The newest one goes first. If its map or
   limit differs, fabsh says what differs and shows the line to copy. Typing the connection again starts a new one.
+- While the room is down the line is refused, and the person types it again. A line that waits always knows its connection.
 - `disconnect` alone lists what is connected, oldest first, each as the line that removes it. It works at a prompt and
   through `exec`, never in a `.fab` file.
 - The room says who connected and who disconnected each line. When somebody behind a connection loses `use`, it ends

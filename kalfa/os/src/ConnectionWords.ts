@@ -111,3 +111,6 @@ export const connected = (edge: Edge, rounds = 0) =>
 export const already = (edge: Edge, by: string) => `${by} already connected ${render(edge)}`;
 export const overlaps = (edge: Edge, by: string) =>
   `not connected · already connected as ${render(edge)}, by ${by}. That one stays.`;
+
+/** What a line hears while nothing can say which connection it means. It never waits without one: tried again, it could take a newer one. */
+export const unready = "not disconnected · the room is not ready. Type this again in a moment.";

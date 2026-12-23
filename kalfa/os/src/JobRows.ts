@@ -1,11 +1,11 @@
 import type { Sender } from "@kalfa/identity";
-import { EntryId, type Ledger, Position, type Transaction } from "@kalfa/ledger";
+import { EntryId, type Ledger, Position, type Prefix, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { type RoomLine, roomLines } from "./Disconnect.ts";
+import { type RoomLines, roomLines } from "./Disconnect.ts";
 import { gapRow, logBroken, tellStep, type Told } from "./ExportRows.ts";
 import { followWhole, type Picture } from "./Follow.ts";
 import { capture, permits, Revoked } from "./FollowLedger.ts";
@@ -104,23 +104,34 @@ export function jobRows(
       .pipe(Effect.mapError(unavailable));
     return Result.getOrUndefined(found);
   });
-  const linesAt = (flow: To, after: number) =>
-    ledger
-      .transaction((tx) => Result.try(() => roomLines(tx, computer, flow, after)))
-      .pipe(Effect.mapError(unavailable), Effect.map(Result.getOrElse(() => undefined)));
-  /** Leave out each line that names a job this reader may not see, as if it were not there. */
-  const mayRead = Effect.fnUntraced(function* (
-    lines: readonly RoomLine[],
+  /**
+   * The lines this reader may read, up to the first that cannot be decided now, and how far that is. The next request goes on from there. A line
+   * that names a job they may not see is left out, as if it were not there.
+   */
+  const decide = Effect.fnUntraced(function* (
+    { lines, through }: RoomLines,
     steps: ReadonlyMap<Id, Step>,
     read: Read,
   ) {
-    const asked = new Map<Id, boolean>();
-    for (const { id } of lines.flatMap(({ ends }) => ends)) {
-      if (asked.has(id)) continue;
-      const step = steps.get(id);
-      asked.set(id, !!step && !!(yield* launchedAs(step, read))?.allowed);
+    const asked = new Map<Id, boolean | undefined>();
+    const shown: RoomLines["lines"][number][] = [];
+    for (const line of lines.toSorted((a, b) => a.position - b.position)) {
+      const own = line.own && Equal.equals(line.starter, read.readers[0]);
+      const ends = own ? [] : line.ends;
+      for (const { id } of ends) {
+        const step = steps.get(id);
+        if (!asked.has(id)) asked.set(id, !!step && (yield* launchedAs(step, read))?.allowed);
+      }
+      const answers = ends.map(({ id }) => asked.get(id));
+      if (answers.includes(false)) continue;
+      if (answers.includes(undefined))
+        return {
+          shown: shown.filter((s) => s.position < line.position),
+          through: line.position - 1,
+        };
+      shown.push(line);
     }
-    return lines.filter(({ ends }) => ends.every(({ id }) => asked.get(id)));
+    return { shown, through };
   });
   /** The line for a job that waits for a missing version. The export's own check says who may read it. */
   const gapOf = Effect.fnUntraced(function* (step: Step, read: Read) {
@@ -187,7 +198,7 @@ export function jobRows(
         /** Proves the opened room again, then reads. A changed read fails here. */
         readonly proven: <A>(
           read: Read,
-          step: (tx: Transaction) => Result.Result<A, SendFailed>,
+          step: (tx: Transaction, prefix?: Prefix) => Result.Result<A, SendFailed>,
         ) => Effect.Effect<A, SendFailed, SendDoor>;
         /** Asked only when a row depends on it. */
         readonly membership: (
@@ -200,11 +211,13 @@ export function jobRows(
         strict,
       )(input).pipe(Effect.mapError((cause) => failure("invalid", cause)));
       const { read, history } = query;
-      const flows = new Map<Id, To>();
-      const started = yield* room.proven(read, (tx) =>
+      const places = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
+      // One read of the jobs and of what the room says, so no line names a job that is not here.
+      const { flows, started, said } = yield* room.proven(read, (tx, prefix) =>
         Result.try({
-          try: () =>
-            Result.getOrThrow(rows(tx, "os/steps")).flatMap((row) => {
+          try: () => {
+            const flows = new Map<Id, To>();
+            const started = Result.getOrThrow(rows(tx, "os/steps")).flatMap((row) => {
               const { to, result, senders } = stepDecision(row);
               if (to.room !== read.room || to.computer !== read.computer) return [];
               flows.set(to.id, to);
@@ -213,13 +226,20 @@ export function jobRows(
               const mine = Equal.equals(starter, read.readers[0]);
               const { id: key, position } = row;
               return [{ to: result.to, key, sender: senders[0], starter, mine, position }];
-            }),
+            });
+            // Records that cannot be read now say nothing, and are asked again from the same place.
+            const said = [...flows].map(([target, flow]) => {
+              const after = Number(places.get(target) ?? 0);
+              const lines = Result.try(() => roomLines(tx, computer, flow, after, prefix));
+              return { target, lines: Result.getOrUndefined(lines) };
+            });
+            return { flows, started, said };
+          },
           catch: unavailable,
         }),
       );
       // New jobs first, since there is an end to them. Then the jobs that had to wait for the last reply, so a busy
       // job never holds back the others.
-      const places = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
       const steps = new Map(started.map((step) => [step.to.id, step]));
       const turns = [
         ...started.map((step) => step.to.id).filter((target) => !places.has(target)),
@@ -232,18 +252,15 @@ export function jobRows(
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
       // The room's own lines. Its flow has a place of its own beside the jobs: how far the project's order was read for it.
-      for (const [target, flow] of flows) {
+      for (const { target, lines } of said) {
         const after = places.get(target);
-        const seen = yield* linesAt(flow, Number(after ?? 0));
-        const lines = seen && (yield* mayRead(seen.lines, steps, read));
-        // Records that cannot be read now say nothing, and are asked again from the same place.
-        if (lines)
-          for (const { starter, name, ends: _, ...line } of lines)
-            found.push({
-              row: { ...line, source: target, job: { id: target, name, starter: starter.id } },
-              mine: Equal.equals(starter, read.readers[0]),
-            });
-        const next = lines ? Program.DeliveryId.make(String(seen.through)) : after;
+        const seen = lines && (yield* decide(lines, steps, read));
+        for (const { starter, name, ends: _, own: _own, ...line } of seen?.shown ?? [])
+          found.push({
+            row: { ...line, source: target, job: { id: target, name, starter: starter.id } },
+            mine: Equal.equals(starter, read.readers[0]),
+          });
+        const next = seen ? Program.DeliveryId.make(String(seen.through)) : after;
         if (next) jobs.push({ target, after: next });
       }
       for (const target of turns) {

@@ -27,6 +27,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
+import { unready } from "./ConnectionWords.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
@@ -769,19 +770,16 @@ export function fabsh(
         }
         if (node._tag === "disconnect") {
           if (!admission.rooms) return refuse("unsupported", node.range);
-          yield* tree.check(read.room, "use");
-          // A line that waited is tried again under its own id. It removes what it named the first time, whatever was typed since.
-          let work = waiting.get(line.id);
-          if (!work) {
-            const found = yield* admission.rooms.disconnecting(read.room, node.edge);
-            if (!found) return { _tag: "pending" } as const;
-            if ("said" in found)
-              return { _tag: "canceled", id: "disconnect:" + line.id, text: found.said } as const;
-            if ("fault" in found) return refuse(found.fault, node.range, found.text);
-            const message = { _tag: "disconnect", connection: found.connection };
-            const none = { selections: [], endpoints: [] };
-            work = Work.make({ range: node.range, message, room: read, ...none });
-          }
+          // The right that admission asks for every line to a room's flow.
+          yield* tree.run(read.room);
+          const found = yield* admission.rooms.disconnecting(read.room, node.edge);
+          if (!found) return { _tag: "pending" } as const;
+          if ("said" in found)
+            return { _tag: "canceled", id: "disconnect:" + line.id, text: found.said } as const;
+          if ("fault" in found) return refuse(found.fault, node.range, found.text);
+          const message = { _tag: "disconnect", connection: found.connection };
+          const none = { selections: [], endpoints: [] };
+          const work = Work.make({ range: node.range, message, room: read, ...none });
           return yield* dispatch(line, work, true);
         }
         const endpoints = new Map<string, Binding>();
@@ -955,6 +953,12 @@ export function fabsh(
                 ? refuse("invalid", node?.range ?? { start: 0, end: line.source.length })
                 : trouble(cause, node?.range ?? { start: 0, end: line.source.length }),
           ),
+        ),
+        // Whatever the project could not answer, on this computer or from a laptop.
+        Effect.map((answer) =>
+          node?._tag === "disconnect" && answer._tag === "pending"
+            ? refuse("waiting", node.range, unready)
+            : answer,
         ),
         Effect.tap((answer) =>
           Effect.sync(() => {
