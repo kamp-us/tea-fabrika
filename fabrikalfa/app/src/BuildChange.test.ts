@@ -29,7 +29,7 @@ import { Digest } from "effect/crypto";
 import * as FileSystem from "effect/FileSystem";
 
 import { database, mounted, place, project } from "./CI.test-support.ts";
-import { borrowed, build_change } from "./Land.test-support.ts";
+import { borrowed } from "./Land.test-support.ts";
 
 const programs = {
   changerequest,
@@ -136,8 +136,13 @@ it.effect(
           "/packs/fabrika/changerequest",
           "/packs/fabrika/work/check_push",
         ]);
-        // `land` is built on these, and its laws run with the second.
-        expect(shapeOf(builder.declaration)).toEqual(shapeOf(build_change));
+        // `land` and `build` are built on these.
+        expect(shapeOf(builder.declaration)).toEqual({
+          args: ["ticket", "by", "reviewMaxAge"],
+          inputs: ["write", "fix"],
+          events: ["pushed", "stuck"],
+          outputs: [],
+        });
         const build = yield* prepare(BUILD);
         expect(build.children.map(({ registration }) => registration)).toEqual([
           "/packs/fabrika/work/pickup",

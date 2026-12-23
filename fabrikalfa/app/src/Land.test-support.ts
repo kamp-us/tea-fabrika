@@ -3,14 +3,20 @@ import { fileURLToPath } from "node:url";
 // The decided `land` script on a real project file, with the real scripts under it and a start file that plays `@config`. A stand-in for each
 // program writes down every request it gets, and says an event when the law tells it to. So this shows nothing of what a build or a review does.
 import { source } from "@kalfa/fabrika";
+import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import * as assign_ticket from "@kalfa/fabrika/tickets/assign_ticket";
 import * as read_ticket from "@kalfa/fabrika/tickets/read_ticket";
+import * as check_plan from "@kalfa/fabrika/work/check_plan";
+import * as check_push from "@kalfa/fabrika/work/check_push";
+import * as edit from "@kalfa/fabrika/work/edit";
 import * as plan_work from "@kalfa/fabrika/work/plan_work";
+import * as push from "@kalfa/fabrika/work/push";
 import * as read_change_request from "@kalfa/fabrika/work/read_change_request";
 import * as reserve from "@kalfa/fabrika/work/reserve";
+import * as verify from "@kalfa/fabrika/work/verify";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Answers, PackRefused, Script, SendDoor, Tree } from "@kalfa/os";
@@ -24,30 +30,16 @@ import * as config from "@kampus/etc/config";
 import { Context, Duration, Effect, FileSystem, Layer, Schema } from "effect";
 
 import { computer, database, mounted, place, project, type Target } from "./CI.test-support.ts";
-import { type Life, stage, standIn, type StartFile } from "./ScriptStage.test-support.ts";
+import {
+  type Life,
+  type Said,
+  stage,
+  standIn,
+  type StartFile,
+} from "./ScriptStage.test-support.ts";
 
 const ROOM = "/packs/fabrika";
-const { brief, plan } = plan_work.declaration.events.ready.fields;
-/** The interface that ticket 3833 decided for `build_change`, as a stand-in. Law B1 of that ticket holds the real script to it. */
-export const build_change = Program.make("build_change", {
-  args: {
-    ticket: Program.PositiveInt,
-    by: Program.ActorName,
-    reviewMaxAge: review.declaration.args.reviewMaxAge,
-  },
-  inputs: {
-    write: Schema.Struct({ brief, plan }).annotate({ actions: [] }),
-    fix: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }),
-  },
-  events: {
-    pushed: Schema.Struct({ commit: Program.CommitId }),
-    stuck: Schema.Struct({ why: Schema.String }),
-  },
-  outputs: {},
-  startup: { actions: [] },
-  needs: [],
-});
-
+const BUILDER = ROOM + "/work/build_change";
 interface Part {
   readonly room: string;
   readonly from: Program.Declaration;
@@ -60,11 +52,20 @@ const parts = {
   owner: { room: "tickets/", from: assign_ticket.declaration, at: [0, 1] },
   change: { room: "work/", from: read_change_request.declaration, at: [0, 2] },
   planner: { room: "work/", from: plan_work.declaration, at: [0, 3, 0] },
-  builder: { room: "work/", from: build_change, at: [1] },
+  /** The paid builder, the first step of `build_change`. */
+  builder: { room: "work/", from: edit.declaration, at: [1, 0] },
   ci: { room: "", from: ci.declaration, at: [2, 0] },
   review: { room: "", from: review.declaration, at: [2, 1] },
   deliver: { room: "", from: deliver.declaration, at: [2, 2] },
 } satisfies Record<string, Part>;
+/** `check_plan` is a step of `build` alone. The others are what `build_change` does after an edit, and each answers by itself. */
+const beside: readonly Pick<Part, "room" | "from">[] = [
+  { room: "work/", from: check_plan.declaration },
+  { room: "work/", from: verify.declaration },
+  { room: "work/", from: push.declaration },
+  { room: "", from: changerequest.declaration },
+  { room: "work/", from: check_push.declaration },
+];
 /** `after` is the last check, the `ci` that `check_after_land` starts for itself. */
 export type Step = keyof typeof parts | "after";
 /** The way from a typed script down to its `land`, and to its last check if it has one. */
@@ -83,7 +84,9 @@ const scripts = [
   "work/prepare_change.fab",
   "work/pickup.fab",
   "work/plan.fab",
+  "work/build_change.fab",
   "work/finish_change.fab",
+  "build.fab",
 ];
 
 /** `c1`, `c2` and so on are commits of the change, each newer than the one before. `m1` is the merge. */
@@ -100,7 +103,7 @@ const Given = Schema.Struct({
   by: Schema.optionalKey(Program.ActorName),
   reviewMaxAge: Schema.optionalKey(review.declaration.args.reviewMaxAge),
 });
-/** One request in words: `review.check c1 by @scout`, or `build_change.fix by @forge: the notes`. */
+/** One request in words: `review.check c1 by @scout`, or `edit.fix by @forge: the notes`. */
 const inWords = (program: string, input: string, body: unknown, args: unknown) => {
   const { commit, notes } = Schema.decodeUnknownSync(Body)(body);
   const { by } = Schema.decodeUnknownSync(Given)(args ?? {});
@@ -111,6 +114,47 @@ const inWords = (program: string, input: string, body: unknown, args: unknown) =
     (notes === undefined ? "" : ": " + notes)
   );
 };
+
+/** An edit of the builder that leaves these commits, oldest first, as `edit` says it. */
+const editOf = (commits: readonly Commit[]) => ({
+  made: 1,
+  edit: {
+    job: "job",
+    turn: "turn of " + commits.at(-1),
+    request: "request for " + commits.at(-1),
+    parent: "b".repeat(40),
+    commits: commits.map((commit) => ({ commit: idOf(commit), tree: "tree of " + commit })),
+    tree: "tree of " + commits.at(-1),
+  },
+});
+/** What the programs between an edit and its receipt answer when nothing is wrong, by program and input. The first edit opens the change. */
+const good: Record<string, (body: never, id: string) => Said> = {
+  "verify.check": ({ edit }: { edit: edit.Edit }, id) => ["verified", { edit, check: id }],
+  "push.submit": ({ edit: { job, turn, parent, commits } }: { edit: edit.Edit }) => {
+    const [last, before] = commits.toReversed();
+    const from = { job, turn, commits: [last!.commit] };
+    return before
+      ? ["push", { ...from, parent: before.commit }]
+      : ["propose", { ...from, base: parent }];
+  },
+  "changerequest.propose": (body, id) => published(body, id),
+  "changerequest.push": (body, id) => published(body, id),
+  "check_push.pushed": ({ commit }: { commit: string }) => ["pushed", { commit }],
+};
+const published = (
+  { job, turn, commits }: { job: string; turn: string; commits: readonly string[] },
+  request: string,
+): Said => [
+  "pushed",
+  {
+    repository: "example/app",
+    change: 1,
+    patchSet: 1,
+    commit: commits.at(-1),
+    asker: { job, turn, request },
+    account: "example",
+  },
+];
 
 const age = ProgramVersion.make("c".repeat(64));
 /** What a project's own `/etc/config` brings to its installation and to the scripts that borrow it. */
@@ -172,12 +216,15 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
   /** How many minutes old a review may be, as each program that got a request was told. */
   const reviewAges: Record<string, number> = {};
   const pack = yield* assemble("fabrika", [
-    ...Object.values<Part>(parts).map(({ room, from }, n) => {
-      const version = ProgramVersion.make(String(n + 1).repeat(64));
+    ...[...Object.values<Part>(parts), ...beside].map(({ room, from }, n) => {
+      const version = ProgramVersion.make((n + 1).toString(16).padStart(64, "0"));
       const program = standIn(from, (id, input, body, args) => {
-        calls.set(id, inWords(from.name, input, body, args));
         const { reviewMaxAge } = Schema.decodeUnknownSync(Given)(args ?? {});
         if (reviewMaxAge) reviewAges[from.name] = Duration.toMinutes(reviewMaxAge);
+        const answer = good[`${from.name}.${input}`];
+        if (answer) return answer(body as never, id);
+        calls.set(id, inWords(from.name, input, body, args));
+        return undefined;
       });
       const load = Effect.succeed({ ...program, version });
       return { path: `${room}${from.name}.fab.ts`, version, load };
@@ -200,7 +247,8 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
   const { open } = yield* stage(
     file,
     pack,
-    [registration],
+    // A second job of the builder is typed too.
+    [registration, BUILDER],
     // No real host says yet who pays for a turn, so in a real project nobody can answer `land` before ticket 4335. Here one does.
     () =>
       Effect.succeed({
@@ -213,6 +261,14 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
   );
   let sent = 0;
   let isNamed = false;
+  /** One builder leaves an edit whose last commit is this one, and its `build_change` takes it to the receipt. */
+  const edits = Effect.fnUntraced(function* (
+    life: Life,
+    builder: typeof Target.Type,
+    commits: readonly Commit[],
+  ) {
+    yield* life.send(builder, "sent-" + ++sent, { _tag: "say_edited", data: editOf(commits) });
+  });
   return {
     /** Opens the project. The first time it also names the builder and the reviewer, beside the stage's own `@scribe`. */
     open: Effect.gen(function* () {
@@ -236,13 +292,16 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
     /** A second builder in the same project, which works on another ticket. */
     otherBuilder: (life: Life) =>
       life.start(
-        ROOM + "/work/build_change",
+        BUILDER,
         "build_change --ticket 8 --by @forge --reviewMaxAge 5min as other",
         "other",
       ),
+    /** That builder says it pushed these commits. */
+    otherPushes: (life: Life, other: typeof Target.Type, commits: readonly Commit[]) =>
+      Effect.flatMap(life.stepOf(other, 0), (editor) => edits(life, editor, commits)),
     /** What a person types to give these notes to `t7`, the job of ticket 7. */
     fix: (notes: string) => `@t7 fix --notes "${notes}"`,
-    /** One of its programs says an event. */
+    /** One of its programs says an event. `pushed` of the builder is an edit up to that commit, which the real `build_change` takes to it. */
     say: Effect.fnUntraced(function* (
       life: Life,
       job: typeof Target.Type,
@@ -254,6 +313,11 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       if (!way) return yield* Effect.die(`${script} has no step ${step}`);
       let program = job;
       for (const slot of way) program = yield* life.stepOf(program, slot);
+      if (step === "builder" && event === "pushed") {
+        const last = Number(nameOf(Schema.decodeUnknownSync(Body)(data).commit!).slice(1));
+        const line = Array.from({ length: last }, (_, n): Commit => `c${n + 1}`);
+        return yield* edits(life, program, line);
+      }
       yield* life.send(program, "sent-" + ++sent, { _tag: "say_" + event, data });
     }),
   };

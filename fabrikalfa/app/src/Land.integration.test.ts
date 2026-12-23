@@ -67,15 +67,15 @@ const found = (state: "open" | "queued" | "merged", next: string): readonly Beat
 const written: readonly Beat[] = [
   ...pickedUp,
   [["change", "absent", { brief }], "plan_work.check by @scribe"],
-  [["planner", "ready", { brief, plan }], "build_change.write by @forge"],
+  [["planner", "ready", { brief, plan }], "edit.write by @forge"],
 ];
-const fixes = (notes: string) => "build_change.fix by @forge: " + notes;
+const fixes = (notes: string) => "edit.fix by @forge: " + notes;
 const isPushed = (commit: Commit): Beat => [
   ["builder", "pushed", about(commit)],
   "ci.check " + commit,
 ];
 const isStuck = (why: string, then?: string): Beat => [["builder", "stuck", { why }], then];
-const retried = isStuck("the turn was cut off", fixes("the turn was cut off"));
+const retried = isStuck("cut", fixes("cut"));
 const passed = (commit: Commit): Beat => [
   ["ci", "passed", about(commit)],
   `review.check ${commit} by @scout`,
@@ -246,7 +246,7 @@ it.effect(
           const life = yield* f.open;
           const job = yield* f.start(life);
           yield* player(f).play(life, job, [...written, ...checked("c1")]);
-          expect(f.reviewAges).toEqual({ build_change: 5, review: 5 });
+          expect(f.reviewAges).toEqual({ push: 5, review: 5 });
         }),
       ),
     ),
@@ -288,7 +288,7 @@ it.effect("L2b scenario: only its own builder's receipt moves a job", () =>
         const job = yield* f.start(life);
         yield* play(life, job, written);
         const other = yield* f.otherBuilder(life);
-        yield* life.send(other, "foreign", { _tag: "say_pushed", data: about("c9") });
+        yield* f.otherPushes(life, other, ["c9"]);
         yield* passes(60);
         expect(yield* life.said("/packs/fabrika/work/build_change", other)).toMatchObject([
           { _tag: "event", name: "pushed", data: about("c9") },
@@ -322,17 +322,17 @@ const waitsForAnswer: readonly Beat[] = [
 const limits: readonly Row[] = [
   {
     what: "L3a scenario: stuck twice gets one retry",
-    beats: [...written, retried, isStuck("again")],
+    beats: [...written, retried, isStuck("tests")],
     told: stopped,
   },
   {
     what: "L3a scenario: a push and a failed check between do not give the retry back",
-    beats: [...written, retried, isPushed("c1"), failed, isStuck("again")],
+    beats: [...written, retried, isPushed("c1"), failed, isStuck("tests")],
     told: stopped,
   },
   {
     what: "L3a scenario: a review round between does not give the retry back",
-    beats: [...written, retried, ...checked("c1"), changes("c1"), isStuck("again")],
+    beats: [...written, retried, ...checked("c1"), changes("c1"), isStuck("tests")],
     told: stopped,
   },
   {
@@ -341,8 +341,8 @@ const limits: readonly Row[] = [
     beats: [
       ...found("open", "ci.observe c1"),
       failed,
-      isStuck("there is no edit to fix yet", fixes("there is no edit to fix yet")),
-      isStuck("there is no edit to fix yet"),
+      isStuck("nothing", fixes("nothing")),
+      isStuck("nothing"),
     ],
     told: stopped,
   },
@@ -412,8 +412,8 @@ const spent = (f: Desk) => {
   const count = (request: string) =>
     f.calls().filter((call) => call.split(" ", 1)[0] === request).length;
   return {
-    write: count("build_change.write"),
-    fix: count("build_change.fix"),
+    write: count("edit.write"),
+    fix: count("edit.fix"),
     review: count("review.check"),
     ci: count("ci.check"),
     ready: count("deliver.ready"),
