@@ -10,6 +10,7 @@ import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, statuses } from "./ProjectStart.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
+import { installation } from "./Versions.ts";
 
 /** Every run goes through every fault, so a few are enough. */
 const each = { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } };
@@ -215,6 +216,93 @@ it.effect.prop(
         }),
       );
     }
+  }, Effect.scoped),
+  each,
+);
+
+/** One change to a row that says which version of a program was here. None of them reads as such a row any more. */
+const unread: Readonly<Record<string, (body: Body) => Schema.Json>> = {
+  "nothing in it": () => null,
+  "no program": Record.remove("registration"),
+  "no version": Record.remove("version"),
+  "a version that is no digest": (body) => ({ ...body, version: "7" }),
+  "another kind of row": (body) => ({ ...body, _tag: "code.none" }),
+};
+// Plants: skip the row; hold the room alone; read these rows when no line needs them.
+it.effect.prop(
+  "SJ5 property: while a line waits for a version that is not here, a bad row in the history of what was here refuses the open and answers nothing, and with no such line the project opens",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const f = yield* lab(draw, { names: ["board", "ci"] });
+    const gone = (yield* f.another(["board"], [])).installation;
+    const lines = ["summon board as good"];
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const p = yield* f.open();
+        yield* p.deploy(f.file("one", lines));
+        yield* p.job("ci", "late");
+      }),
+    );
+    const all = yield* f.history(f.ledger);
+    const mail = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
+    const accepted = all.find((row) => row.stream === "os/sends" && row.position > mail.position)!;
+    const ledger = yield* f.cut(f.ledger, accepted.position);
+    const loads = (yield* read(ledger, "os/code")).filter((row) => row.type === "code.loaded");
+    const own = loads.find((row) => (row.body as Body)["registration"] === "/packs/sample/ci")!;
+    /** The row of the version that is missing, and one of another program. */
+    const damage = [own, loads.find((row) => row !== own)!].flatMap(({ id }) =>
+      Object.entries(unread).map(([kind, edit]) => {
+        const met: Ledger["Service"] = {
+          ...ledger,
+          read: (...args) =>
+            Stream.map(ledger.read(...args), (row) =>
+              row.stream === "os/code" && row.id === id
+                ? { ...row, body: edit(row.body as Body) }
+                : row,
+            ),
+        };
+        return { kind, met };
+      }),
+    );
+    /** Every row but the list of what is installed, which each open writes before it reads the jobs. */
+    const saved = Effect.map(f.history(ledger), (rows: Entry[]) =>
+      rows.filter((row) => row.type !== "code.loaded"),
+    );
+    const answers = Effect.map(read(ledger, "os/steps"), (rows) =>
+      rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
+    );
+    const before = yield* saved;
+    for (const { kind, met } of damage) {
+      const open = Effect.andThen(
+        f.open([f.guest], met, false, gone),
+        Effect.repeat(Effect.yieldNow, { times: 100 }),
+      );
+      const opened = yield* Effect.exit(Effect.scoped(open));
+      expect(yield* answers, kind).toEqual([]);
+      expect(yield* saved, kind).toEqual(before);
+      expect(yield* Effect.flip(opened), kind).toMatchObject({
+        _tag: "StartupFailed",
+        reason: "history",
+      });
+    }
+    const { inspect } = installation(gone.programs, gone.versions);
+    expect(yield* Effect.flip(inspect(damage[0]!.met))).toMatchObject({ reason: "history" });
+    // The version is back, so the line starts. After that its job names the version itself, here or not.
+    for (const build of [undefined, gone])
+      for (const [n, { kind, met }] of damage.entries()) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* f.open([f.guest], met, false, build);
+            const reports = statuses(yield* p.deploy(f.file((build ? "gone" : "back") + n, lines)));
+            expect(reports.get(nameOf("good")), kind).toMatchObject({ status: "running" });
+            expect(p.rooms.installed.unreadable()).toEqual([]);
+            yield* Effect.repeat(Effect.andThen(Effect.yieldNow, answers), {
+              until: (found) => found.length > 0,
+            });
+            expect(yield* answers, kind).toEqual(["started"]);
+          }),
+        );
+      }
   }, Effect.scoped),
   each,
 );
