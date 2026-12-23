@@ -1,7 +1,8 @@
 // A program typed by its name in a project room: what the room asks before it starts one that needs a service of the project. One project in
 // memory, with its real rooms, guard and start file.
 import { expect, it } from "@effect/vitest";
-import { Process, Program } from "@kalfa/program";
+import { EntryId } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -43,7 +44,8 @@ const contractOf = (role: string) => ({
 type Provided = Program.Provider<ReturnType<typeof contractOf>>;
 /** The same need of a program, with its own service for each state and place in the list. */
 const needOf = ({ has }: Pick<Asked, "has">, at: number) => {
-  const role = `${has} ${at}`;
+  // The start file looks for a process named after the role, so a role is a name here.
+  const role = `${has.replaceAll(" ", "-")}-${at}`;
   return {
     service: Context.Service<Services, Provided>("test/rooms/" + role),
     contract: contractOf(role),
@@ -207,6 +209,80 @@ it.effect.prop(
       names.map((_, at) => words.denied("r" + (at + 1))),
     );
     expect(yield* saved).toBe(joined);
+  }, Effect.scoped),
+  depth,
+);
+
+const needs = Arbitrary.schema(
+  Schema.Array(Schema.Struct({ has: Schema.Literals(states), later: Schema.Boolean })).check(
+    Schema.isMaxLength(2),
+  ),
+);
+// Plants: leave the check out of the prompt; answer from what the program would be given, or only from the services and not their parts.
+it.effect.prop(
+  "N1 property: a room starts exactly the programs that the start file starts, and says which service the project lacks for the others, saves nothing for them and takes the next line",
+  { ...draws, drawn: needs },
+  Effect.fnUntraced(function* ({ drawn, ...draw }) {
+    const programs: Record<string, readonly Asked[]> = { none: [], drawn };
+    // One program for each state, and one that has it as its second need.
+    for (const [at, has] of states.entries()) {
+      programs["one" + "abcd"[at]!] = [{ has, later: draw.order }];
+      programs["two" + "abcd"[at]!] = [
+        { has: "supplied", later: !draw.order },
+        { has, later: draw.order },
+      ];
+    }
+    const { f, names, calls } = yield* project(draw, programs);
+    const p = yield* f.open([f.host]);
+    const reports = statuses(
+      yield* p.deploy({
+        request: EntryId.make("all"),
+        deploy: "all",
+        source: [
+          `from ${root} use ${names.join(", ")}`,
+          ...names.map((name) => `summon ${name} as ${name}`),
+        ].join("\n"),
+      }),
+    );
+    const type = yield* p.typist("/public");
+    for (const name of names) yield* type(`from ${root} use ${name}`);
+    const rows = Effect.map(f.history(f.ledger), (all) => all.length);
+    /** Each supplied service of a job is called once it is asked for, so the job has them all. */
+    const works = Effect.fnUntraced(function* (to: Parameters<typeof p.work>[0], name: string) {
+      yield* p.work(to, 1, "work-" + to.id);
+      const roles = programs[name]!.map((need, at) => needOf(need, at).contract.role).toSorted();
+      const called = () =>
+        calls
+          .filter(({ by }) => by === to.id)
+          .map(({ role }) => role)
+          .toSorted();
+      yield* Effect.repeat(TestClock.adjust(1), { until: () => called().length >= roles.length });
+      expect(called(), name).toEqual(roles);
+    });
+    const roleOf = (name: string, at: number) =>
+      JSON.stringify(needOf(programs[name]![at]!, at).contract.role);
+    for (const [index, name] of names.entries()) {
+      const at = programs[name]!.findIndex(({ has }) => has !== "supplied");
+      const before = yield* rows;
+      const report = reports.get(nameOf(name))!;
+      expect(report, name).toMatchObject(
+        at < 0
+          ? { status: "started" }
+          : { status: "refused", reason: expect.stringContaining(roleOf(name, at)) },
+      );
+      if (at < 0) {
+        yield* works({ ...report.actual!, name: nameOf(name) }, name);
+        yield* works(yield* p.job(name, "job" + index), name);
+        continue;
+      }
+      const reply = yield* type(`${name} as job${index}`);
+      expect(reply, name).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: expect.stringContaining(roleOf(name, at)) },
+      });
+      expect(yield* rows, name).toBe(before);
+      yield* works(yield* p.job("none", "next" + index), "none");
+    }
   }, Effect.scoped),
   depth,
 );
