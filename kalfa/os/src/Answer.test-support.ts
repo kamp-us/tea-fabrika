@@ -607,6 +607,25 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       yield* tick;
     }
   });
+  /** The room beside the job, as one person types into it. Each line waits for the room's answer to it. */
+  const beside = Effect.fnUntraced(function* (programs: string) {
+    const prompt = yield* ada.prompt;
+    yield* prompt.line("from /packs/sample use " + programs);
+    const [, flow] = to.name.split("/");
+    const line = Effect.fnUntraced(function* (text: string) {
+      const stream = text.startsWith("@") ? "os/connections/" + flow : "os/steps";
+      const count = Effect.map(read(f.ledger, stream), (rows) => rows.length);
+      const before = yield* count;
+      expect((yield* prompt.line(text))._tag, text).toBe("accepted");
+      yield* settle(count, (now) => now > before, text);
+    });
+    const end = Effect.fnUntraced(function* (alias: string) {
+      const job = yield* rooms.local(room, alias);
+      expect((yield* prompt.line(`@${alias} end`))._tag).toBe("accepted");
+      yield* settle(released(job!.to), Boolean, "the end of " + alias);
+    });
+    return { line, end };
+  });
   return {
     ...f,
     ada,
@@ -635,6 +654,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     serve,
     unserve,
     between,
+    beside,
     device,
     /** Stop every job, as a host that goes away does. */
     close: Effect.suspend(() => Scope.close(scope, Exit.void)),

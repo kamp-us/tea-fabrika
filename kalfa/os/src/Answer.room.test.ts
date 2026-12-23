@@ -1,0 +1,118 @@
+import { expect, it } from "@effect/vitest";
+import { Process, Program } from "@kalfa/program";
+import { Effect, Schema } from "effect";
+
+import { answers, asks, costs } from "./Answer.test-support.ts";
+import { native, version } from "./Pack.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const commit = Schema.Struct({ commit: Schema.String });
+const none = Schema.Struct({});
+/** A step of the room beside the job: it is paid, says so, and can end. */
+const payer = (() => {
+  const declaration = Program.make("payer", {
+    args: {},
+    inputs: {
+      go: commit.annotate({ actions: ["turn"], description: "Start a paid turn." }),
+      note: commit.annotate({ actions: ["note"], description: "Write to a file." }),
+      end: none.annotate({ actions: [] }),
+    },
+    events: { paid: commit },
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      go: (data) => Program.emit(declaration, "paid", data),
+      note: () => Effect.void,
+      end: () => Process.finish,
+    },
+  });
+  return native("payer", { declaration, implementation }, version(12));
+})();
+const file = asks.replace("use build, verify, deliver", "use build, verify, deliver, payer, box");
+/** A script of the room with a paid step of its own. It passes the word of that step on. */
+const box = `from . use payer
+inputs go deep.go
+payer as deep
+@deep: paid -> told`;
+const fix = '@t7 fix --notes "rename the flag"';
+
+it.effect.prop(
+  "Q5 the question also names what its answer reaches through the connections of its room, and asks again when one comes or goes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const book = costs({ payer: "ada", amount: 20 });
+      const f = yield* answers(draw, {
+        files: { land: file, box },
+        extra: [payer],
+        authority: book.authority,
+      });
+      const { ada, noor, to } = f;
+      yield* f.add("public", "vault", "vault", "own");
+      yield* f.setup("vault");
+      const { line, end } = yield* f.beside("payer, box");
+      for (const alias of ["one", "two", "three"]) yield* line("payer as " + alias);
+      yield* line("box as inner");
+      yield* f.report(to, 1, "failed", "c4");
+      const alone = yield* ada.question(fix);
+      const own = ["builder may push a commit.", "deliver may queue this commit for merge."];
+      expect(alone.details.slice(3)).toEqual(own);
+      /** The person read `before`. Something in the room changed since, so their Enter shows `details` and sends nothing. */
+      const again = Effect.fnUntraced(function* (before: { id: string }, details: string[]) {
+        const reply = yield* ada.answer(fix, before.id);
+        expect(reply._tag).toBe("confirmationRequired");
+        const shown = yield* ada.question(fix);
+        expect(reply).toEqual({ _tag: "confirmationRequired", question: shown });
+        expect(shown.id).not.toBe(before.id);
+        expect(shown.details.slice(3)).toEqual(details);
+        return shown;
+      });
+      // No answer to this question leads to a check, so what follows one is not shown.
+      yield* line("@t7: changed -> @three.go { commit: commit }");
+      expect(yield* ada.question(fix)).toEqual(alone);
+      const paid = ["ada pays · $20", ...own, "one may start a paid turn."];
+      yield* line("@t7: done -> @one.go");
+      const first = yield* again(alone, paid);
+      // A connected step says a word that another connection hears, up to a limit.
+      yield* line("@one: paid -> @two.note max 2 then -> @one.note");
+      const second = yield* again(first, [
+        ...paid,
+        "two may write to a file.",
+        "one may write to a file.",
+        "After one paid: up to 2 more tries without asking.",
+      ]);
+      // One more line to a step that it reached already changes no word.
+      yield* line("@t7: ended -> @two.note { commit: reason }");
+      const third = yield* again(second, second.details.slice(3));
+      // A script of the room goes on inside itself, and says what it hears there back to the room.
+      yield* line("@one: paid -> @inner.go");
+      yield* line("@inner: told -> @three.note");
+      const deep = yield* ada.question(fix);
+      expect(new Set(deep.details.slice(3))).toEqual(
+        new Set([
+          ...third.details.slice(3),
+          "deep may start a paid turn.",
+          "three may write to a file.",
+        ]),
+      );
+      book.set({ payer: "ada", amount: 20, room: "vault" });
+      expect((yield* noor.question(fix)).details).toEqual([
+        "This answer can do something you may not see, so you cannot give it.",
+      ]);
+      book.set(undefined);
+      expect((yield* ada.question(fix)).details.slice(3)).toEqual([
+        "The payer and cost are not available yet, so @t7 fix cannot be answered.",
+      ]);
+      book.set({ payer: "ada", amount: 20 });
+      yield* end("one");
+      const last = yield* again(deep, own);
+      expect(yield* f.rows).toEqual([]);
+      expect((yield* ada.answer(fix, last.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
