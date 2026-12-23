@@ -187,6 +187,7 @@ export const readFiles = Effect.fnUntraced(function* <A extends Compiled>(
   const root = path.resolve(yield* path.fromFileUrl(source).pipe(Effect.mapError(input)));
   const pending = [root];
   const entries: Array<{ readonly path: string } & (A | { readonly bytes: Uint8Array })> = [];
+  const documents: Array<{ readonly path: string; readonly bytes: Uint8Array }> = [];
   for (const directory of pending) {
     const stat = yield* fs.lstat(directory).pipe(Effect.mapError(input));
     if (stat.type !== "Directory") return yield* invalid();
@@ -202,7 +203,8 @@ export const readFiles = Effect.fnUntraced(function* <A extends Compiled>(
         continue;
       }
       if (info.type === "SymbolicLink") return yield* invalid();
-      if (!suffix.test(child.name)) continue;
+      const isDocument = child.name.endsWith(".md");
+      if (!isDocument && !suffix.test(child.name)) continue;
       if (info.type !== "File") return yield* invalid();
       const relative = path.relative(root, file).split(path.sep).join("/");
       if (child.name.endsWith(".fab.ts")) {
@@ -210,13 +212,13 @@ export const readFiles = Effect.fnUntraced(function* <A extends Compiled>(
         yield* reserve(compiled);
         entries.push({ ...compiled, path: relative });
       } else
-        entries.push({
+        (isDocument ? documents : entries).push({
           path: relative,
           bytes: yield* fs.readFile(file).pipe(Effect.mapError(input)),
         });
     }
   }
-  return { name: path.basename(root), files: entries };
+  return { name: path.basename(root), files: entries, documents };
 });
 export const readPack = (source: URL, compile: Compile<Omit<Native, "path"> & Compiled>) =>
   Effect.flatMap(readFiles(source, compile), ({ name, files }) => assemble(name, files));

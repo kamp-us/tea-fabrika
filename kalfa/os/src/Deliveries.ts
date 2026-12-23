@@ -297,6 +297,7 @@ const send = Effect.fnUntraced(function* (
     onFailure: Match.valueTags({
       NotReady: clear,
       AlreadyQueued: clear,
+      EntryWithdrawn: clear,
       ChangeRequestEnded: clear,
       HostRefused: alone,
       NoSuchChangeRequest: alone,

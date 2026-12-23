@@ -36,6 +36,7 @@ import { turnFor } from "./AgentTurns.ts";
 import type { buildPacks } from "./Packs.ts";
 import { sameBrief } from "./Plans.ts";
 import { isWithin } from "./Reservations.ts";
+import { noBrief, type RoleBriefs, Version } from "./RoleBriefs.ts";
 import type { Home } from "./SessionFill.ts";
 import {
   type Checked,
@@ -128,6 +129,8 @@ interface Options<E> {
   readonly tickets: Pick<ReturnType<typeof tracker>, "current" | "files">;
   /** The branch each job starts from. */
   readonly target: Parameters<Files["pin"]>[1];
+  /** The role briefs of this build. A job takes them at its first step. */
+  readonly briefs: RoleBriefs;
   readonly rules: ReturnType<typeof rulesOf>;
   /** The values of `EditSettings`, but the tests, which are in the rules. */
   readonly limit: Worktree.Limit & { readonly commits: number };
@@ -191,6 +194,8 @@ const Row = Schema.TaggedUnion({
     /** Of the paid turn. */
     reference: Schema.NonEmptyString,
     parent: CommitId,
+    /** What the session was asked for with, so that a repeat after a restart asks to be paid for the same. */
+    roleBrief: Version,
   },
   /**
    * The project took the ask to be paid for. No prompt is sent before this row: the project takes no report of a turn it does not know, so such a
@@ -317,7 +322,7 @@ interface Installed {
 
 /** The work behind both programs, on one desk. It goes on from the saved rows, so a crash costs a second look and no second turn. */
 export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
-  const { project, computer, builders, tickets, target, rules, limit, tries, pause, poll } =
+  const { project, computer, builders, tickets, target, briefs, rules, limit, tries, pause, poll } =
     options;
   const hosts = yield* Effect.context<
     Repository.Repository | FileSystem.FileSystem | Digest.Digest | BranchHosts
@@ -399,17 +404,19 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       if (earlier) return earlier;
       const { agent, origin } = yield* builders.find(args.by, job);
       const text = promptOf(input, rules.text);
-      const { parent, reference } = yield* Effect.gen(function* () {
+      const { parent, roleBrief, reference } = yield* Effect.gen(function* () {
+        const outermost = yield* desk.jobOf(bound);
+        const { version: roleBrief } = yield* files.brief(outermost, "builder", briefs);
         // One commit for the outermost job, so every edit of it stands on the same one.
-        const parent = yield* files.pin(yield* desk.jobOf(bound), target);
+        const parent = yield* files.pin(outermost, target);
         const { reference } = yield* files.ask(
           bound,
           origin,
           { _tag: "prompt", text },
-          { commit: parent, edits: true },
+          { commit: parent, edits: true, roleBrief },
           builders.issue,
         );
-        return { parent, reference };
+        return { parent, roleBrief, reference };
       }).pipe(
         Effect.provideContext(hosts),
         Effect.provideService(Ledger, desk.ledger),
@@ -442,6 +449,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             version,
             reference,
             parent,
+            roleBrief,
           });
           yield* save(tx, project, row);
           return row;
@@ -550,13 +558,14 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         yield* desk.turns.ask(bound, {
           reference: asked.reference,
           agent: asked.agent,
-          ...turnFor(input.brief, { work: "land", version: asked.version }),
+          ...turnFor(input.brief, { work: "land", version: asked.version }, asked.roleBrief),
         });
         yield* on((tx) => save(tx, project, Row.cases.taken.make({ request })));
         return yield* finish(asked);
       }).pipe(
         Effect.catchTags({
           NoBuilder: () => stuck("refused"),
+          NoRoleBrief: ({ role }) => stuck(noBrief(role)),
           TurnRefused: (error) =>
             error.reason === "unavailable" ? Effect.fail(error) : stuck("refused"),
         }),
