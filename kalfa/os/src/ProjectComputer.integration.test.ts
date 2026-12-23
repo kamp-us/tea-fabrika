@@ -515,13 +515,17 @@ it("C5 C7 the project's own setting alone reaches its start file, a broken one s
   });
   await run(home, ...configure(home)).all(0);
   const first = run(home, ...serve);
-  const lines = unstarted.trim().split("\n");
-  const refusals = lines.map((line) => [line, "refused"]);
+  // The script loads, so its `from` line is fine and only its start is refused.
+  const refusals = [["script", "refused"]];
   const said = await first.upTo("ready");
   expect(told(said)).toEqual([["config", "started"], ["job", "started"], ...refusals]);
-  expect(said.filter(({ status }) => status === "refused")).toMatchObject(
-    lines.map((line) => ({ line, reason: "Check the import or named summon." })),
-  );
+  expect(said.filter(({ status }) => status === "refused")).toMatchObject([
+    {
+      line: "summon hello as script",
+      reason:
+        'hello is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/sample use hello", then hello.',
+    },
+  ]);
   await first.kill();
   const answers = [
     {
