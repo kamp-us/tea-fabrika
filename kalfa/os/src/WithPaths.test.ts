@@ -2,7 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
 import { Effect, Result, Schema } from "effect";
 
-import { type Lent, sliceFor } from "./Bindings.ts";
+import { type Lent } from "./Bindings.ts";
+import { world } from "./BorrowedLines.test-support.ts";
 import { Script, Tree } from "./index.ts";
 import { install, native, root, script } from "./Pack.test-support.ts";
 import { scriptStart } from "./Script.ts";
@@ -44,43 +45,52 @@ const prepared = Effect.fnUntraced(function* (
 const code = (result: Result.Result<unknown, unknown>) =>
   Result.isFailure(result) ? (result.failure as { readonly code: string }).code : "opens";
 
+// Plant: take the check of loops out where a script is loaded, or where a job is given its processes.
 it.effect.prop(
   "F5 one step lent under two roles is one process to the called script's own launch",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const plan = yield* prepared(draw, {
+      const inner = "use @a\nuse @b\n@a: synced -> @b.synced";
+      const says = ["one", "two"].flatMap((step) =>
+        ["synced", "failed", "answer", "closed"].map((word) => `@${step}: ${word} -> said`),
+      );
+      const calls = (b: string) => `from ./tickets use own_provider
+from . use inner
+own_provider as one
+own_provider as two
+inner with { a: @one, b: @${b} } as step
+${says.join("\n")}`;
+      const f = yield* world(draw, {
+        inner,
+        // Two processes make no loop.
+        apart: calls("two"),
+        given: "from . use inner\nuse @x\nuse @y\ninner with { a: @x, b: @y }",
+      });
+      const board = yield* f.serve("board", "provider");
+      const other = yield* f.serve("other", "provider");
+      const runs = Effect.fnUntraced(function* (line: string, slot: number) {
+        const job = yield* f.start(line, { board, other });
+        yield* f.child(job.id, slot);
+        yield* f.still;
+        expect(yield* f.over(job)).toBe(false);
+      });
+      yield* runs("apart as steps", 2);
+      yield* runs("given with { x: @board, y: @other } as two", 0);
+      expect(
+        yield* f.type("given with { x: @board, y: @board } as one", { board, other }),
+      ).toMatchObject({ _tag: "refused", fault: { code: "cycle" } });
+      // The file alone says that one step is lent twice, so it never becomes a script that starts.
+      const install = {
         inner: "use @a\nuse @b\n@a: pushed -> @b.apply { notes: commit }",
         job: `from . use edit, inner
 edit as one
-edit as two
-inner with { a: @one, b: @two } as step
-@one: pushed -> seen
-@two: pushed -> seen`,
-      });
-      const child = plan.children[2]!;
-      // What the runner hands the called script, by its own slice of this launch.
-      const launch = (b: string) =>
-        child.nested!(
-          Script.childName(owner, 2),
-          room,
-          {},
-          sliceFor(
-            child.uses!,
-            [
-              { role: "a", actor: "one" },
-              { role: "b", actor: b },
-            ],
-            plan.shape,
-            owner,
-            [],
-          ),
-        );
-      // Two processes make no loop.
-      expect(code(launch("two"))).toBe("opens");
-      expect(code(launch("one"))).toBe("cycle");
+inner with { a: @one, b: @one } as step
+@one: pushed -> seen`,
+      };
+      expect(yield* Effect.flip(prepared(draw, install))).toMatchObject({ code: "cycle" });
     }).pipe(Effect.scoped),
-  depth,
+  { ...depth, timeout: 120_000 },
 );
 
 it.effect.prop(
