@@ -168,7 +168,15 @@ export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: st
   );
   const accounts = yield* toAccounts(values.accounts);
   yield* checkReviews(rules, accounts);
-  return { required, commands, rules, accounts, budget: values.budget } satisfies ProjectRows;
+  return {
+    required,
+    commands,
+    rules,
+    accounts,
+    budget: values.budget,
+    /** The paths that count as CI in every rule here, which `deliver` judges by too. */
+    ci: terms.ci,
+  } satisfies ProjectRows & Pick<RefRule.Terms, "ci">;
 });
 
 /** Stops on a build host that runs something else than the file says, and names the jobs it is about. */

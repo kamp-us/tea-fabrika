@@ -11,15 +11,29 @@ import { DatabaseSync } from "node:sqlite";
 
 import { BuildHost } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
-import { CodeHost, RepositoryPath, Settings } from "@kalfa/codehost";
+import {
+  ChangeRequest,
+  Check,
+  CodeHost,
+  Errors,
+  HostAccount,
+  Read,
+  RefRule,
+  RepositoryPath,
+  Review,
+  Settings,
+} from "@kalfa/codehost";
 import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
+import type { Approvals } from "@kalfa/fabrika/approve";
+import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
+import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import { checkHosts, type ProjectRows, readRows, refuse } from "./LocalSettings.ts";
 import { retrying, serveQueue } from "./QueueProcess.ts";
@@ -160,57 +174,185 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
   );
 }, Effect.scoped);
 
+type Answer = Effect.Success<ReturnType<Context.Service.Shape<typeof Approvals>["call"]>>;
+type Told<Tag extends Answer["_tag"]> = Extract<Answer, { readonly _tag: Tag }>;
+type ReviewFailed =
+  | Errors.ReadError
+  | Errors.WriteError
+  | Errors.NoSuchChangeRequest
+  | Errors.ChangeRequestEnded;
+/**
+ * All that `approve` may do on the code host. It is a plain value for that one installer and no service, so nothing that hands services to
+ * programs can hand it on.
+ */
+export interface ReviewHost {
+  /** What a yes to this commit would be about. It writes nothing. */
+  readonly look: (commit: string) => Effect.Effect<Told<"looked"> | Told<"refused">, ReviewFailed>;
+  /** Saves this account's yes to one whole commit, once for each `request`. The same request again gets the same answer. */
+  readonly approve: (
+    reviewer: HostAccount.HostAccount,
+    commit: string,
+    request: string,
+  ) => Effect.Effect<Told<"approved"> | Told<"refused">, ReviewFailed>;
+}
+
+/** The narrow way to review on the local code host. `ci` is the list of paths that count as CI in the project's rules. */
+export const reviewHost = (
+  { repository, ci }: { readonly repository: Place["repository"]; readonly ci: readonly string[] },
+  repo: Repository["Service"],
+  given: {
+    readonly host: Pick<CodeHost.CodeHost["Service"], "get">;
+    readonly patchSets: Changes.PatchSets["Service"];
+    readonly reviews: Pick<Changes.Reviews["Service"], "add" | "saved">;
+  },
+): ReviewHost => {
+  const { host, patchSets, reviews } = given;
+  const refused = (why: string) => ({ _tag: "refused", why }) as const;
+  const { head } = BranchHosts.local(repository, repo, Effect.die("nothing is written here"));
+  const placed = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId, commit: CommitId) {
+    const sets = Option.getOrElse(yield* patchSets.read(id), () => []);
+    const set = sets.findLast((each) => each.commit === commit);
+    return set && { commit, change: id.number, patchSet: set.number };
+  });
+  /** The one open change that ends at the commit these characters mean, and where the commit is in it. */
+  const find = Effect.fnUntraced(function* (commit: string) {
+    const filter = new ChangeRequest.Filter({ states: ["Open"] });
+    const [change, ...others] = (yield* host.get(
+      Read.Read.changeRequests(repository, filter),
+    )).filter(({ newest }) => newest.startsWith(commit));
+    if (!change) return refused("none");
+    if (others.length > 0)
+      return refused(others.every(({ newest }) => newest === change.newest) ? "many" : "unclear");
+    const at = yield* placed(change.id, change.newest);
+    return at ? ({ _tag: "found", change, at } as const) : refused("none");
+  });
+  /** What the change itself does, from where it left its target: what the printed `git diff` shows. */
+  const patchOf = Effect.fnUntraced(
+    function* ({ target, newest: commit, author }: ChangeRequest.ChangeRequest) {
+      const onto = yield* head(repository, target);
+      if (Option.isNone(onto)) return null;
+      const paths = yield* RefRule.changedPaths({
+        target: onto.value,
+        commit,
+        merged: Option.none(),
+      });
+      const [base] = yield* repo.mergeBases(onto.value, commit);
+      if (Option.isNone(paths) || !base) return null;
+      // Under a rule that asks for nothing, all that is missing is a rule for each CI path, by the match that a merge is judged by.
+      const loose = RefRule.missing({
+        rule: Option.some({ checks: [], needs: [] }),
+        ci,
+        commit,
+        author,
+        reviews: new Review.ReviewList({ reviews: [] }),
+        checks: Check.CheckSet.from([]),
+        paths,
+      }).flatMap((each) => (each._tag === "rule" ? each.paths : []));
+      return { base, changed: paths.value.length, ci: loose.length };
+    },
+    Effect.provideService(Repository, repo),
+    Effect.catchTags({
+      GitUnavailable: (error) =>
+        Effect.fail(new Errors.HostUnavailable({ cause: Redacted.make(error) })),
+      TimedOut: (error) => Effect.fail(new Errors.HostUnavailable({ cause: Redacted.make(error) })),
+      NoSuchCommit: () => Effect.succeed(null),
+      TooMany: () => Effect.succeed(null),
+      HistoryTooShort: () => Effect.succeed(null),
+    }),
+  );
+  return {
+    look: Effect.fnUntraced(function* (typed) {
+      const found = yield* find(typed);
+      if (found._tag === "refused") return found;
+      const { change, at } = found;
+      const set = yield* host.get(Read.Read.checks(repository, at.commit));
+      const { passed, failed, pending, none } = set.tally(set.checks.map(({ name }) => name));
+      return {
+        _tag: "looked",
+        ...at,
+        target: change.target,
+        patch: yield* patchOf(change),
+        checks: {
+          passed: passed.length,
+          failed: failed.length,
+          waiting: pending.length,
+          none: none.length,
+        },
+      };
+    }),
+    approve: Effect.fnUntraced(function* (reviewer, typed, request) {
+      const saved = yield* reviews.saved(request);
+      // First, since the change may have moved on or been merged after this very yes was saved.
+      if (Option.isSome(saved)) {
+        const { change, review } = saved.value;
+        const at = review.commit === typed ? yield* placed(change, review.commit) : undefined;
+        return at ? { _tag: "approved", ...at, account: review.reviewer.name } : refused("other");
+      }
+      const found = yield* find(typed);
+      if (found._tag === "refused") return found;
+      const { change, at } = found;
+      yield* reviews.add(change.id, new Review.Approve({ reviewer, commit: at.commit }), request);
+      return { _tag: "approved", ...at, account: reviewer.name };
+    }),
+  };
+};
+
+/** Everything the project itself may use of its local hosts. The five that programs work through are apart from the one way to review. */
+export const openHosts = Effect.fn("fabrikalfa.hosts.open")(function* (place: Place) {
+  const rows = yield* readRows(place.settings);
+  const { repository } = place;
+  const repo = yield* repositoryAt(place);
+  const context = yield* (yield* changeHost(place, rows, repo)).host;
+  const builds = yield* open(place.builds);
+  const { commands } = yield* Builds.history({ database: builds });
+  const rules = Context.get(context, Changes.RefRules);
+  yield* checkHosts(rows, { repository, commands, rules });
+  const { pollInterval } = yield* buildValues(place);
+  const running = yield* Layer.build(
+    Builds.layer({
+      database: builds,
+      poll: duration(pollInterval),
+      account: rows.accounts.project.name,
+    }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
+  );
+  const host = Context.get(context, CodeHost.CodeHost);
+  const patchSets = Context.get(context, Changes.PatchSets);
+  const writer = <I, S>(service: Context.Service<I, S>) =>
+    Effect.succeed(Context.get(context as Context.Context<I>, service));
+  const hosts = Context.make(BuildHost.BuildHost, Context.get(running, BuildHost.BuildHost)).pipe(
+    Context.add(Builds.Builds, Context.get(running, Builds.Builds)),
+    Context.add(BranchHosts, BranchHosts.local(repository, repo, writer(CodeHost.CommitWriter))),
+    Context.add(
+      ChangeHosts,
+      ChangeHosts.local(repository, repo, {
+        host,
+        patchSets,
+        opener: writer(CodeHost.OpenWriter),
+      }),
+    ),
+    Context.add(
+      QueueHosts,
+      QueueHosts.local(repository, repo, {
+        host,
+        patchSets,
+        queue: Context.get(context, Changes.Queue),
+        rules,
+        writer: writer(CodeHost.QueueWriter),
+      }),
+    ),
+  );
+  const reviews = Context.get(context, Changes.Reviews);
+  return {
+    hosts,
+    /** The account of each member who may review, as the project's file lists them. */
+    people: rows.accounts.people,
+    reviews: reviewHost({ repository, ci: rows.ci }, repo, { host, patchSets, reviews }),
+  };
+});
+
 /**
  * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
  * or merge: those stay in here.
  */
 export const projectHosts = (place: Place) =>
-  Layer.effectContext(
-    Effect.gen(function* () {
-      const rows = yield* readRows(place.settings);
-      const { repository } = place;
-      const repo = yield* repositoryAt(place);
-      const context = yield* (yield* changeHost(place, rows, repo)).host;
-      const builds = yield* open(place.builds);
-      const { commands } = yield* Builds.history({ database: builds });
-      const rules = Context.get(context, Changes.RefRules);
-      yield* checkHosts(rows, { repository, commands, rules });
-      const { pollInterval } = yield* buildValues(place);
-      const running = yield* Layer.build(
-        Builds.layer({
-          database: builds,
-          poll: duration(pollInterval),
-          account: rows.accounts.project.name,
-        }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
-      );
-      const host = Context.get(context, CodeHost.CodeHost);
-      const patchSets = Context.get(context, Changes.PatchSets);
-      const writer = <I, S>(service: Context.Service<I, S>) =>
-        Effect.succeed(Context.get(context as Context.Context<I>, service));
-      return Context.make(BuildHost.BuildHost, Context.get(running, BuildHost.BuildHost)).pipe(
-        Context.add(Builds.Builds, Context.get(running, Builds.Builds)),
-        Context.add(
-          BranchHosts,
-          BranchHosts.local(repository, repo, writer(CodeHost.CommitWriter)),
-        ),
-        Context.add(
-          ChangeHosts,
-          ChangeHosts.local(repository, repo, {
-            host,
-            patchSets,
-            opener: writer(CodeHost.OpenWriter),
-          }),
-        ),
-        Context.add(
-          QueueHosts,
-          QueueHosts.local(repository, repo, {
-            host,
-            patchSets,
-            queue: Context.get(context, Changes.Queue),
-            rules,
-            writer: writer(CodeHost.QueueWriter),
-          }),
-        ),
-      );
-    }),
-  );
+  Layer.effectContext(Effect.map(openHosts(place), ({ hosts }) => hosts));
