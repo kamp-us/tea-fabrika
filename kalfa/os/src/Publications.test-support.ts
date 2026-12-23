@@ -689,6 +689,11 @@ export const world = Effect.fnUntraced(function* (
     }
     return found;
   });
+  /** Each commit from `base` to the branch's head, oldest first, by its id and its tree. */
+  const treesOf = Effect.fnUntraced(function* (name: Ref.BranchName, base: CommitId) {
+    const { commits } = yield* cell.get;
+    return (yield* history(name, base)).map(({ id }) => ({ id, tree: commits.get(id)!.tree }));
+  });
   /** The branch holds exactly the asked commits on `base`, each made once and moved to once. Answers their ids. */
   const holds = Effect.fnUntraced(function* (
     name: Ref.BranchName,
@@ -800,6 +805,7 @@ export const world = Effect.fnUntraced(function* (
     foreign,
     commitOf: (id: CommitId) => Effect.orDie(git.readCommit(id)),
     history,
+    treesOf,
     holds,
     movesOf,
     changesOf,
