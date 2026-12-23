@@ -60,7 +60,7 @@ A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked 
 `pnpm lint` and `pnpm lint-prose` run lychee, which is not on npm: install the version `check.yaml`'s lychee step
 pins, once per machine (its release binary, or `cargo install lychee@<version> --locked`).
 Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
-lychee's link check, the format check and the look for spaces at a line's end, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
+lychee's link check and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal.
 
 On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and
