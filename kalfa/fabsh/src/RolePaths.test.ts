@@ -183,7 +183,7 @@ const both = (source: string) => {
   return [inspectScript(file), inspectScript({ ...file, actors })] as const;
 };
 const unknown = { _tag: "unknown" };
-// Plants: set the whole open line aside; let a refill by a role count as none; give every role with no program one number.
+// Plants: set the whole open line aside; forget that it is open.
 it.prop(
   "joint a script says the same words in the same forms, and has the same faults of its own, while its roles have no program and once they have one",
   {
@@ -324,6 +324,20 @@ for (const [what, [source, rounds]] of Object.entries(rows))
       expect(open!.worstCase).toEqual(unknown);
     },
   );
+// Plants: let a refill by a role count as none; give every role with no program one number.
+it("joint scenario: two endings of one event clash, or do not, whether or not the programs of the roles are known", () => {
+  const head = "use @y\nuse @x\noutputs done { commit }\n        gone { reason }\n";
+  const steps = "from . use worker\n" + head + "worker as s\n@s: asked -> heard\n";
+  // Each role fills its own limit again, so both lines can end the script on one event.
+  const clash = both(`${steps}@s: edited -> done! max 2 per @x: edited then -> heard
+@s: edited -> heard max 2 per @y: edited then -> done!
+@x: ended -> gone!`);
+  for (const result of clash) expect(refusal(result).code).toBe("contract");
+  expect(refusal(clash[0]).range).toEqual(refusal(clash[1]).range);
+  // Two roles each end once, and one ending is not the other's.
+  const apart = both(`${steps}@s: edited -> done!\n@x: ended -> gone!\n@y: ended -> gone!`);
+  for (const result of apart) success(result);
+});
 // Plants: judge a script by its own lines alone, and look one call down and no further.
 it.prop(
   "joint no script with an open line, in it or in a script it calls at any depth, is judged by its loops, its fix or its rounds, and the same one without is",
