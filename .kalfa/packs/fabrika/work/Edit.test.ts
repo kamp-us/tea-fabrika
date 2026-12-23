@@ -3,7 +3,7 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Journal, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Result, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Result, Schema, SchemaAST, Stream } from "effect";
 
 import * as plan from "./check_plan.fab.ts";
 import * as edit from "./edit.fab.ts";
@@ -82,6 +82,26 @@ it.effect(
             ).toEqual(value);
     }),
 );
+
+/** Every part of a shape that a script holds to be more than its words: one with a check, a name or a brand. */
+const marked = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
+  const type = SchemaAST.toType(ast);
+  if (SchemaAST.isObjects(type)) return type.propertySignatures.flatMap(({ type }) => marked(type));
+  if (SchemaAST.isArrays(type)) return type.rest.flatMap(marked);
+  return type.checks || type.annotations?.identifier ? [type] : [];
+};
+// A script joins two programs only where each checked part is the very same schema object, so a copy of a check cannot be joined. Plant (P1):
+// write the form of a commit as a pattern in each file.
+it("P1 a script can join a ready plan to edit and an accepted edit to verify", () => {
+  for (const [from, to] of [
+    [plan.check.events.ready, edit.declaration.inputs.write],
+    [edit.declaration.events.edited, verify.declaration.inputs.check],
+  ] as const) {
+    const theirs = marked(from.ast);
+    expect(theirs.length).toBeGreaterThan(0);
+    marked(to.ast).forEach((part, at) => expect(part === theirs[at], String(at)).toBe(true));
+  }
+});
 
 // Plant (P1): let edit take a `fix`, which nothing answers before part 3.
 it.effect("P1 type: neither edit nor verify can push, and no script can count on a fix yet", () =>
