@@ -838,7 +838,10 @@ it.effect.prop(
   ({ flow, first }) =>
     Effect.gen(function* () {
       const reads: Read[] = [];
-      const Said = noting(reads, "event");
+      // A check before its effects and one after them, whichever way it goes.
+      const Said = plainly(reads).pipe(
+        Schema.decodeTo(noting(reads, "event"), SchemaTransformation.passthrough()),
+      );
       const Marked = Schema.declare((value: unknown): value is "mark" => value === "mark", {
         toCodecJson: () => {
           const all = Fiber.getCurrent()?.context.mapUnsafe;
