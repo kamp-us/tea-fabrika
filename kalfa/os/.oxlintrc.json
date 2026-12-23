@@ -4,25 +4,35 @@
   "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
   "overrides": [
     {
-      "files": ["src/*.ts"],
+      "files": ["src/**/*.ts"],
       "excludeFiles": ["src/Checked.ts", "**/*.test.ts", "**/*.test-support.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
-            "paths": [
+            "patterns": [
               {
-                "name": "@kalfa/fabsh",
-                "importNames": [
-                  "check",
-                  "checkArgs",
-                  "checkGiven",
-                  "checkScript",
-                  "checkStart",
-                  "inspectScript"
+                "regex": "^@kalfa/fabsh$",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "actorOf",
+                  "afterResult",
+                  "importPath",
+                  "isName",
+                  "LineHost",
+                  "mentions",
+                  "needsOf",
+                  "openPrompt",
+                  "ProgramSelection",
+                  "read",
+                  "rowOf",
+                  "Step",
+                  "tooRare",
+                  "unserved",
+                  "Use"
                 ],
                 "allowTypeImports": true,
-                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them."
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them. A name that runs no code of a program goes on this list."
               }
             ]
           }
@@ -61,6 +71,29 @@
           {
             "patterns": [
               {
+                "regex": "^@kalfa/fabsh$",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "actorOf",
+                  "afterResult",
+                  "importPath",
+                  "isName",
+                  "LineHost",
+                  "mentions",
+                  "needsOf",
+                  "openPrompt",
+                  "ProgramSelection",
+                  "read",
+                  "rowOf",
+                  "Step",
+                  "tooRare",
+                  "unserved",
+                  "Use"
+                ],
+                "allowTypeImports": true,
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them. A name that runs no code of a program goes on this list."
+              },
+              {
                 "regex": "^(node:)?(fs|path|crypto)(/|$)",
                 "caseSensitive": true,
                 "message": "Build work uses Effect's FileSystem, Path and Digest."
@@ -76,22 +109,30 @@
         "no-restricted-imports": [
           "error",
           {
-            "paths": [
+            "patterns": [
               {
-                "name": "@kalfa/fabsh",
-                "importNames": [
-                  "check",
-                  "checkArgs",
-                  "checkGiven",
-                  "checkScript",
-                  "checkStart",
-                  "inspectScript"
+                "regex": "^@kalfa/fabsh$",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "actorOf",
+                  "afterResult",
+                  "importPath",
+                  "isName",
+                  "LineHost",
+                  "mentions",
+                  "needsOf",
+                  "openPrompt",
+                  "ProgramSelection",
+                  "read",
+                  "rowOf",
+                  "Step",
+                  "tooRare",
+                  "unserved",
+                  "Use"
                 ],
                 "allowTypeImports": true,
-                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them."
-              }
-            ],
-            "patterns": [
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them. A name that runs no code of a program goes on this list."
+              },
               {
                 "group": [
                   "node:*",
@@ -159,6 +200,29 @@
           {
             "patterns": [
               {
+                "regex": "^@kalfa/fabsh$",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "actorOf",
+                  "afterResult",
+                  "importPath",
+                  "isName",
+                  "LineHost",
+                  "mentions",
+                  "needsOf",
+                  "openPrompt",
+                  "ProgramSelection",
+                  "read",
+                  "rowOf",
+                  "Step",
+                  "tooRare",
+                  "unserved",
+                  "Use"
+                ],
+                "allowTypeImports": true,
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them. A name that runs no code of a program goes on this list."
+              },
+              {
                 "regex": "^(node:)?(fs|path|crypto)(/|$)",
                 "caseSensitive": true,
                 "allowImportNames": [
@@ -183,6 +247,29 @@
           {
             "patterns": [
               {
+                "regex": "^@kalfa/fabsh$",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "actorOf",
+                  "afterResult",
+                  "importPath",
+                  "isName",
+                  "LineHost",
+                  "mentions",
+                  "needsOf",
+                  "openPrompt",
+                  "ProgramSelection",
+                  "read",
+                  "rowOf",
+                  "Step",
+                  "tooRare",
+                  "unserved",
+                  "Use"
+                ],
+                "allowTypeImports": true,
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them. A name that runs no code of a program goes on this list."
+              },
+              {
                 "regex": "^(node:)?(fs|path|crypto)(/|$)",
                 "caseSensitive": true,
                 "allowImportNames": ["statSync"],
@@ -200,6 +287,29 @@
           "error",
           {
             "patterns": [
+              {
+                "regex": "^@kalfa/fabsh$",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "actorOf",
+                  "afterResult",
+                  "importPath",
+                  "isName",
+                  "LineHost",
+                  "mentions",
+                  "needsOf",
+                  "openPrompt",
+                  "ProgramSelection",
+                  "read",
+                  "rowOf",
+                  "Step",
+                  "tooRare",
+                  "unserved",
+                  "Use"
+                ],
+                "allowTypeImports": true,
+                "message": "Take it from ./Checked.ts, which runs a program's plain checks with nothing of the caller around them. A name that runs no code of a program goes on this list."
+              },
               {
                 "regex": "^(node:)?(fs|path|crypto)(/|$)",
                 "caseSensitive": true,

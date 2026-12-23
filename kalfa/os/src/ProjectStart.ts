@@ -1,4 +1,4 @@
-import { cannotAnswer, serves, unserved } from "@kalfa/fabsh";
+import { unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -7,6 +7,7 @@ import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphor
 import { SecureRandom } from "effect/crypto";
 
 import { lend } from "./Bindings.ts";
+import { cannotAnswer, serves } from "./Checked.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";

@@ -659,11 +659,11 @@ export function runner(
   const shape = shapeOf(contract, steps);
   /** Whether an answer from the ledger is one its argument takes. */
   const takes = (arg: string) => {
-    const decode = Schema.decodeUnknownResult(
-      Schema.toCodecJson(Schema.make<Schema.Codec<unknown>>(contract.fields.get(arg)!.ast)),
-      strict,
-    );
-    return (answer: Schema.Json) => Result.isSuccess(runsPlain(() => decode(answer)));
+    const field = Schema.make<Schema.Codec<unknown>>(contract.fields.get(arg)!.ast);
+    return (answer: Schema.Json) =>
+      Result.isSuccess(
+        runsPlain(() => Schema.decodeUnknownResult(Schema.toCodecJson(field), strict)(answer)),
+      );
   };
   /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
   const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started) {

@@ -1,11 +1,11 @@
-import { checkPaths, importPath, type Default, type Fault, type ScriptFile } from "@kalfa/fabsh";
+import { importPath, type Default, type Fault, type ScriptFile } from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
 import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
-import { checkGiven, inspectScript } from "./Checked.ts";
+import { checkGiven, checkPaths, inspectScript } from "./Checked.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
 import { runsWith } from "./RunsWith.ts";

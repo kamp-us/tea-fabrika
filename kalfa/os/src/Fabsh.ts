@@ -8,7 +8,6 @@ import {
   read as parse,
   type Reply,
   Step,
-  usesOf,
 } from "@kalfa/fabsh";
 import type { HumanId } from "@kalfa/identity";
 import {
@@ -26,6 +25,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
+import { usesOf } from "./Checked.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";

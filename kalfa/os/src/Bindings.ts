@@ -1,5 +1,5 @@
 import { Setting, SettingGroup } from "@kalfa/config";
-import { actorOf, serves, type Step, type Traced } from "@kalfa/fabsh";
+import { actorOf, type Step, type Traced } from "@kalfa/fabsh";
 import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -14,6 +14,7 @@ import {
   SchemaTransformation,
 } from "effect";
 
+import { serves } from "./Checked.ts";
 import { runsPlain } from "./RunsWith.ts";
 import { ProgramVersion } from "./version.ts";
 

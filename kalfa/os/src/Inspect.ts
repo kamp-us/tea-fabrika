@@ -1,19 +1,11 @@
-import {
-  type Default,
-  needsOf,
-  ProgramSelection,
-  rowOf,
-  type Traced,
-  typeText,
-  Use,
-  valueText,
-} from "@kalfa/fabsh";
+import { type Default, needsOf, ProgramSelection, rowOf, type Traced, Use } from "@kalfa/fabsh";
 import type { Step, Transaction } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Option, Result, Schema } from "effect";
 
 import { Borrowed, BorrowedList } from "./Bindings.ts";
+import { typeText, valueText } from "./Checked.ts";
 import { takenDefault } from "./Defaults.ts";
 import { runsPlain } from "./RunsWith.ts";
 
