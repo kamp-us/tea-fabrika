@@ -184,16 +184,16 @@ it.effect(
         const logger = Logger.layer([
           Logger.make(({ message }) => void said.push(String(message))),
         ]);
+        const { starts, layer } = downService(start);
         const asked = yield* look(yield* optionsBy(table(folder))).pipe(
           Effect.flip,
-          Effect.provide([downService(start).layer, logger]),
+          Effect.provide([layer, logger]),
           Effect.forkChild,
         );
-        // Each command of the tool has 30 seconds. The question for the folder goes to the real disk, so give it a moment too.
-        for (let second = 0; second < 40; second++) {
-          yield* TestClock.adjust("1 second");
+        // The look for the folder is on the real disk, and only a start that hangs waits for the clock.
+        while (!starts.length && !asked.pollUnsafe())
           yield* TestClock.withLive(Effect.sleep("2 millis"));
-        }
+        yield* TestClock.adjust("31 seconds");
         expect(yield* Fiber.join(asked)).toMatchObject({ reason: "service" });
         expect(said).toHaveLength(1);
         return said[0]!;
