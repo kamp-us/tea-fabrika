@@ -54,7 +54,7 @@ import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
-import type { StartupHost } from "./Start.ts";
+import { AgentClaim, type StartupHost } from "./Start.ts";
 import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
@@ -678,8 +678,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         caller,
         room: agentRooms(ledger, { project: computer.project, sender: senders[0] }),
       },
-      // A summoned agent holds what the registry's `contextOf` gives its program, and nothing of whoever summons.
-      services: Context.add(provided, Process, processes),
+      services: Context.add(
+        provided,
+        Process,
+        Process.of({
+          ...processes,
+          // The claim is for the registry, which saves the name with the start. The agent holds what `contextOf` gives its program.
+          startChild: (child, call) =>
+            processes
+              .startChild(child, call)
+              .pipe(Effect.provideService(AgentClaim, ProcessLedger.streamOf(child.name))),
+        }),
+      ),
     });
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));

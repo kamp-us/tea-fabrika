@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 
 import { split } from "./split.ts";
 
-// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2): the plan job's input is turbo's own dry
+// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2; ticket 4359, law W3): the plan job's input is turbo's own dry
 // run, which no made-up graph can stand in for. Each law runs turbo's dry run, which reads the workspace and starts no
 // task. The files outside this package that decide their results are this package's turbo.json inputs.
 
@@ -102,4 +102,26 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
       expect(ids.toSorted(), args.join(" ")).toEqual(wanted.toSorted());
     }
   }
+});
+
+it("W3: a pull request that reaches @kalfa/os runs its plain and its integration tests in two test jobs, with the settings check.yaml passes", () => {
+  // Plant: weigh a task turbo keeps no result of as 1; or set `cache` to true on `test:integration` in turbo.json. The
+  // plan is pull request 4519's, whose one job held all four and ran out of time.
+  const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
+  const [, most, perJob] = /--most (\d+) --per-job (\d+)\n/.exec(workflow) ?? [];
+  const planned = split(
+    dry([
+      "@kalfa/os#test",
+      "@kalfa/os#test:integration",
+      "@kampus/etc#test",
+      "@kampus/fabrikalfa#test",
+    ]),
+    { most: Number(most), perJob: Number(perJob), ignoreCache: true },
+  );
+  const jobs = planned._tag === "split" ? planned.jobs.map((job) => job.tasks) : [];
+
+  expect(jobs).toEqual([
+    ["@kalfa/os#test:integration"],
+    ["@kalfa/os#test", "@kampus/etc#test", "@kampus/fabrikalfa#test"],
+  ]);
 });

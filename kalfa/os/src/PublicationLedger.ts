@@ -97,7 +97,8 @@ export const get = <T extends Tag>(tx: Transaction, tag: T, key: EntryId) =>
     return Option.some(yield* Schema.decodeUnknownResult(Row.cases[tag], strict)(entry.value.body));
   });
 
-const published = (tx: Transaction) =>
+type View = Pick<Transaction, "read" | "head">;
+const rowsOf = (tx: View) =>
   Result.gen(function* () {
     const found: Row[] = [];
     for (const entry of yield* rows(tx, stream))
@@ -105,7 +106,6 @@ const published = (tx: Transaction) =>
     return found;
   });
 
-type View = Pick<Transaction, "read" | "head">;
 const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
 
 /** Who asked for a publish: the job its request names, which is only the sender's word, and the process that sent it, which the project saved. */
@@ -137,6 +137,48 @@ const requested = (view: View, at: Pick<Place, "project" | "repository">) =>
         all.push({ row, from: { job, issuer: send.issuer, sent: request.position } });
     }
     return all;
+  });
+
+/**
+ * Each request of a project that has a saved row, under any repository name, in the order they came, with what the rows say of it. One that
+ * was refused before its first write has no `asked` row, so nothing was written for it.
+ */
+export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
+  Result.map(rowsOf(view), (all) => {
+    const requests = new Map<
+      string,
+      Pick<Place, "name" | "id" | "branch"> & {
+        readonly request: EntryId;
+        /** The job it names, which is only its sender's word, or none before it was `asked`. */
+        job: string | undefined;
+        answered: boolean;
+        /** Every change it opened or pushed to. */
+        readonly changes: Set<typeof ChangeRequest.ChangeNumber.Type>;
+      }
+    >();
+    for (const row of all) {
+      if (Row.guards.claimed(row)) continue;
+      if (row.project !== project) continue;
+      const { name, id, branch, request } = row;
+      const key = JSON.stringify([name, id, request]);
+      const one = requests.get(key) ?? {
+        name,
+        id,
+        branch,
+        request,
+        job: undefined,
+        answered: false,
+        changes: new Set(),
+      };
+      requests.set(key, one);
+      if (Row.guards.asked(row)) one.job = row.job;
+      if (Row.guards.opened(row)) one.changes.add(row.change);
+      if (Row.guards.answered(row)) {
+        one.answered = true;
+        if (Answer.guards.pushed(row.answer)) one.changes.add(row.answer.change);
+      }
+    }
+    return [...requests.values()];
   });
 
 /** Each publish of a change that ended as pushed, with the commit the change had then, and where the first request that opened or published it was sent. */
@@ -198,7 +240,7 @@ function standing(found: readonly Row[], at: Place) {
 
 /** The last commit this writer confirmed on its branch, or null. */
 export const confirmed = (tx: Transaction, at: Place) =>
-  Result.map(published(tx), (found): CommitId | null => standing(found, at).confirmed);
+  Result.map(rowsOf(tx), (found): CommitId | null => standing(found, at).confirmed);
 
 /** The writer and last confirmed commit of a change, withheld while a request of its branch is unanswered or it moved. */
 export const ownerOf = (
@@ -207,7 +249,7 @@ export const ownerOf = (
   change: ChangeRequest.ChangeRequestId,
 ) =>
   Result.gen(function* () {
-    const found = yield* published(tx);
+    const found = yield* rowsOf(tx);
     const last = found.findLast(
       (row) =>
         Row.guards.answered(row) &&

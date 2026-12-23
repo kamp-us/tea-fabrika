@@ -125,3 +125,7 @@ export class StartupHost extends Context.Service<
 export const LineClaim = Context.Reference<string | undefined>("@kalfa/os/LineClaim", {
   defaultValue: () => undefined,
 });
+/** The process stream that a summon is claiming now. Only that claim makes an agent that `@name` finds. */
+export const AgentClaim = Context.Reference<string | undefined>("@kalfa/os/AgentClaim", {
+  defaultValue: () => undefined,
+});

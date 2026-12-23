@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { Build, BuildHost, Errors, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Local as Trial } from "@kalfa/ci/test";
@@ -76,16 +76,14 @@ const { installCI }: typeof import("./CI.ts") = load("./CI.ts");
 const ci: typeof import("@kalfa/fabrika/ci") = load("@kalfa/fabrika/ci");
 const { assemble, buildProgram }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 const { probe }: typeof import("./Runner.test-support.ts") = load("./Runner.test-support.ts");
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 /** What a build is read with: its id, and the commit and jobs its asker saved. */
 const startOf = (build: Build.BuildId, commit: string) =>
   new Slots.Start({ build, commit: CommitId.make(commit), jobs });
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 
