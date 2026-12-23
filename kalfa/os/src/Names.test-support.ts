@@ -385,9 +385,9 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     step,
     end,
     joined,
-    /** Every row the project has, but for what a running program writes in its own journal. */
+    /** Every row the project has, but for what a running job saves by itself: its journal, and that it took a message. */
     rows: Effect.map(all(f.ledger), (rows) =>
-      rows.filter(({ stream }) => !stream.startsWith("journal/")),
+      rows.filter(({ stream }) => !stream.startsWith("journal/") && stream !== "os/takes"),
     ),
     jobs,
     settled,

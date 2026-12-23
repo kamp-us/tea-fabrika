@@ -343,7 +343,7 @@ for (const holder of holders)
               expect(text(reply), told).toBe(
                 plain ? "The project could not accept this line." : said,
               );
-              if (way) expect(yield* f.rows, told).toEqual(before);
+              expect(yield* f.rows, told).toEqual(before);
             }
             expect(yield* prompt.line("@base note"), told).toMatchObject({ _tag: "accepted" });
           }
@@ -353,9 +353,17 @@ for (const holder of holders)
         expect(mention?.to?.id, holder).toBe(
           holder === "an agent of the asker" ? undefined : step?.id,
         );
-        if (step)
-          for (const { kind, line } of controls.slice(0, 3))
-            expect(text(yield* project.line(line(name))), kind).not.toBe(words.job);
+        if (step) {
+          for (const [place, prompt] of Object.entries(places))
+            for (const { kind, line } of controls.slice(0, 2))
+              expect(yield* prompt.line(line(name)), place + ", " + kind).toMatchObject({
+                _tag: "accepted",
+              });
+          expect(yield* places.laptop.line("stop @" + name + " --yes")).toMatchObject({
+            _tag: "ending",
+          });
+          expect(text(yield* project.line("@" + name + " note"))).toBe(words.job);
+        }
       }).pipe(Effect.scoped),
     depth,
   );
