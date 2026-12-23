@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
 import { Effect, Option, Schema, Stream } from "effect";
 
+import { restart } from "./ApprovalWords.ts";
 import * as sinkProgram from "./fixtures/drives/sink.fab.ts";
 import * as sourceProgram from "./fixtures/drives/source.fab.ts";
 import { Tree } from "./index.ts";
@@ -500,6 +501,11 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
     said({ state: "saved", repository: "sample/one" }),
   ]);
   expect(plain(...serve)).toEqual([1, said({ state: "refused", reason: lines.noPrograms })]);
+  // Plant: leave the restart line to the plain `kalfa`.
+  expect(plain("program", "restart", "@tracker")).toEqual([
+    1,
+    restart.notHere + "\n" + said({ state: "refused" }),
+  ]);
 }, 120_000);
 
 // Fixed: one line, whose own words show which command took it.

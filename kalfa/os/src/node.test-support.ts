@@ -50,8 +50,8 @@ export const started = Schema.decodeUnknownSync(
 );
 /**
  * Look until a delivery is there. A delivery may go through a real disk, which takes real time and any number of turns, so this waits in real
- * time, also under the test clock. After a failure a property law runs a few smaller cases and waits again in each. The limit leaves them all
- * room inside Vitest's 60 seconds, so the law still says what was missing.
+ * time, also under the test clock. After a failure a property law runs smaller cases and waits again in each. When every case fails they fit
+ * inside Vitest's 60 seconds, and the law says what was missing. When only some do, there can be more cases than fit, and it ends as a timeout.
  */
 export const waitFor = (done: () => boolean) =>
   Effect.gen(function* () {

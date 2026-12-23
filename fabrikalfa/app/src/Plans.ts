@@ -22,7 +22,7 @@ const fields = {
   model: Words,
   effort: Words,
 };
-const Reads = Schema.Struct({
+export const Reads = Schema.Struct({
   ...fields,
   answers: Schema.Array(Schema.Struct({ question: Words, answer: Words })),
 }).check(
@@ -30,8 +30,8 @@ const Reads = Schema.Struct({
     ({ answers }) => new Set(answers.map((a) => a.question)).size === answers.length,
   ),
 );
-type Reads = typeof Reads.Type;
-const Origin = Schema.TaggedUnion({
+export type Reads = typeof Reads.Type;
+export const Origin = Schema.TaggedUnion({
   planned: { request: Scope.fields.request, turn: Words, source: Words, result: Words },
   supplied: { source: Words, result: Words },
 });
