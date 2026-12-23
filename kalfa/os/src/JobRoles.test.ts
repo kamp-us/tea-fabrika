@@ -502,7 +502,6 @@ it.effect.prop(
       const [victim] = broken.split(" ") as [string];
       const { name, id: runner } = broken.endsWith("inside") ? within : starts.get(victim)!;
       const journal = "journal/" + name + "#" + runner;
-      const before = yield* read(f.ledger, journal);
       const later = yield* lab(id, 0, "default", false, { updated: [updated] });
       // The storage fails at that very read.
       let met = 0;
@@ -521,6 +520,8 @@ it.effect.prop(
       if (!Schema.is(StartupFailed)(failed) || !failed.cause) throw failed;
       expect(Redacted.value(failed.cause)).toMatchObject({ _tag: "OpenFailed", reason: "storage" });
 
+      // Nothing runs now, so nothing writes.
+      const before = yield* read(f.ledger, journal);
       f.state.ack = Effect.void;
       f.state.change = (tx) => ({
         ...tx,
