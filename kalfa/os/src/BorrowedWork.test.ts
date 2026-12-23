@@ -4,7 +4,14 @@ import { Program } from "@kalfa/program";
 import { Effect } from "effect";
 
 import { lend } from "./Bindings.ts";
-import { type To, type World, world } from "./BorrowedLines.test-support.ts";
+import {
+  flowIn,
+  saveLine,
+  spoil,
+  type To,
+  type World,
+  world,
+} from "./BorrowedLines.test-support.ts";
 import { loopBeside, wrongLines } from "./BorrowedLines.ts";
 import { root } from "./Pack.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
@@ -191,3 +198,77 @@ it.effect(
     }).pipe(Effect.scoped),
   240_000,
 );
+
+/** Eighty steps in a row, and a process whose words go nowhere else. */
+const long = `from ./tickets use relay
+use @provider
+${Array.from({ length: 80 }, (_, i) => "relay as s" + i).join("\n")}
+@provider: synced -> @s0.pass
+${Array.from({ length: 79 }, (_, i) => `@s${i}: passed -> @s${i + 1}.pass`).join("\n")}
+@s79: passed -> heard`;
+const holds =
+  "from ./tickets use own_provider\nown_provider as p" +
+  ["synced", "failed", "answer", "closed"].map((word) => `\n@p: ${word} -> said`).join("");
+const pass = `from ./tickets use sync_log
+use @x
+use @y
+sync_log as log
+@x: synced -> @y.synced`;
+const inputs = ["synced", "failed", "answer", "apply", "quit", "crash"];
+// Plant: give the check of the typed lines in a room a budget of its own.
+for (const [count, bad, code] of [
+  [100, false, undefined],
+  [12, true, "unread"],
+  [100, true, "size"],
+] as const)
+  it.effect(
+    `W1 the typed lines beside a start or a line are read out of its one budget, and too many of them are too large at the prompt, in the room and for a job: ${count} lines from a script of eighty steps, ${bad ? "beside one that is a loop by itself" : "all good"}`,
+    () =>
+      Effect.gen(function* () {
+        const roles = { provider: "provider", x: "provider", y: "provider" };
+        const f = yield* world({ id: 1, word: 1, order: true }, { long, holds, pass }, [], roles);
+        const board = yield* f.serve("board", "provider");
+        const ends: { readonly actor: string; readonly id: To["id"] }[] = [];
+        // Two more than the lines need: one for each thing that is asked below.
+        for (let i = 0; i < 2 + Math.ceil(count / inputs.length); i++) {
+          const actor = "q" + "abcdefghijklmnopqrstuvwxyz"[i];
+          ends.push({ actor, id: (yield* f.start("own_provider as " + actor, {})).id });
+        }
+        const big = yield* f.start("long with { provider: @board } as big", { board });
+        yield* f.child(big.id, 79);
+        yield* f.still;
+        expect(yield* f.type("@big: heard -> @qa.synced", {})).toMatchObject({ _tag: "accepted" });
+        yield* f.still;
+        const typed = `@big: heard -> @${ends.at(-1)!.actor}.synced`;
+        const start = `pass with { x: @${ends.at(-2)!.actor}, y: @board } as x`;
+        const old = yield* f.prompt({ board }, f.unchecked);
+        // Both are taken now, and the room answers them once the other lines are there.
+        yield* f.sleep;
+        expect(yield* f.type(typed, {})).toMatchObject({ _tag: "accepted" });
+        const flow = yield* flowIn(f, big);
+        for (let i = 1; i < count; i++)
+          yield* saveLine(f, flow, "line" + i, (edge) => ({
+            ...edge,
+            to: {
+              ...edge.to,
+              ...ends[Math.floor(i / inputs.length)]!,
+              input: inputs[i % inputs.length]!,
+            },
+          }));
+        if (bad) yield* spoil(f, flow);
+        const refused = { _tag: "refused", fault: { code } };
+        const answer = code ? refused : { _tag: "accepted" };
+        expect(yield* f.type(typed, {})).toMatchObject(answer);
+        expect(yield* f.type(start, { board })).toMatchObject(answer);
+        if (code) expect(yield* old.line(start)).toMatchObject({ _tag: "accepted" });
+        yield* f.revive;
+        yield* f.still;
+        const last = (yield* f.wires()).at(-1)!;
+        expect(last).toMatchObject(code ? { _tag: "refused", reason: code } : { _tag: "present" });
+        const job = yield* f.job(ends.length + 2);
+        if (!code) return expect((yield* f.child(job.id, 0)).id).toBeTruthy();
+        yield* f.ended(job);
+        expect(yield* f.reasons(job)).toContain("BindingRefused");
+      }).pipe(Effect.scoped),
+    240_000,
+  );
