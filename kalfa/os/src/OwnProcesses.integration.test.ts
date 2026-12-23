@@ -143,8 +143,10 @@ const holding = Effect.fnUntraced(function* () {
       return void did.push(Exit.isSuccess(called) ? "tool ran" : "tool refused");
     }
     const child = { name: Process.Name.make("leaf"), program: leaf, room };
-    const placed = yield* Process.startChildren([child]);
-    did.push(Option.isSome(placed) ? "process placed" : "process refused");
+    // A start that is refused fails the call.
+    const placed = yield* Effect.exit(Process.startChildren([child]));
+    const started = Exit.isSuccess(placed) && Option.isSome(placed.value);
+    did.push(started ? "process placed" : "process refused");
   });
   const implementation = Program.implement(declaration, {
     inputs: {
@@ -987,7 +989,12 @@ it.live.prop(
       // The script has no program of its own: its step is `worker`, and it starts the step for its first message.
       yield* send(chain!, 2);
       const name = childName(chain!.id, 0);
-      const found = yield* Effect.repeat(opened.runner.whereis(name), { until: Option.isSome });
+      const found = yield* Effect.repeat(opened.runner.whereis(name), {
+        until: Option.isSome,
+        schedule: Schedule.spaced("10 millis"),
+        times: 500,
+      });
+      expect(Option.isSome(found), "the script started its step").toBe(true);
       yield* send({ ...chain!, name, id: Option.getOrThrow(found).id! }, 3);
       yield* waitFor(() => f.got.length === 2);
       const stamped = { _tag: "stamped", senders: f.chains.member };
