@@ -1209,8 +1209,13 @@ it.live(
         w.between.proof = true;
         const last = yield* w.prompted();
         expect(yield* tags).toEqual([
-          ...[...done, ...done, "asked", "taken", "stuck cut"],
-          ...["asked", "taken"],
+          ...done,
+          ...done,
+          "asked",
+          "taken",
+          "stuck cut",
+          "asked",
+          "taken",
         ]);
         expect(went()).toEqual([before, ["session/new", "prompt"]]);
         expect(w.harness()[1]![1]).toContain("third notes");

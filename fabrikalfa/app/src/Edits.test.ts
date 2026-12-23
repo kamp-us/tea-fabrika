@@ -2110,8 +2110,19 @@ for (const when of ["before", "after"] as const)
         const calls = [...whole.calls];
         expect(new Set(calls)).toEqual(
           new Set([
-            ...["ledger", "find", "head", "issue", "ask", "send", "outcome", "origin", "home"],
-            ...["read", "ref", "answer", "resume"],
+            "ledger",
+            "find",
+            "head",
+            "issue",
+            "ask",
+            "send",
+            "outcome",
+            "origin",
+            "home",
+            "read",
+            "ref",
+            "answer",
+            "resume",
           ]),
         );
         // The law above stops at each call of the write, so this one goes on from its answer.
@@ -2124,7 +2135,12 @@ for (const when of ["before", "after"] as const)
           world.goOn();
           expect(yield* inTime(work(world, job.step)), name).toMatchObject({ _tag: "verified" });
           expect(tagsOf(yield* world.rows), name).toEqual([
-            ...["asked w1", "taken w1", "accepted w1", "asked f1", "taken f1", "accepted f1"],
+            "asked w1",
+            "taken w1",
+            "accepted w1",
+            "asked f1",
+            "taken f1",
+            "accepted f1",
             "verified c1",
           ]);
           expect(world.paid, name).toHaveLength(2);
