@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 
@@ -54,7 +54,6 @@ const accepted = [
 /** Lints the probes under the package's real overrides and checks the exact lines refused in each. */
 const check = (probes: ReadonlyArray<Probe>) => {
   using folder = mkdtempDisposableSync(join(tmpdir(), "os-imports-"));
-  mkdirSync(join(folder.path, "src"));
   const config = join(folder.path, ".oxlintrc.json");
   // The probes import names they never use, so only that default rule is off.
   writeFileSync(
@@ -66,6 +65,7 @@ const check = (probes: ReadonlyArray<Probe>) => {
   );
   const files = probes.map(({ name, green, red }) => {
     const file = join(folder.path, "src", name);
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, [...green, ...red].join("\n"));
     return file;
   });
@@ -76,7 +76,7 @@ const check = (probes: ReadonlyArray<Probe>) => {
   const found = output.diagnostics.map((d) => {
     expect(d.code).toBe("eslint(no-restricted-imports)");
     expect(d.severity).toBe("error");
-    return `${basename(d.filename)}:${d.labels[0]?.span.line}`;
+    return `${d.filename.split("/src/").at(-1)}:${d.labels[0]?.span.line}`;
   });
   const wanted = probes.flatMap(({ name, green, red }) =>
     red.map((_, i) => `${name}:${green.length + i + 1}`),
@@ -151,5 +151,75 @@ it("I3 vector: the rule stops at the build files, their tests and test support s
   check([
     { name: "build-x.ts", green: [], red: refused },
     ...neighbors.map((name) => ({ name, green: refused, red: [] })),
+  ]);
+});
+
+// What the language offers that runs none of a program's own code. Everything else in it is refused, a function it does not have yet among them.
+const plain = [
+  "actorOf",
+  "afterResult",
+  "importPath",
+  "isName",
+  "LineHost",
+  "mentions",
+  "needsOf",
+  "openPrompt",
+  "ProgramSelection",
+  "read",
+  "rowOf",
+  "Step",
+  "tooRare",
+  "unserved",
+  "Use",
+];
+const checks = [
+  "cannotAnswer",
+  "check",
+  "checkArgs",
+  "checkGiven",
+  "checkPaths",
+  "checkScript",
+  "checkStart",
+  "inspectScript",
+  "notThereYet",
+  "serves",
+  "typeText",
+  "usesOf",
+  "valueText",
+];
+const language = "@kalfa/fabsh";
+
+it("I4 vector: only Checked.ts takes what runs a program's plain checks from the language, in every file and folder of the package", () => {
+  const green = [
+    ...plain.map((name) => `import { ${name} } from "${language}";`),
+    ...checks.map((name) => `import type { ${name} as ${name}Type } from "${language}";`),
+    `import { type check as inline } from "${language}";`,
+    `import { Preferences } from "${language}/terminal";`,
+  ];
+  const red = [
+    ...checks.map((name) => `import { ${name} } from "${language}";`),
+    `import * as all from "${language}";`,
+    `import whole from "${language}";`,
+    `export { check as again } from "${language}";`,
+    `export * from "${language}";`,
+  ];
+  const files = [
+    ...ordinary,
+    ...adapters.map(({ name }) => name),
+    "Any.ts",
+    "deep/Any.ts",
+    "deep/er/Any.ts",
+    "Project.ts",
+    "ProjectStart.ts",
+    "Start.ts",
+    "StartFile.ts",
+  ];
+  check([
+    ...files.map((name) => ({ name, green, red })),
+    ...["Checked.ts", "Any.test.ts", "deep/Any.test-support.ts"].map((name) => ({
+      name,
+      green: [...green, ...red],
+      red: [],
+    })),
   ]);
 });

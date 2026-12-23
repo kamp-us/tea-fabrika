@@ -254,27 +254,38 @@ describe("L2: where oxlint's configs sit", () => {
       message: expect.any(String),
     };
 
-    /** The checks that run a program's own plain checks. The OS takes them from its own file, which runs them apart. */
-    const checks = {
-      name: "@kalfa/fabsh",
-      importNames: [
-        "check",
-        "checkArgs",
-        "checkGiven",
-        "checkScript",
-        "checkStart",
-        "inspectScript",
+    /** What the language offers that runs no code of a program. The OS takes the rest from its own file, which runs it apart. */
+    const language = {
+      regex: "^@kalfa/fabsh$",
+      caseSensitive: true,
+      allowImportNames: [
+        "actorOf",
+        "afterResult",
+        "importPath",
+        "isName",
+        "LineHost",
+        "mentions",
+        "needsOf",
+        "openPrompt",
+        "ProgramSelection",
+        "read",
+        "rowOf",
+        "Step",
+        "tooRare",
+        "unserved",
+        "Use",
       ],
       allowTypeImports: true,
       message: expect.any(String),
     };
 
+    // Each later rule replaces this one for its files, so each one says it again.
     // Oxlint uses the last matching rule, so the build adapters follow the ordinary build override.
     expect(read(O6)).toHaveProperty("overrides", [
       {
-        files: ["src/*.ts"],
+        files: ["src/**/*.ts"],
         excludeFiles: ["src/Checked.ts", "**/*.test.ts", "**/*.test-support.ts"],
-        rules: { "no-restricted-imports": ["error", { paths: [checks] }] },
+        rules: { "no-restricted-imports": ["error", { patterns: [language] }] },
       },
       {
         files: ["src/programs/**"],
@@ -303,7 +314,7 @@ describe("L2: where oxlint's configs sit", () => {
         ],
         excludeFiles: ["**/*.test.ts", "**/*.test-support.ts"],
         rules: {
-          "no-restricted-imports": ["error", { patterns: [buildPattern] }],
+          "no-restricted-imports": ["error", { patterns: [language, buildPattern] }],
         },
       },
       {
@@ -312,8 +323,8 @@ describe("L2: where oxlint's configs sit", () => {
           "no-restricted-imports": [
             "error",
             {
-              paths: [checks],
               patterns: [
+                language,
                 {
                   group: [
                     "node:*",
@@ -352,6 +363,7 @@ describe("L2: where oxlint's configs sit", () => {
             "error",
             {
               patterns: [
+                language,
                 {
                   ...buildPattern,
                   allowImportNames: [
@@ -372,7 +384,7 @@ describe("L2: where oxlint's configs sit", () => {
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [{ ...buildPattern, allowImportNames: ["statSync"] }] },
+            { patterns: [language, { ...buildPattern, allowImportNames: ["statSync"] }] },
           ],
         },
       },
@@ -381,7 +393,7 @@ describe("L2: where oxlint's configs sit", () => {
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [{ ...buildPattern, allowImportNames: ["cp"] }] },
+            { patterns: [language, { ...buildPattern, allowImportNames: ["cp"] }] },
           ],
         },
       },
