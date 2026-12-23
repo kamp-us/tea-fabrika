@@ -276,14 +276,14 @@ export function projectPosts(
       const reply = yield* followJobs(query, {
         membership,
         proven: (read, step) =>
-          check((tx, gate) =>
+          check((tx, gate, prefix) =>
             Result.gen(function* () {
               yield* Result.mapError(
                 roomAt(read.room, gate).read((name) => name),
                 treeError,
               );
               yield* verify(tx, read);
-              return yield* step(tx);
+              return yield* step(tx, prefix);
             }),
           ),
       });
