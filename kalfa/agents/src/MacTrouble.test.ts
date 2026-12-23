@@ -161,7 +161,7 @@ it.effect.prop(
 
 it.effect.prop(
   "A9 a no to a change of the settings stays a no, and the next prompt goes on",
-  { ...inputs, first: Schema.Boolean },
+  { ...inputs, first: Schema.Boolean, lost: Schema.Boolean },
   (draw) =>
     Effect.gen(function* () {
       const h = harness(draw.n);
@@ -172,6 +172,10 @@ it.effect.prop(
       }
       const { reference, deliver } = yield* change(f, h.model);
       const next = yield* f.issue();
+      // The no itself can be lost on its way, too.
+      let told = 0;
+      f.door.lost = ({ action }) =>
+        draw.lost && action === "deliver" && told++ === 0 ? "away" : undefined;
       f.door.people = (ask, usual) => (ask.action === "set" ? { ...usual, payer: f.other } : usual);
       yield* deliver;
       yield* minute;

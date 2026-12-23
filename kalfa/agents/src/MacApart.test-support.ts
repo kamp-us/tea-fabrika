@@ -1,6 +1,6 @@
 // The usual world of the Mac laws, with the project's half behind a door that a law can shut.
 import { Unreachable } from "@kalfa/ledger";
-import { Effect, Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
 import { unavailable } from "./ledger/history.ts";
@@ -88,7 +88,14 @@ export const apart = Effect.fnUntraced(function* (
           }),
           ask.action,
         ),
-      summoned: (ask) => through("summoned", side.summoned(ask)),
+      summoned: (ask) =>
+        through(
+          "summoned",
+          Effect.map(
+            side.summoned(ask),
+            Option.map((one) => (one.life === "up" && !door.up ? { ...one, life: "down" } : one)),
+          ),
+        ),
       refuse: (told) =>
         through(
           "refuse",
