@@ -373,7 +373,16 @@ law(
   },
 );
 
-// (e) broken inputs: a dry run that does not decode.
+// (e) broken inputs: a dry run that does not decode. A task that reads, with one field broken at a time, so each field is
+// refused for itself.
+const sound = {
+  taskId: "a#test",
+  command: "x",
+  dependencies: [],
+  cache: { status: "MISS" },
+  resolvedTaskDefinition: { cache: true },
+};
+
 const brokenDry: fc.Arbitrary<unknown> = fc.constantFrom(
   undefined,
   null,
@@ -384,11 +393,12 @@ const brokenDry: fc.Arbitrary<unknown> = fc.constantFrom(
   { tasks: "x" },
   { tasks: {} },
   { tasks: [{}] },
-  { tasks: [{ taskId: 3, command: "x", dependencies: [], cache: { status: "MISS" } }] },
-  { tasks: [{ taskId: "a#test", command: "x", dependencies: "a#b", cache: { status: "MISS" } }] },
-  { tasks: [{ taskId: "a#test", command: "x", dependencies: [], cache: { status: "WARM" } }] },
-  { tasks: [{ taskId: "a#test", dependencies: [], cache: { status: "HIT" } }] },
-  { tasks: [{ taskId: "a#test", command: "x", dependencies: [], cache: { status: "MISS" } }] },
+  { tasks: [{ ...sound, taskId: 3 }] },
+  { tasks: [{ ...sound, command: undefined }] },
+  { tasks: [{ ...sound, dependencies: "a#b" }] },
+  { tasks: [{ ...sound, cache: { status: "WARM" } }] },
+  { tasks: [{ ...sound, resolvedTaskDefinition: undefined }] },
+  { tasks: [{ ...sound, resolvedTaskDefinition: { cache: "no" } }] },
 );
 
 law(
@@ -397,6 +407,7 @@ law(
   ([dry, setting]) => {
     // Plant: read a broken dry run as zero tasks, so every test is silently skipped.
     expect(split(dry, setting)._tag).toBe("refused");
+    expect(split({ tasks: [sound] }, setting)._tag, "the task they are bent from").toBe("split");
   },
 );
 
