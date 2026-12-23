@@ -18,7 +18,6 @@ import {
   questionText,
   scene,
 } from "./Planning.test-support.ts";
-import { request } from "./Tracker.test-support.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } };
 type Begun = Effect.Success<ReturnType<Effect.Success<ReturnType<typeof scene>>["begin"]>>;

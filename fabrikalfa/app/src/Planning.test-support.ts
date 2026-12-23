@@ -75,7 +75,7 @@ type Outcome = typeof work.prepared.success.Type.outcome;
 type Command = typeof Sender.cases.command.Type;
 
 const START = Process.Id.make("00000000-0000-4000-8000-0000000000aa");
-export const PLAN_WORK = "/packs/fabrika/work/plan_work";
+const PLAN_WORK = "/packs/fabrika/work/plan_work";
 const VERSION = ProgramVersion.make("a".repeat(64));
 const ROOM = "team";
 const readAll = (ledger: Ledger["Service"], stream: string) =>
@@ -230,7 +230,7 @@ interface Mail {
   /** The use that waits for the answer. A repeat of the message is the same use. */
   readonly token: string;
 }
-export interface Job {
+interface Job {
   readonly owner: Actor;
   readonly helper: Actor;
   readonly step: Actor;
@@ -254,7 +254,7 @@ export const points = [
   "recordPlan",
   "told",
 ] as const;
-export type Point = (typeof points)[number];
+type Point = (typeof points)[number];
 
 /** The planner's side: it takes a prompt, asks to be paid, and says what the law gave it. The host can only ask, send and read. */
 const scribe = (

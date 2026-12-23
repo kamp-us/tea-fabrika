@@ -3,7 +3,7 @@ import { Path } from "@kalfa/git/Tree";
 import { Schema } from "effect";
 
 /** The longest plan in bytes, the longest part in characters, and the most choices and files of one answer. */
-export const usual = { bytes: 80_000, part: 60_000, choices: 5, files: 100 };
+const usual = { bytes: 80_000, part: 60_000, choices: 5, files: 100 };
 export type Limits = typeof usual;
 // Both are shown in the room, on one line each.
 const QUESTION = 300;

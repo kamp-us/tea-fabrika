@@ -19,7 +19,6 @@ import {
   PackRefused,
   SendDoor,
   SendFailed,
-  type TurnRefused,
   waitingOnPause,
 } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
@@ -31,7 +30,6 @@ import {
   Context,
   type Duration,
   Effect,
-  Equal,
   Option,
   Redacted,
   Result,

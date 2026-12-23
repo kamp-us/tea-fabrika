@@ -217,7 +217,7 @@ type Of<K extends Kind> = Extract<TurnRow, { readonly _tag: K }>;
 const isLike = <K extends Kind>(row: Of<K>, saved: typeof Row.Type): saved is Of<K> =>
   saved._tag === row._tag && "id" in saved && saved.id === row.id;
 /** Every planning turn of the project, each kind of row by its own request's id, oldest first. */
-export type Turns = { readonly [K in Kind]: ReadonlyMap<string, Of<K>> };
+type Turns = { readonly [K in Kind]: ReadonlyMap<string, Of<K>> };
 
 /**
  * The rows of the planner's turns. They ask for nobody's rights: only the host that runs the turns writes them, also for someone who

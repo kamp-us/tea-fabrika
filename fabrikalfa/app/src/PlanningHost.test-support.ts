@@ -2,9 +2,7 @@
 // the reservation in that same file. Only the agent is a stand-in. It asks to be paid as its owner's computer does, and nothing here costs
 // money. No installed project guards its tickets yet (4206), so this file's host puts the guard on every write itself.
 import { NoSession } from "@kalfa/agents";
-import { file, FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
 import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
-import * as work from "@kalfa/fabrika/work/plan_work";
 import { Reserve, reserve } from "@kalfa/fabrika/work/reserve";
 import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Change, Membership, Sender, Signed } from "@kalfa/identity";
@@ -19,7 +17,7 @@ import {
   Revision,
 } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, Script, SendDoor, SendFailed, Tree } from "@kalfa/os";
+import { BranchHosts, Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
@@ -32,11 +30,10 @@ import { turnHosts } from "./AgentTurns.ts";
 import { computer, database, mounted, place, project } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
 import { installPlanning, NoPlanner, type Planners } from "./Planning.ts";
-import { publishedOn } from "./PlanWork.test-support.ts";
+import { publishedOn } from "./Published.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 import { tracker } from "./Tracker.ts";
 
-const PLAN_WORK = "/packs/fabrika/work/plan_work";
 /** The id that the tickets know a request by. */
 const idOf = ({ issuer, local }: { issuer: string; local: EntryId }) =>
   Program.DeliveryId.make(child(EntryName.make(issuer), local));
