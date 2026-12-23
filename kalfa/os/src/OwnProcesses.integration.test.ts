@@ -599,15 +599,16 @@ it.effect.prop(
       const say = (line: string) => f.run(prompt.line(line));
       status(yield* say("from /packs/sample use task"), "local");
       status(yield* say(withLine(f.role, "chosen")), "accepted");
-      yield* f.job(1);
+      const job = yield* f.job(1);
       // No room runs from here until the reopen, so the next line waits, accepted.
       yield* Scope.close(f.scope(), Exit.void);
       status(yield* say(`task with { ${f.role}: @chosen } as again`), "accepted");
       yield* f.use("packs", "Delete");
       yield* f.reopen();
+      // It is the room's line that is set aside, so no job was made that could be set aside later.
       expect(yield* afterRoom(f.ledger, 1)).toMatchObject({
         starts: 1,
-        aside: [{ reason: "denied" }],
+        aside: [{ reason: "denied", to: { name: roomName(job.room) } }],
       });
       expect(yield* f.asked(service.to)).toBe("goes on");
     }).pipe(Effect.scoped),
