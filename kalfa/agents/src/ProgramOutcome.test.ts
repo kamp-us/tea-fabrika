@@ -114,6 +114,56 @@ for (const stand of ["not sent", "waiting", "end not known"] as const)
     runs,
   );
 
+// Plants: count every refused prompt as one that used the session, at either place that counts.
+for (const how of ["before it is delivered", "while it waits", "by the project"] as const)
+  it.effect.prop(
+    "E3 a prompt that was refused before it had a session leaves the session open for the next one: " +
+      how,
+    { ...inputs, restart: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const { parts } = w.paid;
+        const { decide } = parts;
+        let allowed = true;
+        // Who asked is still known. They may only not use the agent now.
+        const changes: NonNullable<Parameters<typeof w.life>[0]>["changes"] = {
+          authorize: (...args) => (allowed ? w.callbacks.authorize(...args) : new NoSession()),
+        };
+        const one = yield* w.life({ changes });
+        if (how === "by the project") w.grants.start = false;
+        if (how === "while it waits")
+          parts.decide = () =>
+            Effect.succeed({ _tag: "wait", after: { pauses: 0, turns: 0, budgets: 0 } } as never);
+        const message = yield* w.issue(w.prompt);
+        const { reference } = message.data;
+        if (how === "before it is delivered") allowed = false;
+        yield* w.process.send(w.address, message, { id: reference });
+        yield* quiet;
+        if (how === "while it waits") {
+          expect(yield* one.host.outcome(reference)).toBeUndefined();
+          allowed = false;
+          yield* quiet;
+        }
+        expect(yield* one.host.outcome(reference)).toEqual({ how: "refused" });
+        expect(w.prompts()).toEqual([]);
+        allowed = true;
+        w.grants.start = true;
+        parts.decide = decide;
+        let { host } = one;
+        if (draw.restart) {
+          yield* one.crash;
+          ({ host } = yield* w.life({ changes }));
+        }
+        const next = yield* w.send();
+        yield* w.answer(yield* w.next, { stopReason: "end_turn" });
+        yield* w.hears(next);
+        expect(yield* host.outcome(next)).toEqual({ how: "ended", reason: "end_turn" });
+        expect(yield* host.outcome(reference)).toEqual({ how: "refused" });
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
 /** What the turn did when its agent's own start was ended for good, and what the asker reads then. */
 const stops = {
   "not sent": { how: "refused" },
