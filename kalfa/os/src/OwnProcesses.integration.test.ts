@@ -17,11 +17,15 @@ import {
   Arbitrary,
   type Array as Arrays,
   Context,
+  Deferred,
   Effect,
+  Exit,
   Option,
   Predicate,
   Result,
+  Schedule,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 
@@ -34,10 +38,13 @@ import { copy, delivery, fileOf, loopback, scratch, seed, waitFor } from "./node
 import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
 import { native, version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
+import { decide, Input } from "./programs/Flow.ts";
 import { prepare, withoutActions } from "./Project.ts";
 import { lab as binding, line as withLine } from "./PromptBinding.test-support.ts";
 import { decisions, programFor } from "./RoomFlow.test-support.ts";
+import { shared } from "./RoomFlow.ts";
 import { read } from "./Send.test-support.ts";
+import { refusals } from "./Send.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 
 /** Every member in a room of the project's own: they see it and use what runs there, and change nothing. */
@@ -159,7 +166,10 @@ const project = Effect.fnUntraced(function* (
   const direct = new Map([
     [ci.registration, { room: "bin", version: release, declaration: ci.declaration }],
   ]);
-  const open = Effect.fnUntraced(function* (chain: Arrays.NonEmptyReadonlyArray<Sender>) {
+  const open = Effect.fnUntraced(function* (
+    chain: Arrays.NonEmptyReadonlyArray<Sender>,
+    flow: typeof shared = shared,
+  ) {
     let ledger: Ledger["Service"] | undefined;
     const runner = yield* openWith(
       {
@@ -168,6 +178,7 @@ const project = Effect.fnUntraced(function* (
         access,
         senders: chain,
         programs: [ci.program],
+        flow,
         versions: new Map([[ci.program, release]]),
         authority: book.authority,
         authorityHome: home,
@@ -498,6 +509,104 @@ it.live(
       expect(yield* read(opened.ledger, "os/steps")).toHaveLength(1);
     }).pipe(provided),
   60_000,
+);
+
+/** Every saved start and every line set aside, once there are more starts than `starts` or a line was set aside. */
+const afterRoom = (ledger: Ledger["Service"], starts: number) =>
+  Effect.repeat(Effect.all([read(ledger, "os/steps"), read(ledger, refusals)]), {
+    until: ([saved, aside]) => saved.length > starts || aside.length > 0,
+  }).pipe(
+    Effect.map(([saved, aside]) => ({
+      starts: saved.length,
+      aside: aside.map((row) => row.body),
+    })),
+  );
+
+// Fixed: one path. The second line is accepted while its sender may start a job there, and the room runs it after that right is gone.
+it.live(
+  "P11 scenario: a start whose right goes away between the accept and the run is set aside, and a member's message to a running process there still runs",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* project({ id: 5, word: 7, order: true });
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let held = false;
+      /** The rooms' own flow, which stays on a line while `held` says so, so that the next line waits behind it. */
+      const flow = {
+        version: shared.version,
+        program: Program.supervise(
+          Program.make("/bin/flow").pipe(
+            Program.inputs(Input, function* (input) {
+              if (held) {
+                yield* Deferred.succeed(entered, undefined);
+                yield* Deferred.await(release);
+              }
+              yield* decide(input);
+            }),
+          ),
+          { restart: Schedule.recurs(3) },
+        ),
+      };
+      yield* f.grant("etc", "user", f.me);
+      yield* seed(f.file, f.ledger);
+      const service = yield* Effect.gen(function* () {
+        const opened = yield* f.open(f.chains.project, flow);
+        const running = yield* f.start(opened);
+        const say = yield* opened.prompt("/etc");
+        status(yield* say("from /bin use ci"), "local");
+        yield* f.job(opened, say, "a");
+        held = true;
+        status(yield* say("ci --ticket 2 as b"), "accepted");
+        yield* Deferred.await(entered);
+        status(yield* say("ci --ticket 3 as c"), "accepted");
+        yield* f.grant("etc", "user", f.me, "Delete");
+        yield* copy(f.ledger, opened.ledger);
+        yield* Deferred.succeed(release, undefined);
+        // `b` was taken while the right was there. `c` comes after it.
+        expect(yield* afterRoom(opened.ledger, 2)).toMatchObject({
+          starts: 2,
+          aside: [{ reason: "denied" }],
+        });
+        return running.to;
+      }).pipe(Effect.scoped);
+      const opened = yield* f.open(f.chains.member);
+      const say = yield* opened.prompt("/etc");
+      status(yield* say("@a check --commit still"), "accepted");
+      yield* f.heard("still", f.chains.member);
+      const receipt = yield* opened.ask(
+        opened.runner.submit(service, delivery("work"), { _tag: "accept", data: 4 }),
+      );
+      expect(receipt).toMatchObject({ _tag: "accepted" });
+      yield* waitFor(() => f.got.length > 0);
+    }).pipe(provided),
+  60_000,
+);
+
+it.effect.prop(
+  "P11 property: a script's start in /packs whose right goes away between the accept and the run saves no job, and the service there still takes a member's message",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* binding(draw);
+      const service = yield* f.serve("svc" + draw.word, "listener", "packs");
+      yield* f.use("packs");
+      const prompt = yield* f.run(f.p.fabsh(f.options({ chosen: service })).prompt("/packs"));
+      const say = (line: string) => f.run(prompt.line(line));
+      status(yield* say("from /packs/sample use task"), "local");
+      status(yield* say(withLine(f.role, "chosen")), "accepted");
+      yield* f.job(1);
+      // No room runs from here until the reopen, so the next line waits, accepted.
+      yield* Scope.close(f.scope(), Exit.void);
+      status(yield* say(`task with { ${f.role}: @chosen } as again`), "accepted");
+      yield* f.use("packs", "Delete");
+      yield* f.reopen();
+      expect(yield* afterRoom(f.ledger, 1)).toMatchObject({
+        starts: 1,
+        aside: [{ reason: "denied" }],
+      });
+      expect(yield* f.asked(service.to)).toBe("goes on");
+    }).pipe(Effect.scoped),
+  { arbitrary: depth.arbitrary },
 );
 
 it.live.prop(
