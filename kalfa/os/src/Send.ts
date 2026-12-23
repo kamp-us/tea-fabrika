@@ -942,6 +942,7 @@ export function commands(
     executable: (start) => executable?.(start),
     contractOf: (program) => scriptStart(program)?.contract,
     standingOf,
+    linesOf: (tx, flow) => rooms?.linesOf(tx, flow) ?? { lines: [], connections: () => [] },
   };
   const watches = watcher(ledger);
   /**

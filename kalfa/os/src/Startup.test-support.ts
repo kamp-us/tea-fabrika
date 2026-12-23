@@ -439,6 +439,7 @@ export const lab = Effect.fnUntraced(function* (
               executable: () => undefined,
               contractOf: () => undefined,
               standingOf: () => "live",
+              linesOf: () => ({ lines: [], connections: () => [] }),
             },
             verify: () => Effect.succeed(true),
             permits: () => true,

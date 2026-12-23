@@ -70,6 +70,9 @@ const Question = Schema.Struct({
   recipient: Process.Id,
   publicInputs: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
+/** Why no line took an event: whoever caused it may not use the script or its source, or no person is behind it. */
+const Passed = Schema.Literals(["denied", "nobody"]);
+export type Passed = typeof Passed.Type;
 export const Saved = Schema.Struct({
   /** The arguments its start left out, each with the default the job took. A job never asks for them again. */
   defaults: Schema.optionalKey(Schema.Array(Pinned)),
@@ -100,8 +103,8 @@ export const Saved = Schema.Struct({
       branches: Schema.Array(Branch),
       sends: Schema.Array(ScriptAction),
       skipped: Schema.Array(Program.DeliveryId),
-      /** The event was passed over: whoever caused it may not use this script. No line took it. */
-      passed: Schema.optionalKey(Schema.Literal(true)),
+      /** The event was passed over, for this reason. */
+      passed: Schema.optionalKey(Passed),
     }),
   ),
 });
@@ -326,14 +329,14 @@ export const choose = Effect.fnUntraced(function* (
   current: Occurrence,
   slot: number,
   ends: readonly (To | undefined)[],
-  /** Who is behind what the event starts. None: the event is passed over, once, and fires no line. */
-  metadata: Program.Metadata | undefined,
+  /** Who is behind what the event starts, or why it is passed over, once, and fires no line. */
+  metadata: Program.Metadata | Passed,
 ) {
   const { event } = current;
-  if (!metadata) {
+  if (typeof metadata === "string") {
     const none = { ...contract, routes: [] };
     const passed = (yield* pick(owner, state, none, current, slot, ends, () => ({}))).next();
-    return yield* save({ ...passed, choice: { ...passed.choice!, passed: true } }, "again");
+    return yield* save({ ...passed, choice: { ...passed.choice!, passed: metadata } }, "again");
   }
   const choice = yield* pick(owner, state, contract, current, slot, ends, () => metadata);
   if (!choice.matched && ProcessLedger.Event.guards.ended(event)) {

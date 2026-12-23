@@ -26,7 +26,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
-import { connect, foresee, outside, type Room } from "./Connections.ts";
+import { connect, foresee, linesOf, outside, type Room } from "./Connections.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
@@ -660,6 +660,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     matches,
     step,
     unwired,
+    linesOf: linesOf(wiring),
     last,
     canStart: (input: typeof Input.cases.start.Type) => startable(input) !== undefined,
     current,
@@ -686,6 +687,7 @@ export type Rooms = Pick<
   | "canStart"
   | "current"
   | "unwired"
+  | "linesOf"
   | "last"
   | "resolve"
   | "local"

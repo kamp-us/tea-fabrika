@@ -731,7 +731,6 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             if (script && "bindings" in line && line.bindings) {
               const { args } = call.start;
               const pairs = line.bindings;
-              const given = new Map(lent.map(({ role, id }) => [role, id]));
               unfit = (tx, reading, where) => {
                 for (const { field, value } of pairs) {
                   const { text } = value;
@@ -745,7 +744,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                   );
                   if (why) return faultOf("binding", value.range, why);
                 }
-                return loopBeside(tx, reading, script.contract, given, where);
+                return loopBeside(tx, reading, script.contract, lent, where);
               };
             }
             // A role nobody fills is the project's process of that name, so the start file must have a line for it.

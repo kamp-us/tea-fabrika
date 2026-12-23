@@ -52,6 +52,7 @@ import {
 } from "./Bindings.ts";
 import {
   behind,
+  byPerson,
   borrows,
   endsOf,
   heard,
@@ -495,6 +496,16 @@ const missed = ({ ends }: Lent, contract: Inspected) =>
       contract.slots.length + contract.paths.roles.findIndex((r) => r.alias.text === role);
     return !contract.routes.some((route) => route.source === slot && route.event === "ended");
   });
+/** Where the lines of one event send it: the slots, or -1 for a line that is no send. */
+const targets = ({ routes }: Inspected, slot: number, name: string) =>
+  routes.flatMap(({ source, event, send }) =>
+    source === slot && event === name ? [send?.slot ?? -1] : [],
+  );
+/** Whether an event of the script's own step goes to borrowed processes and nowhere else. */
+const onlyLends = (contract: Inspected, slot: number, name: string) => {
+  const all = targets(contract, slot, name);
+  return all.length > 0 && all.every((at) => at >= contract.slots.length);
+};
 const overBy = Effect.fnUntraced(function* (role: string, reason: string) {
   yield* Effect.logWarning("A borrowed process ended").pipe(Effect.annotateLogs({ role, reason }));
   return yield* ProcessLedger.propagate(BindingLost);
@@ -503,7 +514,7 @@ const overBy = Effect.fnUntraced(function* (role: string, reason: string) {
 /** What a job has to act on now: the oldest event it has not handled, else its next review, or what keeps it from knowing. Only reads. */
 const search = Effect.fnUntraced(function* (
   host: ScriptHost["Service"],
-  { name, id }: Job,
+  { name, id, room }: Omit<To, "computer">,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
@@ -549,27 +560,30 @@ const search = Effect.fnUntraced(function* (
     const slot = slotsOf(contract, state, ends).findIndex((to) => to?.id === event.source);
     const over = ProcessLedger.Event.guards.ended(event.event);
     if (slot < state.children.length) {
+      // Nobody could ever have it sent to another's process. A line to one of the script's own steps waits.
+      if (!byPerson(event.metadata) && !over && onlyLends(contract, slot, event.event.name))
+        return { _tag: "event", event, slot, metadata: "nobody" } as const;
       if (!over && !(yield* host.verify(event.metadata, state.children[slot]!.room)))
         return waiting(event.source, "access");
       const metadata = over ? state.activation : event.metadata;
       return { _tag: "event", event, slot, metadata } as const;
     }
     const metadata = behind(event, state);
-    const { room } = state.children[0]!;
     const may = yield* host.ledger.transaction((tx) => ({
       script: host.permits(tx, state.activation, room),
       all: !!metadata && host.permits(tx, metadata, room),
     }));
     // The script's own person may get access back. Somebody else's word does not hold the script for that.
     if (!may.script) return waiting(event.source, "access");
-    return { _tag: "event", event, slot, metadata: may.all ? metadata : undefined } as const;
+    const behindIt = !metadata ? "nobody" : may.all ? metadata : "denied";
+    return { _tag: "event", event, slot, metadata: behindIt } as const;
   }
   if (request) return { _tag: "review", action: request.action, later } as const;
   return { _tag: "nothing" } as const;
 });
 
 const hear = Effect.fnUntraced(function* (
-  job: Job,
+  job: Omit<To, "computer">,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
@@ -587,7 +601,20 @@ const hear = Effect.fnUntraced(function* (
         const name = ProcessLedger.Event.guards.ended(said) ? "ended" : said.name;
         const taken = lines.routes.some((route) => route.source === slot && route.event === name);
         const reason = ProcessLedger.Event.guards.ended(said) ? said.reason._tag : name;
-        if (!taken || !metadata) return yield* overBy(roleAt(contract, slot), reason);
+        if (!taken || typeof metadata === "string")
+          return yield* overBy(roleAt(contract, slot), reason);
+      }
+      if (typeof metadata === "string" && !ProcessLedger.Event.guards.ended(said)) {
+        const role = [slot, ...targets(contract, slot, said.name)].find(
+          (at) => at >= contract.slots.length,
+        )!;
+        yield* Effect.logWarning("A word was passed over").pipe(
+          Effect.annotateLogs({
+            role: roleAt(contract, role),
+            event: said.name,
+            reason: metadata,
+          }),
+        );
       }
       return yield* choose(job.id, state, lines, event, slot, slots, metadata);
     }
@@ -1009,7 +1036,14 @@ export function runner(
             if (after) yield* save(after, "again");
             return;
           }
-          if (waking) return yield* hear({ name: args.name, id }, state, contract, steps, lent);
+          if (waking)
+            return yield* hear(
+              { name: args.name, id, room: args.room },
+              state,
+              contract,
+              steps,
+              lent,
+            );
           return yield* forward(id, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(

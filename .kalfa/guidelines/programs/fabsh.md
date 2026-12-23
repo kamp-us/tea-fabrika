@@ -571,7 +571,11 @@ choice has no fallback. The project may choose `local` during rehearsal.
 
 Before `tracker` starts, the checker verifies the actual program's inputs, events and endings. It resolves names
 to process ids and checks the connections and caps across all affected flows. Two flows that pass separately
-can form a loop together. Check again before saving the connections.
+can form a loop together. Check again before saving the connections. A line typed in a room counts the same way: of a
+script's line and a typed line that loop together, the one that comes second is refused.
+
+A word of `@board` that the project itself caused, with no person behind it, starts nothing. The script saves that it passed
+the word over and why, the log names the role, the event and the reason, and the script goes on.
 
 On connection or resume, check the actor's identity, current permissions and where to start listening. A fresh
 listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
