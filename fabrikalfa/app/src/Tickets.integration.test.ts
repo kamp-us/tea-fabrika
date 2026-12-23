@@ -10,7 +10,17 @@ import { EntryId, Ledger } from "@kalfa/ledger";
 import { SendFailed } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, FileSystem, Layer, Option, Schema, type Scope } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  type Scope,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -724,6 +734,13 @@ it.effect.prop(
   depth,
 );
 
+/** A look at a room that moves meanwhile is cut off with "denied", so whoever waits for something there looks again. */
+const whole = <A, E, R>(look: Effect.Effect<A, E, R>) =>
+  Effect.retry(look, {
+    while: (cause) => Schema.is(SendFailed)(cause) && cause.reason === "denied",
+    schedule: Schedule.spaced("50 millis"),
+  }).pipe(Effect.timeout("20 seconds"));
+
 // Fixed: each is one path, and the end of B's script waits for a look that comes every ten seconds (4000).
 for (const [input, why] of [
   ["take", "Request refused"],
@@ -756,7 +773,7 @@ for (const [input, why] of [
           yield* at.reached;
           const line = `@lookup: found -> @mine.${input}`;
           expect(yield* other.line("", line)).toMatchObject({ _tag: "accepted" });
-          yield* Effect.repeat(Effect.andThen(Effect.sleep("50 millis"), other.shown("")), {
+          yield* Effect.repeat(Effect.andThen(Effect.sleep("50 millis"), whole(other.shown(""))), {
             until: ({ rows }) => rows.some(({ text }) => text === "connected " + line),
           }).pipe(Effect.timeout("20 seconds"));
           yield* at.open;
@@ -764,19 +781,19 @@ for (const [input, why] of [
           expect(yield* host.ended("read_ticket", job)).toEqual(ending("found", { brief }));
           // Only after the script's own ending can a search say that nothing came through.
           const shown = yield* Effect.repeat(
-            Effect.andThen(Effect.sleep("250 millis"), other.shown("")),
+            Effect.andThen(Effect.sleep("250 millis"), whole(other.shown(""))),
             {
               until: ({ requests }) =>
                 requests.jobs.some(({ name, state }) => name === "mine" && state === "ended"),
             },
           ).pipe(Effect.timeout("45 seconds"));
           const mine = shown.requests.team.filter(({ source }) => source === "hold as mine");
-          expect(mine.map(({ outcome }) => outcome)).toEqual(ending("refused", { why }));
           expect(found(shown)).toEqual([]);
+          expect(mine.map(({ outcome }) => outcome)).toEqual(ending("refused", { why }));
           expect(yield* host.filed).toEqual(before);
           expect(yield* host.reserved).toEqual([]);
           // The same search finds every word for A, who read it.
-          expect(found(yield* host.shown(""))).toEqual(marks);
+          expect(found(yield* whole(host.shown("")))).toEqual(marks);
         }),
       ),
     180_000,
