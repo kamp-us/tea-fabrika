@@ -108,7 +108,7 @@ const bed = Effect.fnUntraced(function* (
         implementation: Program.implement(slow, { inputs: {} }),
       }),
     ],
-    scripts: { root: "top", files, actors: { config: 0 } },
+    scripts: { root: "top", files },
     extra: {
       programs: installed.map(({ program }) => program),
       declared: installed.map(({ declared }) => declared),

@@ -305,14 +305,19 @@ export const jobRows = Effect.fnUntraced(function* (
 });
 
 /** One row stands for all the steps of a job whose version is not installed. */
-export const gapRow = Effect.fnUntraced(function* (gap: Gap, starter: Sender, read: Read) {
+export const gapRow = Effect.fnUntraced(function* (
+  gap: Gap,
+  starter: Sender,
+  read: Read,
+  text = "This job's steps cannot be read, because its program version is no longer installed. It may have had none.",
+) {
   yield* deliveries(gap, { project: read.project, place: read.computer });
   const { start: position, id: job } = gap.point;
   const { arrivedAt: at } = gap.facts.find((row) => row.position === position)!;
   const row: Row = {
     _tag: "gap",
     at,
-    text: "This job's steps cannot be read, because its program version is no longer installed. It may have had none.",
+    text,
     author: gap.label,
     occurrence: opaque(["job", job, "gap"]),
     job,

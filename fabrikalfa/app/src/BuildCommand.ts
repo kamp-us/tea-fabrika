@@ -9,7 +9,6 @@ import { SettingGroup } from "@kalfa/config";
 import * as Worktree from "@kalfa/git/Worktree";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import {
-  type ApprovedPlace,
   fileRefused,
   type Line,
   type OpenProcess,
@@ -22,7 +21,7 @@ import { Effect, Layer, Logger, Schema } from "effect";
 
 import { lines, noteLine } from "./BuildLines.ts";
 import * as ContainerSettings from "./ContainerSettings.ts";
-import { buildOptions, buildsOf, checkGit, hasBuildHost, holdBuilds } from "./LocalHosts.ts";
+import { buildOptions, checkGit, hasBuildHost, holdBuilds, placeOf } from "./LocalHosts.ts";
 
 const refuse = (reason: string) => () => new ProjectRefused({ reason });
 const said = ({ message }: { readonly message: string }) => new ProjectRefused({ reason: message });
@@ -57,11 +56,6 @@ export const containerOptions = (settings: string) =>
       stopWait: Schema.decodeSync(Schema.DurationFromString)(stopWait),
     })),
   );
-const placeOf = ({ settings, git }: ApprovedPlace) => ({
-  settings,
-  git,
-  builds: buildsOf(settings),
-});
 const open = (path: string, reason: string) =>
   Effect.acquireRelease(
     Effect.try({

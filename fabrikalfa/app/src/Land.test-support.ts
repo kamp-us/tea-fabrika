@@ -24,12 +24,12 @@ import * as config from "@kampus/etc/config";
 import { Context, Duration, Effect, FileSystem, Layer, Schema } from "effect";
 
 import { computer, database, mounted, place, project, type Target } from "./CI.test-support.ts";
-import { type Life, stage, standIn } from "./ScriptStage.test-support.ts";
+import { type Life, stage, standIn, type StartFile } from "./ScriptStage.test-support.ts";
 
 const ROOM = "/packs/fabrika";
 const { brief, plan } = plan_work.declaration.events.ready.fields;
-/** The interface that ticket 3833 decided for `build_change`. The real script takes this one's place when it is on main. */
-const build_change = Program.make("build_change", {
+/** The interface that ticket 3833 decided for `build_change`, as a stand-in. Law B1 of that ticket holds the real script to it. */
+export const build_change = Program.make("build_change", {
   args: {
     ticket: Program.PositiveInt,
     by: Program.ActorName,
@@ -113,7 +113,7 @@ const inWords = (program: string, input: string, body: unknown, args: unknown) =
 };
 
 const age = ProgramVersion.make("c".repeat(64));
-/** What a project's own `/etc/config` brings to its installation and to the scripts that borrow it. */
+/** What a project's own `/etc/config` brings to its installation. */
 const etc = {
   changes: [
     { _tag: "added", parent: "etc", entry: { kind: "program", name: "config", id: age } },
@@ -126,17 +126,6 @@ const etc = {
       load: Effect.succeed({ ...config, version: age }),
     },
   ],
-  actors: new Map([
-    [
-      "config",
-      {
-        declaration: config.declaration,
-        version: age,
-        room: "etc",
-        registration: "/etc/config",
-      },
-    ],
-  ]),
   restart: ProcessLedger.restartAfter([0]),
 };
 const answers: Answers = [
@@ -148,6 +137,16 @@ const answers: Answers = [
     source: "project file",
   },
 ];
+
+/** A start file with nothing but `@config`. */
+export const configured = Effect.map(
+  prepareStartup({ ...etc, packs: [] }),
+  (installation): StartFile => ({
+    installation,
+    source: "from . use config\nsummon config as config",
+    answers,
+  }),
+);
 
 /** One project where a person types `land`, or the project's own `check_after_land` over it. */
 export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "land") {
@@ -196,12 +195,7 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
         services: () => Effect.succeed(Context.empty()),
       }),
     { room: ROOM, line: "ci" },
-    {
-      installation: yield* prepareStartup({ ...etc, packs: [] }),
-      source: "from . use config\nsummon config as config",
-      answers,
-      actors: etc.actors,
-    },
+    yield* configured,
   );
   let sent = 0;
   let isNamed = false;
@@ -271,7 +265,7 @@ export const withoutBuilder = Effect.fnUntraced(function* (file: string, compile
       packs: [pack],
       script: ({ path }) => {
         const at = path.lastIndexOf("/");
-        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1), etc.actors).pipe(
+        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1)).pipe(
           Effect.provideContext(context),
           Effect.tapError((why) => Effect.sync(() => void (unloaded[path] = why))),
           Effect.mapError(() => new PackRefused({ reason: "missing" })),

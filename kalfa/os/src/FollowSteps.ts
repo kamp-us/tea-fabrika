@@ -7,7 +7,7 @@ import { readersOf } from "./Access.ts";
 import { frozen, type Source, type Boundary } from "./FollowLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { local, Saved } from "./ScriptDecision.ts";
-import { childName } from "./ScriptRunner.ts";
+import { childName, launchOf } from "./ScriptRunner.ts";
 import { digest, evidence, failure, keyOf, stamp, verify } from "./Send.ts";
 
 type Picture = typeof Program.FollowReply.cases.updated.Type;
@@ -177,6 +177,7 @@ const routes = Effect.fnUntraced(function* (
   const { start, program, lines } = source;
   const script = scriptStart(program);
   if (!script || !lines) return;
+  const gave = Option.getOrThrow(launchOf(start.args)).borrowed;
   const planned = new Map<Program.DeliveryId, Proposed>();
   const passed = new Set<Program.DeliveryId>();
   const stage = Effect.fnUntraced(function* (
@@ -218,8 +219,10 @@ const routes = Effect.fnUntraced(function* (
     const origin = trigger._tag === "event" ? all.get(trigger.source) : owner;
     if (!origin) continue;
     if (trigger._tag === "event") {
+      const { id, name, owner: starter } = origin.source.point;
+      const lent = starter !== start.id;
       if (
-        origin.source.point.owner !== start.id ||
+        (lent && !gave.some((b) => (b._tag === "process" ? b.to.id === id : b.name === name))) ||
         !origin.view.events.some(
           (e) =>
             e.turn === trigger.turn &&
@@ -230,6 +233,8 @@ const routes = Effect.fnUntraced(function* (
         )
       )
         return yield* unavailable();
+      // A step the script's caller lent it is the caller's. As with any other borrowed process, what it leads to is no part of this picture.
+      if (lent) continue;
     } else {
       // An input held behind a wait is sent on by a later turn, and names the turn that took it. So does the message it sent.
       const input =

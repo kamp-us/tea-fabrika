@@ -38,7 +38,6 @@ function nest(depth: number, wrap: number, end: End, renamed: readonly boolean[]
   return {
     root: names.at(-1)!,
     files: Object.fromEntries(files),
-    actors: Object.fromEntries(renamed.map((_, i) => ["x" + i, end])),
   };
 }
 
@@ -141,7 +140,6 @@ inputs one trial.go
        two second.go
        three normal.go`,
               },
-              actors: { changes: "project" },
             },
           });
           const svc = yield* f.start("svc");
@@ -188,8 +186,6 @@ use @github
 ${name(callee)} with { changes: @github } as trial
 inputs one trial.go`,
               },
-              // The callee's own @changes is an older version of the project's listener.
-              actors: { changes: "older", github },
             },
           });
           const first = yield* f.start("hub", github === "project" || extras[github]!.program);
@@ -221,47 +217,41 @@ inputs one trial.go`,
   runs,
 );
 
-// O40. Plants: refuse to prepare a script whose `use @role` the project does not name; ask a run for a program nobody named.
+// O40. Plants: refuse to prepare a script whose `use @role` has no program yet; ask a run for a program nobody named.
 it.effect.prop(
-  "O40 property: in a real run where the project names no @changes, one call reaches the step its caller chose and the other the caller's own @github, named by the project or only by the launch",
+  "O40 property: in a real run where nobody names a @changes, one call reaches the step its caller chose and the other the caller's own @github, named by the launch alone",
   draws,
   (draw) =>
-    Effect.forEach(
-      [{ github: "project" }, {}] as const,
-      (actors) =>
-        Effect.gen(function* () {
-          const f = yield* world(draw, {
-            scripts: {
-              root: "caller",
-              files: {
-                ...callees.script,
-                caller: `from . use listener, watch_request
+    Effect.gen(function* () {
+      const f = yield* world(draw, {
+        scripts: {
+          root: "caller",
+          files: {
+            ...callees.script,
+            caller: `from . use listener, watch_request
 use @github
 listener as sandbox
 watch_request with { changes: @sandbox } as trial
 watch_request with { changes: @github } as normal
 inputs one trial.go
        two normal.go`,
-              },
-              actors,
-            },
-          });
-          const svc = yield* f.start("svc");
-          const job = yield* f.launch([{ _tag: "process", role: "github", to: svc }]);
-          yield* job.submit({ _tag: "one", data: { n: 0 } });
-          yield* job.submit({ _tag: "two", data: { n: 1 } });
-          const calls = yield* Effect.raceFirst(
-            f.called(2),
-            Effect.map(f.released(job.to.name), () => "ended"),
-          );
-          expect(calls).toHaveLength(2);
-          expect(Object.fromEntries(f.calls.map((c) => [c.n, c.to]))).toEqual({
-            0: job.step(0),
-            1: "svc",
-          });
-        }).pipe(Effect.scoped),
-      { discard: true },
-    ),
+          },
+        },
+      });
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "github", to: svc }]);
+      yield* job.submit({ _tag: "one", data: { n: 0 } });
+      yield* job.submit({ _tag: "two", data: { n: 1 } });
+      const calls = yield* Effect.raceFirst(
+        f.called(2),
+        Effect.map(f.released(job.to.name), () => "ended"),
+      );
+      expect(calls).toHaveLength(2);
+      expect(Object.fromEntries(f.calls.map((c) => [c.n, c.to]))).toEqual({
+        0: job.step(0),
+        1: "svc",
+      });
+    }).pipe(Effect.scoped),
   runs,
 );
 

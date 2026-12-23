@@ -1,4 +1,3 @@
-import type { ScriptFile } from "@kalfa/fabsh";
 import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
@@ -147,14 +146,10 @@ interface Options {
   readonly afterHandoff?: (process: string, tool: string) => Effect.Effect<void>;
   /** Runs once a fact of the process with this name is saved, such as `started`, before whoever waits for it hears. */
   readonly afterFact?: (name: string, type: string) => Effect.Effect<void>;
-  /**
-   * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
-   * script uses itself: the pack's own listener, the project's, an older version of it, or one of the extra programs by its place.
-   */
+  /** Scripts to install in place of `outer` and `inner`, and the one to launch. */
   readonly scripts?: {
     readonly root: string;
     readonly files: Readonly<Record<string, string>>;
-    readonly actors?: Readonly<Record<string, "step" | "project" | "older" | number>>;
   };
   /** More native programs in the job's pack. */
   readonly natives?: ReadonlyArray<ReturnType<typeof native>>;
@@ -256,7 +251,7 @@ export const world = Effect.fnUntraced(function* (
     yield* one;
     if (twice) yield* Effect.andThen(twice, one);
   });
-  const { files, root: top, actors: named = {} } = options.scripts ?? nested;
+  const { files, root: top } = options.scripts ?? nested;
   const { pack, ...source } = yield* install(draw, [
     ...Object.entries(files).map(([name, text]) => script(name, text)),
     native("listener", {
@@ -314,25 +309,7 @@ export const world = Effect.fnUntraced(function* (
       implementation: Program.implement(idle, { inputs: { probe: () => Effect.void } }),
     }),
   );
-  const step = yield* pack.inspect(root, "listener").pipe(
-    Effect.flatMap((selected) => pack.resolve(selected)),
-    Effect.provideService(Tree, tree),
-  );
-  const providers = {
-    step: { registration: step.name, version: step.version, room, declaration: step.declaration },
-    project: { registration: "svc-listener", version: version(7), room, declaration: serving },
-    older: { registration: "svc-listener", version: version(6), room, declaration: serving },
-  };
-  const actors: ScriptFile["actors"] = new Map(
-    Object.entries(named).map(([role, kind]) => {
-      if (typeof kind === "string") return [role, providers[kind]];
-      const [registration, declaration] = options.extra!.declared![kind]!;
-      return [role, { registration, version: version(9 + kind), room, declaration }];
-    }),
-  );
-  const plan = yield* Script.prepare(pack, root, top, actors).pipe(
-    Effect.provideService(Tree, tree),
-  );
+  const plan = yield* Script.prepare(pack, root, top).pipe(Effect.provideService(Tree, tree));
   const known: ReadonlyArray<readonly [string, Program.Declaration, string]> = [
     ["svc-listener", serving, version(7)],
     ["svc-other", idle, version(8)],

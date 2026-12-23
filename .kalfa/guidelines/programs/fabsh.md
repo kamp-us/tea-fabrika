@@ -55,12 +55,14 @@ gives each program's inputs, results, access and cost. Landing has three direct 
   the ticket, keeps any assignee, reads the linked change and checks for a fitting plan if there is no change.
   It may ask its planner to prepare one. It forwards planning questions through `answer`. An open change goes
   to observation, and a queued or merged change goes to delivery. A closed change without a merge stops.
-- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/build_change.fab) waits
-  for a checked `write` or a valid `fix`. Its line `from . use edit, verify, push` imports the three TypeScript
-  programs beside it in `work/`: [`edit.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/edit.fab.ts)
-  edits the files, [`verify.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/verify.fab.ts)
-  checks the result, and [`push.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/push.fab.ts)
-  requests a verified push. A fix goes through all three too, so every requested push has checked contents.
+- [`build_change`](../../packs/fabrika/work/build_change.fab) waits for a checked `write` or a valid `fix`. Its line
+  `from . use edit, verify, push, check_push` imports the four TypeScript programs beside it in `work/`, and it starts
+  a [`changerequest`](../../packs/fabrika/changerequest.fab.ts) of its own.
+  [`edit.fab.ts`](../../packs/fabrika/work/edit.fab.ts) edits the files,
+  [`verify.fab.ts`](../../packs/fabrika/work/verify.fab.ts) checks the result,
+  [`push.fab.ts`](../../packs/fabrika/work/push.fab.ts) picks the commits that are not on the branch yet,
+  `changerequest` publishes them, and [`check_push.fab.ts`](../../packs/fabrika/work/check_push.fab.ts) says `pushed`
+  only when the project's own records agree. A fix goes the same way, so every `pushed` is a checked push.
 - [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/finish_change.fab) checks a
   new push by requesting CI directly. For an open change it observes existing checks and requests a new check
   only if observation confirms `unchecked`. For a queued or merged change it follows existing delivery.
@@ -296,10 +298,30 @@ watch_request --request 42 as normal
   outstanding under its own name.
   Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
   a nested script already chose keeps its choice.
-- A `use @changes` that the project names no program for stays open: a caller's `with`, or one further out, supplies it. It
-  refuses only when nobody does. A start file's `with` follows the same rule: it chooses the program, and the
-  operations the script needs are checked. A start line with no `with` takes the project's `@changes`, exactly the
-  program and version the script was checked with.
+- Every `use @changes` is open when a script loads: a caller's `with`, or one further out, supplies its program, or else
+  the line that starts the job does. The start is refused only when nobody does. A start file's `with` follows the same
+  rule: it chooses the program, and the operations the script needs are checked. A start line with no `with` takes the
+  project's `@changes`, whichever program holds that name when the line is read. Two jobs of one script can have
+  different ones.
+- A job saves the id of each process its start chose and the version it was checked with. A changed start file does not
+  move the job while that process runs. Once the process has ended, new calls go to
+  the one that takes its name, if that one is in the same room, on the same computer, and serves the operations the job
+  needs. Any other gets no call, and the job waits.
+- A script loads before any job has named a program for its roles. A line that names a role nobody has filled yet is an
+  [open line](../../../kalfa/fabsh/GLOSSARY.md#language): what it says of the script's own steps is checked at load, and
+  the rest when a start fills the role. Until then the script's worst case is `unknown`, also when the line is in a
+  script it calls. A script that fills every such role with its own steps has no open line. It is checked whole when it
+  loads, and a loop among those steps is refused there.
+- What a role says cannot be the script's own word, because its fields are known only when a job starts. The script does
+  not load with `@changes: synced -> synced`, nor with that word after `then`. Send it to a step, and let the step say it.
+  `@changes: ended -> alone` is fine: every program ends the same way.
+- After an update of Kalfa, a job keeps its record and waits when its own script, a step of it or a helper it still
+  needs has another version, or when the job's own record cannot be read. In the start file its line names the helper,
+  or says that the job, or a program it runs, has another version here. It does not name that program. A job that
+  somebody started in a room and that waits for a helper gets a line there that names no process, because that one may
+  be in a room the reader cannot see. The earlier Kalfa goes on with the job. The time a job may wait for a helper does
+  not start meanwhile. A job that already waited before the update keeps the time limit it had, so it can run out
+  ([4461](https://github.com/kamp-us/tea-fabrika/issues/4461)).
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
@@ -309,8 +331,10 @@ watch_request --request 42 as normal
   be used is refused. It never gives way to another process. A connection such as `@x: done -> @y.check` joins only the
   room's own steps, so a process of the start file is refused there.
 - A script typed at the prompt gets each role no `with` fills from the start file's process of that name, by its id. A room
-  step or an agent with the same name neither fills the role nor hides it. The process has to be the program, version and room the
-  script was checked with, serve what the steps ask of the role, and be in a room the sender may use. Otherwise the line is
+  step or an agent with the same name neither fills the role nor hides it. As for a start line,
+  this is whichever program holds that name when the line is read, and the operations the script needs are checked. It
+  also has to be able to answer every argument whose default asks it, also one that the line gives, and be in a room the
+  sender may use. Otherwise the line is
   refused before anything starts and says why. If the process is not running, that is:
   `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
   as running. It keeps running when the job ends.
@@ -339,8 +363,8 @@ watch_request --request 42 as normal
   If a required project service has run out of restarts, [the steps wait](#when-a-launch-waits). Once the static
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
-- If a running script finds a role that can never be served (its process never held the name, or was started as another
-  program than the one chosen), it ends with `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
+- If a running script finds a role that can never be served (its process never held the name, or the program its start
+  chose does not serve what the script's steps need), it ends with `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
   ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)).
 - An input whose sender may not use the job, or the room of a service it uses, is set aside alone, whether or not the
   script has started, and also when the access ends while the script takes it up, starts its steps for it or sends it
@@ -411,10 +435,11 @@ one value for both passes it.
   reviewMaxAge, so --reviewMaxAge cannot ask it. Supply --reviewMaxAge.` A line that gives the value is not refused
   for this. When a called script left the argument out, the line names that step instead: `so --reviewMaxAge of land cannot
   ask it.`
-- If the project has accepted no answer, or none for the version the script was checked with, the job ends with
-  `DefaultRefused` before any step starts. It never fills in a value of its own. The log says to supply the argument.
-- If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its script was
-  checked with. It does not wait for that version to come back.
+- If the project has accepted no answer, or none for the version that runs, the start line is refused as above. A job
+  whose answer is gone when it asks ends with `DefaultRefused` before any step starts. It never fills in a value of its
+  own. The log says to supply the argument.
+- If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its own start
+  saved. It does not wait for that version to come back.
 - `help --program land` says whom an omitted argument asks. `help --process @land` shows it as pending until the job's
   first step starts, then the value and one of four sources: start flag, project environment, project file or declared
   default. It names no file, line, activation or person.
@@ -430,10 +455,11 @@ in `/bin`. At the prompt each becomes a step in the room's flow. There is no aut
 These prompt examples assume `from /packs/fabrika use land` and `from /etc use try_once`. A script [brings in](#bringing-names-in) the programs it calls,
 including `help` and `deps`, as well as the scripts it inspects.
 
-- `help --program land` shows short help and lists each required role once. `help --process @land` assumes a
-  process named `land` is running. To inspect the running process named `t7` above, use `help --process @t7`.
+- `help --program land` shows short help and lists each required role once. A role has no program beside it, because it is
+  filled when a job starts. `help --process @land` assumes a process named `land` is running. To inspect the running process
+  named `t7` above, use `help --process @t7`.
 - `deps --program land` shows who uses what and where each limit comes from. The path
-  `land → work/build_change → work/push → changerequest` traces those uses to the review watch. A new run on the same open pull
+  `land → work/build_change → changerequest` traces those uses to the review watch. A new run on the same open pull
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
@@ -690,7 +716,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   In `land.fab`, `per @checks: changes` gives three fresh CI fixes each time review asks for changes.
   The two automatic review fixes, single stuck retry and single merge repair have their own caps.
 - fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
-  question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
+  question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask. It is
+  `unknown` too while a line names a role nobody has filled.
   The count must include loops inside the called scripts.
 - One check of a script does a fixed amount of work, counted in steps and not in time, so a script passes or fails
   alike on every computer. A script that needs more is refused as too large. The proof of the worst case has a part of
