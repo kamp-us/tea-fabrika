@@ -26,6 +26,11 @@ The program that copies each finished build of a local project to its local code
 queue. It is apart from the project, so it goes on while the project is down, and it runs nothing of a change.
 _Avoid_: daemon, worker, merger (the name of a step in `land`)
 
+**Agents process**:
+The program that starts, feeds and removes the containers of a local project's agent sessions. It is apart from the
+project, so a turn goes on while the project is down.
+_Avoid_: Mac, paying computer, worker, daemon
+
 **Reservation**:
 The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves
 landing it and the other reserves translating it.

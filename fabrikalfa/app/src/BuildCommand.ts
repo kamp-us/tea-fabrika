@@ -9,7 +9,6 @@ import { SettingGroup } from "@kalfa/config";
 import * as Worktree from "@kalfa/git/Worktree";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import {
-  type ApprovedPlace,
   fileRefused,
   type Line,
   type OpenProcess,
@@ -22,7 +21,7 @@ import { Effect, Layer, Logger, Schema } from "effect";
 
 import { lines, noteLine } from "./BuildLines.ts";
 import * as ContainerSettings from "./ContainerSettings.ts";
-import { buildOptions, buildsOf, checkGit, hasBuildHost, holdBuilds } from "./LocalHosts.ts";
+import { buildOptions, checkGit, hasBuildHost, holdBuilds, placeOf } from "./LocalHosts.ts";
 
 const refuse = (reason: string) => () => new ProjectRefused({ reason });
 const said = ({ message }: { readonly message: string }) => new ProjectRefused({ reason: message });
@@ -39,7 +38,7 @@ const containers = SettingGroup.make(
   ContainerSettings.data,
 );
 /** What a part of the host logs is a line like the others. An error in a log is for no person. */
-const sayingLogs = (line: Line) =>
+export const sayingLogs = (line: Line) =>
   Logger.layer([
     Logger.make(({ message }) => {
       const [say, ...more] = Array.isArray(message) ? message : [message];
@@ -57,11 +56,6 @@ export const containerOptions = (settings: string) =>
       stopWait: Schema.decodeSync(Schema.DurationFromString)(stopWait),
     })),
   );
-const placeOf = ({ settings, git }: ApprovedPlace) => ({
-  settings,
-  git,
-  builds: buildsOf(settings),
-});
 const open = (path: string, reason: string) =>
   Effect.acquireRelease(
     Effect.try({
