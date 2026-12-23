@@ -1,12 +1,13 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Schema } from "effect";
 
-import type { TurnId } from "./index.ts";
+import { NoSession, type TurnId } from "./index.ts";
 import { memory, zero } from "./Ledger.test-support.ts";
 import { reasons, type Wire } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
+import type { TurnOperation } from "./program.ts";
 import { all, reach } from "./ProgramTurn.test-support.ts";
 import { copy, older, quiet, rest, world } from "./ProgramTurnStart.test-support.ts";
 
@@ -20,6 +21,8 @@ const Move = Schema.TaggedUnion({
   silence: { message },
   thought: { words },
   picture: {},
+  link: {},
+  file: {},
   usage: {},
   call: { call },
   progress: { call },
@@ -61,6 +64,16 @@ const play = (wire: Wire, remote: string, list: readonly Move[]) => {
           sessionUpdate: "agent_message_chunk",
           content: { type: "image", data: "AA==", mimeType: "image/png" },
         }),
+      link: () =>
+        wire.notify({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "resource_link", name: "a", uri: "file:///a" },
+        }),
+      file: () =>
+        wire.notify({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "resource", resource: { uri: "file:///a", text: marker } },
+        }),
       call: ({ call: toolCallId }) =>
         wire.notify({ sessionUpdate: "tool_call", toolCallId, title: toolCallId }),
       progress: ({ call: toolCallId }) =>
@@ -77,7 +90,9 @@ const play = (wire: Wire, remote: string, list: readonly Move[]) => {
         ),
     });
 };
-/** A call starts at the first word about it. Later words about the same call start nothing. */
+/** An embedded file has words of its own, and this read leaves them out. Only one after the last
+ * tool call is part of the last message.
+ * A call starts at the first word about it. Later words about the same call start nothing. */
 const expected = (list: readonly Move[]) => {
   const named = (move: Move) => ("call" in move ? move.call : undefined);
   const start = list.findLastIndex(
@@ -99,7 +114,7 @@ const expected = (list: readonly Move[]) => {
         move._tag === "text" ? (starts(move, i) ? "\n\n" : "") + marker + move.words : "",
       )
       .join(""),
-    whole: !list.some((move) => move._tag === "lost"),
+    whole: !list.some((move) => move._tag === "lost") && !last.some((move) => move._tag === "file"),
   };
 };
 const wait = { _tag: "wait", after: { pauses: zero, turns: zero, budgets: zero } } as const;
@@ -160,8 +175,35 @@ for (const begin of ["call", "ask", "progress"] as const)
         expect(inspect([w.errors, w.replies, w.paid.reports], { depth: 20 })).not.toContain(marker);
         const marks = (yield* all(w.local)).filter((row) => row.type === "whole");
         expect(marks.map((row) => row.body)).toEqual(
-          [list, draw.next].filter((list) => expected(list).whole).map(() => ({})),
+          [list, draw.next].filter((l) => l.every((m) => m._tag !== "lost")).map(() => ({})),
         );
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const piece of ["file", "link", "picture"] as const)
+  it.effect.prop(
+    "C5 a file inside the last message is words left out, and a link or a picture is not: " + piece,
+    { ...inputs, words, before: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const { host } = yield* w.life();
+        const reference = yield* w.send();
+        const wire = yield* w.next;
+        const text: Move = { _tag: "text", words: draw.words, message: null };
+        const call: Move = { _tag: "call", call: "one" };
+        play(
+          wire,
+          w.p.remote,
+          draw.before ? [{ _tag: piece }, call, text] : [call, { _tag: piece }, text],
+        );
+        yield* w.answer(wire);
+        yield* w.hears(reference);
+        expect(yield* host.said(reference)).toMatchObject({
+          text: marker + draw.words,
+          whole: piece !== "file" || draw.before,
+        });
       }).pipe(Effect.provide(services)),
     runs,
   );
@@ -187,7 +229,7 @@ for (const [how, { ids, thought, apart }] of Object.entries(pairs))
       ...inputs,
       first: words,
       second: words,
-      between: Schema.Array(Schema.Literals(["usage", "progress", "silence", "picture"])),
+      between: Schema.Array(Schema.Literals(["usage", "progress", "silence", "picture", "link"])),
     },
     (draw) =>
       Effect.gen(function* () {
@@ -381,6 +423,133 @@ it.effect.prop(
       yield* quiet;
       for (const reference of others)
         expect(yield* Effect.flip(host.said(reference))).toMatchObject({ _tag: "NoSession" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+for (const other of ["nothing", "text", "job", "caller"] as const)
+  it.effect.prop(
+    "C5 a damaged row that names another session gives none of its words: another " + other,
+    { ...inputs, words },
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        yield* w.life();
+        const reference = yield* w.send();
+        const wire = yield* w.next;
+        play(wire, w.p.remote, [{ _tag: "text", words: draw.words, message: null }]);
+        yield* w.answer(wire);
+        yield* w.hears(reference);
+        const rows = yield* all(w.local);
+        const from = rows.find((row) => row.stream.startsWith("session/"))!.stream;
+        const session = crypto.randomUUID();
+        /** The same turn in another session. One thing about it is not this turn's. */
+        const others = rows
+          .filter((row) => row.stream === from)
+          .map((row) => {
+            const body = structuredClone(Object(row.body));
+            if (body.session?.id) body.session.id = session;
+            if (other !== "nothing" && other in body) body[other] += "-other";
+            return { ...row, stream: "session/" + session, body };
+          });
+        const damaged = yield* memory();
+        yield* copy(damaged, [
+          ...rows.map((row) =>
+            row.stream === "agents/sessions"
+              ? { ...row, body: { ...Object(row.body), session } }
+              : row,
+          ),
+          ...others,
+        ]);
+        const { host } = yield* w.life({ book: damaged });
+        const said = yield* Effect.exit(host.said(reference));
+        // Without a difference the row reads well, so the difference alone keeps the words back.
+        if (other === "nothing")
+          expect(said).toMatchObject({ value: { text: marker + draw.words } });
+        else expect(said).toEqual(Exit.fail(new NoSession()));
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+/** A worker whose host knows which step got the request, whoever may start a turn right now. */
+const handing = Effect.fnUntraced(function* (draw: Parameters<typeof world>[0]) {
+  const w = yield* world(draw);
+  const is: { may: boolean; delivery?: TurnOperation["delivery"] } = { may: false };
+  const { host } = yield* w.life({
+    changes: {
+      lookup: (input) =>
+        Effect.suspend(() =>
+          is.delivery === undefined
+            ? new NoSession()
+            : Effect.map(w.callbacks.lookup(input), (known) => ({
+                ...known,
+                delivery: is.delivery!,
+              })),
+        ),
+      authorize: (origin) => (is.may ? Effect.succeed(origin.work) : new NoSession()),
+    },
+  });
+  const reference = yield* w.send();
+  yield* reach("the hand-over", () => w.calls.length > 0);
+  yield* quiet;
+  const call = w.calls[0]!;
+  if (call._tag !== "prompt") throw new Error("not a prompt");
+  return { ...w, is, host, reference, call };
+});
+
+it.effect.prop(
+  "A24 only the delivery that was issued can have its prompt refused",
+  { ...inputs, forge: Schema.Literals(["delivery", "agent", "reference"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* handing(draw);
+      const before = yield* all(w.local);
+      w.is.delivery = w.call.delivery;
+      const forged = {
+        delivery: { delivery: (w.call.delivery + "-other") as typeof w.call.delivery },
+        agent: { agent: (w.call.agent + "-other") as typeof w.call.agent },
+        reference: { reference: crypto.randomUUID() },
+      }[draw.forge];
+      expect(yield* w.host.provider.call({ ...w.call, ...forged })).toBe(false);
+      yield* quiet;
+      expect(yield* all(w.local)).toEqual(before);
+      expect(yield* w.host.said(w.reference)).toBeUndefined();
+      w.is.may = true;
+      expect(yield* w.host.provider.call(w.call)).toBe(true);
+      yield* w.answer(yield* w.next);
+      yield* w.hears(w.reference);
+      expect(yield* w.host.said(w.reference)).toMatchObject({ how: "ended" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A24 a prompt refused at its hand-over stays refused though access is back before anyone hears",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let may = true;
+      const { host } = yield* w.life({
+        changes: {
+          authorize: (origin, action, as) =>
+            may ? w.callbacks.authorize(origin, action, as) : new NoSession(),
+        },
+      });
+      const first = yield* w.send();
+      const wire = yield* w.next;
+      yield* rest;
+      may = false;
+      const second = yield* w.send(undefined, { ...w.work, job: "second" });
+      yield* reach("the second hand-over", () => w.calls.some((c) => c.reference === second));
+      yield* rest;
+      may = true;
+      yield* w.answer(wire);
+      yield* w.hears(first);
+      yield* quiet;
+      expect(w.told(second)).toEqual(["refused"]);
+      expect(yield* host.said(second)).toEqual({ how: "refused" });
+      expect(w.prompts()).toHaveLength(1);
     }).pipe(Effect.provide(services)),
   runs,
 );
