@@ -815,8 +815,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             ? Asker.Held()
             : Asker[script.asker]({ message });
         }),
-      // The app's own reads, over the rows and journals that the project itself keeps.
-      ...kept,
+      // The app's own read, over the rows and journals that the project itself keeps.
       waiting: Effect.gen(function* () {
         // The process never took in a message that is gone.
         for (const id of checks.keys())
@@ -825,7 +824,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
               db.ledger.append("os/refusals", sentAs(id), { type: "refused", body: {} }),
             );
         for (const by of mail.keys()) yield* verifies(by);
-        return yield* kept.waiting;
+        return yield* kept;
       }),
       bind: (_name, _version, id) =>
         Effect.succeed({

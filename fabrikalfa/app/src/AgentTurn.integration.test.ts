@@ -989,7 +989,6 @@ const editsOn = Effect.gen(function* () {
       },
       // Nobody asks for a check here.
       waiting: Effect.succeed([]),
-      answered: () => Effect.succeed([]),
       jobOf: ([, , id]) => at.jobOf(asks.get(id)!.request),
       bind: () =>
         Effect.succeed({
