@@ -1,5 +1,7 @@
 // V1 to V10 on the scripted tool: when the container service is started, and what a missing container then means. They
 // prove order, refusals and arguments, never what the real service does.
+import { execFileSync } from "node:child_process";
+
 import { expect, it } from "@effect/vitest";
 import { Clock, Effect, Fiber, Logger, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -84,9 +86,9 @@ const RUN =
 const NO_FOLDER =
   "The container service does not run, and its usual data folder is not there. If it never ran on this computer, run: container system start. If it keeps its data in another folder, run: container system start --app-root <folder>";
 const SLOW =
-  "The container service did not run. A start was asked for and has not answered yet. It is asked again.";
-const stuck = (folder: string) =>
-  `The container service does not run, and its data folder has not answered: ${folder}. It is asked again.`;
+  "The container service did not run. A start was asked for and has not answered yet. It is asked again. If this goes on, run: container system start";
+const stuck = (folder: string, more = "") =>
+  `The container service does not run, and its data folder has not answered: ${folder}. It is asked again. If this goes on, check the disk it is on${more}.`;
 
 it.effect.each(names)("V1 %s brings a down service up, each time it is down", (name) =>
   Effect.gen(function* () {
@@ -349,6 +351,7 @@ it.effect(
         const one = yield* setting(data === undefined ? {} : { data });
         const { w } = one;
         const folder = data ?? USUAL;
+        const why = stuck(folder, data === undefined ? "" : ", or correct containers.data");
         w.service.folder(OTHER, DIGEST);
         w.service.stop();
         w.service.stick(folder);
@@ -359,11 +362,11 @@ it.effect(
           yield* TestClock.adjust("31 seconds");
         }
         expect(starts(w)).toEqual([]);
-        expect(one.said()).toEqual([stuck(folder)]);
+        expect(one.said()).toEqual([why]);
         w.service.stick(folder, false);
         yield* one.call("find");
         expect(w.service.over()).toBe(folder);
-        expect(one.said()).toEqual([stuck(folder), STARTED]);
+        expect(one.said()).toEqual([why, STARTED]);
       }
     }),
 );
@@ -396,8 +399,8 @@ it.effect.prop(
       const reply: Reply =
         how === "ends with 1" ? { code: 1 } : how === "hangs" ? "hang" : "cannot start";
       // One that gave no answer may work yet, so nobody is told that it failed.
-      const failure = data === undefined ? RUN : `${RUN} --app-root "${data}"`;
-      const sentence = how === "hangs" ? SLOW : failure;
+      const told = how === "hangs" ? SLOW : RUN;
+      const sentence = data === undefined ? told : `${told} --app-root '${data}'`;
       const all = Effect.all(
         Array.from({ length: callers }, () => answer(one, "find")),
         { concurrency: "unbounded" },
@@ -426,6 +429,64 @@ it.effect.prop(
       yield* round;
       expect(one.said()).toEqual([sentence, STARTED, sentence, STARTED]);
       expect(w.children()).toBe(0);
+    }),
+);
+
+/**
+ * What the tool would get from this text, typed into a shell. Were the folder not quoted, drawn text would run as commands. So
+ * this shell is a restricted one that finds no program, writes no file and sends no signal. An empty `PATH` would be the
+ * current folder.
+ */
+const typed = (text: string) =>
+  execFileSync(
+    "/bin/bash",
+    ["-r", "-c", `enable -n kill\ncontainer() { printf '%s\\0' "$@"; }\n${text}`],
+    {
+      encoding: "utf8",
+      env: { PATH: "/nowhere" },
+    },
+  )
+    .split("\0")
+    .slice(0, -1);
+/** Whether the command is the same text in a line of JSON. A single quote is no such case: the command holds a backslash for it. */
+const sameInJson = (folder: string) =>
+  JSON.stringify(folder) === `"${folder}"` && !folder.includes("'");
+// Plants: put the folder in double quotes; in none; leave a single quote in it as it is.
+it.effect.prop(
+  "V8 the start that a person copies from the sentence gives the tool the very folder of the setting, also out of a line of JSON unless the folder holds a quote, a backslash or a control character",
+  {
+    data: Schema.Union([
+      Schema.Literals([
+        "/Volumes/Data/containers",
+        "/Volumes/One Disk/containers",
+        "/Volumes/$Data/`id`/$(id)",
+        "/it's/'''",
+        '/a "b"',
+        "/a\\b\\",
+        "/--app-root ",
+      ]),
+      Schema.String.check(Schema.isPattern(/^\/[^\0\p{Cs}]*$/u)),
+    ]),
+    how: Schema.Literals(["ends with 1", "hangs"]),
+  },
+  ({ data, how }) =>
+    Effect.gen(function* () {
+      const one = yield* setting({ data });
+      const { w } = one;
+      w.service.folder(data, DIGEST);
+      w.service.stop();
+      w.breakAt((step) =>
+        step === "start service" ? (how === "hangs" ? "hang" : { code: 1 }) : undefined,
+      );
+      expect(yield* inTime(answer(one, "find"))).toBe("service");
+      const say = String(one.said()[0]);
+      const start = ["system", "start", "--app-root", data];
+      const after = (text: string) => text.slice(text.search(/[Rr]un: /u) + "run: ".length);
+      expect(typed(after(say)), "the sentence").toEqual(start);
+      if (!sameInJson(data)) return;
+      // As the build host prints it. A person copies what is between `run: ` and the end of the string.
+      const line = JSON.stringify({ state: "waiting", say });
+      expect(typed(after(line).slice(0, -'"}'.length)), "the line of JSON").toEqual(start);
     }),
 );
 
