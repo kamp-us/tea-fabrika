@@ -179,6 +179,7 @@ export const lab = Effect.fnUntraced(function* (
       ...rooms,
       canStart: () => true,
       unsupplied: () => Effect.succeed(undefined),
+      hostless: () => undefined,
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script

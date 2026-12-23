@@ -746,6 +746,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     agent,
     publicActor,
     unsupplied,
+    hostless,
     resolve,
     recover,
     availability,
@@ -772,6 +773,7 @@ export type Rooms = Pick<
   | "agent"
   | "publicActor"
   | "unsupplied"
+  | "hostless"
   | "matches"
   | "step"
 >;

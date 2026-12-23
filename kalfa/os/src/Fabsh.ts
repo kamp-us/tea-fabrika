@@ -181,15 +181,25 @@ export const Lacking = Schema.Union([
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
   }),
+  // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
+  Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
 ]);
-export const sentence = ({ name, why }: typeof Lacking.Type) =>
-  why === "unknown-actor"
+export const sentence = (lacking: typeof Lacking.Type) => {
+  if (lacking.why === "no-host")
+    return `${lacking.name} needs ${JSON.stringify(lacking.role)}, and this project does not supply it.`;
+  const { name, why } = lacking;
+  return why === "unknown-actor"
     ? `No @${name} here. Check the name and try again.`
     : why === "no-line"
       ? `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`
       : `A different process holds @${name}.`;
+};
 const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
-  ...faultOf(lacking.why, range, sentence(lacking)),
+  ...faultOf(
+    lacking.why,
+    range,
+    sentence(lacking) + (lacking.why === "no-host" ? " Nothing was started." : ""),
+  ),
   expected: lacking.name,
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
@@ -751,6 +761,14 @@ export function fabsh(
               program,
             );
             if (!found) return refuse("unknown-program", node.range);
+            // The room asks the same again before it starts the job.
+            const name = call._tag === "start" ? call.start.program.name : undefined;
+            const role =
+              name !== undefined && programs.get(name)?.source.registration === source.registration
+                ? admission.rooms!.hostless(found)
+                : undefined;
+            if (name !== undefined && role !== undefined)
+              return lacks({ name, why: "no-host", role }, node.range);
             if (found.script) {
               yield* found.script.fresh;
               choices.set(source.registration, found.script.choice);

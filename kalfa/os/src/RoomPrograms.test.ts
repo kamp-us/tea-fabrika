@@ -223,15 +223,10 @@ it.effect.prop(
   "N1 property: a room starts exactly the programs that the start file starts, and says which service the project lacks for the others, saves nothing for them and takes the next line",
   { ...draws, drawn: needs },
   Effect.fnUntraced(function* ({ drawn, ...draw }) {
+    // Each state by itself, and the drawn needs beside them.
     const programs: Record<string, readonly Asked[]> = { none: [], drawn };
-    // One program for each state, and one that has it as its second need.
-    for (const [at, has] of states.entries()) {
+    for (const [at, has] of states.entries())
       programs["one" + "abcd"[at]!] = [{ has, later: draw.order }];
-      programs["two" + "abcd"[at]!] = [
-        { has: "supplied", later: !draw.order },
-        { has, later: draw.order },
-      ];
-    }
     const { f, names, calls } = yield* project(draw, programs);
     const p = yield* f.open([f.host]);
     const reports = statuses(
@@ -246,7 +241,17 @@ it.effect.prop(
     );
     const type = yield* p.typist("/public");
     for (const name of names) yield* type(`from ${root} use ${name}`);
-    const rows = Effect.map(f.history(f.ledger), (all) => all.length);
+    /** Every row there is, once the jobs before have written their last. */
+    const rows = Effect.gen(function* () {
+      for (let last = -1, same = 0; ;) {
+        const { length } = yield* f.history(f.ledger);
+        same = length === last ? same + 1 : 0;
+        if (same === 5) return length;
+        last = length;
+        yield* TestClock.adjust(1);
+        yield* Effect.promise(() => new Promise((next) => setImmediate(next)));
+      }
+    });
     /** Each supplied service of a job is called once it is asked for, so the job has them all. */
     const works = Effect.fnUntraced(function* (to: Parameters<typeof p.work>[0], name: string) {
       yield* p.work(to, 1, "work-" + to.id);

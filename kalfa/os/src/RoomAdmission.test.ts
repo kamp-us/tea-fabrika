@@ -83,10 +83,12 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     edit: (start: Start) => Start = (start) => start,
     by: Lab["p"] = f.p,
     typed = line(f.role, "chosen").replace(/ as .*$/u, ""),
+    /** Who prepares the line, when it is another host than the one that takes it. */
+    prompt = by,
   ) {
     count++;
     const source = typed + " as job" + count;
-    const host = yield* f.host({ chosen }, by);
+    const host = yield* f.host({ chosen }, prompt);
     const local = delivery("line" + count);
     const node = parse(source, "prompt").nodes[0]!;
     const name = typed.split(" ")[0]!;
@@ -95,7 +97,8 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     if (work._tag !== "dispatch") return expect.fail(JSON.stringify(work));
     const request = Schema.decodeUnknownSync(Request)(work.request);
     const message = edit(Schema.decodeUnknownSync(Input.cases.start)(request.message));
-    const admit = host.admit(local, { ...request, message });
+    const taken = prompt === by ? host : yield* f.host({ chosen }, by);
+    const admit = taken.admit(local, { ...request, message });
     if (by !== f.down) return yield* admit;
     // The room is down when the line comes, and up when its sender asks again.
     f.held.room = true;
@@ -207,7 +210,7 @@ it.effect.prop(
       const own = service ? Context.make(Watch, service as Watch["Service"]) : Context.empty();
       const f = yield* lab(draw, undefined, { services: own as Context.Context<never> });
       const send = yield* sender(f);
-      const push = (by: Lab["p"]) => send(undefined, by, "push");
+      const push = (by: Lab["p"]) => send(undefined, by, "push", f.unchecked);
       const result = served ? { _tag: "started" } : { _tag: "refused", reason: "invalid" };
       let count = 0;
       for (const _ of ["first", "opened again"]) {
