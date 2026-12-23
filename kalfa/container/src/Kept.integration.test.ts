@@ -550,21 +550,28 @@ for (const some of [kinds.slice(0, 3), kinds.slice(3)])
   );
 
 /**
- * Each program of the second is smaller than the keeper, so by size alone the keeper would go first. The job itself is
- * the largest of them, so it goes before what it started. A few hundred fill the memory, well under the limit on them.
+ * Every program of the second is smaller than the keeper, so by size alone the keeper would go first. The job starts
+ * small programs, the next one only when the last one has grown and stopped. Then one call asks for more than is left,
+ * for a file in `/tmp`, which is in memory and part of no program. So the job, the largest of its own, is the first to
+ * go. The file is already deleted, so its memory comes back once those who hold it open are gone. Many that grow at
+ * once, or a file that stays, leave the memory full after the job. What runs then can take most of a minute, since it
+ * reads its own program from the disk again and again.
  */
-const HOLD = "x=$(/usr/bin/head -c 1000000 /dev/zero | /usr/bin/tr '\\0' x); kill -STOP $$";
+const HOLD = "x=$(/usr/bin/head -c 1000000 /dev/zero | /usr/bin/tr '\\0' x); echo; kill -STOP $$";
 const HUNGRY = {
   "takes all memory": ["/usr/bin/perl", "-e", 'push @all, "x" x 1e6 while 1'],
   "fills the memory with small programs": bash(
-    'printf -v mine %2000000d 0; while :; do /usr/bin/dash -c "$1" & done 2> /dev/null',
+    `printf -v mine %2000000d 0
+    for (( n = 0; n < 100; n++ )); do read -r < <(exec /usr/bin/dash -c "$1"); done
+    exec 3<> /tmp/full && /usr/bin/rm /tmp/full
+    /usr/bin/fallocate -l 160M /dev/fd/3; echo "there was room"`,
     HOLD,
   ),
 } as const;
 law("K4 a job that takes all memory is killed, and its keeper still says so", () =>
   each(Object.entries(HUNGRY), ([kind, command]) =>
     Effect.gen(function* () {
-      const { look, run: begin } = yield* keep();
+      const { look, run: begin } = yield* keep(nothing, { tmp: "200M" });
       yield* begin(Job.make({ command, bytes: 100 }));
       expect(told(yield* settled(look)), kind).toEqual({ ...signaled("SIGKILL"), log: "" });
     }),
