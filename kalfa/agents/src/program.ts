@@ -11,6 +11,8 @@ export {
   whereis,
 } from "./program/agent.ts";
 export { type Home, make } from "./program/lifecycle.ts";
+export { settingsOf } from "./program/receipts.ts";
+export { NotSigned, signatures } from "./program/signatures.ts";
 export { Prompt, Turns, operation, type TurnOperation } from "./program/turn.ts";
 export { type Ask, Decision, makeTurns } from "./program/host.ts";
 export type { Report } from "./program/reports.ts";

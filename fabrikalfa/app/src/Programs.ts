@@ -22,6 +22,7 @@ import { Program } from "@kalfa/program";
 import { answers } from "@kampus/etc/settings";
 import { Effect, Layer, Schema } from "effect";
 
+import { projectAgents } from "./Agents.ts";
 import { turnHosts } from "./AgentTurns.ts";
 import { ciServices, whyBytes } from "./CI.ts";
 import { gitSettings } from "./LocalGit.ts";
@@ -140,4 +141,5 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.map(({ budget }) => turnHosts(tickets, budget)),
       Effect.provide(NodeServices.layer),
     ),
+  agents: projectAgents(),
 };

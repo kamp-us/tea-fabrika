@@ -2,10 +2,13 @@ import { expect, it } from "@effect/vitest";
 import { AgentId, AgentName, Change, HumanId, Sender, Signed, SignIn } from "@kalfa/identity";
 import { Ledger, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
+import { Process } from "@kalfa/program";
 import { Arbitrary, Effect, Option, Result, Schema, Stream } from "effect";
 
-import { agentRooms } from "./AgentRoom.ts";
+import { agentRooms, free } from "./AgentRoom.ts";
+import { childName } from "./Bindings.ts";
 import { AgentRooms, Tree } from "./index.ts";
+import { roomName, stepName } from "./Pause.ts";
 import { depth, draws, ownerFixture, refused } from "./Tree.test-support.ts";
 
 const word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,20}$/u));
@@ -502,6 +505,30 @@ it.effect.prop(
         ),
       );
       expect(broken).toMatchObject({ failure: { reason: "unavailable" } });
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S5 property: an agent takes no name under a prefix the project makes its own names with, and any other is free",
+  { owner: Process.Id, room: Schema.NonEmptyString, n: draws.id, name: word, human: word },
+  ({ owner: drawn, room, n, name, human }) =>
+    Effect.sync(() => {
+      // An id is made in small letters. A process name takes no others.
+      const owner = Process.Id.make(drawn.toLowerCase());
+      const made = [
+        roomName(room),
+        stepName(owner, name),
+        childName(owner, n),
+        "unnamed/" + owner + "/" + name,
+      ];
+      for (const own of made) {
+        const prefix = own.split("/")[0]!;
+        expect([prefix, free(own), free(prefix + "/" + name)]).toEqual([prefix, false, false]);
+        for (const near of [prefix.slice(0, -1), prefix + "on", prefix.toUpperCase()])
+          expect([near, free(near + "/" + name)]).toEqual([near, true]);
+        expect(free(human + "-/" + prefix)).toBe(true);
+      }
     }),
   depth,
 );
