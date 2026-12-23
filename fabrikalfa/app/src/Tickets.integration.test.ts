@@ -376,6 +376,7 @@ const troubles = {
   "the sender may not": "denied",
   "the message is another": "invalid",
   "the row is no request": "invalid",
+  "there is no row": "denied",
 } as const;
 type Trouble = keyof typeof troubles;
 const troubled = (trouble: Trouble, left: () => boolean, real: ProjectHost): ProjectHost => {
@@ -420,6 +421,10 @@ const troubled = (trouble: Trouble, left: () => boolean, real: ProjectHost): Pro
       return stored(read((saved) => ({ ...body(saved), message: { _tag: "@wake", data: 1 } })));
     case "the row is no request":
       return stored(read((saved) => ({ ...body(saved), more: true })));
+    case "there is no row":
+      return stored((step) =>
+        real.ledger.transaction((tx) => step({ ...tx, get: () => Option.none() })),
+      );
   }
 };
 const words = {
@@ -532,10 +537,10 @@ for (const held of ["before the answer", "after the answer"] as const)
           const brief = briefOf(ticket, 1, "a");
           expect(yield* host.ended("read_ticket", job)).toEqual(ending("found", { brief }));
           const after = yield* other.shown("");
+          expect(found(after)).toEqual([]);
           expect(after.rows.map(({ text }) => text)).toContain("found ticket 1");
           for (const exported of [...after.text, ...after.jsonl])
             expect(exported).toContain("found ticket 1");
-          expect(found(after)).toEqual([]);
           // The same search finds every word for A, who asked.
           expect(found(yield* host.shown(""))).toEqual(marks);
         }),
