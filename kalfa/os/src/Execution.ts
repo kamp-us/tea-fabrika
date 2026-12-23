@@ -40,6 +40,7 @@ import type { Summons } from "./MentionAccess.ts";
 import { pauses, registration, roomName, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
+import { Origin } from "./ScriptDecision.ts";
 import { endsWait } from "./ScriptRunner.ts";
 import {
   authenticate,
@@ -53,6 +54,7 @@ import {
   type SendFailed,
   stamp,
 } from "./Send.ts";
+import { refuses } from "./SendResult.ts";
 import { AgentClaim } from "./Start.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -382,11 +384,11 @@ export function guardFor(
         )
           throw new Error("invalid input receipt");
         const refused = Option.getOrUndefined(tx.get(refusals, receipt));
-        const body = { send, to, entry: key, revision: mail.revision, reason: "denied" };
+        const fact = { send, to, entry: key, revision: mail.revision };
         if (refused) {
           if (
             refused.type !== "refused" ||
-            !Equal.equals(refused.body, body) ||
+            !refuses(refused.body, fact) ||
             !Equal.equals(refused.metadata.writer, { _tag: "runner" })
           )
             throw new Error("invalid refusal");
@@ -400,14 +402,19 @@ export function guardFor(
           Result.getOrThrow(
             tx.append("os/takes", receipt, {
               type: "taken",
-              body: { send, to, entry: key, revision: mail.revision },
+              body: fact,
             }),
           );
         if (permit !== false) return permit;
         // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted". Nobody hears of a wake-up,
-        // and only a refusal lets the job's host send the next one.
-        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record)) return false;
-        Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
+        // and only a refusal lets the job's host send the next one. A script saved nothing of an answer yet, and only a refusal opens its question.
+        const { origin } = current.metadata;
+        const answers = Schema.is(Origin)(origin) && origin.by === "answer";
+        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record) && !answers)
+          return false;
+        Result.getOrThrow(
+          tx.append(refusals, receipt, { type: "refused", body: { ...fact, reason: "denied" } }),
+        );
         return false;
       });
     });
