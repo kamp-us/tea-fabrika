@@ -64,7 +64,7 @@ export const plainNoted = (name: string, state: Check.CheckState, summary?: stri
 
 /** One character of each UTF-8 length, by that length. */
 export const WIDE = { 1: "a", 2: "\u00e9", 3: "\u8a9e", 4: "\u{1f600}" } as const;
-export type Width = keyof typeof WIDE;
+type Width = keyof typeof WIDE;
 export const WIDTHS = [1, 2, 3, 4] as const satisfies ReadonlyArray<Width>;
 
 /** The invisible character that GitHub's side of the package writes, and that a text may hold already. */
@@ -75,8 +75,8 @@ const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
 
 /** The ways to write an `@` in Markdown or HTML, with the zeros, the letter case and the invisible characters that may be in them. */
 export const AT_FORMS = ["typed", "decimal", "hex", "HEX", "named"] as const;
-export type AtForm = (typeof AT_FORMS)[number];
-export interface AtParts {
+type AtForm = (typeof AT_FORMS)[number];
+interface AtParts {
   readonly zeros: number;
   readonly breaks: number;
   /** HTML also takes a number that no semicolon ends. */
@@ -113,11 +113,14 @@ export const PLACES: Readonly<Record<string, (mention: string) => string>> = {
 export const NAMES = ["octocat", "Kamp-us/reviewers", "7up", "z"] as const;
 
 /** Pieces that make a mention, or nearly one, when they fall beside each other. */
-const loose = pick([
-  ...["@", "&", "#", "x", "X", "0", "64", "40", ";", "commat", "commat;", BREAK],
-  ...["&#640;", "&#x40a;", "&#39;", "&amp;", "&amp;#64;", "&COMMAT;", "?a=1&b=2", "&#", "&#x"],
-  ...["octocat", "kamp-us/team", " ", "\n", "\\", "`", "<b>", "</b>", ...Object.values(WIDE)],
-]);
+const loose = pick(
+  [
+    ["@", "&", "#", "x", "X", "0", "64", "40", ";", "commat", "commat;", BREAK],
+    ["&#640;", "&#x40a;", "&#39;", "&amp;", "&amp;#64;", "&COMMAT;", "?a=1&b=2", "&#", "&#x"],
+    ["octocat", "kamp-us/team", " ", "\n", "\\", "`", "<b>", "</b>"],
+    Object.values(WIDE),
+  ].flat(),
+);
 const mention = Arbitrary.all({ form: pick(AT_FORMS), parts: atParts, name: pick(NAMES) }).pipe(
   Arbitrary.map(({ form, parts, name }) => atSign(form, parts) + name),
 );

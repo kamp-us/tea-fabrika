@@ -4,7 +4,7 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHubTest from "@kalfa/github/test";
-import { Effect, Layer, Redacted, type Schema } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 
 import * as Check from "../Check.ts";
 import { between, SEED, withMost } from "../CodeHost.test-support.ts";
@@ -130,6 +130,14 @@ const runWith = (
   ...(output === undefined ? {} : { output }),
 });
 
+/** The text the last request sent, or none. */
+const lastOutput = (requests: Effect.Success<typeof sent>) =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({
+      output: Schema.optionalKey(Schema.Struct({ title: Schema.String, summary: Schema.String })),
+    }),
+  )(requests.at(-1)?.body).output;
+
 /** Posts over a GitHub that holds these runs and answers a write with this one, and gives the result with the requests sent. */
 const posting = (
   { repository, head }: { readonly repository: RepositoryPath; readonly head: CommitId },
@@ -192,8 +200,7 @@ it.effect.prop(
         runWith(head, name, "success", { title: name, summary: whole }),
       );
       expect(answered.result._tag).toBe("Success");
-      const body = answered.requests.at(-1)?.body as { readonly output?: { summary?: string } };
-      expect(body.output?.summary === whole, "sent whole").toBe(true);
+      expect(lastOutput(answered.requests)?.summary === whole, "sent whole").toBe(true);
 
       const over = at65535(1);
       expect(over.characters).toBe(65_536);
@@ -225,7 +232,7 @@ it.effect.prop(
       const asked = `@octocat ${marker} ${text}`;
       // What goes out is read off a first post; GS1 says it is right.
       const first = yield* posting(world, noted(name, "Passed", asked), [], null);
-      const { output } = first.requests.at(-1)?.body as { readonly output?: { summary: string } };
+      const output = lastOutput(first.requests);
       if (output === undefined) return expect.fail("no output was sent");
       const spoiled = [
         old,
@@ -253,8 +260,7 @@ it.effect.prop(
                 runs,
                 runWith(head, name, "success", answer),
               );
-              const body = requests.at(-1)?.body as { readonly output?: Schema.Json };
-              expect(body.output, label).toEqual(
+              expect(lastOutput(requests), label).toEqual(
                 summary !== undefined
                   ? output
                   : runs[0]?.output === old
