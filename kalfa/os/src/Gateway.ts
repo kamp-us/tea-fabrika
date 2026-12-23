@@ -10,7 +10,7 @@ import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from
 import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { Request, type Fabsh } from "./Fabsh.ts";
+import { lackingOf, Request, type Fabsh } from "./Fabsh.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { postedIn } from "./PostLedger.ts";
@@ -47,7 +47,12 @@ const told = ({ reason }: SendFailed) => (reason === "too-large" ? "invalid" : r
 
 export const projectHost = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
-  computer: { project: ProjectId; place: typeof Process.Place.Type; messageBytes?: number },
+  computer: {
+    project: ProjectId;
+    place: typeof Process.Place.Type;
+    messageBytes?: number;
+    pageRows?: number;
+  },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
   installed?: {
@@ -385,6 +390,7 @@ export const projectHost = Effect.fnUntraced(function* (
           installed?.options,
           installed?.rooms,
           computer.messageBytes,
+          computer.pageRows,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));
@@ -472,11 +478,30 @@ export const projectHost = Effect.fnUntraced(function* (
           .prepare(installed.options, path)
           .pipe(Effect.provideService(SendDoor, door));
         const result = yield* manager.prepare(line, node);
-        if (result._tag === "refused") return yield* failure("invalid");
+        if (result._tag === "refused") {
+          const lacking = lackingOf(result.fault);
+          if (op.reasons && Option.isSome(lacking))
+            return { _tag: "launchRefused", lacking: lacking.value };
+          if (op.waits)
+            return {
+              _tag: "launchRefused",
+              reason: ["denied", "ended", "unauthenticated"].includes(result.fault.code)
+                ? "denied"
+                : "invalid",
+            };
+          return yield* failure("invalid");
+        }
+        if (op.waits) {
+          const selections = manager.picked(line.id);
+          if (selections && (result._tag === "local" || result._tag === "pending"))
+            return { _tag: result._tag, selections };
+          // The room's flow is not the one this launch was prepared for.
+          if (result._tag === "confirmationRequired")
+            return { _tag: "launchRefused", reason: "changed" };
+        }
         if (result._tag !== "dispatch") {
-          if (result._tag === "accepted" || result._tag === "ending" || result._tag === "ended")
-            return yield* failure("invalid");
-          return result;
+          if (result._tag === "local" || result._tag === "confirmationRequired") return result;
+          return result._tag === "pending" ? { _tag: "pending" } : yield* failure("invalid");
         }
         const { source, ...checked } = yield* Schema.decodeUnknownEffect(
           Request,

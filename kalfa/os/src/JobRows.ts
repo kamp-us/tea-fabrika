@@ -5,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { author, gapRow, RoomPublication } from "./ExportRows.ts";
+import { gapRow, logBroken, tellStep, type Told } from "./ExportRows.ts";
 import { followWhole, type Picture } from "./Follow.ts";
 import { capture, permits, Revoked } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
@@ -13,7 +13,7 @@ import type { Read } from "./Read.ts";
 import { launchOf } from "./RoomExport.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import { JobQuery, type JobReply, type JobRow, type Membership } from "./RoutingLedger.ts";
-import { authenticate, digest, evidence, failure, SendFailed, stamp } from "./Send.ts";
+import { authenticate, digest, evidence, failure, SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -24,7 +24,6 @@ const jobsPerReply = 8;
 const askedPerReply = 64;
 const missing =
   "Some of this job's steps are missing from the project's record. Later steps are not shown.";
-const { ended } = ProcessLedger.Event.guards;
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
@@ -34,64 +33,37 @@ type Step = {
   key: EntryId;
   sender: Sender;
 };
-type Said = Details["view"]["events"][number];
-type Details = Picture["all"] extends Map<unknown, infer D> ? D : never;
-type Words = Pick<JobRow, "text" | "result" | "question">;
-
-/** An event in the program's own words when it declares room text, and else by its name. */
-function wordsOf({ source }: Details, { event, metadata }: Said): Words | undefined {
-  if (ended(event)) return { text: "ended (" + event.reason._tag + ")" };
-  const { name, data } = event;
-  if (Program.binding(source.program).declaration?.events[name] !== RoomPublication)
-    return { text: name };
-  const { guards } = RoomPublication;
-  const said = Schema.decodeUnknownSync(RoomPublication, strict)(data);
-  // The room already shows that post.
-  if (guards.line(said)) return;
-  if (guards.step(said)) return { text: said.text, result: said.result };
-  if (guards.question(said)) return { text: said.text, question: true };
-  if (guards.notice(said)) return { text: said.text };
-  // The words of an answer are a person's, not the step's.
-  const chain = Option.getOrThrow(stamp(metadata.identity));
-  return { text: author(chain.senders[0]) + ": " + said.text };
-}
-
-/** The changes of one released picture, in their saved order. A route is not said again: the step it reaches says so. */
+/** The changes of one released picture, in their saved order. A quiet event has no line. A route is not said again: the step it reaches says so. */
 const linesOf = Effect.fnUntraced(function* (picture: Picture) {
-  const target = picture.steps[0]!.id;
   const lines: Line[] = [];
-  const events = new Map<string, { position: number; words: Words | undefined }>();
-  for (const details of picture.all.values())
-    for (const said of details.view.events)
-      events.set(yield* eventKey(said.source, said.turn, said.index), {
-        position: said.position,
-        words: wordsOf(details, said),
+  const told = new Map<string, { step?: string; item: Told }>();
+  for (const [id, details] of picture.all) {
+    const { point, label } = details.source;
+    for (const item of yield* tellStep(details))
+      told.set(item.turn ? yield* eventKey(id, item.turn, item.index) : id, {
+        ...(point.owner ? { step: label } : {}),
+        item,
       });
+  }
   for (const change of picture.changes) {
     if (change._tag === "route") continue;
-    // A step stopped with its job says nothing. The job's own ending is the last word.
-    if (change._tag === "event" && change.source !== target && ended(change.event))
-      if (change.event.reason._tag === "shutdown") continue;
-    const { source: id, occurrence } = change;
-    const { source, taken } = picture.all.get(id)!;
-    const { position, words } =
-      change._tag === "event"
-        ? events.get(occurrence)!
-        : {
-            position: Math.min(...Array.from(taken.values(), (input) => input.position)),
-            words: { text: "running" },
-          };
-    if (!words) continue;
-    const { arrivedAt: at } = [...source.journal, ...source.facts].find(
-      (row) => row.position === position,
-    )!;
+    const { source, occurrence } = change;
+    const found = told.get(change._tag === "event" ? occurrence : source);
+    if (!found) continue;
+    const { step, item } = found;
+    const { said, by } = item;
+    // The room already shows the post that a line repeats.
+    if (said._tag === "line") continue;
+    yield* logBroken(item);
     lines.push({
-      source: id,
+      source,
       occurrence,
-      position: Position.make(position),
-      at,
-      ...words,
-      text: (id === target ? "" : source.label + ": ") + words.text,
+      position: Position.make(item.position),
+      at: item.savedAt,
+      ...(said._tag === "step"
+        ? { ...(step ? { step } : {}), result: said.result, text: said.text }
+        : { text: [step, by, said.text].filter((part) => part !== undefined).join(": ") }),
+      ...(said._tag === "question" ? { question: true } : {}),
     });
   }
   return lines;
@@ -140,7 +112,8 @@ export function jobRows(
         Result.try({
           try: () => {
             allowed = false;
-            const start = Result.getOrThrow(ProcessLedger.registration(tx, name, id)).original;
+            const history = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
+            const start = history.original && history.effective(history.original);
             if (!start) throw failure("unavailable");
             if (executable?.(start)) return;
             const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
@@ -196,7 +169,7 @@ export function jobRows(
           read: Read,
           step: (tx: Transaction) => Result.Result<A, SendFailed>,
         ) => Effect.Effect<A, SendFailed, SendDoor>;
-        /** Reads the room's whole history, so it is asked only when a row depends on it. */
+        /** Asked only when a row depends on it. */
         readonly membership: (
           read: Read,
         ) => Effect.Effect<{ state: Membership }, SendFailed, SendDoor>;

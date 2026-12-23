@@ -1,7 +1,7 @@
 import type { ScriptFile } from "@kalfa/fabsh";
 import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
-import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -95,6 +95,10 @@ interface Options {
   /** The wait to provide. Absent, the runners read `BindingWait` from the caller's context. */
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
+  /** What a runner's transaction sees in place of its own ledger. */
+  readonly change?: (tx: Transaction) => Transaction;
+  /** Runs when a runner is about to save a default it read, and once it is saved, before the runner hears. A failure loses the write or its reply. */
+  readonly atDefault?: (phase: "before" | "after") => Effect.Effect<void, Unreachable>;
   /** Runs before a runner sends an action, with the target's name and the message. */
   readonly beforeDispatch?: (name: string, message: Schema.Json) => Effect.Effect<void>;
   /** Runs after a turn of a runner checked a sender's access to this room. A look of the host, which checks it too, runs nothing. */
@@ -122,10 +126,14 @@ interface Options {
   readonly afterInput?: (process: string, id: string) => Effect.Effect<void>;
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
+  /** Where the runners' host says it runs. Absent, the bed's own computer. */
+  readonly place?: typeof Process.Place.Type;
   /** While it answers a reason, the script sources refuse the runners' reads with it. */
   readonly refuses?: () => TreeRefused["reason"] | undefined;
   /** Run the host as the project's owner, so the guest who uses it can lose access while it runs. */
   readonly owned?: boolean;
+  /** Keep everything on a project host's ledger, where the project's own runner writes too. */
+  readonly hosted?: boolean;
   /** Open an owned host's processes under pause's installed guard, as a real host does. */
   readonly guarded?: boolean;
   /** More programs to install, and the services they need. */
@@ -187,7 +195,6 @@ export const world = Effect.fnUntraced(function* (
   } = options.scripts ?? { root: "outer", files: { outer, inner } };
   const { pack, ...source } = yield* install(draw, [
     ...Object.entries(files).map(([name, text]) => script(name, text)),
-    ...(options.natives ?? []),
     native("listener", {
       declaration: listener,
       // A probe that says so ends its process.
@@ -203,6 +210,7 @@ export const world = Effect.fnUntraced(function* (
         },
       }),
     }),
+    ...(options.natives ?? []),
   ]);
   const owned = options.owned || options.guarded;
   // A saved read belongs to who made it, so the host that resumes the plan's sources also reads them first.
@@ -249,14 +257,14 @@ export const world = Effect.fnUntraced(function* (
     ),
   ];
   const extra = options.extra?.programs ?? [];
-  const programs = [...plan.programs, servingProgram, idleProgram, ...extra];
+  let programs = [...plan.programs, servingProgram, idleProgram, ...extra];
   const versions = new Map<Program.Any, string>([
     ...plan.versions,
     [servingProgram, version(7)],
     [idleProgram, version(8)],
     ...extra.map((program, i) => [program, version(9 + i)] as const),
   ]);
-  const f = yield* lab(draw, programs);
+  const f = yield* lab(draw, programs, undefined, options.hosted);
   for (const change of pack.changes) yield* f.change(change);
   const { ledger, computer, project } = f;
   // The project's owner, a second sender beside the guest who starts the job.
@@ -304,15 +312,45 @@ export const world = Effect.fnUntraced(function* (
   );
   let outage: Outage | undefined;
   const struck = yield* Queue.unbounded<true>();
+  class Held extends Error {}
+  /** A runner's transaction, as the bed's options change it. A write that is held back leaves nothing saved. */
+  const transaction: Ledger["Service"]["transaction"] = (body) =>
+    Effect.suspend(() => {
+      let wrote = false;
+      const attempt = (held: boolean) =>
+        p.scripts.ledger.transaction((raw) => {
+          const tx = options.change?.(raw) ?? raw;
+          return body({
+            ...tx,
+            append: (stream, ...rest) => {
+              if (stream === "os/defaults") {
+                if (held) throw new Held();
+                wrote = true;
+              }
+              return tx.append(stream, ...rest);
+            },
+          });
+        });
+      const { atDefault } = options;
+      if (!atDefault) return attempt(false);
+      return attempt(true).pipe(
+        Effect.catchDefect((cause) =>
+          cause instanceof Held
+            ? Effect.andThen(atDefault("before"), attempt(false))
+            : Effect.die(cause),
+        ),
+        Effect.tap(() => (wrote ? atDefault("after") : Effect.void)),
+      );
+    });
   /** The runners' ledger. It fails once with `Unreachable` when an outage is set. */
   const flaky = Ledger.of({
     ...p.scripts.ledger,
     transaction: (body) =>
       Effect.flatMap(ProcessLedger.Recipient, (id) => {
-        if (!outage || outage.id !== id) return p.scripts.ledger.transaction(body);
+        if (!outage || outage.id !== id) return transaction(body);
         if (outage.after > 0) {
           outage = { id, after: outage.after - 1 };
-          return p.scripts.ledger.transaction(body);
+          return transaction(body);
         }
         outage = undefined;
         return Effect.andThen(
@@ -372,6 +410,9 @@ export const world = Effect.fnUntraced(function* (
       Effect.provideService(ScriptHost, {
         ...p.scripts,
         ledger: flaky,
+        place: options.place ?? p.scripts.place,
+        permits: (tx, metadata, at) =>
+          options.verify?.(metadata, at) ?? p.scripts.permits(tx, metadata, at),
         verify: (metadata, at) => {
           const answer = options.verify?.(metadata, at);
           return Effect.tap(
@@ -428,12 +469,28 @@ export const world = Effect.fnUntraced(function* (
     registry = yield* open(programs, versions).pipe(Scope.provide(scope));
   });
   const restart = Effect.andThen(down, up);
+  /** Take the host down, and open it with this program at a later version in place of the one with its name. */
+  const reinstall = (program: Program.Any, at: typeof plan.version) =>
+    Effect.andThen(
+      Effect.andThen(
+        down,
+        Effect.sync(() => {
+          const { name } = Program.binding(program);
+          programs = [...programs.filter((one) => Program.binding(one).name !== name), program];
+          versions.set(program, at);
+        }),
+      ),
+      up,
+    );
   let count = 0;
   /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
   const start = Effect.fnUntraced(function* (
     name: string,
     serves: boolean | Program.Any = true,
     at = room,
+    /** As the project's runner starts one from a start file, which alone may change version while it runs. */
+    root = false,
+    args?: unknown,
   ) {
     const program = typeof serves !== "boolean" ? serves : serves ? servingProgram : idleProgram;
     const child = {
@@ -441,9 +498,14 @@ export const world = Effect.fnUntraced(function* (
       room: at,
       program,
       version: versions.get(program)!,
+      ...(root && { role: "root" as const }),
+      ...(args !== undefined && { args }),
     };
     const answer = started(
-      yield* registry.start(child, { ...installed.call, id: name + "-" + count++ }),
+      yield* registry.start(child as Parameters<typeof registry.start>[0], {
+        ...installed.call,
+        id: name + "-" + count++,
+      }),
     );
     return { name: child.name, room: at, id: answer.id!, computer };
   });
@@ -499,11 +561,28 @@ export const world = Effect.fnUntraced(function* (
   });
   const job = Process.Name.make("job" + draw.id);
   let sent = 0;
-  /** Start the job, and send it nothing yet. */
-  const register = Effect.fnUntraced(function* (borrowed: readonly Borrowed[], at = room) {
-    const spec = Result.getOrThrow(plan.spec(job, at, {}, borrowed));
-    const { id } = started(yield* registry.start(spec, { ...installed.call, id: "launch" }));
-    const to = { name: job, id: id!, room: at, computer };
+  /**
+   * Start the job, and send it nothing yet. `args` are its checked arguments and `name` a name of its own. `saved` replaces what its launch
+   * saves as arguments, as nobody's checked start would.
+   */
+  const register = Effect.fnUntraced(function* (
+    borrowed: readonly Borrowed[],
+    at = room,
+    start: { readonly args?: unknown; readonly name?: string; readonly saved?: Schema.Json } = {},
+  ) {
+    const name = Process.Name.make(start.name ?? job);
+    const checked = Result.getOrThrow(plan.spec(name, at, start.args ?? {}, borrowed));
+    const spec =
+      start.saved === undefined
+        ? checked
+        : { ...checked, args: { ...checked.args, args: start.saved } };
+    const { id } = started(
+      yield* registry.start(spec, {
+        ...installed.call,
+        id: "launch" + (start.name === undefined ? "" : "-" + start.name),
+      }),
+    );
+    const to = { name, id: id!, room: at, computer };
     const submit = (message: Schema.Json, by: "guest" | "owner" = "guest") => {
       const local = delivery("send-" + sent++);
       return by === "guest"
@@ -512,8 +591,8 @@ export const world = Effect.fnUntraced(function* (
     };
     return { to, submit, step: (slot: number) => Script.childName(id!, slot) };
   });
-  const launch = (borrowed: readonly Borrowed[], at = room) =>
-    Effect.tap(register(borrowed, at), ({ submit }) => submit(wake));
+  const launch = (...given: Parameters<typeof register>) =>
+    Effect.tap(register(...given), ({ submit }) => submit(wake));
   /** Start the job with these saved args, as an earlier build wrote them, then open the ledger again with this build. */
   const launchSaved = Effect.fnUntraced(function* (borrowed: Schema.Json) {
     const spec = Result.getOrThrow(plan.spec(job, room, {}, []));
@@ -666,6 +745,7 @@ export const world = Effect.fnUntraced(function* (
     act,
     outcomes,
     restart,
+    reinstall,
     down,
     up,
     steps,

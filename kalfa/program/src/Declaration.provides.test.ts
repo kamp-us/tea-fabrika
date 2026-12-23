@@ -127,6 +127,45 @@ it.prop(
   check,
 );
 
+// M1, the declaration. Plants: take any name; take an argument of any type; leave the minimum out of the description.
+it.prop(
+  "M1 an offer's minimum names a duration argument of the program, is kept and described, and any other one refuses with its path",
+  { draw: Arbitrary.schema(Draw) },
+  ({ draw }) => {
+    const args = {
+      every: Schema.Duration,
+      least: Schema.optionalKey(Schema.Duration),
+      count: Schema.Int,
+      words: Schema.String.annotate({ identifier: "Duration" }),
+    };
+    const offers = draw.operations.map(offer);
+    const at = draw.at % offers.length;
+    const make = (minimum: unknown) =>
+      Program.make(draw.name, {
+        ...blank,
+        args,
+        provides: offers.map((one, index) => (index === at ? { ...one, minimum } : one)),
+      } as never);
+    for (const argument of ["every", "least"] as const) {
+      const { provides } = Result.getOrThrow(Program.inspect(make({ argument })));
+      expect(provides!.map((one) => one.minimum)).toEqual(
+        offers.map((_, index) => (index === at ? { argument } : undefined)),
+      );
+      const kept = (make({ argument }) as Program.Declaration).provides![at]!;
+      expect(kept.minimum).toEqual({ argument });
+      expect(Object.isFrozen(kept.minimum)).toBe(true);
+    }
+    for (const wrong of ["nothing", "count", "words", "toString", "", undefined])
+      expect(refusal(make({ argument: wrong })), String(wrong)).toMatchObject({
+        reason: "declaration",
+        path: ["provides", String(at), "minimum", "argument"],
+      });
+    for (const wrong of ["every", null, 60])
+      expect(refusal(make(wrong))?.path.slice(0, 3)).toEqual(["provides", String(at), "minimum"]);
+  },
+  check,
+);
+
 it("P1 type: a need's contract object is an offer as it is", () => {
   expectTypeOf(read).toExtend<Offer>();
   expectTypeOf(watch).toExtend<Offer>();

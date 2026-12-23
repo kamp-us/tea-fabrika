@@ -10,7 +10,18 @@ import {
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  type Duration,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
@@ -21,9 +32,11 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
+import { recoverAfter, recovering } from "./Restart.ts";
+import { Selected, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
+import { summoned } from "./StartLedger.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -195,6 +208,10 @@ function protectedLedger(
   });
 }
 
+const isSelections = Schema.is(Schema.Array(Selected));
+/** Whether a step can take this name: the name of its process is made from it. */
+const canName = (alias: string) =>
+  Result.isSuccess(Schema.encodeResult(Schema.StringFromHex)(alias));
 interface Installation<P extends readonly Program.Any[]> {
   readonly programs: P;
   readonly mentions?: ReturnType<typeof mentionInstaller>;
@@ -203,6 +220,10 @@ interface Installation<P extends readonly Program.Any[]> {
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
   readonly flow?: typeof shared;
   readonly rootAvailable?: Effect.Effect<boolean>;
+  /** The wait before each life the project gives a room's flow that gets nothing done. No wait: it stays down. */
+  readonly recover?: readonly Duration.Input[];
+  /** The version of the runner that is open. A new one gives a flow that stayed down its lives again. */
+  readonly build?: string;
 }
 
 export function roomHost<P extends readonly Program.Any[]>(
@@ -289,6 +310,22 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
+  /** The first of these project names that a script cannot count on, why, and the room of the process that has it. */
+  const unsupplied = (names: readonly (typeof Process.Name.Type)[]) =>
+    ledger
+      .transaction((tx) => {
+        for (const name of names) {
+          const why = summoned(tx, { computer: options.computer, root }, name);
+          if (why === "ready") continue;
+          const room = Result.getOrThrow(ProcessLedger.registration(tx, name)).holder?.room;
+          return { lacking: { name, why }, ...(room === undefined ? {} : { room }) };
+        }
+        return undefined;
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
   const local = (room: string, alias: string) =>
     ledger
       .transaction((tx) => {
@@ -325,6 +362,18 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.mapError((cause) => failure("unavailable", cause)),
         Effect.catchDefect(unavailable),
       );
+  /** The installed program that a start names, or none when this project cannot make the start. Admission and the room both ask here. */
+  const startable = ({ alias, start, selections }: typeof Input.cases.start.Type) => {
+    const { program } = start;
+    const chosen: unknown = selections;
+    if (!isSelections(chosen) || (alias !== undefined && !canName(alias))) return;
+    const { registration } = program.source;
+    const choice = chosen.find((item) => item.registration === registration)?.choice;
+    const found = installed.select(registration, program.version, choice);
+    return found?.declaration?.name === program.name && installed.complete(found.program)
+      ? { ...found, declaration: found.declaration }
+      : undefined;
+  };
   const steps = (scripts: ScriptHost["Service"]): FlowSteps["Service"] =>
     Effect.fnUntraced(function* (input, step) {
       const route = Schema.decodeUnknownSync(Route, strict)(step.metadata.flow);
@@ -339,49 +388,38 @@ export function roomHost<P extends readonly Program.Any[]>(
         start: { program, args, bindings },
         alias,
       } = input;
-      const selected = input.selections.find(
-        (source) => source.registration === program.source.registration,
-      );
-      const chosen =
-        selected?.choice === undefined
-          ? undefined
-          : Schema.decodeUnknownSync(ScriptChoice, strict)(selected.choice);
-      const found = installed.select(program.source.registration, program.version, chosen);
-      if (
-        !found?.declaration ||
-        found.version !== program.version ||
-        found.declaration.name !== program.name
-      )
-        return yield* Effect.die("missing selected executable");
+      const found = startable(input);
+      const save = Effect.fnUntraced(function* (result: (typeof Decision.Type)["result"]) {
+        const body = Decision.make({ ...route, entry: EntryId.make(step.id), senders, result });
+        const { runner } = yield* Effect.scoped(stamped(raw, senders));
+        yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
+      });
+      const invalid = Outcome.cases.refused.make({ reason: "invalid" });
+      // The prompt gave the same answer before it saved this line. A line that an earlier build saved may still be refused here,
+      // for whatever reason, and that is a refused start: the room goes on to its next line.
+      if (!found) {
+        yield* save(invalid);
+        return;
+      }
       const name = alias
         ? stepName(to.id, alias)
         : Process.Name.make("unnamed/" + to.id + "/" + hex(step.id));
-      const fields = found.declaration.args;
-      const child = { name, program: found.program, room: to.room, version: program.version };
-      const spec = found.script?.spec;
-      const message = startMessage(!!spec, found.declaration);
+      const message = startMessage(!!found.script, found.declaration);
       const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
-        const body = Decision.make({
-          ...route,
-          entry: EntryId.make(step.id),
-          senders,
-          result: Outcome.guards.started(result)
-            ? { _tag: "started", to: { ...to, name, id: result.id } }
-            : result,
-        });
-        if (message && body.result._tag === "started") {
+        if (!Outcome.guards.started(result)) return yield* save(result);
+        const started = { ...to, name, id: result.id };
+        if (message)
           yield* scripts.dispatch(to.id, {
-            to: body.result.to,
+            to: started,
             local: Program.DeliveryId.make(step.id),
             metadata: step.metadata,
             message,
           });
-        }
-        const { runner } = yield* Effect.scoped(stamped(raw, senders));
-        yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
+        yield* save({ _tag: "started", to: started });
       });
-      // The prompt gave the same answer before it saved this line. A line that an earlier build saved may still be refused here,
-      // for whatever reason, and that is a refused start: the room goes on to its next line.
+      const fields = found.declaration.args;
+      const child = { name, program: found.program, room: to.room, version: program.version };
+      const spec = found.script?.spec;
       const prepared = yield* Effect.result(
         Effect.gen(function* () {
           const decoded = yield* Schema.decodeUnknownEffect(
@@ -401,7 +439,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         }),
       );
       if (Result.isFailure(prepared)) {
-        yield* record(Outcome.cases.refused.make({ reason: "invalid" }));
+        yield* record(invalid);
         return;
       }
       Object.assign(child, prepared.success);
@@ -460,15 +498,18 @@ export function roomHost<P extends readonly Program.Any[]>(
         programs,
         versions,
         root,
-        guard: guardFor(
-          ledger,
-          options.computer,
-          root,
-          Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
-          doors,
-          saved,
-          startup?.starts,
-        ),
+        guard: {
+          ...guardFor(
+            ledger,
+            options.computer,
+            root,
+            Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+            doors,
+            saved,
+            startup?.starts,
+          ),
+          exhausted: recovering(ledger, options.recover ?? recoverAfter, options.build),
+        },
         sendFrom,
         installation: startup?.installation ?? installed,
         holdOnExhaustion: ProcessLedger.isShared,
@@ -542,9 +583,11 @@ export function roomHost<P extends readonly Program.Any[]>(
     bindDoor: doors.bind,
     matches,
     step,
+    canStart: (input: typeof Input.cases.start.Type) => startable(input) !== undefined,
     current,
     local,
     publicActor,
+    unsupplied,
     resolve,
     recover,
     availability,
@@ -561,10 +604,12 @@ export type Rooms = Pick<
   | "bindDoor"
   | "resolveChild"
   | "executable"
+  | "canStart"
   | "current"
   | "resolve"
   | "local"
   | "publicActor"
+  | "unsupplied"
   | "matches"
   | "step"
 >;

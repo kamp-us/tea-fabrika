@@ -114,9 +114,38 @@ export type RefusedCause = "missing" | "unknown" | "program";
 
 /** What a role's provider is now. `waiting` may still change; `refused` never will. */
 export type Resolved =
-  | { readonly _tag: "ready"; readonly to: To }
+  | {
+      readonly _tag: "ready";
+      readonly to: To;
+      /** For a need: how often the process that runs now checks at most, if it says. */
+      readonly shortest?: Duration.Duration;
+    }
   | { readonly _tag: "waiting"; readonly role: string }
   | { readonly _tag: "refused"; readonly role: string; readonly cause: RefusedCause };
+
+/**
+ * How often a process checks at most for a need: the argument its declaration names for the operation, as it was started with. None when it names
+ * no argument, was started without it, or it cannot be read. It reads only what it is given, so it also answers for a version that does not run yet.
+ */
+export function shortestInterval(
+  { operation, version }: Program.Operation,
+  declaration: Program.Declaration | undefined,
+  args: unknown,
+): Duration.Duration | undefined {
+  const argument = declaration?.provides?.find(
+    (offer) => offer.operation === operation && offer.version === version,
+  )?.minimum?.argument;
+  if (declaration === undefined || argument === undefined) return undefined;
+  const saved = Schema.decodeUnknownOption(
+    Schema.toCodecJson(Schema.Struct({ [argument]: declaration.args[argument]! })),
+  )(args);
+  const shortest = Option.getOrUndefined(saved)?.[argument];
+  return Duration.isDuration(shortest) ? shortest : undefined;
+}
+
+/** Whether a process that checks this often at most can give an answer no older than the age. One that does not say cannot promise it. */
+export const freshEnough = (age: Duration.Duration, shortest: Duration.Duration | undefined) =>
+  shortest !== undefined && Duration.isGreaterThanOrEqualTo(age, shortest);
 
 /** The declaration of a registered program at a version, for checking a replacement's offers. */
 export type Declarations = (program: string, version: string) => Program.Declaration | undefined;
@@ -127,7 +156,8 @@ export type Declarations = (program: string, version: string) => Program.Declara
  * the role: the operations its steps need are uses of their own, and they decide whether a replacement serves. A sibling is
  * only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
  * `ownerOf` reads it, not the script that passed it on. A saved process that changed version after it was
- * chosen is waited for until it runs that version again, also when the project now names the new one.
+ * chosen is waited for until it runs that version again, also when the project now names the new one. A use that only asks for defaults does
+ * not wait for that: the project answers for the chosen version.
  */
 export function resolve(
   tx: Reads,
@@ -170,8 +200,9 @@ export function resolve(
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
   const current = holder.id === entry.to.id ? entry.to : to;
+  // The project answers a default for the version it accepted, whatever runs now. So a use that only asks needs no version back.
   if (!("need" in use))
-    return current === entry.to && holder.version !== choice?.version
+    return current === entry.to && holder.version !== choice?.version && !("once" in use)
       ? { _tag: "waiting", role }
       : { _tag: "ready", to: current };
   const { version, program: registration } = holder;
@@ -179,11 +210,11 @@ export function resolve(
   if (version === undefined)
     return holder.id === entry.to.id ? { _tag: "ready", to: current } : { _tag: "waiting", role };
   // What a version serves must be known, the saved process's as much as a replacement's.
-  return Result.isSuccess(
-    serves(use, { declaration: declarations(registration, version), registration, version }),
-  )
-    ? { _tag: "ready", to: current }
-    : { _tag: "waiting", role };
+  const declaration = declarations(registration, version);
+  if (Result.isFailure(serves(use, { declaration, registration, version })))
+    return { _tag: "waiting", role };
+  const shortest = shortestInterval(use.need.contract, declaration, holder.args);
+  return { _tag: "ready", to: current, ...(shortest && { shortest }) };
 }
 
 /**
@@ -284,6 +315,9 @@ export const BindingRecheck = Context.Reference<Duration.Duration>("@kalfa/os/Bi
 
 /** How a job ends when its borrowed service was not back by its recovery deadline. */
 export const BindingExpired = { _tag: "defect", class: "BindingExpired" } as const;
+
+/** How a job ends when a step asks for fresher answers than the running process can give. The log says which step, and the shortest age it can ask. */
+export const AgeRefused = { _tag: "defect", class: "AgeRefused" } as const;
 
 /** How a job ends when a role it was started with can never be served. The log says which role and why. */
 export const BindingRefused = { _tag: "defect", class: "BindingRefused" } as const;

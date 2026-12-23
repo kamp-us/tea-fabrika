@@ -14,16 +14,20 @@
  */
 import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
 import {
+  Cause,
   Context,
   Duration,
   Exit,
   Effect,
+  ErrorReporter,
   Layer,
   Option,
+  Queue,
   Result,
   Schema,
   Scope,
   Stream,
+  Tracer,
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
@@ -36,7 +40,7 @@ import {
   unavailable,
 } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
-import { localRestarts } from "./internal/ledgerLocalRestart.ts";
+import { localRestarts, settlements } from "./internal/ledgerLocalRestart.ts";
 import { recoverable } from "./internal/ledgerRecovery.ts";
 import {
   registrations,
@@ -48,7 +52,7 @@ import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
-import { selfIn, Writer } from "./internal/self.ts";
+import { InTool, SelfKey, selfIn, Writer } from "./internal/self.ts";
 import type { Change } from "./internal/serviceChange.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
@@ -263,6 +267,21 @@ export const readRegistry: Effect.Effect<
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
 
+const ofStep = [SelfKey, Guard, InTool, Tracer.ParentSpan] as const;
+/**
+ * Run a process call with `services` in place of all the caller has in reach. Only the step it is made in stays known: the call still acts
+ * for whoever that step works for, and the step's guard still checks them. A child it starts gets `services` and nothing of the step.
+ */
+export const callWith =
+  (services: Context.Context<never>) =>
+  <A, E, R>(call: Effect.Effect<A, E, R>) =>
+    Effect.updateContext(call, (caller: Context.Context<never>) =>
+      // The call's own type says what it needs. The host answers for `services` having it.
+      Context.makeUnsafe<R>(
+        Context.merge(Context.omit(...ofStep)(services), Context.pick(...ofStep)(caller)).mapUnsafe,
+      ),
+    );
+
 /** Read a copy of the original delivery from the private step context. */
 export const currentDelivery = Effect.contextWith((context: Context.Context<never>) => {
   const self = selfIn(context);
@@ -274,7 +293,11 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
 });
 
 export { foreignStarts, registrationsOn } from "./internal/ledgerRecovery.ts";
-export { isShared, Starting } from "./internal/facts.ts";
+export { canBeHeld, isHeld, isShared, Starting } from "./internal/facts.ts";
+/** The Ledger position of a job's last step that ended, well or with a typed error: 0 when none did. */
+export const settled = (ledger: RemoteLedger["Service"], start: Pick<Starting, "journal">) =>
+  Effect.map(settlements(ledger, start), (answers) => answers.at(-1) ?? 0);
+type Starting = facts.Starting;
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
@@ -345,7 +368,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       answer: yield* setting("answer", defaults.answer),
     };
     const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
-    const { saved, installed, finishMissing, joinChildren } = yield* recoverable(
+    const { saved, installed, finishMissing, joinChildren, approvedJob } = yield* recoverable(
       ledger,
       claims,
       options.place,
@@ -432,6 +455,26 @@ export const recoverOn = <const P extends readonly Any[]>(
       yield* Effect.forkIn(consume, scope);
     }
     const runtime = Context.add(yield* Effect.context(), Process, service);
+    const exhausted = options.guard?.exhausted;
+    if (exhausted)
+      yield* Queue.take(registry.held).pipe(
+        Effect.flatMap((start) =>
+          exhausted(
+            start,
+            registry.revive(start, approvedJob(start)).pipe(
+              Effect.provideContext(runtime),
+              Effect.catchDefect((cause) =>
+                cause instanceof ProgramUnavailable ? Effect.fail(cause) : Effect.die(cause),
+              ),
+            ),
+          ).pipe(
+            Effect.catchDefect((cause) => ErrorReporter.report(Cause.die(cause))),
+            Effect.forkIn(scope),
+          ),
+        ),
+        Effect.forever,
+        Effect.forkIn(scope),
+      );
     const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
       registry
         .start(child, {
@@ -475,6 +518,7 @@ export const deliver = (
 export {
   childOrigin,
   deliveryResult,
+  deliveryResults,
   hostedPublications,
   observation,
   publications,
