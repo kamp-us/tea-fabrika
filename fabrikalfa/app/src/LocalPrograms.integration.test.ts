@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Read } from "@kalfa/codehost";
+import * as approve from "@kalfa/fabrika/approve";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
@@ -86,6 +87,7 @@ it.live(
             changerequest.Outcome,
             deliver.Follow,
             reader.Follow,
+            approve.Approvals,
           ]
             .map(({ key }) => key)
             .toSorted(),
