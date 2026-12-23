@@ -155,6 +155,7 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
   let begun: Begun | undefined;
   let before: readonly string[] = [];
   let cleaned = false;
+  let typist: ReturnType<typeof prompts> | undefined;
   const programs = new Map<string, Serving>();
   const now = () => {
     if (!begun) throw new CheckStopped("The run has not begun.");
@@ -266,10 +267,12 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
       if (code !== 0) throw fault("tar", { code, far: false, kalfa: false, said: errors });
       return savedIn(copy, folder);
     },
+    /** The prompts of the whole run. No two of its tabs have one name. */
     prompts: async () => {
+      if (typist) return typist;
       const { run, settings, here: made } = now();
       const folder = await here.folder(made);
-      return prompts({
+      return (typist = prompts({
         tmux: tmuxOf(run),
         clock,
         wait: Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(settings.answerWait)),
@@ -285,7 +288,7 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
           const all = Object.entries(env).map(([key, value]) => `${key}=${quoted(value)}`);
           return { home, command: `exec env -i ${all.join(" ")} /bin/sh` };
         },
-      });
+      }));
     },
     /** Stops a program there by force, if the person named it and it is this run's own. */
     force: async (name: "agents", program: Serving) => {

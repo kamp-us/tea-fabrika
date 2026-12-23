@@ -92,15 +92,15 @@ const stage = (options: {
     { at: "shell" | "room"; rows: string[]; line: string; deaf: number }
   >();
   const typed: string[] = [];
+  const opened: string[] = [];
   let now = 0;
-  let opened = 0;
   const answer = (out = "") => ({ status: 0, out });
   const tmux = async (...args: readonly string[]) => {
     const [command, ...rest] = args;
     if (command === "new-session") {
       const name = rest[rest.indexOf("-s") + 1]!;
       if (tabs.has(name)) return { status: 1, out: "duplicate session: " + name };
-      const deaf = options.stuck?.[opened++] ?? 0;
+      const deaf = options.stuck?.[opened.push(name) - 1] ?? 0;
       tabs.set(name, { at: "shell", rows: [], line: "", deaf });
       return answer();
     }
@@ -134,7 +134,7 @@ const stage = (options: {
     clock: { now: () => now, nap: async (ms) => (now += ms) },
     wait: 60_000,
   });
-  return { ...made, typed, tabs };
+  return { ...made, typed, tabs, opened };
 };
 
 // Plants: skip the look before Enter; look at the screen alone; look at the typed lines alone.
@@ -309,7 +309,7 @@ it("S6: a told text holds no name of a real computer or person, also inside an e
 it("P1: a prompt that does not close stops the run, and no later step starts", () =>
   check(
     fc.asyncProperty(fc.array(fc.nat(5), { minLength: 1, maxLength: 5 }), async (stuck) => {
-      const { prompt, typed, tabs } = stage({ stuck });
+      const { prompt, typed, tabs, opened } = stage({ stuck });
       const step = inTurn();
       const results: string[] = [];
       for (const n of stuck.keys())
@@ -329,6 +329,7 @@ it("P1: a prompt that does not close stops the run, and no later step starts", (
       );
       expect(typed).toEqual(Array.from({ length: started }, (_, n) => "step " + n));
       expect(tabs.size).toBe(last < 0 ? 0 : 1);
+      expect(new Set(opened).size).toBe(started);
     }),
   ));
 it("P1: a prompt that stays open says more than a wrong answer in it", async () => {
@@ -346,7 +347,10 @@ it("P1: a prompt that stays open says more than a wrong answer in it", async () 
 it("R1: a lost ssh, a missing program and a refused folder are faults of the check, and only kalfa's own end is one of the product", () =>
   check(
     fc.property(
-      fc.oneof(fc.integer({ min: 1, max: 255 }), fc.constantFrom("ENOENT", "EACCES", "SIGHUP")),
+      fc.oneof(
+        fc.integer({ min: 1, max: 255 }),
+        fc.constantFrom(97, 126, 127, 255, "ENOENT", "EACCES", "SIGHUP"),
+      ),
       fc.boolean(),
       fc.boolean(),
       (code, far, kalfa) => {
