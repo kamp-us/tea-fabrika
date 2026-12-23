@@ -27,10 +27,6 @@ const depth = (fast: number, full: number) => ({
   arbitrary: { seed: 3842, runs: runsFor({ fast, full }) },
 });
 const stuck = (why: string) => ({ _tag: "stuck", why });
-const outdated = (commit: CommitId) => ({ _tag: "outdated", commit });
-/** An end without a verdict on `commit`, by its one word. */
-const unread = (why: string, commit: CommitId) =>
-  why === "outdated" ? outdated(commit) : stuck(why);
 const approved = (commit: CommitId) => ({ _tag: "approved", commit });
 const notes = ["Too cold.", "No cup."] as const;
 const changes = (commit: CommitId) => ({ _tag: "changes", commit, notes });
@@ -188,7 +184,7 @@ const told: Readonly<Record<string, string | undefined>> = {
   "the ticket changed since": "plan",
   closed: "closed",
   merged: "closed",
-  "a newer commit": "outdated",
+  "a newer commit": "newer",
   "never on it": "closed",
   "never asked": "build",
   failed: "build",
@@ -207,7 +203,7 @@ const choose = <const A extends readonly [string, ...string[]]>(ways: A) =>
     typeof fine,
     ...(A[number] | typeof fine)[],
   ]);
-// Plants: check the right after the turn; take a build that runs for a passed one; answer `outdated` for a closed change; leave the plan's own check out.
+// Plants: check the right after the turn; take a build that runs for a passed one; answer `newer` for a closed change; leave the plan's own check out.
 it.effect.prop(
   "V6 every free check comes before the turn: the first that fails is told, one that is not known yet is waited for, and neither pays",
   {
@@ -271,7 +267,7 @@ it.effect.prop(
           return;
         }
         const why = told[first];
-        expect(answer, first).toEqual(why === undefined ? undefined : unread(why, commit));
+        expect(answer, first).toEqual(why === undefined ? undefined : stuck(why));
         expect(yield* spent(w), first).toMatchObject({ paid: 0, posted: 0, asked: 0 });
       }),
     ),
@@ -629,23 +625,118 @@ it.effect.each(["approved", "changes", "cut"] as const)(
         w.script.says = () => ({ _tag: "approved" });
         expect(yield* asked(w, "r2", c2)).toEqual(approved(c2));
         expect(w.paid).toEqual([c1, c2]);
-        expect(yield* asked(w, "r3", c1)).toEqual(outdated(c1));
+        expect(yield* asked(w, "r3", c1)).toEqual(stuck("newer"));
       }),
     ),
 );
 
 // Plant: look for an older commit only in the history of the newest one.
-it.effect("V12 vector: a commit that a forced push took off the branch is outdated too", () =>
+it.effect("V12 vector: a commit that a forced push took off the branch is an older one too", () =>
   local(
     Effect.gen(function* () {
       const w = yield* world;
       const c1 = yield* w.build();
       const { commit: c2 } = yield* w.commit({ amends: true });
       expect(yield* w.git.isAncestor(c1, c2)).toBe(false);
-      expect(yield* asked(w, "r1", c1)).toEqual(outdated(c1));
+      expect(yield* asked(w, "r1", c1)).toEqual(stuck("newer"));
       expect(w.paid).toEqual([]);
     }),
   ),
+);
+
+/** Who asked about which commit before the review of c1, and whether its job hears the rest from there. By hand. */
+const followed: readonly (readonly [
+  who: string,
+  follow: (w: World, c1: CommitId, c2: CommitId) => Effect.Effect<unknown, unknown>,
+  leaves: boolean,
+])[] = [
+  ["its job's `deliver`, to follow it", (w, c1) => w.follow(c1), true],
+  ["its job's `deliver`, to land it", (w, c1) => w.follow(c1, { input: "ready" }), true],
+  ["nobody", () => Effect.void, false],
+  ["its job's `deliver`, about the newer one alone", (w, _c1, c2) => w.follow(c2), false],
+  [
+    "the `deliver` of another job",
+    (w, c1) => Effect.flatMap(w.job(), (by) => w.follow(c1, { by })),
+    false,
+  ],
+  ["another program of its job", (w, c1) => w.follow(c1, { program: "/packs/fabrika/ci" }), false],
+  [
+    "its job's `deliver`, which turned the message away",
+    (w, c1) => Effect.flatMap(w.follow(c1), ({ turnedAway }) => turnedAway),
+    false,
+  ],
+];
+// Plants: leave every covered commit to `deliver`; leave none; take the sends of any job, of any program or about any commit; count a message
+// that was turned away.
+it.effect.each(followed)(
+  "V17 a commit that a newer one covers buys no turn, and only a job that follows it hears nothing from here. Asked before: %s",
+  ([, follow, leaves]) =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        const c2 = yield* w.build();
+        yield* follow(w, c1, c2);
+        expect(yield* answered(w, "r1", c1)).toEqual(leaves ? undefined : stuck("newer"));
+        expect(yield* kindsOf(w)).toEqual(leaves ? ["left"] : []);
+        expect(yield* spent(w)).toEqual({ paid: 0, turns: 0, posted: 0, asked: 0 });
+      }),
+    ),
+);
+
+// Plant: save no `left` row.
+it.effect.each(["the ticket changes", "the newer one is merged", "the change is closed"] as const)(
+  "V17 a request that was left to `deliver` stays so after a restart, also when %s: the job works on the newer commit by then",
+  (what) =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        yield* w.build();
+        yield* w.follow(c1);
+        expect(yield* answered(w, "r1", c1)).toBeUndefined();
+        if (what === "the ticket changes") yield* w.move("words");
+        else if (what === "the change is closed") yield* w.close(w.change());
+        else yield* w.mergeByHand(w.change(), w.root);
+        expect(yield* answered(w, "r1", c1)).toBeUndefined();
+        expect(yield* kindsOf(w)).toEqual(["left"]);
+      }),
+    ),
+);
+
+// The job hears of a merge from `deliver`, and that can come later than this look. Plants: say `closed` for each merged change; for none.
+it.effect.each([true, false])(
+  "V17 vector: a merge that the job's `deliver` follows (%s) is told by that one, and any other ends the review of an older commit",
+  (isFollowed) =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        const c2 = yield* w.build();
+        yield* w.follow(isFollowed ? c2 : c1, { input: "ready" });
+        yield* w.mergeByHand(w.change(), w.root);
+        expect(yield* answered(w, "r1", c1)).toEqual(isFollowed ? undefined : stuck("closed"));
+      }),
+    ),
+);
+
+// Plants: keep the turn open; answer with the end of the turn.
+it.effect(
+  "V17 vector: a push between the save of a turn and its prompt ends that turn unpaid, and the request is left to `deliver`, also after a stop in between",
+  () =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        yield* w.follow(c1);
+        yield* lifeUntil(w, ["take", "before"], "r1", c1);
+        yield* w.build();
+        expect(yield* answered(w, "r1", c1)).toBeUndefined();
+        expect(yield* kindsOf(w)).toEqual(["asked", "failed", "left"]);
+        expect(yield* answered(w, "r1", c1)).toBeUndefined();
+        expect(w.paid).toEqual([]);
+      }),
+    ),
 );
 
 const programs = [
@@ -905,8 +996,8 @@ const news: Readonly<
   },
   "a newer commit": {
     change: (w) => w.build(),
-    fresh: "outdated",
-    own: "outdated",
+    fresh: "newer",
+    own: "newer",
     after: "approved",
     isElsewhere: true,
   },
@@ -1118,11 +1209,7 @@ for (const who of askers)
           const isPassedOn = when === "at a reuse" && what === "the right is taken away";
           const word = column === "after" && isPassedOn ? "approved" : told[column];
           const shown = (why: string | undefined) =>
-            why === undefined
-              ? undefined
-              : why === "approved"
-                ? approved(commit)
-                : unread(why, commit);
+            why === undefined ? undefined : why === "approved" ? approved(commit) : stuck(why);
           const answer = () => w.answers.find((each) => each.id === id)?.answer;
           const cell = [what, when, who].join(", ");
           expect(answer(), cell).toEqual(shown(word));

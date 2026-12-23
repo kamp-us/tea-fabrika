@@ -12,7 +12,7 @@ import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
+import { BranchHosts, ChangeHosts, QueueHosts, Script } from "@kalfa/os";
 import { Journal, Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
@@ -210,28 +210,32 @@ export const world = Effect.gen(function* () {
       readonly repository?: string;
       /** What it was started with, in place of the repository, the branch and the target. Null is a start that saved no arguments. */
       readonly args?: Schema.JsonObject | null;
+      /** Another program, as a step that this process of a script started. */
+      readonly step?: { readonly program: string; readonly of: Actor; readonly slot: number };
     } = {},
   ) {
+    const { step } = other;
     const n = ++serial;
     const id = Process.Id.make(
       String(n).padStart(8, "0") + "-0000-4000-a000-" + String(n).padStart(12, "0"),
     );
     const branch = typeof to === "string" ? to : to(id);
     const who = {
-      name: Process.Name.make("writer" + n),
+      name: step ? Script.childName(step.of.id, step.slot) : Process.Name.make("writer" + n),
       id,
       pid: Process.Pid.make("pid-writer" + n),
       branch,
       version: other.version ?? version,
       args: { repository: other.repository ?? repository, branch, target: "main" },
     };
+    const starter = step ? { process: step.of.name, id: step.of.id, pid: step.of.pid } : parent;
     const common = {
       process: who.name,
       id,
       place: s.origin.computer,
-      program: written,
+      program: step?.program ?? written,
       journal: who.name + "#" + id,
-      parent,
+      parent: starter,
     };
     yield* fact(ledger, who, {
       ...common,
@@ -239,7 +243,7 @@ export const world = Effect.gen(function* () {
       version: who.version,
       room: s.origin.room,
       shutdown: 1,
-      request: JSON.stringify([parent.id, "start" + n]),
+      request: JSON.stringify([starter.id, "start" + n]),
       ...(other.args === null ? {} : { args: other.args ?? who.args }),
     });
     const start = (pid: typeof who.pid) => fact(ledger, who, { ...common, _tag: "started", pid });

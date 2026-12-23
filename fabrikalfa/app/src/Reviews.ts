@@ -8,6 +8,7 @@ import { Build, type Settings } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
 import { ChangeRequest, Read, type RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
+import * as deliver from "@kalfa/fabrika/deliver";
 import * as program from "@kalfa/fabrika/review";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
@@ -24,10 +25,11 @@ import {
   PackRefused,
   QueueHosts,
   type SendFailed,
+  sentTo,
 } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Clock,
   Context,
@@ -46,7 +48,7 @@ import { look } from "./ChangeReads.ts";
 import { ReviewHost } from "./LocalHosts.ts";
 import type { buildPacks } from "./Packs.ts";
 import { sameBrief } from "./Plans.ts";
-import { holdings } from "./Reservations.ts";
+import { holdings, isWithin } from "./Reservations.ts";
 import {
   Asked,
   type Basis,
@@ -54,6 +56,7 @@ import {
   endOf,
   isPaid,
   Joined,
+  Left,
   lookedAt,
   Reviews,
   type Said,
@@ -61,7 +64,6 @@ import {
   sameJobs,
   Sent,
   type Shown,
-  type Unread,
   unsent,
 } from "./ReviewRows.ts";
 import { type Checked, history } from "./TicketHistory.ts";
@@ -70,6 +72,7 @@ import { provenBuild } from "./Verdict.ts";
 
 type Input = Parameters<program.Review["Service"]["call"]>[0];
 type Answer = typeof program.reviewed.success.Type;
+type Why = Extract<Answer, { readonly _tag: "stuck" }>["why"];
 type Id = typeof Process.Id.Type;
 type Request = Parameters<ProjectHost["bind"]>;
 
@@ -143,6 +146,8 @@ interface Options extends Settled {
   readonly computer: Checked["computer"];
   /** The program that alone may write a change. */
   readonly writer: Parameters<typeof look>[2]["writer"];
+  /** The program that follows a commit until it lands. */
+  readonly follower: Parameters<typeof sentTo>[1];
 }
 /** Who may hear the answer now. `Gone` never comes back, and `Lost` is one whose asker may not use the room. */
 type Asker =
@@ -171,8 +176,10 @@ interface Installed {
 }
 
 /** The review ends here, before any turn. */
-class Stuck extends Data.TaggedError("Stuck")<{ readonly why: Unread }> {}
-const stuck = (why: Unread) => Effect.fail(new Stuck({ why }));
+class Stuck extends Data.TaggedError("Stuck")<{ readonly why: Why }> {}
+const stuck = (why: Why) => Effect.fail(new Stuck({ why }));
+/** Nothing is answered here: the commit is covered, and the job's own `deliver` says what comes next. */
+class Covered extends Data.TaggedError("Covered")<{}> {}
 /** Nobody can say yet. It is looked at again. */
 class Unknown extends Data.TaggedError("Unknown")<{ readonly what: string }> {}
 const unknown = (what: string) => Effect.fail(new Unknown({ what }));
@@ -181,11 +188,23 @@ const unknown = (what: string) => Effect.fail(new Unknown({ what }));
 const WORK = "land";
 const Message = Schema.TaggedStruct("check", { data: program.declaration.inputs.check });
 const readMessage = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
+const { ready, observe } = deliver.declaration.inputs;
+const readFollowed = Schema.decodeUnknownOption(
+  Schema.toCodecJson(
+    Schema.Struct({
+      message: Schema.Union([
+        Schema.TaggedStruct("ready", { data: ready }),
+        Schema.TaggedStruct("observe", { data: observe }),
+      ]),
+    }),
+  ),
+);
 const isSaved = (message: Schema.Json, { commit }: Input) =>
   Option.exists(readMessage(message), ({ data }) => data.commit === commit);
 
 export const reviewing = Effect.fnUntraced(function* (options: Options) {
-  const { project, computer, repository, writer, reviewers, relationships, values, poll } = options;
+  const { project, computer, repository, writer, follower } = options;
+  const { reviewers, relationships, values, poll } = options;
   const { reviews: rows } = options.tracker;
   const context = yield* Effect.context<
     BranchHosts | ChangeHosts | QueueHosts | Repository | Builds.Builds | ReviewHost
@@ -238,8 +257,34 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       return { id, change, target: target.value };
     });
 
+    /** Whether this job already asked a `deliver` of its own about this commit. */
+    const isFollowed = (tx: Transaction, job: Id, commit: CommitId) =>
+      Result.gen(function* () {
+        for (const { to, id, refused } of sentTo(tx, follower).sent) {
+          const mail = tx.get(InboxLedger.streamOf(to.name), EntryId.make(id));
+          const isAbout = Option.exists(mail, ({ body }) =>
+            Option.exists(readFollowed(body), ({ message }) => message.data.commit === commit),
+          );
+          if (!refused && isAbout && (yield* isWithin(tx, job, to.id))) return true;
+        }
+        return false;
+      });
+    /** The end of a commit that another one covers. A job that follows nothing hears why, since nobody else tells it. */
+    const covered = Effect.fnUntraced(function* (
+      job: Id,
+      followed: CommitId,
+      why: "newer" | "closed",
+    ) {
+      if (yield* on((tx) => isFollowed(tx, job, followed))) return yield* new Covered();
+      return yield* stuck(why);
+    });
+
     /** The ticket's one open change, when this commit is the newest on it. */
-    const changeOf = Effect.fnUntraced(function* (ticket: number, step: Id, commit: CommitId) {
+    const changeOf = Effect.fnUntraced(function* (
+      { ticket, job }: { readonly ticket: number; readonly job: Id },
+      step: Id,
+      commit: CommitId,
+    ) {
       const found = yield* look(ledger, context, {
         project,
         repository,
@@ -250,8 +295,10 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       if (found._tag === "waiting") return yield* unknown("change");
       if (found._tag === "refused")
         return yield* stuck(found.reason === "denied" ? "ticket" : "unknown");
-      if (found._tag !== "open" && found._tag !== "queued") return yield* stuck("closed");
+      if (found._tag === "absent" || found._tag === "closed") return yield* stuck("closed");
       const { id, change, target } = yield* changeAt(ChangeRequest.ChangeNumber.make(found.change));
+      // The job can hear of a merge from its `deliver` later than this look sees it.
+      if (found._tag === "merged") return yield* covered(job, change.newest, "closed");
       if (change.newest !== commit) {
         // The host numbers no commit that a later one covered before it looked, and none in the middle of a push.
         const isOlder =
@@ -261,7 +308,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
             .pipe(Effect.catchTag("TooMany", () => stuck("large")))).some(
             (one) => one.id === commit,
           );
-        return yield* stuck(isOlder ? "outdated" : "closed");
+        return yield* isOlder ? covered(job, commit, "newer") : stuck("closed");
       }
       return { number: id.number, branch: change.source.name, target };
     });
@@ -287,7 +334,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
     >(input: Input, step: Id, find: (job: Id) => Effect.Effect<A, E>) {
       const commit = CommitId.make(input.commit);
       const { job, version, ticket } = yield* on((tx) => ground(tx, step));
-      const change = yield* changeOf(ticket.ticket, step, commit);
+      const change = yield* changeOf({ ticket: ticket.ticket, job }, step, commit);
       const built = yield* provenBuild(ledger, builds, ci, commit);
       if (built._tag === "none") return yield* stuck("build");
       if (built._tag === "waiting") return yield* unknown("build");
@@ -378,10 +425,14 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
         return isSaved ? ("sent" as const) : yield* unknown("inputs");
       },
       (work, turn) =>
-        Effect.catchTag(work, "Stuck", ({ why }) => {
-          const end = unsent(turn, why);
-          return Effect.as(save(end), end);
-        }),
+        work.pipe(
+          Effect.catchTag("Stuck", ({ why }) => {
+            const end = unsent(turn, why);
+            return Effect.as(save(end), end);
+          }),
+          // Whoever joined this turn waits for no answer of it.
+          Effect.tapErrorTag("Covered", () => save(unsent(turn, "newer"))),
+        ),
     );
     /** Takes a saved turn to its end. One with a `sent` row may be paid for, so nothing is held against it any more. */
     const run = (turn: Asked, asking: Asking) =>
@@ -508,7 +559,10 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
         yield* publish(turn, args.reviewMaxAge).pipe(
           Effect.catchTag("Stuck", ({ why }) => (why === "unpublished" ? Effect.void : stuck(why))),
         );
-        return yield* stuck(end.why);
+        // The life that saved this end may have ended before it left the request.
+        return yield* end.why === "newer"
+          ? covered(turn.job, turn.basis.commit, end.why)
+          : stuck(end.why);
       }
       yield* publish(turn, args.reviewMaxAge);
       const { ticket } = turn.basis.ticket;
@@ -525,11 +579,13 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
         : ({ _tag: "changes", commit, notes: answer.notes } as const);
     });
 
-    /** Undefined: there is no answer, and an asker who may not use the room now buys none. */
+    /** Undefined: there is no answer, and an asker who may not use the room now buys none. `left`: there never is one. */
     const review = Effect.fnUntraced(
       function* (asking: Asking) {
         const { input, request, isLive } = asking;
-        let turn = (yield* all).turnOf(request);
+        const reviews = yield* all;
+        if (reviews.isLeft(request)) return "left" as const;
+        let turn = reviews.turnOf(request);
         for (;;) {
           if (!turn) {
             if (!(yield* isLive)) return undefined;
@@ -542,11 +598,12 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           turn = undefined;
         }
       },
-      (work, { input: { commit } }) =>
-        Effect.catchTag(work, "Stuck", ({ why }) =>
-          Effect.succeed<Answer>(
-            why === "outdated" ? { _tag: "outdated", commit } : { _tag: "stuck", why },
-          ),
+      (work, { request }) =>
+        work.pipe(
+          Effect.catchTags({
+            Stuck: ({ why }) => Effect.succeed({ _tag: "stuck", why } as const),
+            Covered: () => Effect.as(save(Left.make({ request })), "left" as const),
+          }),
         ),
     );
 
@@ -556,7 +613,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       const { id, token } = input;
       if (waiting.has(token.id)) return;
       waiting.add(token.id);
-      let answer: Answer | undefined;
+      let answer: Answer | "left" | undefined;
       let told: string | undefined;
       /** Each reason to wait is said once, when it is another than the last. */
       const pending = (why: string) => {
@@ -585,6 +642,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           bound,
           isLive,
         });
+        if (answer === "left") return true;
         // Its turn can take long, so who may hear the answer is asked again.
         if (!answer || !(yield* isLive)) return false;
         const reply = { _tag: "@reviewed", data: Tool.succeed(token, answer) };
@@ -619,10 +677,15 @@ export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* 
   const selected = yield* pack.inspect("/packs/fabrika", "review");
   const loaded = yield* pack.resolve(selected);
   const writer = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "changerequest"));
-  if (!Pack.matches(loaded, program) || !Pack.matches(writer, changerequest))
+  const follower = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "deliver"));
+  if (
+    !Pack.matches(loaded, program) ||
+    !Pack.matches(writer, changerequest) ||
+    !Pack.matches(follower, deliver)
+  )
     return yield* new PackRefused({ reason: "mismatch" });
   const { project, computer } = selected.read;
-  const open = yield* reviewing({ ...settled, project, computer, writer });
+  const open = yield* reviewing({ ...settled, project, computer, writer, follower });
   return {
     program: loaded.program,
     version: loaded.version,

@@ -26,6 +26,7 @@ const stuck = {
   agent: "stuck: the reviewer is no longer here",
   ticket: "stuck: a review needs exactly one ticket reserved for this work",
   plan: "stuck: the ticket has no plan that fits",
+  newer: "stuck: a newer commit is on this change",
   closed: "stuck: this commit is not on an open change of this ticket",
   build: "stuck: this commit has no passing build",
   large: "stuck: the change is too large to review",
@@ -148,11 +149,6 @@ for (const named of ["alone", "with its process"] as const)
               ": " +
               n +
               (n === 1 ? " note" : " notes"),
-          ],
-          [
-            { _tag: "outdated", commit },
-            { name: "outdated", data: { commit } },
-            "a newer commit is on this change",
           ],
           ...reasons.map(
             (why) =>

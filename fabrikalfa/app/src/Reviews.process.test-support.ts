@@ -99,9 +99,8 @@ ${two ? `review --by @${by} --reviewMaxAge 60sec as second\n` : ""}
 @builds: unchecked  -> unchecked
 @reviewer: approved -> approved
 @reviewer: changes  -> changes
-@reviewer: outdated -> outdated
 @reviewer: stuck    -> stuck
-${two ? ["approved", "changes", "outdated", "stuck"].map((name) => `@second: ${name} -> ${name}\n`).join("") : ""}`;
+${two ? ["approved", "changes", "stuck"].map((name) => `@second: ${name} -> ${name}\n`).join("") : ""}`;
 interface Kind {
   readonly two: boolean;
   readonly finishes: boolean;

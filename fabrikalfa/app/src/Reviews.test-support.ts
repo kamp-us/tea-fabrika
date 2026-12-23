@@ -3,6 +3,7 @@
 import { expect } from "@effect/vitest";
 import * as Builds from "@kalfa/ci/local";
 import { Check, CodeHost, Errors, Read, RepositoryPath } from "@kalfa/codehost";
+import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { NoSuchCommit, Repository } from "@kalfa/git/Repository";
@@ -11,7 +12,17 @@ import { type Ledger, Revision } from "@kalfa/ledger";
 import { BranchSettings, SendFailed } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Duration, Effect, Redacted, Schema, Semaphore, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Redacted,
+  Result,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { editRows } from "./Authors.test-support.ts";
@@ -26,6 +37,7 @@ import { plan, project, request } from "./Tracker.test-support.ts";
 
 const BRANCH = "work/1";
 const NAME = "/packs/fabrika/review";
+const follower = { name: "/packs/fabrika/deliver", version: "installed" };
 /** One agent of the project, by its id, under the name it is asked by. */
 export const agents = {
   forge: agentOf("a-forge", "forge"),
@@ -47,6 +59,12 @@ const readReply = Schema.decodeUnknownSync(
     _tag: Schema.Literal("@reviewed"),
     data: Schema.Struct({ result: Schema.Struct({ value: Schema.Json }) }),
   }),
+);
+const follows = Result.getOrThrow(
+  Program.bind(
+    { declaration: deliver.declaration, implementation: deliver.implementation },
+    { name: follower.name },
+  ),
 );
 const down = () => new Errors.HostUnavailable({ cause: Redacted.make("down") });
 type Values = typeof values;
@@ -111,6 +129,26 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     yield* push(made);
     yield* builds.add(made.commit);
     return made.commit;
+  });
+
+  /** The script of a job, this one unless a law names another, asks a program of its own about a commit, `deliver` unless a law names another. */
+  const follow = Effect.fnUntraced(function* (
+    commit: CommitId,
+    {
+      by = job,
+      input = "observe",
+      program = follower.name,
+    }: {
+      readonly by?: Pick<typeof job, "owner">;
+      readonly input?: string;
+      readonly program?: string;
+    } = {},
+  ) {
+    const { id } = by.owner;
+    const step = yield* s.writer(BRANCH, { step: { program, of: by.owner, slot: 4 }, args: null });
+    const send = s.ask(step, id, id, [], { _tag: input, data: { commit } });
+    yield* send.accepted;
+    return send;
   });
 
   // ---- where a life stops
@@ -315,6 +353,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         version: "installed",
         program: s.writes,
       },
+      follower: { ...follower, program: follows },
       poll: Duration.seconds(1),
     }).pipe(Effect.provideContext(context));
     const services = yield* install(
@@ -416,10 +455,14 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     edit,
     build,
     builds,
+    follow,
     move,
     /** A commit that is on no change of this ticket. */
     elsewhere: s.commit("work/elsewhere"),
     commitOn: (branch: string) => s.commit(branch),
+    /** Merged by hand. The host looks at the branch first, as it does before each merge. */
+    mergeByHand: (...at: Parameters<typeof s.mergeByHand>) =>
+      Effect.andThen(codeHost.get(Read.Read.changeRequest(at[0])), s.mergeByHand(...at)),
     /** The one process that writes this change. */
     writing: writer,
     /** Another program, or a person, writes the check. Without more it has no state and no words. */

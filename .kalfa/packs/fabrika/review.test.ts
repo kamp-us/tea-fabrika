@@ -7,8 +7,8 @@ import * as review from "./review.fab.ts";
 
 type Reviewed = typeof review.reviewed.success.Type;
 
-// Plants: add a fifth event; make `by` text; let the host answer that it still waits; leave `metadata` out of the request.
-it("V4 type: one input, the four events of the adopted list, and a host that can say only how a review ended", () => {
+// Plants: add a fourth event; make `by` text; let the host answer that it still waits; leave `metadata` out of the request.
+it("V4 type: one input, the three events of the adopted list, and a host that can say only how a review ended", () => {
   const { args, events, inputs, needs, outputs, startup } = Result.getOrThrow(
     Program.inspect(review.declaration),
   );
@@ -24,10 +24,9 @@ it("V4 type: one input, the four events of the adopted list, and a host that can
   expect(events).toMatchObject({
     approved: { fields: { commit: { type: "commit" } } },
     changes: { fields: { commit: { type: "commit" }, notes: { type: "String" } } },
-    outdated: { fields: { commit: { type: "commit" } } },
     stuck: { fields: { why: { type: "String" } } },
   });
-  expect(Object.keys(events).toSorted()).toEqual(["approved", "changes", "outdated", "stuck"]);
+  expect(Object.keys(events).toSorted()).toEqual(["approved", "changes", "stuck"]);
   // A script checks the next commit in the same step, so no event ends it.
   for (const event of Object.values(events)) expect(event.final).toBeUndefined();
   expect(needs).toMatchObject([{ role: "work", path: [], operation: "review", version: "1" }]);
@@ -39,7 +38,7 @@ it("V4 type: one input, the four events of the adopted list, and a host that can
     "token",
   ]);
   expectTypeOf<typeof review.review.answer.Type>().toEqualTypeOf<void>();
-  expectTypeOf<Reviewed["_tag"]>().toEqualTypeOf<"approved" | "changes" | "outdated" | "stuck">();
+  expectTypeOf<Reviewed["_tag"]>().toEqualTypeOf<"approved" | "changes" | "stuck">();
   expectTypeOf<Extract<Reviewed, { _tag: "stuck" }>["why"]>().toEqualTypeOf<
     | "author"
     | "unknown"
@@ -47,6 +46,7 @@ it("V4 type: one input, the four events of the adopted list, and a host that can
     | "ticket"
     | "plan"
     | "closed"
+    | "newer"
     | "build"
     | "large"
     | "asker"
@@ -248,7 +248,6 @@ it.effect(
           "deliver ready commit",
           "review approved commit",
           "review check commit",
-          "review outdated commit",
           "tickets/verify_landing verify commit",
           "work/edit edited edit.commits[].commit",
           "work/edit edited edit.parent",

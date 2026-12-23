@@ -246,10 +246,12 @@ it.live(
         expect(yield* s.ending).toMatchObject({ name: "stopped", data: {} });
         expect(s.calls({ [c1]: "c1", [c2]: "c2" })).toEqual([
           "ci.check c1",
+          "merger.observe c1",
           "reviewer.check c1",
           "merger.ready c1",
           "ci.observe c2",
           "ci.check c2",
+          "merger.observe c2",
           "reviewer.check c2",
           "merger.ready c2",
         ]);
@@ -303,6 +305,7 @@ it.live(
         expect(s.queued()).toEqual([["Merged", c1]]);
         expect(s.calls({ [c1]: "c1" })).toEqual([
           "ci.check c1",
+          "merger.observe c1",
           "reviewer.check c1",
           "merger.ready c1",
         ]);
@@ -313,7 +316,8 @@ it.live(
   240_000,
 );
 
-// Plants: `outdated` to `stopped!`; say `closed` for an older commit in the review's host.
+// Plants: leave `@merger.observe` out; let the review's host say `newer` to a job that follows the commit, or look at that commit again and
+// again.
 // Plant of the last row: tell `replaced` for each commit that is followed.
 for (const who of [
   "the job itself",
@@ -338,8 +342,10 @@ for (const who of [
           const last = isOwn && !isBoth ? own! : s.outside();
           const calls = () => s.calls({ [c1]: "c1", [last]: "last", ...(own && { [own]: "own" }) });
           s.put("release");
-          // The answer waits, so that c1 is followed before c2 can land.
-          yield* s.comes("c1 followed", () => calls().find((call) => call === "merger.observe c1"));
+          // The answer waits, so that the review of c1 is asked for before the last one can land.
+          yield* s.comes("the review of c1", () =>
+            calls().find((call) => call === "reviewer.check c1"),
+          );
           s.approves(1);
           const { name, data } = yield* s.ending;
           const main = s.bare("rev-parse", "main");
@@ -350,12 +356,13 @@ for (const who of [
           const named = isBoth || !isOwn ? "last" : "own";
           const expected = [
             "ci.check c1",
-            "reviewer.check c1",
             "merger.observe c1",
-            ...(isBoth ? ["ci.check own", "reviewer.check own", "merger.observe own"] : []),
+            "reviewer.check c1",
+            ...(isBoth ? ["ci.check own", "merger.observe own", "reviewer.check own"] : []),
             // Once, however many commits it took the place of.
             ...(named === "last" ? ["ci.observe last"] : []),
             "ci.check " + named,
+            "merger.observe " + named,
             "reviewer.check " + named,
             "merger.ready " + named,
           ];

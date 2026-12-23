@@ -18,6 +18,7 @@ const reasons = {
   agent: "the reviewer is no longer here",
   ticket: "a review needs exactly one ticket reserved for this work",
   plan: "the ticket has no plan that fits",
+  newer: "a newer commit is on this change",
   closed: "this commit is not on an open change of this ticket",
   build: "this commit has no passing build",
   large: "the change is too large to review",
@@ -53,11 +54,6 @@ const events = {
       text: "asked for changes on " + short(commit) + ": " + notes.split("\n", 1)[0],
     }),
   ),
-  /** The commit was no longer the newest of its change, so nobody reviewed it. It ends nothing: the newer one goes on. */
-  outdated: Program.say(CommitBody, () => ({
-    _tag: "notice",
-    text: "a newer commit is on this change",
-  })),
   stuck: Program.say(Schema.Struct({ why: Words }), ({ why }) => ({
     _tag: "notice",
     // Any other text could be private.
@@ -76,7 +72,6 @@ const Reviewing = Schema.Struct({
 const Reviewed = Schema.TaggedUnion({
   approved: { commit: Commit },
   changes: { commit: Commit, notes: Schema.NonEmptyArray(Words) },
-  outdated: { commit: Commit },
   stuck: {
     why: Schema.Literals([
       "author",
@@ -84,6 +79,7 @@ const Reviewed = Schema.TaggedUnion({
       "agent",
       "ticket",
       "plan",
+      "newer",
       "closed",
       "build",
       "large",
@@ -154,7 +150,6 @@ export const implementation = Program.implement(declaration, {
           approved: ({ commit }) => Program.emit(declaration, "approved", { commit }),
           changes: ({ commit, notes }) =>
             Program.emit(declaration, "changes", { commit, notes: joined(notes) }),
-          outdated: ({ commit }) => Program.emit(declaration, "outdated", { commit }),
           stuck: ({ why }) => Program.emit(declaration, "stuck", { why: reasons[why] }),
         });
       }),
