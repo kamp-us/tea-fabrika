@@ -169,7 +169,8 @@ export const lab = Effect.fnUntraced(function* (
     /** The same commands on a host that lacks the step of the script. */
     const lacking = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
-      canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
+      canStart: roomHost({ build: undefined, computer, programs: some, versions }, runner, top, raw)
+        .canStart,
     });
     const registry = yield* rooms
       .recover(p.sendFrom, p.scripts)
