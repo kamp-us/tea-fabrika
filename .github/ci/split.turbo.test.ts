@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 
+import * as fc from "fast-check";
 import { expect, it } from "vitest";
 
 import { split } from "./split.ts";
 
-// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2; ticket 4359, law W3): the plan job's input is turbo's own dry
+// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2; ticket 4359, law W3; ticket 4539, law W4): the plan job's input is turbo's own dry
 // run, which no made-up graph can stand in for. Each law runs turbo's dry run, which reads the workspace and starts no
 // task. The files outside this package that decide their results are this package's turbo.json inputs.
 
@@ -124,4 +125,49 @@ it("W3: a pull request that reaches @kalfa/os runs its plain and its integration
     ["@kalfa/os#test:integration"],
     ["@kalfa/os#test:one", "@kalfa/os#test:two", "@kampus/etc#test", "@kampus/fabrikalfa#test"],
   ]);
+});
+
+it("W4: @kalfa/os's two test tasks run the same command, and every plain test file name is in exactly one of them", () => {
+  // A file's part must follow from its name alone. Turbo's hash leaves out the base a run compares with, so the two
+  // parts can come from runs that selected different files. Vitest's `--shard` cuts the selected list: a file could
+  // be in part two of one run and part one of the other, and never run. Plant: change A-N in one of the two patterns.
+  const { scripts }: { scripts: Record<string, string> } = JSON.parse(
+    readFileSync(join(repo, "kalfa", "os", "package.json"), "utf8"),
+  );
+  const part = (name: string) => {
+    const command = scripts[`test:${name}`]?.replace("node src/build-host.ts && ", "") ?? "";
+    const own = /--exclude '(\*\*\/\[[^']+)' /.exec(command)?.[1] ?? "";
+
+    return { own, rest: command.replace(`--exclude '${own}' `, "").replace(`-${name}.json`, "") };
+  };
+  const one = part("one");
+  const two = part("two");
+
+  expect(one.rest).toBe(
+    "vitest run --exclude '**/*.visual.test.*' --outputFile.json=.turbo/test-report",
+  );
+  expect(two.rest).toBe(one.rest);
+
+  const stem = fc
+    .string({ unit: "grapheme", minLength: 1, maxLength: 12 })
+    .filter((name) => !/[/\\\n\r]/.test(name) && !name.startsWith("."));
+  const letter = fc.constantFrom(
+    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_",
+  );
+  const name = fc.oneof(
+    stem,
+    fc.tuple(letter, stem).map((both) => both.join("")),
+  );
+
+  fc.assert(
+    fc.property(name, fc.constantFrom("src/", "src/deep/", ""), (file, folder) => {
+      const path = `${folder}${file}.test.ts`;
+
+      expect(
+        [one, two].filter((each) => !matchesGlob(path, each.own)),
+        path,
+      ).toHaveLength(1);
+    }),
+    { seed: 4539, numRuns: 500 },
+  );
 });
