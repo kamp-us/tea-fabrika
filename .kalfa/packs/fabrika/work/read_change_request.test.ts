@@ -11,6 +11,7 @@ const commitOf = (n: number) => n.toString(16).padStart(40, "0");
 const briefOf = (ticket: number): Question["brief"] => ({
   ticket,
   revision: 1,
+  author: { _tag: "human", id: "ada" },
   title: "Help " + ticket,
   titleVersion: 1,
   body: "",
