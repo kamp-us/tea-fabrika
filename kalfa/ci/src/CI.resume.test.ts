@@ -211,6 +211,7 @@ for (const again of [false, true]) {
             expect(yield* test.hostCalls, "a repeat calls no host").toBe(before);
           }
 
+          yield* quiet();
           yield* pass("2 seconds");
           yield* oneWorkerEach(world, fit);
           yield* runsOut(world, all, left.slots);
@@ -382,6 +383,7 @@ it.effect.prop(
           yield* test.keep(Seated.make({ build }));
         }
 
+        yield* quiet();
         yield* pass("2 seconds");
         yield* oneWorkerEach(world, fit);
         yield* runsOut(world, all, left.slots);
