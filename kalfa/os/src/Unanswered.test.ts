@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { EntryId } from "@kalfa/ledger";
+import { EntryId, Position } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Arbitrary, Deferred, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -16,12 +16,15 @@ import { decisions } from "./RoomFlow.test-support.ts";
 import { send } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { keyOf } from "./Send.ts";
+import { slowBy, still } from "./Still.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
-import { depth, draws } from "./Tree.test-support.ts";
+import { depth, draws as base } from "./Tree.test-support.ts";
 import { type Session, waitingLab, words } from "./Waiting.test-support.ts";
 
 /** Each run opens a project, a laptop and its prompts. */
 const slow = { ...depth, timeout: 120_000 };
+/** A hash or a signature may come later than all other work, as on a slow machine. */
+const draws = { ...base, late: Arbitrary.schema(Schema.Literals([0, 3])) };
 const sending = "sending";
 const answer = "sent, waiting for an answer";
 const connection = "sent, waiting for connection · no need to type it again";
@@ -37,19 +40,18 @@ const statesIn = (frame: string) =>
     });
 const running = (frames: readonly string[], name = "t7") =>
   frames.join("").split(new RegExp(name + " +·  running", "u")).length - 1;
+const started = (frame: string, name = "t7") =>
+  new RegExp("·  " + name + " started\\s", "u").test(frame);
 type Shown = Effect.Success<ReturnType<typeof screen>>;
 /** What the prompt shows now: its last frame has every row above it. */
 const states = ({ output }: Shown) => statesIn(output.at(-1)!);
-const settle = Effect.repeat(Effect.yieldNow, { times: 400 });
-const pass = (time: number) => Effect.andThen(TestClock.adjust(time), settle);
-/** Fails with a name when it never comes, so a missing word is a failure and not a wait. */
+/** The clock moves only when all work at this time is done, so a slow machine changes nothing. */
+const pass = (time: number) =>
+  still.pipe(Effect.andThen(TestClock.adjust(time)), Effect.andThen(still));
+/** Fails with a name when it did not come, so a missing word is a failure and not a wait. */
 const until = (what: string, done: () => boolean) =>
-  Effect.gen(function* () {
-    for (let i = 0; i < 60; i++) {
-      if (done()) return;
-      yield* settle;
-    }
-    expect.fail("never " + what);
+  Effect.map(still, () => {
+    if (!done()) expect.fail("never " + what);
   });
 /** Lets time go on, a second at a time, as a connection that is back needs. */
 const inTime = (what: string, done: () => boolean) =>
@@ -63,7 +65,11 @@ const inTime = (what: string, done: () => boolean) =>
 
 type Gates = { flow: Effect.Effect<void>; init: Effect.Effect<void> };
 /** A laptop whose receiver runs, as `kalfa up` does, and a project whose room and jobs can be held back. */
-const world = Effect.fnUntraced(function* (draw: Parameters<typeof waitingLab>[0], wakes = true) {
+const world = Effect.fnUntraced(function* (
+  draw: Parameters<typeof waitingLab>[0] & { late: number },
+  wakes = true,
+) {
+  yield* slowBy(draw.late);
   const gates: Gates = { flow: Effect.void, init: Effect.void };
   const program = Program.make("/bin/flow").pipe(
     Program.inputs(Input, function* (input) {
@@ -90,7 +96,7 @@ const world = Effect.fnUntraced(function* (draw: Parameters<typeof waitingLab>[0
     yield* s.calls
       .serve(link, Duration.seconds(1), () => Effect.void)
       .pipe(Effect.ignore, Effect.scoped, Effect.forkScoped);
-    yield* settle;
+    yield* still;
   });
   const tab = Effect.fnUntraced(function* (s: Session, typing = true, path = w.path) {
     const shown = yield* screen({ run: s.run as never }, s.shell, path, true, 24);
@@ -100,7 +106,7 @@ const world = Effect.fnUntraced(function* (draw: Parameters<typeof waitingLab>[0
       yield* until("imported", () =>
         net.asked.slice(asked).some((op) => op._tag === "prepare" && op.line.source === w.use),
       );
-      yield* settle;
+      yield* still;
     }
     return shown;
   });
@@ -114,15 +120,15 @@ const alone = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 const gate = Effect.map(Deferred.make<void>(), (door) => ({
   wait: Deferred.await(door),
-  open: Effect.andThen(Deferred.succeed(door, undefined), settle),
+  open: Effect.andThen(Deferred.succeed(door, undefined), still),
 }));
-/** From the first state on, every frame has the state or the answer, and never both. */
+/** From the first state on, every frame has the state or the answer, and never both. A job that has begun nothing yet is answered too. */
 const oneOf = (output: readonly string[], line: string, name = "t7") => {
   let seen = false;
   let answered = false;
   for (const frame of output) {
     const shown = statesIn(frame).filter((state) => state.endsWith(" · " + line));
-    if (running([frame], name)) answered = true;
+    if (running([frame], name) || started(frame, name)) answered = true;
     if (shown.length) seen = true;
     if (seen) expect(shown.length + Number(answered), stripVTControlCharacters(frame)).toBe(1);
   }
@@ -188,11 +194,11 @@ it.effect.prop(
             }
             yield* shown.send(type(w.launch), enter);
             // The last points come with the prompt's second look for rows.
-            yield* settle;
+            yield* still;
             yield* pass(500);
             yield* until("cut " + point, () => net.down);
             if (at === 6) yield* w.cut;
-            yield* settle;
+            yield* still;
             const waits = at < 2;
             const state = waits ? [] : [connection + " · " + w.launch];
             yield* pass(400);
@@ -239,7 +245,7 @@ it.effect.prop(
         yield* pass(time);
         yield* door.open;
         yield* until("began", () => w.f.starts.length > 0);
-        yield* settle;
+        yield* still;
         yield* shown.wake();
         yield* until("answered", () => running(shown.output) > 0);
         yield* shown.send(type("# after"), enter);
@@ -249,7 +255,7 @@ it.effect.prop(
         const late = yield* gate;
         w.gates.flow = late.wait;
         yield* shown.send(type(`ci --ticket ${draw.id + 1} as t8`), enter);
-        yield* settle;
+        yield* still;
         yield* pass(1000);
         expect(states(shown)).toEqual([answer + ` · ci --ticket ${draw.id + 1} as t8`]);
         yield* late.open;
@@ -282,7 +288,7 @@ it.effect.prop(
             w.net.before = (op) => (held && op._tag === "followJobs" ? free.wait : Effect.void);
             yield* shown.send(type(w.launch), enter);
             yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
-            yield* settle;
+            yield* still;
             yield* pass(time - 1);
             held = true;
             const note = Effect.gen(function* () {
@@ -296,10 +302,10 @@ it.effect.prop(
             const began = w.f.starts.length;
             yield* door.open;
             yield* until("began", () => w.f.starts.length >= began);
-            yield* settle;
+            yield* still;
             yield* note;
             yield* shown.wake();
-            yield* settle;
+            yield* still;
             if (draw.order) {
               yield* free.open;
               yield* pass(1);
@@ -346,13 +352,14 @@ it.effect.prop(
         w.net.loses = (op) => op._tag === "commit";
         yield* shown.send(type(w.launch), enter);
         yield* pass(2000);
-        expect(states(shown)).toEqual([answer + " · " + w.launch]);
+        // The receiver sends it again and loses that reply too, which ends its connection.
+        expect(states(shown)).toEqual([connection + " · " + w.launch]);
         w.net.loses = () => false;
         yield* door.open;
         yield* inTime("answered", () => running(shown.output) > 0);
         for (let look = 0; look < 10; look++) yield* pass(10_000);
         yield* shown.send(type("next"));
-        yield* settle;
+        yield* still;
         expect(states(shown)).toEqual([]);
         expect(shown.output.at(-1)).toContain("next");
         expect(shown.output.filter((frame) => frame.includes(" pending"))).toEqual([]);
@@ -446,7 +453,7 @@ it.effect.prop(
         // The same line again takes nothing away from the first.
         yield* a.send(type(line), enter);
         yield* until("sent both", () => sent() === 2);
-        yield* settle;
+        yield* still;
         expect(states(a)).toEqual([both[0]]);
         yield* pass(2000);
         expect(states(a)).toEqual(both);
@@ -456,7 +463,7 @@ it.effect.prop(
         expect(states(elsewhere)).toEqual([]);
         // A further line takes nothing away from the ones before it.
         yield* a.send(type("# another"), enter);
-        yield* settle;
+        yield* still;
         expect(states(a)).toEqual(both);
         yield* b.end;
         const c = yield* w.tab(w.s, false);
@@ -566,7 +573,7 @@ it.effect.prop(
         w.net.before = (op) =>
           op._tag === stuck ? Effect.andThen(Effect.sleep("10 seconds"), w.cut) : Effect.void;
         yield* shown.send(type(w.launch), enter);
-        yield* settle;
+        yield* still;
         yield* pass(999);
         expect(states(shown)).toEqual([]);
         yield* pass(1);
@@ -615,7 +622,7 @@ it.effect.prop(
         yield* inTime("ran", () => running(shown.output) > 0);
         const from = shown.output.length;
         yield* shown.send(type(`ci --ticket ${draw.id + 1} as t8`), enter);
-        yield* settle;
+        yield* still;
         yield* pass(999);
         expect(said("t8")).toEqual([]);
         yield* pass(1);
@@ -643,10 +650,10 @@ it.effect.prop(
         w.net.after = (op) => (op._tag === "commit" ? w.cut : Effect.void);
         yield* shown.send(type(w.launch), enter);
         yield* until("cut", () => w.net.down);
-        yield* settle;
+        yield* still;
         w.net.after = () => Effect.void;
         yield* shown.send(key("d", "d", true));
-        yield* settle;
+        yield* still;
         yield* w.s.close;
         // The person's own agent on this computer keeps its own list.
         const helper = yield* w.open(true);
@@ -654,7 +661,7 @@ it.effect.prop(
         const prompt = Process.Id.make(crypto.randomUUID());
         expect(yield* helper.remote.requests.lines(w.path, pin, prompt)).toEqual([]);
         yield* w.cut;
-        yield* settle;
+        yield* still;
         yield* helper.close;
         const again = yield* w.open();
         yield* w.connect(again);
@@ -683,7 +690,7 @@ it.effect.prop(
         const a = yield* w.tab(w.s);
         const b = yield* w.tab(w.s);
         yield* w.cut;
-        yield* settle;
+        yield* still;
         yield* a.send(type(w.launch), enter);
         yield* until("waited", () => a.log.join("\n").includes(words.connection("r1")));
         yield* a.send(key("d", "d", true));
@@ -730,7 +737,7 @@ it.effect.prop(
             const shown = yield* w.tab(w.s);
             yield* shown.send(type(w.launch), enter);
             yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
-            yield* settle;
+            yield* still;
             const asks = () => w.net.tried.filter((op) => op._tag === "followJobs").length;
             const before = asks();
             yield* pass(time);
@@ -765,10 +772,10 @@ it.effect.prop(
         const shown = yield* w.tab(w.s);
         yield* shown.send(type(w.launch), enter);
         yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
-        yield* settle;
+        yield* still;
         if (draw.order) yield* shown.send(key("d", "d", true));
         else yield* w.cut;
-        yield* settle;
+        yield* still;
         // The receiver asks once a second to be connected again. All the rest comes from the prompt.
         const count = () => w.net.tried.filter((op) => op._tag !== "receive").length;
         // This computer notices the lost connection at its next look at its own list.
@@ -801,7 +808,7 @@ it.effect.prop(
         const first = yield* w.tab(w.s);
         yield* first.send(type(w.launch), enter);
         yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
-        yield* settle;
+        yield* still;
         yield* first.send(key("d", "d", true));
         yield* pass(5000);
         if (!draw.order) yield* door.open;
@@ -858,7 +865,7 @@ it.effect.prop(
             }
             w.net.after = (op) => (op._tag === "commit" ? Effect.sleep("12 seconds") : Effect.void);
             yield* shown.send(type(w.launch), enter);
-            yield* settle;
+            yield* still;
             yield* pass(2000);
             expect(states(shown)).toHaveLength(1);
             for (let i = 0; i < 15; i++) yield* pass(1000);
@@ -875,9 +882,9 @@ it.effect.prop(
   slow,
 );
 
-// Plants: hold back how a start ended, as its state is.
+// Plants: count an end as told when it is handed out.
 it.effect.prop(
-  "U21 property: how a start ended is said by the first prompt that reads it, also one that closes before the project was heard",
+  "U21 property: an end that nobody was there for is said by the next prompt that prints, also after one that closed before the project was heard",
   draws,
   (draw) =>
     alone(
@@ -904,7 +911,178 @@ it.effect.prop(
         w.net.before = (op) => (op._tag === "followJobs" ? reply.wait : Effect.void);
         const next = yield* w.tab(w.s, false);
         yield* pass(500);
-        expect(next.log.filter((line) => line.includes("not started"))).toHaveLength(1);
+        yield* next.send(key("d", "d", true));
+        yield* still;
+        yield* reply.open;
+        const last = yield* w.tab(w.s, false);
+        yield* pass(12_000);
+        const all = [first, next, last].flatMap(({ log }) => log);
+        expect(all.filter((line) => line.includes("t7 not started"))).toHaveLength(1);
+      }),
+    ),
+  slow,
+);
+
+// Plants: count an end as told when it is handed out; when its line is not due yet.
+it.effect.prop(
+  "U23 property: a prompt that closes at any point between the decision and its next look leaves the end to the next one, which says it",
+  { ...draws, time: Arbitrary.schema(slowly) },
+  ({ time, ...draw }) =>
+    Effect.forEach(
+      ["taken", "quiet"].flatMap((how) =>
+        [0, 100, 600, 950, 2000, 4000, time].map((time) => ({ how, time })),
+      ),
+      ({ how, time }) =>
+        alone(
+          Effect.gen(function* () {
+            const w = yield* world(draw, how === "taken");
+            const shown = yield* w.tab(w.s);
+            if (how === "taken") {
+              yield* shown.send(type(`ci --ticket ${draw.id + 1} as t7`), enter);
+              yield* inTime("ran", () => running(shown.output) > 0);
+            }
+            const door = yield* gate;
+            w.gates.flow = door.wait;
+            const sent = () => w.net.asked.filter((op) => op._tag === "commit").length;
+            const before = sent();
+            yield* shown.send(type(w.launch), enter);
+            yield* until("sent", () => sent() > before);
+            yield* pass(time);
+            yield* door.open;
+            yield* shown.send(key("d", "d", true));
+            yield* still;
+            const next = yield* w.tab(w.s, false);
+            for (let i = 0; i < 12; i++) yield* pass(1000);
+            const end = how === "taken" ? "t7 not started · the name is taken." : "t7 started";
+            const said = [...shown.log, ...next.log].filter((line) => line.includes(end));
+            expect(said, `${how}, closed after ${time} ms`).toHaveLength(1);
+            expect(states(next)).toEqual([]);
+          }),
+        ),
+      { discard: true },
+    ),
+  slow,
+);
+
+// Plants: count any reply about jobs as all of them; count a lost one; hold back a start typed in this prompt.
+it.effect.prop(
+  "U24 property: a new prompt has heard the project once its whole history came, and a start typed in it before that has its state at once",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      ["lost", "parts", "typed"] as const,
+      (how) =>
+        alone(
+          Effect.gen(function* () {
+            const w = yield* world(draw);
+            const reply = yield* gate;
+            if (how === "typed") {
+              const door = yield* gate;
+              w.gates.init = door.wait;
+              w.net.before = (op) => (op._tag === "followJobs" ? reply.wait : Effect.void);
+              const shown = yield* w.tab(w.s);
+              yield* shown.send(type(w.launch), enter);
+              yield* pass(2000);
+              expect(states(shown)).toEqual([answer + " · " + w.launch]);
+              expect(shown.output.filter((frame) => frame.includes(" pending"))).toEqual([]);
+              return;
+            }
+            const first = yield* w.tab(w.s);
+            const door = yield* gate;
+            w.gates.init = door.wait;
+            yield* first.send(type(w.launch), enter);
+            yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
+            yield* first.send(key("d", "d", true));
+            yield* pass(5000);
+            yield* door.open;
+            let asked = 0;
+            const jobs = (op: { _tag: string }) => op._tag === "followJobs";
+            if (how === "lost") w.net.loses = (op) => jobs(op) && ++asked === 1;
+            else {
+              w.net.before = (op) => (jobs(op) && asked ? reply.wait : Effect.void);
+              const after = { through: Position.make(0), jobs: [] };
+              const part = { rows: [], after, more: true, refused: [], started: [] };
+              w.net.says = (op) =>
+                jobs(op) && ++asked === 1 ? { _tag: "jobRows", reply: part } : undefined;
+            }
+            const next = yield* w.tab(w.s, false);
+            yield* pass(5000);
+            expect(asked).toBeGreaterThan(0);
+            yield* reply.open;
+            yield* inTime("answered", () => running(next.output) > 0);
+            expect(next.output.flatMap(statesIn)).toEqual([]);
+          }),
+        ),
+      { discard: true },
+    ),
+  slow,
+);
+
+// Plant: let two reads of this computer's list overlap.
+it.effect.prop(
+  "U25 property: a slow look at this computer's own list never takes away the state of a start that left meanwhile",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const door = yield* gate;
+        w.gates.init = door.wait;
+        const lag = yield* gate;
+        let typed = false;
+        let held = false;
+        const { prompt } = w.s.shell;
+        const shell = {
+          ...w.s.shell,
+          prompt: (path: string) =>
+            Effect.map(prompt(path), (bound) => ({
+              ...bound,
+              display: Effect.map(bound.display, (display) => ({
+                ...display,
+                waiting: Effect.tap(display.waiting!, () => {
+                  if (!typed || held) return Effect.void;
+                  held = true;
+                  return lag.wait;
+                }),
+              })),
+            })),
+        };
+        const shown = yield* w.tab({ ...w.s, shell } as Session);
+        typed = true;
+        yield* shown.send(type(w.launch), enter);
+        yield* until("sent", () => w.net.asked.some((op) => op._tag === "commit"));
+        expect(held).toBe(true);
+        yield* pass(2000);
+        yield* lag.open;
+        yield* pass(10);
+        expect(states(shown)).toEqual([answer + " · " + w.launch]);
+      }),
+    ),
+  slow,
+);
+
+// Plant: take a saved start again as a new one.
+it.effect.prop(
+  "U26 property: a refusal that was said is not said again after the connection is back, though its receipt was lost",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const shown = yield* w.tab(w.s);
+        yield* shown.send(type(`ci --ticket ${draw.id + 1} as t7`), enter);
+        yield* inTime("ran", () => running(shown.output) > 0);
+        w.net.loses = (op) => op._tag === "commit";
+        yield* shown.send(type(w.launch), enter);
+        const said = ({ log }: Shown) => log.filter((line) => line.includes("t7 not started"));
+        yield* inTime("said", () => said(shown).length > 0);
+        yield* w.cut;
+        yield* w.connect(w.s);
+        yield* pass(12_000);
+        const next = yield* w.tab(w.s, false);
+        yield* pass(12_000);
+        expect(said(shown)).toHaveLength(1);
+        expect(said(next)).toEqual([]);
       }),
     ),
   slow,
