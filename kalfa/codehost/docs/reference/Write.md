@@ -127,5 +127,5 @@ postCheck(repository, commit, post: Check.CheckPost): Effect<Check.Check, PostCh
 ```
 
 Puts `post.state` and `post.summary` on the exact name `post.name` on one commit, and answers the check now there.
-Posting the same name again leaves one check, and a post without a summary leaves none. It does not read first and does not retry. `NoSuchCommit` means the host could tell the
-repository does not hold the commit.
+Posting the same name again leaves one check, and a post without a summary leaves none. It does not read first and does
+not retry. `NoSuchCommit` means the host could tell the repository does not hold the commit.
