@@ -411,27 +411,38 @@ const projectSide = Effect.fnUntraced(function* (
   });
   const owner = until === null ? { signer: device, sender: caller } : yield* invited;
   const none = { typed: null, resolved: null };
-  const summoned = yield* Agent.make({
+  const session = Agent.make({
     signer: owner.signer,
     error: Schema.Never,
     program,
     version,
     home,
-  })
+  });
+  const context = services.pipe(
+    Context.add(Ledger, host.ledger),
+    Context.add(Membership, members),
+    Context.add(Agent.Turns, {
+      contract: Agent.operation,
+      call: () => Effect.die("the turns of whoever summoned"),
+      retire: () => Effect.void,
+    }),
+  );
+  const summoned = yield* session
     .summon({ name: agent.name, project, harness: "first", model: none, effort: none }, agent.id)
-    .pipe(
-      Effect.provideContext(
-        services.pipe(
-          Context.add(Ledger, host.ledger),
-          Context.add(Membership, members),
-          Context.add(Agent.Turns, {
-            contract: Agent.operation,
-            call: () => Effect.die("the turns of whoever summoned"),
-            retire: () => Effect.void,
-          }),
-        ),
-      ),
-    );
+    .pipe(Effect.provideContext(context));
+  yield* waitFor("stop").pipe(
+    Effect.andThen(
+      Effect.suspend(() => {
+        const before = performance.now();
+        return Effect.andThen(
+          session.stop(agent.id),
+          Effect.sync(() => put(at("stopped"), String(Math.round(performance.now() - before)))),
+        );
+      }),
+    ),
+    Effect.provideContext(context),
+    Effect.forkScoped,
+  );
   yield* Deferred.succeed(started, summoned.id);
   const room = yield* home.room(agent.id);
   const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(

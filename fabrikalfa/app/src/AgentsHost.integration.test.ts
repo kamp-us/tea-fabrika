@@ -6,12 +6,16 @@ import * as Agent from "@kalfa/agents/program";
 import { AgentId, AgentName, HumanId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
+import { listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
 import { Arbitrary, Cause, Effect, Exit, Fiber, Result, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { SocketServer } from "effect/socket";
 
+import { sockets } from "./AgentsCalls.ts";
 import { world } from "./AgentsHost.test-support.ts";
-import { every } from "./AgentsSocket.test-support.ts";
+import { every, pass } from "./AgentsSocket.test-support.ts";
+import { serveAgents } from "./AgentsSocket.ts";
 import { project } from "./CI.test-support.ts";
 
 const layer = Memory.layer();
@@ -59,6 +63,44 @@ it.live.prop(
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(performance.now() - before).toBeGreaterThan(950);
       expect(performance.now() - before).toBeLessThan(3000);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  few,
+);
+
+it.effect.prop(
+  "H5 once the project is open, a turn waits for the agents process however long that is away, and gets there once, by itself",
+  { call: every.call },
+  ({ call }) =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.open();
+      const turn = yield* Effect.forkChild(
+        w.turns.call(call.input as Parameters<typeof w.turns.call>[0]),
+      );
+      // Fixed: longer than the waits before all restarts of the installed agent program, 71 seconds, with all their tries.
+      yield* pass(90);
+      expect(turn.pollUnsafe()).toBeUndefined();
+      const asked: unknown[] = [];
+      const never = () => Effect.die("not asked");
+      yield* serveAgents(
+        {
+          call: (operation) =>
+            Effect.sync(() => {
+              asked.push(operation);
+              return true;
+            }),
+          retire: never,
+          issue: never,
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      for (let left = 200; left > 0 && !turn.pollUnsafe(); left--) yield* pass(1);
+      expect(turn.pollUnsafe()).toEqual(Exit.succeed(true));
+      yield* pass(5);
+      expect(asked).toEqual([call.input]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   few,
 );

@@ -120,6 +120,11 @@ const world = Effect.gen(function* () {
     handing: until("the hand-over", () => existsSync(at("held"))),
     /** From now on the project says who may. */
     free: Effect.sync(() => put(at("free"), "")),
+    /** Somebody stops the agent. Gives how long that took, in milliseconds. */
+    stop: Effect.andThen(
+      Effect.sync(() => put(at("stop"), "")),
+      until("the end of the agent", () => text("stopped") !== ""),
+    ).pipe(Effect.map(() => Number(text("stopped")))),
     /** The right is gone, and the project answers who may. */
     judged: until("the answer who may", () => existsSync(at("free"))),
     /** Whoever asked asks for a second turn. */
@@ -324,6 +329,46 @@ it.live(
       yield* agents.kill;
       expect(w.prompts()).toBe(1);
       expect(yield* w.saved).toEqual(whole);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+it.live(
+  "T8 an agent whose step waits for an agents process that is away stops at once",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project", { hold: true });
+      yield* w.handing;
+      yield* agents.kill;
+      yield* Effect.sleep(2 * usual.patience);
+      // A step that goes on for another reason has five seconds before it is cut.
+      expect(yield* w.stop).toBeLessThan(2000);
+      yield* project.kill;
+      expect(w.prompts()).toBe(0);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+it.live(
+  "T9 with no agents process there, a project with a cut hand-over opens in under ten seconds, on the product's own times",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents");
+      // The default of `project.restart-after`.
+      const product = { restarts: [1000, 10_000, 60_000], patience: null };
+      const project = yield* w.start("project", { ...product, hold: true });
+      yield* w.handing;
+      yield* project.kill;
+      yield* agents.kill;
+      for (const _ of [1, 2]) {
+        const again = yield* w.open("project", product);
+        expect(w.took()).toBeLessThan(10_000);
+        yield* again.kill;
+      }
+      expect(w.prompts()).toBe(0);
     }).pipe(Effect.scoped),
   90_000,
 );
