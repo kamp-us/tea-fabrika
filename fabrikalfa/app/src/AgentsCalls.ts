@@ -45,6 +45,8 @@ export const ProjectCalls = RpcGroup.make(
   Rpc.make("admit", { payload: TurnAsk, success: Decision, ...again }),
   Rpc.make("changed", { payload: Decision.cases.wait.fields.after, ...again }),
   Rpc.make("record", { payload: TurnReport, ...again }),
+  // The words of the post that a turn answers, for the attempt that heard yes. No other call carries them.
+  Rpc.make("words", { payload: TurnAsk, success: Schema.String, ...orNo }),
   Rpc.make("lookup", {
     payload: Delivery,
     success: Schema.Struct({ ...Delivery.fields, ...Agent.Origin.fields }),
@@ -86,6 +88,12 @@ export const AgentsCalls = RpcGroup.make(
     success: Schema.Struct({ reference }),
     ...orNo,
   }),
+  // The project chose the reference before it asked: it is the mention's own id. So asking twice makes one prompt.
+  Rpc.make("mention", {
+    payload: { reference, origin: Agent.Origin, text: Schema.NonEmptyString },
+    ...orNo,
+  }),
+  Rpc.make("reply", { payload: { reference }, success: Agent.Answer, ...orNo }),
   Rpc.make("resume", { payload: { reference }, success: Schema.Boolean, ...orNo }),
 );
 

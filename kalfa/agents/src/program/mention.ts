@@ -1,8 +1,8 @@
 /** Joins a mention of an agent to its turn: the project knows the post, and the worker knows the turn. */
-import { Cause, Effect, Option } from "effect";
+import { Cause, Effect, Option, Schema } from "effect";
 
 import { type AgentsRefused, type AgentsUnavailable, UnknownTurn } from "../ledger/history.ts";
-import type { NoSession, StopReason } from "../values.ts";
+import { type NoSession, StopReason } from "../values.ts";
 import { type TurnOperation, Turns } from "./turn.ts";
 import type { Origin } from "./work.ts";
 
@@ -10,11 +10,12 @@ import type { Origin } from "./work.ts";
 type Asked<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
 
 /** What the agent said last in a turn that ended, and whether that is all of it. */
-export interface Answer {
-  readonly reason: StopReason;
-  readonly text: string;
-  readonly whole: boolean;
-}
+export const Answer = Schema.Struct({
+  reason: StopReason,
+  text: Schema.String,
+  whole: Schema.Boolean,
+});
+export type Answer = typeof Answer.Type;
 /** The project's half. Both calls can come again after an answer that was lost, so each finds what it saved the first time. */
 export interface Mentions {
   /** Checks the post and everybody behind it, and saves the turn that is asked for under the mention's id. It answers whose session
