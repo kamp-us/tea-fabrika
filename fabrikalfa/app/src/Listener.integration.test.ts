@@ -1134,7 +1134,7 @@ it.effect(
               orElse: () => Effect.die(new Error("the other person's watches were not told")),
             }),
           );
-          for (const watch of others) yield* app.due(listener, watch);
+          yield* app.allDue(listener, others);
           yield* when(() => f.reads.length > reads + 5);
           for (const watch of lost)
             expect((yield* app.answered(listener, watch)).length, "not told").toBe(1);
@@ -1276,7 +1276,9 @@ it.effect(
           const app = yield* f.open();
           yield* toldAll(app, listener, watches, 2);
           // (a watch is due once no read of it is in flight: the listener holds no more watches, so none can be opened to wait for)
-          for (const watch of watches) yield* app.due(listener, watch);
+          yield* app.allDue(listener, watches);
+          // (an answer told twice would come now: longer than many of the lab's retries, 20 milliseconds apart)
+          yield* Effect.sleep("500 millis");
           const all = yield* app.told(listener, watches, 2);
           for (const n of watches.keys()) {
             const size = n === 7 ? CAP : over;
@@ -1343,7 +1345,7 @@ it.effect.each(["from the start", "lowered while the joint read is in flight"] a
             app.offers.find(({ message }) => isJoint(message))!.took,
             "the first joint reply is taken",
           ).toBe(true);
-          for (const watch of watches) yield* app.due(listener, watch);
+          yield* app.allDue(listener, watches);
           // (longer than many of the lab's retries, 20 milliseconds apart)
           yield* Effect.sleep("500 millis");
 

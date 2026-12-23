@@ -442,6 +442,12 @@ export const scene = Effect.fnUntraced(function* (
     /** Waits until a watch shows when it is next read, which it does once its read has ended. */
     const due = (app: Started, watch: string) =>
       waiting(app, ({ shown }) => (shown?.[watch]?.due === undefined ? undefined : shown[watch]));
+    /** The same for many watches, seen in one look: each look replays the journal, so one wait per watch costs a replay per watch. */
+    const allDue = (app: Started, watches: ReadonlyArray<string>) =>
+      waiting(
+        app,
+        ({ shown }) => watches.every((watch) => shown?.[watch]?.due !== undefined) || undefined,
+      );
     /** Waits until an event of this name came. */
     const event = (app: Started, name: string) =>
       waiting(app, (now) => now.events.find((one) => one.name === name));
@@ -540,6 +546,7 @@ export const scene = Effect.fnUntraced(function* (
       answered,
       told,
       due,
+      allDue,
       event,
       journal,
       hand,
