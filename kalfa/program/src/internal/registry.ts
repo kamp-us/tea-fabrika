@@ -792,7 +792,8 @@ export const makeRegistry = (
           },
           // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
           spared: (cause) => {
-            const spared = exclusive && !revived && !isOwnFault(saves, broke, cause);
+            // A flow that was never ready has no end its host could start from, so it goes by the common rule.
+            const spared = exclusive && !(revived && ready) && !isOwnFault(saves, broke, cause);
             broke = undefined;
             return spared;
           },
