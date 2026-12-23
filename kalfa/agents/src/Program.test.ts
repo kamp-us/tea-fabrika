@@ -21,9 +21,11 @@ import {
   calls,
   changes,
   first,
+  homeOf,
   inputs,
   membership,
   program,
+  root,
   rows,
   runs,
   second,
@@ -147,6 +149,7 @@ it.effect.prop(
           program,
           signer: { key: first.key, sign: () => Effect.fail("refused") },
           error: Schema.String,
+          home: homeOf(root),
         });
         expect(yield* Effect.flip(failed.summon(request, draw.id))).toBe("refused");
         const cause = Redacted.make(draw.text);

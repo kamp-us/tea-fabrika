@@ -1,7 +1,7 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
 import { dirname } from "node:path";
 
-import { Sender } from "@kalfa/identity";
+import { type AgentId, Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
@@ -10,6 +10,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import {
   type Array,
   Context,
+  Deferred,
   Effect,
   Equal,
   Exit,
@@ -22,6 +23,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { type Applied, applyAccess, approvedIn, isApplied } from "./AccessSetup.ts";
+import { agentRooms } from "./AgentRoom.ts";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
@@ -195,6 +197,19 @@ const queuer =
       Effect.provideService(Ledger, runner),
     );
 
+/**
+ * What a summon needs from the project. `home` makes an agent the project's own: it starts in its own room and under the
+ * project's root, so the project takes it back when it opens again. `services` holds the project's own registry, which runs
+ * an agent with what the installer gave its program.
+ */
+export interface AgentHost {
+  readonly home: {
+    readonly root: typeof Process.Id.Type;
+    readonly caller: NonNullable<Parameters<Process["Service"]["startChild"]>[1]["caller"]>;
+    readonly room: (agent: AgentId) => ReturnType<ReturnType<typeof agentRooms>>;
+  };
+  readonly services: Context.Context<Process | Journal | Supervisor>;
+}
 /** Paid turns on the runner's Ledger. Only `ask` and `raise` name a saved request, and its people are looked up here. */
 const payments =
   (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
@@ -237,6 +252,8 @@ export interface ProjectHost {
   /** A summoned worker must write through the project's stamped process ledger
    * so the project can verify its start. Only project installers receive it. */
   readonly agentLedger?: Ledger["Service"];
+  /** How this project summons agents, once it has opened: an installer that waits for it while it installs waits forever. */
+  readonly agents?: Effect.Effect<AgentHost>;
   readonly contribution?: Effect.Success<ReturnType<typeof installFiles>>["contribution"];
   readonly installShares?: Effect.Success<ReturnType<typeof projectHost>>["installShares"];
   readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
@@ -282,8 +299,12 @@ type Services<P extends Programs, R> = (
   host: PayingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 /** The one command key a project is opened with. Any other caller changes no room and no right. */
-const installerOf = ([first, ...more]: Array.NonEmptyReadonlyArray<Sender>) =>
-  more.length === 0 && Sender.guards.command(first) ? first.key : undefined;
+const isAlone = (
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+): senders is readonly [typeof Sender.cases.command.Type] =>
+  senders.length === 1 && Sender.guards.command(senders[0]);
+const installerOf = (senders: Array.NonEmptyReadonlyArray<Sender>) =>
+  isAlone(senders) ? senders[0].key : undefined;
 /** The rights a host runs with are those of the approval that its project saved last. */
 const checkAccess = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
@@ -520,6 +541,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         content,
       )
     : undefined;
+  const agents = yield* Deferred.make<AgentHost>();
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -535,7 +557,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           ? { access: { repository: applied.repository, relationships: applied.relationships } }
           : {}),
         ...(host
-          ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
+          ? {
+              ...(isAlone(senders) ? { agents: Deferred.await(agents) } : {}),
+              agentLedger: runner,
+              bindShares: host.bindShares,
+              installShares: host.installShares,
+            }
           : {}),
         ...(personal ? { contribution: personal.contribution } : {}),
       }).pipe(
@@ -550,11 +577,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       ),
     ),
   );
-  const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
-    rooms.recover(sendFrom, scripts, joined).pipe(
-      Effect.provideContext(joined ? Context.merge(services, joined.services) : services),
+  let running: Context.Context<never> = yield* Effect.context();
+  const recover = Effect.fnUntraced(function* (joined?: Parameters<StartHost["registry"]>[0]) {
+    const given = joined ? Context.merge(services, joined.services) : services;
+    running = Context.merge(running, given);
+    return yield* rooms.recover(sendFrom, scripts, joined).pipe(
+      Effect.provideContext(given),
       Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
     );
+  });
   const started =
     startup && Computer.guards.project(computer)
       ? yield* startProject(startup, {
@@ -575,6 +606,27 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       recovery(Context.get(raw, Ledger), computer, root, content, rooms, senders, build).watch,
     );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
+  if (Computer.guards.project(computer) && isAlone(senders))
+    yield* Deferred.succeed(agents, {
+      home: {
+        root,
+        caller,
+        room: agentRooms(ledger, { project: computer.project, sender: senders[0] }),
+      },
+      services: Context.add(
+        provided,
+        Process,
+        Process.of({
+          ...processes,
+          // Nothing of whoever summons reaches the agent: it runs with what it gets when the project takes it back.
+          startChild: (child, call) =>
+            // Only an installed program starts, and the installer gave each of those what it needs.
+            processes
+              .startChild(child, call)
+              .pipe(ProcessLedger.callWith(Context.add(running, Process, processes))),
+        }),
+      ),
+    });
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
     if (

@@ -12,13 +12,18 @@ _Avoid_: VM, box, sandbox, worker
 
 **Start test**:
 The check, made on every start, that a program in the container could reach this computer before the **rules** and is
-refused by them after. Without a passed one there is no **guest**.
+refused by them after, and that the **filter** refuses it a vsock channel. Without a passed one there is no **guest**.
 _Avoid_: health check, probe, self test
 
 **Rules**:
 The firewall rules root loads inside a container on each start. They close this computer, its networks and all other
 containers to the **agent's user**, and leave the public internet open. They are gone when the container stops.
 _Avoid_: policy, sandbox profile, network settings
+
+**Filter**:
+What Linux checks at each system call of the **agent's user**. It refuses vsock, the direct channel to this computer,
+which the **rules** do not see. It is a file in the image.
+_Avoid_: sandbox, seccomp profile, policy
 
 **Agent's user**:
 The one user every program of a **guest** runs as. It has no rights and no way to get any.

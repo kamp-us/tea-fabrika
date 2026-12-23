@@ -36,6 +36,10 @@ const Life = Schema.Struct({
   args: Schema.JsonObject,
 });
 const Mail = Schema.Struct({ message: Schema.JsonObject });
+/** What a job's journal keeps when one of its turns ended well. */
+const TurnSaved = Schema.Struct({
+  record: Schema.Struct({ msg: Schema.Struct({ _tag: Schema.Literal("step_ok") }) }),
+});
 // Each case runs real scripts through a terminal, which takes several seconds.
 const slow = { ...depth, timeout: 240_000 };
 type Tab = Effect.Success<ReturnType<typeof screen>>;
@@ -53,16 +57,21 @@ const draft = (tab: Tab) => shows(tab, "the draft", (last) => last.includes("> d
 const printed = (tab: Tab, count: number) =>
   shows(tab, `start line ${count}`, () => startLines(tab.log).length >= count);
 /**
- * Wait until a script's first step runs. A prompt can print the script's start before that. A question to end the job is about the work it would
- * end, so when the step starts under an open question, that question is void: it is asked again, and an answer to the old one ends nothing.
+ * Wait until a script's first step runs and the turn that started it is saved. A prompt can print the script's start before both. A question to end
+ * the job is about the work it would end, so when either is saved under an open question, that question is void: it is asked again, and an answer
+ * to the old one ends nothing.
  */
-const begun = (ledger: Ledger["Service"], { id }: { readonly id: string }) =>
+const begun = (ledger: Ledger["Service"], job: { readonly name: string; readonly id: string }) =>
   comes(
-    "the first step of job " + id,
-    Effect.map(
-      read(ledger, "processes/flow/" + id + "/0"),
-      Option.liftPredicate((rows) => rows.some((row) => row.type === "started")),
-    ),
+    "the first step of job " + job.id,
+    Effect.gen(function* () {
+      const step = yield* read(ledger, "processes/flow/" + job.id + "/0");
+      const turn = yield* read(ledger, "journal/" + job.name + "#" + job.id);
+      const runs = step.some((row) => row.type === "started");
+      return runs && turn.some(({ body }) => Schema.is(TurnSaved)(body))
+        ? Option.some(step)
+        : Option.none();
+    }),
   );
 const close = (tab: Tab) => Effect.andThen(tab.end, Fiber.join(tab.fiber));
 

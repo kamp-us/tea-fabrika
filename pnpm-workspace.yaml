@@ -82,6 +82,10 @@ catalog:
   # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest.
   "@types/node": 26.6.6
   "@types/ws": 8.18.2
+  # The project authority's certificate and its name limit (kalfa/os). Already under selfsigned, which can't write one. MIT.
+  "@peculiar/asn1-schema": 2.11.1
+  "@peculiar/asn1-x509": 2.11.1
+  "@peculiar/x509": 1.14.3
   selfsigned: 5.5.0
   ws: 8.23.1
   # wterm, Apache-2.0, a Vercel Labs experiment: rows in the DOM, libghostty's core opt-in.

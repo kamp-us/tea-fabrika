@@ -268,29 +268,32 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();
       const shape = shapeOf(contract, children);
+      const values = new Map<string, Readonly<Record<string, unknown>>>();
       // Check selected descendants before the first sibling can acquire anything.
       for (const [slot, child] of children.entries()) {
         const step = checked.steps[slot];
         // It takes a default that is not read yet. The runner asks here again once it is, before any step starts.
         if (!step) continue;
-        const { args: values, bindings } = step;
+        const { args: given, bindings } = step;
         if (child.nested && child.validate) {
           const borrowed = sliceFor(child.uses ?? [], bindings, shape, owner, launch.borrowed);
           const nested = yield* Effect.fromResult(
-            child.nested(childName(owner, slot), launch.room, values, borrowed),
+            child.nested(childName(owner, slot), launch.room, given, borrowed),
           );
-          yield* child.validate(nested.args, metadata);
+          const inner = yield* child.validate(nested.args, metadata);
+          for (const [at, args] of inner.values) values.set(slot + "/" + at, args);
         } else if (
           !(yield* ProcessLedger.prepared(
             child.program,
             child.registration,
             child.declaration,
-            Object.keys(child.declaration.args).length ? values : undefined,
+            Object.keys(child.declaration.args).length ? given : undefined,
           ))
         )
           return yield* mismatch();
+        else values.set(String(slot), given);
       }
-      return checked;
+      return { ...checked, values };
     });
     // Startup links checked imports to the supervised programs in the project registry.
     const bind: Plan["bind"] = (children, catalogVersions) => {

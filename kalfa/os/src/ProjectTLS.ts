@@ -14,9 +14,10 @@ import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { approvalPage, untraced } from "./ApprovalPage.ts";
+import { limit, makeAuthority } from "./Authority.ts";
 import { gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
-import { type HostSettings, settings } from "./HostSettings.ts";
+import { type HostSettings, policyOf, settings } from "./HostSettings.ts";
 import { type PageOptions, withPage } from "./Passkey.ts";
 import { directory } from "./Personal.ts";
 import {
@@ -115,6 +116,7 @@ const listen = Effect.fnUntraced(function* (
   config: HostSettings,
   options: Endpoint,
   publish: Effect.Effect<void, ConnectionFailed>,
+  limited: boolean,
 ) {
   const { hostname, bind, port, name } = options;
   const root = yield* certificate(ca.cert);
@@ -141,13 +143,12 @@ const listen = Effect.fnUntraced(function* (
       }),
   );
   const scope = yield* Effect.scope;
-  const { page } = config;
   let served = host;
-  if (page) {
-    const opened = yield* withPage(host, { ...page, name, ledger: host.ledger });
-    served = opened.host;
-    server.on("request", yield* mounted({ ...page, pages: opened.pages }));
-  }
+  // The page's address needs the port, and the port opens before the page is ready. A request in between waits for it.
+  const early: Parameters<Effect.Success<ReturnType<typeof mounted>>>[] = [];
+  const keep = (...request: (typeof early)[number]) => void early.push(request);
+  // Nobody is ever asked to trust an authority that could vouch for any site, so an old home has no page.
+  if (limited) server.on("request", keep);
   const accept = Effect.fnUntraced(
     function* (ws: WebSocket) {
       const connection = yield* socket(() => ws, config.connectWait);
@@ -179,6 +180,18 @@ const listen = Effect.fnUntraced(function* (
   // A failed bind leaves the previous authority current. Only serve the new
   // identity after its certificate is durable in the project history.
   yield* publish;
+  if (limited) {
+    const policy = yield* Effect.try({
+      try: () => policyOf(`https://${hostname}:${address.port}`)!,
+      catch: storage,
+    });
+    const { page } = config;
+    const opened = yield* withPage(host, { ...page, policy, name, ledger: host.ledger });
+    served = opened.host;
+    const answer = yield* mounted({ ...page, policy, pages: opened.pages });
+    server.off("request", keep).on("request", answer);
+    for (const request of early) answer(...request);
+  }
   published = true;
   const renew = Effect.gen(function* () {
     let current = leaf;
@@ -268,7 +281,11 @@ export function projectService(
     Effect.mapError(storage),
   );
   type Action = "setup" | "start" | { readonly previous: string };
-  const authority = Effect.fnUntraced(function* (action: Action, config: HostSettings) {
+  const authority = Effect.fnUntraced(function* (
+    action: Action,
+    config: HostSettings,
+    hostname?: string,
+  ) {
     const all = yield* entries;
     const prior = all.at(-1);
     const previous = all.at(-2)?.body;
@@ -301,21 +318,13 @@ export function projectService(
             strict,
           )(await readFile(path, "utf8"));
         }
-        if (!create) throw new Error("missing authority");
-        const fresh = await generate([{ name: "commonName", value: host.project }], {
-          keyType: "ec",
-          algorithm: "sha256",
-          notAfterDate: new Date(Date.now() + config.authority),
-          extensions: [
-            { name: "basicConstraints", cA: true, critical: true, pathLenConstraint: 0 },
-            { name: "keyUsage", keyCertSign: true, cRLSign: true, critical: true },
-          ],
-        });
+        if (!create || hostname === undefined) throw new Error("missing authority");
+        const { project } = host;
+        const expires = Date.now() + config.authority;
         const value = {
           root: host.root,
-          project: host.project,
-          key: fresh.private,
-          cert: fresh.cert,
+          project,
+          ...(await makeAuthority({ project, hostname, expires })),
         };
         await save(path, value);
         return value;
@@ -351,11 +360,15 @@ export function projectService(
     const config = yield* settings;
     const at = new URL(`https://${options.hostname}:${options.port}`).origin;
     // A laptop opens only a page at the address that it connects to.
-    if (config.page && config.page.policy.origin !== at)
+    if (config.policy && config.policy.origin !== at)
       return yield* storage(new Error("a page's address has the name and port it listens on"));
-    const { ca, publish } = yield* authority(action, config);
+    const { ca, publish } = yield* authority(action, config, options.hostname);
+    const reach = limit(ca.cert, { ...host, hostname: options.hostname });
+    // A browser would refuse every page of another name, so say it here.
+    if (reach === "other")
+      return yield* trust(new Error("the project's authority is for another name"));
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* listen(host, ca, config, options, publish).pipe(
+    return yield* listen(host, ca, config, options, publish, reach === "exact").pipe(
       Scope.provide(scope),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
