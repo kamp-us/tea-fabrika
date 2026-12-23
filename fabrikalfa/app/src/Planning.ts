@@ -245,13 +245,13 @@ export const plannerHost = Effect.fnUntraced(function* (
       if (!read || !today || !sameBrief(read, today)) return yield* Result.fail(end("changed"));
       return today;
     });
-  /** Fails unless this sender may use and write both the ticket's room and the job's own. */
-  const mayWrite = (tx: Transaction, from: From, ticket: number) =>
+  /** Fails unless this sender could save a plan of this ticket and read it back: all three rights, in the ticket's room and in the job's. */
+  const mayPublish = (tx: Transaction, from: From, ticket: number) =>
     Result.gen(function* () {
       const door = yield* SendDoor.bound(from.project, from.computer, from.senders)(tx);
       const room = (yield* todayOf(tx, from, ticket))?.room ?? from.room;
       for (const one of new Set([room, from.room]))
-        for (const action of ["use", "write"] as const) yield* door.gate.check(one, action);
+        for (const action of ["use", "read", "write"] as const) yield* door.gate.check(one, action);
     }).pipe(
       Result.mapError((cause) =>
         cause.reason === "unavailable" ? unavailable(cause) : end("denied"),
@@ -368,8 +368,8 @@ export const plannerHost = Effect.fnUntraced(function* (
     if (found._tag === "wait") return yield* end(found.reason);
     if (found._tag === "ready")
       return { _tag: "ready", brief: found.brief, plan: found.plan } as const;
-    // The plan is recorded with the asker's own rights, so nobody pays for one that they may not record.
-    yield* step((tx) => mayWrite(tx, from, ticket));
+    // The plan is recorded with the asker's own rights, so nobody pays for one that they could not publish.
+    yield* step((tx) => mayPublish(tx, from, ticket));
     const { agent, origin } = yield* planners.find(args.by, job);
     const session = {
       start: origin.start,
@@ -722,8 +722,8 @@ export const plannerHost = Effect.fnUntraced(function* (
       const offered = outcome.choices.some((one) => one.name === choice);
       const saved = yield* step((tx) =>
         Result.gen(function* () {
-          // Someone may have lost the room, or may only read it. Then nothing of theirs is kept.
-          yield* mayWrite(tx, from, asked.ticket);
+          // A pick is kept only from someone who could publish it.
+          yield* mayPublish(tx, from, asked.ticket);
           yield* same(tx, from, asked.ticket, asked.revision);
           yield* holds(tx, from, job, asked.ticket, asked.reservation.version);
           const first = (yield* turns.all(tx, project)).chosen.get(original);
