@@ -12,15 +12,7 @@ import * as Arbitrary from "effect/Arbitrary";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { able, image, tool } from "./Image.test-support.ts";
-import {
-  type Containers,
-  type Guest,
-  Job,
-  type JobState,
-  make,
-  Spec,
-  type Start,
-} from "./index.ts";
+import { type Containers, type Guest, Job, type JobState, make, Spec } from "./index.ts";
 import { Told } from "./Kept.test-support.ts";
 
 const exec = promisify(execFile);

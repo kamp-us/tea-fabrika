@@ -10,9 +10,13 @@ export {
   type Found,
   type Guest,
   HOME,
+  Job,
+  JobState,
+  type Kept,
   Refused,
   type Settings,
   Spec,
+  Start,
 } from "./values.ts";
 
 /** The containers on this computer, through Apple's `container` command. Make it once for a process. */

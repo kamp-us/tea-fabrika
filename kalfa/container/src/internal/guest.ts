@@ -24,12 +24,12 @@ const GATE = gate();
  * The same check, which also says when it lets the program start. So the first line of the two is always the check's
  * own: a program may end with 97 and say either line, but it comes too late to be believed.
  */
-const TOLD = gate("printf 'kalfa: the rules are there\\n' >&2\n");
+export const TOLD = gate("printf 'kalfa: the rules are there\\n' >&2\n");
 /**
  * Whether the check of a start with `TOLD` found no rules, so that nothing started. The tool may put half a line, or the
  * command it runs, before the check's own. So "there" counts anywhere before, and "gone" has to start a line.
  */
-const gone = ({ code, stderr }: Ended) => {
+export const gone = ({ code, stderr }: Ended) => {
   const at = stderr.search(/^kalfa: the rules are gone/m);
   return code === 97 && at >= 0 && !stderr.slice(0, at).includes("kalfa: the rules are there");
 };
