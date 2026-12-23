@@ -40,7 +40,7 @@ const Push = Schema.Struct({
   ...from,
   parent: Program.CommitId,
   /** Never empty. Its type is any list, so a caller may hand over one it made first. */
-  commits: named.check(Schema.isMinLength(1)),
+  commits: Program.CommitIds,
 });
 
 /** The request a publish carries, in the shape it was sent in. */

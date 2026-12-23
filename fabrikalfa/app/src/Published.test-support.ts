@@ -51,13 +51,20 @@ export const questionOn = <E, R>(look: (line: string) => Effect.Effect<Seen, E, 
     return yield* Effect.die("not asked: " + line);
   });
 
+/** A program with no work of its own, and the line that starts it. */
+export interface Scribe {
+  readonly room: string;
+  readonly line: string;
+}
+const reserving: Scribe = { room: "/packs/fabrika/work", line: "reserve --work land" };
 /** `--by @scribe` must name somebody in the room. Which program it runs is for the provider to judge, and this one only waits. */
 export const nameScribe = Effect.fnUntraced(function* <E, R>(
   type: (line: string, id: string) => Effect.Effect<unknown, E, R>,
   ledger: Ledger["Service"],
+  { room, line } = reserving,
 ) {
-  yield* type("from /packs/fabrika/work use reserve", "reserve");
-  yield* type("reserve --work land as scribe", "scribe");
+  yield* type(`from ${room} use ${line.split(" ", 1)[0]}`, "scribe-from");
+  yield* type(line + " as scribe", "scribe");
   // A name counts once its process has started.
   const started = ledger.streams("processes/steps/").pipe(
     Stream.flatMap((stream) => ledger.read(stream, Revision.make(0))),

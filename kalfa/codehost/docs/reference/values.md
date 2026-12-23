@@ -47,6 +47,7 @@ Who opened a change request. `Author.Author` is one of:
 | `Filter`                  | `{ states?, source?, author? }`, and `matches(changeRequest)`.                                                                                             |
 | `OpenAsk`                 | `{ source: { repository, name }, target, title, description, draft }`.                                                                                     |
 | `QueueEntry`              | `{ change, commit, request }`: a change request in the merge queue, the one commit it merges at, and the id of the ask that queued it.                     |
+| `Withdrawal`              | `Out { account }`, `Pending` or `Merged { as }`: [what came of taking an entry out](Write.md#the-withdraw-rule).                                           |
 | `ClosingIssues`           | `{ id, issues: ReadonlyArray<IssueId> }`. `ClosingIssues.of(id, issues)` sorts by path then number and drops repeats.                                      |
 
 - `target` is a branch of the id's repository. `newest` is the source branch's newest commit.
