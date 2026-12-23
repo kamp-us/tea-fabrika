@@ -316,6 +316,8 @@ watch_request --request 42 as normal
   as running. It keeps running when the job ends.
 - A role that only a step's operation names is filled the same way, unless the project itself answers that step or the
   start file has no such line.
+- No process can have a name such as `Own`, so a role called that needs a `with`. Without one the line is refused:
+  `No @Own here. Choose a process for it: with { Own: @name }.`
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
