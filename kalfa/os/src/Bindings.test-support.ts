@@ -193,6 +193,8 @@ interface Call {
 interface Outage {
   readonly id: string;
   readonly after: number;
+  /** It dies of an error nobody listed, where it fails with `Unreachable` otherwise. */
+  readonly dies: boolean;
 }
 
 type Plan = Effect.Success<ReturnType<typeof Script.prepare>>;
@@ -423,7 +425,7 @@ export const world = Effect.fnUntraced(function* (
       );
     });
   const reads = new Map<string, number>();
-  /** The runners' ledger. It fails once with `Unreachable` when an outage is set. */
+  /** The runners' ledger. It fails once when an outage is set. */
   const flaky = Ledger.of({
     ...p.scripts.ledger,
     transaction: Effect.fnUntraced(function* (step) {
@@ -436,13 +438,16 @@ export const world = Effect.fnUntraced(function* (
       return yield* Effect.suspend(() => {
         if (!outage || outage.id !== id) return transaction(body);
         if (outage.after > 0) {
-          outage = { id, after: outage.after - 1 };
+          outage = { ...outage, after: outage.after - 1 };
           return transaction(body);
         }
+        const { dies } = outage;
         outage = undefined;
         return Effect.andThen(
           Queue.offer(struck, true),
-          Effect.fail(new Unreachable({ cause: Redacted.make("away") })),
+          dies
+            ? Effect.die(new Error("an error of a kind nobody listed"))
+            : Effect.fail(new Unreachable({ cause: Redacted.make("away") })),
         );
       });
     }),
@@ -848,9 +853,9 @@ export const world = Effect.fnUntraced(function* (
     (all) => all.length > 0,
   );
   /** Fail one ledger read of the runner with this id, after `after` of its reads pass. */
-  const fail = (id: string, after: number) =>
+  const fail = (id: string, after: number, dies = false) =>
     Effect.sync(() => {
-      outage = { id, after };
+      outage = { id, after, dies };
     });
   /** Wait until the failed read happened and the runner saved the step that met it. A runner that died of it never does. */
   const failed = (to: { readonly name: string; readonly id: string }) =>
