@@ -36,6 +36,7 @@ import {
   Fired,
   logged,
   machine,
+  type Requested,
 } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { refusalIn } from "./refused.ts";
@@ -101,6 +102,7 @@ interface LifeOf {
   readonly spentRetry?: () => boolean;
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
+  readonly entered?: Hooks["entered"];
   /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
   readonly replay?: {
     readonly id: DeliveryId;
@@ -202,6 +204,7 @@ export const runProcess = (
       return runLife(prepared, options, opened, feed, {
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
+        entered: hooks.entered,
         resume: hooks.resume,
         broke: hooks.broke,
         link: hooks.link,
@@ -295,6 +298,32 @@ export const bootLife = (
     let runFailed = false;
     let recovered = 0;
 
+    /** The program's own code starts here. All that ran before it was the process's own. */
+    const entering = <A, E, R>(code: () => Effect.Effect<A, E, R>) =>
+      Effect.andThen(lived.entered ?? Effect.void, Effect.suspend(code));
+
+    /** The tool that carries out a saved request, with its parameters read. It sends nothing yet. */
+    const doerOf = (request: Requested) => {
+      const tool = definitions.get(request.tool)?.tool;
+      return tool === undefined || request.token.tool !== tool.name
+        ? Effect.die(new Error("missing deferred tool " + request.tool))
+        : prepare(parts.name, tool, request);
+    };
+
+    /**
+     * A step that runs again can take long, and no open waits for it. So each request that is still owed after it is checked before it: those of
+     * the steps before, and those this step had handed off itself. Boot holds them all already, so this reads nothing.
+     */
+    const checkRequests = (uses: Uses) => {
+      const own = uses.saved.filter(
+        (one): one is Requested =>
+          one._tag === "requested" &&
+          uses.saved.some((other) => other._tag === "returned" && other.use === one.use),
+      );
+      const owedBefore = Array.from(waiting.values(), ({ cmd }) => cmd.request);
+      return Effect.forEach([...owedBefore, ...own], doerOf, { discard: true });
+    };
+
     const keep = (cause: Cause.Cause<unknown>) => {
       ended ??= { _tag: "died", cause };
     };
@@ -375,10 +404,11 @@ export const bootLife = (
       const replay = again && lived.replay?.id === delivery.id ? lived.replay : undefined;
 
       return usesFor(cmd.id, ctx).pipe(
+        Effect.tap((uses) => (again && lived.resume ? checkRequests(uses) : Effect.void)),
         Effect.flatMap((uses) =>
           runStep(
             names,
-            body,
+            (message, given) => entering(() => body(message, given)),
             extras,
             {
               message: cmd.message,
@@ -448,7 +478,7 @@ export const bootLife = (
 
       return runStep(
         names,
-        (_message, handed) => body(handed),
+        (_message, handed) => entering(() => body(handed)),
         extras,
         { message: null, states: {}, delivery: undefined, uses: undefined, self: undefined },
         Effect.succeed,
@@ -737,13 +767,8 @@ export const bootLife = (
     const retries: Array<{ cmd: Command; run: Effect.Success<ReturnType<typeof prepare>> }> = [];
     const prepareRetries = Effect.gen(function* () {
       for (const { cmd } of waiting.values()) {
-        const { request } = cmd;
-        const tool = definitions.get(request.tool)?.tool;
-        if (tool === undefined || request.token.tool !== tool.name) {
-          return yield* Effect.die(new Error("missing deferred tool " + request.tool));
-        }
-        if (attempted.has(request.token.id)) continue;
-        const run = yield* prepare(parts.name, tool, request);
+        const run = yield* doerOf(cmd.request);
+        if (attempted.has(cmd.request.token.id)) continue;
         if (cmd.failure === undefined) retries.push({ cmd, run });
       }
       attempted.clear();

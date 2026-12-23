@@ -20,6 +20,7 @@ import { Equal, Option, Result, Schema } from "effect";
 
 import { split } from "./PlanAnswer.ts";
 import { Origin, type PlanSource, Reads, sameBrief } from "./Plans.ts";
+import { Version } from "./RoleBriefs.ts";
 import {
   type Checked,
   entriesOf,
@@ -62,6 +63,8 @@ const turnRows = {
     agent: Sender.cases.agent,
     session: Schema.Struct({ start: Process.Id, work: Work }),
     reservation: Schema.Struct({ work: Words, version: Positive }),
+    /** What the turn is asked to be paid for with, so that a repeat after a restart is the same ask. */
+    roleBrief: Version,
     reference: turn,
   },
   /** How the request ended. It is saved before anyone is told. */

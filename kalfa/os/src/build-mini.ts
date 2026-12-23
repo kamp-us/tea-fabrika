@@ -26,14 +26,17 @@ const { positionals, values } = parseArgs({
 /** How the built module loads one program. */
 const loading = (entry: string) =>
   `Effect.promise(()=>import(${JSON.stringify(entry)}).then(({declaration,implementation})=>({declaration,implementation,version})))`;
-/** The packs' programs and scripts as one module, with each program's version and no path of this checkout. */
+/** One file of a pack, byte for byte. Text would lose a mark at its start, and would mend a broken file. */
+const carried = ({ path, bytes }: { readonly path: string; readonly bytes: Uint8Array }) =>
+  `{path:${JSON.stringify(path)},bytes:Uint8Array.fromBase64(${JSON.stringify(Buffer.from(bytes).toString("base64"))})}`;
+/** The packs' programs, scripts and documents as one module, with each program's version and no path of this checkout. */
 const packed = Effect.fnUntraced(function* (folder: string) {
   const path = yield* Path.Path;
   const url = yield* path.toFileUrl(path.resolve(folder) + path.sep).pipe(Effect.mapError(input));
   const sources: string[] = [];
   // As in `buildPack`: the programs share most of their imports. The second look at the pack starts a map of its own.
   const resolutions: Resolutions = new Map();
-  const { name, files } = yield* readFiles(url, (entry) =>
+  const { name, files, documents } = yield* readFiles(url, (entry) =>
     versioned({ entry, target: "node26" }, resolutions).pipe(
       Effect.map(({ program: { version }, inputs }) => {
         sources.push(entry);
@@ -42,11 +45,10 @@ const packed = Effect.fnUntraced(function* (folder: string) {
     ),
   );
   const rows = files.map((file) => {
-    if ("bytes" in file)
-      return `{path:${JSON.stringify(file.path)},bytes:encoder.encode(${JSON.stringify(new TextDecoder().decode(file.bytes))})}`;
+    if ("bytes" in file) return carried(file);
     return `((version)=>({path:${JSON.stringify(file.path)},version,load:${loading(sources.shift()!)}}))(${JSON.stringify(file.version)})`;
   });
-  return `{name:${JSON.stringify(name)},files:[${rows.join(",")}]}`;
+  return `{name:${JSON.stringify(name)},files:[${rows.join(",")}],documents:[${documents.map(carried).join(",")}]}`;
 });
 
 /** The project's own config program, in the same words, or none. */
@@ -74,7 +76,7 @@ const build = Effect.gen(function* () {
     name: "installed-packs",
     setup(plugin) {
       plugin.onLoad({ filter: /\/InstalledPacks\.ts$/ }, () => ({
-        contents: `import {Effect} from "effect";const encoder=new TextEncoder();export const packs=[${held.packs.join(",")}];export const config=${held.config};`,
+        contents: `import {Effect} from "effect";export const packs=[${held.packs.join(",")}];export const config=${held.config};`,
         resolveDir: import.meta.dirname,
       }));
     },

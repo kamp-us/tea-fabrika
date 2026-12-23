@@ -421,7 +421,9 @@ it.live(
       for (const [place, { line }] of Object.entries(places)) {
         const reply = yield* line("loose");
         expect(text(reply), place).toBe(
-          place === "older" ? "The project could not accept this line." : words.named("Own"),
+          place === "older"
+            ? "The project could not accept this line."
+            : "No @Own here. Choose a process for it: with { Own: @name }.",
         );
         expect(yield* line("loose with { Own: @base }"), place).toMatchObject({ _tag: "accepted" });
       }

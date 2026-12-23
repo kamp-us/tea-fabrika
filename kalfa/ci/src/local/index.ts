@@ -9,14 +9,17 @@ export { Builds, Note, Trouble } from "../Builds.ts";
 export { type ContainerOptions, containerRunner } from "./ContainerRunner.ts";
 export { type JobKey, JobRunner, type JobState, RunnerRefused, type Work } from "./JobRunner.ts";
 export {
+  cancel,
   type ClientOptions,
   type History,
   history,
   type HostOptions,
   layer,
+  running,
   serve,
+  type Tell,
 } from "./LocalBuildHost.ts";
-export { Evidence } from "./Store.ts";
+export { type Canceled, Evidence } from "./Store.ts";
 
 /** The host and each reader check for new work or changes once per second by default. */
 export const pollInterval = Setting.make("ci.local.poll-interval", Setting.DurationText).pipe(
