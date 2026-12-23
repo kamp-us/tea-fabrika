@@ -334,7 +334,8 @@ export function tracker() {
 
   /**
    * Saves a planner's text as numbered parts and records it on its ticket, last. A repeat of the request that bought the turn finds what
-   * is there, from this step or a later one. Once the ticket's words are not the ones the planner read, it writes nothing more.
+   * is there, from this step or a later one. Once the ticket's words are not the ones the planner read, or a newer plan is recorded, it writes
+   * nothing more. A plan's age is its first row, so before that row the caller has to know that its job still holds the ticket.
    */
   const savePlan = Effect.fn("Tracker.savePlan")(function* (
     origin: typeof Binding.Type,
@@ -367,12 +368,15 @@ export function tracker() {
           const words = state.revisions.get(ticket);
           if (!found || !words) return reject(absent);
           const read = words.get(revision);
+          const recorded = found.brief.plan?.version;
           const may = () =>
-            Result.map(allow("write", found.room), () =>
-              read && sameBrief(read, found.brief)
+            Result.map(allow("write", found.room), () => {
+              if (recorded && plans.isNewer(tx, bound.project, recorded, version))
+                return reject("A newer plan is recorded");
+              return read && sameBrief(read, found.brief)
                 ? undefined
-                : reject("Ticket or criterion changed"),
-            );
+                : reject("Ticket or criterion changed");
+            });
           return yield* step(tx, may, found.brief, words);
         }),
       );

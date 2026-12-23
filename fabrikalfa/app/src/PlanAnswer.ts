@@ -117,7 +117,14 @@ function readChoice(text: string, [head, ...body]: readonly Line[], end: number)
   const at = body.findIndex(({ words, code }) => !code && words === THEN);
   const means = shown(at < 0 ? body : body.slice(0, at), MEANING);
   if (!NAME.test(name) || !means) return undefined;
-  const prepared = at < 0 ? "" : text.slice(body[at]!.at + THEN.length, end).trim();
+  // Blank lines go, but the first line keeps its indent: it can be a list or code.
+  const prepared =
+    at < 0
+      ? ""
+      : text
+          .slice(body[at]!.at + THEN.length, end)
+          .trimEnd()
+          .replace(/^(?:[^\S\n]*\n)+/u, "");
   return { name, means, ...(prepared ? { prepared } : {}) };
 }
 

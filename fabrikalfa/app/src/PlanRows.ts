@@ -150,6 +150,14 @@ export const planRows = (append: Append) => ({
         yield* append(tx, { stream: stream(project), id, type: body._tag, body, metadata: {} });
       return refused;
     }),
+  /** Whether another plan's first row came after this one's. A plan without rows here has no place in that order. */
+  isNewer: (tx: Transaction, project: ProjectId, other: string, version: EntryId) => {
+    const mine = tx.get(stream(project), version);
+    const theirs = Schema.is(EntryId)(other) ? tx.get(stream(project), other) : Option.none();
+    return (
+      Option.isSome(mine) && Option.isSome(theirs) && theirs.value.position > mine.value.position
+    );
+  },
   read: (tx: Transaction, project: ProjectId, version: string) =>
     Result.map(entriesOf(tx, stream(project)), (entries) => rebuild(entries, version)?.plan),
 });
