@@ -1,0 +1,422 @@
+// What the laws of `review` share: a ticket with a plan, a job that holds it, one open change of a builder's pushed commit with its passed build,
+// and a scripted reviewer that keeps its own book. All of it outlives the installed host, which a law stops at a chosen call and starts again.
+import { expect } from "@effect/vitest";
+import type { Origin } from "@kalfa/agents/program";
+import * as Builds from "@kalfa/ci/local";
+import { Check, CodeHost, Errors, Read, RepositoryPath } from "@kalfa/codehost";
+import * as review from "@kalfa/fabrika/review";
+import type { CommitId } from "@kalfa/git/CommitId";
+import { NoSuchCommit, Repository } from "@kalfa/git/Repository";
+import type { TreeId } from "@kalfa/git/Tree";
+import { type Ledger, Revision } from "@kalfa/ledger";
+import { BranchSettings, SendFailed } from "@kalfa/os";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Deferred, Duration, Effect, Redacted, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import { editRows } from "./Authors.test-support.ts";
+import { buildsOf, values } from "./Builds.test-support.ts";
+import { world as changeWorld } from "./ChangeReads.test-support.ts";
+import { ReviewHost } from "./LocalHosts.ts";
+import { repository } from "./Merges.test-support.ts";
+import { agentOf } from "./ReviewRows.test-support.ts";
+import type { Asked, Said } from "./ReviewRows.ts";
+import { type Reviewers, reviewing } from "./Reviews.ts";
+import { plan, project, request } from "./Tracker.test-support.ts";
+
+export const BRANCH = "work/1";
+export const NAME = "/packs/fabrika/review";
+/** One agent of the project, by its id, under the name it is asked by. */
+export const agents = {
+  forge: agentOf("a-forge", "forge"),
+  scout: agentOf("a-scout", "scout"),
+  ranger: agentOf("a-ranger", "ranger"),
+} as const;
+export type AgentName = keyof typeof agents;
+export const checkRow = (relation = "checker", object = `checks:${repository}`) =>
+  Schema.decodeUnknownSync(
+    BranchSettings.relationship(RepositoryPath.RepositoryPath.make(object.split(":")[1]!)),
+  )({
+    subject: "program:fabrika/review",
+    relation,
+    object,
+  });
+const readToken = Schema.decodeUnknownSync(review.reviewed.token);
+const readReply = Schema.decodeUnknownSync(
+  Schema.Struct({
+    _tag: Schema.Literal("@reviewed"),
+    data: Schema.Struct({ result: Schema.Struct({ value: Schema.Json }) }),
+  }),
+);
+const down = () => new Errors.HostUnavailable({ cause: Redacted.make("down") });
+type Values = typeof values;
+
+/** Runs this with the clock moved on, one second at a time, until it has ended. */
+export const inTime = <A, E, R>(run: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    run,
+    TestClock.adjust("1 second").pipe(Effect.andThen(Effect.yieldNow), Effect.forever),
+  );
+/** Lets the host look again and again. A law asks after it that nothing was answered. */
+export const settle = TestClock.adjust("1 second").pipe(
+  Effect.andThen(Effect.yieldNow),
+  Effect.repeat({ times: 30 }),
+);
+
+/** `planned`: whether the ticket has a plan. */
+export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
+  const s = yield* changeWorld;
+  const { ledger, git } = s;
+  const edit = editRows(s.append);
+  const builds = buildsOf(ledger);
+  const ticket = yield* s.file();
+  const asked = yield* s.brief(ticket);
+  if (planned) yield* s.record(request("plan"), ticket, asked.revision, plan(""));
+  const job = yield* s.job();
+  const take = Effect.fnUntraced(function* () {
+    expect(yield* s.take(job, yield* s.brief(ticket))).toMatchObject({ _tag: "held" });
+  });
+  yield* take();
+  const writer = yield* s.writer(BRANCH);
+  const treeOf = (commit: CommitId) => Effect.map(git.readCommit(commit), ({ tree }) => tree);
+
+  // ---- the change
+  let opened: Effect.Success<ReturnType<typeof s.open>> | undefined;
+  /** One more commit on the change's branch. */
+  const commit = Effect.fnUntraced(function* (more?: Parameters<typeof s.commit>[1]) {
+    const id = yield* s.commit(BRANCH, more);
+    return { commit: id, tree: yield* treeOf(id) };
+  });
+  /** Our own push of a commit, with its answer unless a law leaves that out. */
+  const push = Effect.fnUntraced(function* (
+    made: { readonly commit: CommitId; readonly tree: TreeId },
+    named: { readonly job?: string; readonly answered?: boolean } = {},
+  ) {
+    const send = s.ask(writer, job.step.id, named.job ?? job.owner.id, [
+      { tree: made.tree, message: "work" },
+    ]);
+    yield* send.accepted;
+    yield* send.asked;
+    yield* send.settled(made.commit);
+    if (!opened) {
+      opened = yield* s.open(BRANCH);
+      yield* send.opened(opened.number);
+    }
+    if (named.answered !== false) yield* send.pushed(opened.number, made.commit);
+  });
+  /** A commit of a builder of this job, pushed and built. */
+  const build = Effect.fnUntraced(function* (by: AgentName = "forge") {
+    const made = yield* commit();
+    yield* edit(agents[by], ticket, s.root, [made.tree], job.owner.id);
+    yield* push(made);
+    yield* builds.add(made.commit);
+    return made.commit;
+  });
+
+  // ---- where a life stops
+  /** Every call that leaves the host, in order. */
+  const calls: string[] = [];
+  let stop:
+    | {
+        readonly at: number | string;
+        readonly when: "before" | "after";
+        readonly hit: Deferred.Deferred<void>;
+      }
+    | undefined;
+  /** Runs one call of the host. At the chosen one the life ends: before it, or when it is done and nobody heard of it. */
+  const port = <A, E, R>(name: string, run: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.suspend(() => {
+      calls.push(name);
+      const here = stop && (calls.length === stop.at || name === stop.at) ? stop : undefined;
+      if (!here) return run;
+      const over = Effect.andThen(Deferred.succeed(here.hit, undefined), Effect.never);
+      return here.when === "before" ? over : Effect.andThen(Effect.exit(run), over);
+    });
+
+  // ---- the reviewer
+  const script = {
+    /** Whom each name finds. */
+    names: new Map<string, ReturnType<typeof agentOf>>(
+      Object.values(agents).map((agent) => [agent.name, agent]),
+    ),
+    /** The version of the reviewer's brief. */
+    brief: null as string | null,
+    large: false,
+    /** What the next turns say, or nothing yet. */
+    says: (() => ({ _tag: "approved" })) as (commit: CommitId) => Said | undefined,
+    refuses: undefined as "asker" | "payer" | "start" | undefined,
+    refusesOnce: false,
+    /** What goes wrong with the next sends and posts, once each. `lost`: it is done and its reply is lost. */
+    sends: [] as "lost"[],
+    posts: [] as ("lost" | "down" | "refused" | "no commit")[],
+    /** Whether the code host answers what check a commit has. */
+    looks: true,
+    asker: "Live" as "Live" | "Lost" | "Gone",
+    /** What happens while the turn runs. */
+    during: Effect.void as Effect.Effect<unknown, unknown>,
+    relationships: [checkRow()],
+    jobs: values.jobs as Values["jobs"] | readonly Values["jobs"][number][],
+  };
+  interface Turn {
+    readonly basis: Asked["basis"];
+    sent?: true;
+    said?: Said | undefined;
+  }
+  const turns = new Map<string, Turn>();
+  /** The commit of each turn that was paid for. */
+  const paid: CommitId[] = [];
+  const reviewers: Reviewers = {
+    find: (by, _job) =>
+      port(
+        "find",
+        Effect.suspend(() => {
+          const agent = script.names.get(by.name);
+          return agent
+            ? Effect.succeed({ agent, brief: script.brief, origin: { agent } as unknown as Origin })
+            : Effect.fail({ _tag: "NoReviewer" } as const);
+        }),
+      ),
+    issue: (_origin, { basis }) =>
+      port(
+        "issue",
+        Effect.suspend(() => {
+          if (script.large) return Effect.fail({ _tag: "TooLarge" } as const);
+          const reference = "turn-" + (turns.size + 1);
+          turns.set(reference, { basis });
+          return Effect.succeed({ reference });
+        }),
+      ),
+    send: ({ reference }) =>
+      port(
+        "send",
+        Effect.gen(function* () {
+          const turn = turns.get(reference)!;
+          if (turn.sent) return;
+          const { refuses } = script;
+          if (script.refusesOnce) script.refuses = undefined;
+          if (refuses) return yield* Effect.fail({ _tag: "Refused", why: refuses } as const);
+          turn.sent = true;
+          paid.push(turn.basis.commit);
+          yield* Effect.orDie(script.during);
+          turn.said = script.says(turn.basis.commit);
+          if (script.sends.shift()) return yield* new SendFailed({ reason: "unavailable" });
+        }),
+      ),
+    said: (reference) =>
+      port(
+        "said",
+        Effect.sync(() => turns.get(reference)?.said),
+      ),
+  };
+
+  // ---- the code host
+  const codeHost = Context.get(s.local, CodeHost.CodeHost);
+  const over = ReviewHost.over(repository, {
+    host: codeHost,
+    poster: Context.get(s.local, CodeHost.PostCheckWriter),
+  });
+  /** The checks that were posted, in order. */
+  const posted: { readonly commit: CommitId; readonly state: string }[] = [];
+  const host: ReviewHost["Service"] = {
+    look: (commit) =>
+      port(
+        "look",
+        Effect.suspend(() => (script.looks ? over.look(commit) : Effect.fail(down()))),
+      ),
+    publish: (verdict) =>
+      port(
+        "post",
+        Effect.gen(function* () {
+          const fault = script.posts.shift();
+          if (fault === "down") return yield* down();
+          if (fault === "refused") return yield* new Errors.HostRefused({ reason: "denied" });
+          if (fault === "no commit") return yield* new NoSuchCommit({ id: verdict.commit });
+          posted.push({ commit: verdict.commit, state: verdict.check.state });
+          yield* over.publish(verdict);
+          if (fault === "lost")
+            return yield* new Errors.WriteMayHaveApplied({ cause: Redacted.make("lost") });
+        }),
+      ),
+  };
+  const checkOf = (commit: CommitId) =>
+    Effect.map(codeHost.get(Read.Read.checks(repository, commit)), ({ checks }) =>
+      checks.find(({ name }) => name === "review"),
+    );
+
+  // ---- the host's lives
+  const stopping: Ledger["Service"] = {
+    ...ledger,
+    transaction: (step) => port("ledger", ledger.transaction(step)),
+  };
+  const messages = new Map<string, Schema.Json>();
+  const told = new Map<string, Deferred.Deferred<Schema.Json>>();
+  const answers: { readonly id: string; readonly answer: Schema.Json }[] = [];
+  const context = s
+    .hosts(() => Effect.void)
+    .pipe(
+      Context.add(Repository, git),
+      Context.add(ReviewHost, host),
+      Context.add(Builds.Builds, builds.host as Builds.Builds["Service"]),
+    );
+  /** One life of the host, which takes each request it is given, until the law's scope closes. */
+  const open = Effect.fnUntraced(function* (name = NAME) {
+    const install = yield* reviewing({
+      project,
+      computer: s.origin.computer,
+      repository,
+      tracker: s.db.host,
+      reviewers,
+      relationships: script.relationships,
+      values: { ...values, jobs: script.jobs as Values["jobs"] },
+      writer: {
+        name: "/packs/fabrika/changerequest",
+        version: "installed",
+        program: s.writes,
+      },
+      poll: Duration.seconds(1),
+    }).pipe(Effect.provideContext(context));
+    const services = yield* install(
+      {
+        ledger: stopping,
+        asker: (id) =>
+          Effect.sync(() => {
+            const message = messages.get(id);
+            return script.asker === "Gone" || !message
+              ? { _tag: "Gone" as const }
+              : { _tag: script.asker, message };
+          }),
+        bind: (_name, _version, id) =>
+          Effect.succeed({
+            recipient: job.deep.id,
+            senders: s.origin.senders,
+            answer: (_token: string, message: Schema.Json) =>
+              port(
+                "answer",
+                Effect.gen(function* () {
+                  if (answers.some((other) => other.id === id)) return true;
+                  const answer = readReply(message).data.result.value;
+                  answers.push({ id, answer });
+                  yield* Deferred.succeed(told.get(id)!, answer);
+                  return true;
+                }),
+              ),
+          }) as never,
+      },
+      { name, version: "v" },
+    );
+    /** Hands one request to the host. A new life is handed the same one, with the same use of its tool. */
+    return Effect.fnUntraced(function* (
+      id: string,
+      commit: CommitId,
+      {
+        by = "scout",
+        maxAge = "1 minute",
+        step = job.deep.id,
+      }: {
+        readonly by?: string;
+        readonly maxAge?: Duration.Input;
+        readonly step?: typeof Process.Id.Type;
+      } = {},
+    ) {
+      messages.set(id, { _tag: "check", data: { commit } });
+      if (!told.has(id)) told.set(id, yield* Deferred.make<Schema.Json>());
+      yield* Context.get(services, review.Review)
+        .call({
+          id: Program.DeliveryId.make(id),
+          metadata: {},
+          args: {
+            by: Schema.decodeUnknownSync(Program.ActorName)({ name: by }),
+            reviewMaxAge: Duration.fromInputUnsafe(maxAge),
+          },
+          commit,
+          token: readToken({ tool: "review.check", id: useOf(id) }),
+        })
+        .pipe(Effect.provideService(ProcessLedger.Recipient, step));
+      return Deferred.await(told.get(id)!);
+    });
+  });
+  const uses: string[] = [];
+  const useOf = (id: string) => {
+    if (!uses.includes(id)) uses.push(id);
+    return "00000000-0000-4000-8000-" + String(uses.indexOf(id)).padStart(12, "0");
+  };
+  const rows = Stream.runCollect(ledger.read("reviews/" + project, Revision.make(0))).pipe(
+    Effect.map((all) => all.map(({ body }) => body as { readonly _tag: string })),
+  );
+  /** Changes what the ticket says, or gives it another plan. */
+  const move = Effect.fnUntraced(function* (what: "words" | "plan") {
+    const { revision } = yield* s.brief(ticket);
+    const n = "move" + revision;
+    if (what === "plan") return yield* s.record(request(n), ticket, revision, plan("!"));
+    return yield* s.db.host
+      .editCriterion(s.binding(request(n)), {
+        _tag: "add",
+        ticket,
+        expected: revision,
+        words: "One more " + n,
+      })
+      .pipe(Effect.provide(s.live));
+  });
+  return {
+    ...s,
+    ticket,
+    asking: job,
+    commit,
+    treeOf,
+    push,
+    edit,
+    build,
+    builds,
+    move,
+    /** A commit that is on no change of this ticket. */
+    elsewhere: s.commit("work/elsewhere"),
+    commitOn: (branch: string) => s.commit(branch),
+    /** Another program, or a person, writes the check. */
+    postByHand: (commit: CommitId) =>
+      Check.postCheck(repository, commit, {
+        name: Check.CheckName.make("review"),
+        state: "None",
+      }).pipe(Effect.provideContext(s.local)),
+    change: () => opened!,
+    script,
+    turns,
+    paid,
+    posted,
+    checkOf,
+    answers,
+    calls,
+    rows,
+    open,
+    /** What the reviewer says at last, for a turn that ran without an answer. */
+    finish: (said: Said) => {
+      for (const turn of turns.values()) if (turn.sent) turn.said ??= said;
+    },
+    /** Ends the next life at its `at`th call, or at the first of this name. */
+    stopAt: Effect.fnUntraced(function* (at: number | string, when: "before" | "after") {
+      const hit = yield* Deferred.make<void>();
+      calls.length = 0;
+      stop = { at, when, hit };
+      return Deferred.await(hit);
+    }),
+    goOn: () => {
+      stop = undefined;
+      calls.length = 0;
+    },
+  };
+});
+export const world = worldOf(true);
+export type World = Effect.Success<typeof world>;
+/** One request in a life of its own, from its asking to its answer. */
+export const asked = (
+  w: World,
+  id: string,
+  commit: CommitId,
+  options?: Parameters<Effect.Success<ReturnType<World["open"]>>>[2],
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const ask = yield* w.open();
+      return yield* inTime(yield* ask(id, commit, options));
+    }),
+  );

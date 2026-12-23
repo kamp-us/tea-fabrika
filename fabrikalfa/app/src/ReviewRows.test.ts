@@ -197,24 +197,28 @@ it.effect(
     }),
 );
 
-it.effect("V10 rows: a request has one turn, a turn one end, and an end needs its turn", () =>
-  Effect.gen(function* () {
-    const w = yield* world;
-    const first = turn("first");
-    yield* w.save(first);
-    yield* w.save(turn("first", { reference: "second-turn" }));
-    yield* w.save(endOf(first, ends.approved));
-    yield* w.save(endOf(first, ends.unclear));
-    yield* w.save(Joined.make({ request: turn("second").request, to: first.request }));
-    yield* w.save(turn("second"));
-    const reviews = yield* w.read;
-    expect(reviews.turnOf("first")).toEqual(first);
-    expect(reviews.turnOf("second")).toEqual(first);
-    expect(reviews.turnOf("third")).toBeUndefined();
-    expect(reviews.endOf(first)).toMatchObject({ _tag: "verdict", answer: { _tag: "approved" } });
-    yield* w.save(endOf(turn("lost"), ends.approved));
-    expect(yield* Effect.isFailure(w.read)).toBe(true);
-  }),
+it.effect(
+  "V10 rows: a request has its own turn or the one it joined, a turn has one end, and an end needs its turn",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const first = turn("first");
+      yield* w.save(first);
+      yield* w.save(turn("first", { reference: "second-turn" }));
+      yield* w.save(endOf(first, ends.approved));
+      yield* w.save(endOf(first, ends.unclear));
+      yield* w.save(Joined.make({ request: turn("second").request, to: first.request }));
+      yield* w.save(Joined.make({ request: turn("third").request, to: first.request }));
+      yield* w.save(turn("third"));
+      const reviews = yield* w.read;
+      expect(reviews.turnOf("first")).toEqual(first);
+      expect(reviews.turnOf("second")).toEqual(first);
+      expect(reviews.turnOf("third")).toEqual(turn("third"));
+      expect(reviews.turnOf("fourth")).toBeUndefined();
+      expect(reviews.endOf(first)).toMatchObject({ _tag: "verdict", answer: { _tag: "approved" } });
+      yield* w.save(endOf(turn("lost"), ends.approved));
+      expect(yield* Effect.isFailure(w.read)).toBe(true);
+    }),
 );
 
 it("V11 rows: each end has its text, and a verdict that no check can hold is no clear one", () => {

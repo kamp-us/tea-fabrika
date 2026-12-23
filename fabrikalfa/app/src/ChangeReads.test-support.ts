@@ -18,7 +18,7 @@ import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 import { look } from "./ChangeReads.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { database } from "./CI.test-support.ts";
-import { deliveryHost, main, robot, seeder } from "./Delivery.test-support.ts";
+import { deliveryHost, main, robot, seeder, starter } from "./Delivery.test-support.ts";
 import { repository, scene } from "./Merges.test-support.ts";
 import { key, project, request } from "./Tracker.test-support.ts";
 import { fact } from "./Work.test-support.ts";
@@ -81,7 +81,7 @@ export const become = (db: Local.Database, change: Change, state: Schema.JsonObj
   });
 const rule: RefRule.RefRule = {
   checks: [Check.CheckName.make("ci")],
-  needs: [{ paths: [".github/**"], approvals: 1, from: [robot.id], person: true }],
+  needs: [{ paths: [".github/**"], approvals: 1, from: [starter.id, robot.id], person: true }],
 };
 /** Asks the host to queue a change at this commit. */
 export const queueAs = (
@@ -352,19 +352,25 @@ export const world = Effect.gen(function* () {
   // ---- the code host
 
   /** Puts one more commit on a branch, and makes the branch when there is none. */
-  const commit = Effect.fnUntraced(function* (branch: string) {
+  const commit = Effect.fnUntraced(function* (
+    branch: string,
+    more: { readonly folder?: string; readonly ci?: "Passed" | "Failed" } = {},
+  ) {
     const name = Ref.BranchName.make(branch);
     const head = yield* host.headOf(name);
     const parent = head ?? root.id;
     const n = ++serial;
-    const tree = yield* git.editTree(parent, new Map([[Path.make("src/" + n), text("" + n)]]));
+    const tree = yield* git.editTree(
+      parent,
+      new Map([[Path.make((more.folder ?? "src/") + n), text("" + n)]]),
+    );
     const message = "commit " + n;
     const made = { tree, parents: [parent], author: seeder, message };
     const { id } = yield* git.writeCommit(made);
     yield* git.moveRef({ ref: Ref.toRef(name), from: Option.fromUndefinedOr(head), to: id });
     yield* Check.postCheck(repository, id, {
       name: Check.CheckName.make("ci"),
-      state: "Passed",
+      state: more.ci ?? "Passed",
     }).pipe(Effect.provideContext(local));
     return id;
   });
@@ -406,6 +412,7 @@ export const world = Effect.gen(function* () {
     git,
     local,
     hosts,
+    writes: program,
     root: root.id,
     endings,
     exited,
@@ -418,6 +425,7 @@ export const world = Effect.gen(function* () {
     mergeByHand: (change: Change, as: CommitId) =>
       become(db, change, { _tag: "Merged", mergedAs: as }),
     queue: (change: Change, commit: CommitId) => queueAs(local, "queue" + ++serial, change, commit),
+    approve: (change: Change, commit: CommitId) => host.approve(change, commit),
     merge: host.merge,
     looks,
   };

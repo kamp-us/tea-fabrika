@@ -52,7 +52,7 @@ export const seeder = new Commit.Signature({
 const account = (id: number, name: string, kind: "person" | "bot") =>
   new HostAccount.HostAccount({ id: HostAccount.AccountId.make(id), name, kind });
 /** The person who asks for each delivery here, and the one the host's rule lists. */
-const starter = account(1, "ada", "person");
+export const starter = account(1, "ada", "person");
 export const robot = account(2, "robot", "bot");
 const ci = Check.CheckName.make("ci");
 const need = (...paths: [string, ...string[]]): RefRule.Need => ({
