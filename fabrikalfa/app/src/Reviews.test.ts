@@ -20,6 +20,7 @@ import {
   world,
   worldOf,
 } from "./Reviews.test-support.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 
 const local = <A, E>(law: Effect.Effect<A, E, Effect.Services<typeof world>>) =>
   law.pipe(Effect.scoped, Effect.provide(NodeCrypto.layer));
@@ -172,6 +173,7 @@ const checks = {
   change: ["closed", "merged", "a newer commit", "never on it"],
   build: ["never asked", "failed", "another job counts now", "runs"],
   agent: ["gone"],
+  brief: ["no planner brief", "no builder brief", "no reviewer brief"],
   authors: ["a builder", "a push without an edit"],
   right: ["no row", "another repository", "another right"],
   size: ["too large"],
@@ -191,6 +193,9 @@ const told: Readonly<Record<string, string | undefined>> = {
   "another job counts now": "build",
   runs: undefined,
   gone: "agent",
+  "no planner brief": "no_planner_brief",
+  "no builder brief": "no_builder_brief",
+  "no reviewer brief": "no_reviewer_brief",
   "a builder": "author",
   "a push without an edit": "unknown",
   "no row": "unpublished",
@@ -213,6 +218,7 @@ it.effect.prop(
       change: choose(checks.change),
       build: choose(checks.build),
       agent: choose(checks.agent),
+      brief: choose(checks.brief),
       authors: choose(checks.authors),
       right: choose(checks.right),
       size: choose(checks.size),
@@ -246,6 +252,14 @@ it.effect.prop(
         if (broken.change === "closed") yield* w.close(w.change());
         if (broken.change === "merged") yield* w.mergeByHand(w.change(), w.root);
         if (broken.agent === "gone") script.names.clear();
+        if (broken.brief !== fine)
+          script.noBrief = (
+            {
+              "no planner brief": "planner",
+              "no builder brief": "builder",
+              "no reviewer brief": "reviewer",
+            } as const
+          )[broken.brief];
         if (broken.authors === "a builder") yield* w.edit(agents.scout, w.ticket, w.root, "open");
         if (broken.right !== fine)
           script.relationships = {
@@ -377,7 +391,7 @@ it.effect.prop(
             script.jobs = script.jobs.map((job) => ({ ...job, counts: true }));
             break;
           case "another version of the reviewer's brief":
-            script.brief = "v2";
+            script.brief = versionOf("You review, with care.");
             break;
           case "another reviewer":
             by = "ranger";
@@ -459,7 +473,7 @@ const unclear = { _tag: "none", why: "unclear" } as const;
 const line = {
   cut: "No verdict. The reviewer's turn was cut off.",
   stopped: "No verdict. The reviewer stopped before it was done.",
-  unclear: "No verdict. The reviewer gave no clear verdict.",
+  unclear: "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
 } as const;
 // Plants: take "not yet" for a failed turn; publish a turn that nobody paid for.
 it.effect.each([
@@ -468,6 +482,7 @@ it.effect.each([
   { what: "cut", says: { _tag: "none", why: "cut" } as const },
   { what: "stopped", says: { _tag: "none", why: "stopped" } as const },
   { what: "unclear", says: unclear },
+  { what: "another form", says: { ...unclear, began: "It looks good" } },
   { what: "a blank note", says: { _tag: "changes", notes: [" "] } as const },
   {
     what: "too many words",
@@ -501,7 +516,10 @@ it.effect.each([
         }
         const why = what === "cut" || what === "stopped" ? what : "unclear";
         expect(answer).toEqual(stuck(why));
-        expect(check?.summary).toBe(line[why]);
+        // How it began is on the check alone. The answer goes to the room, and names no more than the kind.
+        expect(check?.summary).toBe(
+          line[why] + (what === "another form" ? "\nIt began with: It looks good" : ""),
+        );
       }),
     ),
 );
