@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
+import { CommitId } from "@kalfa/git/CommitId";
+import { readAccess } from "@kalfa/os/command";
 import { runsFor } from "@kalfa/quality/vitest";
 import { answers } from "@kampus/etc/settings";
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 import * as fc from "fast-check";
 
-import { Approval, readAccess } from "../../../kalfa/os/src/AccessFile.ts";
 import { ciSettings, paying } from "./Programs.ts";
 import { known, look, word } from "./TwoComputers.answer.test-support.ts";
 import { projectFile } from "./TwoComputers.project.test-support.ts";
@@ -173,11 +174,10 @@ it("J3: a new word is never one that was used", () => {
 });
 
 // ---------------------------------------------------------------- the project file
-const approval = (text: string) =>
-  Schema.decodeUnknownSync(Approval)({
-    revision: "c".repeat(40),
-    digest: createHash("sha256").update(text).digest("hex"),
-  });
+const approval = (text: string) => ({
+  revision: CommitId.make("c".repeat(40)),
+  digest: createHash("sha256").update(text).digest("hex"),
+});
 /** Everything that reads the project's file before and while the project starts. */
 const readers = (text: string) => {
   const disk = Layer.mergeAll(
