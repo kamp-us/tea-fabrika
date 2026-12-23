@@ -224,7 +224,7 @@ A project keeps its repository for good. The start file and the rows of `kalfa.t
 
 ## Start a program from a room
 
-A member can also start any program of the project's pack by its name, from a room where they may start jobs. The room's `from` line comes first, once per prompt:
+A member can also start a program of the project's pack by its name, from a room where they may start jobs. A room cannot start the pack's scripts yet. The room's `from` line comes first, once per prompt:
 
 ```text
 from /packs/fabrika/tickets use file_ticket
@@ -233,10 +233,10 @@ file_ticket --title "Help link" --body "Link to support" --criteria "[\"Keyboard
 
 The job runs on the project computer and says what it did in the room, so everyone who reads the room sees it, also after the prompt was closed or the project was started again.
 
-| What you read                                                                         | What it means                                                                                                |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host. |
-| `The project could not accept this line.`                                             | There is no such name, or you may not start jobs in this room. It does not say which.                        |
+| What you read                                                                         | What it means                                                                                                                                                |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                 |
+| `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or the name is a script. |
 
 A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops.
 
