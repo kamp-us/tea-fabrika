@@ -25,12 +25,13 @@ export function forReader(entry: { readonly type: string; readonly body: Schema.
 export const control = Schema.is(
   Schema.Union([Down, Exit, Timeout, Schema.toEncoded(Schema.toCodecJson(Timeout))]),
 );
-export const decode = (parts: Parts, body: Schema.Json) => {
-  const codec = inputCodec<unknown>(parts);
-  return codec === undefined
-    ? Option.none()
-    : Result.getSuccess(runsPlain(() => Schema.decodeUnknownResult(codec)(body)));
-};
+export const decode = (parts: Parts, body: Schema.Json) =>
+  runsPlain(() => {
+    const codec = inputCodec<unknown>(parts);
+    return codec === undefined
+      ? Option.none()
+      : Result.getSuccess(Schema.decodeUnknownResult(codec)(body));
+  });
 
 /** Run the same input check before a checked send decides between admission and a durable refusal. */
 export const acceptsInput = (

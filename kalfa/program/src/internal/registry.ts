@@ -1157,14 +1157,14 @@ export const makeRegistry = (
           }).pipe(Effect.onError((cause) => Deferred.failCause(answer, cause)));
 
         const given = { args, hasArgs: hasArgs(parts) };
-        const codec = parts.args === undefined ? undefined : Schema.toCodecJson(parts.args);
+        const { args: declared } = parts;
         const restore =
-          codec === undefined
+          declared === undefined
             ? undefined
             : Effect.suspend(() =>
-                Schema.decodeUnknownEffect(codec)(structuredClone(registration.args)).pipe(
-                  Effect.orDie,
-                ),
+                Schema.decodeUnknownEffect(Schema.toCodecJson(declared))(
+                  structuredClone(registration.args),
+                ).pipe(Effect.orDie),
               );
         const source = inputs(
           child.name,

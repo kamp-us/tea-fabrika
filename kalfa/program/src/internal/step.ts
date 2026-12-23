@@ -467,14 +467,17 @@ const publish = (
       )
         return yield* Effect.die(new Error("invalid publication"));
       const field = declaration.events[name]!;
-      const codec = Schema.toCodecJson(field);
       const apart = metadata === undefined ? Effect.suspend : runsWith(Context.empty());
       const strict = { onExcessProperty: "error" } as const;
       const value = structuredClone(
-        yield* apart(() => Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie)),
+        yield* apart(() =>
+          Schema.encodeUnknownEffect(Schema.toCodecJson(field), strict)(data).pipe(Effect.orDie),
+        ),
       );
       yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(Effect.orDie);
-      yield* apart(() => Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie));
+      yield* apart(() =>
+        Schema.decodeUnknownEffect(Schema.toCodecJson(field), strict)(value).pipe(Effect.orDie),
+      );
       if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
       const final = isFinal(field);
       const event: Event = { _tag: final ? "ending" : "event", name, data: value };
