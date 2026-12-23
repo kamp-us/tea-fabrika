@@ -153,7 +153,9 @@ it("W4: @kalfa/os's two test tasks prepare the installed versions, then run the 
   const two = part("two");
 
   expect(one.before).toBe("node src/build-host.ts");
-  expect(two.before).toContain("src/InstalledVersions.test-support.ts");
+  expect(two.before).toBe(
+    `node -e "import('./src/InstalledVersions.test-support.ts').then(({ setup }) => setup())"`,
+  );
   expect([tasks["test:one"]?.dependsOn, tasks["test:two"]?.dependsOn]).toEqual([
     ["transit"],
     ["transit"],
