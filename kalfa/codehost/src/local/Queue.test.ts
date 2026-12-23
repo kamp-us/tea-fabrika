@@ -2130,55 +2130,115 @@ describe("the local host's queue: what can still land", () => {
       }),
   );
 
-  // QW5, two turns at once. Plant: put the entry back though another turn took it up on the same target since.
+  // QW5, two turns at once. Plants: put the entry back though another turn took it up since, on the same target; the same on one that moved.
   it.effect(
-    "QW5 scenario: a turn that sees the push while another turn, which looked before it, is still to move the target never makes `begun` say no to a merge that then lands",
+    "QW5 scenario: a turn that sees the push while another turn, which looked before it, is still to move the target, where it was or where it moved on to, never makes `begun` say no to a merge that then lands",
     () =>
       Effect.gen(function* () {
         const { world } = fixed;
         const calls = yield* callsOf(fixed, "merge");
-        let raced = 0;
-        let landings = 0;
 
-        for (let cut = 1; raced === cut - 1; cut += 1) {
+        for (const target of ["stays", "moves on"] as const) {
+          let raced = 0;
+          let landings = 0;
+
+          for (let cut = 1; raced === cut - 1; cut += 1) {
+            yield* Effect.gen(function* () {
+              const held = yield* World;
+              const at = yield* allowed(fixed);
+              const { ask, look } = asking(at);
+              const label = `the target ${target}, after ${cut}`;
+              let stood: unknown;
+              yield* queue(askOf(at));
+              const pause = {
+                paused: yield* Deferred.make<void>(),
+                resume: yield* Deferred.make<void>(),
+              };
+              // The first turn has saved its merge, and stops in its second look before it reads the source branch.
+              yield* after(
+                recordIndex(calls) + 1,
+                held.hook({ pause: Option.some(pause) }),
+                "before",
+              );
+              const first = yield* Effect.forkChild(merge(world));
+              yield* Deferred.await(pause.paused);
+
+              if (target === "moves on") {
+                yield* pushTarget(world, "moved");
+              }
+
+              yield* after(
+                cut,
+                Effect.gen(function* () {
+                  raced += 1;
+                  yield* breaks.push.run(at);
+                  yield* Deferred.succeed(pause.resume, undefined);
+                  yield* Fiber.join(first);
+                  const isBegun = yield* ask(label);
+                  stood = { isBegun, state: (yield* onRecord(at.id)).state };
+                }),
+                "before",
+              );
+              yield* merge(world);
+              yield* held.hook({ cut: Option.none() });
+              yield* Deferred.succeed(pause.resume, undefined);
+              yield* Fiber.join(first);
+
+              // The last round is over before its cut, so nobody pushed in it.
+              if ((yield* look(label)) && stood !== undefined) {
+                landings += 1;
+                expect(stood, `${label}: the other turn's entry stays`).toEqual({
+                  isBegun: true,
+                  state: "Merging",
+                });
+              }
+            }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+          }
+
+          expect(raced, `the target ${target}: the turn was caught in the middle`).toBeGreaterThan(
+            5,
+          );
+          expect(landings, `the target ${target}: the other turn landed`).toBeGreaterThan(0);
+        }
+      }),
+  );
+
+  // QW5, no target branch. Plant: answer no while it is gone.
+  it.effect(
+    "QW5 scenario: while the target branch is gone, `begun` says yes for a merge on its way, which lands once the branch is back, and no for an entry that only waits",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+
+        for (const start of STARTS) {
           yield* Effect.gen(function* () {
             const held = yield* World;
             const at = yield* allowed(fixed);
             const { ask, look } = asking(at);
             yield* queue(askOf(at));
-            const pause = {
-              paused: yield* Deferred.make<void>(),
-              resume: yield* Deferred.make<void>(),
-            };
-            // The first turn has saved its merge, and stops in its second look before it reads the source branch.
-            yield* after(
-              recordIndex(calls) + 1,
-              held.hook({ pause: Option.some(pause) }),
-              "before",
-            );
-            const first = yield* Effect.forkChild(merge(world));
-            yield* Deferred.await(pause.paused);
-            yield* after(
-              cut,
-              Effect.gen(function* () {
-                raced += 1;
-                yield* breaks.push.run(at);
-                yield* Deferred.succeed(pause.resume, undefined);
-                yield* Fiber.join(first);
-                yield* ask(`after ${cut}`);
-              }),
-              "before",
-            );
-            yield* merge(world);
-            yield* held.hook({ cut: Option.none() });
-            yield* Deferred.succeed(pause.resume, undefined);
-            yield* Fiber.join(first);
-            landings += (yield* look(`after ${cut}`)) ? 1 : 0;
+
+            if (start === "it is on its way") {
+              yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+              yield* merge(world);
+              yield* held.hook({ trouble: Option.none() });
+            }
+
+            const [move] = yield* onTheirWay;
+            const isOnItsWay = move !== undefined;
+            expect(isOnItsWay, start).toBe(start === "it is on its way");
+            yield* breaks.push.run(at);
+            yield* pointBranch(world.repository, world.target, Option.none());
+            expect(yield* ask(`${start}, the target is gone`)).toBe(isOnItsWay);
+            yield* pointBranch(world.repository, world.target, Option.some(world.base));
+
+            if (isOnItsWay) {
+              yield* land(at, move);
+            }
+
+            expect(yield* ask(`${start}, the target is back`)).toBe(isOnItsWay);
+            expect(yield* look(start), `${start}: it landed`).toBe(isOnItsWay);
           }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
         }
-
-        expect(raced, "the turn was caught in the middle").toBeGreaterThan(5);
-        expect(landings, "the other turn landed").toBeGreaterThan(0);
       }),
   );
 
