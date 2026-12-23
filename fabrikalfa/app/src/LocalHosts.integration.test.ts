@@ -317,6 +317,31 @@ it.live(
     ),
 );
 
+// V2 of ticket 3842. Plant: read the file without the check on the jobs' names.
+it.live(
+  "V2 scenario: a CI job named review stops the build host, the queue process and the project, each with what to do",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { child, project, write } = yield* scene;
+        write(FILE.replace("tests = {", "Review = {").replace('tests = ["git"', 'Review = ["git"'));
+        const words =
+          "A job cannot be named review. That name belongs to the reviewer's verdict. Rename the job under [ci.jobs] in .kalfa/kalfa.toml.";
+        for (const mode of ["builds", "queue"] as const) {
+          const started = yield* child(mode);
+          // One that starts all the same says nothing and goes on.
+          const said = yield* Stream.mkString(Stream.decodeText(started.stderr)).pipe(
+            Effect.timeoutOption("20 seconds"),
+          );
+          expect(said, mode).toEqual(Option.some(words + "\n"));
+          expect(yield* started.exitCode).toBe(3);
+        }
+        const exit = yield* Effect.scoped(Effect.exit(project));
+        expect(messageOf(Option.getOrUndefined(Exit.findErrorOption(exit)))).toBe(words);
+      }),
+    ),
+);
+
 // Plant: take no lock.
 it.live(
   "one queue process at a time: a second one stops and says so, and a killed one leaves nothing behind",

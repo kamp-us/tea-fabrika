@@ -210,6 +210,45 @@ it.effect.each([
   }),
 );
 
+// V2 of ticket 3842. Plants: remove the check; compare the name as it is written; look only at the jobs that count.
+it.effect.prop(
+  "V2 no CI job may be named review, in any letter case, whether it counts or not and wherever it stands, and any other name may",
+  {
+    upper: between(0, 63),
+    counts: Schema.Boolean,
+    place: between(0, 3),
+    around: pick(["s", "er", "-1", ".a", "_"]),
+    before: Schema.Boolean,
+  },
+  ({ upper, counts, place, around, before }) =>
+    Effect.gen(function* () {
+      const name = [..."review"]
+        .map((letter, n) => ((upper >> n) & 1 ? letter.toUpperCase() : letter))
+        .join("");
+      const having = (job: string) => {
+        const jobs = GOOD.jobs.slice(1);
+        return textOf({
+          jobs: [
+            GOOD.jobs[0]!,
+            ...jobs.slice(0, place),
+            `"${job}" = { counts = ${counts} }`,
+            ...jobs.slice(place),
+          ],
+          commands: [...GOOD.commands, `"${job}" = ["pnpm", "review"]`],
+        });
+      };
+      expect(yield* faultOf(having(name)), name).toEqual({
+        tag: "HostsRefused",
+        message:
+          "A job cannot be named review. That name belongs to the reviewer's verdict. Rename the job under [ci.jobs] in .kalfa/kalfa.toml.",
+      });
+      const other = before ? "a" + around + name : name + around;
+      expect(yield* faultOf(having(other)), other).toBeUndefined();
+      expect([...(yield* read(having(other))).commands.keys()]).toContain(other);
+    }),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
+);
+
 const fewer = new Map([[lint, ["pnpm", "lint"] as const]]);
 const need = { paths: ["**"], approvals: 1, from: "any", person: true } as const;
 const more = Check.CheckName.make("docs");
