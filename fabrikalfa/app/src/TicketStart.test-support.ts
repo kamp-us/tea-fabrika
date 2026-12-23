@@ -69,7 +69,7 @@ export const scene = Effect.fnUntraced(function* (
   const hosts = ticketHosts((path) =>
     Effect.succeed(ProgramVersion.make(installed("/packs/fabrika/" + path)[1])),
   );
-  const services = Effect.fnUntraced(function* (opened: Node.ProjectHost) {
+  const services = Effect.fnUntraced(function* (opened: Node.PayingHost) {
     const given = yield* hosts.install({ project, computer: place }, opened);
     // SAFETY: these are the two services the host is for.
     const own = given as Context.Context<FileTicket | ReadTicket>;

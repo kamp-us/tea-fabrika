@@ -171,24 +171,26 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
       },
       (host) => {
         trusted = host;
-        return hosts.install({ project, computer: place }, between.host?.(host) ?? host).pipe(
-          Effect.map((given) => {
-            // SAFETY: these are the two services the host is for. Without one, the first line of a law fails by its name.
-            const own = given as Context.Context<FileTicket | ReadTicket>;
-            const filing = Context.get(own, FileTicket);
-            const reading = Context.get(own, ReadTicket);
-            return Context.make(FileTicket, {
-              ...filing,
-              call: (input) => heard(filing.call(input)),
-            }).pipe(
-              Context.add(ReadTicket, {
-                ...reading,
-                call: (input) => heard(reading.call(input)),
-              }),
-            );
-          }),
-          Effect.orDie,
-        );
+        return hosts
+          .install({ project, computer: place }, { ...host, ...between.host?.(host) })
+          .pipe(
+            Effect.map((given) => {
+              // SAFETY: these are the two services the host is for. Without one, the first line of a law fails by its name.
+              const own = given as Context.Context<FileTicket | ReadTicket>;
+              const filing = Context.get(own, FileTicket);
+              const reading = Context.get(own, ReadTicket);
+              return Context.make(FileTicket, {
+                ...filing,
+                call: (input) => heard(filing.call(input)),
+              }).pipe(
+                Context.add(ReadTicket, {
+                  ...reading,
+                  call: (input) => heard(reading.call(input)),
+                }),
+              );
+            }),
+            Effect.orDie,
+          );
       },
     );
     const { ledger, agentLedger } = trusted!;

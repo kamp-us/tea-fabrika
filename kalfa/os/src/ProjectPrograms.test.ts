@@ -10,7 +10,9 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Result, Schema } from "effect";
 import * as esbuild from "esbuild";
 
+import type { ProjectHost } from "./node.ts";
 import { native, script } from "./Pack.test-support.ts";
+import type { TurnHosts } from "./PaidTurns.ts";
 import { admitting, prepare, type ProjectHosts, type ProjectPrograms } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
 
@@ -71,6 +73,16 @@ it("L11 H1 type: a project's packs, their hosts and the rules on what those save
   // @ts-expect-error a host says which rules it has, also when it has none
   const loose: ProjectHosts<string> = { install };
   expect([bare, lone, named, loose]).toHaveLength(4);
+});
+
+it("type: an installer reaches the paid turns of its project, and one that asks for less still fits", () => {
+  type Install = ProjectHosts<string>["install"];
+  const paying: Install = (_place, host) => {
+    expectTypeOf(host.turns).toBeCallableWith({} as TurnHosts);
+    return Effect.succeed(Context.empty());
+  };
+  const plain: Install = (_place: string, _host: ProjectHost) => Effect.succeed(Context.empty());
+  expect([paying, plain]).toHaveLength(2);
 });
 
 // Fixed: one pack per way a program can fail to load, and every one gives the same line.
