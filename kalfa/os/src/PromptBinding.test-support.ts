@@ -275,7 +275,7 @@ export const lab = Effect.fnUntraced(function* (
   /** The commands of somebody else, or of a person and an agent together, on the host that is open now. */
   const as = Effect.fnUntraced(function* (chain: Array.NonEmptyReadonlyArray<Sender>) {
     const { runner } = yield* stamped(raw, chain);
-    const { sendDoor } = yield* f.bind(chain, ledger);
+    const { sendDoor, tree } = yield* f.bind(chain, ledger);
     const { rooms } = live;
     const p = commands(runner, place, chain, rooms.programs, top, raw, rooms);
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -285,6 +285,13 @@ export const lab = Effect.fnUntraced(function* (
       send: (to: Binding["to"], key: string, _tag: string, data: Schema.Json = {}) =>
         run(p.submit(to, delivery(key), { _tag, data })),
       follow: (request: typeof Program.FollowRequest.Type) => run(p.follow(request)),
+      /** The jobs of a room, as this person sees them there. */
+      jobs: (path = "/public") =>
+        run(
+          Effect.flatMap(tree.open(path), ({ read }) =>
+            Effect.map(p.inspect({ read }), ({ jobs }) => jobs),
+          ),
+        ),
     };
   });
   const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });

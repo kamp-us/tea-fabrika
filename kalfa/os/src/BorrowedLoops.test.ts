@@ -709,6 +709,47 @@ it.effect.prop(
   times,
 );
 
+/** A script with a limit on a line between its own steps, and one on a line that names a role at one place. */
+const limited = (own: number, line: string) =>
+  script(`@r: passed -> @log.record_failure max ${own} then -> @log.confirm\n${line}`);
+const places = {
+  "that hears it": "@x: synced -> @log.confirm max 5 then -> @log.record_failure",
+  "that sends to it": "@r: passed -> @x.synced max 5 then -> @log.record_failure",
+  "that sends to it above the limit": "@r: passed -> @log.confirm max 5 then -> @x.synced",
+  "whose limit it renews": "@r: passed -> @log.confirm max 5 per @x: synced then -> @x.failed",
+} as const;
+// B14. Plant: look for the process of a role among the script's own steps, and the whole list of jobs cannot be read.
+it.effect.prop(
+  "B14 property: the jobs of a room can be read when a limit stands on a line of a borrowed process, and show what is left on the lines between the script's own steps",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const own = 2 + (draw.word % 5);
+      const all = Object.entries(places);
+      const f = yield* world(
+        draw,
+        Object.fromEntries(all.map(([, line], i) => ["limited" + i, limited(own, line)])),
+        [],
+        roles,
+      );
+      const a = yield* f.serve("a", "provider");
+      const { jobs } = yield* f.as(f.guest);
+      for (const [i, [place]] of all.entries()) {
+        const job = yield* f.start(`limited${i} with { x: @a, y: @a } as job${i}`, { a });
+        yield* f.still;
+        const shown = (yield* jobs()).find(({ id }) => id === job.id);
+        expect(shown, place).toMatchObject({ state: "idle", remaining: [own] });
+        yield* f.tell(yield* f.child(job.id, 1), "pass", 1);
+        yield* f.still;
+        const later = (yield* jobs()).find(({ id }) => id === job.id);
+        expect(later, place).toMatchObject({ remaining: [own - 1] });
+        yield* f.end(job);
+        yield* f.ended(job);
+      }
+    }).pipe(Effect.scoped),
+  times,
+);
+
 // B14. Plant: hear a process once for each role it has.
 it.effect.prop(
   "B14 property: a process under two roles says each word once, to the lines of both",
