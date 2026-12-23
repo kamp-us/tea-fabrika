@@ -1,0 +1,567 @@
+// O4 to O7 of https://github.com/kamp-us/tea-fabrika/issues/3838: a patch set that somebody pushes from outside, told by the real writer on a
+// real project, over the local change host with Git in memory.
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { ChangeRequest, CodeHost, Errors, RepositoryPath } from "@kalfa/codehost";
+import * as Commit from "@kalfa/git/Commit";
+import type { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/memory";
+import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
+import { Path } from "@kalfa/git/Tree";
+import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { ChangeHosts, Publications } from "@kalfa/os";
+import { runsFor } from "@kalfa/quality/vitest";
+import {
+  Arbitrary,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+import { Digest } from "effect/crypto";
+import { TestClock } from "effect/testing";
+
+import { become } from "./ChangeReads.test-support.ts";
+import {
+  changeHost,
+  commitsOf,
+  gitSettings,
+  pack,
+  prepare,
+  repository,
+} from "./Changes.test-support.ts";
+import { database, project, read } from "./CI.test-support.ts";
+
+const person = new Commit.Signature({
+  name: "PRIVATE-AUTHOR",
+  email: "person@local.invalid",
+  at: { seconds: 1_700_000_000, offset: "+0000" },
+});
+const poll = Duration.millis(20);
+const branch = "fabrikalfa/tea";
+const cause = Redacted.make("private");
+const depth = { arbitrary: { seed: 3838, runs: runsFor({ fast: 4, full: 8 }) } };
+/** For a law with a case of its own for each kind of trouble. */
+const few = { arbitrary: { seed: 3838, runs: runsFor({ fast: 3, full: 5 }) } };
+const oneOf = <const A extends readonly [string, ...string[]]>(...of: A) =>
+  Arbitrary.schema(Schema.Literals(of));
+const upTo = (minimum: number, maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
+
+/** What goes wrong at each read of the host: it fails for a while, or it says the change is not there. */
+const Down = ["change", "patch sets", "commit", "no change", "no patch sets"] as const;
+type Down = (typeof Down)[number];
+
+/** One project and one local host over Git in memory. The host stays while runners come and go. */
+const scene = Effect.gen(function* () {
+  const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const seeded = yield* Git.tree(
+    Git.empty,
+    new Map([[Path.make("seed"), { mode: "100644", content: new Uint8Array([1]) }]]),
+  );
+  const first = yield* Git.commit({
+    tree: seeded.id,
+    parents: [],
+    author: person,
+    committer: person,
+    message: "seed",
+  });
+  const main = Ref.toRef(Ref.BranchName.make("main"));
+  const store = Result.getOrThrow(Git.add(seeded.store, first));
+  const git = Context.get(
+    yield* Layer.build(Git.layer(Result.getOrThrow(Git.point(store, main, first.id)), gitSettings)),
+    Repository,
+  );
+  const db = fromNodeSqlite(yield* database(":memory:"));
+  let held = Effect.void;
+  const host = yield* changeHost(git, db, {
+    read: Effect.void,
+    write: (_what, effect) =>
+      Effect.andThen(
+        Effect.suspend(() => held),
+        effect,
+      ),
+  });
+  const real = Context.get(host.context, ChangeHosts);
+  let down: Down | undefined;
+  let met = 0;
+  /** What happens right after the first read of the host that a later look makes. */
+  let amid: { readonly due: () => boolean; readonly happens: Effect.Effect<unknown> } | undefined;
+  const meets = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const now = amid?.due() ? amid.happens : undefined;
+      if (now) amid = undefined;
+      return now ? Effect.tap(effect, () => now) : effect;
+    });
+  /** Who the host says pushed each patch set. The local host says it of none. */
+  const accounts = new Map<CommitId, string>();
+  const meet = <A, E, R>(
+    what: Down,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | Errors.HostUnavailable | Errors.HostUnreadable, R> =>
+    Effect.suspend((): Effect.Effect<A, E | Errors.HostUnavailable | Errors.HostUnreadable, R> => {
+      if (down !== what) return effect;
+      met++;
+      return Effect.fail(
+        met % 2 ? new Errors.HostUnavailable({ cause }) : new Errors.HostUnreadable({ cause }),
+      );
+    });
+  const none = <A, E, R>(what: Down, effect: Effect.Effect<Option.Option<A>, E, R>) =>
+    Effect.suspend(() => {
+      if (down !== what) return effect;
+      met++;
+      return Effect.succeedNone;
+    });
+  const hosts = Context.add(host.context, ChangeHosts, {
+    ...real,
+    commit: (path, id) => meet("commit", real.commit(path, id)),
+    host: CodeHost.CodeHost.of({
+      ...real.host,
+      get: (asked) =>
+        asked.name === "changeRequest" && down === "no change"
+          ? Effect.flatMap(real.host.get(asked), () => {
+              met++;
+              return Effect.succeed(Option.none() as never);
+            })
+          : meet("change", meets(real.host.get(asked))),
+    }),
+    patchSets: (change) =>
+      none("no patch sets", meet("patch sets", meets(real.patchSets(change)))).pipe(
+        Effect.map(
+          Option.map((sets) =>
+            sets.map((set) => ({ ...set, account: accounts.get(set.commit) ?? null })),
+          ),
+        ),
+      ),
+  });
+  const installation = yield* prepare(dir + "/project.db", yield* pack, true, poll, hosts);
+  const idOf = (number: number) =>
+    new ChangeRequest.ChangeRequestId({
+      repository: RepositoryPath.RepositoryPath.make(repository),
+      number: ChangeRequest.ChangeNumber.make(number),
+    });
+  const ref = Ref.toRef(Ref.BranchName.make(branch));
+  const headOf = Effect.map(
+    git.readRefs(ref),
+    (refs) => refs.find(({ name }) => name === ref)!.commit,
+  );
+  let texts = 0;
+  return {
+    ...installation,
+    ...host,
+    root: first.id,
+    accounts,
+    /** Every such read goes wrong from now on, or none does. */
+    fail: (what: Down | undefined) => {
+      down = what;
+      met = 0;
+    },
+    met: () => met,
+    amid: (next: typeof amid) => {
+      amid = next;
+    },
+    /** Every write of ours waits for this first. */
+    hold: (first: Effect.Effect<void>) => {
+      held = first;
+    },
+    /** The change's one patch set after another, as Git holds them. */
+    sets: Effect.map(host.changesOf(branch), ([change]) => change?.sets ?? []),
+    close: (number: number, how: "Closed" | "Merged") =>
+      become(
+        db,
+        idOf(number),
+        how === "Closed" ? { _tag: how } : { _tag: how, mergedAs: first.id },
+      ),
+    headOf,
+    /** Moves the branch with plain Git, to a commit of this person or to one that is there already. Whoever reads next records it. */
+    push: Effect.fnUntraced(function* (back?: CommitId) {
+      const from = yield* headOf;
+      let to = back;
+      if (!to) {
+        const text = new TextEncoder().encode("theirs " + ++texts);
+        const tree = yield* git.editTree(from, new Map([[Path.make("theirs"), text]]));
+        ({ id: to } = yield* git.writeCommit({
+          tree,
+          parents: [from],
+          author: person,
+          message: "PRIVATE-MESSAGE",
+        }));
+      }
+      yield* git.moveRef({ ref, from: Option.some(from), to });
+      return to;
+    }),
+  };
+});
+type Scene = Effect.Success<typeof scene>;
+type App = Effect.Success<ReturnType<Scene["open"]>>;
+type Site = Effect.Success<ReturnType<App["start"]>>;
+
+const provided = <A, E>(
+  effect: Effect.Effect<A, E, Effect.Services<typeof scene>>,
+): Effect.Effect<A, E> =>
+  effect.pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+    TestClock.withLive,
+  );
+/** Time for some looks. */
+const rests = Effect.sleep(Duration.times(poll, 8));
+
+/** One job's push, a propose first, sent and not waited for. */
+const pushes = Effect.fnUntraced(function* (
+  f: Scene,
+  app: App,
+  { to }: Pick<Site, "to">,
+  n: number,
+  parent: CommitId = f.root,
+) {
+  const from = { job: "job" + n, turn: "turn" };
+  const commits = yield* f.edits.accept(from, parent, commitsOf("of " + n, [["tea"]]));
+  const message =
+    n === 1
+      ? { _tag: "propose", data: { ...from, base: parent, commits } }
+      : { _tag: "push", data: { ...from, parent, commits } };
+  expect((yield* app.submit(to, "d" + n, message))._tag).toBe("accepted");
+  return { ...from, request: "d" + n };
+});
+/** The event of one patch set that nobody asked for. */
+const outside = (set: { number: number; commit: CommitId }, account: string | null = null) => ({
+  _tag: "event",
+  name: "pushed",
+  data: {
+    repository,
+    change: 1,
+    patchSet: set.number,
+    commit: set.commit,
+    asker: null,
+    account,
+  },
+});
+const eventsOf = Effect.fnUntraced(function* (app: App, { target }: Site, count: number) {
+  const all = yield* app.events(target, count);
+  yield* rests;
+  expect(yield* app.events(target, count), "no more than these").toHaveLength(count);
+  return all.map(({ event }) => event);
+});
+
+const round = {
+  down: oneOf(...Down),
+  count: upTo(1, 2),
+  back: Arbitrary.schema(Schema.Boolean),
+};
+/** While one read of the host goes wrong, a person pushes. The second push may go back to `ours`. Nothing is told, until `then` has run. */
+const suffers = Effect.fnUntraced(function* (
+  f: Scene,
+  app: App,
+  site: Site,
+  { down, count, back }: { readonly down: Down; readonly count: number; readonly back: boolean },
+  then: Effect.Effect<unknown> = Effect.void,
+) {
+  const [ours] = yield* f.sets;
+  const before = (yield* app.events(site.target, 0)).length;
+  f.fail(down);
+  for (let k = 0; k < count; k++) {
+    yield* f.push(back && k === 1 ? ours!.commit : undefined);
+    // Each one is recorded, since somebody else reads the change.
+    yield* f.sets;
+  }
+  const fails = Effect.suspend(() => {
+    const met = f.met();
+    return Effect.repeat(Effect.sleep("5 millis"), { until: () => f.met() > met + 2 }).pipe(
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.die("the host is read no more"),
+      }),
+    );
+  });
+  yield* fails;
+  yield* then;
+  yield* fails;
+  expect(yield* app.events(site.target, 0), down).toHaveLength(before);
+  f.fail(undefined);
+  const events = yield* eventsOf(app, site, before + count);
+  expect(events.slice(1)).toEqual((yield* f.sets).slice(1).map((set) => outside(set)));
+});
+/** Nobody looks at the host for this writer any more, whatever comes. */
+const stops = Effect.fnUntraced(function* (f: Scene, app: App, { target }: Site) {
+  yield* rests;
+  const looks = app.looks();
+  const { length } = yield* app.events(target, 0);
+  yield* f.push();
+  yield* rests;
+  expect(app.looks(), "nobody looks any more").toBe(looks);
+  expect(yield* app.events(target, 0)).toHaveLength(length);
+});
+
+// O5. Plants: end before the last look; read a failure as no patch sets; take a change that is not there for one with none; look on after the
+// end.
+for (const down of Down)
+  it.effect.prop(
+    `O5 what people push is told once and in order after any read of the host went wrong, also when the change ended meanwhile, and then the watch ends (${down})`,
+    {
+      earlier: Arbitrary.array(Arbitrary.all(round), { maxLength: 1 }),
+      ...round,
+      end: oneOf("Closed", "Merged"),
+    },
+    ({ earlier, end, ...last }) =>
+      provided(
+        Effect.gen(function* () {
+          const f = yield* scene;
+          const app = yield* f.open("caller");
+          const site = yield* app.start("one", branch);
+          yield* pushes(f, app, site, 1);
+          yield* eventsOf(app, site, 1);
+          for (const one of earlier) yield* suffers(f, app, site, one);
+          yield* suffers(f, app, site, { ...last, down }, f.close(1, end));
+          yield* stops(f, app, site);
+        }),
+      ),
+    few,
+  );
+
+// Plant: read the state of the change after its patch sets.
+it.effect.prop(
+  "O5 a push that comes with the end of the change between two reads of one look is told, and then the watch ends",
+  { end: oneOf("Closed", "Merged") },
+  ({ end }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        const site = yield* app.start("one", branch);
+        yield* pushes(f, app, site, 1);
+        yield* eventsOf(app, site, 1);
+        const from = app.looks();
+        const happens = Effect.andThen(f.push(), Effect.andThen(f.sets, f.close(1, end)));
+        f.amid({ due: () => app.looks() > from, happens: Effect.orDie(happens) });
+        const events = yield* eventsOf(app, site, 2);
+        expect(events.at(-1)).toEqual(outside((yield* f.sets).at(-1)!));
+        yield* stops(f, app, site);
+      }),
+    ),
+  few,
+);
+
+// Plants: do not close a watch that a newer push replaced; answer with every outside set; look on once the writer has ended.
+it.effect.prop(
+  "O5 a newer push of ours closes the watch before it with an empty answer, each later one names only what is new, and all ends with the writer",
+  { count: upTo(1, 3) },
+  ({ count }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        const site = yield* app.start("one", branch);
+        yield* pushes(f, app, site, 1);
+        yield* eventsOf(app, site, 1);
+        yield* pushes(f, app, site, 2, yield* f.headOf);
+        yield* eventsOf(app, site, 2);
+        const wanted: unknown[] = [{ own: 1, sets: [], over: true }];
+        for (let n = 0; n < count; n++) {
+          const commit = yield* f.push();
+          yield* eventsOf(app, site, n + 3);
+          wanted.push({ own: 2, sets: [{ patchSet: n + 3, commit, account: null }], over: false });
+        }
+        expect(yield* app.foundBy(site.target)).toEqual(wanted);
+        yield* app.close(site.target);
+        yield* stops(f, app, site);
+      }),
+    ),
+  few,
+);
+
+// Plant: remember a look that could not judge yet as one that found nothing.
+it.effect.prop(
+  "O5 what people push while a request of ours is on its way is told once that request ended",
+  { count: upTo(1, 2) },
+  ({ count }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        const site = yield* app.start("one", branch);
+        yield* pushes(f, app, site, 1);
+        yield* eventsOf(app, site, 1);
+        const parent = yield* f.headOf;
+        const [reached, goes] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+        f.hold(Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(goes)));
+        const from = yield* pushes(f, app, site, 2, parent);
+        yield* Deferred.await(reached);
+        for (let n = 0; n < count; n++) {
+          yield* f.push();
+          yield* f.sets;
+        }
+        yield* rests;
+        yield* Deferred.succeed(goes, undefined);
+        const found = yield* f.headOf;
+        const events = yield* eventsOf(app, site, count + 2);
+        const told = events
+          .slice(1)
+          .filter((event) => event._tag === "event" && event.name === "pushed");
+        expect(told).toEqual((yield* f.sets).slice(1).map((set) => outside(set)));
+        expect(events).toContainEqual({
+          _tag: "event",
+          name: "moved",
+          data: { ...from, expected: parent, found },
+        });
+      }),
+    ),
+  few,
+);
+
+/** When the job that pushed loses its room: before anybody pushes, before the answer that tells of it, or once the next watch runs. */
+const moments = ["before the push", "before the answer", "after it is told"] as const;
+
+// O6. Plants: keep the first watch; drop the news of a job without access.
+for (const [when, reopens] of moments.flatMap((at) => [[at, false] as const, [at, true] as const]))
+  it.effect.prop(
+    `O6 a job that loses access ${when} is told once what people pushed when access is back${reopens ? ", by a later runner" : ""}, and nothing before`,
+    { count: upTo(1, 2) },
+    ({ count }) =>
+      provided(
+        Effect.gen(function* () {
+          const f = yield* scene;
+          const reached = yield* Deferred.make<void>();
+          const lost = yield* Deferred.make<void>();
+          const back = Effect.fnUntraced(function* (app: App, site: Site) {
+            yield* app.team.reopen;
+            const sets = yield* f.sets;
+            const events = yield* eventsOf(app, site, sets.length);
+            expect(events.slice(1)).toEqual(sets.slice(1).map((set) => outside(set)));
+          });
+          const site = yield* Effect.scoped(
+            Effect.gen(function* () {
+              let answers = 0;
+              const app = yield* f.open("caller", {
+                // The first answer tells the job of its own push.
+                answering: Effect.suspend(() =>
+                  answers++ === 1 && when === "before the answer"
+                    ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(lost))
+                    : Effect.void,
+                ),
+              });
+              yield* app.team.add;
+              const site = yield* app.start("one", branch, { room: "/public/team" });
+              yield* pushes(f, app, site, 1);
+              yield* app.events(site.target, 1);
+              if (when === "before the push") yield* app.team.close;
+              yield* f.push();
+              if (when === "before the answer") yield* Deferred.await(reached);
+              if (when === "after it is told") yield* app.events(site.target, 2);
+              if (when !== "before the push") yield* app.team.close;
+              yield* Deferred.succeed(lost, undefined);
+              const told = when === "after it is told" ? 2 : 1;
+              for (let n = 1; n < count; n++) yield* f.push();
+              yield* eventsOf(app, site, told);
+              if (!reopens) yield* back(app, site);
+              return site;
+            }),
+          );
+          if (reopens) yield* back(yield* f.open("caller"), site);
+        }),
+      ),
+    few,
+  );
+
+it.effect.prop(
+  "O6 when the first job loses its access for good and a second one pushes, what people pushed is told once, under the second",
+  { count: upTo(1, 2), restarts: Arbitrary.schema(Schema.Boolean) },
+  ({ count, restarts }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const site = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("alternate");
+            const site = yield* app.start("one", branch);
+            yield* pushes(f, app, site, 1);
+            yield* app.events(site.target, 1);
+            return site;
+          }),
+        );
+        const ours = yield* f.headOf;
+        const second = Effect.fnUntraced(function* (app: App) {
+          const from = yield* pushes(f, app, site, 2, ours);
+          const sets = yield* Effect.repeat(Effect.andThen(Effect.sleep("5 millis"), f.sets), {
+            until: (all) => all.length > count + 2,
+          });
+          const all = yield* app.events(site.target, sets.length);
+          yield* rests;
+          expect(yield* app.events(site.target, 0)).toHaveLength(sets.length);
+          const [own, ...news] = all.slice(1);
+          expect(own!.event).toMatchObject({
+            name: "pushed",
+            data: { asker: from, patchSet: sets.length },
+          });
+          expect(news).toEqual(
+            sets.slice(1, -1).map((set) => ({
+              event: outside(set),
+              identity: { _tag: "stamped", senders: [f.caller] },
+            })),
+          );
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            yield* app.revoke;
+            for (let n = 0; n < count; n++) {
+              yield* f.push();
+              yield* f.sets;
+            }
+            // A person takes their push back, so that our next one fits.
+            yield* f.push(ours);
+            yield* f.sets;
+            yield* eventsOf(app, site, 1);
+            if (!restarts) yield* second(app);
+          }),
+        );
+        if (restarts) yield* second(yield* f.open("caller"));
+      }),
+    ),
+  depth,
+);
+
+// O7 and O4. Plants: fill in the commit's author; fill in the change's author; save an `answered` row for an outside set.
+it.effect.prop(
+  "O7 and O4 the room hears the account the host names, or that it names none, and no name out of the commit; and the project's rows of what it pushed stay as they were",
+  { names: Arbitrary.array(oneOf("octocat", "", " ", "hubot"), { minLength: 1, maxLength: 3 }) },
+  ({ names }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        const site = yield* app.start("one", branch);
+        yield* pushes(f, app, site, 1);
+        yield* app.events(site.target, 1);
+        const evidence = Effect.gen(function* () {
+          const change = ChangeRequest.ChangeNumber.make(1);
+          const pushed = yield* app.ledger.transaction((tx) =>
+            Publications.pushed(tx, { project, repository, change }),
+          );
+          return { pushed, rows: yield* read(app.ledger, "os/branch-outcomes") };
+        });
+        const before = yield* evidence;
+        expect(Result.getOrThrow(before.pushed).pushes).toHaveLength(1);
+        const wanted = [];
+        for (const [n, name] of names.entries()) {
+          f.fail("patch sets");
+          const commit = yield* f.push();
+          if (name !== "") f.accounts.set(commit, name);
+          f.fail(undefined);
+          wanted.push(outside({ number: n + 2, commit }, name.trim() || null));
+          const events = yield* eventsOf(app, site, n + 2);
+          expect(events.slice(1)).toEqual(wanted);
+          expect(JSON.stringify(events)).not.toContain("PRIVATE");
+        }
+        expect(yield* evidence).toEqual(before);
+      }),
+    ),
+  depth,
+);

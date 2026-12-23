@@ -344,6 +344,12 @@ it.effect.prop(
           expect(yield* app.events(target, 3)).toEqual(wanted);
 
           const found = yield* f.foreign(branch, last, "someone else");
+          // Nobody asked for this one, so the job that pushed last hears of it, and the next request still ends as moved.
+          const outside = { ...receipt, account: null, asker: null };
+          wanted.push(
+            stamped(b, "pushed", { ...outside, patchSet: set.number + 1, commit: found }),
+          );
+          expect(yield* app.events(target, 4)).toEqual(wanted);
           yield* send("d4", {
             _tag: "push",
             data: {
@@ -355,7 +361,7 @@ it.effect.prop(
             },
           });
           wanted.push(stamped(b, "moved", { ...askerOf(4), request: "d4", expected: last, found }));
-          expect(yield* app.events(target, 4)).toEqual(wanted);
+          expect(yield* app.events(target, 5)).toEqual(wanted);
           return { last, found };
         }),
       );
@@ -375,7 +381,7 @@ it.effect.prop(
       wanted.push(
         stamped(a, "refused", { ...askerOf(5), request: "d5", why: "moved", head: next.last }),
       );
-      expect(yield* app.events(target, 5)).toEqual(wanted);
+      expect(yield* app.events(target, 6)).toEqual(wanted);
       expect((yield* f.historyOf(branch, f.root)).at(-1)?.id).toBe(next.found);
       expect(yield* f.changesOf(branch)).toHaveLength(1);
     }).pipe(
@@ -1476,6 +1482,8 @@ it.effect.prop(
       yield* Deferred.succeed(down, undefined);
       yield* ask(other, "d2");
       expect(yield* told(other.target)).toMatchObject([{ request: "d2", answer: pushed }]);
+      // Its change is watched for as long as it runs, and this law counts the looks for the first one.
+      yield* app.close(other.target);
       if (again !== "once back") yield* resends[0]!;
       yield* Effect.sleep(Duration.times(poll, 8));
       const looks = app.looks();
@@ -1759,12 +1767,17 @@ it.live(
       const probed = probe([
         { service: changerequest.Publish, contract: changerequest.publish },
         { service: changerequest.Outcome, contract: changerequest.outcome },
+        { service: changerequest.Watch, contract: changerequest.watch },
       ]);
       const f = yield* sceneOf(packWith([probed.file]));
       const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
       yield* app.startOther("probe as p", "/public", "probe");
       const [keys] = yield* probed.found(1);
-      expect(app.ports).toEqual([changerequest.Publish.key, changerequest.Outcome.key]);
+      expect(app.ports).toEqual([
+        changerequest.Publish.key,
+        changerequest.Outcome.key,
+        changerequest.Watch.key,
+      ]);
       expect(keys).toContain(changerequest.Publish.key);
       expect(keys).not.toContain(BranchHosts.key);
       expect(keys).not.toContain(ChangeHosts.key);
