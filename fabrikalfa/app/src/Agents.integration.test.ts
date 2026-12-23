@@ -9,14 +9,19 @@ import * as Identity from "@kalfa/identity/ledger";
 import { RemoteLedger } from "@kalfa/ledger";
 import { SendDoor } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
+import type { ProjectRefused } from "@kalfa/os/command";
 import * as Node from "@kalfa/os/node";
+import { listen } from "@kalfa/os/socket";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Context, Effect, Exit, FileSystem, Layer, Option, Result, Schedule, Schema } from "effect";
 import { Digest } from "effect/crypto";
+import { SocketServer } from "effect/socket";
 
 import { asked } from "./Agents.test-support.ts";
+import { sockets } from "./AgentsCalls.ts";
+import { serveAgents } from "./AgentsSocket.ts";
 import { computer, mounted, place, project, read } from "./CI.test-support.ts";
 import { programs } from "./Programs.ts";
 
@@ -27,10 +32,11 @@ type Install = typeof slot.turns.install;
 const open = Effect.fnUntraced(function* (
   file: string,
   caller: Effect.Success<ReturnType<typeof mounted>>["caller"],
-  over: { version?: string } = {},
+  over: { version?: string; settings?: string } = {},
 ) {
   const { program, desk } = slot.make(restart);
-  const nowhere = {} as Parameters<Install>[0];
+  // One place object for both, as the installed project has.
+  const at = { project, ...over } as Parameters<Install>[0];
   const asks: Agent.TurnOperation[] = [];
   let given: Node.ProjectHost | undefined;
   const runner = yield* Node.openWith(
@@ -51,7 +57,7 @@ const open = Effect.fnUntraced(function* (
         });
         const { own } = made;
         if (!own) return yield* Effect.die("the project was not opened with one key");
-        const services = yield* slot.turns.install(nowhere, { ...host, turns: { ...made, own } });
+        const services = yield* slot.turns.install(at, { ...host, turns: { ...made, own } });
         const turns = Context.getUnsafe(services, Agent.Turns);
         // It passes every question on, and keeps what was asked.
         return Context.make(
@@ -72,7 +78,7 @@ const open = Effect.fnUntraced(function* (
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, ledger),
   );
-  return { runner, ledger, members, asks, host, desk: yield* desk(nowhere, { ...host, ledger }) };
+  return { runner, ledger, members, asks, host, desk: yield* desk(at, { ...host, ledger }) };
 });
 const word = Schema.String.check(Schema.isPattern(/^\S{1,40}$/u));
 const draws = { model: word, effort: Schema.optionalKey(word) };
@@ -87,6 +93,33 @@ const summoned = Effect.fnUntraced(function* (settings: { model: string; effort?
   const { given, ask } = yield* asked(project, device, { id: "one", name: "scout", ...settings });
   const name = Process.Name.make(caller.actsFor + "/scout");
   return { file, caller, device, given, ask, name };
+});
+/** The project's own file in a private folder, with these harnesses. The image is here too: only the agents process reads that one. */
+const approved = Effect.fnUntraced(function* (harnesses: string) {
+  // A private socket is refused if others could reach it for a moment. The installed kalfa sets this first of all.
+  yield* Effect.acquireRelease(
+    Effect.sync(() => process.umask(0o077)),
+    (old) => Effect.sync(() => process.umask(old)),
+  );
+  const fs = yield* FileSystem.FileSystem;
+  const folder = yield* fs.makeTempDirectoryScoped({ prefix: "slot-" });
+  yield* fs.makeDirectory(join(folder, ".kalfa"));
+  yield* fs.writeFileString(join(folder, ".kalfa", "kalfa.toml"), harnesses);
+  return folder;
+});
+/** Sends the agent one prompt under this reference, as whoever asks for its turn does. */
+const prompt = Effect.fnUntraced(function* (
+  { runner, host }: Pick<Effect.Success<ReturnType<typeof open>>, "runner" | "host">,
+  at: Effect.Success<ReturnType<typeof summoned>>,
+  reference: string,
+) {
+  const { id } = Option.getOrThrow(yield* runner.whereis(at.name));
+  const to = { name: at.name, id: id!, computer: place, room: yield* host.home.room(at.ask.id) };
+  const sent = yield* runner
+    .submit(to, Program.DeliveryId.make("ask"), { _tag: "prompt", data: { reference } })
+    .pipe(Effect.provideService(SendDoor, SendDoor.bound(project, place, [at.caller])));
+  expect(sent).toMatchObject({ _tag: "accepted" });
+  return to.id;
 });
 
 it.live.prop(
@@ -184,4 +217,115 @@ it.live.prop(
         );
     }).pipe(Effect.scoped, Effect.provide(services)),
   options,
+);
+
+const reference = "0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02";
+const harness =
+  '[agents.harnesses]\nclaude_code = ["/bin/agent"]\n"my own" = ["/bin/other", "--flag"]\n';
+
+// Plants: give the desk the closed host; give the program the closed host.
+it.live.prop(
+  "S13 with approved harnesses the desk names them, and a prompt and a stop reach the agents process through one host",
+  { ...draws, how: Schema.Literals(["stop", "kill"]) },
+  ({ how, ...settings }) =>
+    Effect.gen(function* () {
+      const folder = yield* approved(harness);
+      const at = yield* summoned(settings);
+      const { desk, members, runner, host } = yield* open(at.file, at.caller, { settings: folder });
+      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code", "my own"], true]);
+      const heard: unknown[] = [];
+      const never = () => Effect.die("not asked");
+      yield* serveAgents(
+        {
+          call: ({ _tag, reference }) => {
+            heard.push([_tag, reference]);
+            return Effect.succeed(true);
+          },
+          retire: (one) => Effect.sync(() => void heard.push(one)),
+          issue: never,
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)),
+      );
+      const until = (count: number) =>
+        Effect.repeat(
+          Effect.sync(() => heard.length),
+          { until: (now) => now >= count, schedule: Schedule.spaced("10 millis") },
+        );
+      expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
+      const start = yield* prompt({ runner, host }, at, reference);
+      yield* until(1);
+      expect(heard).toEqual([["prompt", reference]]);
+      expect(yield* desk.end(members, at.given, at.ask, how)).toBe("ended");
+      yield* until(2);
+      expect(heard.slice(1)).toEqual([{ start, how }]);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  options,
+);
+
+// Plant: ask the agents process in `install`.
+it.live(
+  "S14 with approved harnesses and no agents process, a project whose prompt was cut in the hand-over opens again in under ten seconds",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* approved(harness);
+      const at = yield* summoned({ model: "fast-one" });
+      const id = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* open(at.file, at.caller, { settings: folder });
+          expect(yield* first.desk.summon(first.members, at.given, at.ask)).toBe("runs");
+          const id = yield* prompt(first, at, reference);
+          yield* Effect.repeat(
+            Effect.sync(() => first.asks.length),
+            { until: (count) => count > 0, schedule: Schedule.spaced("10 millis") },
+          );
+          return id;
+        }),
+      );
+      for (const _ of [1, 2])
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { runner } = yield* open(at.file, at.caller, { settings: folder }).pipe(
+              Effect.timeoutOrElse({
+                duration: "10 seconds",
+                orElse: () => Effect.die(new Error("the project did not open")),
+              }),
+            );
+            expect(Option.getOrUndefined(yield* runner.whereis(at.name))?.id).toBe(id);
+          }),
+        );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  60_000,
+);
+
+// Plant: serve the socket also without harnesses.
+it.live("S15 a project that approved no harness serves nothing, and its agents take no turn", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    for (const text of ["", "[agents]\ncpus = 2\n"]) {
+      const folder = yield* approved(text);
+      const at = yield* summoned({ model: "fast-one" });
+      const { desk, members } = yield* open(at.file, at.caller, { settings: folder });
+      expect([desk.harnesses, desk.takesTurns]).toEqual([["claude_code"], false]);
+      expect(yield* desk.summon(members, at.given, at.ask)).toBe("runs");
+      expect(yield* fs.readDirectory(folder)).toEqual([".kalfa"]);
+    }
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
+// Plant: take a wrong row for none.
+it.live(
+  "S16 a wrong row of harnesses stops the project's start with the file, the line and the key",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* approved('[agents.harnesses]\nclaude_code = ["agent"]\n');
+      const place = { project, settings } as Parameters<Install>[0];
+      const refused = yield* Effect.flip(slot.turns.install(place, {} as Parameters<Install>[1]));
+      expect(refused._tag).toBe("ProjectRefused");
+      const { reason } = refused as ProjectRefused;
+      for (const part of [".kalfa/kalfa.toml", "line 2", "agents.harnesses"])
+        expect(reason).toContain(part);
+    }).pipe(Effect.scoped, Effect.provide(services)),
 );
