@@ -210,13 +210,13 @@ type Pack = Effect.Success<typeof packed>;
 /** What a life of the project has beside its ticket host. */
 type More = (host: Node.PayingHost) => Effect.Effect<Context.Context<never>, never, Scope.Scope>;
 /** What stands between the project and its ticket host, and between its ticket host and a job. */
-export interface Between {
+interface Between {
   readonly host?: (host: Node.PayingHost) => Node.PayingHost;
   readonly services?: (given: Context.Context<never>) => Context.Context<never>;
 }
 
 /** The project in one file, which one life at a time has open. */
-export const projectAt = Effect.fnUntraced(function* (
+const projectAt = Effect.fnUntraced(function* (
   file: string,
   pack: Pack,
   caller: Sender,
@@ -363,7 +363,6 @@ export const projectAt = Effect.fnUntraced(function* (
   const rows = (stream: string) => onFile(Effect.flatMap(Ledger, (ledger) => read(ledger, stream)));
   return { open, rows, tree };
 });
-export type Life = Effect.Success<ReturnType<Effect.Success<ReturnType<typeof projectAt>>["open"]>>;
 /** The same project with the ticket host alone, for a later process or a copy of the file. */
 export const reopened = Effect.fnUntraced(function* (file: string, caller: Sender) {
   return yield* projectAt(file, yield* packed, caller);
@@ -479,7 +478,7 @@ export const scene = Effect.gen(function* () {
   };
 });
 /** Each way the project goes on while the merge lands and its evidence is recorded. */
-export type Way = "while the project is down" | "with every prompt closed" | "as an answer is lost";
+type Way = "while the project is down" | "with every prompt closed" | "as an answer is lost";
 /** A person's job makes a change for ticket 1, a second person answers its fix, and the change lands. The job settles criterion 1. */
 export const lands = Effect.fnUntraced(function* (
   f: Effect.Success<typeof scene>,

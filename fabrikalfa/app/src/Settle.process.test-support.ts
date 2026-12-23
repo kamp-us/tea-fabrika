@@ -72,8 +72,8 @@ const moments = {
   /** The script has told its ending, and is not over. */
   ended: journal("script", "applied", result),
 } satisfies Record<string, Moment | undefined>;
-export type Point = keyof typeof moments;
-export const points = Object.keys(moments) as readonly Point[];
+type Point = keyof typeof moments;
+const points = Object.keys(moments) as readonly Point[];
 export const pointsOf = (row: Row) => points.filter((point) => row !== "meet" || point !== "kept");
 
 const Start = Schema.Struct({
