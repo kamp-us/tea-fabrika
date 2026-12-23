@@ -24,7 +24,7 @@ const one = <const Values extends readonly [string, ...string[]]>(...values: Val
 const upTo = (least: number, most: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: least, maximum: most })));
 
-/** What a project says about a line: whose it is, that nobody typed it, or why its job may not ask. */
+/** What a project says about a line: whose it is, that nobody typed it, that ada typed it and has lost the room since, or why it cannot say. */
 const LINES = ["ada", "ben", "cem", "nobody", "denied", "invalid", "unavailable"] as const;
 type Line = (typeof LINES)[number];
 const program = { name: "/packs/fabrika/approve", version: "c".repeat(64) };
@@ -32,26 +32,32 @@ const program = { name: "/packs/fabrika/approve", version: "c".repeat(64) };
 const asking = (reviews: ReviewHost, line: () => Line, jobOf = (id: string) => id) => {
   const bound: unknown[] = [];
   const failure = (reason: "denied" | "invalid" | "unavailable") => new SendFailed({ reason });
-  const judged = <A>(use: (line: "ada" | "ben" | "cem" | "nobody") => A) =>
+  /** A job whose saved request does not hold up gets neither answer. */
+  const judged = <A>(
+    use: (line: Exclude<Line, "invalid" | "unavailable">) => Effect.Effect<A, SendFailed>,
+  ) =>
     Effect.suspend(() => {
       const said = line();
-      return said === "denied" || said === "invalid" || said === "unavailable"
-        ? Effect.fail(failure(said))
-        : Effect.succeed(use(said));
+      return said === "invalid" || said === "unavailable" ? Effect.fail(failure(said)) : use(said);
     });
   const host = {
     bind: (...request: readonly unknown[]) => {
       bound.push(request);
-      return judged(() => ({}));
+      return judged((said) =>
+        said === "denied" ? Effect.fail(failure(said)) : Effect.succeed({}),
+      );
     },
     typedBy: (request: readonly unknown[]) =>
       judged((said) =>
-        said === "nobody"
-          ? ("not typed" as const)
-          : {
-              job: Process.Id.make(jobOf(String(request[2]))),
-              person: HumanId.make(said),
-            },
+        Effect.succeed(
+          said === "nobody"
+            ? ("not typed" as const)
+            : {
+                job: Process.Id.make(jobOf(String(request[2]))),
+                // It says who typed the line and nothing of what they may do now, so one who lost the room is named too.
+                person: HumanId.make(said === "denied" ? "ada" : said),
+              },
+        ),
       ),
   } as unknown as Parameters<ReturnType<typeof approvals>>[0];
   const { call } = approvals(program, { people, reviews })(host);
@@ -141,7 +147,7 @@ interface Ask {
 }
 
 // Plants: count a look as a yes; take the first person listed; use the member's name for the account's; ask for the newest commit before a saved
-// request; accept an older patch set, or fewer than 40 characters; name the request after the message and not the job.
+// request; accept an older patch set, or fewer than 40 characters; ignore what `bind` refuses; name the request after the message and not the job.
 it.live.prop(
   "A1, A3 to A6: only a listed person's own typed yes adds a review, one for each job, at the newest commit of one open change, and a look adds nothing",
   { steps: Arbitrary.array(step, { minLength: 25, maxLength: 40 }) },

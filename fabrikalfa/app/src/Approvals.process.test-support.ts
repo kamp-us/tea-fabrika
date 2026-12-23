@@ -221,8 +221,8 @@ export const openProject = Effect.fnUntraced(function* (
     );
     const { door, connect } = yield* own.attach(binding, []);
     const { remote } = yield* connect(setup);
-    return (use: "approve" | "wrap", line: string) =>
-      typing(own.fabsh({ remote }).prompt("/public"))(use, line).pipe(
+    return (use: "approve" | "wrap", line: string, room = "/public") =>
+      typing(own.fabsh({ remote }).prompt(room))(use, line).pipe(
         Effect.provideService(SendDoor, door),
       );
   });

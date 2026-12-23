@@ -160,6 +160,44 @@ it.live(
   120_000,
 );
 
+// Plant: ignore what `bind` refuses.
+it.live(
+  "A1 whole: a listed person whose room is closed to them before the host answers their typed yes adds no review",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* setup();
+        const commit = s.commit("work/tea", { "tea.md": "tea\n" });
+        yield* s.open("work/tea");
+        const asking = yield* Deferred.make<void>();
+        const closed = yield* Deferred.make<void>();
+        const answered = yield* Deferred.make<unknown>();
+        const app = yield* openProject(s.root, s.place, {
+          around: (asked) =>
+            Deferred.succeed(asking, undefined).pipe(
+              Effect.andThen(Deferred.await(closed)),
+              Effect.andThen(asked),
+              Effect.tap((answer) => Deferred.succeed(answered, answer)),
+            ),
+        });
+        const { team } = app.deliver;
+        yield* team.add;
+        const type = yield* app.laptop;
+        const line = `approve --commit ${commit} --yes`;
+        expect(yield* type("approve", line, "/public/team")).toMatchObject(accepted);
+        yield* Deferred.await(asking);
+        const before = s.rows();
+        yield* team.close;
+        yield* Deferred.succeed(closed, undefined);
+        // Nobody reads this answer: a room shows no row from before it was closed, so the host's own file has to tell.
+        expect(yield* Deferred.await(answered)).toEqual({ _tag: "refused", why: "denied" });
+        expect(s.reviews()).toEqual([]);
+        expect(s.rows()).toEqual(before);
+      }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    ),
+  120_000,
+);
+
 // Plants: answer `approved` when no open change ends at the commit; save a review request for a refused yes; let `--commit` be left out.
 it.live(
   "A4, A6 whole: where no change was ever opened, a listed person's lines are refused in true words, save nothing and give nobody a right",
