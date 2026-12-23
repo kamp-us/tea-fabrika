@@ -45,6 +45,7 @@ it("V4 type: one input, the three events of the adopted list, and a host that ca
     | "agent"
     | "ticket"
     | "plan"
+    | "closed"
     | "newer"
     | "build"
     | "large"
