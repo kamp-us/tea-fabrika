@@ -13,7 +13,7 @@ import { waitingOnPause } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Duration, Effect, Equal, Option, Redacted, Result, Schedule, Schema } from "effect";
+import { Clock, Duration, Effect, Equal, Redacted, Result, Schedule, Schema } from "effect";
 
 import {
   entriesOf,
@@ -23,10 +23,11 @@ import {
   stream as tickets,
   TicketFailure,
   unavailable,
+  type Brief,
   type View,
 } from "./TicketHistory.ts";
 
-type Update = typeof Update.Type;
+export type Update = typeof Update.Type;
 type Receipt = typeof Receipt.Type;
 type Why = typeof Why.Type;
 const Step = Schema.Struct({
@@ -40,7 +41,7 @@ const Outcome = Schema.TaggedUnion({
   applied: { receipt: Receipt },
   missed: { why: Why },
 });
-type Outcome = typeof Outcome.Type;
+export type Outcome = typeof Outcome.Type;
 const about = { update: Schema.NonEmptyString, step: Step };
 const Fact = Schema.TaggedUnion({
   /** Saved before the update leaves. Its first offer fixes the provider. */
@@ -77,10 +78,12 @@ interface Change {
 interface Sent {
   readonly update: Update;
   readonly offers: Step[];
-  readonly receipts: Receipt[];
+  /** What the provider's own host saved. */
+  readonly answers: { readonly step: Step; readonly outcome: Outcome }[];
   readonly failures: { readonly step: Step; readonly why: Why }[];
-  /** The provider holds something else. Only its own `applied` changes that. */
+  /** The provider holds something else, and `sync_log` saved that too. Only the provider's own `applied` takes both back. */
   differs: boolean;
+  toldDifferent: boolean;
   confirmed?: { readonly step: Step; readonly receipt: Receipt };
 }
 interface Queue {
@@ -128,7 +131,7 @@ function owed(tx: View, scope: Scope) {
       };
       queues.set(ticket, [...(queues.get(ticket) ?? []), change]);
     }
-    return queues;
+    return { queues, revisions };
   });
 }
 
@@ -146,8 +149,8 @@ type Scope = typeof Scope.Type;
 function fold(tx: View, scope: Scope) {
   return Result.gen(function* () {
     const queues = new Map<number, Queue>();
-    for (const [ticket, changes] of yield* owed(tx, scope))
-      queues.set(ticket, { changes, done: 0 });
+    const saved = yield* owed(tx, scope);
+    for (const [ticket, changes] of saved.queues) queues.set(ticket, { changes, done: 0 });
     const sent = new Map<string, Sent>();
     for (const row of yield* entriesOf(tx, stream(scope.project))) {
       const fact = yield* Result.mapError(decode(row.body), unavailable);
@@ -165,20 +168,24 @@ function fold(tx: View, scope: Scope) {
           sent.set(update.id, {
             update,
             offers: [step],
-            receipts: [],
+            answers: [],
             failures: [],
             differs: false,
+            toldDifferent: false,
           });
       } else {
         const found = sent.get(fact.update);
         if (!found) return yield* Result.fail(unavailable());
-        const { update, receipts, failures } = found;
-        if (Fact.guards.failed(fact)) failures.push(fact);
-        else if (Fact.guards.answered(fact)) {
+        const { update, answers, failures } = found;
+        if (Fact.guards.failed(fact)) {
+          failures.push(fact);
+          if (Why.guards.different(fact.why)) found.toldDifferent = true;
+        } else if (Fact.guards.answered(fact)) {
           if (fact.step.process !== providerOf(update)) return yield* Result.fail(unavailable());
+          answers.push(fact);
           if (Outcome.guards.applied(fact.outcome)) {
-            receipts.push(fact.outcome.receipt);
             found.differs = false;
+            found.toldDifferent = false;
           } else if (Why.guards.different(fact.outcome.why)) found.differs = true;
         } else {
           const queue = queues.get(update.ticket)!;
@@ -192,24 +199,28 @@ function fold(tx: View, scope: Scope) {
       if (row.type !== fact._tag || row.id !== factId(fact, sent.get(idIn(fact))!.update))
         return yield* Result.fail(unavailable());
     }
-    return { queues, sent };
+    return { queues, sent, revisions: saved.revisions };
   });
 }
 type State = Result.Result.Success<ReturnType<typeof fold>>;
 const idIn = ({ update }: Fact) => (typeof update === "string" ? update : update.id);
 
 /** Whether a receipt is the provider's own, and is for this update, this revision and this outside ticket. */
-const proves = ({ update, receipts }: Sent, receipt: Receipt) =>
+const proves = ({ update, answers }: Sent, receipt: Receipt) =>
   receipt.update === update.id &&
   receipt.revision === update.revision &&
   (Update.guards.create(update)
     ? receipt.link.provider === update.provider
     : Equal.equals(receipt.link, update.link)) &&
-  receipts.some((saved) => Equal.equals(saved, receipt));
+  answers.some(
+    ({ outcome }) => Outcome.guards.applied(outcome) && Equal.equals(outcome.receipt, receipt),
+  );
 
-/** Whether an update waits for a person. It is held only once `sync_log` saved that too, so a held ticket always has its line in the room. */
-const isHeldBack = ({ differs, failures }: Sent) =>
-  differs && failures.some(({ why }) => Why.guards.different(why));
+/**
+ * Whether an update waits for a person. It is held only once `sync_log` saved that failure too, which its step then tells the room. If
+ * somebody kills that step between the two, the ticket is held and the room has no line. So look for held tickets here, never in the room.
+ */
+const isHeldBack = ({ differs, toldDifferent }: Sent) => differs && toldDifferent;
 
 function standingOf(sent: Sent | undefined): Standing {
   if (!sent) return { _tag: "waiting" };
@@ -228,6 +239,9 @@ const Origin = Schema.Struct({
   delivery: Program.DeliveryId,
   writer: ProgramVersion,
 });
+export type Origin = typeof Origin.Type;
+/** Whether the project lets this program write at its provider, as the saved rows say now. */
+export type MayPublish = (view: View, program: string) => boolean;
 /** A step of a sync program, with the provider process its script holds now. */
 const Syncing = Schema.Struct({ ...Origin.fields, provider: Process.Id });
 type Syncing = typeof Syncing.Type;
@@ -403,36 +417,93 @@ export function ticketSync(append: Append) {
     });
   });
 
+  /** What a step of a provider may work with: only an update that was offered to its process, exactly as it was offered. */
+  const offeredTo = (tx: Transaction, bound: Origin, update: Update) =>
+    Result.gen(function* () {
+      const { sent, revisions } = yield* fold(tx, bound);
+      const known = sent.get(update.id);
+      if (!known || !Equal.equals(known.update, update) || providerOf(update) !== bound.process)
+        return yield* Result.fail(denied());
+      return {
+        /** What this same step already saved. */
+        saved: known.answers.find(({ step }) => isStep(step, bound))?.outcome,
+        content: revisions.get(update.ticket)!.get(update.revision)!,
+      };
+    });
+  type Run = Effect.Success<typeof session>;
+  const record = Effect.fnUntraced(function* (
+    run: Run,
+    bound: Origin,
+    update: Update,
+    given: Outcome,
+  ) {
+    const { project, process, delivery, writer } = bound;
+    const at = yield* Clock.currentTimeMillis;
+    const outcome = yield* checked(Outcome, given);
+    const step = { process, delivery, writer, at };
+    return yield* run((tx) =>
+      Result.gen(function* () {
+        const { saved } = yield* offeredTo(tx, bound, update);
+        // A step that runs again keeps its first answer.
+        if (!saved)
+          return yield* save(
+            tx,
+            project,
+            { _tag: "answered", update: update.id, step, outcome },
+            update,
+          );
+        if (!Equal.equals(saved, outcome)) return yield* Result.fail(denied());
+      }),
+    );
+  });
   /** The host of a provider saves what its provider did, before the event leaves. */
   const recordAnswer = Effect.fn("TicketSync.recordAnswer")(function* (
-    origin: typeof Origin.Type,
+    origin: Origin,
     update: Update,
     outcome: Outcome,
   ) {
+    return yield* record(yield* session, yield* checked(Origin, origin), update, outcome);
+  });
+
+  /**
+   * Bound by the host for one step of a provider. `write` puts the exact content of the saved revision at the provider. Asked again for the
+   * same update, it must give the same answer. The right is asked before each call of it, since any of them may be the one that writes.
+   */
+  const bindProvider = Effect.fn("TicketSync.bindProvider")(function* (
+    origin: Origin,
+    mayPublish: MayPublish,
+  ) {
     const bound = yield* checked(Origin, origin);
-    const { project, process, delivery, writer } = bound;
-    const at = yield* Clock.currentTimeMillis;
-    const fact = {
-      _tag: "answered",
-      update: update.id,
-      step: { process, delivery, writer, at },
-      outcome: yield* checked(Outcome, outcome),
-    } as const;
+    const { name, process } = bound;
     const run = yield* session;
-    return yield* run((tx) =>
+    const ask = (update: Update) => (tx: Transaction) =>
       Result.gen(function* () {
-        const known = (yield* fold(tx, bound)).sent.get(update.id);
-        if (!known || !Equal.equals(known.update, update) || providerOf(update) !== process)
-          return yield* Result.fail(denied());
-        const saved = Option.map(tx.get(stream(project), factId(fact, update)), ({ body }) =>
-          Result.map(decode(body), (each) => Fact.guards.answered(each) && each.outcome),
+        const { saved, content } = yield* offeredTo(tx, bound, update);
+        // A step that runs again says what it saved, whatever it may do by now.
+        if (saved) return { saved, content };
+        const { holder, life } = yield* Result.mapError(
+          ProcessLedger.registration(tx, name),
+          unavailable,
         );
-        // A step that runs again keeps its first answer.
-        if (Option.isNone(saved)) return yield* save(tx, project, fact, update);
-        if (!Equal.equals(saved.value, Result.succeed(fact.outcome)))
+        if (
+          holder?.id !== process ||
+          life.closing ||
+          life.stopping ||
+          !mayPublish(tx, holder.program)
+        )
           return yield* Result.fail(denied());
-      }),
-    );
+        return { saved, content };
+      });
+    return Effect.fnUntraced(function* (
+      update: Update,
+      write: (content: Brief, at: number) => Effect.Effect<Outcome, TicketFailure>,
+    ) {
+      const { saved, content } = yield* run(ask(update));
+      if (saved) return saved;
+      const outcome = yield* write(content, yield* Clock.currentTimeMillis);
+      yield* record(run, bound, update, outcome);
+      return outcome;
+    });
   });
 
   /** Where every saved ticket change stands, oldest first in each ticket. */
@@ -442,5 +513,5 @@ export function ticketSync(append: Append) {
         changes.map(({ line: _line, ...at }) => ({ ...at, standing: standingOf(sent.get(at.id)) })),
       ),
     );
-  return { bindPending, bindLog, recordAnswer, standings };
+  return { bindPending, bindLog, bindProvider, recordAnswer, standings };
 }
