@@ -2,6 +2,7 @@ import {
   type checkPaths,
   type Fault,
   isName,
+  type Line,
   LineHost,
   openPrompt,
   type Range,
@@ -24,6 +25,7 @@ import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { noDevice, noJob } from "./AgentWords.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
@@ -91,6 +93,8 @@ export interface Fabsh {
       readonly answer: (offer: EntryId) => Effect.Effect<Reply>;
     };
     readonly requests?: Requests;
+    /** `summon agent ...`: the person's own agent, which starts in its own room and never in the one of this prompt. */
+    readonly summon?: (node: Extract<Line, { readonly _tag: "summon" }>) => Effect.Effect<Reply>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -147,7 +151,6 @@ const Routed = Schema.Struct({
   call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
 });
 const isProcessName = Schema.is(Process.Name);
-const noJob = "No such job in this room. Check the name and try again.";
 const none = Effect.succeed(undefined);
 const faultOf = (
   code: string,
@@ -600,6 +603,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         // A host that answers controls itself keeps doing so.
         if (node?._tag === "cancel" && requests && !options.control)
           return yield* requests.cancel(node.request.text, node.range);
+        // This word starts the person's own agent, whatever the prompt imported. The room's rights play no part in it.
+        if (options.remote && node?._tag === "summon" && node.start.program.text === "agent")
+          return yield* (
+            options.remote.summon?.(node) ?? Effect.succeed(refuse("agent", node.range, noDevice))
+          );
         if (
           personal &&
           node &&

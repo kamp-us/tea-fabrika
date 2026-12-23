@@ -6,6 +6,8 @@ import { Read } from "./Read.ts";
 
 /** A harness, a model or an effort, as a person typed it. The project knows only the harnesses. */
 export const Word = Schema.String.check(Schema.isPattern(/^\S{1,200}$/u));
+/** An agent's process has its name, so a name that no process may have is none for an agent. */
+export const Name = AgentName.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*$/u));
 /** What a person picks when they summon an agent. */
 export const Settings = Schema.Struct({
   harness: Word,
@@ -17,8 +19,8 @@ export type Settings = typeof Settings.Type;
 const signed = { id: AgentId, joined: Schema.NonEmptyString, left: Schema.NonEmptyString };
 export const operations = {
   /** Looks at one name. With a room it also says whether that room had a job of the name. */
-  agent: { name: AgentName, pin: Schema.optionalKey(Read) },
-  summonAgent: { ...signed, name: AgentName, ...Settings.fields },
+  agent: { name: Name, pin: Schema.optionalKey(Read) },
+  summonAgent: { ...signed, name: Name, ...Settings.fields },
   /** It carries `joined` too: a summon that was cut halfway is finished first, and then ended. */
   stopAgent: { ...signed, how: Schema.Literals(["stop", "kill"]) },
 };

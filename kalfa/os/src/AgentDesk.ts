@@ -16,6 +16,7 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Array, Effect, Fiber, Option, Result, Schema, Scope, Semaphore } from "effect";
 
+import { canLive } from "./AgentRoom.ts";
 import type { Operation, Refusal, Reply, Settings } from "./AgentWire.ts";
 import type { ConnectionFailed } from "./ConnectionFailed.ts";
 import { roomName, stepName } from "./Pause.ts";
@@ -215,9 +216,15 @@ export const agentRequests = (
     const ask = { ...signed.agent, harness, model, ...(effort === undefined ? {} : { effort }) };
     const answer = yield* alone(
       scope,
-      Effect.flatMap(membershipOf(ledger, binding), (members) =>
-        desk.summon(members, signed.given, ask),
-      ),
+      Effect.gen(function* () {
+        // The agent runs in its own room, so that is the one its person needs the right to run in.
+        const able = yield* mine(binding, (_agents, _tx, state) =>
+          Result.succeed(canLive(state, binding.sender.actsFor, op.name)),
+        );
+        if (!able) return "refused";
+        const members = yield* membershipOf(ledger, binding);
+        return yield* desk.summon(members, signed.given, ask);
+      }),
     );
     return answer === "runs" ? { _tag: "agentRuns", takesTurns: desk.takesTurns } : refused(answer);
   });
