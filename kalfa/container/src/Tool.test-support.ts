@@ -142,6 +142,7 @@ const NAMES: Record<Kind, RegExp> = {
 export const bytes = (value: string) => new TextEncoder().encode(value);
 
 export const RIGHTS = [
+  "ordinary open, vsock 129, io_uring 129",
   "Name:\tcat",
   "Uid:\t1000\t1000\t1000\t1000",
   "Gid:\t1000\t1000\t1000\t1000",
