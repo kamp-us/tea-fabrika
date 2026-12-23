@@ -1164,7 +1164,10 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     const name = key(b);
     const worker = Effect.gen(function* () {
       const old = workers.get(name);
-      if (old) return old;
+      // A session that ended before anything was asked of it holds nothing, so another one takes its place.
+      const empty = old?.session && !known && !old.closed && (yield* agents.closed(old.session));
+      if (old && !empty) return old;
+      if (old) yield* Scope.close(old.scope, Exit.void);
       const live: Live = { scope: yield* Scope.fork(owner), questions: new Set(), closed: known };
       workers.set(name, live);
       return live;
