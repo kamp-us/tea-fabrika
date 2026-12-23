@@ -6,9 +6,10 @@ import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { Setting, SettingGroup } from "@kalfa/config";
-import { packs, type ProjectPlace, type ProjectPrograms, runCommand, settingsRefused } from "@kalfa/os/command";
+import { config, packs, type ProjectPlace, type ProjectPrograms, runCommand, settingsRefused } from "@kalfa/os/command";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { configOf } from "./config.ts";
 import * as echo from "./sample/echo.fab.ts";
 import * as worker from "./sample/worker.fab.ts";
 
@@ -26,6 +27,7 @@ const group = SettingGroup.make(
 );
 const programs: ProjectPrograms<ProjectPlace> = {
   packs,
+  ...(config && { config: configOf(config) }),
   hosts: [
     {
       admissions: [],
