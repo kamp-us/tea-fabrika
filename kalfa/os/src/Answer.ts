@@ -16,7 +16,6 @@ import {
   listeners,
   type Reading,
   rolesIn,
-  scriptLines,
   slotsOf,
 } from "./BorrowedLines.ts";
 import { type Kind, type State } from "./Confirmation.ts";
@@ -164,7 +163,7 @@ type Step = { readonly level: Level; readonly slot: number };
 type Place = Step & { readonly input: string };
 const holderOf = ({ tx }: Machines, { name }: To) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name)).holder;
-/** Reads a job as a script, each one once. None while this host lacks its version or that of a process it was given, and before it saved anything. */
+/** Reads a job as a script, each one once. None while this host lacks its version, and before it saved anything. */
 function levels(on: Machines) {
   const { tx, reading } = on;
   const known = new Map<Id, Level | undefined>();
@@ -175,14 +174,14 @@ function levels(on: Machines) {
     const state = script && savedState(tx, "journal/" + holder.journal);
     const launch = holder && Option.getOrUndefined(launchOf(holder.args));
     if (!script || !state || !launch) return;
-    // The lines of this very job, with the programs that its own start chose.
-    const lines = scriptLines(tx, reading, script.contract, launch.borrowed);
-    if (!lines || Result.isFailure(lines)) return;
-    const contract = lines.success;
+    const { contract } = script;
     const { ends } = rolesIn(contract.paths).length
       ? lentTo(tx, reading, job.id, contract, launch.borrowed)
       : { ends: [] };
     const slots = slotsOf(contract, state.children, ends);
+    // These are the lines as the file was loaded, so a job still has its question while a program it was given is away. An answer reads from
+    // them only what the file says: who, which word, to whom, how often and the names. Never read from them what a program says: the fields
+    // of a word, whether it is a last word, or what an input does. That comes from the process that runs, below.
     const lent = contract.paths.roles.map(({ alias }) => {
       const program = ends.find(({ role }) => role === alias.text)?.program;
       const declaration = program && Program.binding(program).declaration;

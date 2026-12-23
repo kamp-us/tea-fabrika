@@ -18,6 +18,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type Borrowed, BorrowedList, launched, lend, standingOf, versionOf } from "./Bindings.ts";
+import { uncheckable } from "./ConnectionWords.ts";
 import { flowOf, roomName } from "./Pause.ts";
 import type { Inspected, Occurrence, Saved } from "./ScriptDecision.ts";
 import { rows } from "./TreeLedger.ts";
@@ -55,8 +56,8 @@ interface RoomLines {
 /** Typed lines as a check reads them. */
 interface TypedLines {
   readonly read: readonly Connection[];
-  /** The step that starts each line that does not pass its own check. */
-  readonly unread: readonly string[];
+  /** Whether one of them does not pass its own check. No more is said of it: whoever asks may not see its room. */
+  readonly unread: boolean;
 }
 /** What the host knows of a saved process. */
 export interface Reading extends Programs {
@@ -518,21 +519,20 @@ export const typedIn = (
     );
     return left.length ? [room.connections(new Set(left))] : [];
   });
-  return { read: all.flatMap(({ read }) => read), unread: all.flatMap(({ unread }) => unread) };
+  return { read: all.flatMap(({ read }) => read), unread: all.some(({ unread }) => unread) };
 };
 /** Check a start beside typed lines. When it passes and one of those lines could not be read, nobody knows whether it makes a loop. */
 const checkBeside = (paths: Paths, options: Options, { read, unread }: TypedLines, look: Look) => {
   const existing = [...(options.existing ?? []), ...read];
   const fault = {
     code: "unread",
-    explanation:
-      "This host cannot read a line typed in a room now, and it could make a loop with this start. There, disconnect takes a line out. Or try again later.",
+    explanation: uncheckable[0]!.toUpperCase() + uncheckable.slice(1),
     range: paths.range,
     related: [],
   };
   return Result.filterOrFail(
     checkWithin(paths, { ...options, existing }, look.work),
-    () => !unread.length,
+    () => !unread,
     (): Fault => fault,
   );
 };
@@ -642,7 +642,7 @@ const loopWith = (
     const checked = () => {
       const read = scriptLines(tx, host, contract, lent, next) ?? lines;
       const existing = linesIn(jobs.flatMap((one) => jobOf(tx, host, one.start, next) ?? []));
-      const wires = typed ? typedIn(near, { over }) : { read: [], unread: [] };
+      const wires = typed ? typedIn(near, { over }) : { read: [], unread: false };
       return Result.flatMap(read, ({ paths }) =>
         checkBeside(paths, { bindings, existing }, wires, look),
       );

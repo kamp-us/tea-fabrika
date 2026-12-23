@@ -975,7 +975,7 @@ export function commands(
     linesOf: (tx, flow, look) =>
       rooms?.linesOf(tx, flow, look) ?? {
         lines: [],
-        connections: () => ({ read: [], unread: [] }),
+        connections: () => ({ read: [], unread: false }),
       },
   };
   const watches = watcher(ledger);
