@@ -148,6 +148,21 @@ it.effect(
       expect(lander.declaration).toBe(
         load(fileURLToPath(new URL("deliver.fab.ts", source))).declaration,
       );
+      const reviewer = yield* inspect(root, "review");
+      expect(reviewer).toMatchObject({
+        _tag: "native",
+        description: {
+          name: "review",
+          args: { by: { type: "ActorName" }, reviewMaxAge: { type: "Duration" } },
+          inputs: { check: {} },
+          events: { approved: {}, changes: {}, stuck: {} },
+        },
+      });
+      const judge = yield* pack.resolve(reviewer).pipe(Effect.provideService(Tree, tree));
+      expect(judge.name).toBe(root + "/review");
+      expect(judge.declaration).toBe(
+        load(fileURLToPath(new URL("review.fab.ts", source))).declaration,
+      );
       const actual = yield* pack.resolve(ci).pipe(Effect.provideService(Tree, tree));
       expect(actual.name).toBe(root + "/ci");
       expect(actual.version).toBe(ci.version);

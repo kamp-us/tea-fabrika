@@ -86,7 +86,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       return yield* host.publish(request, binding, ask).pipe(
         Effect.provideContext(hosts),
         Effect.catchTag("BranchRefused", (error) =>
-          // No try can hold such a request, for example a base that is no commit id, and nothing was sent for it.
+          // No try can hold such a request, for example a target that is no branch name, and nothing was sent for it.
           error.reason === "invalid" ? Effect.succeed(refused("host")) : Effect.fail(error),
         ),
       );
