@@ -79,11 +79,14 @@ const small = { bytes: 1000, time: Duration.seconds(30) };
 /** How long a refused start is not tried again. A waiting turn asks every few seconds, and each try restarts a container. */
 const PAUSE = Duration.minutes(1);
 
-/** `making` is saved before anything is made: from there a removal knows of the home, whatever was made of it. A home of an
- * older version has only `began`. `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
- * is saved after `fill`: from there the files are the agent's. `removing` is saved once nothing in the home is needed: from
- * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal, or when nothing of
- * the home is found where the image of today's settings is. A wrong data folder with that image is not noticed. */
+/**
+ * `making` is saved before anything is made: from there a removal knows of the home, whatever was made of it. A home of an
+ * older version has only `began`. `began` is saved before a container first opens: from there a volume that is missing is
+ * lost, and none is made. `filled` is saved after `fill`: from there the files are the agent's. `removing` is saved once
+ * nothing in the home is needed: from there nothing starts or reads in it, and only its removal goes on. `removed` is saved
+ * after the removal, or when nothing of the home is found where the image of today's settings is. A wrong data folder with
+ * that image is not noticed.
+ */
 const Placed = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
 const rows = { making: Placed, began: Placed, filled: Empty, removing: Empty, removed: Empty };

@@ -720,6 +720,48 @@ it.effect.prop(
   few,
 );
 
+/** The private book as a version before `making` wrote it. That row goes where nobody looks. */
+const older = (book: Ledger["Service"]): typeof book => ({
+  ...book,
+  append: (name, ...row) => book.append(name === "agents/homes/making" ? "nowhere" : name, ...row),
+});
+
+for (const cut of [undefined, "before remove"] as const)
+  it.effect.prop(
+    "R2 a home that an older version made is on the list and is removed: its removal was " +
+      (cut ? "cut " + cut : "not begun"),
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const old = yield* f.life(cut, {}, older(f.local));
+        yield* ended(f);
+        if (cut) {
+          yield* finishing(f, f.origin, old.host);
+          yield* reach("the end of the old process", old.gone);
+        } else old.end();
+        expect((yield* all(f.local)).map(({ stream }) => stream)).not.toContain(
+          "agents/homes/making",
+        );
+        // The list is read before the new process has gone on with anything.
+        if (cut) f.parts.at = () => refused("missing");
+        const now = yield* f.life();
+        yield* rest;
+        expect(yield* now.host.kept).toEqual([f.origin]);
+        f.parts.at = () => Effect.void;
+        let { host } = now;
+        if (cut) {
+          now.end();
+          ({ host } = yield* f.life());
+          yield* rest;
+        } else expect(yield* finish(f, f.origin, host)).toEqual(removed);
+        expect(gone(f)).toBe(true);
+        expect(yield* host.kept).toEqual([]);
+        expect(yield* saved(f, "removed")).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    few,
+  );
+
 it.effect.prop(
   "session home S7 a home that is not where the container service looks stays on the list, and goes once it is there again",
   {
