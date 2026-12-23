@@ -63,8 +63,8 @@ verify as checker
 @checker: verified -> verified!
 @checker: failed   -> stopped!
 `;
-/** A job that goes on after each answer of its builder. */
-export const GOES_ON = `from ./work use edit
+/** A job that goes on after each answer of its builder. It names `verify` so that the scene can start one, as with the other job. */
+export const GOES_ON = `from ./work use edit, verify
 
 args    --ticket --by
 inputs  write worker.write
