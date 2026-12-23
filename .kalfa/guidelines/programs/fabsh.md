@@ -313,12 +313,13 @@ watch_request --request 42 as normal
 - What a role says cannot be the script's own word, because its fields are known only when a job starts. The script does
   not load with `@changes: synced -> synced`, nor with that word after `then`. Send it to a step, and let the step say it.
   `@changes: ended -> alone` is fine: every program ends the same way.
-- After an update of Kalfa, a job keeps its record and waits when its own script, a step of it or a helper it still needs
-  has another version, or when the job's own record cannot be read. In the start file its line names the helper, or says
-  that the job, or a program it runs, has another version here. It does not name that program. A job that somebody started
-  in a room gets a line there that names no process, because that one may be in a room the reader cannot see. The earlier
-  Kalfa goes on with the job. The time a job may wait for a helper does not start meanwhile. A job that already waited
-  before the update keeps the time limit it had, so it can run out ([4461](https://github.com/kamp-us/tea-fabrika/issues/4461)).
+- After an update of Kalfa, a job keeps its record and waits when its own script, a step of it or a helper it still
+  needs has another version, or when the job's own record cannot be read. In the start file its line names the helper,
+  or says that the job, or a program it runs, has another version here. It does not name that program. A job that
+  somebody started in a room and that waits for a helper gets a line there that names no process, because that one may
+  be in a room the reader cannot see. The earlier Kalfa goes on with the job. The time a job may wait for a helper does
+  not start meanwhile. A job that already waited before the update keeps the time limit it had, so it can run out
+  ([4461](https://github.com/kamp-us/tea-fabrika/issues/4461)).
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
