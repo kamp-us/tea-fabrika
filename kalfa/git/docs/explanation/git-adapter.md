@@ -56,8 +56,6 @@ every kind of change, history and file name they list.
   the base would also merge the same trees, but git would then name the file by a made id, and a person's file can hold
   either id in its name.
 - `GIT_SHALLOW_FILE` is set to nothing, so a shallow repository's own cuts never replace the parents the file gives.
-- The command starts in `/`. Git before 2.41 ignores `GIT_ATTR_SOURCE`, and in a repository that does not say it is bare
-  it reads the `.gitattributes` of the folder it starts in.
 - Git 2.39 prints a hint about graft files before anything else, and no setting stops it. The adapter leaves the lines
   that begin with `hint:` at the start out of the error text it keeps, so the text is git's own reason.
 - The file is in a `kalfa-fetch-*` folder of the git directory, removed after every ending like a fetch's.
@@ -69,6 +67,10 @@ Each command starts with
 defaults written out, so a repository's own config never steers a merge. It runs with `GIT_ATTR_SOURCE` set to the empty
 tree, so no tree's `.gitattributes` does either. What is left unpinned is `$GIT_DIR/info/attributes`, which a bare
 repository can still hold; the program owns its bare repository, so it decides.
+
+Every merge starts in `/`, on the full path of the git directory. Git before 2.41 ignores `GIT_ATTR_SOURCE`, and in a
+repository that does not say it is bare it reads the `.gitattributes` of the folder it starts in. A `* merge=union` there
+would turn a conflict into a clean merge. One rule holds for every git, so there is no version to get wrong.
 
 ## Rebase by replay
 

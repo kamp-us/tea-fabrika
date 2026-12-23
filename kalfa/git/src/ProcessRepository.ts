@@ -208,13 +208,14 @@ const printedId = (output: Output): Effect.Effect<string, Repository.GitUnavaila
 // The name that the folder of a fetch, or of a merge on git before 2.40, starts with. The sweep removes only folders with this name.
 const FETCH_FOLDER = "kalfa-fetch-";
 
-// What a fetch, and a merge on git before 2.40, need beside the repository's own runner: the file system for the folder they make, their runners for a git
-// directory they name, and how long the folder's removal may take.
+// What a fetch and a merge need beside the repository's own runner: the file system for the folder that a fetch, and a merge on git before 2.40, make, their
+// runners for a git directory they name, and how long the folder's removal may take.
 interface Disk {
   readonly fs: FileSystem.FileSystem;
   readonly runIn: (path: string, extra?: Record<string, string>) => Run;
-  // The older merge's runner: it starts in `/`, and leaves git's hint about graft files out of the stderr it keeps.
-  readonly graft: (path: string, extra: Record<string, string>) => Run;
+  // The runner of every merge: it starts in `/`, and leaves git's hint about graft files out of the stderr it keeps. Git before 2.41 ignores
+  // `GIT_ATTR_SOURCE` and, in a repository that does not say it is bare, reads the `.gitattributes` of the folder it starts in.
+  readonly merge: (path: string, extra?: Record<string, string>) => Run;
   // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and its stderr kept as `keep` says.
   readonly transfer: (
     path: string,
@@ -446,19 +447,15 @@ const calls = (
   // The older way, for git 2.39, which has no `--merge-base` and finds the base in the two sides' history. A graft file made for the call says what
   // the parents of the three commits are, and git reads that in place of their own: the base has none, so nothing of its past is walked, and each side has the
   // base alone. Git is given the asked ids, so a file it moves aside is named by them, and nothing is written but the merged tree.
-  // `GIT_SHALLOW_FILE` set to nothing keeps a shallow repository's own cuts from replacing these parents. It starts in `/`, since git before 2.41 ignores
-  // `GIT_ATTR_SOURCE` and, in a repository that does not say it is bare, reads the `.gitattributes` of the folder it starts in.
+  // `GIT_SHALLOW_FILE` set to nothing keeps a shallow repository's own cuts from replacing these parents.
   // Git 2.39 prints a hint about graft files before anything else, and reads no setting before it that would stop it, so the runner drops it.
   const mergeByGraft = Effect.fnUntraced(function* (
+    path: string,
     mergeBase: CommitId,
     ours: CommitId,
     theirs: CommitId,
   ) {
-    if (Option.isNone(gitDir)) {
-      return yield* unreadable(new Error("git printed no path of its directory to merge in"));
-    }
-
-    const grafts = `${yield* folder(gitDir.value)}/grafts`;
+    const grafts = `${yield* folder(path)}/grafts`;
     const sides = [...new Set([ours, theirs])].filter((side) => side !== mergeBase);
 
     yield* Effect.mapError(
@@ -471,7 +468,7 @@ const calls = (
       unreadable,
     );
 
-    return yield* disk.graft(gitDir.value, { GIT_GRAFT_FILE: grafts, GIT_SHALLOW_FILE: "" })([
+    return yield* disk.merge(path, { GIT_GRAFT_FILE: grafts, GIT_SHALLOW_FILE: "" })([
       ...MERGE,
       ours,
       theirs,
@@ -851,9 +848,13 @@ const calls = (
     mergeTrees: Effect.fnUntraced(function* ({ mergeBase, ours, theirs }) {
       yield* known(run, [mergeBase, ours, theirs]);
 
+      if (Option.isNone(gitDir)) {
+        return yield* unreadable(new Error("git printed no path of its directory to merge in"));
+      }
+
       const output = yield* takesMergeBase(version)
-        ? run([...MERGE, `--merge-base=${mergeBase}`, ours, theirs])
-        : mergeByGraft(mergeBase, ours, theirs);
+        ? disk.merge(gitDir.value)([...MERGE, `--merge-base=${mergeBase}`, ours, theirs])
+        : mergeByGraft(gitDir.value, mergeBase, ours, theirs);
 
       // Exit 0 is a clean merge, which prints the tree alone. Exit 1 is a conflict, which prints the tree and then each path.
       if (output.code !== 0 && output.code !== 1) {
@@ -1348,7 +1349,7 @@ export const layer = (options: {
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
 
-      const graft: Disk["graft"] = (path, extra) =>
+      const merge: Disk["merge"] = (path, extra = {}) =>
         runner(
           spawner,
           path,
@@ -1363,7 +1364,7 @@ export const layer = (options: {
         exec(spawner, path, { ...env, GIT_ASKPASS: "", ...extra }, kill)(keep, fd3);
 
       return Repository.make(
-        calls(run, list, options.settings, opened, { fs, runIn, graft, transfer, kill }, (extra) =>
+        calls(run, list, options.settings, opened, { fs, runIn, merge, transfer, kill }, (extra) =>
           runIn(options.path, extra),
         ),
         options.settings,
