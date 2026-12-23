@@ -88,7 +88,7 @@ it.effect.prop(
       const harnesses = Object.fromEntries(
         names.map((name, i) => [name, [`/opt/bin/agent-${i}`, ...more]]),
       );
-      const { size, cpus, memory, tmp } = Spec.make({ name: "ab", labels: { a: "b" }, image });
+      const spec = Spec.make({ name: "ab", labels: { a: "b" }, image });
       const file = {
         image: rows.image,
         size: given.size ? rows.size : undefined,
@@ -99,13 +99,13 @@ it.effect.prop(
       const got = yield* read(textOf(file));
       expect(got).toEqual({
         image: rows.image,
-        size: file.size ?? size,
-        cpus: file.cpus ?? cpus,
-        memory: file.memory ?? memory,
+        size: file.size ?? spec.size,
+        cpus: file.cpus ?? spec.cpus,
+        memory: file.memory ?? spec.memory,
         harnesses,
       });
       // So a container takes them as they are.
-      expect(Schema.is(Spec)({ ...got, name: "ab", labels: { a: "b" }, tmp })).toBe(true);
+      expect(Schema.is(Spec)({ ...spec, ...got })).toBe(true);
     }),
   { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
 );

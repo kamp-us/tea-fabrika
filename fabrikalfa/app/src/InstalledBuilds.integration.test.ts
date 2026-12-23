@@ -342,6 +342,46 @@ it("C7 a second build host refuses, also by another path to the folder, and has 
   expect(await third.stop()).toEqual({ state: "stopped" });
 }, 120_000);
 
+// Plants: read the setting and leave it out of what the containers get.
+// Not on a Mac: the host asks `/bin/ps` too, and that shows the real service of the person's computer, which runs.
+it.skipIf(process.platform === "darwin")(
+  "the installed build host starts a down container service over the folder in the person's own file, and says so",
+  async () => {
+    const home = await computer("data-folder");
+    const folder = join(home, "one disk");
+    await mkdir(folder);
+    await mkdir(join(home, ".kalfa"), { mode: 0o700 });
+    await writeFile(join(home, ".kalfa", "kalfa.toml"), `[containers]\ndata = "${folder}"\n`, {
+      mode: 0o600,
+    });
+    const asked = join(home, "asked");
+    const down = await programs("down-service", {
+      container: `case "$1 $2" in
+  "system status") echo '{"status":"unregistered"}'; exit 1 ;;
+  "system start") printf '%s\\n' "$@" >> "${asked}"; exit 0 ;;
+esac
+[ -f "${asked}" ] || { echo "Connection invalid" >&2; exit 1; }
+echo "[]"`,
+    });
+    // Apple's own command is in neither of the other folders.
+    const PATH = `${down.PATH.split(":")[0]}:/usr/bin:/bin`;
+    const host = run(home, "project serve builds", { PATH });
+    await host.sees("ready");
+    expect((await host.sees("waiting"))["say"]).toBe(
+      "The container service did not run, so it was started.",
+    );
+    await host.stop();
+    expect(readFileSync(asked, "utf8").trimEnd().split("\n")).toEqual([
+      "system",
+      "start",
+      "--disable-kernel-install",
+      "--app-root",
+      folder,
+    ]);
+  },
+  120_000,
+);
+
 const MISSING =
   "lint has not started. The container tool did not start. Check that it is installed. It is tried again by itself.";
 // Plants: leave out a table of the README's step 2.

@@ -1,0 +1,9 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": { "dependsOn": ["test:one", "test:two"], "outputs": [] },
+    "test:one": { "dependsOn": ["transit"], "outputs": [".turbo/test-report-one.json"] },
+    "test:two": { "dependsOn": ["transit"], "outputs": [".turbo/test-report-two.json"] }
+  }
+}
