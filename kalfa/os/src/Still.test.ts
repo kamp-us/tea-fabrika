@@ -41,7 +41,7 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 30, full: 100 }) } },
 );
 
-// Plants: let the limit pass at once, and work that can end is dropped; never let it pass, and stuck work holds the close for 5 seconds.
+// Plants: let the limit pass at once, and work that can end is dropped; never let it pass, and stuck work holds the close until the test's own limit.
 it.effect.prop(
   "SL2 property: a closing host is done at once: work that can end does end first, stuck work is dropped as at the engine's limit, and the real clock is back after it, also when the close fails",
   { work: chain, stuck: Schema.Boolean, fails: Schema.Boolean },
