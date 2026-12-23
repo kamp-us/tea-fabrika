@@ -17,7 +17,7 @@ import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } fr
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Array, Context, Duration, Effect, Option, Result, Schedule, Schema } from "effect";
+import { Array, Context, Duration, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
 
@@ -337,12 +337,18 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       step: typeof Process.Id.Type,
       bound: Request,
     ) {
-      const { args, brief } = input;
+      const { args, brief, plan } = input;
       const { ticket } = args;
       const held = yield* on((tx) =>
         Result.gen(function* () {
           const slot = yield* holder(tx, ticket);
-          return slot && brief.ticket === ticket && (yield* isWithin(tx, slot.holder, step))
+          const { revisions } = yield* history(tx, { project, computer });
+          // A turn is paid for the words that are on the ticket, and for the plan that was accepted with them.
+          const saved = revisions.get(ticket)?.get(brief.revision);
+          return slot &&
+            Equal.equals(brief, saved) &&
+            Equal.equals(plan, brief.plan) &&
+            (yield* isWithin(tx, slot.holder, step))
             ? slot
             : undefined;
         }),
