@@ -1352,6 +1352,29 @@ function filledBy({ slots }: Pick<Paths, "slots">, slot: number, role: string) {
   return name !== undefined && step >= 0 ? { step } : { role: name ?? role };
 }
 
+/**
+ * A script's lines as its file writes them, also the ones on a role with no program yet: who says which word, to whom and how often. What a
+ * program says of a word or an input is never here. The slots are the script's steps, then these roles.
+ */
+export const linesWritten = once((paths: Paths) => {
+  const filled = paths.roles.map(({ alias }) => alias);
+  const asked = paths.reading.nodes.filter(isRequirement).map(({ actor }) => actor);
+  const open = asked.filter(({ text }) => !filled.some((alias) => alias.text === text));
+  const roles = [...filled, ...open].map((alias) => ({ alias }));
+  const names = [
+    ...paths.slots.map(({ start }) => start.alias?.text),
+    ...roles.map(({ alias }) => alias.text),
+  ];
+  const routes = paths.lines.map(({ source, event, line, otherwise, limit, target }) => ({
+    ...{ source, event, line, otherwise, target },
+    ...(limit && { limit }),
+    ...(Target.guards.send(target) && {
+      send: { slot: names.indexOf(target.actor.text), input: target.input.text },
+    }),
+  }));
+  return { roles, routes: routes.sort((a, b) => a.line - b.line) };
+});
+
 const needed = new WeakMap<Paths, ReadonlyMap<string, Range>>();
 /** The roles this script's own caller has to fill for a line of it, or of a script it calls, each with the first such line. */
 export function rolesNeeded(paths: Paths): ReadonlyMap<string, Range> {
