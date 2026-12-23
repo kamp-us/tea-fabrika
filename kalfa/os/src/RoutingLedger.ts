@@ -311,6 +311,13 @@ export const Outcome = Schema.Union([
   ApprovalReply,
   RemovalReply,
   RoomOutcome,
+  // Why the project refused a typed input or connection. Only a laptop that sends those lines hears it.
+  Schema.TaggedStruct("lineRefused", {
+    code: Schema.String,
+    explanation: Schema.String,
+    range: Range,
+    hint: Schema.optionalKey(Schema.String),
+  }),
   Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
   Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
   Schema.TaggedStruct("notices", { items: Schema.Array(Notice) }),

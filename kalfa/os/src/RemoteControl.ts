@@ -1,5 +1,5 @@
 import { read as parse } from "@kalfa/fabsh";
-import { JobRequest } from "@kalfa/kernel";
+import { ControlOutcome, JobRequest, PauseRequest } from "@kalfa/kernel";
 import { child, EntryName, type Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Equal, Option, Result, Schema } from "effect";
@@ -7,7 +7,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { reader } from "./Read.ts";
+import { type Read, reader } from "./Read.ts";
 import { Operation, type Outcome } from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
@@ -17,7 +17,7 @@ const Record = Schema.Struct({
   device: Process.Id,
   issuer: Process.Id,
   line: Operation.cases.prepareControl,
-  ask: JobRequest,
+  ask: Schema.Union([JobRequest, PauseRequest]),
 });
 const load = Schema.decodeUnknownSync(Record, strict);
 const referenceOf = (
@@ -32,6 +32,8 @@ export const remoteControl = Effect.fnUntraced(function* (
   device: typeof Process.Id.Type,
   chain: Settings[1],
   op: Extract<Operation, { _tag: "prepareControl" | "decideControl" | "readControl" }>,
+  /** The job that holds this name in the room now, among those these senders may see. */
+  named: (read: Read, name: string) => Effect.Effect<PauseRequest["to"] | undefined, SendFailed>,
   authority?: ControlAuthority,
 ): Effect.fn.Return<Outcome, SendFailed> {
   const reference = op._tag === "prepareControl" ? referenceOf(device, op) : op.reference;
@@ -60,11 +62,52 @@ export const remoteControl = Effect.fnUntraced(function* (
     faults.length ||
     nodes.length !== 1 ||
     node?._tag !== "control" ||
-    (node.action !== "kill" && node.action !== "stop") ||
     (!node.yes && line.question)
   )
     return yield* failure("invalid");
   const bound = yield* controls(computer, chain, authority);
+  const ready = { _tag: "controlPrepared", reference } as const;
+  if (node.action === "pause" || node.action === "resume") {
+    if (!previous) {
+      const name = Process.Name.make(node.actor.text);
+      const to = yield* named(read, name);
+      if (!to)
+        return {
+          _tag: "controlReply",
+          reply: ControlOutcome.cases.refused.make({ reason: "NoProcess" }),
+        };
+      const ask: PauseRequest = { _tag: node.action, local: line.local, name, to };
+      // A second request for this same line keeps the job that the first one found.
+      yield* ledger
+        .transaction((tx) => {
+          if (Option.isNone(tx.get(stream, reference)))
+            Result.getOrThrow(
+              tx.append(stream, reference, {
+                type: "prepared",
+                body: { issuer, device, line, ask },
+              }),
+            );
+        })
+        .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
+      return ready;
+    }
+    const { ask } = previous;
+    if (ask._tag === "job") return yield* failure("denied");
+    if (op._tag !== "decideControl") {
+      const decided = yield* ledger
+        .transaction((tx) =>
+          Option.isSome(tx.get("os/controls", keyOf({ issuer, local: line.local }))),
+        )
+        .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
+      if (!decided) return ready;
+    }
+    const reply = yield* bound
+      .forRunner(ledger, issuer, root)(line.source, line.entry, ask)
+      .pipe(Effect.mapError((error) => failure(error.reason)));
+    return { _tag: "controlReply", reply };
+  }
+  if (previous?.ask._tag === "pause" || previous?.ask._tag === "resume")
+    return yield* failure("denied");
   if (!previous) {
     const acquired = yield* ledger
       .transaction((tx) => {
@@ -112,7 +155,7 @@ export const remoteControl = Effect.fnUntraced(function* (
         return prior;
       })
       .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
-    if (!recorded && op._tag !== "decideControl") return { _tag: "controlPrepared", reference };
+    if (!recorded && op._tag !== "decideControl") return ready;
   }
   const reply = yield* (
     op._tag === "decideControl"
@@ -123,5 +166,5 @@ export const remoteControl = Effect.fnUntraced(function* (
     yield* ledger
       .append(stream, reference, { type: "prepared", body: { issuer, device, line, ask } })
       .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
-  return reply ? { _tag: "controlReply", reply } : { _tag: "controlPrepared", reference };
+  return reply ? { _tag: "controlReply", reply } : ready;
 });
