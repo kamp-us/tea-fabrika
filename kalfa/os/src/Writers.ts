@@ -11,6 +11,7 @@ import { Reader } from "./Access.ts";
 import { CALLS, DEADLINES } from "./Bindings.ts";
 import { DEFAULTS, startup } from "./Defaults.ts";
 import { JobAdmission, jobRules } from "./JobAdmission.ts";
+import { settled } from "./TreeLedger.ts";
 
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
 export { startup };
@@ -38,6 +39,7 @@ const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error
 export const projectOf = ({ identity, writer }: Program.Metadata) =>
   Option.filter(isProject(identity), () => Option.exists(readWriter(writer), Writer.guards.runner));
 
+/** Only the project saves its own records. A settled stream has an admission of its own, which says who may write it. */
 export const writer = (
   { stream, body, metadata, type }: LedgerAdmission.Incoming,
   down: boolean,
@@ -71,40 +73,7 @@ export const writer = (
     return Result.fail("only the project runner may select a version");
   if (internal) return Result.fail("only the project runner may record startup");
   const inbox = stream.startsWith("inbox/");
-  if (
-    !inbox &&
-    stream !== "os/code" &&
-    stream !== DEFAULTS &&
-    stream !== "os/sends" &&
-    stream !== "os/files" &&
-    stream !== "os/shares" &&
-    !stream.startsWith("os/follows/") &&
-    stream !== "os/steps" &&
-    stream !== "os/controls" &&
-    !/^os\/(?:confirmations|children|endings|lives|restarts|takes|bindings|remote-controls|outgoing-controls)$/u.test(
-      stream,
-    ) &&
-    stream !== "os/pauses" &&
-    stream !== "os/waiting" &&
-    stream !== "os/refusals" &&
-    stream !== "os/handoffs" &&
-    stream !== "os/branch-writes" &&
-    stream !== "os/branch-dispatches" &&
-    stream !== "os/branch-outcomes" &&
-    stream !== "os/turns" &&
-    stream !== "os/budgets" &&
-    stream !== "os/deliveries" &&
-    !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
-    stream !== DEADLINES &&
-    !stream.startsWith(CALLS) &&
-    !stream.startsWith("os/rooms/") &&
-    !stream.startsWith("os/post-") &&
-    stream !== "os/room-membership" &&
-    stream !== "os/pending" &&
-    !stream.startsWith("processes/") &&
-    !stream.startsWith("outputs/") &&
-    !stream.startsWith("supervisor/")
-  )
+  if (!inbox && (settled.has(stream) || !/^(?:os|processes|outputs|supervisor)\//u.test(stream)))
     return Result.void;
   if (Option.getOrUndefined(readOrigin(metadata.identity)) !== "stamped")
     return Result.fail("a stamped sender is required");

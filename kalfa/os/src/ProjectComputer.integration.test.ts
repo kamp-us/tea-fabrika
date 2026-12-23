@@ -508,6 +508,33 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
   ]);
 }, 120_000);
 
+// Plant: let the death in the `init` fail the open. Each serve then says `refused` and ends, and no other program ever runs.
+it("L30 a start file's program whose init throws is refused by name, and the project and its other programs run, now and at the next serve", async () => {
+  const home = await paired("broken");
+  const file =
+    "from /packs/sample use broken, worker\nsummon broken as bad\nsummon worker as one\n";
+  await give(home, { "start.fab": file, "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  // One quick restart, so the law does not sit through the usual 71 seconds of them.
+  const user = join(temp, "broken", "user");
+  await mkdir(user, { mode: 0o700 });
+  await give(user, { "kalfa.toml": '[project]\nrestart-after = ["10 millis"]\n' });
+  for (const status of ["started", "running"]) {
+    const serving = runWith({ KALFA_HOME: user }, home, ...serve);
+    expect(await serving.upTo("ready")).toEqual([
+      expect.objectContaining({
+        name: "bad",
+        status: "refused",
+        reason: "Initialization failed.",
+      }),
+      expect.objectContaining({ name: "one", status }),
+      { state: "ready", role: computer },
+    ]);
+    await serving.stop();
+  }
+  expect(await work(home)).toBe("began sample/one lint\n");
+}, 120_000);
+
 // Fixed: one line, whose own words show which command took it.
 it("a project's own command opens a room prompt too", async () => {
   const home = join(temp, "room");

@@ -481,11 +481,13 @@ it.effect.prop(
 const troubles = [
   ...cross(["restarting", "replaced"] as const, ["before", "leaving", "inside"] as const),
   ["storage", "before"] as const,
+  ["a death nobody listed", "before"] as const,
 ];
 
-// B22. Plant: let the call's failure end the step, and the caller is gone with its provider.
+// B22. Plants: let the call's failure end the step, and the caller is gone with its provider; or take the host's services out from behind the
+// border (`behind`), and a look that dies of an error nobody listed ends the caller.
 it.effect.prop(
-  "B22 property: a provider that goes down, restarts or is replaced around a call, or storage that fails in its look, never ends the caller: it is answered, or the job ends for a reason it names, and the caller takes its next input",
+  "B22 property: a provider that goes down, restarts or is replaced around a call, or storage that fails or dies in its look, never ends the caller: it is answered, or the job ends for a reason it names, and the caller takes its next input",
   draws,
   (draw) =>
     each(cross(troubles, kinds.slice(0, 5)), ([[trouble, when], kind]) =>
@@ -511,7 +513,7 @@ it.effect.prop(
               ? Effect.andThen(s.leave, s.come())
               : Effect.gen(function* () {
                   const [start] = yield* leaf();
-                  yield* s.f.fail((start!.body as { id: string }).id, 0);
+                  yield* s.f.fail((start!.body as { id: string }).id, 0, trouble !== "storage");
                 });
         if (when === "before") s.before(() => goes);
         yield* s.ask();
@@ -521,7 +523,7 @@ it.effect.prop(
             .map((row) => row.type)
             .filter((type) => /exited|ended|released|answered/u.test(type)),
         );
-        if (trouble === "storage") {
+        if (trouble === "storage" || trouble === "a death nobody listed") {
           expect({ ended: yield* ended, calls: s.f.calls }, why).toEqual({ ended: [], calls: [] });
           expect(yield* reopen(s.f), why).toBe("open");
         }

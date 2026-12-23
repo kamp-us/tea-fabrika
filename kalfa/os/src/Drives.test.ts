@@ -584,7 +584,14 @@ it.effect.each([
         expect(count(mail, '"take"'), "the event waits at the step").toBe(saved ? 1 : 0);
       }
       const before = doings(yield* f.history);
-      const away = yield* f.life([], (p) => p.deploy(line(f, "second")));
+      const away = yield* f.life([], (p) =>
+        Effect.gen(function* () {
+          const reports = yield* p.deploy(line(f, "second"));
+          const used = yield* p.use(EntryId.make("used"), [nameOf("job")]);
+          expect(used).toMatchObject({ _tag: "refused", reason: missingRow("drive") });
+          return reports;
+        }),
+      );
       expect(Option.getOrThrow(away.value)).toMatchObject([
         { name: "job", status: "waiting", reason: missingRow("drive"), actual: { id: job.id } },
       ]);
@@ -657,6 +664,28 @@ it.effect(
       expect(yield* f.startsOf("job")).toEqual([]);
       yield* f.life(row, (p) => p.deploy(line(f, "third")));
       yield* begunOnce(f, "held");
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it.effect.each([false, true])(
+  "R7 scenario: a line whose start was cut (saved: %s) says which row it lacks while the project opens, and the same line goes on when the row is back",
+  (saved) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 9, word: 2, order: true });
+      const first = yield* f.life(row, (p) => p.deploy(line(f)), {
+        saved,
+        at: (stream, entry) => stream === "processes/job" && entry.type === "starting",
+      });
+      expect(first.died).toBe(true);
+      const before = doings(yield* f.history);
+      const away = yield* f.life([], (p) => p.deploy(line(f, "second")));
+      const [report] = Option.getOrThrow(away.value);
+      expect(report).toMatchObject({ name: "job", reason: missingRow("drive") });
+      expect(["refused", "pending"]).toContain(report!.status);
+      expect(doings(yield* f.history)).toEqual(before);
+      yield* f.life(row, (p) => p.deploy(line(f, "third")));
+      yield* begunOnce(f, "cut");
     }).pipe(Effect.scoped),
   { timeout: 120_000 },
 );
