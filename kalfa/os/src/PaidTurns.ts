@@ -10,9 +10,8 @@ import { type Array, Clock, Effect, Equal, Option, Redacted, Result, Schema } fr
 
 import { barred, standing } from "./BranchWrites.ts";
 import { ownerOf } from "./JobOwner.ts";
-import type { MentionHost, MentionStates, Said } from "./MentionTurns.ts";
+import type { MentionRules, MentionStates } from "./MentionTurns.ts";
 import { pauses, waiting } from "./Pause.ts";
-import type { PostDecision } from "./RoutingLedger.ts";
 import { strict, stream as tree } from "./TreeLedger.ts";
 import {
   Ask,
@@ -27,7 +26,6 @@ import {
   gateOf,
   JobAsked,
   jobOf,
-  type MentionAsked,
   micros,
   open,
   outside,
@@ -40,7 +38,6 @@ import {
   type Turn,
   turns,
   type Why,
-  type Words,
 } from "./TurnRows.ts";
 
 export class TurnRefused extends Schema.TaggedError<TurnRefused>()("TurnRefused", {
@@ -279,8 +276,8 @@ const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, input: u
     refused("invalid", cause),
   );
 
-/** `mentions` is where the project keeps its posts. Without it no mention gets a turn. */
-function make(scope: Scope, hosts: TurnHosts, _mentions?: MentionHost) {
+/** `rules` reads the posts that name an agent. Without it no mention gets a turn. */
+function make(scope: Scope, hosts: TurnHosts, _rules?: MentionRules) {
   /** A step that throws keeps none of its rows, and answers nothing. */
   const step = <A>(run: (tx: Transaction, at: number) => Result.Result<A, unknown>) =>
     Effect.gen(function* () {
@@ -480,21 +477,10 @@ function make(scope: Scope, hosts: TurnHosts, _mentions?: MentionHost) {
         Effect.timeoutOption(recheck),
       );
     });
-  const unbuilt = Effect.fail(refused("unavailable", "not built yet"));
-  /** Save the turn that a mention in an agent's inbox asks for, and say what was saved. It starts nothing. A repeat says the same. */
-  const mention = (_binding: Binding): Effect.Effect<MentionAsked, TurnRefused, Ledger> => unbuilt;
-  /** The words of the post, for the computer and the attempt that heard yes. Everything about the post is checked again. */
-  const words = (_owner: Sender, _input: unknown): Effect.Effect<Words, TurnRefused, Ledger> =>
-    unbuilt;
-  /** Save what the agent said as one post under the mention, or that it said nothing. A repeat finds the first answer. */
-  const answer = (_said: Said): Effect.Effect<PostDecision, TurnRefused, Ledger> => unbuilt;
   /** How the turns of mentions stand, for the lines under their posts. Every row is read at most once for one use of it. */
   const states: MentionStates = () => () => undefined;
   return {
     ask,
-    mention,
-    words,
-    answer,
     states,
     admit,
     status,

@@ -127,12 +127,6 @@ export const Why = Schema.Literals([
   /** The post that asked for it is not there any more. */
   "removed",
 ]);
-/** What the paying computer is told when it asks for the words of a mention. Its no is final. */
-export const Words = Schema.TaggedUnion({
-  words: { text: Schema.String },
-  no: { why: Why },
-});
-export type Words = typeof Words.Type;
 export const Evidence = Schema.Struct({
   registration: Revision,
   reservation: Schema.NullOr(Reservation),
