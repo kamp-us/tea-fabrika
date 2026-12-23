@@ -1451,14 +1451,11 @@ it.live.prop(
             fault: { code: "denied", explanation: words(action) },
           });
       });
-      // From another room the name is not known: a stop and a kill say so, and a pause and a resume say what they did before.
-      const far = (action: Action) =>
-        allowed[action] === "ending"
-          ? {
-              code: "NoProcess",
-              explanation: "No such job in this room. Check the name and try again.",
-            }
-          : { code: "unknown-actor", explanation: "The computer cannot accept this line." };
+      // From another room the name is not known, and each control says that the room has no such job.
+      const far = (action: Action) => ({
+        code: allowed[action] === "ending" ? "NoProcess" : "unknown-actor",
+        explanation: "No such job in this room. Check the name and try again.",
+      });
       // At the project's computer.
       for (const who of f.who)
         yield* Effect.gen(function* () {
