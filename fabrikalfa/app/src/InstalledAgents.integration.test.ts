@@ -225,7 +225,7 @@ it.runIf(able)(
     });
     const host = run(home, SERVE, path);
     expect(await host.sees("ready")).toEqual({ state: "ready", role: "agents process" });
-    expect(statSync(at(home, "agents.sock")).mode & 0o777).toBe(0o600);
+    expect(statSync(at(home, "agents.sock")).mode & 0o077, "closed to other accounts").toBe(0);
     const asked = () => (existsSync(calls) ? readFileSync(calls, "utf8").split("\n") : []);
     await until("the look for the image", () =>
       asked().some((call) => call.startsWith("image inspect ")),

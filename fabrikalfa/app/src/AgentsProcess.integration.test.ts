@@ -619,41 +619,49 @@ it.live(
   90_000,
 );
 
-// Plant: with no row, take the branch's newest commit.
-it.live(
-  "C2 an agent starts on the commit its own session was asked for with, and where the project has no row for it, or cannot read it, nothing starts",
-  () =>
-    Effect.gen(function* () {
-      for (const fill of ["row", "none", "fault"] as const)
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const w = yield* world;
-            yield* w.store;
-            const agents = yield* w.open("agents", { fill });
-            const project = yield* w.open("project", { fill });
-            if (fill === "row") {
-              yield* w.prompted;
-              yield* w.answer;
-              yield* w.saves("the end", over);
-            }
-            // No row is a no, and final. What nobody could read says nothing, so its prompt waits.
-            if (fill === "none") yield* w.saves("the refusal", ({ answers }) => answers.length > 0);
-            if (fill !== "row") yield* looks;
-            yield* project.kill;
-            yield* agents.kill;
-            const [commit, ...more] = w.sessions();
-            expect(more).toEqual([]);
-            expect(commit).not.toBe(w.commitOf("main"));
-            expect({ fill, prompts: w.prompts(), heads: w.heads() }).toEqual({
-              fill,
-              prompts: fill === "row" ? 1 : 0,
-              heads: [fill === "row" ? commit : ""],
-            });
-            expect((yield* w.saved).answers).toEqual(
-              { row: ["ended"], none: ["refused"], fault: [] }[fill],
-            );
-          }),
-        );
-    }),
-  120_000,
-);
+// Plants: with no row, take the branch's newest commit; take what nobody could read for no row.
+for (const [fill, what, prompts, answers] of [
+  [
+    "row",
+    "starts on the commit its own session was asked for with, wherever the branch is",
+    1,
+    ["ended"],
+  ],
+  [
+    "none",
+    "does not start where the project has no row for its session, and its step hears a no",
+    0,
+    ["refused"],
+  ],
+  ["fault", "does not start while the project cannot read that row, and its prompt waits", 0, []],
+] as const)
+  it.live(
+    "C2 an agent " + what,
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        yield* w.store;
+        const agents = yield* w.open("agents", { fill });
+        const project = yield* w.open("project", { fill });
+        if (fill === "row") {
+          yield* w.prompted;
+          yield* w.answer;
+          yield* w.saves("the end", over);
+        } else {
+          yield* w.until("the home", () => w.heads().length > 0);
+          if (fill === "none") yield* w.saves("the refusal", (saved) => saved.answers.length > 0);
+          yield* looks;
+        }
+        yield* project.kill;
+        yield* agents.kill;
+        const [commit, ...more] = w.sessions();
+        expect(more).toEqual([]);
+        expect(commit).not.toBe(w.commitOf("main"));
+        expect({ prompts: w.prompts(), heads: w.heads() }).toEqual({
+          prompts,
+          heads: [fill === "row" ? commit : ""],
+        });
+        expect((yield* w.saved).answers).toEqual(answers);
+      }).pipe(Effect.scoped),
+    90_000,
+  );
