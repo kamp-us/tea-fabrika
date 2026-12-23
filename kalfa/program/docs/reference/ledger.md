@@ -181,8 +181,8 @@ what a program gets:
   the call that opened the registry.
 - **To read outputs from outside,** keep the `given` that `opened` was told, and pass `given: given(program)` in the source
   of `ProcessLedger.observation` or `ProcessLedger.publications`. The outputs then run with the answer of `contextOf`,
-  Effect's own settings and a scope that closes right after the read. They get no `Process`, journal or supervisor, so a
-  read starts, sends and writes nothing. Without `given` they run with the reader's services.
+  Effect's own settings and a scope that closes right after the read. They get no `Process`, journal or supervisor
+  from the runtime. A service that `contextOf` answers still does what it does. Without `given` they run with the reader's services.
 - **A check before a start,** `ProcessLedger.prepared`, looks for the declared needs in the caller's services, and the
   program's own code finds nothing else of the caller there.
 
