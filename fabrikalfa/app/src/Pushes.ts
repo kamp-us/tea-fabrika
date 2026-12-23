@@ -11,7 +11,15 @@ import * as check from "@kalfa/fabrika/work/check_push";
 import { Edit } from "@kalfa/fabrika/work/edit";
 import * as push from "@kalfa/fabrika/work/push";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
-import { answering, Pack, PackRefused, Publications, SendFailed, sentTo } from "@kalfa/os";
+import {
+  acceptedOn,
+  answering,
+  Pack,
+  PackRefused,
+  Publications,
+  SendFailed,
+  sentTo,
+} from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -73,6 +81,8 @@ const Row = Schema.TaggedUnion({
     on: Program.CommitId,
     commits: Schema.Array(Program.CommitId),
   },
+  /** Why nothing of an edit was sent. It is saved before `push` is told too, so nobody waits for an edit that was told already. */
+  stuck: { request: EntryId, why: push.Why },
   /** How it ended, once the records proved a report of it. */
   ended: {
     given: EntryId,
@@ -91,68 +101,55 @@ const Row = Schema.TaggedUnion({
 });
 type Row = typeof Row.Type;
 type Given = typeof Row.cases.given.Type;
+type Stuck = typeof Row.cases.stuck.Type;
 type Ended = typeof Row.cases.ended.Type;
 const decode = Schema.decodeUnknownResult(Row, strict);
 const stream = (project: string) => "pushes/" + project;
 const pushesIn = (tx: View, project: string) =>
   Result.gen(function* () {
     const given: Given[] = [];
+    const stuck = new Map<string, Stuck>();
     /** By the request it was given for: a push ends once. */
     const ended = new Map<string, Ended>();
     for (const { body } of yield* entriesOf(tx, stream(project))) {
       const row = yield* Result.mapError(decode(body), unavailable);
       if (Row.guards.given(row)) given.push(row);
+      else if (Row.guards.stuck(row)) stuck.set(row.request, row);
       else ended.set(row.given, row);
     }
-    return { given, ended };
+    return { given, stuck, ended };
   });
 const save = <R extends Row>(tx: Transaction, project: string, row: R) =>
   Result.map(
     tx.append(
       stream(project),
-      child(EntryName.make(row._tag), Row.guards.given(row) ? row.request : row.given),
+      child(EntryName.make(row._tag), Row.guards.ended(row) ? row.given : row.request),
       { type: row._tag, body: Schema.encodeSync(Row)(row) },
     ),
     () => row,
   );
 
-const Asking = Schema.Union([
-  Schema.TaggedStruct("propose", {
-    data: Schema.Struct({
-      job: Schema.String,
-      turn: Schema.String,
-      base: Program.CommitId,
-      commits: Schema.Array(Program.CommitId),
-    }),
-  }),
-  Schema.TaggedStruct("push", {
-    data: Schema.Struct({
-      job: Schema.String,
-      turn: Schema.String,
-      parent: Program.CommitId,
-      commits: Schema.Array(Program.CommitId),
-    }),
-  }),
-]);
-const readAsking = Schema.decodeUnknownOption(Asking);
-const Told = Row.cases.given.mapFields(({ job, turn, kind, on, commits }) => ({
-  job,
-  turn,
-  kind,
-  on,
-  commits,
-}));
-const isTold = Schema.toEquivalence(Told);
+/** What `push` is told by a saved row. */
+const outcomeOf = (row: Given | Stuck): push.Outcome => {
+  if (row._tag === "stuck") return { _tag: "stuck", why: row.why };
+  const { kind, job, turn, on, commits } = row;
+  return kind === "propose"
+    ? { _tag: "propose", job, turn, base: on, commits }
+    : { _tag: "push", job, turn, parent: on, commits };
+};
+const readAsking = Schema.decodeUnknownOption(
+  Schema.toCodecJson(
+    Schema.Union([
+      Schema.TaggedStruct("propose", { data: push.declaration.events.propose }),
+      Schema.TaggedStruct("push", { data: push.declaration.events.push }),
+    ]),
+  ),
+);
+const sameOutcome = Schema.toEquivalence(push.submitted.success);
 /** Whether a saved request says what `push` was told to send. */
 const isOf = (given: Given, message: Schema.Json) =>
-  Option.exists(readAsking(message), ({ _tag: kind, data }) =>
-    isTold(given, {
-      kind,
-      job: data.job,
-      turn: data.turn,
-      on: "base" in data ? data.base : data.parent,
-      commits: data.commits,
-    }),
+  Option.exists(readAsking(message), ({ _tag, data }) =>
+    sameOutcome({ _tag, ...data } as push.Outcome, outcomeOf(given)),
   );
 
 interface Installed {
@@ -176,7 +173,7 @@ const pushesOf = (
   script: Id,
 ) =>
   Result.gen(function* () {
-    const { given: all, ended } = yield* pushesIn(tx, project);
+    const { given: all, stuck, ended } = yield* pushesIn(tx, project);
     const given = all.filter((row) => row.script === script);
     const { sent } = sentTo(tx, writer);
     const mine = sent.filter(({ issuer }) => issuer === script);
@@ -204,6 +201,7 @@ const pushesOf = (
     const to = mine.at(-1)?.to;
     return {
       pushes,
+      stuck,
       publishes,
       /** All that this script's writer saved, also for a request that somebody else sent it. */
       written: publishes.filter(({ name, id }) => name === to?.name && id === to.id),
@@ -213,6 +211,10 @@ const readMail = Schema.decodeUnknownOption(ProcessLedger.Addressed);
 
 /** The rows cannot be read now, or not at all. A read that failed says nothing, so it is made again. */
 type Fault = Effect.Error<ReturnType<Transacting>> | TicketFailure;
+const isSendFailed = Schema.is(SendFailed);
+/** It is not the saved request, or this question has another answer already. No later look can change that. */
+const isFinal = (error: unknown) =>
+  isSendFailed(error) && (error.reason === "invalid" || error.reason === "conflict");
 type Transacting = ProjectHost["ledger"]["transaction"];
 interface Where {
   readonly project: Parameters<typeof Publications.publishes>[1]["project"];
@@ -220,32 +222,40 @@ interface Where {
 interface Asker {
   /** The step that asks. */
   readonly step: Id;
+  readonly process: typeof Process.Name.Type;
   readonly script: Id;
 }
 
-/** Which commits of a verified edit go out, and how. Nothing when an earlier push has no end yet. */
+/**
+ * Which commits of a verified edit go out, and how. Nothing while an earlier push has no end. The ids of the edits that came to this step first
+ * and were told nothing yet, when there are any: they go before this one, but for those that are `over`.
+ */
 const submitted = (
   tx: Transaction,
   options: Options & Where & { readonly writer: Loaded },
   { edit, check, id }: Submit,
-  { step, script }: Asker,
+  { step, process, script }: Asker,
+  over: readonly string[],
 ) =>
   Result.gen(function* () {
     const { project, tickets } = options;
     const request = EntryId.make(id);
-    const { pushes, written } = yield* pushesOf(tx, options, script);
-    const again = pushes.find(({ row }) => row.request === request);
-    if (again) return outcomeOf(again.row);
+    const { pushes, stuck: told, written } = yield* pushesOf(tx, options, script);
+    const saved = (of: string) => told.get(of) ?? pushes.find(({ row }) => row.request === of)?.row;
+    const again = saved(request);
+    if (again) return outcomeOf(again);
+    const stuck = (why: Stuck["why"]) =>
+      Result.map(save(tx, project, Row.cases.stuck.make({ request, why })), outcomeOf);
     const { asked, accepted, verified } = yield* editsIn(tx, project);
     const turn = asked.get(edit.request);
-    const saved = accepted.get(edit.request);
+    const kept = accepted.get(edit.request);
     const slot =
       turn && (yield* tickets.current(tx, { project, ticket: turn.ticket, work: "land" }));
     // The event says that the edit was checked. Only the row of that check proves it.
     if (
       !turn ||
-      !saved ||
-      !isSameEdit(saved, edit) ||
+      !kept ||
+      !isSameEdit(kept, edit) ||
       verified.get(check) !== edit.request ||
       !slot ||
       !Option.exists(
@@ -254,18 +264,27 @@ const submitted = (
       ) ||
       !(yield* isWithin(tx, turn.job, step))
     )
-      return stuck("edit");
+      return yield* stuck("edit");
     // One at a time, so the writer never has two requests at once. What a writer refused by itself has no row of its own, only our `ended`.
     if (
       pushes.some(({ end, send }) => !end && !send?.refused) ||
       written.some(({ answer }) => !answer)
     )
       return;
+    const older: Submit["id"][] = [];
+    for (const { id, body } of yield* entriesOf(tx, InboxLedger.streamOf(process))) {
+      if (id === request) break;
+      const isSubmit = Option.exists(readMail(body), ({ message }) =>
+        Option.isSome(readSubmit(message)),
+      );
+      if (isSubmit && !saved(id) && !over.includes(id)) older.push(Program.DeliveryId.make(id));
+    }
+    if (older.length) return { _tag: "after" as const, older };
     if (
       written.some(({ answer }) => answer?._tag === "moved") ||
       pushes.some(({ end }) => end?.end._tag === "moved")
     )
-      return stuck("moved");
+      return yield* stuck("moved");
     const landed = written.flatMap(({ commits }) =>
       commits.flatMap(({ accepted, commit }) => (commit ? [{ accepted, commit }] : [])),
     );
@@ -275,7 +294,7 @@ const submitted = (
       line.findLastIndex(({ commit }) => landed.some(({ accepted }) => accepted === commit)) + 1;
     const rest = line.slice(from).map(({ commit }) => commit);
     const opened = written.some(({ answer }) => answer?._tag === "pushed");
-    if (opened && rest.length === 0) return stuck("empty");
+    if (opened && rest.length === 0) return yield* stuck("empty");
     const given = Row.cases.given.make({
       request,
       script,
@@ -288,12 +307,6 @@ const submitted = (
     });
     return outcomeOf(yield* save(tx, project, given));
   });
-const stuck = (why: typeof push.Why.Type): push.Outcome => ({ _tag: "stuck", why });
-const outcomeOf = ({ kind, job, turn, on, commits }: Given): push.Outcome =>
-  kind === "propose"
-    ? { _tag: "propose", job, turn, base: on, commits }
-    : { _tag: "push", job, turn, parent: on, commits };
-
 type Pushes = Result.Result.Success<ReturnType<typeof pushesOf>>;
 type Publish = Pushes["publishes"][number];
 /** A push of this script with its record, or only the record of somebody else's. */
@@ -460,7 +473,7 @@ export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
     const serve = <I extends Submit | Question>(
       { name, version }: Installed,
       isSent: (message: Schema.Json, input: I) => boolean,
-      work: (input: I, asker: Asker) => Effect.Effect<object | undefined, Fault>,
+      work: (input: I, asker: Asker) => Effect.Effect<object | undefined, Fault | SendFailed>,
     ) => {
       const waiting = new Set<string>();
       const read = answering(ledger, { project, place: computer }, { name, version });
@@ -486,7 +499,7 @@ export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
             ({ original }) => original?.parent?.id,
           ),
         );
-        const reply = script && (yield* work(input, { step, script }));
+        const reply = script && (yield* work(input, { step, process, script }));
         if (!reply) return false;
         const original = yield* bind(name, version, id, message);
         return yield* original.answer(
@@ -500,13 +513,7 @@ export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
         waiting.add(key);
         yield* once(input).pipe(
           Effect.catch((error) =>
-            Effect.logWarning("push pending", error._tag).pipe(
-              // It is not the saved request, or this question has another answer already. No later look can change that.
-              Effect.as(
-                Schema.is(SendFailed)(error) &&
-                  (error.reason === "invalid" || error.reason === "conflict"),
-              ),
-            ),
+            Effect.logWarning("push pending", error._tag).pipe(Effect.as(isFinal(error))),
           ),
           // A defect, such as a row that does not read, must not end the work without a word.
           Effect.catchDefect(() =>
@@ -518,17 +525,32 @@ export const installPushes = Effect.fn("fabrikalfa.pushes.install")(function* (
         );
       });
     };
+    const open = acceptedOn(ledger, pushing);
+    const read = answering(ledger, { project, place: computer }, pushing);
+    /** Whether this step will tell nothing of an edit: it set it aside, or the one who sent it may not be told. To wait for that has no end. */
+    const isOver = Effect.fnUntraced(
+      function* (id: Submit["id"]) {
+        const all = yield* open((message) => Option.isSome(readSubmit(message)));
+        if (!all.some((one) => one.id === id)) return true;
+        return (yield* read(id))._tag !== "Live";
+      },
+      Effect.catchIf(isFinal, () => Effect.succeed(true)),
+    );
     const submitting = serve<Submit>(
       pushing,
       (message, { edit, check }) =>
         Option.exists(readSubmit(message), (sent) =>
           sameSubmit(sent, { _tag: "submit", data: { edit, check } }),
         ),
-      (input, asker) =>
-        Effect.map(
-          on((tx) => submitted(tx, options, input, asker)),
-          (outcome) => outcome && { _tag: "@submitted", data: Tool.succeed(input.token, outcome) },
-        ),
+      Effect.fnUntraced(function* (input: Submit, asker: Asker) {
+        const look = (over: readonly string[]) =>
+          on((tx) => submitted(tx, options, input, asker, over));
+        let outcome = yield* look([]);
+        if (outcome?._tag === "after")
+          outcome = yield* look(yield* Effect.filter(outcome.older, isOver));
+        if (!outcome || outcome._tag === "after") return;
+        return { _tag: "@submitted", data: Tool.succeed(input.token, outcome) };
+      }),
     );
     const looking = serve<Question>(
       checking,
