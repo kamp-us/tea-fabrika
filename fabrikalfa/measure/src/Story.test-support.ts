@@ -15,7 +15,7 @@ import {
   type Ticket,
 } from "./Snapshot.ts";
 
-export const START = DateTime.makeUnsafe("2026-12-22T08:00:00Z");
+const START = DateTime.makeUnsafe("2026-12-22T08:00:00Z");
 
 /** The time this many seconds after `START`. */
 export const at = (seconds: number): DateTime.Utc => DateTime.add(START, { seconds });
@@ -51,7 +51,7 @@ interface TryTold {
   readonly ended: Ending;
 }
 
-export interface Told {
+interface Told {
   readonly events: ReadonlyArray<Event>;
   readonly ran: ReadonlyArray<{ readonly from: DateTime.Utc; readonly to: DateTime.Utc }>;
   /** Seconds in each part. */

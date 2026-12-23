@@ -193,7 +193,7 @@ const presenter = CliOutput.layerPresenter({
   present: (event) =>
     event._tag === "InvalidInvocation"
       ? Console.error(
-          `${event.errors.map(({ message }) => message).join(" ")} Run \`pnpm measure delivery --help\` for the flags.`,
+          `${event.errors.map(({ message }) => `${message}.`).join(" ")} Run \`pnpm measure delivery --help\` for the flags.`,
         )
       : CliOutput.defaultPresenter.present(event),
 });

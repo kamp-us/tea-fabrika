@@ -9,6 +9,7 @@ import { type JobGraph, waitedOn } from "./Jobs.ts";
 import {
   type Answered,
   type Check,
+  type Checked,
   type Ending,
   type Event,
   type Known,
@@ -569,31 +570,73 @@ const eventsOf = ({ comments, timelineItems }: MergedNode): Merged["events"] => 
   ]);
 };
 
-/** When a required check of any commit had not finished. One that never finished ran until the merge. */
+type Ran = Checked["ran"];
+
+/** When a required check of any of these commits had not finished. One that never finished ran until the merge. */
+const ranOf = (
+  commits: ReadonlyArray<typeof CommitNode.Type>,
+  required: ReadonlyArray<string>,
+  mergedAt: Time,
+): Known<Ran> => {
+  const lists = commits.flatMap(({ commit: { statusCheckRollup } }) =>
+    statusCheckRollup === null ? [] : [statusCheckRollup.contexts],
+  );
+  return lists.every(whole)
+    ? known(
+        lists
+          .flatMap(({ nodes }) => nodes)
+          .flatMap((node) =>
+            node.__typename === "CheckRun" && required.includes(node.name)
+              ? [{ from: node.checkSuite.createdAt, to: node.completedAt ?? mergedAt }]
+              : [],
+          ),
+      )
+    : unknown("GitHub cut the list of checks short");
+};
+
 const checkedOf = (
   { commits, mergedAt }: MergedNode,
   required: ReadonlyArray<string>,
 ): Merged["checked"] => {
-  const lists = commits.nodes.flatMap(({ commit: { statusCheckRollup } }) =>
-    statusCheckRollup === null ? [] : [statusCheckRollup.contexts],
-  );
-  if (!lists.every(whole)) {
-    return unknown("GitHub cut the list of checks short");
-  }
-  const ran = lists
-    .flatMap(({ nodes }) => nodes)
-    .flatMap((node) =>
-      node.__typename === "CheckRun" && required.includes(node.name)
-        ? [{ from: node.checkSuite.createdAt, to: node.completedAt ?? mergedAt }]
-        : [],
-    );
-  return known({
-    seenFrom: whole(commits)
-      ? Option.none()
-      : Option.some(ran.reduce((least, { from }) => DateTime.min(least, from), mergedAt)),
-    ran,
-  });
+  const ran = ranOf(commits.nodes, required, mergedAt);
+  return ran._tag === "Unknown"
+    ? ran
+    : known({
+        seenFrom: whole(commits)
+          ? Option.none()
+          : Option.some(ran.value.reduce((least, { from }) => DateTime.min(least, from), mergedAt)),
+        ran: ran.value,
+      });
 };
+
+/**
+ * One page of a merged pull request's commits, the newest page first: for each, when its required checks had not
+ * finished.
+ */
+export const commitsPage = Effect.fnUntraced(function* (
+  repository: string,
+  { number, mergedAt }: Merged,
+  required: ReadonlyArray<string>,
+  before: Option.Option<string>,
+): Effect.fn.Return<Page<Known<Ran>>, Refused, GitHub.GitHub> {
+  const { owner, repo } = split(repository);
+  const answer = yield* inOurWords(
+    GitHub.call(CommitsOfOne, {
+      owner,
+      name: repo,
+      number,
+      before: Option.getOrNull(before),
+    }),
+  );
+  const { totalCount, pageInfo, nodes } = answer.repository.pullRequest.commits;
+  return {
+    points: answer.rateLimit.cost,
+    left: answer.rateLimit.remaining,
+    total: totalCount,
+    next: pageInfo.hasPreviousPage ? Option.fromNullOr(pageInfo.startCursor) : Option.none(),
+    items: nodes.map((node) => ranOf([node], required, mergedAt)),
+  };
+});
 
 /** The queue build of the commit that landed. */
 const buildOf = ({ mergeCommit }: MergedNode, graph: Known<JobGraph>): Merged["build"] => {
@@ -634,7 +677,7 @@ const buildOf = ({ mergeCommit }: MergedNode, graph: Known<JobGraph>): Merged["b
 };
 
 /** What a merged page needs besides its place: the names main requires, and the jobs of the queue build. */
-export interface Names {
+interface Names {
   readonly required: ReadonlyArray<string>;
   readonly graph: Known<JobGraph>;
 }

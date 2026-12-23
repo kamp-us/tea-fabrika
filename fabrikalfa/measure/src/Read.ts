@@ -11,6 +11,7 @@
 import { DateTime, Effect, Option, Result } from "effect";
 
 import {
+  commitsPage,
   type From,
   type GitHubService,
   mergedPage,
@@ -21,7 +22,15 @@ import {
   requiredChecks,
 } from "./GitHub.ts";
 import type { JobGraph } from "./Jobs.ts";
-import type { Known, Merged, Saved, Snapshot, Try } from "./Snapshot.ts";
+import {
+  type Checked,
+  type Known,
+  known,
+  type Merged,
+  type Saved,
+  type Snapshot,
+  type Try,
+} from "./Snapshot.ts";
 import { resolve, type Window } from "./Window.ts";
 
 /** What one read may cost, and how much it keeps. Lengths of time are in milliseconds. */
@@ -33,7 +42,7 @@ export interface Limits {
   readonly keep: number;
 }
 
-export interface Reading<E, R> {
+interface Reading<E, R> {
   readonly repository: string;
   readonly window: Window;
   readonly limits: Limits;
@@ -51,6 +60,8 @@ const LONGEST_GAP = 7 * DAY;
 /** GitHub fails a larger page of merged pull requests with all their jobs. */
 const PAGE = 25;
 const SMALL_PAGE = 12;
+
+const SHORT = "GitHub gave a shorter list than it counted.";
 
 const millis = DateTime.toEpochMillis;
 const stop = (why: string) => Effect.fail(new Refused({ why, tooLarge: false }));
@@ -165,12 +176,53 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
       }
       counted = list === "moves" ? got.total : Math.max(counted, got.total);
       if (Option.isNone(got.next)) {
-        return items.size < counted
-          ? yield* stop("GitHub gave a shorter list than it counted.")
-          : [...items.values()];
+        return items.size < counted ? yield* stop(SHORT) : [...items.values()];
       }
       after = got.next;
     }
+  });
+
+  /**
+   * The list gives a pull request's newest commits. One that was reviewed before the first of their builds needs the
+   * older ones too, or its parts stay unknown. They are few, and one costs a point for 100 commits.
+   */
+  const withOlderCommits = Effect.fnUntraced(function* (
+    merged: Merged,
+    required: ReadonlyArray<string>,
+  ) {
+    const { checked, events } = merged;
+    const seenFrom = checked._tag === "Known" ? checked.value.seenFrom : Option.none();
+    const needed =
+      events._tag === "Known" &&
+      Option.exists(seenFrom, (seen) =>
+        events.value.some(
+          (event) =>
+            event._tag === "Answered" &&
+            event.says === "merge-ready" &&
+            millis(event.at) < millis(seen),
+        ),
+      );
+    if (!needed) {
+      return merged;
+    }
+    let commits: ReadonlyArray<Known<Checked["ran"]>> = [];
+    let counted = 0;
+    let before = Option.none<string>();
+    while (true) {
+      const got = yield* pay(commitsPage(repository, merged, required, before));
+      commits = [...got.items, ...commits];
+      counted = Math.max(counted, got.total);
+      if (Option.isNone(got.next)) {
+        break;
+      }
+      before = got.next;
+    }
+    if (commits.length < counted) {
+      return yield* stop(SHORT);
+    }
+    const cut = commits.find((each) => each._tag === "Unknown");
+    const ran = commits.flatMap((each) => (each._tag === "Known" ? each.value : []));
+    return { ...merged, checked: cut ?? known({ seenFrom: Option.none(), ran }) };
   });
 
   /** The merges of a stretch, a day at a time: GitHub's search gives no more than 1,000. */
@@ -191,7 +243,7 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
         )),
       );
     }
-    return found;
+    return yield* Effect.forEach(found, (each) => withOlderCommits(each, required));
   });
 
   const joined = (old: ReadonlyArray<Merged>, fresh: ReadonlyArray<Merged>, from: number) =>

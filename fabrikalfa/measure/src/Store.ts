@@ -4,7 +4,7 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { Saved } from "./Snapshot.ts";
 
 /** Why the file could not be read or written. It names the file and none of what is in it. */
-export class StoreError extends Schema.TaggedError<StoreError>()("StoreError", {
+class StoreError extends Schema.TaggedError<StoreError>()("StoreError", {
   message: Schema.String,
 }) {}
 
