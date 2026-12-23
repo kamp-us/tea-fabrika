@@ -884,7 +884,7 @@ it("W6 each input that can buy a paid turn says so, and no other", () => {
       ([name, { actions }]) => (actions.includes("turn") ? [path + " " + name] : []),
     ),
   );
-  expect(paid.toSorted()).toEqual(["work/edit write", "work/plan_work prepare"]);
+  expect(paid.toSorted()).toEqual(["review check", "work/edit write", "work/plan_work prepare"]);
 });
 /** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
 const unseen = [
