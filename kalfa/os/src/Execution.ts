@@ -39,6 +39,7 @@ import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
 import { endsWait } from "./ScriptRunner.ts";
+import type { Launch } from "./ScriptRunner.ts";
 import {
   authenticate,
   canonical,
@@ -141,6 +142,8 @@ export function standaloneDoors() {
 export type Standing = "may" | "waits" | "no";
 /** What the project's start file and its reviewed rows let a process do with nobody behind it. Only startup can answer. */
 export interface Starts {
+  /** The launch of this process, when the installed program that it runs is a script. None for any other, whatever its arguments are. */
+  readonly script: (tx: Transaction, job: Job) => typeof Launch.Type | undefined;
   /** Whether it may act as the project: a line of the start file started it, or a script that may act so has it as its own step. */
   readonly acts: (tx: Transaction, job: Job) => Standing;
   /** Whether it may start this child: only a script that may act as the project starts anything, and only its own steps. */

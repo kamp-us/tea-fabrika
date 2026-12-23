@@ -545,6 +545,7 @@ it.effect.prop(
         undefined,
         {
           acts: (_tx, job) => (draw.order && job.id === to.id ? "may" : "no"),
+          script: () => undefined,
           begins: () => "no",
           line: () => undefined,
         },

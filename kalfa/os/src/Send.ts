@@ -366,9 +366,9 @@ function decide(
     const flow = resolve(tx, Process.Name.make(parent.process)).holder;
     if (
       flow?.id !== send.issuer ||
-      // A start line's script is a root process. Its launch says it is a script.
+      // A start line's script is a root process, so its installed program says that it is a script.
       (flow.role !== "flow" &&
-        Option.getOrUndefined(launchOf(flow.args))?.registration !== flow.program) ||
+        !rooms?.project()?.starts.script(tx, { name: flow.process, id: flow.id })) ||
       flow.room !== to.room ||
       flow.place !== to.computer
     )
@@ -560,7 +560,7 @@ export function commands(
       const sender = (tx: Transaction) => {
         const name = origin ?? scriptOf(tx, target);
         const start = name && resolve(tx, name, issuer).original;
-        return own && name && start && programOf(start.program) === program?.id
+        return own && name && start
           ? { room: start.room, acts: own.starts.acts(tx, { name, id: issuer }) }
           : { acts: "no" as const };
       };
@@ -949,12 +949,12 @@ export function commands(
     "_tag" in from ? undefined : SendDoor.bound(project, home, from);
   const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room, job) => {
     if (byProject(metadata)) {
-      if (rooms?.project()?.starts.acts(tx, job) !== "may") return false;
-      const { original } = resolve(tx, job.name, job.id);
-      const launch = Option.getOrUndefined(launchOf(original?.args));
-      // The line, or the script that started it, gave it these processes to use.
-      const lent = launch?.borrowed.map((b) => (b._tag === "process" ? b.to.room : undefined));
-      return room === original?.room || !!lent?.includes(room);
+      const starts = rooms?.project()?.starts;
+      if (starts?.acts(tx, job) !== "may") return false;
+      if (room === resolve(tx, job.name, job.id).original?.room) return true;
+      // The line, or the script that started it, gave a script these processes to use.
+      const lent = starts.script(tx, job)?.borrowed;
+      return !!lent?.some((b) => b._tag === "process" && b.to.room === room);
     }
     const chain = chainOf(metadata);
     return (

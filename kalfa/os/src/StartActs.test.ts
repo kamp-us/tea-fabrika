@@ -399,6 +399,7 @@ it.effect(
           undefined,
           {
             acts: () => (line ? "may" : "no"),
+            script: () => undefined,
             begins: () => "no",
             line: () => undefined,
           },

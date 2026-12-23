@@ -21,7 +21,8 @@ import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Standing, type Starts } from "./Execution.ts";
 import { programRights, type ProgramRights } from "./ProgramRights.ts";
-import { childName, launchOf, onlyStarts } from "./ScriptRunner.ts";
+import { scriptStart } from "./Script.ts";
+import { childName, type Launch, launchOf, onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
   type Choice,
@@ -241,17 +242,32 @@ function lineOf(tx: Transaction, host: Host, { name, id }: Job): Choice | undefi
 const runs = (host: Host, c: { readonly program: string; readonly version?: string }) =>
   entriesOf(host).find((e) => e.source.registration === c.program && e.version === c.version) ??
   host.installation.entries.get(c.program);
+/** The programs a process may run: the installed ones, and the ones an open host still holds. */
+type Catalog = Pick<ReturnType<typeof installed>, "resolve">;
 /**
- * Whether this start is a script's own step, by the launch that only a script has: under the name the script gives that step, and of the
- * program its launch names.
+ * What a process is, by the installed program that runs it: a script, with the launch it was started with, or a native program. `gone`: a
+ * launch started it and its version is not here, so nobody can say, and no other version speaks for it. A launch alone gives no right.
  */
-function isStep(script: ProcessLedger.Starting, child: ProcessLedger.Starting) {
-  const launch = Option.getOrUndefined(launchOf(script.args));
+function kindOf(
+  catalog: Catalog,
+  start: ProcessLedger.Starting,
+): typeof Launch.Type | "native" | "gone" {
+  const program = catalog.resolve(start);
+  const launch = Option.getOrUndefined(launchOf(start.args));
+  if (!launch || (program && !scriptStart(program))) return "native";
+  return program ? launch : "gone";
+}
+/** Whether this start is the script's own step: under the name the script gives that step, and of the program its launch names. */
+function isStep(
+  script: ProcessLedger.Starting,
+  { owned }: typeof Launch.Type,
+  child: ProcessLedger.Starting,
+) {
   return (
     child.parent?.id === script.id &&
     child.parent.process === script.process &&
     child.room === script.room &&
-    !!launch?.owned.some(
+    owned.some(
       ({ path, registration, version }) =>
         path.length === 1 &&
         child.process === childName(script.id, path[0]!) &&
@@ -261,36 +277,50 @@ function isStep(script: ProcessLedger.Starting, child: ProcessLedger.Starting) {
   );
 }
 /** What a process may do when only the project stands behind it. Only this function says so. */
-function standing(tx: Transaction, host: Host, job: Job): Standing {
+function standing(tx: Transaction, host: Host, catalog: Catalog, job: Job): Standing {
   const holder = holding(tx, job);
   if (!holder) return "no";
   const line = lineOf(tx, host, job);
-  // The version a line's process runs now says what its start asks for, also after a switch.
-  const entry = runs(host, line ?? holder);
+  // The version a line's process runs now says what it is and what its start asks for, also after a switch.
+  const now = line ? { ...holder, version: line.version } : holder;
+  const kind = kindOf(catalog, now);
   // A script acts only while its own row is there, whoever started it.
-  const own = !entry?.plan || host.rights.drives(entry.source.registration) ? "may" : "waits";
-  if (line) return granting(tx, host, entry) ? own : "no";
+  const own = kind === "native" || (kind !== "gone" && host.rights.drives(now.program));
+  if (line) return own && granting(tx, host, runs(host, line)) ? "may" : "waits";
   const { parent } = holder;
   if (!parent?.id) return "no";
   const above = { name: Process.Name.make(parent.process), id: parent.id };
   const script = holding(tx, above);
-  if (!script || !isStep(script, holder)) return "no";
-  const theirs = standing(tx, host, above);
-  return theirs === "may" ? own : theirs;
+  const launch = script && kindOf(catalog, script);
+  if (!launch || launch === "native") return "no";
+  if (launch === "gone") return "waits";
+  if (!isStep(script, launch, holder)) return "no";
+  const theirs = standing(tx, host, catalog, above);
+  return theirs === "may" && !own ? "waits" : theirs;
 }
-const startsOf = (host: Host): Starts => ({
-  acts: (tx, job) => standing(tx, host, job),
-  begins: (tx, job, child) => {
-    const script = holding(tx, job);
-    return script && isStep(script, child) ? standing(tx, host, job) : "no";
-  },
-  line: (tx, job) => {
-    if (!holding(tx, job) || !lineOf(tx, host, job)) return undefined;
-    const row = tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id));
-    const { identity, writer } = Option.getOrThrow(row).metadata;
-    return { identity: identity!, writer: writer! };
-  },
-});
+const startsOf = (host: Host, catalog: Catalog): Starts => {
+  const script: Starts["script"] = (tx, job) => {
+    const start = holding(tx, job);
+    const kind = start && kindOf(catalog, start);
+    return typeof kind === "object" ? kind : undefined;
+  };
+  return {
+    script,
+    acts: (tx, job) => standing(tx, host, catalog, job),
+    begins: (tx, job, child) => {
+      const [start, launch] = [holding(tx, job), script(tx, job)];
+      return start && launch && isStep(start, launch, child)
+        ? standing(tx, host, catalog, job)
+        : "no";
+    },
+    line: (tx, job) => {
+      if (!holding(tx, job) || !lineOf(tx, host, job)) return undefined;
+      const row = tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id));
+      const { identity, writer } = Option.getOrThrow(row).metadata;
+      return { identity: identity!, writer: writer! };
+    },
+  };
+};
 function gate(
   tx: Transaction,
   host: Host,
@@ -674,7 +704,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     }
     return new Set(saved.actual.keys());
   });
-  const starts = startsOf(host);
+  const starts = startsOf(host, catalog);
   // The startup history checks every selection on each confirmed name. A lost
   // startup stream must not let recovery accept an otherwise orphaned selection.
   const changed = yield* catalog.load(ledger).pipe(Effect.mapError(history));
