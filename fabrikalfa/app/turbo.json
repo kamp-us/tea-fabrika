@@ -3,7 +3,11 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.kalfa/kalfa.toml",
+        "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch"
+      ]
     }
   }
 }

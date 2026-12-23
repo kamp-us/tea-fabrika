@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Result, Schema } from "effect";
 
 import { roomsOf } from "./Continuity.ts";
-import { access } from "./Read.ts";
+import { access, agentRoom } from "./Read.ts";
 import { fingerprint, type Mention } from "./RoutingLedger.ts";
 import { current as isLive, failure, stamp } from "./Send.ts";
 import { members as membersOf, rows, strict } from "./TreeLedger.ts";
@@ -123,10 +123,7 @@ function agentScope(
   if (!agent || !Sender.guards.agent(agent) || agent.id !== id || nameOf(agent) !== start.process)
     throw new Error("wrong agent");
   const { view } = Result.getOrThrow(access(tx, project, [agent]));
-  const own = ["users", agent.actsFor, "agents", agent.name].reduce<string | undefined>(
-    (at, name, index) => (index === 0 ? name : at && view.rooms.get(at)?.entries.get(name)?.id),
-    undefined,
-  );
+  const own = agentRoom(view, agent.actsFor, agent.name);
   if (!own) throw new Error("wrong agent room");
   return { _tag: "agent" as const, agent, room: RoomId.make(own), requires: [] };
 }

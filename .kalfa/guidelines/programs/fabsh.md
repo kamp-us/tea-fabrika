@@ -55,12 +55,14 @@ gives each program's inputs, results, access and cost. Landing has three direct 
   the ticket, keeps any assignee, reads the linked change and checks for a fitting plan if there is no change.
   It may ask its planner to prepare one. It forwards planning questions through `answer`. An open change goes
   to observation, and a queued or merged change goes to delivery. A closed change without a merge stops.
-- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/build_change.fab) waits
-  for a checked `write` or a valid `fix`. Its line `from . use edit, verify, push` imports the three TypeScript
-  programs beside it in `work/`: [`edit.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/edit.fab.ts)
-  edits the files, [`verify.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/verify.fab.ts)
-  checks the result, and [`push.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/push.fab.ts)
-  requests a verified push. A fix goes through all three too, so every requested push has checked contents.
+- [`build_change`](../../packs/fabrika/work/build_change.fab) waits for a checked `write` or a valid `fix`. Its line
+  `from . use edit, verify, push, check_push` imports the four TypeScript programs beside it in `work/`, and it starts
+  a [`changerequest`](../../packs/fabrika/changerequest.fab.ts) of its own.
+  [`edit.fab.ts`](../../packs/fabrika/work/edit.fab.ts) edits the files,
+  [`verify.fab.ts`](../../packs/fabrika/work/verify.fab.ts) checks the result,
+  [`push.fab.ts`](../../packs/fabrika/work/push.fab.ts) picks the commits that are not on the branch yet,
+  `changerequest` publishes them, and [`check_push.fab.ts`](../../packs/fabrika/work/check_push.fab.ts) says `pushed`
+  only when the project's own records agree. A fix goes the same way, so every `pushed` is a checked push.
 - [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/finish_change.fab) checks a
   new push by requesting CI directly. For an open change it observes existing checks and requests a new check
   only if observation confirms `unchecked`. For a queued or merged change it follows existing delivery.
@@ -457,7 +459,7 @@ including `help` and `deps`, as well as the scripts it inspects.
   filled when a job starts. `help --process @land` assumes a process named `land` is running. To inspect the running process
   named `t7` above, use `help --process @t7`.
 - `deps --program land` shows who uses what and where each limit comes from. The path
-  `land → work/build_change → work/push → changerequest` traces those uses to the review watch. A new run on the same open pull
+  `land → work/build_change → changerequest` traces those uses to the review watch. A new run on the same open pull
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.

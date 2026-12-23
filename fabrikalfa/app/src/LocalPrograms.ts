@@ -48,7 +48,7 @@ const installing = Effect.fnUntraced(function* (
     ...values
   } = yield* group.pipe(Effect.provide(SettingGroup.layer(group, file)));
   const look = yield* queueGroup.pipe(Effect.provide(SettingGroup.layer(queueGroup, file)));
-  const { repository } = place;
+  const { repository, target } = place;
   const changing = { repository, relationships, poll: duration(look.pollInterval) };
   const hosts = yield* Layer.build(projectHosts(place));
   const four = yield* Effect.gen(function* () {
@@ -60,7 +60,7 @@ const installing = Effect.fnUntraced(function* (
       duration(pollInterval),
       why,
     );
-    const changes = yield* installChanges(pack, changing).pipe(
+    const changes = yield* installChanges(pack, { ...changing, target }).pipe(
       Effect.provideService(AcceptedEdits, acceptedEdits),
     );
     const delivery = yield* installDelivery(pack, { ...changing, ci: paths });
