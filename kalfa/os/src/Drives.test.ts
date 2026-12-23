@@ -1,0 +1,506 @@
+// The laws of ticket 4444: a script that the start file starts begins its steps by itself, by a row of the permission list.
+// What a law expects comes from a small table here, never from the product's own reading of the rows.
+import { createHash } from "node:crypto";
+
+import { expect, it } from "@effect/vitest";
+import { CommitId } from "@kalfa/git/CommitId";
+import { EntryId, Ledger, type NewEntry } from "@kalfa/ledger";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Context, Effect, Exit, Option, Result, Schema } from "effect";
+
+import { Reader } from "./Access.ts";
+import { readAccess } from "./AccessFile.ts";
+import {
+  type Crash,
+  driver,
+  type Job,
+  lab,
+  missingRow,
+  nameOf,
+  packed,
+  type Row,
+  stampOf,
+} from "./Drives.test-support.ts";
+import { guardFor } from "./Execution.ts";
+import { draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 120_000 };
+const oneOf = <const A extends readonly (string | boolean)[]>(values: A) =>
+  Arbitrary.schema(Schema.Literals(values));
+const row = [driver("drive")];
+const program = (name: string) => ({ _tag: "program", id: "sample/" + name });
+
+/** Every write between a start line and the first event that its script passes on, in order. */
+const points = {
+  "the timer": (stream: string, text: string) =>
+    stream.startsWith("journal/job#") && text.includes('"init_ok"'),
+  "the timer's own step": (stream: string, text: string) =>
+    stream.startsWith("journal/job#") && text.includes('"_tag":"fired"'),
+  "the claim of the first step": (stream: string, text: string, entry: NewEntry) =>
+    stream.startsWith("processes/flow/") &&
+    entry.type === "starting" &&
+    text.includes('"process":"job"') &&
+    text.includes(packed + "source"),
+  "the claim of the second step": (stream: string, text: string, entry: NewEntry) =>
+    stream.startsWith("processes/flow/") &&
+    entry.type === "starting" &&
+    text.includes('"process":"job"') &&
+    text.includes(packed + "sink"),
+  "the script's own saved answer": (stream: string, text: string) =>
+    stream.startsWith("journal/job#") && text.includes('"_tag":"answered"'),
+  "the end of its first turn": (stream: string, text: string) =>
+    stream.startsWith("journal/job#") && text.includes('"step_ok"'),
+  "the start message's receipt": (stream: string, text: string) =>
+    stream === "os/sends" && text.includes('"start-0'),
+  "the event": (stream: string, text: string) =>
+    stream.startsWith("journal/flow/") && text.includes('"made"'),
+  "the event's receipt": (stream: string) => stream === "os/sends",
+} as const;
+type Point = keyof typeof points;
+const pointNames = Object.keys(points) as [Point, ...Point[]];
+const crashAt = (point: Point, saved: boolean): Crash => ({
+  saved,
+  at: (stream, entry) => points[point](stream, JSON.stringify(entry.body), entry),
+});
+type Lab = Effect.Success<ReturnType<typeof lab>>;
+const count = (rows: readonly { readonly text: string }[], part: string) =>
+  rows.filter(({ text }) => text.includes(part)).length;
+/** The process of the only line of that name. */
+const jobOf = Effect.fnUntraced(function* (f: Lab, name = "job") {
+  const starts = yield* f.startsOf(name);
+  expect(starts, name + " is started once").toHaveLength(1);
+  const { id } = Schema.decodeUnknownSync(ProcessLedger.Starting, { onExcessProperty: "ignore" })(
+    starts[0]!.body,
+  );
+  return { name: nameOf(name), id } satisfies Job;
+});
+/** One start of each step, one start message to the first, and its event passed on once. */
+const begunOnce = Effect.fnUntraced(function* (f: Lab, why: string) {
+  const job = yield* jobOf(f);
+  const [a, b] = [yield* f.stepOf(job.id, 0), yield* f.stepOf(job.id, 1)];
+  expect(yield* f.startsOf(a.name), why).toHaveLength(1);
+  expect(yield* f.startsOf(b.name), why).toHaveLength(1);
+  expect(count(yield* f.inbox(a.name), '"@wake"'), why).toBe(1);
+  expect(count(yield* f.inbox(b.name), '"take"'), why).toBe(1);
+  expect(new Set(f.taken.map(({ id, n }) => id + " " + n)), why).toEqual(new Set([b.id + " 1"]));
+  return { job, a, b };
+});
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const line = (f: Lab, request = "first") => f.file(request, ["summon drive as job"]);
+
+it.effect.each(pointNames.flatMap((point) => [false, true].map((saved) => ({ point, saved }))))(
+  "R3 scenario: a host that dies at $point (saved: $saved), and then once more anywhere, starts each step once and passes its event on once",
+  ({ point, saved }) =>
+    Effect.gen(function* () {
+      let deaths = 0;
+      for (const [at, next] of [undefined, ...pointNames].entries()) {
+        const f = yield* lab({ id: at + 1, word: at, order: saved });
+        const first = yield* f.life(row, (p) => p.deploy(line(f)), crashAt(point, saved));
+        expect(first.died, "the first host reaches " + point).toBe(true);
+        if (next) {
+          const second = yield* f.life(row, (p) => p.deploy(line(f)), crashAt(next, at % 2 === 0));
+          if (second.died) deaths++;
+        }
+        const last = yield* f.life(row, (p) => p.deploy(line(f)));
+        expect(last.died).toBe(false);
+        yield* begunOnce(f, `${point}, then ${next}`);
+      }
+      // The points after this one are all still to come for the second host, but for a write that only a new start makes.
+      expect(deaths).toBeGreaterThan(0);
+    }).pipe(Effect.scoped),
+  { timeout: 300_000 },
+);
+
+const linesOf = {
+  drive: { name: "one", needs: ["drive"] },
+  other: { name: "two", needs: ["other"] },
+  outer: { name: "three", needs: ["outer", "drive"] },
+} as const;
+const three = ["drive", "other", "outer"] as const;
+
+it.effect.prop(
+  "R2 property: a line starts exactly when every row its script needs is there, and one that lacks a row is told each of them, saves nothing, and starts once the rows are there",
+  { ...draws, among: Arbitrary.schema(Schema.Tuple([Schema.Boolean, Schema.Boolean])) },
+  ({ among, ...draw }) =>
+    Effect.gen(function* () {
+      const classes = new Set<string>();
+      // Every way to have or lack the row of the called script, with the two others drawn.
+      for (const drives of [false, true]) {
+        const f = yield* lab(draw, three);
+        const has = { drive: drives, other: among[0], outer: among[1] };
+        const rows = three.filter((name) => has[name]).map(driver);
+        const source = [
+          ...three.map((name) => `summon ${name} as ${linesOf[name].name}`),
+          "summon sink as plain",
+        ];
+        const { value } = yield* f.life(rows, (p) => p.deploy(f.file("first", source)));
+        const reports = new Map(Option.getOrThrow(value).map((r) => [r.name, r]));
+        expect(reports.get(nameOf("plain"))?.status).toBe("started");
+        for (const script of three) {
+          const { name, needs } = linesOf[script];
+          const lacks = needs.filter((need) => !has[need]);
+          classes.add(script + " lacks " + lacks.length);
+          const report = reports.get(nameOf(name));
+          expect(report?.status, name).toBe(lacks.length ? "refused" : "started");
+          if (!lacks.length) continue;
+          expect(report).toMatchObject({ reason: lacks.map(missingRow).join(" ") });
+          expect(yield* f.rowsOf("processes/" + name)).toEqual([]);
+          const book = (yield* f.rowsOf("os/startup")).map(({ body }) => JSON.stringify(body));
+          expect(
+            book.filter(
+              (text) => text.includes('"requested"') && text.includes(`"name":"${name}"`),
+            ),
+          ).toEqual([]);
+        }
+        const again = yield* f.life(three.map(driver), (p) => p.deploy(f.file("second", source)));
+        for (const { name, status } of Option.getOrThrow(again.value))
+          expect(["started", "running"], String(name)).toContain(status);
+        for (const script of three) {
+          const job = yield* jobOf(f, linesOf[script].name);
+          expect(yield* f.startsOf((yield* f.stepOf(job.id, 0)).name)).toHaveLength(1);
+        }
+      }
+      expect(classes).toContain("outer lacks " + (among[1] ? 0 : 1));
+      expect(classes).toContain("outer lacks " + (among[1] ? 1 : 2));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "R4 scenario: with nobody present, a start line's script begins its step under the project's stamp, keeps it over three opens, and nobody sends it a start message",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 1, word: 2, order: false }, ["still"]);
+      const ids: Array<readonly [Job, Job]> = [];
+      for (const open of ["first", "second", "third"]) {
+        yield* f.life([driver("still")], (p) => p.deploy(f.file(open, ["summon still as job"])));
+        const job = yield* jobOf(f);
+        ids.push([job, yield* f.stepOf(job.id, 0)]);
+      }
+      expect(ids).toEqual([ids[0], ids[0], ids[0]]);
+      const [start] = yield* f.startsOf(ids[0]![1].name);
+      expect(start!.metadata.initiator).toMatchObject(stampOf(f.project));
+      expect(yield* f.inbox("job")).toEqual([]);
+      expect(yield* f.sends).toEqual([]);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it.effect.prop(
+  "R5 property: what a person starts or sends acts as that person with and without the row, and only the start line's script acts as its program",
+  { ...draws, by: oneOf([true, false]) },
+  ({ by, ...draw }) =>
+    Effect.gen(function* () {
+      const person = { _tag: "human", id: "b" + draw.word };
+      for (const granted of [by, !by]) {
+        const f = yield* lab(draw);
+        const rows = granted ? row : [];
+        yield* f.life(rows, (p) =>
+          Effect.gen(function* () {
+            yield* p.deploy(line(f));
+            const guest = yield* p.as(f.guest);
+            const reply = yield* guest.line("drive", "mine");
+            expect(reply._tag).toBe("accepted");
+          }),
+        );
+        const sent = yield* f.sends;
+        const takes = sent.filter(({ to }) => to.name.startsWith("flow/"));
+        const byPerson = takes.filter(({ senders }) => same(senders, [person]));
+        const byProgram = takes.filter(({ senders }) => same(senders, [program("drive")]));
+        // The person's job sends one start message and one event, and so does the project's where it may.
+        expect(byPerson, "sent as the person").toHaveLength(2);
+        expect(byProgram, "sent as the program").toHaveLength(granted ? 2 : 0);
+        expect(takes, "sent at all").toHaveLength(granted ? 4 : 2);
+        if (!granted) continue;
+        const job = yield* jobOf(f);
+        const b = yield* f.stepOf(job.id, 1);
+        yield* f.life(rows, (p) =>
+          Effect.gen(function* () {
+            const guest = yield* p.as(f.guest);
+            yield* guest.send(job, "asked", { _tag: "again", data: { n: 7 } });
+          }),
+        );
+        const after = (yield* f.sends).filter(({ to }) => to.name === b.name);
+        expect(after.map(({ senders }) => senders)).toEqual([[program("drive")], [person]]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+it.effect.prop(
+  "R6 property: a guard lets a script start its own step as the project, and no start that is anything else",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const asked: Array<{ readonly stream: string; readonly entry: NewEntry }> = [];
+      let starts: Parameters<typeof guardFor>[6];
+      // The host dies as it is about to save the first step, so the step's own start is still to come.
+      const rows = [driver("drive"), driver("source")];
+      const crash: Crash = {
+        saved: false,
+        at: (stream, entry) => {
+          const own = points["the claim of the first step"](
+            stream,
+            JSON.stringify(entry.body),
+            entry,
+          );
+          if (own) asked.push({ stream, entry });
+          return own;
+        },
+      };
+      yield* f.life(
+        rows,
+        (p) => {
+          ({ starts } = p);
+          return p.deploy(f.file("first", ["summon source as native", "summon drive as job"]));
+        },
+        crash,
+      );
+      expect(asked, "the script asks to start its step").toHaveLength(1);
+      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.guest]);
+      const place = { project: f.project, place: f.computer };
+      const guard = guardFor(runner, place, f.root, undefined, undefined, undefined, starts);
+      const job = yield* jobOf(f);
+      const native = yield* jobOf(f, "native");
+      const body = Schema.decodeUnknownSync(ProcessLedger.Starting)(asked[0]!.entry.body);
+      const parent = body.parent!;
+      const claim = Effect.fnUntraced(function* (owner: Job, change: object = {}) {
+        const next = { ...body, ...change };
+        const stream = ProcessLedger.streamOf(nameOf(next.process));
+        const { revision } = yield* f.ledger.transaction((tx) => tx.head(stream));
+        const answer = yield* Effect.exit(
+          guard.claim(
+            owner,
+            stream,
+            EntryId.make("starting:" + next.id),
+            { type: "starting", body: next as Schema.Json },
+            revision,
+            stampOf(f.project),
+          ),
+        );
+        return Exit.isSuccess(answer) ? answer.value : "failed";
+      });
+      const other = f.installation.entries.get(packed + "sink")!;
+      const wrong: Readonly<Record<string, readonly [Job, object?]>> = {
+        "another program": [job, { program: packed + "sink", version: other.version }],
+        "another version of its program": [job, { version: other.version }],
+        "another name": [job, { process: "flow/other" }],
+        "another room": [job, { room: "public" }],
+        "a parent with another id": [job, { parent: { ...parent, id: native.id } }],
+        "a parent with another name": [job, { parent: { ...parent, process: "native" } }],
+        "another id under the script's name": [{ ...job, id: native.id }],
+        "a native program with a row": [
+          native,
+          { parent: { ...parent, process: "native", id: native.id } },
+        ],
+      };
+      for (const [why, ask] of Object.entries(wrong))
+        expect(yield* claim(...ask), why).toBe("denied");
+      expect(yield* claim(job)).toHaveProperty("position");
+      // Once the script is closed, the next step is refused too.
+      const life = yield* f.life(rows, (p) => {
+        ({ starts } = p);
+        return p.stop(job);
+      });
+      expect(life.died).toBe(false);
+      const closed = guardFor(runner, place, f.root, undefined, undefined, undefined, starts);
+      const stream = asked[0]!.stream;
+      const { revision } = yield* f.ledger.transaction((tx) => tx.head(stream));
+      const late = yield* closed.claim(
+        job,
+        stream,
+        EntryId.make("starting:late"),
+        { type: "starting", body: { ...body, id: "late" } as unknown as Schema.Json },
+        revision,
+        stampOf(f.project),
+      );
+      expect(late).toBe("denied");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "R6 scenario: a script sends as its program to its own steps, and to no other process",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 5, word: 6, order: true });
+      yield* f.life(row, (p) =>
+        Effect.gen(function* () {
+          yield* p.deploy(f.file("first", ["summon sink as plain", "summon drive as job"]));
+          yield* f.settle();
+          const [job, plain] = [yield* jobOf(f), yield* jobOf(f, "plain")];
+          const b = yield* f.stepOf(job.id, 1);
+          const metadata = stampOf(f.project);
+          const send = (to: Job, n: number) =>
+            Effect.exit(
+              p.p.scripts.dispatch(job.id, {
+                to: { ...to, room: f.room, computer: f.computer },
+                local: ("own-" + n) as never,
+                message: { _tag: "take", data: { n } },
+                metadata,
+              } as never),
+            );
+          yield* send(b, 5);
+          yield* send(plain, 6);
+        }),
+      );
+      const job = yield* jobOf(f);
+      const b = yield* f.stepOf(job.id, 1);
+      expect(count(yield* f.inbox(b.name), '"n":5')).toBe(1);
+      expect(yield* f.inbox("plain")).toEqual([]);
+      expect(f.taken.map(({ n }) => n)).toEqual([1, 5]);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+/** Everything a program does: a start, a send, a message it takes, and a message put aside. */
+const doings = (rows: readonly Row[]) =>
+  rows
+    .filter(
+      ({ stream, type }) =>
+        type === "starting" || ["os/sends", "os/takes", "os/refusals"].includes(stream),
+    )
+    .map(({ stream, id }) => stream + " " + id);
+
+it.effect.each([
+  ["the timer's own step", false],
+  ["the claim of the second step", false],
+  ["the event", true],
+  ["the event's receipt", false],
+  ["the event's receipt", true],
+] as const)(
+  "R7 scenario: with the row gone at %s (saved: %s), nothing starts, nothing is sent and waiting mail stays. The row comes back, and the same process goes on",
+  ([point, saved]) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 7, word: 8, order: saved });
+      const at = points[point];
+      // The first receipt is the start message's. The event's is the one to the sink.
+      const crash: Crash = {
+        saved,
+        at: (stream, entry) => {
+          const text = JSON.stringify(entry.body);
+          return at(stream, text, entry) && (stream !== "os/sends" || !text.includes('"start-0'));
+        },
+      };
+      const first = yield* f.life(row, (p) => p.deploy(line(f)), crash);
+      expect(first.died).toBe(true);
+      const job = yield* jobOf(f);
+      const before = doings(yield* f.history);
+      const away = yield* f.life([], (p) => p.deploy(line(f, "second")));
+      expect(Option.getOrThrow(away.value)).toMatchObject([
+        { name: "job", status: "waiting", reason: missingRow("drive"), actual: { id: job.id } },
+      ]);
+      expect(doings(yield* f.history)).toEqual(before);
+      expect(f.taken).toEqual([]);
+      const back = yield* f.life(row, (p) => p.deploy(line(f, "third")));
+      expect(Option.getOrThrow(back.value)).toMatchObject([
+        { name: "job", status: "running", actual: { id: job.id } },
+      ]);
+      expect((yield* begunOnce(f, point)).job).toEqual(job);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it.effect(
+  "R7 scenario: a start that was saved and not yet made is held while the row is gone, and made once when it is back",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 9, word: 1, order: true });
+      const first = yield* f.life(row, (p) => p.deploy(line(f)), {
+        saved: false,
+        at: (stream, entry) => stream === "processes/job" && entry.type === "starting",
+      });
+      expect(first.died).toBe(true);
+      yield* f.life([], (p) => p.deploy(line(f, "second")));
+      expect(yield* f.startsOf("job")).toEqual([]);
+      yield* f.life(row, (p) => p.deploy(line(f, "third")));
+      yield* begunOnce(f, "held");
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it("type: a sender is a person, an agent or one of the project's programs, and a match that leaves out the program does not compile", () => {
+  expect(Object.keys(Reader.cases)).toEqual(["human", "agent", "program"]);
+  // @ts-expect-error A match says what a program is there.
+  void (() => Reader.match({ human: () => 1, agent: () => 2 }));
+});
+
+const Words = Schema.Literals(["sync_tickets", "deliver", "worker"]);
+const Drawn = Schema.Struct({
+  subject: Words,
+  relation: Schema.Literals(["driver", "pusher", "feeder"]),
+  object: Schema.Literals(["own steps", "another's steps", "a pattern", "bare", "a queue"]),
+});
+const head = [
+  "[access]",
+  'repository = "acme/shop"',
+  "roles = []",
+  "rooms = []",
+  'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
+];
+const reading = (row: object) => {
+  const { subject, relation, object } = row as Record<string, string>;
+  const text = [
+    ...head,
+    "[[access.relationships]]",
+    `subject = "${subject}"`,
+    `relation = "${relation}"`,
+    `object = "${object}"`,
+    "",
+  ].join("\n");
+  return Effect.result(
+    readAccess({
+      text,
+      revision: CommitId.make("1".repeat(40)),
+      digest: createHash("sha256").update(text).digest("hex"),
+    }),
+  );
+};
+it.effect.prop(
+  "R1 property: only a program's row for its own steps is a driver row, read back as written, and every other one is refused at its line with what a program can have",
+  { rows: Arbitrary.schema(Schema.Array(Drawn).check(Schema.isMaxLength(3))) },
+  ({ rows }) =>
+    Effect.gen(function* () {
+      const seen = { yes: 0, no: 0 };
+      const all: ReadonlyArray<typeof Drawn.Type> = [
+        ...rows,
+        { subject: "sync_tickets", relation: "driver", object: "own steps" },
+        { subject: "sync_tickets", relation: "driver", object: "another's steps" },
+        { subject: "deliver", relation: "driver", object: "a pattern" },
+        { subject: "worker", relation: "feeder", object: "own steps" },
+      ];
+      for (const { subject, relation, object } of all) {
+        const objects = {
+          "own steps": "steps:fabrika/" + subject,
+          "another's steps": "steps:fabrika/" + subject + "2",
+          "a pattern": "steps:fabrika/**",
+          bare: "steps:",
+          "a queue": "queue:acme/shop",
+        };
+        const row = {
+          subject: "program:fabrika/" + subject,
+          relation,
+          object: objects[object],
+        };
+        const read = yield* reading(row);
+        if (relation === "driver" && object === "own steps") {
+          seen.yes++;
+          expect(Result.getOrThrow(read).relationships).toEqual([row]);
+          continue;
+        }
+        seen.no++;
+        const failure = Option.getOrThrow(Result.getFailure(read));
+        expect(failure).toMatchObject({
+          fault: expect.stringContaining(
+            "This row is not a right that a program can have: to push branches or queue changes of the file's repository, or to start its own steps.",
+          ),
+          place: { _tag: "repo", line: 6 },
+        });
+      }
+      expect(seen.yes).toBeGreaterThan(0);
+      expect(seen.no).toBeGreaterThan(2);
+    }),
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
