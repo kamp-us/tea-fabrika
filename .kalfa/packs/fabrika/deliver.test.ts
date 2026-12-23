@@ -133,7 +133,7 @@ it.effect.prop(
       const left = new Set<string>();
       for (const [n, move] of inOrder.entries()) {
         const { kind, which, look: drawn, commit: c } = move;
-        const patchSet = "patchSet" in move ? move.patchSet : 1 + c;
+        const patchSet: number = "patchSet" in move ? Number(move.patchSet) : 1 + c;
         const id = Program.DeliveryId.make("m" + n);
         // A request that is over is answered too, as a runner that starts again may do.
         const all = [...model.values()].toReversed();
