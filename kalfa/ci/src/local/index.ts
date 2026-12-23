@@ -4,7 +4,8 @@ import { Schema } from "effect";
 
 import { Commands } from "./Store.ts";
 
-export { Builds } from "../Builds.ts";
+export { Builds, Note, Trouble } from "../Builds.ts";
+export { type JobKey, JobRunner, type JobState, RunnerRefused, type Work } from "./JobRunner.ts";
 export {
   type ClientOptions,
   type History,

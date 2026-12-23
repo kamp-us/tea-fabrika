@@ -120,6 +120,47 @@ const between = (minimum: number, maximum: number) =>
 const exited = (code: number) => ({ _tag: "Exited", code }) as const;
 const at = DateTime.makeUnsafe(1);
 
+// Plant: take a build with a note for one that contradicts CI's record.
+it.prop(
+  "R5 a note on a running build changes no verdict, wherever CI's record of the build stands",
+  { commit: CommitId, reason: Local.Trouble },
+  ({ commit, reason }) => {
+    const build = Build.buildFor(Build.RequestId.make("one"));
+    const lint = Build.JobName.make("lint");
+    const base = { build, commit, class: normal };
+    const report = Build.Report.make({ [lint]: "passed" });
+    const running = {
+      request: { build, commit, jobs: [lint] },
+      outcomes: {},
+      state: new BuildHost.HostRunning({ build, at }),
+    };
+    const judged = (evidence: object, of: Build.Build) =>
+      judge({
+        build: of,
+        evidence: decode(evidence),
+        jobs: [{ name: lint, counts: true }],
+        bytes: 1000,
+      });
+    for (const note of [
+      { _tag: "NotStarted", job: lint, reason },
+      { _tag: "ResultLost", job: lint },
+    ])
+      for (const [of, expected] of [
+        [new Build.Waiting(base), { _tag: "Pending" }],
+        [new Build.Running(base), { _tag: "Pending" }],
+        [new Build.Passed({ ...base, jobs: report }), { _tag: "Unreadable", reason: "disagrees" }],
+        [
+          new Build.Canceled({ ...base, canceler: "person" }),
+          { _tag: "Unreadable", reason: "disagrees" },
+        ],
+      ] as const) {
+        expect(judged({ ...running, note }, of)).toEqual(expected);
+        expect(judged(running, of)).toEqual(expected);
+      }
+  },
+  { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } },
+);
+
 it.prop(
   "O2 only a finished build whose own evidence agrees settles, and every other state keeps its name",
   { commit: CommitId, code: between(1, 255), account: Schema.optionalKey(Schema.NonEmptyString) },

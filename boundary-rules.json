@@ -28,6 +28,7 @@
     },
     "kalfa-ci": {
       "imports": [
+        "kalfa-container",
         "kalfa-git",
         "kalfa-config",
         "kalfa-ledger",

@@ -25,6 +25,42 @@ export const Outcome = Schema.TaggedUnion({
   Concluded: { conclusion: Schema.NonEmptyString },
 });
 
+/**
+ * Why a job could not start: what the container tool refused, in the words of `@kalfa/container`, or `checkout` when the commit's files did not get into
+ * the job's container.
+ *
+ * @category models
+ */
+export const Trouble = Schema.Literals([
+  "missing",
+  "image",
+  "foreign",
+  "lost",
+  "mounted",
+  "rights",
+  "unproven",
+  "rules",
+  "reachable",
+  "failed",
+  "checkout",
+]);
+
+export type Trouble = typeof Trouble.Type;
+
+/**
+ * Why a running build does not go on.
+ *
+ * @category models
+ */
+export const Note = Schema.TaggedUnion({
+  /** This job has not started yet. The host tries it again by itself. */
+  NotStarted: { job: JobName, reason: Trouble },
+  /** Nobody can say how this job ended, or whether it did. The host never runs it again, so the build is over only once somebody cancels it. */
+  ResultLost: { job: JobName },
+});
+
+export type Note = typeof Note.Type;
+
 /** The submitted request and what the host can prove about its execution. */
 export const Evidence = Schema.Struct({
   request: Schema.Struct({
