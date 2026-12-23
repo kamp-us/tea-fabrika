@@ -1,4 +1,4 @@
-// The laws of our side's check of a bundle that need no git (W7, W10 and W11): the memory store holds the commits a fetch would bring, and a stand-in fetch
+// The laws of our side's check of a bundle that need no git (W4d, W7, W10 and W11): the memory store holds the commits a fetch would bring, and a stand-in fetch
 // answers the last of them. What git itself does with a hostile worktree is in Worktree.integration.test.ts.
 import { inspect } from "node:util";
 
@@ -33,6 +33,8 @@ import * as Worktree from "./Worktree.ts";
 const WORK = refNameFrom("refs/heads/work");
 
 const LIMIT = { commits: 10, time: Duration.minutes(2) };
+
+const BYTES = { bytes: 100, time: LIMIT.time };
 
 const who = new Commit.Signature({
   name: "Ada",
@@ -88,6 +90,44 @@ const check = (
     Effect.provide(disk),
   );
 };
+
+// Real old gits run in no check, so this holds each option by its name: git 2.38, the oldest the package opens on, knows all of these.
+// Plant (W4d): give `seed` the pin of the attributes, or leave it out of the other two.
+it.effect(
+  "W4d a seed gives git only options that git 2.38 has, and an open and a take always give it the pin of the attributes, which needs 2.41",
+  () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+
+      const read: Worktree.Read<never> = (args) =>
+        Effect.sync(() => {
+          asked.push(args.join("\n"));
+
+          return new Uint8Array();
+        });
+
+      const commit = Schema.decodeUnknownSync(Commit.Commit.fields.id)("1".repeat(40));
+      yield* Worktree.seed(read, { store: "/r", commit, limit: BYTES });
+      yield* Worktree.open(read, {
+        folder: "/w",
+        commit,
+        seed: new Uint8Array(),
+        limit: BYTES,
+      });
+      yield* Worktree.take(read, { folder: "/w", scratch: "/s", parent: commit, limit: BYTES });
+
+      const [seed = "", ...others] = asked;
+      expect([...new Set(seed.match(/--[a-z][a-z-]*/g))].toSorted()).toEqual([
+        "--git-dir",
+        "--no-replace-objects",
+        "--quiet",
+        "--revs",
+        "--shallow",
+        "--stdout",
+      ]);
+      expect(others.map((script) => script.includes(" --attr-source="))).toEqual([true, true]);
+    }),
+);
 
 // A drawn edit: a few names that collide as a file and a folder, and names a shell or a list would break on. Each is given text or removed.
 const NAMES = ["a", "run", "a/b", "a/b/c", "d", "d/e f", "-x", "g\nh", "ü", "z/ ", 'q"r'] as const;
@@ -339,7 +379,7 @@ it.effect(
             folder: "/w",
             scratch: "/s",
             parent: Schema.decodeUnknownSync(Commit.Commit.fields.id)("1".repeat(40)),
-            limit: { bytes: 100, time: LIMIT.time },
+            limit: BYTES,
           }),
         );
 

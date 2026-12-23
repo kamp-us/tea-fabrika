@@ -43,7 +43,7 @@ import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
-import { start as startProject, type StartHost } from "./Project.ts";
+import { admitting, type HostAdmission, start as startProject, type StartHost } from "./Project.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
@@ -93,6 +93,8 @@ interface Installation<P extends Programs> extends Local {
   /** What `setUp` gave this project. A project that has an approved file does not open without it. */
   readonly access?: Applied;
   readonly versions?: ReadonlyMap<Program.Any, string>;
+  /** The rules its own hosts bring. They run after the ones every project has, and take none of those away. */
+  readonly admissions?: readonly HostAdmission[];
   /** The programs of the project's start file. They join the one recovery, and the runner's `startup` reads the file. */
   readonly startup?: Pick<
     StartHost,
@@ -213,19 +215,30 @@ export interface AgentHost {
   };
   readonly services: Context.Context<Process | Journal | Supervisor>;
 }
-/** Paid turns on the runner's Ledger. Only `ask` and `raise` name a saved request, and its people are looked up here. */
+/** Paid turns on the runner's Ledger. `ask`, `raise` and `status` name a saved request, and its people are looked up here.
+ * `sender` is the one command key a project was opened with. */
 const payments =
-  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+  (
+    runner: Ledger["Service"],
+    computer: typeof Computer.Type,
+    root: typeof Process.Id.Type,
+    sender: typeof Sender.cases.command.Type | undefined,
+  ) =>
   (hosts: TurnHosts) => {
     const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
-      { project: computer.project, computer: computer.place, root },
+      {
+        project: computer.project,
+        computer: computer.place,
+        root,
+        ...(sender ? { own: sender.key } : {}),
+      },
       hosts,
     );
     const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
       Effect.provideService(run, Ledger, runner);
     const asked =
-      <A, E>(use: (asker: Asker, input: unknown) => Effect.Effect<A, E, Ledger>) =>
-      (request: Request, input: unknown) =>
+      <I, A, E>(use: (asker: Asker, input: I) => Effect.Effect<A, E, Ledger>) =>
+      (request: Request, input: I) =>
         on(
           Effect.flatMap(requesterOf(runner, computer, request), (asker) =>
             use(
@@ -243,10 +256,17 @@ const payments =
       ask: asked(ask),
       raise: asked(raise),
       admit: (...args: Parameters<typeof admit>) => on(admit(...args)),
-      status: (reference: string) => on(status(reference)),
+      status: asked(status),
       record: (...args: Parameters<typeof record>) => on(record(...args)),
       changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
-      facts: (job: Parameters<typeof facts>[0]) => on(facts(job)),
+      facts: (...args: Parameters<typeof facts>) => on(facts(...args)),
+      /** The project's own computer, for the agents summoned on it. Nothing when the project was not opened with one command
+       * key. The installer never says who asks. */
+      own: sender && {
+        admit: (ask: unknown) => on(admit(sender, ask)),
+        changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
+        record: (report: unknown) => on(record(sender, report)),
+      },
     };
   };
 
@@ -311,8 +331,8 @@ export interface QueueingHost extends PublishingHost {
 export interface PayingHost extends QueueingHost {
   /**
    * `PaidTurns` on the runner's Ledger. A step saves its request with `ask` before it sends the prompt. The computer that pays
-   * then asks with `admit` and reports with `record`, each time as itself. `status` and `facts` check no reader: whoever shows
-   * them checks the room first.
+   * then asks with `admit` and reports with `record`, each time as itself. `own` does both as the project's own computer.
+   * `status` and `facts` answer nothing to whoever may not read the room.
    */
   readonly turns: ReturnType<typeof payments>;
   /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
@@ -413,11 +433,14 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const db = yield* acquire(options.file);
   const { access: applied } = options;
   // One value for every way in: the host's own controls and the gateway that laptops reach.
-  const authority: ControlAuthority | undefined = applied
+  // A project always tells of its open paid turns, whether or not its installer thought of them.
+  const authority: ControlAuthority | undefined = Computer.guards.project(computer)
     ? {
         verify: () => Result.fail("denied"),
+        policy: () => ({}),
+        outside: PaidTurns.outside,
         ...options.authority,
-        policy: applied.policy,
+        ...(applied ? { policy: applied.policy } : {}),
       }
     : options.authority;
   const bound = yield* controls(computer, senders, authority);
@@ -428,12 +451,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const tree = Computer.guards.project(computer)
     ? treeAdmissions(computer.project, installerOf(senders))
     : undefined;
+  const own = admitting(options.admissions ?? []);
   const raw = yield* Layer.build(
     tree
-      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list]).pipe(
-          Layer.provide(Layer.merge(tree.layer, admitted.layer)),
+      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list, ...own.list]).pipe(
+          Layer.provide(Layer.mergeAll(tree.layer, admitted.layer, own.layer)),
         )
-      : Sqlite.layer(store, defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
+      : Sqlite.layer(store, defaults, [...admitted.list, ...own.list]).pipe(
+          Layer.provide(Layer.merge(admitted.layer, own.layer)),
+        ),
   ).pipe(Effect.mapError(failed("storage")));
   admitted.install(Context.get(raw, Ledger));
   yield* checkAccess(Context.get(raw, Ledger), computer, applied);
@@ -574,7 +600,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         bind,
         publish: publisher(runner, computer),
         queue: queuer(runner, computer, limited.messageBytes),
-        turns: payments(runner, computer, root),
+        turns: payments(
+          runner,
+          computer,
+          root,
+          Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
+        ),
         jobOf: jobs(runner, computer, root),
         messageBytes: limited.messageBytes,
         ...(applied

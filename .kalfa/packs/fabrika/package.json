@@ -23,7 +23,8 @@
     "./tickets/drop_criterion": "./tickets/drop_criterion.fab.ts",
     "./tickets/reopen_criterion": "./tickets/reopen_criterion.fab.ts",
     "./tickets/pending_updates": "./tickets/pending_updates.fab.ts",
-    "./tickets/sync_log": "./tickets/sync_log.fab.ts"
+    "./tickets/sync_log": "./tickets/sync_log.fab.ts",
+    "./tickets/providers/local": "./tickets/providers/local.fab.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

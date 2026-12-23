@@ -18,8 +18,9 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import type { Opened } from "../Journal.ts";
 import { deliver as wrapped, type Metadata } from "../Step.ts";
-import { classifyExit } from "./exit.ts";
+import { classifyExit, isOwnFault } from "./exit.ts";
 import {
   type Answered,
   type Facts,
@@ -30,6 +31,8 @@ import {
 } from "./facts.ts";
 import type { Feed } from "./feed.ts";
 import { Guard, type GuardFor } from "./guard.ts";
+import type { SaveErrors } from "./hostWork.ts";
+import { isNewest } from "./journal.ts";
 import type { LocalRestarts, Next, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
@@ -416,6 +419,7 @@ export const makeRegistry = (
   installation?: Installation,
   guardFor?: GuardFor,
   restarts?: LocalRestarts,
+  saves: SaveErrors = { tooLarge: () => false, failed: () => false },
   joinChildren?: (
     owner: Starting,
     join: (child: Starting) => Effect.Effect<void>,
@@ -748,6 +752,19 @@ export const makeRegistry = (
         const { next, spent } = saved?.registration ?? {};
         const owed = local?.remaining?.pending ?? next;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
+        // What is held once its restarts ran out gets its next life from its host or a member, and that starts at its saved end.
+        const held = keepOnExhaustion(registration, holdOnExhaustion);
+        // Before it is ready in a new open there is no end to start from. It stays as it is saved, with its jobs, for the next open. A service that
+        // never ran has nothing to keep, and its start is refused.
+        const kept = () =>
+          held &&
+          saved !== undefined &&
+          !ready &&
+          (registration.role === "flow" || first !== undefined);
+        let broke: Cause.Cause<unknown> | undefined;
+        // Its restarts ran out, and that is saved as its end.
+        let ownEnd = false;
+        let opened: Opened | undefined;
         // The job's end is decided. End a life that was admitted but never became ready, then wait
         // for the consumer of that decision to finish this start.
         const halt = Effect.fnUntraced(function* (pid?: Pid) {
@@ -774,6 +791,19 @@ export const makeRegistry = (
           return guard ? yield* guard.begin(pid, patient()) : true;
         });
         const hooks: Hooks = {
+          opened: (place) => {
+            opened = place;
+          },
+          broke: (cause) => {
+            broke = cause;
+          },
+          // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
+          spared: (cause) => {
+            // What was never ready has no end another life could start from, so it goes by the common rule.
+            const spared = exclusive && !(held && ready) && !isOwnFault(saves, broke, cause);
+            broke = undefined;
+            return spared;
+          },
           ...(local ? { local } : {}),
           ...(next ? { next: next.pid } : {}),
           ...(spent ? { spent } : {}),
@@ -798,6 +828,7 @@ export const makeRegistry = (
                   Effect.suspend(() => {
                     if (entry.closed) return Effect.interrupt;
                     entry.current = pid;
+                    broke = undefined;
                     pids.set(pid, { entry, links: new Set() });
                     return Effect.void;
                   }),
@@ -816,7 +847,11 @@ export const makeRegistry = (
             yield* stopReceiver;
             return next === "ended" ? yield* halt(pid) : true;
           }),
-          stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
+          stopping: (cause) =>
+            detaching ||
+            entry.closed ||
+            kept() ||
+            (saved !== undefined && !ready && !isOwnFault(saves, broke, cause)),
           resume: exclusive
             ? (revision) => {
                 cursor = revision;
@@ -904,6 +939,7 @@ export const makeRegistry = (
           decided: (pid, owed) =>
             locked(
               Effect.gen(function* () {
+                if (!owed) ownEnd = true;
                 const life = entry.life;
 
                 if (life._tag !== "down" || life.last !== pid) {
@@ -979,12 +1015,21 @@ export const makeRegistry = (
                   !entry.stopping &&
                   !entry.exhausted &&
                   Exit.isFailure(exit) &&
-                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause))))
+                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
+                  // Another host may have opened the journal since: what runs there is not ended here.
+                  (kept() ||
+                    (!ownEnd && !isOwnFault(saves, broke, exit.cause)) ||
+                    (opened !== undefined && !(yield* isNewest(opened))))))
             ) {
               entry.closed = true;
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
+              // The open goes on beside what is kept and is at fault itself, and its fault is reported.
+              if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause)) {
+                yield* ErrorReporter.report(exit.cause);
+                yield* Deferred.succeed(saved!.parked, undefined);
+              }
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
               if (!detaching)

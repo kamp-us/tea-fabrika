@@ -4,6 +4,7 @@ import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
 import { type Declaration, isFinal } from "./declaration.ts";
 import { refusable, Refusable } from "./guard.ts";
+import { behind, hostWork } from "./hostWork.ts";
 import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey, UseKey } from "./self.ts";
@@ -110,6 +111,7 @@ export class StepBuffer {
 
         return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(
           Effect.orDie,
+          hostWork,
         );
       }),
     );
@@ -370,8 +372,18 @@ export const runStep = (
   );
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
-  return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
-    Effect.flatMap((message) => refusable(Effect.suspend(() => body(message, given)))),
+  return Effect.andThen(spanOf, hostWork(Effect.orDie(read(input.message)))).pipe(
+    // Inside `refusable`, so the program's context holds the work that a refusal ends.
+    Effect.flatMap((message) =>
+      refusable(
+        Effect.contextWith((context: Context.Context<unknown>) =>
+          Effect.provideContext(
+            Effect.suspend(() => body(message, given)),
+            behind(context),
+          ),
+        ),
+      ),
+    ),
     Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes): Ended => {
