@@ -187,8 +187,8 @@ it.live(
         return { _tag: "propose", data };
       });
       const room = "/public/land-7";
-      const named = (name: string, request: string) => ({
-        event: { name, data: { request } },
+      const pushed = (request: string) => ({
+        event: { name: "pushed", data: { asker: { request } } },
         identity: { _tag: "stamped", senders: [people.alternate] },
       });
 
@@ -205,7 +205,7 @@ it.live(
         expect((yield* Effect.flip(tree.open("/public/closed"))).reason).toBe("denied");
         const mine = yield* app.start("mine", "work/x", { room });
         yield* app.submit(mine.to, "d1", yield* ask("d1"));
-        expect(yield* app.events(mine.target, 1)).toMatchObject([named("pushed", "d1")]);
+        expect(yield* app.events(mine.target, 1)).toMatchObject([pushed("d1")]);
         expect(yield* host.historyOf("work/x", root)).toHaveLength(1);
         const beyond = yield* app.start("beyond", "other/x", { room });
         yield* app.submit(beyond.to, "d2", yield* ask("d2"));
