@@ -296,11 +296,15 @@ watch_request --request 42 as normal
   outstanding under its own name.
   Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
   a nested script already chose keeps its choice.
-- A `use @changes` that the project names no program for stays open: a caller's `with`, or one further out, supplies it. It
-  refuses only when nobody does. A start file's `with` follows the same rule: it chooses the program, and the
-  operations the script needs are checked. A start line with no `with` takes the project's `@changes`, whichever
-  program holds that name when the line is read. The job saves the programs its own start chose and uses only those, so
-  two jobs of one script can have different ones.
+- Every `use @changes` is open when a script loads: a caller's `with`, or one further out, supplies its program, or else
+  the line that starts the job does. The start is refused only when nobody does. A start file's `with` follows the same
+  rule: it chooses the program, and the operations the script needs are checked. A start line with no `with` takes the
+  project's `@changes`, whichever program holds that name when the line is read. Two jobs of one script can have
+  different ones.
+- A job saves the id of each process its start chose and the version it was checked with. A changed start file does not
+  move the job while that process runs. Once the process has ended, new calls go to
+  the one that takes its name, if that one serves the operations the job needs. One that does not serve them gets no
+  call, and the job waits.
 - A script loads before any job has named a program for its roles. A line that names such a role is an
   [open line](../../../kalfa/fabsh/GLOSSARY.md#language): what it says of the script's own steps is checked at load, and
   the rest is not. While a script has an open line, or calls one that has, its start is refused.
@@ -323,7 +327,8 @@ watch_request --request 42 as normal
 - A script typed at the prompt gets each role no `with` fills from the start file's process of that name, by its id. A room
   step or an agent with the same name neither fills the role nor hides it. As for a start line,
   this is whichever program holds that name when the line is read, and the operations the script needs are checked. It
-  also has to answer the arguments that the line leaves out, and be in a room the sender may use. Otherwise the line is
+  also has to be able to answer every argument whose default asks it, also one that the line gives, and be in a room the
+  sender may use. Otherwise the line is
   refused before anything starts and says why. If the process is not running, that is:
   `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
   as running. It keeps running when the job ends.
