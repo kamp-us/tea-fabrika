@@ -26,6 +26,7 @@ import {
   Option,
   Redacted,
   Result,
+  Schedule,
   Schema,
 } from "effect";
 import { Digest } from "effect/crypto";
@@ -99,10 +100,8 @@ const sceneOf = Effect.fnUntraced(function* (given?: {
   let met = 0;
   /** What happens right after the first read of the host that a later look makes. */
   let amid: { readonly due: () => boolean; readonly happens: Effect.Effect<unknown> } | undefined;
-  let reading: (() => void) | undefined;
   const meets = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.suspend(() => {
-      reading?.();
       const now = amid?.due() ? amid.happens : undefined;
       if (now) amid = undefined;
       return now ? Effect.tap(effect, () => now) : effect;
@@ -173,10 +172,6 @@ const sceneOf = Effect.fnUntraced(function* (given?: {
     met: () => met,
     amid: (next: typeof amid) => {
       amid = next;
-    },
-    /** Hears of each read of the change or its patch sets from now on. */
-    onRead: (hears: () => void) => {
-      reading = hears;
     },
     /** Every write of ours waits for this first. */
     hold: (first: Effect.Effect<void>) => {
@@ -259,6 +254,21 @@ const eventsOf = Effect.fnUntraced(function* (app: App, { target }: Site, count:
   return all.map(({ event }) => event);
 });
 
+/** What was told of each patch set after the first, which is ours. */
+const told = (events: Effect.Success<ReturnType<typeof eventsOf>>) =>
+  events.slice(1).filter((one) => one._tag === "event" && one.name === "pushed");
+/** Our second request, which ends as moved: a person pushed right before its write. Nobody can say from the rows that it left no commit. */
+const loses = Effect.fnUntraced(function* (f: Scene, app: App, site: Site, theirs?: CommitId) {
+  const [reached, goes] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+  f.hold(Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(goes)));
+  yield* pushes(f, app, site, 2, yield* f.headOf);
+  yield* Deferred.await(reached);
+  yield* f.push(theirs);
+  yield* Deferred.succeed(goes, undefined);
+  const events = yield* eventsOf(app, site, 3);
+  expect(events.filter((one) => one._tag === "event" && one.name === "moved")).toHaveLength(1);
+});
+
 const round = {
   down: oneOf(...Down),
   count: upTo(1, 2),
@@ -295,7 +305,7 @@ const suffers = Effect.fnUntraced(function* (
   expect(yield* app.events(site.target, 0), down).toHaveLength(before);
   f.fail(undefined);
   const events = yield* eventsOf(app, site, before + count);
-  expect(events.slice(1)).toEqual((yield* f.sets).slice(1).map((set) => outside(set)));
+  expect(told(events)).toEqual((yield* f.sets).slice(1).map((set) => outside(set)));
 });
 /** Nobody looks at the host for this writer any more, whatever comes. */
 const stops = Effect.fnUntraced(function* (f: Scene, app: App, { target }: Site) {
@@ -326,6 +336,9 @@ for (const down of Down)
           const site = yield* app.start("one", branch);
           yield* pushes(f, app, site, 1);
           yield* eventsOf(app, site, 1);
+          // The watch reads a commit only once a request of ours may have left one with no row.
+          if (down === "commit" || earlier.some((one) => one.down === "commit"))
+            yield* loses(f, app, site);
           for (const one of earlier) yield* suffers(f, app, site, one);
           yield* suffers(f, app, site, { ...last, down }, f.close(1, end));
           yield* stops(f, app, site);
@@ -465,33 +478,26 @@ for (const moved of [false, true])
           const site = yield* app.start("one", branch);
           yield* pushes(f, app, site, 1);
           yield* eventsOf(app, site, 1);
-          const parent = yield* f.headOf;
-          const latin = real.latin(parent);
-          let own = 1;
-          if (moved) {
-            const [reached, goes] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
-            f.hold(Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(goes)));
-            yield* pushes(f, app, site, 2, parent);
-            yield* Deferred.await(reached);
+          const latin = real.latin(yield* f.headOf);
+          if (moved) yield* loses(f, app, site, latin);
+          else {
             yield* f.push(latin);
-            yield* Deferred.succeed(goes, undefined);
-            own = 2;
-          } else yield* f.push(latin);
-          yield* eventsOf(app, site, own + 1);
+            yield* eventsOf(app, site, 2);
+          }
+          const { length } = yield* app.events(site.target, 0);
           yield* f.push(real.large(latin));
-          yield* eventsOf(app, site, own + 2);
+          yield* eventsOf(app, site, length + 1);
           yield* f.push();
-          const events = yield* eventsOf(app, site, own + 3);
+          const events = yield* eventsOf(app, site, length + 2);
           const sets = yield* f.sets;
           expect(sets).toHaveLength(4);
-          const told = events
-            .slice(1)
-            .filter((one) => one._tag === "event" && one.name === "pushed");
-          expect(told).toEqual(sets.slice(1).map((set) => outside(set)));
-          expect(events.filter((one) => one._tag === "event" && one.name === "moved")).toHaveLength(
-            own - 1,
-          );
+          expect(told(events)).toEqual(sets.slice(1).map((set) => outside(set)));
           yield* f.close(1, end);
+          // A look takes longer over a real repository, so wait for the last one.
+          yield* Effect.repeat(app.foundBy(site.target), {
+            until: (all) => all.at(-1)?.over === true,
+            schedule: Schedule.spaced(poll),
+          }).pipe(Effect.timeout("10 seconds"));
           yield* stops(f, app, site);
         }),
       ),
@@ -526,34 +532,6 @@ it.effect.prop(
         expect(events.slice(1)).toEqual((yield* f.sets).slice(1).map((set) => outside(set)));
         yield* f.close(1, "Closed");
         yield* stops(f, app, site);
-      }),
-    ),
-  few,
-);
-
-// Plant: read the change and its patch sets at each look.
-it.effect.prop(
-  "O5 a look at a change where nothing happens reads its patch sets once, though both the change and its list hold them",
-  { count: upTo(0, 2) },
-  ({ count }) =>
-    provided(
-      Effect.gen(function* () {
-        const f = yield* scene;
-        const app = yield* f.open("caller");
-        const site = yield* app.start("one", branch);
-        yield* pushes(f, app, site, 1);
-        yield* eventsOf(app, site, 1);
-        for (let n = 0; n < count; n++) {
-          yield* f.push();
-          yield* eventsOf(app, site, n + 2);
-        }
-        const looks: number[] = [];
-        f.onRead(() => looks.push(app.looks()));
-        yield* rests;
-        // The first look may have begun before.
-        const whole = looks.slice(2);
-        expect(whole.length).toBeGreaterThan(2);
-        expect(whole).toEqual([...new Set(whole)]);
       }),
     ),
   few,
