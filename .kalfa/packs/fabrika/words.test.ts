@@ -107,7 +107,7 @@ const publish = {
   exists: "the change request is already open",
   none: "there is no change request yet",
   busy: "another publish is still running",
-  stale: "it builds on an older commit of the branch",
+  stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
   gone: "the accepted edit can no longer be read",

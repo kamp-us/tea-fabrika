@@ -473,6 +473,63 @@ it.effect.prop(
   check(60, 300),
 );
 
+// C12. That the host answers `stale` to both kinds of first `propose` is what the laws of `Publications` and `Changes` hold.
+// Plant: say that it builds on an older commit of the branch, which is false while there is no branch.
+it.effect.prop(
+  "C12 property: a first `propose` on a base that is not the edit's parent, there or not, and a `push` on an older head all say one line in the room, and it is true of each",
+  { base: Arbitrary.schema(Program.CommitId), count: between(1, 3), later: between(1, 3) },
+  ({ base, count, later }) =>
+    Effect.gen(function* () {
+      const said = (played: Played) =>
+        played.events.map(({ _tag: name, ...data }) =>
+          Program.wordsFrom(writer.declaration, { name, data }),
+        );
+      const line = [
+        {
+          _tag: "step",
+          result: "failed",
+          text: "failed to publish: it does not build on the commit it should",
+        },
+      ];
+      const commits = goodCommits(count, "f");
+      for (const on of [base, commitOf("a commit of main")]) {
+        const { send, writer: saved } = yield* standing("fresh");
+        expect(saved().head).toBeNull();
+        const first = yield* send({
+          _tag: "Asked",
+          request: id("first"),
+          message: propose(J1, on, commits),
+        });
+        expect(first.asks).toHaveLength(1);
+        const answer = { _tag: "refused", why: "stale", head: null } as const;
+        expect(said(yield* send({ _tag: "Answered", request: id("first"), answer }))).toEqual(line);
+      }
+      const { send, writer: saved } = yield* standing("opened");
+      const old = saved().head!;
+      for (let n = 0; n < later; n++) {
+        const request = id("push" + n);
+        const message = requestOn(saved(), J1, goodCommits(1, "p" + n));
+        yield* send({ _tag: "Asked", request, message });
+        const answer = {
+          _tag: "pushed",
+          change: CHANGE,
+          patchSet: n + 2,
+          commit: commitOf("head" + n),
+          account: "bot",
+        } as const;
+        yield* send({ _tag: "Answered", request, answer });
+      }
+      const late = yield* send({
+        _tag: "Asked",
+        request: id("late"),
+        message: requestOn({ ...saved(), head: old }, J1, commits),
+      });
+      expect(late.asks).toEqual([]);
+      expect(said(late)).toEqual(line);
+    }),
+  check(20, 100),
+);
+
 // C9. https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737 gives the shape in prose, not as code:
 // `propose(base, commits)`. https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149 adds `push { commits }`, and
 // https://github.com/kamp-us/tea-fabrika/issues/4446#issuecomment-7975542938 makes each commit the id of an accepted one.
