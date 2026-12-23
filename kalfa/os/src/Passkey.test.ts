@@ -230,7 +230,8 @@ const sit = Effect.fnUntraced(function* (h: House, s: ReturnType<House["session"
 });
 
 // Plants: say `setup finished` once the grant is signed; forget the signed grant; sign a new grant after a lost reply;
-// open a page before the trust; ask only for the passkey.
+// open a page before the trust; ask only for the passkey; let `passkey check` open a page before the trust; say nothing
+// where kalfa can't tell, or say it twice.
 it.effect.prop(
   "S1 setup is finished only when the project holds the passkey, and the page is trusted where that can be told, whatever is lost or stopped on the way",
   {
@@ -258,7 +259,7 @@ it.effect.prop(
       let trusted = trust !== "no";
       let signed = false;
       const how = {
-        ...(trust === "not asked" ? {} : { trusted: Effect.sync(() => trusted) }),
+        trusted: trust === "not asked" ? undefined : Effect.sync(() => trusted),
         heard: (line: string) =>
           line === terminal.finished
             ? Effect.map(h.saved, (rows) => {
@@ -267,10 +268,23 @@ it.effect.prop(
               })
             : Effect.void,
       };
+      /** Where kalfa can't look, it says so once, before the browser opens. Elsewhere it never does. */
+      const warned = ({ said, opened }: ReturnType<House["session"]>) => {
+        const at = said.flatMap((line, index) =>
+          line === "kalfa can't tell if this browser trusts the page · if it warns, stop there"
+            ? [index]
+            : [],
+        );
+        const asks = opened.length > 0 || said.includes(terminal.nextPasskey);
+        expect(at).toHaveLength(trust === "not asked" && asks ? 1 : 0);
+        const opening = said.findIndex((line) => line.startsWith("Opening"));
+        if (at.length && opening >= 0) expect(at[0]).toBeLessThan(opening);
+      };
       if (trust === "no") {
         const s = h.session(h.mine, how);
         yield* sit(h, s);
-        expect(s.said).toEqual([terminal.nextTrust, terminal.trustFirst]);
+        yield* s.prompt.check;
+        expect(s.said).toEqual([terminal.nextTrust, terminal.trustFirst, terminal.nextTrust]);
         expect(s.opened).toEqual([]);
         trusted = true;
       }
@@ -281,6 +295,7 @@ it.effect.prop(
           fault: (n): Fault | undefined => (n === at ? fault : undefined),
         });
         yield* sit(h, s).pipe(Effect.exit);
+        warned(s);
         if (before.length) expect(s.opened, "a saved passkey opens no page").toEqual([]);
         expect((yield* h.saved).length).toBeLessThanOrEqual(1);
         if (signed) expect(s.opened).toEqual([]);
@@ -288,6 +303,7 @@ it.effect.prop(
       }
       const last = h.session(h.mine, how);
       yield* sit(h, last);
+      warned(last);
       // The person already did their part of a grant that was signed: it is sent again, and no page asks once more.
       if (signed) expect(last.opened).toEqual([]);
       const again = h.session(h.mine, how);

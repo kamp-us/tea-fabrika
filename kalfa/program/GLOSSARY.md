@@ -29,6 +29,11 @@ _Avoid_: Grant, live binding
 An operation a program declares it can serve to a role's users, with its version and types.
 _Avoid_: Capability, export, implementation, grant
 
+**Shortest interval**:
+How often a **process** checks at most for one operation it serves. The **offer** names the argument that sets it, and the
+value is the one the process was started with. A step may ask for an answer of this age or older, never a fresher one.
+_Avoid_: poll limit, rate limit
+
 **Program version**:
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
@@ -410,9 +415,9 @@ started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Waiting request**:
-In the design, a request the sending **computer** saves privately for the asker to see and cancel until dispatch.
-A launch reserves no **name** until the start is recorded, and a waiting **typed input** keeps the target
-**id** and any **question** it answers.
+A request the sending **computer** saves privately for the asker to see and cancel until dispatch.
+A launch reserves no **name** until the start is recorded. In the design, a waiting **typed input** keeps the
+target **id** and any **question** it answers.
 _Avoid_: Draft, retry, waiting press
 
 **Waiting summon**:

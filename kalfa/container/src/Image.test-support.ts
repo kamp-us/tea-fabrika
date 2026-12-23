@@ -1,6 +1,6 @@
 /** The image the integration laws run in, and the `container` command they use. */
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,59 +24,43 @@ const answers = (command: string, ...args: ReadonlyArray<string>) =>
 /** Whether the laws run. In CI they always do, so a runner that has no Docker fails them. */
 export const able = ci || real || (await answers("docker", "info"));
 
+const folder = fileURLToPath(new URL("..", import.meta.url));
 const TAG = "kalfa-container-test:1";
 
 /** The image this package ships, built from its own file. */
 const shipped = () =>
-  exec(tool, [
-    "build",
-    "--tag",
-    TAG,
-    fileURLToPath(new URL("..", import.meta.url)),
-    "--file",
-    fileURLToPath(new URL("../Containerfile", import.meta.url)),
-  ]);
+  exec(tool, ["build", "--tag", TAG, folder, "--file", join(folder, "Containerfile")]);
 
 /**
- * For a machine that reaches no registry, and never in CI: the same programs, copied from this machine with the
- * libraries they load, in the places the shipped image has them.
+ * For a machine that reaches Docker's registry and not Debian's packages, and never in CI: the same file, with `nft` and
+ * what it loads copied from this machine in place of the one step that asks Debian.
  */
 const copied = async () => {
   const root = await mkdtemp(join(tmpdir(), "kalfa-container-image-"));
   try {
-    const programs = [
-      "bash",
-      "cat",
-      "chmod",
-      "chown",
-      "env",
-      "find",
-      "perl",
-      "setpriv",
-      "sleep",
-      "timeout",
-      "touch",
-    ]
-      .map((name) => `/usr/bin/${name}`)
-      .concat("/usr/sbin/nft");
-    const loaded = await Promise.all(
-      programs.map(async (program) => (await exec("ldd", [program])).stdout.match(/\/\S+/g) ?? []),
-    );
-    for (const file of new Set([...programs, ...loaded.flat()]))
-      await cp(file, join(root, file), { dereference: true });
-    for (const folder of ["dev", "etc", "proc", "run", "session", "sys", "tmp"])
-      await mkdir(join(root, folder), { recursive: true });
-    await chmod(join(root, "tmp"), 0o1777);
-    // As in Debian: names are looked up in files, and what looks in `/var/run` looks in `/run`.
-    await mkdir(join(root, "var"));
-    await symlink("/run", join(root, "var/run"));
-    await writeFile(join(root, "etc/nsswitch.conf"), "passwd: files\ngroup: files\n");
+    const nft = "/usr/sbin/nft";
+    const loaded = (await exec("ldd", [nft])).stdout.match(/\/\S+/g) ?? [];
+    for (const file of [nft, ...loaded])
+      await cp(file, join(root, "nft", file.replace(/^\/lib/, "/usr/lib")), { dereference: true });
+    const text = await readFile(join(folder, "Containerfile"), "utf8");
+    // What the image has already stays: its programs need its own C library.
+    const [before, after, ...more] = text.split(/^RUN apt-get (?:.*\\\n)*.*\n/m);
+    if (after === undefined || more.length > 0) throw new Error("not one step that asks Debian");
+    const file = join(root, "Containerfile");
     await writeFile(
-      join(root, "etc/passwd"),
-      "root:x:0:0:root:/root:/usr/bin/bash\nagent:x:1000:1000::/session:/usr/sbin/nologin\n",
+      file,
+      `${before}COPY --from=nft . /nft\nRUN cp --recursive --update=none /nft/. / && rm -r /nft && ldconfig\n${after}`,
     );
-    await writeFile(join(root, "etc/group"), "root:x:0:\nagent:x:1000:\n");
-    await exec("bash", ["-c", 'tar --create --directory "$0" . | docker import - "$1"', root, TAG]);
+    await exec("docker", [
+      "build",
+      "--tag",
+      TAG,
+      "--build-context",
+      `nft=${join(root, "nft")}`,
+      "--file",
+      file,
+      folder,
+    ]);
   } finally {
     await rm(root, { recursive: true });
   }

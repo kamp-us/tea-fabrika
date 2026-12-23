@@ -360,7 +360,7 @@ export const approvedIn = (tx: Reads) =>
       ? Result.succeed(undefined)
       : Result.mapError(Schema.decodeUnknownResult(Approved, strict)(last.body), unavailable);
   });
-const fold = (tx: Reads, project: ProjectId) =>
+export const fold = (tx: Reads, project: ProjectId) =>
   Result.gen(function* () {
     const state = layout();
     for (const row of yield* changes(tx)) yield* state.advance(row, project);
@@ -394,6 +394,18 @@ function idleIn(state: State, project: Project, me: string) {
   return found;
 }
 
+/** Writes the tree and its rights in the name of the project's own command key. */
+export const saver = Effect.fnUntraced(function* (project: ProjectId, sender: Sender) {
+  const fill = yield* identityOf([sender]);
+  const sentAt = yield* Clock.currentTimeMillis;
+  return (tx: Transaction) => (stream: string, entry: NewEntry) => {
+    const metadata = { tree: { project, sentAt } };
+    const identity = Option.getOrThrow(fill({ ...entry, metadata }));
+    const id = EntryId.make(SecureRandom.uuidV4Unsafe());
+    Result.getOrThrow(tx.append(stream, id, { ...entry, metadata: { ...metadata, identity } }));
+  };
+});
+
 interface Given {
   readonly file: ApprovedFile;
   readonly project: ProjectId;
@@ -414,14 +426,7 @@ export const applyAccess = Effect.fn("os.access.apply")(function* (
   const { revision, digest, text } = file;
   const { repository } = access;
   const me = "human:" + sender.actsFor;
-  const fill = yield* identityOf([sender]);
-  const sentAt = yield* Clock.currentTimeMillis;
-  const save = (tx: Transaction) => (stream: string, entry: NewEntry) => {
-    const metadata = { tree: { project, sentAt } };
-    const identity = Option.getOrThrow(fill({ ...entry, metadata }));
-    const id = EntryId.make(SecureRandom.uuidV4Unsafe());
-    Result.getOrThrow(tx.append(stream, id, { ...entry, metadata: { ...metadata, identity } }));
-  };
+  const save = yield* saver(project, sender);
   const answer = yield* ledger
     .transaction((tx) =>
       Result.gen(function* () {

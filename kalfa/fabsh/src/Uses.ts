@@ -1,8 +1,8 @@
 import type { Program } from "@kalfa/program";
-import { Result, Schema, SchemaAST } from "effect";
+import { type Duration, Result, Schema, SchemaAST } from "effect";
 
 import type { Selected } from "./Check.ts";
-import { type Field, typeText } from "./internal/fields.ts";
+import { type Field, typeText, valueText } from "./internal/fields.ts";
 import { fault } from "./internal/location.ts";
 import { described, once } from "./internal/programs.ts";
 import { fits } from "./internal/routes.ts";
@@ -201,6 +201,22 @@ const stepsOf = ({ path }: Traced) =>
 export function unserved(use: OperationUse, by: string, aspect: Aspect): string {
   const { operation, version } = use.need.contract;
   return `Step ${stepsOf(use)} needs operation "${operation}" version ${version} from role "${use.role}", and @${by} does not serve it. What differs: ${aspect}.`;
+}
+
+/** Why the process behind a use's role cannot answer it as often as its step asks. `shortest` is how often that process checks at most, if it says. */
+export function tooRare(
+  use: OperationUse,
+  age: Duration.Duration,
+  shortest?: Duration.Duration,
+): string {
+  const by = `@${use.role}`;
+  const least = shortest && valueText(shortest);
+  return (
+    `Step ${stepsOf(use)} needs ${use.need.contract.operation} from ${by} checked every ${valueText(age)}, but ${by} ` +
+    (least
+      ? `checks no more often than every ${least}. Give ${least} or longer.`
+      : "does not say how often it can check.")
+  );
 }
 
 const refuse = (at: Range, explanation: string, expected?: Aspect) =>

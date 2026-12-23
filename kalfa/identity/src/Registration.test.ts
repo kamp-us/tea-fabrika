@@ -85,9 +85,10 @@ it.effect.prop(
           expect(Result.isFailure(read(fresh.answer(more))), "extended: " + name).toBe(true);
         }
       }
-      expect(Result.isFailure(read({ ...good, credential: other.answer({}).credential }))).toBe(
-        true,
-      );
+      // One bit away, since another short id drawn at random may be the same one.
+      const id = Buffer.from(good.credential, "base64url");
+      const credential = flip(id, seed % size).toString("base64url");
+      expect(Result.isFailure(read({ ...good, credential }))).toBe(true);
       // The same bytes under another spelling would be a second name for one passkey.
       for (const spelling of ["\n", "="])
         expect(Result.isFailure(read({ ...good, credential: good.credential + spelling }))).toBe(

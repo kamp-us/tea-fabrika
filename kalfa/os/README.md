@@ -42,35 +42,39 @@ The trusted operator transfers only the named files into the recipient's test ho
 5. On A run `kalfa project finish answer.json`. Give `members.json` to the project computer.
 6. On the project computer run `kalfa project serve invitation.json answer.json members.json`. Wait for `ready`. Give the identical public `connection.json` to A and B. In a fourth empty private home with only that file, `kalfa up connection.json` must print `refused` and exit.
 7. On A and B run `kalfa up connection.json`. Each reports `ready`, its role, issuer and target. Record the two distinct issuers and targets. A second runner in either home must be refused.
-8. Only for a project with an [approval page](#give-the-project-an-approval-page): `kalfa up` then says what setup still needs. On each laptop type `passkey`. Your browser opens a page. Add the passkey there, then type the code that the page shows. Kalfa says when the passkey was added, then `setup finished`. Every later `kalfa up` asks the project again, and says `setup finished` or what is missing. You can stop here and go on later: everything but approving works without a passkey.
+8. `kalfa up` then says in a plain sentence what setup still needs. On each Mac type `trust`. Kalfa says which name it covers and how long it lasts. Type `yes`, then give your Mac's password. Your browser can now open the project's [approval page](#the-approval-page). On another system kalfa can't look, so it says that and goes on: if your browser warns, stop there.
+9. On each laptop type `passkey`. Your browser opens the page. Add the passkey there, then type the code that the page shows. Kalfa says when the passkey was added, then `setup finished`. Every later `kalfa up` looks again, and says `setup finished` or what is missing. You can stop here and go on later: everything but approving works without steps 8 and 9.
 
-## Give the project an approval page
+## The approval page
 
-Some things need a yes from one person, made with their own passkey. The project computer shows such a request on a page, and that person's browser signs exactly what the page shows. There is no page by default. To get one, set its full address on the project computer before you start it, with the same name and port that it listens on:
+Some things need a yes from one person, made with their own passkey. The project computer shows such a request on a page, and that person's browser signs exactly what the page shows. A new project has this page at once, at the name and port that it listens on.
 
-```sh
-export KALFA_APPROVAL_ADDRESS="https://$HOSTNAME_LOCAL:$PORT"
-```
-
-- **The browser must trust the address.** The project makes its own certificate, and no command here makes a laptop trust it yet. A browser that shows a warning can't use a passkey, so leave the address empty until your laptops trust the page. The first pull request of [ticket 4199](https://github.com/kamp-us/tea-fabrika/issues/4199) brings a command for that trust, so there is none to look for now.
-- **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet.
-- **Some addresses can't have a page:** one of numbers, plain http, one with a path, and one with another name or port than the project listens on. The project then refuses to start. A laptop opens only a page at the address it already connects to.
+- **The browser must trust the page.** The project makes its own certificate authority, and it can vouch only for the project computer's name and names under it: for no other name and for no address of numbers. `trust` lets one person's Mac trust it, for web pages only. It never uses `sudo`. A browser that shows a warning can't use a passkey.
+- **To undo it, run `kalfa trust stop`.** It takes out exactly what `trust` added, also after a run that was cut. By hand, open Keychain Access, choose "login" and delete `Kalfa project` with your project's id.
+- **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet. The project also refuses to start under a name that its authority does not cover.
+- **An older home has no page.** Its authority has no limit, so nobody is asked to trust it. Its laptops connect as before, nothing in it changes, and `kalfa project serve` says to set up again in a new, empty home.
+- **An address of your own must be the one the project listens on:** https, with the same name and port, and no path. With any other the project refuses to start.
 
 These settings go in `~/.kalfa/kalfa.toml` or the environment, on the project computer:
 
-| Setting               | Default      | What it does                                                             |
-| --------------------- | ------------ | ------------------------------------------------------------------------ |
-| `approval.address`    | empty        | The page's address. Empty means no page, and nothing asks for a passkey. |
-| `approval.wait`       | `5 minutes`  | How long a page waits for an answer.                                     |
-| `approval.grace`      | `15 seconds` | How long a closed page may take to come back, so a reload is not a no.   |
-| `approval.body-bytes` | `65536`      | The most bytes a page may post.                                          |
+| Setting                  | Default      | What it does                                                              |
+| ------------------------ | ------------ | ------------------------------------------------------------------------- |
+| `approval.address`       | empty        | The page's address. Empty means the name and port the project listens on. |
+| `approval.wait`          | `5 minutes`  | How long a page waits for an answer.                                      |
+| `approval.grace`         | `15 seconds` | How long a closed page may take to come back, so a reload is not a no.    |
+| `approval.body-bytes`    | `65536`      | The most bytes a page may post.                                           |
+| `project.authority-life` | `104 weeks`  | How long a new project's authority lasts. `trust` shows the last day.     |
 
 On a laptop, each command runs alone while `kalfa up` is stopped, and without `kalfa` as a line in the running `kalfa up`:
 
 | Command               | What it does                                                                                                    |
 | --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `kalfa trust`         | Lets this Mac trust the page. It asks first, and only `yes` goes on. It works while the project is away.        |
+| `kalfa trust stop`    | Takes that trust out again, and says what is left if your Mac refuses.                                          |
 | `kalfa passkey`       | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
 | `kalfa passkey check` | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+
+Your Mac can show its password window only to a person who sits at it, so over SSH `trust` changes nothing. Kalfa trusts for your own account, whatever `$HOME` says.
 
 Kalfa opens the page itself and prints its link too. Over SSH it opens nothing: open the link on the computer you sit at. A link works once and for one person. For an approval, check that the page shows the same code as the terminal. These commands answer in plain sentences, not in JSON.
 
@@ -78,7 +82,7 @@ If the project says it is too old for passkeys, update the project computer firs
 
 ## Use the running terminals
 
-Type one line at a time on the named computer. Each line but `passkey` and `passkey check` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
+Type one line at a time on the named computer. Each line but `trust`, `trust stop`, `passkey` and `passkey check` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
 | Computer         | Input                                          | Expected result                                                                                                                           |
 | ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

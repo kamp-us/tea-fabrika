@@ -27,6 +27,7 @@ import {
   Schema,
   Scope,
   Stream,
+  Tracer,
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
@@ -59,7 +60,7 @@ import {
   Place,
   type SendError,
 } from "./internal/schemas.ts";
-import { EndOwner, Recipient, selfIn, UseKey, Writer } from "./internal/self.ts";
+import { EndOwner, InTool, Recipient, SelfKey, selfIn, UseKey, Writer } from "./internal/self.ts";
 import type { Change } from "./internal/serviceChange.ts";
 import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
@@ -274,6 +275,21 @@ export const readRegistry: Effect.Effect<
 
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
+
+const ofStep = [SelfKey, Guard, InTool, Tracer.ParentSpan] as const;
+/**
+ * Run a process call with `services` in place of all the caller has in reach. Only the step it is made in stays known: the call still acts
+ * for whoever that step works for, and the step's guard still checks them. A child it starts gets `services` and nothing of the step.
+ */
+export const callWith =
+  (services: Context.Context<never>) =>
+  <A, E, R>(call: Effect.Effect<A, E, R>) =>
+    Effect.updateContext(call, (caller: Context.Context<never>) =>
+      // The call's own type says what it needs. The host answers for `services` having it.
+      Context.makeUnsafe<R>(
+        Context.merge(Context.omit(...ofStep)(services), Context.pick(...ofStep)(caller)).mapUnsafe,
+      ),
+    );
 
 /** Read a copy of the original delivery from the private step context. */
 export const currentDelivery = Effect.contextWith((context: Context.Context<never>) => {
