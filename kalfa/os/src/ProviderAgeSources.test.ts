@@ -60,7 +60,7 @@ it.effect.prop(
           const { files, args } = sources[source](age, goes ? 2 : 3600);
           const s = yield* bed(draw, told, way, {
             hosted: true,
-            scripts: { root: "top", files, actors: { config: 0 } },
+            scripts: { root: "top", files },
             inside: source === "handed to a called script",
             job: {
               args,

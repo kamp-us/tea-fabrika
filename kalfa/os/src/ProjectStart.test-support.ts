@@ -272,9 +272,8 @@ export const lab = Effect.fnUntraced(function* (
     readonly apart?: boolean;
     /** The programs that serve what the first one needs, by their own declaration. */
     readonly offering?: readonly string[];
-    /** The pack's scripts by name, and the program that the project names for each role of theirs. */
+    /** The pack's scripts by name. */
     readonly scripts?: Readonly<Record<string, string>>;
-    readonly roles?: Readonly<Record<string, string>>;
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
     /** The pack's files, in place of the ones made here. */
@@ -332,12 +331,6 @@ export const lab = Effect.fnUntraced(function* (
     };
     const natives: Installation = yield* prepareStartup(parts);
     if (!scripts.length) return { pack, installation: natives, tree: undefined };
-    const roles = new Map(
-      Object.entries(options.roles ?? {}).map(([role, name]) => {
-        const { version, declaration, source } = natives.entries.get(packed + name)!;
-        return [role, { ...source, version, declaration }];
-      }),
-    );
     // A script is read through the project's rooms, so the rooms come first.
     const f = yield* fixture(draw);
     for (const change of pack.changes) yield* f.change(change);
@@ -345,7 +338,7 @@ export const lab = Effect.fnUntraced(function* (
     const installation: Installation = yield* prepareStartup({
       ...parts,
       script: ({ path }) =>
-        Script.prepare(pack, folder, path.slice(packed.length), roles).pipe(
+        Script.prepare(pack, folder, path.slice(packed.length)).pipe(
           Effect.provideService(Tree, tree),
           Effect.orDie,
         ),

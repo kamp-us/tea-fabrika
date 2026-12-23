@@ -2,6 +2,7 @@ import { expect } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Exit, Schema, Scope } from "effect";
 
+import type { Answers } from "./Defaults.ts";
 import { source, version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import type { Report } from "./StartLedger.ts";
@@ -74,11 +75,14 @@ export const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<t
   const reopen = closedFor(Effect.void);
   /** Opens the project again with the programs another build of it names. */
   const renamed = (other: typeof f) => {
-    host = { ...host, installation: other.host.installation };
+    const { installation, replacements = [] } = other.host;
+    host = { ...host, installation, replacements };
     return reopen;
   };
-  const deploy = (text: string) =>
-    Effect.suspend(() => live.project.deploy(file("start" + serial++, text)));
+  const deploy = (text: string, answers?: Answers) =>
+    Effect.suspend(() =>
+      live.project.deploy({ ...file("start" + serial++, text), ...(answers && { answers }) }),
+    );
   /** Starts the job from its own start line and returns what the project reported for it. */
   const launch = Effect.fnUntraced(function* (text: string) {
     return (yield* deploy(text)).find((report) => report.name === "mine")!;
