@@ -374,7 +374,13 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           NoSession: () => Effect.fail(new NoBuilder()),
           // There is no such commit or branch, or the session stands on another commit. No later look can change that.
           TicketFailure: (error) =>
-            Effect.fail(error.reason === "unavailable" ? error : new NoBuilder()),
+            error.reason === "unavailable"
+              ? Effect.fail(error)
+              : // The room hears only that it was not allowed. This may be a fault of the setup, so its kind is told here.
+                Effect.andThen(
+                  Effect.logWarning("an edit cannot start", error.reason),
+                  Effect.fail(new NoBuilder()),
+                ),
         }),
       );
       return yield* on((tx) =>
@@ -411,8 +417,12 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           ...turnFor(brief, { work: "land", version }),
         });
       }
-      yield* builders.send(agent, reference);
+      // Before the prompt is sent: a builder that was stopped has an end, and nothing can be sent to it.
       let outcome = yield* builders.outcome(reference);
+      if (!outcome) {
+        yield* builders.send(agent, reference);
+        outcome = yield* builders.outcome(reference);
+      }
       while (!outcome) {
         yield* Effect.sleep(poll);
         outcome = yield* builders.outcome(reference);
