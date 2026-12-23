@@ -240,7 +240,17 @@ The job runs on the project computer and says what it did in the room, so everyo
 | `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                 |
 | `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or the name is a script. |
 
-A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops.
+When the answer takes more than a second, a row above the prompt says where the line stands. The setting `fabsh.sent-after` is that second.
+
+| What you read                                             | What it means                                                                                                         |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `sending`                                                 | The line may not have left this laptop yet.                                                                           |
+| `sent, waiting for an answer`                             | It left. The project has not said yet if the job started.                                                             |
+| `sent, waiting for connection · no need to type it again` | It left, and this laptop has no connection now. The laptop asks again by itself. The same line again is a second job. |
+| `filing started`                                          | The job runs and has nothing to tell yet.                                                                             |
+| `filing not started · the name is taken.`                 | The line arrived and nothing was started. The reason follows the name.                                                |
+
+A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops: a project on an older `kalfa` does not know what a newer laptop asks when it opens a room, and closes the connection. Rooms do not open from an updated laptop until the project is updated too.
 
 ## Run the builds
 
