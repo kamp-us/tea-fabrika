@@ -1,4 +1,4 @@
-// DE1 to DE21: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE22: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
 import {
@@ -567,6 +567,86 @@ for (const inInit of [false, true])
       check(3),
     );
   }
+
+const Kept = State.make("kept", { schema: Schema.String, defaultValue: () => "" });
+
+/** The same on a host that owns policy, as every project host does. Its open does not wait for a job that cannot go on. */
+const guarded = (program: Program.Any) =>
+  ProcessLedger.recover({
+    place,
+    programs: [program],
+    versions: new Map([[program, "v"]]),
+    guard: {
+      forJob: (owner: Guard["owner"]) => ({
+        timer: () => Effect.succeed({}),
+        parked: Effect.void,
+        input: () => Effect.succeed(true),
+        retry: () => Effect.succeed(true),
+        handoff: () => Effect.succeed(true),
+        begin: () => Effect.succeed(true),
+        unsaved: () => Effect.succeed("failed" as const),
+        owner,
+      }),
+      claim: () => Effect.void,
+    } as never,
+  });
+
+// DE22. Plants: keep only a room's flow, and an open ends a service that ran before; or keep every installed root, and one that never ran is
+// never refused.
+for (const ran of [true, false])
+  it.effect.prop(
+    `DE22 property: an installed root that ${ran ? "ran before keeps its id and its work when the step that was cut has a state too large to save at an open, and goes on once it fits" : "was stopped in its first start, and whose init throws at the next open, is refused on record"}`,
+    { ...draw, restarts: pick([0, 1, 2]) },
+    ({ drawn, restarts }) =>
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger({ limits: { bytes: 30_000 } });
+        const name = nameOf(drawn);
+        let now: "cut" | "own" | "fine" = "cut";
+        let took = 0;
+        const program = Program.make("grows").pipe(
+          Program.init(() =>
+            Effect.suspend(() => {
+              if (ran || now === "fine") return Effect.void;
+              return now === "cut" ? Effect.never : Effect.die(new TypeError("boom"));
+            }),
+          ),
+          Program.inputs(Schema.Int, function* () {
+            if (now === "cut") return yield* Effect.never;
+            yield* Kept.update(() => (now === "own" ? "x".repeat(40_000) : "x"));
+            took += 1;
+          }),
+          Program.supervise({
+            restart: ProcessLedger.restartAfter(Array.from({ length: restarts }, () => 0)),
+          }),
+        );
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* guarded(program);
+            yield* Effect.forkChild(
+              p.startChild({ name, program, role: "root", version: "v" }, { id: "start" }),
+            );
+            yield* settle(500);
+            if (ran) yield* p.send(name, 1, { id: "go" });
+            yield* settle(500);
+          }),
+        );
+        const before = yield* kinds(ledger, name);
+        expect(before).toEqual(ran ? ["starting", "started"] : ["starting"]);
+        now = "own";
+        const reopened = Effect.exit(on(ledger, Effect.andThen(guarded(program), settle(1_000))));
+        for (const open of ["second", "third"]) {
+          expect(Exit.isSuccess(yield* reopened), "the open goes on: " + open).toBe(true);
+          const found = yield* kinds(ledger, name);
+          expect(found.includes("answered") || found.includes("released"), open).toBe(!ran);
+        }
+        now = "fine";
+        took = 0;
+        expect(Exit.isSuccess(yield* reopened)).toBe(true);
+        expect(took, "the step that was cut").toBe(ran ? 1 : 0);
+      }).pipe(Effect.scoped),
+    check(3),
+  );
 
 /** A host that knows no error of a save. */
 const plain = { tooLarge: () => false, failed: () => false };

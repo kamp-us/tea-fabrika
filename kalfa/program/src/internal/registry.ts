@@ -754,9 +754,13 @@ export const makeRegistry = (
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
         // What is held once its restarts ran out gets its next life from its host or a member, and that starts at its saved end.
         const held = keepOnExhaustion(registration, holdOnExhaustion);
-        const revived = registration.role === "flow" && held;
-        // Before it is ready in a new open there is no end to start from. It stays as it is saved, with its jobs, for the next open.
-        const kept = () => revived && saved !== undefined && !ready;
+        // Before it is ready in a new open there is no end to start from. It stays as it is saved, with its jobs, for the next open. A service that
+        // never ran has nothing to keep, and its start is refused.
+        const kept = () =>
+          held &&
+          saved !== undefined &&
+          !ready &&
+          (registration.role === "flow" || first !== undefined);
         let broke: Cause.Cause<unknown> | undefined;
         // Its restarts ran out, and that is saved as its end.
         let ownEnd = false;
@@ -1021,7 +1025,7 @@ export const makeRegistry = (
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
-              // The open goes on beside a flow that is at fault itself, and its fault is reported.
+              // The open goes on beside what is kept and is at fault itself, and its fault is reported.
               if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause)) {
                 yield* ErrorReporter.report(exit.cause);
                 yield* Deferred.succeed(saved!.parked, undefined);

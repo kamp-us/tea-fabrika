@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
-import { type Ledger, StorageFailed } from "@kalfa/ledger";
+import { type Ledger, StorageFailed, TooBig } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Clock, Deferred, Effect, Redacted, Schema, Stream } from "effect";
@@ -720,6 +720,52 @@ it.effect.prop(
       yield* TestClock.adjust("1 minute");
       yield* until(Effect.map(f.count("ended"), (n) => n > 0));
       yield* waits(f, "r1", "storage is back");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: keep only a room's flow that is not ready yet, and the approved life, or the next open, ends the service for good.
+it.effect.prop(
+  "M23 an approved life whose new state is too large to save does not end the service: it keeps its id and its work, also after a reopen, and goes on at an open where the state fits",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const state = { large: false, met: 0 };
+      const { f } = yield* dying(draw, [theirs, theirs, own], {
+        over: (ledger): Ledger["Service"] => ({
+          ...ledger,
+          append: (...args) =>
+            Effect.suspend(() => {
+              // The save of what the step made, and no other write of the journal.
+              if (!state.large || !args[0].startsWith("journal/" + service + "#") || !f.ran.length)
+                return ledger.append(...args);
+              if (f.ran.length === 3 + state.met) return ledger.append(...args);
+              state.met += 1;
+              return Effect.fail(new TooBig({ bytes: 2, limit: 1 }));
+            }),
+        }),
+      });
+      yield* f.exhaust;
+      state.large = true;
+      yield* f.approve(f.people.member, "r1");
+      yield* until(Effect.sync(() => state.met > 0));
+      yield* quiet;
+      expect(state.met, "the approved life").toBeGreaterThan(0);
+      const over = Effect.map(f.facts, (all) =>
+        all.map(({ type }) => type).filter((type) => type === "closing" || type === "released"),
+      );
+      expect(yield* over, "the approved life").toEqual([]);
+      const met = state.met;
+      yield* f.reopen();
+      yield* until(Effect.sync(() => state.met > met));
+      yield* quiet;
+      expect(state.met, "opened again").toBeGreaterThan(met);
+      expect(yield* over, "opened again").toEqual([]);
+      state.large = false;
+      yield* f.reopen();
+      yield* until(Effect.map(psOf(f), (job) => job?.state === "idle"));
+      expect(yield* psOf(f)).toEqual({ state: "idle", next: "send input" });
+      expect(yield* over).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
