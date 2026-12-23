@@ -40,6 +40,8 @@ interface History {
 }
 interface Queue {
   readonly all: Map<string, History>;
+  /** The deliveries with no last row. */
+  readonly open: Set<History>;
   readonly byJob: Map<Id, History[]>;
   /** Who made each entry, by the entry's request. One that no saved delivery made is a person's. */
   readonly makers: Map<string, History>;
@@ -77,13 +79,14 @@ function take(one: History, row: Row, revision: Revision) {
 
 const queues = kept<Queue>(() => ({
   all: new Map(),
+  open: new Set(),
   byJob: new Map(),
   makers: new Map(),
   owed: new Map(),
 }));
 /** Every saved delivery, and what the saved stops take out. Each row is read once. */
 const queueOf = (tx: Reads, prefix?: Prefix) =>
-  queues(tx, prefix, "", [stream, "os/endings"], ({ all, byJob, makers, owed }, next) => {
+  queues(tx, prefix, "", [stream, "os/endings"], ({ all, open, byJob, makers, owed }, next) => {
     for (const { body, revision } of next(stream)) {
       const row = decode(body);
       const { project, repository, name, id, request } = row;
@@ -92,9 +95,11 @@ const queueOf = (tx: Reads, prefix?: Prefix) =>
       if (!one) {
         one = { at: { project, repository, name, id, request }, open: new Set(), saw: new Map() };
         all.set(key, one);
+        open.add(one);
         byJob.set(id, [...(byJob.get(id) ?? []), one]);
       }
       take(one, row, revision);
+      if (one.landed || one.left) open.delete(one);
       if (one.own) makers.set(one.own, one);
     }
     for (const { body, revision } of next("os/endings"))
@@ -189,4 +194,24 @@ export function queueFacts(tx: Reads, prefix?: Prefix) {
       .flatMap(({ one }) => entryOf(one, owed) ?? []);
     return [...new Set(entries)].flatMap((entry) => fact(entry));
   };
+}
+
+/** Whether a process is over for good. Its rows are read again only when it has new ones. */
+const processes = kept<{ isGone: boolean }>(() => ({ isGone: false }));
+const isGone = (tx: Reads, prefix: Prefix | undefined, { name, id }: History["at"]) =>
+  processes(tx, prefix, JSON.stringify([name, id]), ["processes/" + name], (state, next) => {
+    if (next("processes/" + name).length > 0)
+      state.isGone =
+        standingOf(Result.getOrThrow(ProcessLedger.registration(tx, name, id)), id) === "gone";
+  }).isGone;
+
+/** Each delivery that followed something into the queue and has no last row, though its job is over. */
+export function leftOpen(tx: Reads, prefix?: Prefix) {
+  const { open, owed } = queueOf(tx, prefix);
+  return [...open].flatMap((one) => {
+    const { at, change, commit, own } = one;
+    if (change === undefined || !commit || !isGone(tx, prefix, at)) return [];
+    const why = one.leaving ? "leaving" : own && owed.has(own) ? "owed" : "look";
+    return [{ at, change, commit, entry: entryOf(one, owed), why } as const];
+  });
 }

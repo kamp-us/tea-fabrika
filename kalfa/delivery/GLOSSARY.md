@@ -145,8 +145,8 @@ not put it back by itself: it comes back through Ready.
 _Avoid_: superseded, outdated, stale, dropped
 
 **Withdrawn**:
-Taken out because its author took it back, closed the change request, or aimed it at another branch, or because somebody
-took it out of the queue.
+Taken out because its author took it back, closed the change request, or aimed it at another branch, because somebody
+took it out of the queue, or because the job that queued it was stopped.
 _Avoid_: closed, canceled, abandoned, dropped
 
 ## Earlier merge queue
