@@ -63,7 +63,7 @@ const Living = Schema.Struct({
    * the other's turn, and for one look more, so that it has looked at who asked first.
    */
   two: Schema.Boolean,
-  /** The job hands each push to the real `finish_change`, and says how that ends. Otherwise it asks `ci` and `review` itself. */
+  /** The job hands each push of its own to the real `finish_change`, and says how that ends. Otherwise it asks `ci` and `review` itself. */
   finishes: Schema.optionalKey(Schema.Boolean),
 });
 export const Life = Schema.fromJsonString(Living);
@@ -106,13 +106,17 @@ interface Kind {
   readonly two: boolean;
   readonly finishes: boolean;
 }
-/** What `land` will do around `finish_change`: hold the ticket, push, and hand each push on. */
+/**
+ * What `land` will do around `finish_change`: hold the ticket, push, and hand each push on. The writer says `pushed` for a person's push too,
+ * so its event goes no further here. In `land` the step `check_push` lets only the job's own push through, and this process does the same.
+ */
 const finishing = (repository: string, by: string) => `from . use changerequest
 from ./work use reserve, finish_change
 
 inputs  take slot.take
         propose writer.propose
         push writer.push
+        check checks.check
 outputs busy { why }
         failed { why }
         landed { commit }
@@ -125,7 +129,7 @@ finish_change --by @${by} --reviewMaxAge 60sec as checks
 @slot: held           -> held
 @slot: busy           -> busy!
 @slot: failed         -> failed!
-@writer: pushed       -> @checks.check
+@writer: pushed       -> pushed
 @writer: refused      -> refused
 @writer: moved        -> moved
 @checks: failed       -> red
@@ -508,8 +512,7 @@ const run = Effect.fnUntraced(function* (
         }),
       );
       tell("pushed" + n, commit);
-      if (finishes) return commit;
-      yield* send("build" + n, { _tag: "build", data: { commit } });
+      if (!finishes) yield* send("build" + n, { _tag: "build", data: { commit } });
       yield* send("check" + n, { _tag: "check", data: { commit } });
       if (two) yield* send("again" + n, { _tag: "again", data: { commit } });
       return commit;
