@@ -120,7 +120,11 @@ const Pushed = Schema.Struct({
   patchSet: Positive,
   commit: Commit,
   /** Whose request made it. Null when no request of this writer did, as for a push by hand. */
-  asker: Schema.NullOr(Schema.Struct(asker)),
+  asker: Schema.NullOr(
+    // Plain text, and not a `DeliveryId`: a script hands the event to a step that writes these fields itself, and a named type inside a
+    // struct fits only the very same schema.
+    Schema.Struct({ ...from, request: Words }),
+  ),
   /** The account the code host says pushed it, never the commit's author. Null when the host does not say. */
   account: Schema.NullOr(Words),
 });
@@ -167,7 +171,7 @@ const Event = Schema.TaggedUnion({
 });
 export type Event = typeof Event.Type;
 
-const isSame = Schema.toEquivalence(PushReceipt);
+const isSame = Schema.toEquivalence(Schema.Struct({ ...PushReceipt.fields, request: Words }));
 /** Whether a `pushed` event is the receipt for this one request: it has an asker, and every field of the receipt agrees. */
 export const isReceiptFor = (event: typeof Pushed.Type, want: PushReceipt): boolean =>
   event.asker !== null && isSame({ ...event, ...event.asker }, want);
