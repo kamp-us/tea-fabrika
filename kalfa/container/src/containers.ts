@@ -5,6 +5,7 @@ import * as Answers from "./internal/answers.ts";
 import type { Computer } from "./internal/computer.ts";
 import { asAgent, asRoot, guest, prove, unfiltered } from "./internal/guest.ts";
 import { kept, TEMPORARY } from "./internal/keeper.ts";
+import { service } from "./internal/service.ts";
 import { runner } from "./internal/tool.ts";
 import {
   type Containers,
@@ -73,9 +74,11 @@ export const makeWith = (
   settings: Partial<Settings> = {},
 ): Effect.Effect<Containers, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
-    const { tool, time, bytes, stopWait } = { ...defaults, ...settings };
+    const { tool, time, bytes, stopWait, data } = { ...defaults, ...settings };
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const run = runner(spawner, tool, { time, bytes });
+    const ps = runner(spawner, "/bin/ps", { time, bytes });
+    const asking = service({ run, ps, time, data, computer });
     const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
     const ran = Effect.fnUntraced(function* (
@@ -87,14 +90,31 @@ export const makeWith = (
       return stdout;
     });
 
-    const list = (kind: Kind) =>
-      ran([...LISTS[kind], "--format", "json"]).pipe(Effect.flatMap(Answers.things));
+    /** Every call begins with a list, so a service that is down is brought up here and nowhere else. */
+    const list = Effect.fnUntraced(function* (kind: Kind) {
+      const { code, stdout, stderr } = yield* asking(run([...LISTS[kind], "--format", "json"]));
+      if (code !== 0) return yield* no("failed", `${kind} list ended with ${code}: ${stderr}`);
+      return yield* Answers.things(stdout);
+    });
 
     /** What has this name, if anything does. What is not ours is refused before anything touches it. */
     const look = Effect.fnUntraced(function* (kind: Kind, { name, labels }: Spec) {
       const found = (yield* list(kind)).find((one) => one.name === name);
       if (found && !has(found, labels)) return yield* no("foreign", `a ${kind} without our labels`);
       return found;
+    });
+
+    /**
+     * The image's local name, once the tool says that this very image is here. Another data folder of the service does not
+     * have it. So this also tells a container that is gone from one that was never in the folder we look at.
+     */
+    const approved = Effect.fnUntraced(function* (image: string) {
+      // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
+      const [local = "", digest] = image.split("@");
+      const { code, stdout } = yield* run(["image", "inspect", local]);
+      if (code !== 0 || (yield* Answers.digest(stdout)) !== digest)
+        return yield* no("image", image);
+      return local;
     });
 
     /**
@@ -117,11 +137,7 @@ export const makeWith = (
       // The tool cuts a container's label at every `=`, and `/tmp` has one in its size.
       const made = [...setup(spec), image].join(" ").replaceAll("=", ":");
       if (!newContainer && network && container?.labels[SETUP] === made) return;
-      // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
-      const [local = "", digest] = image.split("@");
-      const { code, stdout } = yield* run(["image", "inspect", local]);
-      if (code !== 0 || (yield* Answers.digest(stdout)) !== digest)
-        return yield* no("image", image);
+      const local = yield* approved(image);
       // The root is read-only and the other folders are in memory, so a new container on the same volume loses nothing.
       if (container) yield* ran(["delete", "--force", name]);
       if (!network) yield* ran(["network", "create", ...labels, name]);
@@ -247,7 +263,9 @@ export const makeWith = (
       kept: (spec, start) => {
         const job = kept(
           { name: spec.name, start, run, time, stopWait },
-          look("container", spec),
+          look("container", spec).pipe(
+            Effect.tap((found) => (found ? Effect.void : approved(spec.image))),
+          ),
           Effect.map(inspect(spec.name), ({ state }) => state),
         );
         const right = Effect.andThen(
