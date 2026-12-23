@@ -2,7 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger, type Entry, type Transaction, Position, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Equal, Logger, Option, Schema } from "effect";
+import { type Duration, Effect, Equal, Fiber, Logger, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { at, ended, endings } from "./Follow.test-support.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
@@ -22,6 +23,7 @@ import { network } from "./Routing.test-support.ts";
 import { setup as script, send } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
+import { quiet, settled, until } from "./StartActs.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
 
@@ -524,7 +526,7 @@ const shown = (
   return { task: of(f.task), alone: of(f.only) };
 };
 
-// Plants: read an ended, a moved or a held step; read the first step alone; skip the access check of a step's room.
+// Plants: read an ended, a moved or a held step, or one whose exit is not saved yet; keep a step that came back as moved; read the first step alone; skip the access check of a step's room.
 for (const turn of fates.keys())
   it.effect.prop(
     "W5 a reader sees the reasons of exactly the live steps they may read, and a reason goes with its step: turn " +
@@ -534,9 +536,12 @@ for (const turn of fates.keys())
       Effect.gen(function* () {
         const f = yield* waiting(draw);
         const fate = (seat: Seat) => fates[(seats.indexOf(seat) + turn) % fates.length]!;
-        const look = Effect.fnUntraced(function* (live: (seat: Seat) => boolean) {
+        const look = Effect.fnUntraced(function* (
+          live: (seat: Seat) => boolean,
+          list: ReturnType<typeof f.inspect | typeof f.answered> = f.inspect(),
+        ) {
           f.ran.length = 0;
-          const { jobs } = yield* f.inspect();
+          const { jobs } = yield* list;
           expect(shown(f, jobs)).toEqual(expected(why, live));
           // The program of a step with no line here is not even asked.
           expect(new Set(f.ran.filter((seat) => seat !== undefined))).toEqual(
@@ -551,17 +556,38 @@ for (const turn of fates.keys())
         for (const seat of seats) yield* f.tell(seat, why[seat]);
         expect(yield* look(() => true)).toMatchObject([{ next: "wait" }, { next: "wait" }]);
         for (const seat of seats) yield* f.meet(seat, fate(seat));
-        yield* look((seat) => fate(seat) === "waits");
+        const stays = (seat: Seat) => fate(seat) === "waits" || fate(seat) === "returns";
+        yield* look(stays);
+        // The steps met their fates one by one, so those after this one still waited when it answered.
+        for (const [i, seat] of seats.entries())
+          if (fate(seat) === "answers")
+            yield* look((s) => seats.indexOf(s) > i || (s !== seat && stays(s)), f.answered(seat));
         yield* f.hide;
-        const jobs = yield* look(
-          (seat) => seat !== "secret" && seat !== "buried" && fate(seat) === "waits",
-        );
+        const jobs = yield* look((seat) => seat !== "secret" && seat !== "buried" && stays(seat));
         expect(jobs.find(({ name }) => name === f.task)!.children).toHaveLength(5);
       }).pipe(Effect.scoped),
     depth,
   );
 
-// Plants: let the failure out; put its cause in the log.
+/** Moves the clock once this many outputs have begun and wait. What is still not there then comes only with more time. */
+const passes = Effect.fnUntraced(function* (
+  { work }: Effect.Success<ReturnType<typeof waiting>>,
+  begun: number,
+  time: Duration.Input,
+) {
+  yield* until(Effect.sync(() => work.begun >= begun));
+  yield* quiet;
+  yield* TestClock.adjust(time);
+});
+
+/** What this list gives by now, with no more time on the clock. */
+const comesOut = Effect.fnUntraced(function* <A, E>(list: Fiber.Fiber<A, E>) {
+  const found = yield* settled(Fiber.join(list));
+  expect(Option.isSome(found), "the list has ended").toBe(true);
+  return Option.getOrThrow(found);
+});
+
+// Plants: let the failure out; put its cause in the log; let an output take as long as it wants.
 for (const turn of faults.keys())
   it.effect.prop(
     "W6 a step whose words or output go wrong says nothing, the rest of the list stands, and no log holds its data: turn " +
@@ -580,7 +606,12 @@ for (const turn of faults.keys())
         const logger = Logger.map(Logger.formatStructured, (line) => {
           lines.push(line);
         });
-        const { jobs, ...rest } = yield* f.inspect().pipe(Effect.provide(Logger.layer([logger])));
+        f.work.begun = 0;
+        const list = yield* Effect.forkChild(
+          f.inspect().pipe(Effect.provide(Logger.layer([logger]))),
+        );
+        yield* passes(f, seats.length, "1 second");
+        const { jobs, ...rest } = yield* comesOut(list);
         const { jobs: before, ...others } = whole;
         expect(rest).toEqual(others);
         const plain = (all: typeof jobs) => all.map((job) => ({ ...job, waits: [], next: "" }));
@@ -605,6 +636,54 @@ for (const turn of faults.keys())
       }).pipe(Effect.scoped),
     depth,
   );
+
+const inTask = ["first", "second", "deep", "secret", "buried"] as const;
+// Plants: ask one step after the other, or one job after the other; keep the lines as they come in.
+it.effect.prop(
+  "W6 steps whose output never ends take one second of the list together, and the other lines keep their order",
+  { ...draws, stuck: Schema.Literals(inTask) },
+  ({ stuck, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* waiting(draw);
+      for (const seat of seats) yield* f.tell(seat, [seat]);
+      const lines = Effect.map(f.inspect(), ({ jobs }) => jobs.map(({ waits }) => waits));
+      const [task, alone] = yield* lines;
+      expect([task!.toSorted(), alone]).toEqual([inTask.toSorted(), ["alone"]]);
+      for (const seat of [stuck, "alone"] as const) f.broken.set(seat, "output never ends");
+      // The first line of the list comes in last.
+      for (const [i, seat] of task!.entries()) f.slow.set(seat as Seat, 900 - i * 100);
+      f.work.begun = 0;
+      const list = yield* Effect.forkChild(lines);
+      yield* passes(f, seats.length, "999 millis");
+      expect(yield* settled(Fiber.join(list), 50)).toEqual(Option.none());
+      yield* TestClock.adjust("1 milli");
+      expect(yield* comesOut(list)).toEqual([task!.filter((seat) => seat !== stuck), []]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: ask all steps at once.
+it.effect.prop(
+  "W6 a list of many steps works out eight outputs at once and no more",
+  { ...draws, more: Schema.Literals([3, 10]) },
+  ({ more, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* waiting(draw);
+      for (const seat of seats) yield* f.tell(seat, [seat]);
+      yield* f.crowd(more);
+      for (const seat of seats) f.broken.set(seat, "output never ends");
+      Object.assign(f.work, { most: 0, begun: 0 });
+      const list = yield* Effect.forkChild(f.inspect());
+      const all = seats.length + more;
+      yield* passes(f, 8, "1 second");
+      expect(yield* settled(Fiber.join(list), 50)).toEqual(Option.none());
+      yield* passes(f, all, "1 second");
+      const { jobs } = yield* comesOut(list);
+      expect(jobs.map(({ waits }) => waits)).toEqual(jobs.map(() => []));
+      expect(f.work).toEqual({ now: 0, most: 8, begun: all });
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 // Plant: work out the output of every step.
 it.effect.prop(
