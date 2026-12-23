@@ -634,6 +634,20 @@ it.effect.each(["approved", "changes", "cut"] as const)(
     ),
 );
 
+// Plant: look for an older commit only in the history of the newest one.
+it.effect("V12 vector: a commit that a forced push took off the branch is outdated too", () =>
+  local(
+    Effect.gen(function* () {
+      const w = yield* world;
+      const c1 = yield* w.build();
+      const { commit: c2 } = yield* w.commit({ amends: true });
+      expect(yield* w.git.isAncestor(c1, c2)).toBe(false);
+      expect(yield* asked(w, "r1", c1)).toEqual(outdated(c1));
+      expect(w.paid).toEqual([]);
+    }),
+  ),
+);
+
 const programs = [
   "/packs/fabrika/changerequest",
   "/packs/fabrika/ci",

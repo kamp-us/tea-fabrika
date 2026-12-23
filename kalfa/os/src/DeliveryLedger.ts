@@ -23,8 +23,8 @@ const delivery = {
 const change = ChangeRequest.ChangeNumber;
 /** How a delivery ends without a merge of its commit. */
 export const End = Schema.TaggedUnion({
-  /** Somebody outside its job put this commit in its place. */
-  replaced: { commit: CommitId },
+  /** Somebody outside its job put this commit in its place, as this patch set. A commit that is put back is a new patch set. */
+  replaced: { commit: CommitId, change: ChangeRequest.ChangeNumber, patchSet: positive },
   /** Its own job did, and that push says so itself. */
   own: { commit: CommitId },
   /** The host's account that took it out or closed the change. Null: the host does not say. */

@@ -1278,7 +1278,7 @@ it("F3 a delivery that is queued, over or not looked at yet waits for nothing he
     { _tag: "queued", commit, missing: [] },
     { _tag: "queued", commit, missing: [{ _tag: "proof" }] },
     { _tag: "landed", commit },
-    { _tag: "replaced", commit },
+    { _tag: "replaced", commit, change: 1, patchSet: 2 },
     { _tag: "own", commit },
     { _tag: "withdrawn", account: "octocat" },
     { _tag: "failed", why: "checks" },

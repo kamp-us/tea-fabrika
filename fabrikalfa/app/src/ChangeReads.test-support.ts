@@ -380,11 +380,17 @@ export const world = Effect.gen(function* () {
   /** Puts one more commit on a branch, and makes the branch when there is none. */
   const commit = Effect.fnUntraced(function* (
     branch: string,
-    more: { readonly folder?: string; readonly ci?: "Passed" | "Failed" } = {},
+    more: {
+      readonly folder?: string;
+      readonly ci?: "Passed" | "Failed";
+      /** It takes the place of the newest one, as a forced push does. */
+      readonly amends?: true;
+    } = {},
   ) {
     const name = Ref.BranchName.make(branch);
     const head = yield* host.headOf(name);
-    const parent = head ?? root.id;
+    const newest = head ?? root.id;
+    const parent = more.amends ? (yield* git.readCommit(newest)).parents[0]! : newest;
     const n = ++serial;
     const tree = yield* git.editTree(
       parent,

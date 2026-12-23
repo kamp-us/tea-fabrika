@@ -26,7 +26,13 @@ type Site = Effect.Success<ReturnType<World["site"]>>;
 type Binding = ReturnType<World["bindingOf"]>;
 type Plan = Parameters<World["meet"]>[0];
 type Account = Parameters<World["takeOut"]>[3];
-const replaced = (commit: CommitId) => ({ _tag: "replaced", commit });
+/** The change's first commit is patch set 1. Each push after it is the next one. */
+const replaced = (commit: CommitId, patchSet = 2) => ({
+  _tag: "replaced",
+  commit,
+  change: expect.any(Number),
+  patchSet,
+});
 const withdrawn = (name: string | null) => ({ _tag: "withdrawn", account: name });
 const checks = (...names: readonly string[]) => waiting({ _tag: "checks", names });
 const leaving = (commit: CommitId) => ({ ...queued(commit), missing: [proof] });
@@ -72,7 +78,8 @@ const strike = Effect.fnUntraced(function* (
   if (end === "replaced" || end === "own") {
     const next = yield* pushOn(w, at);
     if (end === "own") yield* w.publish(at, next, { patchSet: 2 });
-    return { look: { _tag: end, commit: next }, over: {}, undo: back };
+    const look = end === "own" ? { _tag: end, commit: next } : replaced(next);
+    return { look, over: {}, undo: back };
   }
   if (end === "conflict") {
     yield* move(w, { [at.file]: "theirs\n" });
@@ -278,7 +285,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: leave the entry in the queue; tell a `ready` that was replaced that c1 is back.
+// Plants: leave the entry in the queue; tell a `ready` that was replaced that c1 is back; number a commit that is put back as it was at first.
 it.effect.prop(
   "RP3 replaced and then pushed back to c1, nothing merges until a new `ready` asks, and that one lands once",
   { ...draws, early: Arbitrary.schema(Schema.Boolean) },
@@ -298,6 +305,11 @@ it.effect.prop(
       expect(yield* w.look(b)).toEqual(replaced(next));
       expect(yield* w.merge).toBeUndefined();
       expect(yield* w.look(b)).toEqual(replaced(next));
+      // The commit that is put back is a new patch set, so whoever follows the other one hears of it.
+      const other = w.bindingOf({ ...at, c1: next }, "observe", {
+        request: EntryId.make("other" + at.n),
+      });
+      expect(yield* w.look(other)).toEqual({ ...replaced(at.c1, 3), change: at.change.number });
       expect(w.sends()).toBe(0);
       const again = w.bindingOf(at, "ready", { request: EntryId.make("again" + at.n) });
       expect(yield* w.look(again)).toEqual(queued(at.c1));

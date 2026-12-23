@@ -314,21 +314,29 @@ it.live(
 );
 
 // Plants: `outdated` to `stopped!`; say `closed` for an older commit in the review's host.
-for (const who of ["the job itself", "somebody else"] as const)
+// Plant of the last row: tell `replaced` for each commit that is followed.
+for (const who of [
+  "the job itself",
+  "somebody else",
+  "the job itself, and then somebody else,",
+] as const)
   it.live(
     `F2 a commit that ${who} pushes while the first one is in CI is the one that is reviewed and lands`,
     () =>
       law(
         Effect.gen(function* () {
-          const isOwn = who === "the job itself";
+          const isOwn = who !== "somebody else";
+          const isBoth = isOwn && who !== "the job itself";
           const s = yield* whole();
           yield* s.life({});
           const c1 = yield* s.pushed(1);
           yield* s.comes("the build of c1", () => s.builds()[0]);
           if (isOwn) s.put("next");
-          const c2 = isOwn ? yield* s.pushed(2) : s.outside();
-          if (isOwn) yield* s.comes("the build of c2", () => s.builds()[1]);
-          const calls = () => s.calls({ [c1]: "c1", [c2]: "c2" });
+          const own = isOwn ? yield* s.pushed(2) : undefined;
+          if (isOwn) yield* s.comes("the build of the own push", () => s.builds()[1]);
+          // The one that lands.
+          const last = isOwn && !isBoth ? own! : s.outside();
+          const calls = () => s.calls({ [c1]: "c1", [last]: "last", ...(own && { [own]: "own" }) });
           s.put("release");
           // The answer waits, so that c1 is followed before c2 can land.
           yield* s.comes("c1 followed", () => calls().find((call) => call === "merger.observe c1"));
@@ -336,23 +344,28 @@ for (const who of ["the job itself", "somebody else"] as const)
           const { name, data } = yield* s.ending;
           const main = s.bare("rev-parse", "main");
           expect([name, data]).toEqual(["landed", { commit: main }]);
-          expect(s.bare("rev-list", "--parents", "-1", "main")).toBe([main, s.base, c2].join(" "));
+          expect(s.bare("rev-list", "--parents", "-1", "main")).toBe(
+            [main, s.base, last].join(" "),
+          );
+          const named = isBoth || !isOwn ? "last" : "own";
           const expected = [
             "ci.check c1",
             "reviewer.check c1",
             "merger.observe c1",
-            ...(isOwn ? [] : ["ci.observe c2"]),
-            "ci.check c2",
-            "reviewer.check c2",
-            "merger.ready c2",
+            ...(isBoth ? ["ci.check own", "reviewer.check own", "merger.observe own"] : []),
+            // Once, however many commits it took the place of.
+            ...(named === "last" ? ["ci.observe last"] : []),
+            "ci.check " + named,
+            "reviewer.check " + named,
+            "merger.ready " + named,
           ];
           // Of the job's own push both builds run at once, so their reviews can be asked for in either order.
           if (isOwn) expect(calls().toSorted()).toEqual(expected.toSorted());
           else expect(calls()).toEqual(expected);
           expect([s.builds(), s.lines("paid"), s.queued()]).toEqual([
-            [c1, c2],
-            [c2],
-            [["Merged", c2]],
+            [c1, ...(isBoth ? [own] : []), last],
+            [last],
+            [["Merged", last]],
           ]);
           s.put("stop");
         }),

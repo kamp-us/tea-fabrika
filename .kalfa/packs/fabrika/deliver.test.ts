@@ -65,9 +65,13 @@ const looks = (commit: string): readonly Look[] => [
   { _tag: "queued", commit, missing: [{ _tag: "proof" }] },
 ];
 /** Each way a delivery is over, with the event it leaves, if any. */
-const ends = (commit: string, account: string | null): readonly (readonly [Look, unknown])[] => [
+const ends = (
+  commit: string,
+  account: string | null,
+  patchSet = 1,
+): readonly (readonly [Look, unknown])[] => [
   [{ _tag: "landed", commit }, ["landed", { commit }]],
-  [{ _tag: "replaced", commit }, ["replaced", { commit }]],
+  [{ _tag: "replaced", commit, change: 1, patchSet }, ["replaced", { commit }]],
   [{ _tag: "withdrawn", account }, ["withdrawn", { account }]],
   [{ _tag: "failed", why: "conflict" }, ["failed", { why: "conflict" }]],
   [{ _tag: "failed", why: "checks" }, ["failed", { why: "checks" }]],
@@ -90,9 +94,9 @@ const draws = {
 };
 const settings = { arbitrary: { seed: 3840, runs: runsFor({ fast: 30, full: 200 }) } };
 
-// Plants: ask again with nothing seen; leave one end out of `isOver`; tell a request that is over again; tell `own`; take an answer that names another commit; keep only the newest request.
+// Plants: tell each replacement, or only a new commit; ask again with nothing seen; leave one end out of `isOver`; tell a request that is over again; tell `own`; take an answer that names another commit; keep only the newest request.
 it.effect.prop(
-  "D6 each look is kept and asked about again, each end leaves once for each request and our own push leaves nothing, and an answer for another commit or request changes nothing",
+  "D6 each look is kept and asked about again, each end leaves once for each request, but a patch set that took the place of several commits only once, our own push leaves nothing, and an answer for another commit or request changes nothing",
   draws,
   ({ first, rest }) =>
     Effect.gen(function* () {
@@ -111,15 +115,25 @@ it.effect.prop(
       const isOver = ({ seen }: Question) => !!seen && !["waiting", "queued"].includes(seen._tag);
       /** Each request by its id: what was asked, and what it was last told. */
       const model = new Map<Question["id"], Question>();
-      let state: ReadonlyArray<Question> = [];
+      let state: deliver.Held = { requests: [], told: null };
+      /** The patch set of the replacement that was told last. */
+      let told: number | null = null;
+      let quiet = 0;
       // Each end meets a request that is still followed.
       const each = kinds.flatMap((kind) => [
         { ...first, kind: "ready", which: 0 } as const,
         { ...first, kind, which: 0 },
       ]);
-      const inOrder = [first, ...each, ...rest];
+      // The same patch set twice, and then its commit put back as another one.
+      const again = [4, 4, 5].flatMap((patchSet) => [
+        { ...first, kind: "ready", which: 0 } as const,
+        { ...first, kind: "replaced", which: 0, patchSet } as const,
+      ]);
+      const inOrder = [first, ...each, ...again, ...rest];
       const left = new Set<string>();
-      for (const [n, { kind, which, look: drawn, commit: c }] of inOrder.entries()) {
+      for (const [n, move] of inOrder.entries()) {
+        const { kind, which, look: drawn, commit: c } = move;
+        const patchSet = "patchSet" in move ? move.patchSet : 1 + c;
         const id = Program.DeliveryId.make("m" + n);
         // A request that is over is answered too, as a runner that starts again may do.
         const all = [...model.values()].toReversed();
@@ -133,7 +147,7 @@ it.effect.prop(
         } else {
           const { commit } = of.message.data;
           const wrong = kind.startsWith("another");
-          const over = ends(commitOf(50 + n), n % 2 ? "noor" : null);
+          const over = ends(commitOf(50), n % 2 ? "noor" : null, patchSet);
           const end = over[wrong ? drawn : overs.findIndex((one) => one === kind)];
           const look = kind === "look" ? looks(commit)[drawn]! : end![0];
           const before = state;
@@ -150,27 +164,34 @@ it.effect.prop(
           }
           const next = wrong ? of : { ...of, seen: look };
           model.set(of.id, next);
-          const told = isOver(next) ? end![1] : ["follow", next];
-          expect(did.splice(0), kind).toEqual(told ? [told] : []);
+          const isQuiet = next.seen?._tag === "replaced" && told === patchSet;
+          if (isQuiet) quiet++;
+          if (next.seen?._tag === "replaced") told = patchSet;
+          const leaves = isQuiet ? undefined : isOver(next) ? end![1] : ["follow", next];
+          expect(did.splice(0), kind).toEqual(leaves ? [leaves] : []);
           if (isOver(next)) left.add(kind);
         }
         const live = [...model.values()].filter((one) => !isOver(one));
-        expect(state.filter((one) => !isOver(one))).toEqual(live);
-        expect(state.at(-1)).toEqual([...model.values()].at(-1));
+        expect(state.requests.filter((one) => !isOver(one))).toEqual(live);
+        // One that ended without a word keeps its own end too.
+        expect(state.requests.at(-1)).toEqual([...model.values()].at(-1));
       }
       expect([...left].sort()).toEqual([...overs].sort());
+      expect(quiet).toBeGreaterThan(0);
     }),
   settings,
 );
 
-// Plants: show the first request; leave `seen` out of the question.
+// Plants: show the first request, or the last one also when it is over; leave `seen` out of the question.
 it.effect.prop(
-  "D6 the program shows the commit it was asked last and its look, and hands each answer's look back with the next question",
+  "D6 the program shows the last commit that it still follows and its look, else the last of all, and hands each answer's look back with the next question",
   {
     drawn: Arbitrary.array(Arbitrary.schema(upTo(5)), { minLength: 1, maxLength: 6 }),
     end: Arbitrary.schema(upTo(5)),
+    /** Whether an earlier commit is still followed all the time. */
+    beside: Arbitrary.schema(Schema.Boolean),
   },
-  ({ drawn, end }) =>
+  ({ drawn, end, beside }) =>
     Effect.gen(function* () {
       const program = yield* Effect.fromResult(
         Program.bind(
@@ -183,7 +204,7 @@ it.effect.prop(
       const message = { _tag: "ready", data: { commit } } as const;
       const told = [...drawn.map((at) => looks(commit)[at]!), ends(commit, "noor")[end]![0]];
       const first = { _tag: "observe", data: { commit: commitOf(2) } } as const;
-      const shown = yield* Stream.fromIterable([first, null, ...told]).pipe(
+      const shown = yield* Stream.fromIterable([...(beside ? [first] : []), null, ...told]).pipe(
         Stream.rechunk(1),
         Stream.map((look) => {
           if (look?._tag === "observe") return look;
@@ -207,10 +228,11 @@ it.effect.prop(
         Effect.provide(Journal.layerMemory),
       );
       expect(shown).toEqual([
-        { commit: first.data.commit, look: null },
-        ...[null, ...told].map((look) => ({ commit, look })),
+        ...(beside ? [{ commit: first.data.commit, look: null }] : []),
+        ...[null, ...told.slice(0, -1)].map((look) => ({ commit, look })),
+        beside ? { commit: first.data.commit, look: null } : { commit, look: told.at(-1) },
       ]);
-      expect(calls.shift()?.message).toEqual(first);
+      if (beside) expect(calls.shift()?.message).toEqual(first);
       expect(calls.map(({ seen }) => seen)).toEqual([null, ...told.slice(0, -1)]);
       expect(new Set(calls.map(({ token }) => token.id)).size).toBe(calls.length);
       for (const { id, message: asked } of calls)

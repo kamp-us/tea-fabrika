@@ -285,8 +285,14 @@ const ending = Effect.fnUntraced(function* (
     const sets = Option.getOrElse(yield* hosts.patchSets(change.id), () => []);
     const rival = { change: numberOf(change), branch: change.source.name, sets, commit: other };
     const maker = yield* step((tx) => makerOf(tx, run, rival));
-    if (maker === "unsure") return;
-    return { end: { _tag: endOf[maker], commit: other }, rival } satisfies Ending;
+    // Who made it is unsure too when no patch set holds it.
+    const set = sets.findLast(({ commit }) => commit === other);
+    if (maker === "unsure" || !set) return;
+    const end: End =
+      maker === "ours"
+        ? { _tag: "own", commit: other }
+        : { _tag: "replaced", ...set, change: rival.change };
+    return { end, rival } satisfies Ending;
   }
   if (isMerged(change) || Option.exists(waiting, ({ commit }) => commit === ask.commit)) return;
   // The newest that this delivery followed comes first.
