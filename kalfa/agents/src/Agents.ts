@@ -40,7 +40,7 @@ interface Live {
   readonly observe: (observer: Client.Observer) => void;
   readonly send: (
     input: Input,
-  ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused>;
+  ) => Stream.Stream<Update | Ended, NoSession | SignedOut | HarnessFailed | TurnIdReused>;
 }
 
 // A native span keeps its success value. Reveal the typed words only to the caller.
@@ -129,7 +129,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const turn = (
     id: SessionId,
     input: Input,
-  ): Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused> =>
+  ): Stream.Stream<Update | Ended, NoSession | SignedOut | HarnessFailed | TurnIdReused> =>
     Stream.suspend(() => {
       const live = sessions.get(id);
       if (!live) return Stream.fail(new NoSession());
@@ -207,11 +207,11 @@ export class Agents extends Context.Service<
     readonly turn: (
       id: SessionId,
       input: Input,
-    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused>;
+    ) => Stream.Stream<Update | Ended, NoSession | SignedOut | HarnessFailed | TurnIdReused>;
     readonly prompt: (
       id: SessionId,
       turn: Input,
-    ) => Effect.Effect<Ended, NoSession | HarnessFailed | TurnIdReused>;
+    ) => Effect.Effect<Ended, NoSession | SignedOut | HarnessFailed | TurnIdReused>;
     readonly answer: (
       id: SessionId,
       request: RequestId,

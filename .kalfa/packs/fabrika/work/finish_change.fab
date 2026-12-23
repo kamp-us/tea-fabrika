@@ -1,0 +1,27 @@
+from .. use ci, review, deliver
+
+args    --by --reviewMaxAge
+inputs  check ci.check
+        observe ci.observe
+        follow merger.observe
+outputs landed { commit }
+        stopped {}
+
+ci as ci
+review --by $by --reviewMaxAge $reviewMaxAge as reviewer
+deliver as merger
+
+@ci: unchecked      -> @ci.check max 1 per @merger: replaced
+                       then -> stopped!
+@ci: failed         -> failed
+@ci: canceled       -> stopped!
+@ci: passed         -> @reviewer.check
+
+@reviewer: changes  -> changes
+@reviewer: stuck    -> stopped!
+@reviewer: approved -> @merger.ready
+
+@merger: replaced   -> @ci.observe max 3 then -> stopped!
+@merger: failed     -> merge_failed
+@merger: withdrawn  -> stopped!
+@merger: landed     -> landed!

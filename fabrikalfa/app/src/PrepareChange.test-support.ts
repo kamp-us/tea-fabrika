@@ -14,15 +14,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import {
-  AcceptedEdits,
-  BranchHosts,
-  ChangeHosts,
-  QueueHosts,
-  Script,
-  SendDoor,
-  Tree,
-} from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts, SendDoor } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
@@ -38,29 +30,18 @@ import {
   Option,
   Result,
   Schema,
-  type Scope,
 } from "effect";
-import { TestClock } from "effect/testing";
 
 import { become, queueAs } from "./ChangeReads.test-support.ts";
 import { installChangeReads } from "./ChangeReads.ts";
 import { editsOf, gitSettings, repository, write } from "./Changes.test-support.ts";
 import { installChanges } from "./Changes.ts";
-import {
-  computer,
-  database,
-  mounted,
-  place,
-  project,
-  publicationsOf,
-  read as rowsOf,
-  Target,
-} from "./CI.test-support.ts";
+import { database, mounted, place, project, read as rowsOf, Target } from "./CI.test-support.ts";
 import { deliveryHost } from "./Delivery.test-support.ts";
 import { scene as folder } from "./LocalHosts.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
 import { joined, planning } from "./PlanningHost.test-support.ts";
-import { nameScribe } from "./Published.test-support.ts";
+import { type Installed, type Life, stage, until } from "./ScriptStage.test-support.ts";
 import { history, idOf } from "./TicketHistory.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
@@ -75,188 +56,6 @@ type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
 type Brief = (typeof work.check.input.Type)["brief"];
 type Plan = Extract<typeof work.check.answer.Type, { _tag: "ready" }>["plan"];
 const toJson = Schema.decodeUnknownSync(Schema.Json);
-
-/** Moves the test clock on, a second at a time, with a moment for real work after each. A script looks for its steps' news every ten seconds. */
-export const passes = (seconds: number) =>
-  Effect.gen(function* () {
-    for (let n = 0; n < seconds; n++) {
-      yield* TestClock.adjust("1 second");
-      yield* TestClock.withLive(Effect.sleep("2 millis"));
-    }
-  });
-/** Moves the clock until there is something to see. */
-export const until = Effect.fnUntraced(function* <A, E, R>(
-  what: string,
-  look: Effect.Effect<A | undefined, E, R>,
-) {
-  for (let n = 0; n < 1000; n++) {
-    const found = yield* look;
-    if (found !== undefined) return found;
-    yield* passes(1);
-  }
-  return yield* Effect.die(what + " never came");
-});
-
-/** What a law's hosts bring to a stage: more programs than the scripts name, and the services of all of them. */
-interface Installed {
-  readonly programs: ReadonlyMap<Program.Any, string>;
-  readonly admissions?: Parameters<typeof Node.openWith>[0]["admissions"];
-  readonly services: (
-    host: Node.PayingHost,
-    versionOf: (name: string) => ProgramVersion,
-  ) => Effect.Effect<Context.Context<never>, never, Scope.Scope>;
-}
-
-/** One project file with these scripts of the pack ready to start. */
-const stage = Effect.fnUntraced(function* <E, R>(
-  file: string,
-  pack: Pack,
-  scripts: readonly string[],
-  install: (by: Effect.Success<ReturnType<typeof mounted>>) => Effect.Effect<Installed, E, R>,
-) {
-  const by = yield* mounted(file, pack, true);
-  const { caller } = by;
-  const senders = [caller] as const;
-  // A prepared script keeps its tree, and the host alone holds the file while it is open. So one tree reads through whoever has the file.
-  let source: Tree["Service"];
-  const readBy = Tree.pipe(
-    Effect.provide(Tree.layer({ project, computer: place, senders })),
-    Effect.map((built) => void (source = built)),
-  );
-  const tree = Tree.of({
-    open: (path) => Effect.suspend(() => source.open(path)),
-    resume: (from) => Effect.suspend(() => source.resume(from)),
-    check: (...args) => Effect.suspend(() => source.check(...args)),
-  });
-  const { installed, prepared } = yield* Effect.gen(function* () {
-    const db = Sqlite.fromNodeSqlite(yield* database(file));
-    yield* readBy.pipe(Effect.provide(Sqlite.layer(db)));
-    const prepared = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
-    for (const path of scripts) {
-      const at = path.lastIndexOf("/");
-      prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
-    }
-    return { installed: yield* install(by), prepared };
-  }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
-  const known = new Map<string, readonly [Program.Any, string]>();
-  for (const from of [installed.programs, ...[...prepared.values()].map((each) => each.versions)])
-    for (const [program, version] of from) {
-      const { name } = Program.binding(program);
-      if (!known.has(name)) known.set(name, [program, version]);
-    }
-  const versionOf = (name: string) => ProgramVersion.make(known.get(name)![1]);
-
-  let isNamed = false;
-  /** One life of the project, from here to the end of the scope. */
-  const open = Effect.gen(function* () {
-    let trusted: Node.PayingHost | undefined;
-    const runner = yield* Node.openWith(
-      {
-        file,
-        computer,
-        programs: [...known.values()].map(([program]) => program),
-        versions: new Map(known.values()),
-        senders,
-        ...(installed.admissions ? { admissions: installed.admissions } : {}),
-      },
-      (host) => {
-        trusted = host;
-        return Effect.andThen(
-          readBy.pipe(Effect.provideService(Ledger, host.ledger)),
-          Effect.map(installed.services(host, versionOf), Context.add(Tree, tree)),
-        );
-      },
-    ).pipe(Effect.provideService(Tree, tree));
-    const host = trusted!;
-    const { ledger } = host;
-    const door = SendDoor.bound(project, place, senders);
-    const live = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(Effect.provideService(SendDoor, door), Effect.provideService(Tree, tree));
-    const prompt = yield* live(
-      runner
-        .fabsh({
-          packs: new Map([["fabrika", pack]]),
-          script: ({ name }) =>
-            Effect.succeed(
-              [...prepared].find(([path]) => path.endsWith("/" + name))![1].declaration,
-            ),
-        })
-        .prompt("/public"),
-    );
-    const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
-    // Before anything else starts, since the helper waits for the first process there is.
-    if (!isNamed) yield* nameScribe(type, ledger);
-    isNamed = true;
-    /** Types the one line that starts a program, and gives the process it started. */
-    const start = Effect.fnUntraced(function* (path: string, line: string, id: string) {
-      const at = path.lastIndexOf("/");
-      yield* type(`from ${path.slice(0, at)} use ${path.slice(at + 1)}`, "from-" + id);
-      const reply = yield* type(line, id);
-      if (reply._tag !== "accepted") return yield* Effect.die(reply);
-      const { send } = (yield* live(runner.find())).find(
-        ({ decision }) => decision._tag === "accepted" && decision.entry === reply.entry,
-      )!;
-      const step = yield* until("the start of " + path, live(runner.step(send)));
-      if (step.result._tag !== "started") return yield* Effect.die(step.result);
-      const { to } = step.result;
-      return Target.make({ name: to.name, id: to.id, owner: step.to.id });
-    });
-    const send = Effect.fnUntraced(function* (
-      { name, id }: typeof Target.Type,
-      key: string,
-      message: { readonly _tag: string; readonly data: Schema.Json },
-    ) {
-      const to = { name, id, room: "public", computer: place };
-      const { _tag } = yield* live(runner.submit(to, Program.DeliveryId.make(key), message));
-      if (_tag !== "accepted") return yield* Effect.die(`${key}: ${_tag}`);
-    });
-    /** Everything one process said, its end included. */
-    const said = (path: string, target: typeof Target.Type) =>
-      Effect.map(publicationsOf(ledger, ...known.get(path)!).events(target), (rows) =>
-        rows.map(({ event }) => event),
-      );
-    /** The n-th step of a script, once it has started. */
-    const stepOf = (owner: typeof Target.Type, slot: number) => {
-      const name = Script.childName(owner.id, slot);
-      return until(
-        "step " + slot,
-        Effect.map(rowsOf(ledger, ProcessLedger.streamOf(name)), ([first]) =>
-          first
-            ? Target.make({
-                name,
-                id: Schema.decodeUnknownSync(ProcessLedger.Starting)(first.body).id,
-                owner: owner.id,
-              })
-            : undefined,
-        ),
-      );
-    };
-    return {
-      host,
-      ledger,
-      type,
-      start,
-      send,
-      stepOf,
-      said,
-      /** Everything the typed script itself said so far. */
-      told: (target: typeof Target.Type) => said(SCRIPT, target),
-      /** The same once it has ended, with a while after it in which anything too much would show. */
-      ends: Effect.fnUntraced(function* (target: typeof Target.Type) {
-        yield* until(
-          "the ending",
-          Effect.map(said(SCRIPT, target), (all) =>
-            all.some(({ _tag }) => _tag !== "event") ? all : undefined,
-          ),
-        );
-        yield* passes(12);
-        return yield* said(SCRIPT, target);
-      }),
-    };
-  });
-  return { open, caller, prepared };
-});
-type Life = Effect.Success<Effect.Success<ReturnType<typeof stage>>["open"]>;
 
 /** Starts the script as a person does. */
 const prepares = (life: Life, ticket: number) =>
