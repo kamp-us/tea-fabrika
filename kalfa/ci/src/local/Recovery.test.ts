@@ -488,16 +488,16 @@ it.effect.prop(
     own: status,
     begun: pick([true, false]),
     reasons: Arbitrary.array(pick(Trouble.literals), { minLength: 1, maxLength: 3 }),
-    then: pick(["runs", "ended", "is lost", "canceled", "canceled and stuck"]),
+    next: pick(["runs", "ended", "is lost", "canceled", "canceled and stuck"]),
     canceledFirst: pick([true, false]),
   },
-  ({ own, begun, reasons, then, canceledFirst, ...input }) =>
+  ({ own, begun, reasons, next, canceledFirst, ...input }) =>
     Effect.gen(function* () {
       const project = yield* scene({ ...input, endings: [own] });
       const { build, db, jobs, saved } = project;
       const [job] = jobs;
       let reason: Trouble | undefined;
-      let stuck = then === "canceled and stuck";
+      let stuck = next === "canceled and stuck";
       const world: World = memoryRunner({
         ending: project.ending,
         around: (moment) =>
@@ -526,9 +526,9 @@ it.effect.prop(
       }
       expect(world.starts.size).toBe(begun ? 1 : 0);
 
-      if (then === "is lost") world.restart();
-      if (then === "ended") world.finish();
-      if (then.startsWith("canceled")) {
+      if (next === "is lost") world.restart();
+      if (next === "ended") world.finish();
+      if (next.startsWith("canceled")) {
         yield* project.cancel;
         yield* tick;
         yield* tick;
@@ -548,13 +548,13 @@ it.effect.prop(
       reason = undefined;
       yield* tick;
       // Its place never ran the job, so the first answer is what lets it.
-      if (!begun && then !== "is lost") yield* TestClock.adjust(RETRY);
-      if (then !== "ended" || !begun) {
+      if (!begun && next !== "is lost") yield* TestClock.adjust(RETRY);
+      if (next !== "ended" || !begun) {
         const { note, state } = yield* saved();
         expect(state._tag).toBe("HostRunning");
-        expect(note).toEqual(then === "is lost" ? { _tag: "ResultLost", job } : undefined);
+        expect(note).toEqual(next === "is lost" ? { _tag: "ResultLost", job } : undefined);
       }
-      if (then === "is lost") return;
+      if (next === "is lost") return;
       // A short silence just before a cancel does not hide that the job ended by itself.
       reason = Arr.getUnsafe(reasons, 0);
       yield* tick;
