@@ -15,7 +15,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { edits } from "./Criteria.ts";
-import { planRows, prefix as planPrefix, rowsFor, type Turned } from "./PlanRows.ts";
+import { planRows, planTurns, prefix as planPrefix, rowsFor, type Turned } from "./PlanRows.ts";
 import { comparePlan, PlanSource, sameBrief } from "./Plans.ts";
 import { ownerOf, reservations, writable } from "./Reservations.ts";
 import { prefix as sessionPrefix, sessionFiles } from "./SessionFiles.ts";
@@ -689,5 +689,6 @@ export function tracker() {
     release,
     sync,
     files,
+    turns: planTurns(append),
   };
 }

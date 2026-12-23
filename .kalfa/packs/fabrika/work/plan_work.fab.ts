@@ -324,7 +324,10 @@ export const declaration = Program.make("plan_work", {
   startup: { actions: [] },
   inputs: {
     check: Schema.Struct({ brief }).annotate({ actions: [] }),
-    prepare: Schema.Struct({ brief }).annotate({ actions: ["turn"] }),
+    prepare: Schema.Struct({ brief }).annotate({
+      actions: ["turn"],
+      description: "Pay an agent to write the plan.",
+    }),
     answer: Schema.Struct({ choice: Words }).annotate({
       actions: ["publish"],
       description: "Publish the plan with this choice.",
