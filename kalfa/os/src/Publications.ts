@@ -72,16 +72,20 @@ class Ended extends Schema.TaggedError<Ended>()("Ended", {
 }) {}
 
 const wait = (cause: unknown) => new Pending({ cause: Redacted.make(cause) });
+/** The most characters of a path that a row keeps, so that a refusal always fits in one. Linux opens no longer path. */
+const longest = 4096;
 /** `error` is what stopped it, when something other than our own rows did. It is saved, and not answered. */
 const refuse = (
   why: Why,
   head: CommitId | null,
   error?: { readonly _tag: string; readonly path?: string },
-) =>
-  new Ended({
+) => {
+  const path = error?.path ?? null;
+  return new Ended({
     answer: Answer.cases.refused.make({ why, head }),
-    why: error ? { tag: error._tag, path: error.path ?? null } : null,
+    why: error ? { tag: error._tag, path: path && path.length > longest ? null : path } : null,
   });
+};
 const movedTo = (
   expected: Option.Option<CommitId>,
   found: Option.Option<CommitId>,
@@ -333,7 +337,10 @@ const accept = Effect.fnUntraced(function* (run: Run) {
     Result.gen(function* () {
       const still = yield* admit(tx, run);
       if (Option.isNone(still)) return yield* Result.fail(refuse("denied", head));
-      yield* append(tx, keyOf("asked", run.owner), asked);
+      // Nothing bounds the messages together, and a row that is too big once is too big on every try.
+      yield* Result.mapError(append(tx, keyOf("asked", run.owner), asked), (error) =>
+        error._tag === "TooBig" ? refuse("host", head, error) : error,
+      );
       if (!still.value) yield* append(tx, run.claim, { _tag: "claimed", ...placeOf(b) });
     }),
   );
