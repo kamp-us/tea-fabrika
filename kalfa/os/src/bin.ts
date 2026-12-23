@@ -8,6 +8,7 @@ import { computer } from "./ProjectLines.ts";
 if (import.meta.main) {
   if (
     process.argv[2] === computer ||
+    (process.argv[2] === "program" && process.argv[3] === "restart") ||
     (process.argv[2] === "up" && existsSync(join(homedir(), ".kalfa-mini")))
   ) {
     const { runMini } = await import("./Mini.ts");

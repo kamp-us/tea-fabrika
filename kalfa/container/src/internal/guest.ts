@@ -46,6 +46,7 @@ export const asRoot = (name: string, args: ReadonlyArray<string>) => [
   ...args,
 ];
 
+const FILTER = "/usr/lib/kalfa/vsock-filter.bpf";
 /** The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. */
 export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   "/usr/bin/setpriv",
@@ -55,7 +56,7 @@ export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   "--bounding-set=-all",
   "--inh-caps=-all",
   "--no-new-privs",
-  "--seccomp-filter=/usr/lib/kalfa/vsock-filter.bpf",
+  `--seccomp-filter=${FILTER}`,
   "--",
   "/usr/bin/env",
   "-i",
@@ -65,6 +66,18 @@ export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   "LANG=C.UTF-8",
   ...args,
 ];
+
+/**
+ * Whether the image was built without the filter, by a plain look for the file as root, who starts without it. What a
+ * failed program printed is never read for this. A look that did not finish says no.
+ */
+export const unfiltered = (name: string, run: Run) =>
+  run(asRoot(name, ["/usr/bin/bash", "--norc", "-c", '[ -f "$0" ] || echo missing', FILTER])).pipe(
+    Effect.map(
+      ({ code, stdout }) => code === 0 && new TextDecoder().decode(stdout) === "missing\n",
+    ),
+    Effect.orElseSucceed(() => false),
+  );
 
 /**
  * Prints whether the agent's user can open an ordinary socket, a vsock channel and io_uring, which could open one another
