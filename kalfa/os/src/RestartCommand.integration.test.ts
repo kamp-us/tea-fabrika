@@ -12,7 +12,7 @@ import type { Page } from "playwright";
 import { authenticator, browser, skipped, visit } from "./Browser.test-support.ts";
 import { homes } from "./Homes.test-support.ts";
 
-// Plants: leave `restart` out of what the project's page answers; send the command to the plain `kalfa`.
+// Plants: leave `restart` out of what the project's page answers; take the line out of the installed command.
 it.live(
   "M18 scenario (Linux only): a service that ran out of restarts comes back once a person approves `kalfa program restart` with a passkey, all through the installed command and a real browser",
   (context) =>

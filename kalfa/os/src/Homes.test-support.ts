@@ -218,12 +218,13 @@ export const homes = Effect.acquireRelease(
     };
     /** The links the command opened in the person's browser since the last time, once there is one. */
     const opened = async () => {
-      for (;;) {
+      for (const end = Date.now() + 60_000; ;) {
         const links = await readFile(join(temp, "opened"), "utf8").catch(() => "");
         if (links.endsWith("\n")) {
           await rm(join(temp, "opened"));
           return links.trim().split("\n");
         }
+        if (Date.now() > end) throw Error("no page was opened: " + heard.join(" | "));
         await setTimeout(20);
       }
     };
