@@ -101,5 +101,12 @@ export const reads = (held: Held) => {
     return yield* held.store.rule(repository, target);
   });
 
-  return { reads: found, patchSets, rule };
+  /** What a request to add a review asked for, or none. */
+  const saved = (request: string) =>
+    Effect.map(
+      held.store.reviewRequest(request),
+      Option.map(({ change, review }) => ({ change, review })),
+    );
+
+  return { reads: found, patchSets, rule, saved };
 };
