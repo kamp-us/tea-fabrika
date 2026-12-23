@@ -383,6 +383,10 @@ const sound = {
   resolvedTaskDefinition: { cache: true },
 };
 
+/** The sound task with no such key at all, as turbo's JSON would lack it: a key set to `undefined` is still a key. */
+const without = (key: string) =>
+  Object.fromEntries(Object.entries(sound).filter(([name]) => name !== key));
+
 const brokenDry: fc.Arbitrary<unknown> = fc.constantFrom(
   undefined,
   null,
@@ -394,10 +398,9 @@ const brokenDry: fc.Arbitrary<unknown> = fc.constantFrom(
   { tasks: {} },
   { tasks: [{}] },
   { tasks: [{ ...sound, taskId: 3 }] },
-  { tasks: [{ ...sound, command: undefined }] },
+  ...Object.keys(sound).map((key) => ({ tasks: [without(key)] })),
   { tasks: [{ ...sound, dependencies: "a#b" }] },
   { tasks: [{ ...sound, cache: { status: "WARM" } }] },
-  { tasks: [{ ...sound, resolvedTaskDefinition: undefined }] },
   { tasks: [{ ...sound, resolvedTaskDefinition: { cache: "no" } }] },
 );
 
