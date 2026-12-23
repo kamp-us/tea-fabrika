@@ -533,6 +533,44 @@ for (const row of lastChecks)
     plays(row, { reopens: false, script: "check_after_land" }),
   );
 
+// The project's own `try_once`, over `build` and the same `build_change`. Each row expects the whole list of requests, so no planner, reviewer or
+// delivery is ever asked. Plants, which the checker takes: `@builder: pushed` to `@ci.observe` or `checked!`; `@ci: unchecked` to `checked!`.
+const builds: readonly Beat[] = [
+  [["lookup", "found", { brief }], "reserve.take"],
+  [["slot", "held", { brief }], "check_plan.check"],
+  [["checked", "ready", { brief, plan }], "edit.write by @forge"],
+];
+const checkedOnce = [...builds, isPushed("c1")];
+const tries: readonly Row[] = [
+  {
+    what: "a build that passes gives its commit",
+    beats: [...checkedOnce, [["ci", "passed", about("c1")]]],
+    told: [{ _tag: "ending", name: "checked", data: about("c1") }],
+  },
+  {
+    what: "a build that fails stops it, and buys no fix",
+    beats: [...checkedOnce, [["ci", "failed", { why: FAILURE }]]],
+    told: stopped,
+  },
+  {
+    what: "a canceled build stops it",
+    beats: [...checkedOnce, [["ci", "canceled", { account: null }]]],
+    told: stopped,
+  },
+  {
+    what: "a build that never ran stops it",
+    beats: [...checkedOnce, [["ci", "unchecked", about("c1")]]],
+    told: stopped,
+  },
+  {
+    what: "a builder that is stuck stops it, and gets no second try",
+    beats: [...builds, isStuck("cut")],
+    told: stopped,
+  },
+];
+for (const row of tries)
+  it.effect(`L9 scenario: ${row.what}`, () => plays(row, { reopens: false, script: "try_once" }));
+
 it.effect("L6 scenario: `land` again after the merge only follows it", () =>
   run(
     onDesk((f) =>

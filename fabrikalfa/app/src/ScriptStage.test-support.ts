@@ -240,7 +240,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
             Effect.succeed(
               // One that is prepared here and is a step of another is one program with that step.
               Program.binding([...known].find(([path]) => path.endsWith("/" + name))![1][0])
-                .declaration,
+                .declaration!,
             ),
         })
         .prompt("/public"),

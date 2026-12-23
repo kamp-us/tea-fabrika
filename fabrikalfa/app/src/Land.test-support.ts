@@ -9,6 +9,7 @@ import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import * as assign_ticket from "@kalfa/fabrika/tickets/assign_ticket";
 import * as read_ticket from "@kalfa/fabrika/tickets/read_ticket";
+import * as check_plan from "@kalfa/fabrika/work/check_plan";
 import * as check_push from "@kalfa/fabrika/work/check_push";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as plan_work from "@kalfa/fabrika/work/plan_work";
@@ -64,19 +65,33 @@ const beside: readonly Pick<Part, "room" | "from">[] = [
   { room: "", from: changerequest.declaration },
   { room: "work/", from: check_push.declaration },
 ];
-/** `after` is the last check, the `ci` that `check_after_land` starts for itself. */
-export type Step = keyof typeof parts | "after";
-/** The way from a typed script down to its `land`, and to its last check if it has one. */
-interface Ways {
-  readonly land: readonly number[];
-  readonly after?: readonly number[];
+/** `after` is the last check, the `ci` that `check_after_land` starts for itself. `checked` is the plan check of `build`. */
+export type Step = keyof typeof parts | "after" | "checked";
+type Ways = Partial<Record<Step, readonly number[]>>;
+const under = (land: readonly number[]): Ways =>
+  Object.fromEntries(Object.entries(parts).map(([step, { at }]) => [step, [...land, ...at]]));
+/** A script that a law can type: which agents a person names for it, and the way from it down to each step. */
+interface Line {
+  readonly names: string;
+  readonly ways: Ways;
 }
-/** The scripts that a law can type. */
+const ALL = "--planner @scribe --builder @forge --reviewer @scout";
 const typed = {
-  land: { land: [] },
-  check_after_land: { land: [0], after: [1] },
-} satisfies Record<string, Ways>;
+  land: { names: ALL, ways: under([]) },
+  check_after_land: { names: ALL, ways: { ...under([0]), after: [1] } },
+  try_once: {
+    names: "--builder @forge",
+    ways: { lookup: [0, 0, 0], slot: [0, 0, 1], checked: [0, 1], builder: [0, 2, 0], ci: [1] },
+  },
+} satisfies Record<string, Line>;
 export type Typed = keyof typeof typed;
+/** The file of one that is the project's own. Its place is `/etc`, where no script loads in a test. */
+const ownFile = Effect.fnUntraced(function* (script: Exclude<Typed, "land">) {
+  const at = new URL(script + ".fab", import.meta.resolve("@kampus/etc/config"));
+  // Its imports are whole paths, so its own bytes mean the same in the pack.
+  const bytes = yield* (yield* FileSystem.FileSystem).readFile(fileURLToPath(at));
+  return { path: script + ".fab", bytes };
+});
 const scripts = [
   "land.fab",
   "work/prepare_change.fab",
@@ -205,15 +220,22 @@ export const configured = Effect.map(
 
 /** One project where a person types `land`, or the project's own `check_after_land` over it. */
 export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "land") {
-  const { land, after }: Ways = typed[script];
+  const { names, ways }: Line = typed[script];
   const registration = `${ROOM}/${script}`;
   const fs = yield* FileSystem.FileSystem;
   /** One entry for each request, by its id. A request that comes again after a restart is the same one, as it is for a real host. */
   const calls = new Map<string, string>();
   /** How many minutes old a review may be, as each program that got a request was told. */
   const reviewAges: Record<string, number> = {};
+  // `build` and its plan check are in the pack only where a row needs them: the project reads its whole tree again and again.
+  const building = script === "try_once";
+  const steps = [
+    ...Object.values<Pick<Part, "room" | "from">>(parts),
+    ...beside,
+    ...(building ? [{ room: "work/", from: check_plan.declaration }] : []),
+  ];
   const pack = yield* assemble("fabrika", [
-    ...[...Object.values<Part>(parts), ...beside].map(({ room, from }, n) => {
+    ...steps.map(({ room, from }, n) => {
       const version = ProgramVersion.make((n + 1).toString(16).padStart(64, "0"));
       const program = standIn(from, (id, input, body, args) => {
         const { reviewMaxAge } = Schema.decodeUnknownSync(Given)(args ?? {});
@@ -226,20 +248,10 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       const load = Effect.succeed({ ...program, version });
       return { path: `${room}${from.name}.fab.ts`, version, load };
     }),
-    ...(yield* Effect.forEach(scripts, (path) =>
+    ...(yield* Effect.forEach([...scripts, ...(building ? ["build.fab"] : [])], (path) =>
       Effect.map(fs.readFile(fileURLToPath(new URL(path, source))), (bytes) => ({ path, bytes })),
     )),
-    // Its place is `/etc`, where no script loads in a test. Its imports are whole paths, so its own bytes mean the same in the pack.
-    ...(script === "land"
-      ? []
-      : [
-          {
-            path: script + ".fab",
-            bytes: yield* fs.readFile(
-              fileURLToPath(new URL(script + ".fab", import.meta.resolve("@kampus/etc/config"))),
-            ),
-          },
-        ]),
+    ...(script === "land" ? [] : [yield* ownFile(script)]),
   ]);
   const { open } = yield* stage(
     file,
@@ -281,11 +293,7 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
     reviewAges,
     /** Types the script for ticket 7, with another agent for each part. */
     start: (life: Life, name = "t7") =>
-      life.start(
-        registration,
-        `${script} --ticket 7 --planner @scribe --builder @forge --reviewer @scout as ${name}`,
-        "start-" + name,
-      ),
+      life.start(registration, `${script} --ticket 7 ${names} as ${name}`, "start-" + name),
     /** A second builder in the same project, which works on another ticket. */
     otherBuilder: (life: Life) =>
       life.start(
@@ -306,7 +314,7 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       event: string,
       data: Schema.Json,
     ) {
-      const way = step === "after" ? after : [...land, ...parts[step].at];
+      const way = ways[step];
       if (!way) return yield* Effect.die(`${script} has no step ${step}`);
       let program = job;
       for (const slot of way) program = yield* life.stepOf(program, slot);
@@ -318,6 +326,43 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       }
       yield* life.send(program, "sent-" + ++sent, { _tag: "say_" + event, data });
     }),
+  };
+});
+
+/** One project with the real pack, where a person types this script. No host ever answers, so nothing goes on after the start. */
+export const realDesk = Effect.fnUntraced(function* (
+  file: string,
+  compiled: CompiledPack,
+  script: Exclude<Typed, "try_once">,
+) {
+  const own = script === "land" ? [] : [yield* ownFile(script)];
+  const pack = yield* loadPack({ ...compiled, files: [...compiled.files, ...own] });
+  const registration = `${ROOM}/${script}`;
+  const { open, prepared } = yield* stage(
+    file,
+    pack,
+    [registration],
+    () => Effect.succeed({ programs: new Map(), services: () => Effect.sync(silent) }),
+    { room: ROOM, line: "ci" },
+    yield* configured,
+  );
+  /** What every program under the script needs, with nobody behind it. */
+  const silent = () => {
+    let services = Context.empty() as Context.Context<never>;
+    for (const program of prepared.get(registration)!.versions.keys())
+      for (const { service, contract } of Program.binding(program).declaration?.needs ?? [])
+        services = Context.add(services, service, { contract, call: () => Effect.never });
+    return services;
+  };
+  return {
+    script: prepared.get(registration)!,
+    open,
+    start: (life: Life) =>
+      life.start(
+        registration,
+        `${script} --ticket 7 ${ALL.replace(/@\w+/gu, "@scribe")} as t7`,
+        "start",
+      ),
   };
 });
 
