@@ -97,7 +97,10 @@ export const approve = {
   input: Schema.Struct({ args: Schema.Struct(args), id: Program.DeliveryId }),
   answer: Answer,
 } as const;
-/** It judges the saved start that `id` names, and not this input, so a wrong caller gains nothing by filling it in. */
+/**
+ * The host takes the commit and `yes` from this input. Who typed the line it takes from the saved start that `id` names, and it answers
+ * only the `approve` process itself, so another caller gains nothing by filling this in.
+ */
 export class Approvals extends Program.Service<Approvals, Program.Provider<typeof approve>>()(
   "@kalfa/fabrika/Approvals",
 ) {}
