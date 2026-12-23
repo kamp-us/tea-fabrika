@@ -49,7 +49,7 @@ const failing = Result.getOrThrow(
             }),
           push: () => Effect.void,
           "@published": () => Effect.void,
-          "@watched": () => Effect.void,
+          "@wake": () => Effect.void,
         },
         outputs: () =>
           Effect.succeed({
@@ -281,9 +281,9 @@ export const world = Effect.gen(function* () {
           contract: changerequest.outcome,
           call: () => Effect.succeed(null),
         }),
-        Effect.provideService(changerequest.Watch, {
-          contract: changerequest.watch,
-          call: () => Effect.void,
+        Effect.provideService(changerequest.Outside, {
+          contract: changerequest.outside,
+          call: () => Effect.succeed(null),
         }),
         Effect.provide(
           Layer.effect(
