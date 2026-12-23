@@ -31,8 +31,8 @@ interface Given {
   readonly device: People["device"];
 }
 
-/** A `probe` program, which notes the name of every service it can reach when it starts. */
-export const probe = () => {
+/** A `probe` program, which notes the name of every service it can reach when it starts. It declares these needs, and is given no more. */
+export const probe = (needs: Program.Declaration["needs"]) => {
   const found: string[][] = [];
   const declaration = Program.make("probe", {
     args: {},
@@ -40,7 +40,8 @@ export const probe = () => {
     events: {},
     outputs: {},
     startup: { actions: [] },
-    needs: [],
+    // A type cannot check the contracts of a list it does not know.
+    needs: needs as [],
   });
   const implementation = Program.implement(declaration, {
     init: () =>
@@ -80,7 +81,7 @@ export const besideFrom = Effect.fnUntraced(function* (pack: Pack, name: string)
 });
 
 /** The facts of a process's life, written by a law in place of the runner that would. */
-export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
+export function livesOn(ledger: Given["ledger"], senders: readonly [Sender, ...Sender[]]) {
   /** Saves one fact of a process, as the runner itself does. */
   const state = Effect.fnUntraced(function* (
     process: typeof Process.Name.Type,
@@ -126,6 +127,11 @@ export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
       pid,
     });
   });
+  /** Ends a process for good, by the fact the runner writes when it kills one. */
+  const kill = Effect.fnUntraced(function* (target: typeof Target.Type) {
+    const { pid } = yield* lifeOf(target);
+    yield* state(target.name, "exited:" + pid, { _tag: "exited", pid, reason: { _tag: "killed" } });
+  });
   /** One more life for a process that has no restart left, by the fact a member's approval saves. */
   const approve = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { pid } = yield* lifeOf(target);
@@ -134,7 +140,7 @@ export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
     yield* state(target.name, "owed:" + pid, { _tag: "owed", pid, approval });
     return next;
   });
-  return { close, fall, rise, approve };
+  return { close, fall, rise, approve, kill };
 }
 
 export function handsOn({
@@ -189,6 +195,14 @@ export function handsOn({
       if (step?.result._tag !== "started") return yield* Effect.die("no started decision");
       const { to } = step.result;
       return { to, target: Target.make({ name: to.name, id: to.id, owner: step.to.id }) };
+    },
+    Effect.provideService(SendDoor, door),
+  );
+  /** Types one line in a room as this runner's sender does, and gives what the prompt answers. */
+  const type = Effect.fnUntraced(
+    function* (text: string, room = "/public") {
+      const prompt = yield* runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt(room);
+      return yield* prompt.line(text);
     },
     Effect.provideService(SendDoor, door),
   );
@@ -251,5 +265,5 @@ export function handsOn({
     yield* members.submit(yield* Signed.make(change, device));
   });
   const { close, fall, rise } = livesOn(ledger, senders);
-  return { door, events, start, submit, control, close, fall, rise, team, revoke };
+  return { door, events, start, type, submit, control, close, fall, rise, team, revoke };
 }

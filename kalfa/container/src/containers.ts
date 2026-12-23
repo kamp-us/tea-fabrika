@@ -4,15 +4,19 @@ import { ChildProcessSpawner } from "effect/process";
 import * as Answers from "./internal/answers.ts";
 import type { Computer } from "./internal/computer.ts";
 import { asAgent, asRoot, guest, prove, unfiltered } from "./internal/guest.ts";
+import { kept, TEMPORARY } from "./internal/keeper.ts";
+import { service } from "./internal/service.ts";
 import { runner } from "./internal/tool.ts";
 import {
   type Containers,
   type Found,
   HOME,
+  Job,
   Refused,
   type Settings,
   SETUP,
   Spec,
+  Start,
 } from "./values.ts";
 
 /** The three things that have one name, with the command that lists them all. */
@@ -35,12 +39,12 @@ const lock = (name: string) => {
 };
 
 /** Everything a container is created with but its labels. It names no path of this computer. */
-const setup = ({ name, cpus, memory }: Spec) => [
+const setup = ({ name, cpus, memory, tmp }: Spec) => [
   "--init",
   "--read-only",
   // Never `/run`: `setpriv` and `chown` ask a socket there who user 1000 is, and whoever may write there could answer.
   "--tmpfs",
-  "/tmp",
+  `/tmp:size=${tmp}`,
   "--cap-drop",
   "ALL",
   ...["NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "CHOWN"].flatMap((cap) => ["--cap-add", cap]),
@@ -61,6 +65,7 @@ const defaults: Settings = {
   tool: "container",
   time: Duration.seconds(30),
   bytes: 4 * 1024 * 1024,
+  stopWait: Duration.seconds(5),
 };
 
 /** `make`, with the computer the start test listens on given by the caller. */
@@ -69,9 +74,11 @@ export const makeWith = (
   settings: Partial<Settings> = {},
 ): Effect.Effect<Containers, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
-    const { tool, time, bytes } = { ...defaults, ...settings };
+    const { tool, time, bytes, stopWait, data } = { ...defaults, ...settings };
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const run = runner(spawner, tool, { time, bytes });
+    const ps = runner(spawner, "/bin/ps", { time, bytes });
+    const asking = service({ run, ps, time, data, computer });
     const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
     const ran = Effect.fnUntraced(function* (
@@ -83,14 +90,31 @@ export const makeWith = (
       return stdout;
     });
 
-    const list = (kind: Kind) =>
-      ran([...LISTS[kind], "--format", "json"]).pipe(Effect.flatMap(Answers.things));
+    /** Every call begins with a list, so a service that is down is brought up here and nowhere else. */
+    const list = Effect.fnUntraced(function* (kind: Kind) {
+      const { code, stdout, stderr } = yield* asking(run([...LISTS[kind], "--format", "json"]));
+      if (code !== 0) return yield* no("failed", `${kind} list ended with ${code}: ${stderr}`);
+      return yield* Answers.things(stdout);
+    });
 
     /** What has this name, if anything does. What is not ours is refused before anything touches it. */
     const look = Effect.fnUntraced(function* (kind: Kind, { name, labels }: Spec) {
       const found = (yield* list(kind)).find((one) => one.name === name);
       if (found && !has(found, labels)) return yield* no("foreign", `a ${kind} without our labels`);
       return found;
+    });
+
+    /**
+     * The image's local name, once the tool says that this very image is here. Another data folder of the service does not
+     * have it. So this also tells a container that is gone from one that was never in the folder we look at.
+     */
+    const approved = Effect.fnUntraced(function* (image: string) {
+      // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
+      const [local = "", digest] = image.split("@");
+      const { code, stdout } = yield* run(["image", "inspect", local]);
+      if (code !== 0 || (yield* Answers.digest(stdout)) !== digest)
+        return yield* no("image", image);
+      return local;
     });
 
     /**
@@ -109,14 +133,15 @@ export const makeWith = (
         "--label",
         `${key}=${text}`,
       ]);
-      if (!files && (container || !newVolume)) return yield* no("lost", "no volume has this name");
-      const made = [...setup(spec), image].join(" ");
+      if (!files && (container || !newVolume)) {
+        // Over another data folder nothing is lost, and the person is not told to give it up.
+        yield* approved(image);
+        return yield* no("lost", "no volume has this name");
+      }
+      // The tool cuts a container's label at every `=`, and `/tmp` has one in its size.
+      const made = [...setup(spec), image].join(" ").replaceAll("=", ":");
       if (!newContainer && network && container?.labels[SETUP] === made) return;
-      // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
-      const [local = "", digest] = image.split("@");
-      const { code, stdout } = yield* run(["image", "inspect", local]);
-      if (code !== 0 || (yield* Answers.digest(stdout)) !== digest)
-        return yield* no("image", image);
+      const local = yield* approved(image);
       // The root is read-only and the other folders are in memory, so a new container on the same volume loses nothing.
       if (container) yield* ran(["delete", "--force", name]);
       if (!network) yield* ran(["network", "create", ...labels, name]);
@@ -175,12 +200,12 @@ export const makeWith = (
       // A program may have closed its home, and that stays on the volume. Only the owner may open it, which root is not.
       // The mode of the folder itself does not matter for that: only the way to it has to be open, and that is `/`.
       // This is the first program of the agent's user, so the first one that an image without the filter stops.
-      yield* ran(asRoot(name, asAgent("/", ["/usr/bin/chmod", "u+rwx", HOME])), (detail) =>
+      yield* ran(asRoot(name, asAgent(spec, "/", ["/usr/bin/chmod", "u+rwx", HOME])), (detail) =>
         Effect.flatMap(unfiltered(name, run), (rebuild) =>
           rebuild ? new Refused({ reason: "failed", detail, rebuild }) : no("failed", detail),
         ),
       );
-      return yield* prove(name, network.ipv4Gateway, run, computer);
+      return yield* prove(spec, network.ipv4Gateway, run, computer);
     });
 
     const checked = (spec: Spec) =>
@@ -210,22 +235,73 @@ export const makeWith = (
             ran(["stop", spec.name]).pipe(Effect.ignore({ log: "Warn" })),
           );
           const table = yield* start(spec);
-          return guest(spec.name, table, tool, spawner, run, () => scope.state._tag === "Closed");
+          return guest(spec, table, tool, spawner, run, () => scope.state._tag === "Closed");
         }).pipe(
           Scope.provide(scope),
           Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),
         );
       }),
+      keep: (input, ready) =>
+        Effect.gen(function* () {
+          const spec = yield* checked(input);
+          return yield* Effect.gen(function* () {
+            yield* prepare(spec, {});
+            let closed = false;
+            return yield* Effect.gen(function* () {
+              const name = Start.make(yield* start(spec));
+              const inside = guest(spec, name, tool, spawner, run, () => closed);
+              const value = yield* ready(inside);
+              // After `ready`, which may have put anything on the volume.
+              yield* inside.read(["/usr/bin/mkdir", "-p", TEMPORARY], { bytes, time });
+              return { start: name, value };
+            }).pipe(
+              Effect.ensuring(Effect.sync(() => (closed = true))),
+              Effect.onExit((exit) =>
+                Exit.isFailure(exit)
+                  ? ran(["stop", spec.name]).pipe(Effect.ignore({ log: "Warn" }))
+                  : Effect.void,
+              ),
+            );
+          }).pipe(Semaphore.withPermit(lock(spec.name)));
+        }).pipe(Effect.withSpan("container.keep")),
+      kept: (spec, start) => {
+        const job = kept(
+          { spec, start, run, time, stopWait },
+          look("container", spec).pipe(
+            Effect.tap((found) => (found ? Effect.void : approved(spec.image))),
+          ),
+          Effect.map(inspect(spec.name), ({ state }) => state),
+        );
+        const right = Effect.andThen(
+          checked(spec),
+          Schema.is(Start)(start) ? Effect.void : no("failed", "no keep gave this start"),
+        );
+        return {
+          run: (input) =>
+            Schema.is(Job)(input)
+              ? Effect.andThen(right, job.run(input))
+              : no("failed", "the job does not fit its schema"),
+          look: Effect.andThen(right, job.look),
+          stop: Effect.andThen(right, job.stop),
+        };
+      },
       remove: Effect.fn("container.remove")(function* (input) {
         const spec = yield* checked(input);
         const { name } = spec;
-        yield* Effect.gen(function* () {
+        return yield* Effect.gen(function* () {
           const container = yield* look("container", spec);
           const volume = yield* look("volume", spec);
           const network = yield* look("network", spec);
+          // Any trouble with the image is an answer here and no refusal, so that whoever only wants it gone can go on.
+          if (!container && !volume && !network)
+            return yield* approved(spec.image).pipe(
+              Effect.as("gone" as const),
+              Effect.orElseSucceed(() => "unsure" as const),
+            );
           if (container) yield* ran(["delete", "--force", name]);
           if (volume) yield* ran(["volume", "delete", name]);
           if (network) yield* ran(["network", "delete", name]);
+          return "gone" as const;
         }).pipe(Semaphore.withPermit(lock(name)));
       }),
     };

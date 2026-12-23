@@ -6,10 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { Build, BuildHost, CI, Read as CiRead, Settings } from "@kalfa/ci";
 import { Builds, history, layer as localBuilds } from "@kalfa/ci/local";
-import { ChangeRequest, CodeHost, Read, Write } from "@kalfa/codehost";
+import { ChangeRequest, CodeHost, Read } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
-import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
@@ -27,9 +26,25 @@ import {
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
-import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.test-support.ts";
-import type { Place } from "./LocalHosts.ts";
+import {
+  FILE,
+  jobs,
+  law,
+  olderGit,
+  queued,
+  repository,
+  scene,
+  until,
+} from "./LocalHosts.test-support.ts";
+import { buildOptions, type Place, queueProcess } from "./LocalHosts.ts";
 import { select } from "./Verdict.ts";
+
+/** The build host's file, opened by the law itself. */
+const fileOf = ({ builds }: Place) =>
+  Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(builds, { timeout: 5_000 })),
+    (db) => Effect.sync(() => db.close()),
+  ).pipe(Effect.map(Sqlite.fromNodeSqlite));
 
 /** Builds a commit and answers its checks once none is pending, through the project's own hosts. */
 const checked = Effect.fnUntraced(function* (commit: CommitId, id: string) {
@@ -42,32 +57,6 @@ const checked = Effect.fnUntraced(function* (commit: CommitId, id: string) {
     (found) => found.checks.length === 2 && found.checks.every(({ state }) => state !== "Pending"),
   );
   return Object.fromEntries(checks.map(({ name, state }): [string, string] => [name, state]));
-});
-/** Opens a branch as a change and asks to queue it, as `changerequest` and `deliver` do. */
-const queued = Effect.fnUntraced(function* (branch: string, commit: CommitId) {
-  const change = yield* (yield* (yield* ChangeHosts).opener(repository)).write(
-    Write.Write.open(
-      repository,
-      new ChangeRequest.OpenAsk({
-        source: { repository, name: Ref.BranchName.make(branch) },
-        target: main,
-        title: branch,
-        description: "",
-        draft: false,
-      }),
-    ),
-  );
-  const hosts = yield* QueueHosts;
-  const rule = Option.getOrThrow(yield* hosts.rule(repository, main));
-  yield* (yield* hosts.writer(repository)).write(
-    Write.Write.queue({
-      request: "ask " + branch,
-      change: change.id,
-      expected: commit,
-      terms: { rule, ci: [".github/**", ".kalfa/kalfa.toml"] },
-    }),
-  );
-  return change.id;
 });
 
 // Plants: save the merge after the move; no caller of the merge.
@@ -123,6 +112,104 @@ it.live.each(["before", "after"] as const)(
           places.map(({ change }) => Schema.is(ChangeRequest.Merged)(change) && change.mergedAs),
           "each change says the commit that main holds",
         ).toEqual([only![0], second![0]]);
+      }),
+    ),
+);
+
+// Ticket 4496. Plant: refuse a merge below Git 2.40.
+it.live(
+  "AC4496: with a Git that is 2.39.3, a change that waits with its checks passed merges into a main that moved, and a file one side renamed keeps the other side's edit",
+  () =>
+    law(
+      Effect.gen(function* () {
+        yield* olderGit("2.39.3");
+        const { root, push, child, ready, bare, git } = yield* scene;
+        const text = (last: string) =>
+          Array.from({ length: 10 }, (_, i) => `line ${i}\n`).join("") + last + "\n";
+        const commit = (branch: string) => {
+          git("add", "--all");
+          git("-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "--quiet", "-m", "x");
+          git("push", "--quiet", "origin", branch);
+          return git("rev-parse", "HEAD");
+        };
+        writeFileSync(root + "/work/notes", text("old"));
+        commit("main");
+        const moving = push("work/move", "one");
+        git("mv", "notes", "moved");
+        const asked = commit("work/move") as typeof moving;
+        git("switch", "--quiet", "main");
+        writeFileSync(root + "/work/notes", text("new"));
+        const target = commit("main");
+
+        yield* child("builds");
+        yield* child("queue");
+        const hosts = yield* ready;
+        expect(yield* checked(asked, "move").pipe(Effect.provideContext(hosts))).toEqual({
+          lint: "Passed",
+          tests: "Passed",
+        });
+        const id = yield* queued("work/move", asked).pipe(Effect.provideContext(hosts));
+        const { place } = Context.get(hosts, QueueHosts);
+        const landed = Option.getOrThrow(
+          yield* until("the merge", place(id), (found) =>
+            Option.exists(found, ({ merged }) => Option.isSome(merged)),
+          ),
+        );
+        const [merge, ...parents] = bare("rev-list", "--parents", "-1", "main").split(" ");
+        expect(parents, "one merge with both parents").toEqual([target, asked]);
+        expect(bare("rev-list", "--count", `${target}..main`, `^${asked}`)).toBe("1");
+        expect(bare("ls-tree", "--name-only", "main").split("\n")).toEqual([
+          "good",
+          "moved",
+          "one",
+        ]);
+        expect(bare("show", "main:moved") + "\n").toBe(text("new"));
+        expect(
+          Schema.is(ChangeRequest.Merged)(landed.change) && landed.change.mergedAs,
+          "the change says the commit that main holds",
+        ).toBe(merge);
+      }),
+    ),
+);
+
+// Plants: a fixed account in place of the file's, for both processes and then for the project alone; a fixed name for the build host.
+it.live(
+  "R1: a change is opened, its merge commit written and a build canceled by the account that the project's file lists",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { base, push, child, ready, bare, place } = yield* scene;
+        const commit = push("work/one", "one");
+        const running = yield* child("builds");
+        yield* child("queue");
+        const hosts = yield* ready;
+        yield* checked(commit, "one").pipe(Effect.provideContext(hosts));
+        const id = yield* queued("work/one", commit).pipe(Effect.provideContext(hosts));
+        const { host } = Context.get(hosts, ChangeHosts);
+        const change = Option.getOrThrow(yield* host.get(Read.Read.changeRequest(id)));
+        expect(change.author).toMatchObject({ account: { id: 9, name: "robot", kind: "bot" } });
+        yield* until(
+          "the merge",
+          Effect.sync(() => bare("rev-parse", "main")),
+          (head) => head !== base,
+        );
+        expect(bare("log", "-1", "--format=%an", "main")).toBe("robot");
+
+        // With the build host down, the build cannot end before it is canceled.
+        yield* running.kill();
+        const builds = Context.get(hosts, BuildHost.BuildHost);
+        const work = Build.buildFor(Build.RequestId.make("stopped"));
+        yield* builds.start(work, commit, jobs);
+        const { after } = yield* history({ database: yield* fileOf(place) });
+        const state = Effect.map(
+          after(0),
+          (all) => all.findLast(({ request }) => request.build === work)?.state,
+        );
+        const waiting = yield* until("the build", state, Predicate.isNotUndefined);
+        yield* builds.cancel(waiting!);
+        yield* child("builds");
+        const canceled = yield* until("the cancel", state, Predicate.isTagged("HostCanceled"));
+        expect(canceled).toMatchObject({ account: "robot" });
       }),
     ),
 );
@@ -317,6 +404,31 @@ it.live(
     ),
 );
 
+// V2 of ticket 3842. Plant: read the file without the check on the jobs' names.
+it.live(
+  "V2 scenario: a CI job named review stops the build host, the queue process and the project, each with what to do",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { child, project, write } = yield* scene;
+        write(FILE.replace("tests = {", "Review = {").replace('tests = ["git"', 'Review = ["git"'));
+        const words =
+          "A job cannot be named review. That name belongs to the reviewer's verdict. Rename the job under [ci.jobs] in .kalfa/kalfa.toml.";
+        for (const mode of ["builds", "queue"] as const) {
+          const started = yield* child(mode);
+          // One that starts all the same says nothing and goes on.
+          const said = yield* Stream.mkString(Stream.decodeText(started.stderr)).pipe(
+            Effect.timeoutOption("20 seconds"),
+          );
+          expect(said, mode).toEqual(Option.some(words + "\n"));
+          expect(yield* started.exitCode).toBe(3);
+        }
+        const exit = yield* Effect.scoped(Effect.exit(project));
+        expect(messageOf(Option.getOrUndefined(Exit.findErrorOption(exit)))).toBe(words);
+      }),
+    ),
+);
+
 // Plant: take no lock.
 it.live(
   "one queue process at a time: a second one stops and says so, and a killed one leaves nothing behind",
@@ -384,6 +496,69 @@ it.live(
     ),
 );
 
+// Plant: read the project's file before the lock.
+it.live(
+  "R4: a queue process that waits for a killed one starts by itself, by the project's file as it is then",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { child, ready, project, write } = yield* scene;
+        yield* child("builds");
+        const first = yield* child("queue");
+        yield* Effect.scoped(ready);
+        const second = yield* child("queue");
+        // Enough for the second to start and reach the lock, and less than the 5 seconds it waits there.
+        yield* Effect.sleep("2 seconds");
+        write(FILE.replace("qualified = [12]", "qualified = [13]"));
+        const exit = yield* Effect.scoped(Effect.exit(project));
+        expect(messageOf(Option.getOrUndefined(Exit.findErrorOption(exit)))).toContain(
+          "Restart the queue process.",
+        );
+        yield* first.kill({ killSignal: "SIGKILL" });
+        // The project opens once the rule is the one of the new file.
+        yield* Effect.scoped(ready);
+        expect(yield* second.isRunning).toBe(true);
+      }),
+    ),
+);
+
+const TABLES = {
+  "ci.jobs": "[ci.jobs]",
+  "ci.local.commands": "[ci.local.commands]",
+  "codehost.rules": "[codehost.rules.main]",
+  "codehost.accounts": "[codehost.accounts]",
+} as const;
+const KEYS = Object.keys(TABLES) as (keyof typeof TABLES)[];
+// Plant: one general refusal.
+it.live(
+  "R2: a file that lacks any of the four tables stops each of the three processes, which names one that is missing",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { place, project, write } = yield* scene;
+        const opens = {
+          "build host": Effect.asVoid(buildOptions(place)),
+          "queue process": Effect.asVoid(Effect.scoped(queueProcess(place))),
+          project: Effect.asVoid(Effect.scoped(project)),
+        };
+        const tables = FILE.split(/^(?=\[)/mu);
+        for (let left = 1; left < 2 ** KEYS.length; left++) {
+          const lacks = KEYS.filter((_key, at) => (left >> at) % 2 === 1);
+          write(
+            tables.filter((table) => !lacks.some((key) => table.startsWith(TABLES[key]))).join(""),
+          );
+          for (const [name, opening] of Object.entries(opens)) {
+            const exit = yield* Effect.exit(opening);
+            const said = messageOf(Option.getOrUndefined(Exit.findErrorOption(exit)));
+            const named = KEYS.filter((key) => said.startsWith(key + " is required"));
+            expect(named, `${name} without ${lacks.join(", ")}: ${said}`).toHaveLength(1);
+            expect(lacks, name).toContain(named[0]);
+          }
+        }
+      }),
+    ),
+);
+
 const ANOTHER = "Another build host runs for this project. Stop it before you start this one.\n";
 
 /** The project's file with jobs that each write a word, their name and their commit to `log`, so a law sees which commands ran. */
@@ -403,12 +578,7 @@ const once = (word: string, commits: ReadonlyArray<CommitId>) =>
 
 /** Asks a build host for builds over its file alone, with no queue process and no project. */
 const asking = Effect.fnUntraced(function* (place: Place) {
-  const database = Sqlite.fromNodeSqlite(
-    yield* Effect.acquireRelease(
-      Effect.sync(() => new DatabaseSync(place.builds, { timeout: 5_000 })),
-      (db) => Effect.sync(() => db.close()),
-    ),
-  );
+  const database = yield* fileOf(place);
   const context = yield* Layer.build(
     localBuilds({ database, poll: Duration.millis(20) }).pipe(
       Layer.provide(Layer.mock(Repository, {})),
@@ -624,6 +794,22 @@ it.live.each(LOCKS.flatMap((lock) => FAULTS.map((fault) => ({ ...lock, fault }))
         else writeFileSync(path, "no SQLite file".repeat(100));
         expect(yield* stopped(yield* start(mode))).toEqual({
           words: `The ${owner}'s lock file cannot be used: ${path}. Stop every ${all}, check that this account may write it, then delete it.\n`,
+          code: 3,
+        });
+      }),
+    ),
+);
+
+// Plant: do not ask whether a file may be written.
+it.live.each(["builds", "changes"] as const)(
+  "a queue process whose account may not write the file of the %s stops and names it",
+  (file) =>
+    law(
+      Effect.gen(function* () {
+        const { place, readOnly } = yield* scene;
+        const path = place[file];
+        expect(yield* stopped(yield* readOnly(path)("queue"))).toEqual({
+          words: `This file of the project cannot be used: ${path}. Check that this account may write it and that nothing else was saved in its place. Then run this again.\n`,
           code: 3,
         });
       }),

@@ -17,7 +17,6 @@ import {
   reopen,
   type Scene,
   scene,
-  still,
   stop,
   times as cases,
   until,
@@ -26,6 +25,7 @@ import {
 import { scriptStart } from "./Script.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
@@ -36,9 +36,8 @@ const deadline = Duration.toMillis(wait);
 const times = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 240_000 };
 const guarded = { wait, recheck, guarded: true } as const;
 
-/** Real time, for a job that should have moved and did not, or for one that must not move. */
-const pause = (millis = 10_000) =>
-  Effect.promise(() => new Promise<void>((done) => setTimeout(done, millis)));
+/** Real time, for a job that should have moved and did not. A passing run never waits for it. */
+const pause = () => Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000)));
 const outcome = (f: World, total: number, name = f.job) =>
   Effect.raceFirst(
     Effect.as(f.called(total), "answered"),
@@ -110,7 +109,7 @@ const held = Effect.fnUntraced(function* (
   const count = Effect.map(journal(f, waits), (rows) => rows.length);
   const rows = yield* count;
   yield* TestClock.adjust({ before: deadline - 1, at: deadline, after: deadline * 3 }[when]);
-  yield* pause(200);
+  yield* still;
   // Whatever its timers say, a held job runs no step.
   expect(yield* count, when).toBe(rows);
   expect(f.calls).toEqual([]);
@@ -118,7 +117,7 @@ const held = Effect.fnUntraced(function* (
   expect(yield* outcome(f, 1, waits.name as typeof f.job), when).toBe(
     when === "before" ? "answered" : "ended",
   );
-  yield* pause(200);
+  yield* still;
   expect(f.calls.map((c) => c.n)).toEqual(when === "before" ? [1] : []);
   expect(yield* expired(f, waits)).toBe(when !== "before");
 });
@@ -236,7 +235,7 @@ it.effect.prop(
       yield* TestClock.adjust(recheck);
       const kept = [1, ...by.flatMap((sender, i) => (sender === "owner" ? [i + 2] : []))];
       expect(yield* outcome(f, kept.length)).toBe("answered");
-      yield* pause(200);
+      yield* still;
       expect(f.calls.map((c) => c.n)).toEqual(kept);
     }).pipe(Effect.scoped),
   times,
@@ -289,7 +288,7 @@ it.effect.prop(
       yield* f.start("svc");
       yield* TestClock.adjust(recheck);
       expect(yield* outcome(f, 1)).toBe("answered");
-      yield* pause(200);
+      yield* still;
       const timers = (yield* journal(f, job.to)).flatMap((row) => {
         const { record } = row.body as {
           record?: { state?: { timers?: ReadonlyArray<{ at: number }> } };
@@ -353,17 +352,17 @@ it.effect.prop(
             yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
             yield* f.called(1);
           } else yield* f.start("svc");
-          yield* pause(200);
+          yield* still;
           yield* f.revoke;
           const before = yield* counted(f, job.step);
           const timers = yield* fired(f, job.to);
           for (let i = 0; i < 5; i++) {
             yield* TestClock.adjust("5 seconds");
-            yield* pause(60);
+            yield* still;
           }
           expect(yield* fired(f, job.to), state).toBe(timers);
           yield* TestClock.adjust(deadline);
-          if (state === "idle") yield* pause(200);
+          if (state === "idle") yield* still;
           else expect(yield* outcome(f, before.calls + 1), state).toBe("ended");
           expect(yield* expired(f, job.to), state).toBe(state !== "idle");
           expect(yield* fired(f, job.to), state).toBe(timers + (state === "idle" ? 0 : 1));
@@ -390,14 +389,14 @@ it.effect.prop(
           yield* f.revoke;
           // Every other timer is refused first, so only the deadline timer is left when the pause comes.
           yield* TestClock.adjust(deadline - 1);
-          yield* pause(200);
+          yield* still;
           if (paused) yield* f.hold(job.to, "pause");
           const before = yield* counted(f, job.step);
           const timers = yield* fired(f, job.to);
           if (paused) yield* TestClock.adjust(1);
-          yield* pause(200);
+          yield* still;
           yield* f.restart;
-          yield* pause(200);
+          yield* still;
           expect(yield* fired(f, job.to)).toBe(timers);
           expect(yield* expired(f, job.to)).toBe(false);
           if (paused) yield* f.hold(job.to, "resume");
@@ -506,7 +505,7 @@ it.effect.prop(
           yield* f.revoke;
           yield* Deferred.succeed(go, undefined);
           yield* TestClock.adjust("1 minute");
-          yield* pause(200);
+          yield* still;
           yield* host.send(timed, "probe", -1);
           expect(yield* Queue.take(seen)).toBe("probe");
           expect(events).toEqual(["set", "probe"]);
@@ -604,21 +603,21 @@ it.effect.prop(
           const over = yield* f.blocked(job.to, 1);
           yield* f.revoke;
           yield* TestClock.setTime(over - 1);
-          yield* pause(200);
+          yield* still;
           yield* f.hold(job.to, "pause");
           // The wait's own timer comes at the deadline and is held by the pause. Then the clock is set back.
           yield* TestClock.setTime(over);
-          yield* pause(200);
+          yield* still;
           const back = over - 1000 * (1 + (draw.word % 5));
           yield* TestClock.setTime(back);
           yield* f.hold(job.to, "resume");
-          yield* pause(300);
+          yield* still;
           if (restart) {
             yield* f.restart;
-            yield* pause(300);
+            yield* still;
           }
           yield* TestClock.setTime(over - 1);
-          yield* pause(200);
+          yield* still;
           expect(yield* expired(f, job.to), "before the deadline").toBe(false);
           yield* TestClock.setTime(over);
           expect(yield* outcome(f, 1)).toBe("ended");

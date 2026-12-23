@@ -17,6 +17,7 @@ _Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local Git
 **Host account**:
 A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
 when their ids are. It holds its account kind when the host said one. Identity says which human or agent is behind it.
+On a local host, the project's own file lists the accounts: the project's own, and one for each member who may review.
 _Avoid_: user, account, login, app, installation
 
 **Account kind**:
@@ -85,6 +86,11 @@ The long-running program that keeps one repository's watches. For each watch it 
 answer, or its hash and outline when it is large, and the last successful check, and gives the first answer and then
 each change. A program asks it to watch; it never writes to the host.
 _Avoid_: poller, webhook receiver, codehost process, subscriber service
+
+**Asker** (watch):
+Who may cancel a watch: the job that asked for it, a script and all its steps being one job, or, when no job sent the
+request, the person or agent who did. A **joint read** groups by less than this: two jobs of one person share it.
+_Avoid_: owner, requester, subscriber
 
 **Known answer**:
 A watch's last answer, too large to save whole, kept as its hash and an outline: the same answer with its long texts
@@ -182,7 +188,8 @@ _Avoid_: landed, done, shipped, accepted
 
 **Queue entry**:
 A change request the host will merge by itself, at one commit, while its rule allows it. It holds the id of the ask that
-made it. A push to the source branch does not move it: that entry no longer merges.
+made it. A push to the source branch does not move it: that entry no longer merges. An entry that was taken out never
+merges either, and its ask makes no second one.
 _Avoid_: ticket, slot, train
 
 **Closed**:
@@ -243,6 +250,11 @@ _Avoid_: check run, status, status check, commit status, build, job
 The exact text a host gives a check for a caller to ask for it.
 _Avoid_: job id, status context
 
+**Check summary**:
+The text a check carries beside its state, such as a reviewer's notes. A check may have none, and one that another
+program wrote may be longer than one we may post.
+_Avoid_: output, body, description, annotation
+
 **Check set**:
 The newest check of each exact name on one repository commit.
 _Avoid_: check history, required checks
@@ -277,7 +289,7 @@ Putting a check, or a new state of one, on a commit.
 _Avoid_: report, set status, publish
 
 **Check post**:
-The name and state supplied to put a check on a commit.
+The name, the state and, when there is one, the summary supplied to put a check on a commit.
 _Avoid_: status payload, check run request
 
 ### Writes
@@ -289,7 +301,7 @@ _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
 An ask that changes something on the host, as a value. It can make a host commit, delete a branch, post a comment, open a change
-request, close one, post a close note, post a check, or queue a change request. It may fail as any write does, and
+request, close one, post a close note, post a check, queue a change request, or take its entry out of the queue. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -327,6 +339,11 @@ _Avoid_: generic writer, status publisher
 **Queue writer**:
 The service that puts change requests in one host's merge queue. It never merges one.
 _Avoid_: merger, lander, generic writer
+
+**Withdraw writer**:
+The service that takes an entry out of one host's queue. It says that the entry is out, that it merged first, or that
+nobody knows yet, and on which account it went out.
+_Avoid_: dequeue, cancel, remove
 
 **Terms**:
 The rule and the list of CI paths a caller judged by, sent with its ask for the queue. The host judges by them too, so a

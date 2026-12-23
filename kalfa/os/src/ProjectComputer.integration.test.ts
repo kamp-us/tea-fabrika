@@ -1,6 +1,7 @@
 // Tickets 4204 and 4190: a built kalfa, copied away from its checkout, starts a project's programs from its start file and
 // makes its rooms from its approved file. L9, L12, M1 and the installed run, over real processes and a real `git`. Each case is fixed: it is one path through one installation.
-import { spawn, spawnSync } from "node:child_process";
+// Ticket 4437: L3, the printed push of a missing target branch, run as it is printed.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
@@ -29,7 +30,7 @@ const decode = Schema.decodeUnknownSync(Line);
 let temp = "";
 let kalfa = "";
 
-/** Builds the small project's own command from `root`, a checkout's `kalfa/os`. */
+/** Builds the small project's own command from `root`, a checkout's `kalfa/os`, with the small project's config. */
 const build = async (root: string, output: string) => {
   const child = spawn(
     process.execPath,
@@ -38,6 +39,8 @@ const build = async (root: string, output: string) => {
       output,
       "--entry",
       "src/fixtures/entry.ts",
+      "--config",
+      "src/fixtures/config.fab.ts",
       "--pack",
       "src/fixtures/sample",
     ],
@@ -101,6 +104,9 @@ const runWith = (variables: Record<string, string>, home: string, ...args: strin
       child.kill("SIGKILL");
       expect((await ended).signal).toBe("SIGKILL");
     },
+    type: (line: string) => child.stdin.write(line + "\n"),
+    signal: (name: NodeJS.Signals) => child.kill(name),
+    ended,
   };
 };
 /** One command whose lines are for a person: what it printed, once it ended well. */
@@ -173,21 +179,20 @@ const paired = async (label: string) => {
   await first.stop();
   return project;
 };
-/** The names that a project's saved tree adds to one of its first rooms. */
-const namesIn = (home: string, parent: string) =>
+/** What a stopped project's history holds in one stream. */
+const rowsIn = (home: string, stream: string) =>
   Effect.runPromise(
     Effect.flatMap(disk(join(home, ".kalfa-mini", "history.db")), (ledger) =>
-      Stream.runCollect(ledger.read(Tree.stream, Revision.make(0))),
-    ).pipe(
-      Effect.scoped,
-      Effect.map((rows) =>
-        rows.flatMap(({ body }) =>
-          Option.toArray(Option.filter(added(body), (row) => row.parent === parent)),
-        ),
-      ),
-      Effect.map((rows) => rows.map(({ entry }) => entry.name)),
-    ),
+      Stream.runCollect(ledger.read(stream, Revision.make(0))),
+    ).pipe(Effect.scoped),
   );
+/** The names that a project's saved tree adds to one of its first rooms. */
+const namesIn = async (home: string, parent: string) =>
+  (await rowsIn(home, Tree.stream))
+    .flatMap(({ body }) =>
+      Option.toArray(Option.filter(added(body), (row) => row.parent === parent)),
+    )
+    .map(({ entry }) => entry.name);
 const added = Schema.decodeUnknownOption(
   Schema.Struct({ parent: Schema.String, entry: Schema.Struct({ name: Schema.String }) }),
 );
@@ -402,6 +407,164 @@ it("M1 the installed kalfa applies the approved file before it starts anything, 
   await third.stop();
 }, 120_000);
 
+// Fixed: one path. The home folder's name has a space and a quote, which the printed line must carry into a shell.
+it("L3 serve prints the push for a missing branch, that push as printed makes it, and the next serve prints none", async () => {
+  const home = await paired("an owner's");
+  const clone = join(temp, "clone");
+  const env = {
+    HOME: temp,
+    PATH: process.env["PATH"],
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "a",
+    GIT_AUTHOR_EMAIL: "a@localhost",
+    GIT_COMMITTER_NAME: "a",
+    GIT_COMMITTER_EMAIL: "a@localhost",
+  };
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: temp, env, encoding: "utf8" }).trimEnd();
+  git("init", "--quiet", clone);
+  const commit = (message: string) => {
+    git("-C", clone, "commit", "--quiet", "--allow-empty", "-m", message);
+    return git("-C", clone, "rev-parse", "HEAD");
+  };
+  const approved = commit("approved");
+  // The clone is past the approved commit, so the line cannot be right by luck.
+  commit("later");
+  const rules = "[codehost.rules.main]\nqualified = [1]\nneeds = []\n";
+  const repository = join(home, ".kalfa-mini", ".kalfa", "repository.git");
+  // The line is there also when the programs' hosts then refuse.
+  await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/shop", rules) });
+  await run(home, ...configure(home, approved)).all(0);
+  expect((await run(home, ...serve).all(1)).map(({ state }) => state)).toEqual([
+    "missing",
+    "refused",
+  ]);
+  await give(home, { "kalfa.toml": settings("sample/shop", jobs + rules) });
+  await run(home, ...configure(home, approved)).all(0);
+  const first = run(home, ...serve);
+  const said = await first.upTo("ready");
+  await first.stop();
+  expect(said.map(({ state }) => state)).toEqual(["missing", "program", "ready"]);
+  expect(said[0]).toEqual({
+    state: "missing",
+    branch: "main",
+    say: lines.noBranch("main", "sample/shop", approved, repository),
+  });
+  const [, command] = String(said[0]!["say"]).split(", run: ");
+  const pushed = spawnSync("sh", ["-c", command!], { cwd: clone, env, encoding: "utf8" });
+  expect(pushed.status, pushed.stderr).toBe(0);
+  expect(git("-C", repository, "for-each-ref", "--format=%(objectname) %(refname)")).toBe(
+    `${approved} refs/heads/main`,
+  );
+  const second = run(home, ...serve);
+  const again = await second.upTo("ready");
+  await second.stop();
+  expect(again.map(({ state }) => state)).toEqual(["program", "ready"]);
+}, 120_000);
+
+// The fixture's own process rings a bell. Files that a law puts in the project's folder break it.
+const bells = [computer, "serve", "bells"];
+const ways = "Use: kalfa project serve bells, or kalfa project cancel bell BELL";
+const gone = "1 bell goes on.";
+
+// Plants: open it in the project; end it with the project; take the history first; say `stopped` before it ended; call its fault a clean stop.
+it("C1 an app's own process runs beside the project: either starts without the other and outlives a kill of it, and only a stop is a stop", async () => {
+  const home = await paired("beside");
+  await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  const folder = join(home, ".kalfa-mini");
+  const rings = [
+    { state: "ready", role: "bell" },
+    {
+      state: "ringing",
+      say: `sample/one ${folder} ${join(folder, ".kalfa", "repository.git")}`,
+    },
+  ];
+  const works = async (one: ReturnType<typeof run>) => {
+    one.type("what");
+    expect(await one.upTo("refused")).toEqual([{ state: "refused" }]);
+  };
+
+  const bell = run(home, ...bells);
+  expect(await bell.upTo("ringing")).toEqual(rings);
+  const project = run(home, ...serve);
+  await project.upTo("ready");
+  await project.kill();
+  await works(bell);
+  const next = run(home, ...serve);
+  await next.upTo("ready");
+  await bell.kill();
+  await works(next);
+
+  const second = run(home, ...bells);
+  expect(await second.upTo("ringing")).toEqual(rings);
+  second.type("stop");
+  expect(await second.upTo()).toEqual([{ state: "stopped", say: gone }]);
+  expect(await second.ended).toEqual({ code: 0, signal: null });
+
+  const third = run(home, ...bells);
+  await third.upTo("ringing");
+  third.signal("SIGTERM");
+  expect(await third.upTo()).toEqual([{ state: "stopped", say: gone }]);
+
+  const fourth = run(home, ...bells);
+  await fourth.upTo("ringing");
+  await writeFile(join(folder, "crack"), "");
+  expect(await fourth.upTo()).toEqual([{ state: "refused", reason: "The bell cracked." }]);
+  expect((await fourth.ended).code).toBe(1);
+  await next.stop();
+}, 120_000);
+
+// Plants: open the process before the look at the files; look once; say the process's own words only for a word it knows.
+it("C4 an app's own process, and what a person cancels of it, start on the approved files alone, and wrong words say the right ones", async () => {
+  const refused = async (home: string, args: readonly string[], reason: string) =>
+    expect(await run(home, ...args).all(1), args.join(" ")).toEqual([{ state: "refused", reason }]);
+  const cancel = (id: string) => [computer, "cancel", "bell", id];
+  const empty = join(temp, "no-computer");
+  await mkdir(empty, { mode: 0o700 });
+  await refused(empty, bells, lines.noComputer);
+  await refused(empty, cancel("one"), lines.noComputer);
+
+  const home = await paired("approved");
+  await refused(home, bells, lines.unfinished);
+  await refused(home, cancel("one"), lines.unfinished);
+  await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  const folder = join(home, ".kalfa-mini");
+  const mark = (name: string) => writeFile(join(folder, name), "");
+
+  for (const words of [
+    [...bells, "now"],
+    [computer, "serve", "bell"],
+    [computer, "cancel"],
+    [computer, "cancel", "bell"],
+    [computer, "cancel", "bells", "one"],
+    [...cancel("one"), "now"],
+  ])
+    await refused(home, words, ways);
+  // The words of the project itself say what they said.
+  expect(await run(home, ...serve, "invitation.json").all(1)).toEqual([{ state: "refused" }]);
+
+  expect(await run(home, ...cancel("one")).all(0)).toEqual([
+    { state: "canceled", say: "Bell one is silent in sample/one." },
+  ]);
+  await refused(home, cancel("two"), "There is no bell two.");
+
+  await mark("no-bell");
+  await refused(home, bells, "There is no bell.");
+  await rm(join(folder, "no-bell"));
+  // While the process opens, another setup may put a file in place that it did not finish.
+  await mark("swap");
+  await refused(home, bells, lines.otherCopy(commit));
+  expect(existsSync(join(folder, "swap"))).toBe(false);
+  await refused(home, bells, lines.otherCopy(commit));
+  await refused(home, cancel("one"), lines.otherCopy(commit));
+  await run(home, ...configure(home)).all(0);
+  const bell = run(home, ...bells);
+  await bell.upTo("ready");
+  await bell.stop();
+}, 120_000);
+
 it("the kalfa of a checkout sets a project up, and says that it holds no programs", async () => {
   const home = await paired("plain");
   await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one") });
@@ -425,6 +588,83 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
     1,
     restart.notHere + "\n" + said({ state: "refused" }),
   ]);
+}, 120_000);
+
+const aged = "from . use config\nsummon config as config\n" + start("job");
+/** A line for a script of the pack. A start file cannot start one yet. */
+const unstarted = "from /packs/sample use hello\nsummon hello as script\n";
+const age = (text: string) => `[delivery]\nreview-max-age = "${text}"\n`;
+const told = (said: readonly (typeof Line.Type)[]) =>
+  said
+    .filter(({ state }) => state === "program")
+    .map(({ name, line, status }) => [name ?? line, status]);
+/** The answers that the newest accepted start file was saved with. */
+const accepted = async (home: string) => {
+  const rows = await rowsIn(home, "os/startup");
+  return Activated(rows.findLast(({ type }) => type === "activated")?.body).record.answers;
+};
+const Activated = Schema.decodeUnknownSync(
+  Schema.Struct({ record: Schema.Struct({ answers: Schema.Array(Schema.Json) }) }),
+);
+
+// Plant for C5: read the settings after the rooms are made; pass the person's home on. For C7: take a new version each time.
+it("C5 C7 the project's own setting alone reaches its start file, a broken one stops serve and changes nothing, and a second serve repeats nothing", async () => {
+  const home = await paired("aged");
+  const theirs = join(home, ".kalfa");
+  await mkdir(theirs, { mode: 0o700 });
+  const person = (text: string) =>
+    writeFile(join(theirs, "kalfa.toml"), age(text), { mode: 0o600 });
+  await person("7 seconds");
+  await give(home, {
+    "start.fab": aged + unstarted,
+    "kalfa.toml": settings("sample/one", jobs + age("40 seconds")),
+  });
+  await run(home, ...configure(home)).all(0);
+  const first = run(home, ...serve);
+  const lines = unstarted.trim().split("\n");
+  const refusals = lines.map((line) => [line, "refused"]);
+  const said = await first.upTo("ready");
+  expect(told(said)).toEqual([["config", "started"], ["job", "started"], ...refusals]);
+  expect(said.filter(({ status }) => status === "refused")).toMatchObject(
+    lines.map((line) => ({ line, reason: "Check the import or named summon." })),
+  );
+  await first.kill();
+  const answers = [
+    {
+      program: "/etc/config",
+      operation: "reviewMaxAge",
+      version: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      answer: { _tag: "Millis", value: 40_000 },
+      source: "project file",
+    },
+  ];
+  const saved = await accepted(home);
+  expect(saved).toEqual(answers);
+  await person("soon");
+  const second = run(home, ...serve);
+  expect(told(await second.upTo("ready"))).toEqual([
+    ["config", "running"],
+    ["job", "running"],
+    ...refusals,
+  ]);
+  await second.stop();
+  expect(await accepted(home)).toEqual(saved);
+  // The refused file would also make a room and start another job.
+  const before = await Promise.all(["os/startup", Tree.stream].map((name) => rowsIn(home, name)));
+  const broken = settings("sample/one", jobs + age("soon"), room("hall", "follows = true"));
+  await give(home, {
+    "start.fab": aged + "summon worker as late\n",
+    "kalfa.toml": broken,
+  });
+  printed(home, ...configure(home, "d".repeat(40)));
+  const [refused] = await run(home, ...serve).all(1);
+  const line = broken.split("\n").findIndex((text) => text.startsWith("review-max-age")) + 1;
+  expect(refused!["reason"]).toMatch(
+    new RegExp(`kalfa\\.toml, line ${line}: delivery\\.review-max-age `, "u"),
+  );
+  expect(await Promise.all(["os/startup", Tree.stream].map((name) => rowsIn(home, name)))).toEqual(
+    before,
+  );
 }, 120_000);
 
 // Plant: let the death in the `init` fail the open. Each serve then says `refused` and ends, and no other program ever runs.

@@ -14,7 +14,7 @@ import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
-import { acceptedOn, commands, Decision } from "./Send.ts";
+import { acceptedOn, commands, Decision, sentTo } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 hashInPlace();
@@ -337,6 +337,10 @@ it.effect.prop(
       yield* f.send(to, "after", "after");
       expect(yield* Queue.take(replies)).toBe("after");
       expect(yield* read(f.ledger, "os/refusals")).toHaveLength(1);
+      const { sent } = yield* f.ledger.transaction((tx) =>
+        sentTo(tx, { name: "worker", version: version(1), program: worker }),
+      );
+      expect(sent.map(({ refused }) => refused)).toEqual([true, false]);
       const { tree, sendDoor } = yield* f.bind([f.guest]);
       const pin = (yield* tree.open(f.path)).read;
       const reader = commands(
@@ -432,6 +436,14 @@ it.effect.prop(
           (found) => found.length,
         );
         expect(yield* listed).toBe(revoked ? 0 : 1);
+        // Its step may have handed work over before the crash, so `sentTo` still has it, and nobody calls it refused.
+        const { sent } = yield* f.ledger.transaction((tx) =>
+          sentTo(tx, { name: "worker", version: saved, program: worker }),
+        );
+        expect(sent.map(({ to, refused }) => [to.id, refused])).toEqual([
+          [to.id, false],
+          [to.id, false],
+        ]);
         if (revoked) yield* f.grant(f.room, "user");
         yield* settle;
         expect(yield* listed, "with access").toBe(revoked ? 0 : 1);
@@ -717,6 +729,47 @@ it.effect.prop(
   depth,
 );
 
+// Plants: let a send go on when its owner is closing; refuse for `closing` alone; look at the direct owner alone. The change read of the app
+// counts a job that is closing or being stopped as over for this reason.
+it.effect.prop(
+  "P4 a step at any depth of a job that is closing or being stopped has every new send refused, with nothing saved of it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { to: sink } = yield* f.fake(nameOf("sink"));
+      const metadata = { identity: { _tag: "stamped", senders: [f.guest] } };
+      const saved = Effect.gen(function* () {
+        const sent = yield* read(f.ledger, "os/sends");
+        return sent.length + (yield* read(f.ledger, "os/pending")).length;
+      });
+      for (const end of ["closing", "stopping"] as const)
+        for (const deep of [false, true]) {
+          const name = (part: string) => nameOf(part + end + deep);
+          const owner = yield* f.fake(name("job"));
+          const { to: child } = yield* f.fake(name("child"), "public", owner.to);
+          const step = deep ? (yield* f.fake(name("grandchild"), "public", child)).to : child;
+          const offer = (key: string) =>
+            Effect.exit(
+              f.commands.sendFrom(step.id, sink.name, key, draw.word, metadata, false, step.name),
+            );
+          const before = yield* saved;
+          yield* offer("before");
+          expect(yield* saved).toBe(before + 1);
+          // A stop marks the steps it finds too. A closing job stands alone: its steps are closed one by one.
+          if (end === "closing")
+            yield* owner.fact({ _tag: end, process: owner.to.name, id: owner.to.id });
+          else {
+            const yes = job(owner.to, "stop", name("yes"));
+            expect((yield* f.submit(line(yes), "prompt", yes))._tag).toBe("ending");
+          }
+          expect(Exit.isFailure(yield* offer("after"))).toBe(true);
+          expect(yield* saved, `${end} ${deep}`).toBe(before + 1);
+        }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "P6 an installed init timer keeps its original authority through pause and reopen",
   draws,
@@ -925,6 +978,49 @@ it.effect.prop(
       yield* host.send(to, "probe", draw.id);
       yield* Deferred.await(probe);
       expect(events).toEqual(draw.order ? ["probe"] : ["timer", "probe"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: call every message a request; call the first message to a program a wake.
+it.effect.prop(
+  "R9 a program that another program starts gets no start message, and `sentTo` says of each later message whether it is a wake",
+  { ...draws, wakes: draws.order },
+  ({ wakes, ...draw }) =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<typeof Process.Id.Type>();
+      const heard = yield* Queue.unbounded<unknown>();
+      const Wake = Schema.TaggedStruct("@wake", {});
+      const child = Program.make("child").pipe(
+        Program.inputs(Schema.Union([Schema.Int, Wake]), (value) =>
+          Effect.asVoid(Queue.offer(heard, value)),
+        ),
+      );
+      const [name, room] = [nameOf("child"), "public"];
+      const parent = Program.make("parent").pipe(
+        Program.inputs(Schema.Int, function* () {
+          const result = yield* Process.startChild({ program: child, name, room });
+          if (result._tag === "started" && result.id) yield* Deferred.succeed(ready, result.id);
+        }),
+      );
+      const f = yield* lab(draw, [child, parent]);
+      const host = yield* f.connect([f.host]);
+      const p = yield* f.start(yield* host.open, nameOf("parent"), parent);
+      yield* host.send(p, "start-child", 1);
+      const to = { room, name, id: yield* Deferred.await(ready), computer: f.computer };
+      const kinds = Effect.gen(function* () {
+        const { sent } = yield* f.ledger.transaction((tx) =>
+          sentTo(tx, { name: "child", version: "any", program: child }),
+        );
+        return yield* Effect.forEach(sent, ({ kind }) => kind);
+      });
+      expect(yield* kinds).toEqual([]);
+      const messages = wakes ? [{ _tag: "@wake" }, 1] : [1, { _tag: "@wake" }];
+      for (const [n, message] of messages.entries()) {
+        yield* host.send(to, "message" + n, message);
+        expect(yield* Queue.take(heard)).toEqual(message);
+      }
+      expect(yield* kinds).toEqual(wakes ? ["wake", "request"] : ["request", "wake"]);
     }).pipe(Effect.scoped),
   depth,
 );

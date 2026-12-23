@@ -1,5 +1,5 @@
 // Ticket 4190 on an opened project: real SQLite, `setUp` and then `openWith`, as `kalfa project serve` joins them. F2, F6,
-// F7 and F8. F6 opens the project with the host that `serve` itself uses. The expected access comes from the model in the test support.
+// F7 and F8, and H3 of ticket 4206. F6 and H3 open the project with the host that `serve` itself uses. The expected access comes from the model in the test support.
 import { dirname, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
@@ -7,7 +7,14 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Door } from "@kalfa/kernel";
-import { EntryId, Ledger, LedgerMiddleware, type NewEntry, Revision } from "@kalfa/ledger";
+import {
+  EntryId,
+  Ledger,
+  type LedgerAdmission,
+  LedgerMiddleware,
+  type NewEntry,
+  Revision,
+} from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -46,9 +53,10 @@ import { delivery, disk, fileOf, loopback, scratch, seed, started } from "./node
 import { Computer, openWith, prepare as personal, type ProjectHost, setUp } from "./node.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { openPersonal } from "./Personal.ts";
-import { prepare, withoutActions } from "./Project.ts";
+import { prepare, type ProjectPrograms, withoutActions } from "./Project.ts";
 import type { ProjectPlace } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
+import { fingerprint } from "./RoutingLedger.ts";
 import { ScriptHost } from "./Send.ts";
 import { StartupHost } from "./Start.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
@@ -96,16 +104,26 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
   yield* Effect.scoped(open([f.host]));
   yield* seed(file, f.ledger);
   /** The project as `kalfa project serve` opens it, with a pack and a start file. */
-  const serve = Effect.fnUntraced(function* (access: Applied, sender: Sender = f.host) {
+  const serve = Effect.fnUntraced(function* (
+    access: Applied,
+    sender: Sender = f.host,
+    beside: ProjectPrograms<ProjectPlace>["hosts"] = [],
+  ) {
     let opened: ProjectHost | undefined;
     const files = [native("worker", source("worker", "v1", []), version(1))];
     const prepared = yield* prepare<ProjectPlace>(
       {
-        packs: [{ name: "sample", files }],
-        install: (_place, host) => {
-          opened = host;
-          return Effect.succeed(Context.empty());
-        },
+        packs: [{ name: "sample", files, documents: [] }],
+        hosts: [
+          {
+            admissions: [],
+            install: (_place, host) => {
+              opened = host;
+              return Effect.succeed(Context.empty());
+            },
+          },
+          ...beside,
+        ],
       },
       { restart: ProcessLedger.restartAfter([10]) },
     );
@@ -355,6 +373,60 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+// Expected: the rows of the file, read again once the project is closed.
+it.effect.prop(
+  "H3 property: the project that serve opens keeps every rule of its hosts, and its own ones stay",
+  {
+    world: worlds,
+    ...draw,
+    refused: Arbitrary.schema(
+      Schema.Array(Schema.Array(Schema.Literals(["x", "y", "z"]))).check(Schema.isMaxLength(3)),
+    ),
+  },
+  ({ world, refused, ...drawn }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(drawn);
+      const access = yield* f.set(textOf(rowsOf(planOf(world), f.people)));
+      const before = yield* f.held;
+      const hosts = refused.map((streams, at) => ({
+        admissions: [
+          {
+            tag: Context.Service<"rule", LedgerAdmission.LedgerAdmission>("rule-" + at),
+            admission: {
+              admit: ({ stream }: LedgerAdmission.Incoming) =>
+                streams.some((name) => stream === "own/" + name)
+                  ? Result.fail("not mine")
+                  : Result.void,
+            },
+          },
+        ],
+        install: () => Effect.succeed(Context.empty()),
+      }));
+      const streams = ["own/x", "own/y", "own/z"];
+      const row = { type: "said", body: drawn.id };
+      yield* Effect.gen(function* () {
+        const { ledger, agentLedger } = yield* f.serve(access, f.host, hosts);
+        for (const stream of streams)
+          for (const through of [ledger, agentLedger])
+            yield* Effect.exit(through.append(stream, EntryId.make(crypto.randomUUID()), row));
+        const own = yield* Effect.result(ledger.append(Tree.stream, EntryId.make("own"), row));
+        expect(Result.isFailure(own) && own.failure._tag).toBe("AdmissionRefused");
+      }).pipe(Effect.scoped);
+      const counts = yield* Effect.flatMap(disk(f.file), (ledger) =>
+        Effect.forEach(streams, (stream) =>
+          Effect.map(
+            Stream.runCollect(ledger.read(stream, Revision.make(0))),
+            (rows) => rows.length,
+          ),
+        ),
+      ).pipe(Effect.scoped);
+      const no = new Set(refused.flat().map((name) => "own/" + name));
+      expect(counts).toEqual(streams.map((stream) => (no.has(stream) ? 0 : 2)));
+      expect(yield* f.held).toEqual(before);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
 /** What a control that is allowed answers. A pause and a resume end nothing, so they take no `--yes`. */
 const allowed = { pause: "accepted", resume: "accepted", stop: "ending", kill: "ending" } as const;
 // F2 draws the same four controls on the host itself.
@@ -448,7 +520,7 @@ it.effect.prop(
       const f = yield* lab(drawn);
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const { changes } = yield* prepare(
-        { packs: [{ name: "sample", files }], install: () => Effect.succeed(Context.empty()) },
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
         { restart: ProcessLedger.restartAfter([10]) },
       );
       const set = (text: string, n: number) => f.set(text, n, changes);
@@ -531,7 +603,7 @@ it.effect.prop(
       const build = Effect.fnUntraced(function* (n: number) {
         const files = [native("worker", source("worker", "v" + n, calls), version(n))];
         const ready = yield* prepare(
-          { packs: [{ name: "sample", files }], install: () => Effect.succeed(Context.empty()) },
+          { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
           { restart: ProcessLedger.restartAfter([10]) },
         );
         const access = yield* f.set(text, 1, ready.changes);
@@ -552,8 +624,7 @@ it.effect.prop(
               return Effect.succeed(Context.empty());
             },
           );
-          const packs = new Map([["sample", installation.packs[0]!]]);
-          const prompt = yield* runner.fabsh({ packs }).prompt("/public");
+          const prompt = yield* runner.fabsh({}).prompt("/public");
           return { runner, prompt, ledger: ledger! };
         });
         return { outdated: access.outdated, open };
@@ -616,6 +687,15 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+/** The smallest approved file: no room, role or right of its own. */
+const smallest = [
+  "[access]",
+  'repository = "acme/shop"',
+  "roles = []",
+  "rooms = []",
+  "relationships = []",
+  'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
+].join("\n");
 /** Whether a service holds a Ledger that a program could write to. */
 const holdsLedger = (service: unknown) =>
   [service, Predicate.hasProperty(service, "ledger") ? service.ledger : undefined].some(
@@ -623,18 +703,26 @@ const holdsLedger = (service: unknown) =>
   );
 // Fixed: each way that a program starts, once.
 it.live(
-  "F10 scenario: a program finds no part of the host's own services, whichever way it starts",
+  "F10 scenario: a program finds no Ledger and no part of the host's own services, whichever way it starts",
   () =>
     Effect.gen(function* () {
       const f = yield* lab({ id: 1, word: 1 });
-      const found: { readonly host: boolean; readonly ledgers: readonly string[] }[] = [];
+      const found: {
+        readonly host: boolean;
+        readonly scripts: boolean;
+        readonly ledgers: readonly string[];
+      }[] = [];
       const one = source("worker", "v1", []);
       const look = Effect.contextWith(({ mapUnsafe }: Context.Context<never>) =>
         Effect.sync(() => {
           const ledgers = [...mapUnsafe].flatMap(([key, value]) =>
             holdsLedger(value) ? [key] : [],
           );
-          found.push({ host: mapUnsafe.has(StartupHost.key), ledgers });
+          found.push({
+            host: mapUnsafe.has(StartupHost.key),
+            scripts: mapUnsafe.has(ScriptHost.key),
+            ledgers,
+          });
         }),
       );
       const setup = {
@@ -649,20 +737,12 @@ it.live(
       const pair = { ...one, setup, implementation: Program.implement(one.declaration, setup) };
       const { changes, installation } = yield* prepare(
         {
-          packs: [{ name: "sample", files: [native("worker", pair, version(1))] }],
-          install: () => Effect.succeed(Context.empty()),
+          packs: [{ name: "sample", files: [native("worker", pair, version(1))], documents: [] }],
+          hosts: [],
         },
         { restart: ProcessLedger.restartAfter([10]) },
       );
-      const text = [
-        "[access]",
-        'repository = "acme/shop"',
-        "roles = []",
-        "rooms = []",
-        "relationships = []",
-        'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
-      ].join("\n");
-      const access = yield* f.set(text, 1, changes);
+      const access = yield* f.set(smallest, 1, changes);
       const open = openWith(
         {
           file: f.file,
@@ -685,8 +765,7 @@ it.live(
         const runner = yield* open;
         yield* runner.startup!.deploySource(line + "\nsummon worker as one\n");
         yield* looked(1, "start file");
-        const packs = new Map([["sample", installation.packs[0]!]]);
-        const prompt = yield* runner.fabsh({ packs }).prompt("/public");
+        const prompt = yield* runner.fabsh({}).prompt("/public");
         yield* prompt.line(line);
         const typed = Effect.fnUntraced(function* (name: string) {
           const answer = yield* prompt.line("worker as " + name);
@@ -709,8 +788,203 @@ it.live(
         yield* runner.submit(to, delivery("again"), { _tag: "accept", data: 2 });
         yield* looked(6, "reopen");
       }).pipe(Effect.provideService(SendDoor, door), Effect.scoped);
-      // Scripts run on a Ledger of their own, which marks each row as a program's.
-      for (const one of found) expect(one).toEqual({ host: false, ledgers: [ScriptHost.key] });
+      for (const one of found) expect(one).toEqual({ host: false, scripts: false, ledgers: [] });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
+// Fixed: one start at the project's own prompt and one over its gateway. Plants: leave the packs out of `shell`; give out the packs as they
+// were read, whose programs are not the ones the registry runs.
+it.live(
+  "N5 scenario: an open project gives its packs to its own prompt and to its gateway, with nothing handed over, and runs the program its registry holds",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 1, word: 1 });
+      const one = source("worker", "v1", []);
+      let inits = 0;
+      const init = () =>
+        Effect.sync(() => {
+          inits++;
+        });
+      const pair = {
+        ...one,
+        implementation: Program.implement(one.declaration, { ...one.setup, init }),
+      };
+      const files = [native("worker", pair, version(1))];
+      const { changes, installation } = yield* prepare(
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
+        { restart: ProcessLedger.restartAfter([10]) },
+      );
+      const access = yield* f.set(smallest, 1, changes);
+      const runner = yield* openWith(
+        {
+          file: f.file,
+          computer: f.computer,
+          access,
+          programs: [],
+          senders: [f.host],
+          startup: { installation, grants: withoutActions },
+        },
+        () => Effect.succeed(Context.empty()),
+      );
+      const began = (count: number) =>
+        Effect.repeat(Effect.sleep("5 millis"), { until: () => inits >= count }).pipe(
+          Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.die(count) }),
+        );
+      const door = SendDoor.bound(f.project, f.computer.place, [f.host]);
+      const line = "from /packs/sample use worker";
+      const prompt = yield* runner
+        .fabsh({})
+        .prompt("/public")
+        .pipe(Effect.provideService(SendDoor, door));
+      for (const [typed, answer] of [
+        [line, "local"],
+        ["worker as one", "accepted"],
+      ] as const)
+        expect(
+          yield* prompt.line(typed).pipe(Effect.provideService(SendDoor, door)),
+          typed,
+        ).toMatchObject({ _tag: answer });
+      yield* began(1);
+
+      yield* loopback;
+      const home = yield* scratch;
+      const laptop = yield* personal(f.project, f.member, f.other, home);
+      const { gateway } = runner;
+      if (!gateway) return yield* Effect.die("no gateway");
+      yield* gateway.register(laptop);
+      const at = { name: "laws", hostname: "mini.local", bind: "127.0.0.1", port: 0 };
+      const input = JSON.stringify(yield* gateway.setup(at));
+      const config = yield* settings;
+      const link = yield* once(yield* openPersonal(home), input, dial(config.connectWait)).pipe(
+        Effect.provide(ConnectWait.layer(config.connectWait)),
+      );
+      const opened = yield* link.exchange({ _tag: "openRoom", path: "/public" });
+      if (opened._tag !== "openedRoom") return yield* Effect.die(opened);
+      const choices = [{ room: "/packs/sample", name: "worker", origin: { start: 0, end: 6 } }];
+      const ask = (typed: string) =>
+        link.exchange({
+          _tag: "prepare",
+          pin: opened.read,
+          prompt: Process.Id.make(crypto.randomUUID()),
+          path: "/public",
+          line: {
+            id: delivery(typed.replaceAll(/\W/g, "-")),
+            entry: "prompt",
+            source: typed,
+            choices,
+          },
+        });
+      expect(yield* ask(line)).toMatchObject({ _tag: "local" });
+      const ready = yield* ask("worker as two");
+      expect(ready).toMatchObject({ _tag: "prepared" });
+      if (ready._tag !== "prepared") return;
+      const { call } = ready;
+      expect(
+        yield* link.exchange({ _tag: "commit", send: call.send, fingerprint: fingerprint(call) }),
+      ).toMatchObject({ _tag: "accepted" });
+      yield* began(2);
+      expect(inits).toBe(2);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
+interface Offered {
+  readonly Offered: unique symbol;
+}
+const offer = {
+  role: "named",
+  operation: "ask",
+  path: [],
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Int,
+  events: {},
+};
+const Named = Context.Service<Offered, Program.Provider<typeof offer>>("test/access/named");
+const Other = Context.Service<Offered, string>("test/access/other");
+// Fixed: a program with a declaration and one without, each once on every open. Plant: give the first what the second gets.
+it.live(
+  "F10 scenario: of the programs that a host opens with, one with a declaration finds the service it names, and one without finds all its installer gave",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ id: 1, word: 1, order: true });
+      const file = yield* fileOf;
+      const looks: Record<string, (readonly string[])[]> = { declared: [], plain: [] };
+      const own = [Named, Other, ScriptHost, Program.Follow].map(({ key }) => key);
+      const look = (who: string) =>
+        Effect.contextWith(({ mapUnsafe }: Context.Context<never>) =>
+          Effect.sync(() => {
+            looks[who]!.push(own.filter((key) => mapUnsafe.has(key)));
+          }),
+        );
+      const declaration = Program.make("declared", {
+        args: {},
+        inputs: { accept: Schema.Int.annotate({ actions: [] }) },
+        outputs: {},
+        events: {},
+        startup: { actions: [] },
+        needs: [{ service: Named, contract: offer }],
+      });
+      const declared = Result.getOrThrow(
+        Program.bind({
+          declaration,
+          implementation: Program.implement(declaration, {
+            init: () => look("declared"),
+            inputs: { accept: () => look("declared") },
+          }),
+        }),
+      );
+      const plain = Program.make("plain").pipe(
+        Program.init(() => look("plain")),
+        Program.inputs(Schema.Int, () => look("plain")),
+      );
+      const services = Context.make(Named, {
+        contract: offer,
+        call: (input) => Effect.succeed(input),
+      }).pipe(Context.add(Other, "other"));
+      const open = openWith(
+        {
+          file,
+          computer: Computer.cases.project.make({ project: f.project, place: f.computer }),
+          programs: [declared, plain],
+          senders: [f.host],
+        },
+        () => Effect.succeed(services),
+      );
+      yield* Effect.scoped(open);
+      yield* seed(file, f.ledger);
+      const { door, sendDoor } = yield* f.bind([f.host]);
+      const messages = { declared: { _tag: "accept", data: 1 }, plain: 1 };
+      const room = "public";
+      const ids = yield* Effect.gen(function* () {
+        const runner = yield* open;
+        const at = (key: keyof typeof messages) => {
+          const name = Process.Name.make(key);
+          return { key, name, target: { name, room, id: delivery(key) } };
+        };
+        const [one, two] = [at("declared"), at("plain")];
+        const answers = [
+          yield* runner.start(one.target, { name: one.name, program: declared }),
+          yield* runner.start(two.target, { name: two.name, program: plain }),
+        ];
+        return [one, two].map((each, i) => ({ ...each, id: started(answers[i]).id }));
+      }).pipe(Effect.provideService(Door, door), Effect.scoped);
+      yield* Effect.gen(function* () {
+        const runner = yield* open;
+        for (const { key, name, id } of ids) {
+          const to = { name, id, room, computer: f.computer };
+          const answer = yield* runner
+            .submit(to, delivery("again-" + key), messages[key])
+            .pipe(Effect.provideService(SendDoor, sendDoor));
+          expect(answer._tag).toBe("accepted");
+          yield* Effect.repeat(Effect.sleep("5 millis"), {
+            until: () => looks[key]!.length >= 2,
+          }).pipe(Effect.timeout("8 seconds"));
+        }
+      }).pipe(Effect.scoped);
+      const all = [Named.key, Other.key, Program.Follow.key];
+      expect(looks).toEqual({ declared: [[Named.key], [Named.key]], plain: [all, all] });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 );

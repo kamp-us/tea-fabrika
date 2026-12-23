@@ -252,8 +252,8 @@ it.effect.prop(
       yield* Effect.repeat(Effect.yieldNow, {
         until: () => !readdirSync(dir).some((name) => name.startsWith(".history-")),
       });
-      yield* Effect.repeat(Effect.yieldNow, { times: 200 });
-      expect((yield* Queue.clear(frames)).join("")).toContain("Could not save history");
+      // The folder leaves the disk before the terminal hears of it, so wait for the line itself.
+      yield* see("Could not save history");
       held = false;
       live = link;
       expect(yield* history(f.ledger)).toEqual(before);

@@ -49,7 +49,10 @@ const Receipt = {
 };
 const Reply = Schema.TaggedUnion({
   local: {},
-  /** A launch that waited and was canceled before it left. */
+  /**
+   * The line did what it could here and sent nothing, and this is what its sender reads: a launch that waited was canceled before it left,
+   * or `disconnect` alone says what is connected. It is no refusal. Each line of the text is a row of its own.
+   */
   canceled: Said.fields,
   accepted: {
     stream: Schema.String,
@@ -345,10 +348,16 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const attempt = attempts.get(key);
     return attempt?.post ? attempt.id : undefined;
   };
+  /** The id that a line's own send carries. */
+  const lineId = (key: Program.DeliveryId) => {
+    const attempt = attempts.get(key);
+    return attempt?.post === false ? attempt.id : undefined;
+  };
   return {
     submit,
     look,
     line: (source: string, key?: Program.DeliveryId) => submit({ source }, key),
     postId,
+    lineId,
   };
 });

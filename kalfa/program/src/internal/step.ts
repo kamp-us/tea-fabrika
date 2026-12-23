@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
+import { Cause, Context, Effect, type Exit, identity, Option, Schema, Tracer } from "effect";
 
 import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
@@ -10,6 +10,7 @@ import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey, UseKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
+import { readSaved } from "./unread.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -109,10 +110,8 @@ export class StepBuffer {
           return Effect.sync(state.defaultValue);
         }
 
-        return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(
-          Effect.orDie,
-          hostWork,
-        );
+        const what = `its saved state "${state.name}"`;
+        return readSaved(jsonOf(state.schema), this.model[state.name], what).pipe(hostWork);
       }),
     );
   }
@@ -298,6 +297,15 @@ export const withoutStep = (context: Context.Context<never>): Context.Context<un
     )(context),
   );
 
+/**
+ * Runs this with these services and no others: the code of one program, called by another or by a host. What it leaves to clean up runs right
+ * after it, with the same services.
+ */
+export const runsWith =
+  (services: Context.Context<never>) =>
+  <A, E>(use: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.updateContext(Effect.scoped(use), (): Context.Context<never> => services);
+
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
 
@@ -429,6 +437,7 @@ export const emit = <D extends Declaration, K extends keyof D["events"] & string
   data: NoInfer<D["events"][K]["Type"]>,
 ): Effect.Effect<void, never, Step> => publish(declaration, name, data);
 
+/** Tells on what a step of this flow told. Its schema is that step's own code, so it runs with nothing of the flow. */
 export const republish = (
   declaration: Declaration,
   name: string,
@@ -455,12 +464,13 @@ const publish = (
         return yield* Effect.die(new Error("invalid publication"));
       const field = declaration.events[name]!;
       const codec = Schema.toCodecJson(field);
+      const apart = metadata === undefined ? identity : runsWith(Context.empty());
       const strict = { onExcessProperty: "error" } as const;
       const value = structuredClone(
-        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie),
+        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie, apart),
       );
       yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(Effect.orDie);
-      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie);
+      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie, apart);
       if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
       const final = isFinal(field);
       const event: Event = { _tag: final ? "ending" : "event", name, data: value };

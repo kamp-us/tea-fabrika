@@ -26,6 +26,11 @@ The program that copies each finished build of a local project to its local code
 queue. It is apart from the project, so it goes on while the project is down, and it runs nothing of a change.
 _Avoid_: daemon, worker, merger (the name of a step in `land`)
 
+**Agents process**:
+The program that starts, feeds and removes the containers of a local project's agent sessions. It is apart from the
+project, so a turn goes on while the project is down.
+_Avoid_: Mac, paying computer, worker, daemon
+
 **Reservation**:
 The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves
 landing it and the other reserves translating it.
@@ -34,6 +39,18 @@ _Avoid_: assignment (Tracker's), claim, lease, lock
 **Starting commit**:
 The commit of the target branch that a job took the first time it needed the code. It stays the same for the whole job.
 _Avoid_: base, launch commit, head
+
+**Role brief**:
+What the project tells every agent of one role, before any work: one file each for the planner, the builder and the
+reviewer. A job takes all three at its first step and keeps them until it ends. Its version is the SHA-256 of the file.
+_Avoid_: brief alone (the ticket's own), system prompt, prompt, skill, persona
+
+**Accepted edit**:
+All of a job's commits as one paid turn of its builder left them, once that turn kept every rule it was told. They
+stand in one line on the job's **starting commit**: a fix adds its commits to the edit before it. They are kept in the
+project's own repository, where the builder cannot change them. An edit is accepted once and never changes. Whether the
+builder's worktree still holds it is checked again each time.
+_Avoid_: patch, diff, change, verified edit
 
 **Health check**:
 `GET /health` on the fabrikalfa Worker: it answers that the Worker is up and the commit it runs. It is read-only and

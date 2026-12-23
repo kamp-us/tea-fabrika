@@ -86,10 +86,36 @@ export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 /** Text containing a non-whitespace character. Preserves the text as supplied. */
 export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
 
-/** An actor's name, as a line gives it with `@`: `--by @scribe` is `{ name: "scribe" }`. Plain text does not fit. */
-export const ActorName = Schema.declare(Schema.is(Schema.Struct({ name: Schema.NonEmptyString })), {
-  identifier: "ActorName",
+/**
+ * A full commit id, as git prints it: 40 lowercase hex digits. A script hands a checked commit only to an input with this very check, or to one
+ * that takes any text. An equal check written again is refused.
+ */
+export const CommitId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
+  identifier: "commit",
 });
+
+/**
+ * One or more full commit ids. A script hands such a list only to an input with this very check: an equal check written again is refused, and so is
+ * a plain list. Its type is any list, so a caller may hand over one it made first.
+ */
+export const CommitIds = Schema.Array(CommitId).check(Schema.isMinLength(1));
+
+const Actor = Schema.Struct({
+  name: Schema.NonEmptyString,
+  to: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.NonEmptyString,
+      id: Schema.NonEmptyString,
+      computer: Schema.NonEmptyString,
+      room: Schema.NonEmptyString,
+    }),
+  ),
+});
+/**
+ * An actor's name, as a line gives it with `@`: `--by @scribe` is `{ name: "scribe" }`. Plain text does not fit.
+ * A host that looked the name up adds `to`, the process it meant then.
+ */
+export const ActorName = Schema.declare(Schema.is(Actor), { identifier: "ActorName" });
 
 const retryDelay = Schedule.min([
   Schedule.exponential("100 millis", 1.5),
@@ -130,7 +156,7 @@ export { Service } from "effect/Context";
 export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";
 export { type Effect, gen } from "effect/Effect";
 export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
-export { RoomWords, say, wordsFrom } from "./internal/words.ts";
+export { RoomWords, say, sayWait, waitsFrom, wordsFrom } from "./internal/words.ts";
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 
 /**

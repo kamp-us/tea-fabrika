@@ -4,6 +4,7 @@ import { Effect, Equal } from "effect";
 
 import type { Kind, Question, Reply } from "../Prompt.ts";
 import type { Change } from "./Editor.ts";
+import type { Sent } from "./Unanswered.ts";
 
 /** A line that answers a waiting question. A restart is one row: its line, then in `tail` who may answer and for how long it waits. */
 export type Offer = Question & { readonly kind: Kind; readonly tail?: string };
@@ -50,13 +51,13 @@ export interface Press {
 export const confirms = ({ shown }: Pick<Press, "shown">, now: Offer | undefined) =>
   shown && now && same(shown.question, now) ? new Confirmed(now) : undefined;
 
-/** A post reply carries the occurrence id of its authorized echo. */
+/** A post reply carries the occurrence id of its authorized echo, and the reply to a start that left carries its send. */
 export type Submit = (
   source: string,
   id: Program.DeliveryId,
   question?: string,
   kind?: Kind,
-) => Effect.Effect<Reply & { readonly occurrence?: string }>;
+) => Effect.Effect<Reply & { readonly occurrence?: string; readonly sent?: Sent }>;
 /** Send a line. It answers a question only when an Enter confirmed that question. */
 export const deliver =
   (submit: Submit) => (source: string, id: Program.DeliveryId, answer?: Confirmed) =>

@@ -6,9 +6,11 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Equal, Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
+import { scriptLines } from "./BorrowedLines.ts";
 import { access, proof, Read } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf, scriptStart } from "./Script.ts";
+import type { Inspected } from "./ScriptDecision.ts";
 import { childName, type Child } from "./ScriptRunner.ts";
 import { failure, keyOf } from "./Send.ts";
 import { apply, rows, stream as tree, strict } from "./TreeLedger.ts";
@@ -54,13 +56,17 @@ export type Source = {
   start: ProcessLedger.Starting;
   label: string;
   program: Program.Any;
+  /** Answers what the program is given: its outputs run with that. Two reads compare their sources, so this never holds the services. */
+  given: Rooms["executable"]["given"];
+  /** A script's lines as this job runs them. None when this host cannot read them. */
+  lines?: Inspected;
   previous?: Point;
   facts: readonly Entry[];
   journal: readonly Entry[];
   inbox: ReadonlyMap<string, Delivery>;
 };
 /** A permitted job whose recorded version is not installed. Damage never makes one. */
-export type Gap = Omit<Source, "program" | "previous">;
+export type Gap = Omit<Source, "program" | "given" | "lines" | "previous">;
 export class Lost extends Error {}
 export class Revoked extends Error {}
 
@@ -156,6 +162,17 @@ function folderOf(
   }
   return room;
 }
+/** What a room calls a job: the name its line gave it, else its program's. */
+export const labelOf = ({
+  process: name,
+  program,
+  parent,
+}: Pick<Start, "process" | "program" | "parent">) =>
+  parent?.id && name.startsWith("steps/" + parent.id + "/")
+    ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
+    : name.startsWith("unnamed/")
+      ? program.split("/").at(-1)!
+      : name;
 type Binding = {
   owner: Start;
   choice: Child["choice"];
@@ -344,20 +361,24 @@ export function capture(
           : fresh
             ? { ...point, journal: zero, inbox: zero, facts: point.before }
             : undefined;
-      const alias =
-        parent?.id && name.startsWith("steps/" + parent.id + "/")
-          ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
-          : undefined;
-      const label =
-        binding?.label ??
-        alias ??
-        (name.startsWith("unnamed/") ? start.program.split("/").at(-1)! : name);
+      const label = binding?.label ?? labelOf(start);
       const found = { point, start, label, facts, journal, inbox: deliveries(tx, inbox, id) };
       if (!program) {
         gaps.push(found);
         continue;
       }
-      sources.push({ ...found, program, ...(from ? { previous: from } : {}) });
+      const reading = {
+        executable: (one: ProcessLedger.Starting) => executable?.(one),
+        contractOf,
+      };
+      const lines = script && scriptLines(tx, reading, script.contract, launch?.borrowed ?? []);
+      sources.push({
+        ...found,
+        program,
+        given: executable!.given,
+        ...(lines && Result.isSuccess(lines) ? { lines: lines.success } : {}),
+        ...(from ? { previous: from } : {}),
+      });
       if (!script) continue;
       for (const [slot, child] of script.children.entries()) {
         const chosen = script.selections.find((s) => s.registration === child.registration);

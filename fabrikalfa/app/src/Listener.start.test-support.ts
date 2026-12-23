@@ -131,7 +131,12 @@ export const started = Effect.fnUntraced(function* (
     optional: new Map([
       [
         listener.Reader.key,
-        { readAll: listener.readAll, origin: listener.origin, redeliver: listener.redeliver },
+        {
+          readAll: listener.readAll,
+          origin: listener.origin,
+          fromAsker: listener.fromAsker,
+          redeliver: listener.redeliver,
+        },
       ],
     ]),
     available: () => true,
@@ -220,7 +225,14 @@ export const started = Effect.fnUntraced(function* (
         root: host.root,
         ledger: host.ledger,
         ...start,
-        registry: Effect.fnUntraced(function* ({ runner, programs, versions, services, guard }) {
+        registry: Effect.fnUntraced(function* ({
+          runner,
+          programs,
+          versions,
+          checked,
+          installation,
+          guard,
+        }) {
           const saved = yield* Layer.build(
             Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
               Layer.provide(Layer.succeed(RemoteLedger, runner)),
@@ -229,14 +241,14 @@ export const started = Effect.fnUntraced(function* (
           return yield* ProcessLedger.recoverOn(runner, {
             programs,
             versions,
+            installation: {
+              ...installation,
+              contextOf: (program) => checked.get(program) ?? Context.empty(),
+            },
             root: host.root,
             place,
             guard: yield* guard,
-          }).pipe(
-            Effect.provideContext(
-              Context.merge(Context.add(saved, Scope.Scope, yield* Effect.scope), services),
-            ),
-          );
+          }).pipe(Effect.provideContext(Context.add(saved, Scope.Scope, yield* Effect.scope)));
         }),
       }),
     ),

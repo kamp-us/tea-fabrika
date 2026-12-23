@@ -22,7 +22,7 @@ const none = asked();
 /** Each match names every kind of row, so a new kind does not compile until somebody says which commits it names. */
 const inPublication = Match.typeTags<PublicationLedger.Row, Named>()({
   claimed: () => none,
-  asked: ({ parent }) => asked(parent),
+  asked: ({ parent, commits }) => asked(parent, ...commits.map(({ accepted }) => accepted)),
   opening: ({ head }) => asked(head),
   settled: ({ commit }) => asked(commit),
   opened: () => none,
@@ -38,6 +38,9 @@ const inDelivery = Match.typeTags<DeliveryLedger.Row, Named>()({
   asked: ({ commit }) => asked(commit),
   answered: () => none,
   landed: ({ commit, merged }) => ({ asked: [commit], found: [merged] }),
+  saw: () => none,
+  leaving: ({ end }) => ("commit" in end ? found(end.commit) : none),
+  left: () => none,
 });
 const inCleanup = Match.typeTags<typeof Outcome.Type, Named>()({
   Deleted: () => none,

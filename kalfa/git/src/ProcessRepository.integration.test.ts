@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-// The git-binary adapter on the real git binary (I1 to I11). Real git runs in temp folders, so this file runs
+// The git-binary adapter on the real git binary (I1 to I20). Real git runs in temp folders, so this file runs
 // only in CI's full run and in a cloud box, never on the laptop (the host's test config refuses it by name).
 // A stand-in cannot do this job: these laws are the proof that `/process` answers what `/memory` answers and
 // that the parser reads what real git writes.
@@ -41,6 +41,18 @@ import { editFrom, encodeCommit, flatAt, numAt, traced } from "./Laws.test-suppo
 import * as MemoryRepository from "./MemoryRepository.ts";
 import { memorySubject } from "./MemorySeed.test-support.ts";
 import * as MergeCommitTest from "./MergeCommit.test-support.ts";
+import {
+  BASE,
+  changed,
+  CHANGES,
+  commitTrees,
+  DRIVER,
+  expectSame,
+  MEETING_LABELS,
+  namedMerges,
+  onTwoGits,
+  shapedMerges,
+} from "./OlderMerge.test-support.ts";
 import {
   bareRepository,
   fastImport,
@@ -95,7 +107,7 @@ RepositoryTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 })
 
 MergeCommitTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 });
 
-// I1 for the commit edit helper (S34, S35), the same laws as on `/memory`, over real bare repositories.
+// I1 for the commit edit helper (S34, S35, S49 to S52), the same laws as on `/memory`, over real bare repositories.
 CommitEditTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 });
 
 // I1 for fetch (F1 to F9), the same laws as on `/memory`, over two real bare repositories each, a remote and a local one, at 3 runs. This file is
@@ -441,7 +453,7 @@ it.effect.prop(
         }),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
-  { arbitrary: { runs: 5, seed: 119120 } },
+  { arbitrary: { runs: 5, seed: 119120 }, timeout: 300_000 },
 );
 
 const GITLINK_A = "a".repeat(40);
@@ -1706,19 +1718,21 @@ const againstGit = (reference: RebaseReference) =>
     return { replayed, minor: yield* gitMinor(seeded.hidden[0] ?? "") };
   });
 
+// The older candidate says it is 2.40.1, so its merges ask for `--merge-base`. A real git below 2.40 lacks that flag, so there it says 2.39.3.
 it.effect.prop(
-  "I14 against git rebase: for each case, the call's commit ids equal those of git rebase --force-rebase --empty=keep --reapply-cherry-picks, and against git rebase --force-rebase alone they differ only where git drops a commit that becomes empty or a patch the upstream holds, and where git strips a message's leading blank lines; this holds twice, with git as it is and with a git that says it is 2.40.1, so only the merge path runs, and replay made some of the commits only the first time, on git 2.44 and newer",
+  "I14 against git rebase: for each case, the call's commit ids equal those of git rebase --force-rebase --empty=keep --reapply-cherry-picks, and against git rebase --force-rebase alone they differ only where git drops a commit that becomes empty or a patch the upstream holds, and where git strips a message's leading blank lines; this holds twice, with git as it is and with a git that says it is 2.40.1, or 2.39.3 on a git below 2.40, so only the merge path runs, and replay made some of the commits only the first time, on git 2.44 and newer",
   { texture: textureArb },
   ({ texture }) =>
     Effect.gen(function* () {
       const reference = yield* gitRebaseReference(texture);
       const asIs = yield* againstGit(reference);
-      const older = yield* pathSaying("2.40.1");
+      const old = asIs.minor < 40 ? "2.39.3" : "2.40.1";
+      const older = yield* pathSaying(old);
       const standIn = yield* underPath(older)(againstGit(reference));
 
       expect(
         [...standIn.replayed.values()].filter((each) => each !== false),
-        "with git saying 2.40.1, no case is made by replay",
+        `with git saying ${old}, no case is made by replay`,
       ).toEqual([]);
 
       expect(
@@ -1828,4 +1842,228 @@ it.effect.prop(
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   { arbitrary: { runs: 6, seed: 119120 }, timeout: 1_800_000 },
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// Ticket 4496: a merge on git 2.39, which has no `merge-tree --merge-base`. What is right is what that flag answers on a newer git, asked through the
+// same adapter for the same three commits, and the whole answer is compared: the tree's id, or every path. `KALFA_REFERENCE_PATH` names the newer git for a run
+// whose `PATH` holds an old one. With one new git, as in CI, the older side is that git under another version, which refuses the flag.
+// Each set of merges is small and closed, so every pair runs and none is drawn, and one layer is opened for all of them.
+// ---------------------------------------------------------------------------------------------------------
+
+const MERGES_TIMEOUT = 300_000;
+
+// Plant (I16): leave one side's line out of the graft file; drop `merge.directoryRenames=conflict` from the pins, with the repository's config saying `true`;
+// answer the first path of a conflict alone. The two sides swapped give the same answers here, so P13 holds their order.
+it.effect(
+  "I16 the older way answers what --merge-base answers, whatever each side changed: every change on ours against every change on theirs",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* bareRepository;
+      const fs = yield* FileSystem.FileSystem;
+      yield* git(dir, ["config", "merge.directoryRenames", "true"]);
+      yield* git(dir, ["config", `merge.${DRIVER}.driver`, `touch '${dir}/driver-ran'; false`]);
+
+      const [mergeBase] = yield* commitTrees(dir, "base", [BASE]);
+      const made = CHANGES.map(([, change]) => changed(BASE, change));
+      const ours = yield* commitTrees(dir, "ours", made);
+      // The same trees under another message, so the two sides are two commits even when they made one change.
+      const theirs = (yield* commitTrees(dir, "theirs", [BASE, ...made])).slice(1);
+
+      const merges = CHANGES.flatMap(([mine], i) =>
+        CHANGES.map(([other], k) => ({
+          label: `ours: ${mine}; theirs: ${other}`,
+          mergeBase: commitIdFrom(mergeBase ?? ""),
+          ours: commitIdFrom(ours[i] ?? ""),
+          theirs: commitIdFrom(theirs[k] ?? ""),
+        })),
+      );
+      expect(merges.length, "every pair of changes").toBe(31 * 31);
+
+      const answers = yield* expectSame(dir, yield* onTwoGits(dir), merges);
+      const clean = [...answers.values()].filter((answer) => "tree" in answer).length;
+      expect(clean, "many merges are clean").toBeGreaterThan(500);
+      expect(answers.size - clean, "many merges conflict").toBeGreaterThan(100);
+      expect(
+        answers.get("ours: rename a folder; theirs: a new file in the folder"),
+        "a folder's rename is a conflict, whatever the repository's own config says",
+      ).toEqual({ paths: ["e/new"] });
+      expect(yield* fs.exists(`${dir}/driver-ran`), "no driver of a tree ran").toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  MERGES_TIMEOUT,
+);
+
+// Plant (I17): make a commit for each side with the base as its parent, merge those, and put the asked ids back in the paths; cut `_0` off a path; read any 40 hex
+// digits after a `~` as the id of the side that holds the file.
+it.effect(
+  "I17 a person's file name is never changed: every name that holds an id, of ours, of theirs, of the base or of no commit, against every way two sides meet, on whichever side the name is",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* bareRepository;
+      const merges = yield* namedMerges(dir);
+      const answers = yield* expectSame(dir, yield* onTwoGits(dir), merges);
+
+      // The rows that cannot be, a name that holds its own commit's id, are left out by the generator: each way to meet still has its rows and its outcome.
+      for (const meeting of MEETING_LABELS) {
+        const rows = merges.filter((row) => row.meeting === meeting);
+        expect(rows.length, `${meeting}: the rows left`).toBe(96);
+        expect(
+          rows.filter(({ label }) => "tree" in (answers.get(label) ?? {})).length,
+          `${meeting}: clean merges`,
+        ).toBe(meeting === "edit against nothing" ? rows.length : 0);
+      }
+
+      const paths = [...answers.values()].flatMap((answer) => answer.paths ?? []);
+      expect(
+        paths.filter((path) => /~[0-9a-f]{40}_\d$/.test(path)).length,
+        "git finds its own name taken by a person's file and takes the next one",
+      ).toBeGreaterThan(0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  MERGES_TIMEOUT,
+);
+
+// Plant (I18): leave the base's own line out of the graft file; leave out `GIT_SHALLOW_FILE`; leave out the lines of the sides.
+it.effect(
+  "I18 history does not matter: every place of the base and the sides in history, with the base dated before, between and after them, in a whole repository, in one cut at each of the three commits, and in one that lacks their parents",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* bareRepository;
+      const fs = yield* FileSystem.FileSystem;
+      const gits = yield* onTwoGits(dir);
+      const whole = yield* shapedMerges(dir, false);
+      const lacking = yield* shapedMerges(dir, true);
+      const asked = (which: "mergeBase" | "ours" | "theirs") => whole.map((row) => row[which]);
+
+      const states = [
+        { place: "whole: ", rows: whole, cut: [] },
+        { place: "cut at the base: ", rows: whole, cut: asked("mergeBase") },
+        { place: "cut at ours: ", rows: whole, cut: asked("ours") },
+        { place: "cut at theirs: ", rows: whole, cut: asked("theirs") },
+        { place: "parents missing: ", rows: lacking, cut: [] },
+      ];
+
+      for (const { place, rows, cut } of states) {
+        // git's own file of the commits a shallow repository is cut at.
+        yield* cut.length === 0
+          ? fs.remove(`${dir}/shallow`, { force: true })
+          : fs.writeFileString(`${dir}/shallow`, [...new Set(cut)].map((id) => `${id}\n`).join(""));
+
+        const answers = yield* expectSame(dir, gits, rows, place);
+
+        // Two sides that differ from the base meet as the row says, wherever they are in history.
+        for (const { shape, outcome, label } of rows) {
+          const apart = !["ours is", "theirs is", "all are", "both sides are one"].some((start) =>
+            shape.startsWith(start),
+          );
+          expect(
+            "paths" in (answers.get(`${place}${label}`) ?? {}),
+            `${place}${label}: conflicts`,
+          ).toBe(apart && outcome === "conflict");
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  MERGES_TIMEOUT,
+);
+
+// Plant (I19): start the older way in the caller's folder, red on a real git 2.39; start the merge with --merge-base there, red on a real git 2.40, as `PATH` or as
+// `KALFA_REFERENCE_PATH`. Git 2.41 and newer take the attributes from the empty tree wherever they start.
+it.effect(
+  "I19 the start folder does not matter, with --merge-base or the older way: a clash is a conflict whether or not the repository says it is bare, and whatever .gitattributes the folder holds that the program was started in",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* bareRepository;
+      const fs = yield* FileSystem.FileSystem;
+      const [f] = [...BASE.keys()];
+      const [mergeBase] = yield* commitTrees(dir, "base", [BASE]);
+      const [ours, theirs] = yield* commitTrees(
+        dir,
+        "sides",
+        CHANGES.filter(([label]) => label.startsWith("edit the first line")).map(([, change]) =>
+          changed(BASE, change),
+        ),
+      );
+      const clash = {
+        mergeBase: commitIdFrom(mergeBase ?? ""),
+        ours: commitIdFrom(ours ?? ""),
+        theirs: commitIdFrom(theirs ?? ""),
+      };
+
+      for (const attributes of [undefined, "* merge=union\n"]) {
+        const start = yield* fs.makeTempDirectoryScoped();
+
+        if (attributes !== undefined) {
+          yield* fs.writeFileString(`${start}/.gitattributes`, attributes);
+        }
+
+        for (const bare of ["true", "false", undefined]) {
+          yield* git(
+            dir,
+            bare === undefined ? ["config", "--unset", "core.bare"] : ["config", "core.bare", bare],
+          );
+          const label = `core.bare ${bare ?? "not set"}, ${attributes === undefined ? "no attributes" : "a union"} in the start folder`;
+          const answers = yield* expectSame(dir, yield* onTwoGits(dir, start), [
+            { label, ...clash },
+          ]);
+          expect(answers.get(label), label).toEqual({ paths: [f] });
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  MERGES_TIMEOUT,
+);
+
+// Plant (I20): put `advice.graftFileDeprecated=false` back in place of leaving the hint out. Red on a real git 2.39, which reads no setting before the file: 2.43 heeds it.
+it.effect(
+  "I20 a merge that git fails says why: with a file of the base missing, the error's text starts with git's own reason and names the file's id, even when the limit is shorter than git's hint about graft files",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* bareRepository;
+      const fs = yield* FileSystem.FileSystem;
+      const [mergeBase] = yield* commitTrees(dir, "base", [BASE]);
+      const [ours, theirs] = yield* commitTrees(
+        dir,
+        "sides",
+        CHANGES.filter(([label]) => label.startsWith("edit the first line")).map(([, change]) =>
+          changed(BASE, change),
+        ),
+      );
+      const [path] = [...BASE.keys()];
+      const merge = {
+        mergeBase: commitIdFrom(mergeBase ?? ""),
+        ours: commitIdFrom(ours ?? ""),
+        theirs: commitIdFrom(theirs ?? ""),
+      };
+      const blob = (yield* git(dir, ["rev-parse", `${mergeBase}:${path}`])).trim();
+      // The seed is a pack: its objects are put apart, so one can be taken out.
+      const packs = (yield* fs.readDirectory(`${dir}/objects/pack`)).filter((name) =>
+        name.endsWith(".pack"),
+      );
+      const apart = yield* fs.makeTempDirectoryScoped();
+
+      for (const name of packs) {
+        yield* fs.rename(`${dir}/objects/pack/${name}`, `${apart}/${name}`);
+        yield* fs.remove(`${dir}/objects/pack/${name.replace(/\.pack$/, ".idx")}`);
+        yield* git(dir, ["unpack-objects", "-q"], yield* fs.readFile(`${apart}/${name}`));
+      }
+
+      yield* fs.remove(`${dir}/objects/${blob.slice(0, 2)}/${blob.slice(2)}`);
+
+      for (const bytes of [300, 1_000_000]) {
+        const { flagged, older } = yield* onTwoGits(dir, undefined, { bytes });
+
+        for (const [name, repo] of [
+          ["with --merge-base", flagged],
+          ["the older way", older],
+        ] as const) {
+          const error = yield* Effect.flip(repo.mergeTrees(merge));
+          const text =
+            Schema.is(Repository.GitUnavailable)(error) &&
+            Schema.is(Repository.Exited)(error.reason)
+              ? error.reason.stderr
+              : String(error);
+          expect(text, `${name}, ${bytes} bytes kept`).toMatch(/^(fatal|error): /);
+          expect(text, `${name}, ${bytes} bytes kept`).toContain(blob);
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  MERGES_TIMEOUT,
 );

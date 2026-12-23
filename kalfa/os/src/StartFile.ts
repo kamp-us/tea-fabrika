@@ -3,10 +3,10 @@ import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { installed, mount, type PackRefused } from "./Pack.ts";
+import { type Inspection, installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -110,8 +110,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
         if (
           !installed ||
           installed.version !== imported.version ||
-          installed.source !== imported.source ||
-          !Equal.equals([...installed.actors], [...imported.actors])
+          installed.source !== imported.source
         )
           return;
         for (const [program, id] of installed.versions) selected.set(program, id);
@@ -165,10 +164,25 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     versions,
     programs: Array.from(versions.keys()),
     tree,
-    packs: registered,
+    /** Each pack by the name of its room in `/packs`. */
+    packs: new Map(
+      registered.flatMap((pack) =>
+        pack.changes.flatMap(({ parent, entry }) =>
+          parent === "packs" && entry.kind === "room" ? [[entry.name, pack] as const] : [],
+        ),
+      ),
+    ),
   };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
+/**
+ * The declaration of the very script that the project's start file runs, by its room and name. Its version needs no look: the installation's
+ * own pack inspected it.
+ */
+export const scriptOf = ({ entries }: Installation, { room, name }: Inspection) =>
+  Array.from(entries.values()).find(
+    (entry) => entry.plan?.declaration.name === name && entry.source.room === room,
+  )?.declaration;
 export const File = Schema.Struct({
   request: EntryId,
   deploy: Schema.NonEmptyString,
@@ -259,8 +273,7 @@ export function review(file: File, { tree, entries }: Installation) {
       const wire = Schema.encodeUnknownResult(Schema.toCodecJson(Schema.Struct(args)))(start.args);
       const roles = new Map(start.bindings.map((b) => [b.role, b.actor]));
       const required = new Set(found.declaration.needs.map((n) => n.contract.role));
-      if (found.plan) for (const role of found.plan.actors.keys()) required.add(role);
-      // A script's own role that the project names no program for.
+      // Every role a script leaves to its start, also the ones that only a step needs.
       for (const use of found.plan?.uses ?? [])
         if (use.choice._tag === "outstanding") required.add(use.role);
       const needs = [...required].map((role) => ({

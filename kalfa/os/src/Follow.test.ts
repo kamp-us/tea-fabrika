@@ -2,9 +2,10 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Position, Revision, type Entry, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Result, Schedule, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { world } from "./BorrowedLines.test-support.ts";
 import {
   at,
   delayed,
@@ -958,4 +959,127 @@ it.effect.prop(
       });
     }).pipe(Effect.scoped),
   depth,
+);
+
+// B16. Plant: compare every send with the script's own steps, and the whole job cannot be followed.
+it.effect.prop(
+  "B16 property: a follow of a script with a line on a borrowed process shows the script's own steps, and says nothing of the process, its room or its words",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {
+        mixed: `from ./tickets use relay, sync_log
+use @provider
+relay as r
+sync_log as log
+@r: passed -> @log.confirm
+@r: passed -> @provider.synced
+@provider: synced -> @log.record_failure`,
+      });
+      const there = "there" + draw.id;
+      yield* f.add("public", there, there, "own");
+      yield* f.grant(there, "user", f.them);
+      const provider = yield* f.serve("board", "provider", there);
+      const job = yield* f.start("mixed with { provider: @board } as job", { board: provider });
+      const [r, log] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
+      const { follow } = yield* f.as(f.guest);
+      const { open, next } = requests(job);
+      const first = picture(yield* follow(open));
+      expect(first.steps.map((step) => step.id)).toEqual([job.id, r.id, log.id]);
+      yield* f.tell(r, "pass", 1);
+      yield* f.still;
+      expect(yield* f.inbox(log, job)).toEqual([
+        ["confirm", 1],
+        ["record_failure", 1],
+      ]);
+      const now = picture(yield* follow(next(first.through)));
+      const routes = now.changes.filter((change) => change._tag === "route");
+      expect(routes.length).toBeGreaterThan(0);
+      for (const route of routes)
+        expect(route).toMatchObject({ source: r.id, destination: log.id });
+      const words = JSON.stringify([first, now]);
+      for (const hidden of [provider.to.id, "board", there]) expect(words).not.toContain(hidden);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 240_000 },
+);
+
+/** What a job's turn acted on, wherever one of its saved rows says so. */
+const Acted = Schema.StructWithRest(
+  Schema.Struct({ _tag: Schema.Literal("event"), source: Process.Id, turn: Schema.String }),
+  [Schema.JsonObject],
+);
+/** Every value in a saved row, with the ones that `change` answers in place of what stood there. */
+const altered = (
+  value: Schema.Json,
+  change: (value: Schema.Json) => Schema.Json | undefined,
+): Schema.Json =>
+  change(value) ??
+  (Array.isArray(value)
+    ? value.map((item: Schema.Json) => altered(item, change))
+    : Schema.is(Schema.JsonObject)(value)
+      ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, altered(item, change)]))
+      : value);
+
+// Plants: take a word from any step of the picture; or from none that the script did not start itself.
+it.effect.prop(
+  "J7 property: a job may have acted on a word of the step its caller lent it, and a record that says it acted on a word of a step it was not given is refused",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const [given, other] = draw.order ? ["one", "two"] : ["two", "one"];
+      const f = yield* world(draw, {
+        inner: `from ./tickets use sync_log
+use @a
+sync_log as log
+@a: pending -> @log.confirm`,
+        outer: `from . use inner
+from ./tickets use pending_updates
+pending_updates as one
+pending_updates as two
+inner with { a: @${given} } as i
+@one: pending -> pending
+@two: pending -> pending`,
+      });
+      const job = yield* f.start("outer as job", {});
+      const steps = { one: yield* f.child(job.id, 0), two: yield* f.child(job.id, 1) };
+      const inner = yield* f.child(job.id, 2);
+      const log = yield* f.child(inner.id, 0);
+      yield* f.tell(steps[given as "one"], "look", 1);
+      yield* f.tell(steps[other as "one"], "look", 2);
+      yield* f.still;
+      expect(yield* f.inbox(log, inner)).toEqual([["confirm", 1]]);
+      const acted = Effect.fnUntraced(function* (to: typeof job, on: typeof job) {
+        const found: (typeof Acted.Type)[] = [];
+        for (const { body } of yield* read(f.ledger, stream(to)))
+          altered(body, (value) => {
+            if (Schema.is(Acted)(value) && value.source === on.id) found.push(value);
+            return undefined;
+          });
+        return found[0]!;
+      });
+      const mine = yield* acted(inner, steps[given as "one"]);
+      const word = yield* acted(job, steps[other as "one"]);
+      const forge = (entry: Entry): Entry =>
+        entry.stream === stream(inner)
+          ? {
+              ...entry,
+              body: altered(entry.body, (value) => (Equal.equals(value, mine) ? word : undefined)),
+            }
+          : entry;
+      const follow = Effect.fnUntraced(function* (change: (entry: Entry) => Entry, key: string) {
+        const person = yield* f.as(f.guest, (tx) => ({
+          ...tx,
+          get: (name, entry) => Option.map(tx.get(name, entry), change),
+          read: (...of) => {
+            const page = tx.read(...of);
+            return { ...page, entries: page.entries.map(change) };
+          },
+        }));
+        return yield* person.follow(requests(job, key).open);
+      });
+      const seen = picture(yield* follow((entry) => entry, "true"));
+      expect(seen.steps.map((step) => step.id)).toContain(log.id);
+      expect(yield* Effect.flip(follow(forge, "forged"))).toMatchObject({ reason: "unavailable" });
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 240_000 },
 );

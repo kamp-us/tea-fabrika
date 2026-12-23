@@ -60,6 +60,7 @@ const Recorded = Schema.Struct({
 const brief = Schema.Struct({
   ticket: Positive,
   revision: Positive,
+  author: Person,
   title: Id,
   titleVersion: Positive,
   body: Schema.String,
@@ -79,6 +80,8 @@ const reasons = {
   denied: "The plan check was refused.",
   unverified: "Verify the plan and its inputs before continuing.",
   ambiguous: "Choose which plan to check.",
+  no_planner:
+    "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
 };
 const sentences = new Set(Object.values(reasons));
 const events = {
@@ -120,7 +123,7 @@ const results = {
   absent: {},
   stale: { plan: Recorded, differences: Schema.NonEmptyArray(Difference) },
   wait: {
-    reason: Schema.Literals(["denied", "ambiguous", "unverified"]),
+    reason: Schema.Literals(["denied", "ambiguous", "unverified", "no_planner"]),
     plan: Schema.optionalKey(Recorded),
   },
 };

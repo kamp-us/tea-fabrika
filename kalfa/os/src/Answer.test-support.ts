@@ -27,7 +27,7 @@ import { projectPosts } from "./Posts.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { saves, stream } from "./ScriptOrder.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands } from "./Send.ts";
 import { stamped } from "./Writers.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -202,18 +202,19 @@ export const borrows = (text: string) =>
     .replace("use build, verify, deliver", "use build, verify, deliver, watch")
     .replace("deliver as deliver", "deliver as deliver\nwatch as watch");
 
-type Cost = ReturnType<NonNullable<ControlAuthority["cost"]>>;
-/** The host's facts about money, which a test can change under a person who reads them. */
-export const costs = (start: Cost) => {
+type CostOf = NonNullable<ControlAuthority["cost"]>;
+export type Cost = ReturnType<CostOf>;
+/** The host's facts about money, which a test can change under a person who reads them: one for every step, or worked out for each. */
+export const costs = (start: Cost | CostOf) => {
   let now = start;
   return {
-    set: (next: Cost) => {
+    set: (next?: Cost | CostOf) => {
       now = next;
     },
     authority: (): ControlAuthority => ({
       verify: () => Result.fail("denied"),
       policy: () => ({}),
-      cost: () => now,
+      cost: (...asked) => (typeof now === "function" ? now(...asked) : now),
     }),
   };
 };
@@ -275,8 +276,13 @@ interface Options {
   readonly known?: ReadonlyMap<string, string>;
   /** The room of the project's service, for scripts that borrow it. */
   readonly service?: string;
-  /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. */
-  readonly home?: boolean;
+  /**
+   * The running process for each role that the script names itself: a program of these files. It is a step of the job's room, or with a room
+   * of its own a service of the project there. The job gets the ones that its script names.
+   */
+  readonly lend?: Readonly<Record<string, { readonly program: string; readonly room?: string }>>;
+  /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. It can have access of its own. */
+  readonly home?: boolean | "own";
 }
 
 /** One project in memory with a started script, and a prompt for each person or chain that asks for one. */
@@ -285,19 +291,31 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const start = options.start ?? "land";
   const calls: string[] = [];
   const listener = borrowed();
+  const lend = Object.entries(options.lend ?? {});
+  const filled = lend.filter(([role]) => files[start]?.includes("@" + role));
+  const catalog = "from . use " + [...new Set(lend.map(([, { program }]) => program))].join(", ");
   const pack = yield* build([
     ...steps(calls, options.work),
     ...(options.service ? [listener.step] : []),
     ...(options.extra ?? []),
     ...Object.entries(files).map(([name, text]) => script(name, text)),
+    ...(lend.length ? [script("lent", catalog)] : []),
   ]);
   const view = yield* lab(draw);
   for (const change of pack.changes) yield* view.change(change);
-  const plan = yield* Script.prepare(pack, root, start).pipe(
-    Effect.provideService(Tree, yield* view.browser()),
+  const browser = yield* view.browser();
+  const prepared = (name: string) =>
+    Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, browser));
+  // A script knows no program for its roles, so what the job is given is loaded from a file of its own.
+  const lent = lend.length ? yield* prepared("lent") : undefined;
+  const plan = yield* prepared(start);
+  const named = new Set(plan.programs.map((program) => Program.binding(program).name));
+  const others = (lent?.programs ?? []).filter((one) => !named.has(Program.binding(one).name));
+  const programs = [...plan.programs, ...others, ...(options.service ? [listener.program] : [])];
+  const versions = new Map([...(lent?.versions ?? []), ...plan.versions]).set(
+    listener.program,
+    listener.version,
   );
-  const programs = [...plan.programs, ...(options.service ? [listener.program] : [])];
-  const versions = new Map(plan.versions).set(listener.program, listener.version);
   const base = yield* lab(draw, [...programs, shared.program]);
   // Between two rows that belong together, a test can change the project. The job that they are for waits for that.
   let strike: { job: Pick<To, "name" | "id">; at: Moment } | undefined;
@@ -353,8 +371,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   if (options.home) {
     yield* f.add("users", "person", f.owner, "own");
     yield* f.add("person", "computers", "computers");
-    yield* f.add("computers", room, room);
+    const own = options.home === "own";
+    yield* f.add("computers", room, room, ...(own ? (["own"] as const) : []));
     yield* f.setup("person");
+    if (own) yield* f.setup(room);
   }
   const raw = Context.make(Ledger, ledger);
   const computer = { project: f.project, place: f.computer };
@@ -368,7 +388,8 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       Effect.succeed(
         name === start
           ? { declaration: plan.declaration, paths: plan.paths }
-          : plan.imports.get(root + "/" + name)!.declaration,
+          : (plan.imports.get(root + "/" + name) ?? lent!.imports.get(root + "/" + name))!
+              .declaration,
       ),
   };
   const content = memoryContent();
@@ -395,12 +416,16 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const { runner } = yield* stamped(raw, chain);
     const { sendDoor } = yield* f.bind(chain);
     const installed = noting(yield* controls(computer, chain, authority));
-    const executable = (start: ProcessLedger.Starting) => {
+    const readable = (start: ProcessLedger.Starting) => {
       const version = options.known?.get(start.version ?? "") ?? start.version;
       return start.program === options.absent?.program
         ? undefined
         : rooms.executable(version === undefined ? start : { ...start, version });
     };
+    const executable = Object.assign(readable, {
+      given: rooms.executable.given,
+      lacksHelper: rooms.executable.lacksHelper,
+    });
     const p = commands(
       runner,
       computer,
@@ -470,7 +495,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
             ...(question ? { question } : {}),
           } as const;
           const place = () => Result.succeed({ _tag: "refused", reason: "invalid" } as const);
-          const ask = { tx, root: f.root, executable, request };
+          const ask = { tx, root: f.root, reading: p.scripts.reading, request };
           return {
             verdict: look
               ? installed.look(ask)
@@ -495,14 +520,14 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const own =
       open ?? roomHost({ build: undefined, programs, versions, computer }, runner, f.root, raw);
     const { p } = yield* as([f.guest], source);
+    const installer = Context.make(Tree, yield* f.browser()).pipe(
+      Context.add(Watch, { contract: watches, call: Effect.succeed }),
+    );
     return yield* own
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, p.scripts, { installer, host: Context.empty() })
       .pipe(
-        Effect.provideService(ScriptHost, p.scripts),
-        Effect.provideService(Tree, yield* f.browser()),
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
-        Effect.provideService(Watch, { contract: watches, call: Effect.succeed }),
       );
   });
   const recover = runs(ledger, rooms);
@@ -559,13 +584,43 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     }
     return yield* Effect.die("never settled: " + what);
   });
-  const prompt = yield* ada.prompt;
-  expect((yield* prompt.line("from /packs/sample use " + start))._tag).toBe("local");
-  expect(
-    (yield* prompt.line(start + (options.service ? " with { changes: @svc }" : "") + " as t7"))
-      ._tag,
-  ).toBe("accepted");
-  const { to } = (yield* settle(rooms.local(room, "t7"), Boolean, "the start"))!;
+  /** Start one program in a room, as one person at its prompt, and give the job. */
+  const begin = Effect.fnUntraced(function* (
+    program: string,
+    alias: string,
+    { given = "", room: there = room }: { readonly given?: string; readonly room?: string } = {},
+  ) {
+    const prompt = yield* ada.run(ada.client.prompt(there === room ? at : "/public/" + there));
+    expect((yield* prompt.line("from /packs/sample use " + program))._tag).toBe("local");
+    const reply = yield* prompt.line(program + given + " as " + alias);
+    expect(reply, JSON.stringify(reply)).toMatchObject({ _tag: "accepted" });
+    return (yield* settle(rooms.local(there, alias), Boolean, "the start of " + alias))!.to;
+  });
+  const lending = new Map<string, To>();
+  for (const one of lend) {
+    const [role, { program: asked, room }] = one;
+    if (!room) {
+      lending.set(role, yield* begin(asked, "my_" + role));
+      continue;
+    }
+    const registration = root + "/" + asked;
+    const program = programs.find((p) => Program.binding(p).name === registration)!;
+    const { declaration } = Program.binding(program);
+    const version = versions.get(program)!;
+    yield* f.add("public", room, room, "own");
+    yield* f.setup(room);
+    const name = Process.Name.make("my_" + role);
+    const child = { name, program, version, room, role: "root" as const };
+    const { id } = started(yield* registry.start(child, own()));
+    const to = { name, id: id!, room, computer: f.computer };
+    lending.set(role, to);
+    services.set(name, { to, declaration, version, registration } as never);
+  }
+  const given = [
+    ...(options.service ? ["changes: @svc"] : []),
+    ...filled.map(([role]) => `${role}: @my_${role}`),
+  ].join(", ");
+  const to = yield* begin(start, "t7", { given: given && ` with { ${given} }` });
   const child = (owner: Pick<To, "id">, slot: number) =>
     settle(
       f.ledger.transaction((tx) => {
@@ -607,8 +662,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     );
   });
   /** The builder's own inbox: who is behind each message, and what it says. */
-  const inbox = Effect.fnUntraced(function* (owner: To, slot = 0) {
-    const { name } = yield* child(owner, slot);
+  const inbox = (owner: To, slot = 0) =>
+    Effect.flatMap(child(owner, slot), ({ name }) => mail(name));
+  /** The same of a step that may be over. */
+  const mail = Effect.fnUntraced(function* (name: string) {
     return (yield* read(f.ledger, "inbox/" + name)).map((row) => {
       const { senders, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
       return [
@@ -693,7 +750,14 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       expect((yield* prompt.line(`@${alias} end`))._tag).toBe("accepted");
       yield* settle(released(job!.to), Boolean, "the end of " + alias);
     });
-    return { line, end };
+    /** Remove the connection of this line, and wait until the room took that. */
+    const cut = Effect.fnUntraced(function* (text: string) {
+      const count = Effect.map(read(f.ledger, "os/connections/" + flow), (rows) => rows.length);
+      const before = yield* count;
+      expect(yield* prompt.line("disconnect " + text), text).toMatchObject({ _tag: "accepted" });
+      yield* settle(count, (now) => now > before, "no " + text);
+    });
+    return { line, end, cut };
   });
   return {
     ...f,
@@ -702,6 +766,9 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     agent,
     as,
     plan,
+    begin,
+    /** The process behind a role that `lend` names. */
+    lent: (role: string) => lending.get(role)!,
     /** A prompt of a joined computer in the same room. */
     joined: (remote: Partial<NonNullable<Fabsh["remote"]>>) =>
       ada.run(ada.p.fabsh({ ...shell, remote: remote as NonNullable<Fabsh["remote"]> }).prompt(at)),
@@ -716,6 +783,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     settle,
     quiet,
     inbox,
+    mail,
     rows,
     released,
     crash,

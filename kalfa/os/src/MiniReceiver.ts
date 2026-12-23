@@ -76,23 +76,18 @@ export const start = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
 ) {
   const answer = yield* runner.start(target, { name, program: remember });
-  const where = yield* runner.whereis(name);
-  if (
-    answer._tag === "not_started" ||
-    !answer.id ||
-    Option.isNone(where) ||
-    where.value.id !== answer.id ||
-    where.value.program !== "remember" ||
-    where.value.place !== place
-  )
-    return yield* access();
+  if (answer._tag === "not_started" || !answer.id) return yield* access();
+  // The saved registration answers, not `whereis`: its last step may still run again after a restart, and it takes mail all the same.
   const held = yield* ledger
     .transaction((tx) => ProcessLedger.registration(tx, name))
     .pipe(Effect.mapError(storage));
   if (
     Result.isFailure(held) ||
     held.success.holder?.id !== answer.id ||
+    held.success.holder.program !== "remember" ||
+    held.success.holder.place !== place ||
     held.success.holder.room !== target.room ||
+    held.success.life.fate._tag !== "live" ||
     held.success.life.closing
   )
     return yield* access();
@@ -127,6 +122,7 @@ export const host = Effect.fnUntraced(function* (
       ...(start
         ? {
             access: start.access,
+            admissions: start.prepared.admissions,
             startup: { installation: start.prepared.installation, grants: withoutActions },
           }
         : {}),

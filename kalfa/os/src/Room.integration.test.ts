@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   chmod,
-  copyFile,
   lstat,
   mkdir,
   mkdtemp,
@@ -13,23 +12,16 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
 
-// Every name is this machine. The installed command has no such control.
+import { installed, sized } from "./InstalledRoom.test-support.ts";
+
 const preload = `
-import dns from "node:dns";
 import {existsSync,writeFileSync} from "node:fs";
-const lookup=dns.lookup;
-dns.lookup=(host,...args)=>{
-  if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
-  return lookup("127.0.0.1",...args);
-};
 // While the file "slow" is here, the product's timers run a hundred times slower. Those of a second or more slow
 // down even when they are running already, so an old look cannot show a post whose wake was lost.
 const slow=new URL("slow",import.meta.url);
@@ -54,22 +46,10 @@ for(const name of ["setTimeout","setInterval"]){
     return timer;
   };
 }
-// A window for the look-back screen, over the same pipes.
-if(process.env.WINDOW){
-  for(const [stream,rest] of [[process.stdin,{setRawMode(){}}],[process.stdout,{columns:100,rows:12}]])
-    Object.assign(stream,{isTTY:true,...rest});
-}
 `;
-const TTY = { WINDOW: "yes" };
+const TTY = sized(100, 12);
 const stopped =
   "Kalfa isn’t running on this computer. Run kalfa up in its own Terminal tab. [os.stopped]";
-const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
-  const end = Date.now() + 25_000;
-  while (!(await ready())) {
-    if (Date.now() > end) throw Error("Still waiting for " + what);
-    await setTimeout(50);
-  }
-};
 
 it("RP1 scenario: the installed command opens room prompts through the running receiver", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "room-")));
@@ -80,120 +60,17 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     // Longer than a socket's path can be. The receiver there must still start.
     join(temp, "b".repeat(120)),
   ] as const;
-  const children = new Set<ReturnType<typeof spawn>>();
-  const start = (home: string, args: string, cwd = home, more = {}) => {
-    const child = spawn(
-      process.execPath,
-      ["--import", join(install, "lookup.mjs"), join(install, "kalfa"), ...args.split(" ")],
-      { cwd, env: { HOME: home, NODE_COMPILE_CACHE: join(temp, "cache"), ...more } },
-    );
-    children.add(child);
-    const ended = once(child, "close").then(([code]) => {
-      children.delete(child);
-      return code;
-    });
-    return { child, ended };
-  };
-  /** A receiver or the project: each line typed there gets one JSON answer. */
-  const service = async (cwd: string, args: string, state = "ready") => {
-    const { child, ended } = start(cwd, args);
-    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-    const ask = async (line: string) => {
-      if (line) child.stdin.write(line + "\n");
-      let answer = await lines.next();
-      // What setup still needs is a plain sentence, and no answer to a line.
-      while (!answer.done && !answer.value.startsWith("{")) answer = await lines.next();
-      if (answer.done) return "exit " + (await ended);
-      const found = /"state":"([a-z]+)"/u.exec(answer.value);
-      return found?.[1] ?? answer.value;
-    };
-    expect(await ask(""), args).toBe(state);
-    return {
-      ask,
-      until: (line: string, state: string) =>
-        wait(line + " " + state, async () => (await ask(line)) === state),
-      stop: async () => {
-        expect(await ask("stop")).toBe("stopped");
-        child.stdin.end();
-        expect(await ended).toBe(0);
-      },
-      kill: async () => {
-        child.kill("SIGKILL");
-        await ended;
-      },
-    };
-  };
-  const step = async (cwd: string, args: string) => {
-    const { child, ended } = start(cwd, args);
-    child.stdin.end();
-    expect(await ended, args).toBe(0);
-  };
-  /** The command a person runs in a second tab, with its keys and screen as pipes. */
-  const prompt = (home: string, room = "/public", cwd = home, more = {}) => {
-    const { child, ended } = start(home, "program fabsh --room " + room, cwd, more);
-    let text = "";
-    const chunks: (readonly [length: number, at: number])[] = [];
-    for (const stream of [child.stdout, child.stderr])
-      stream.on("data", (data) => {
-        text += data;
-        chunks.push([text.length, performance.now()]);
-      });
-    const count = (part: string) => text.split(part).length - 1;
-    return {
-      count,
-      /** When the first of these words was on the screen. */
-      at: (part: string) => {
-        const end = text.indexOf(part) + part.length;
-        return chunks.find(([length]) => length >= end)?.[1];
-      },
-      press: (keys: string) => child.stdin.write(keys),
-      type: (line: string) => child.stdin.write(line + "\n"),
-      see: (part: string, times = 1) =>
-        wait(part + " in " + text, () => count(part) >= times).catch(() => {
-          throw Error("Never saw " + part + " in " + JSON.stringify(text));
-        }),
-      close: async (code = 0) => {
-        child.stdin.end();
-        expect(await ended, text).toBe(code);
-        return text;
-      },
-      ended: async () => [await ended, text] as const,
-      kill: async () => {
-        child.kill("SIGKILL");
-        await ended;
-      },
-    };
-  };
+  const { service, prompt, transfer, setUp, close } = installed({ temp, install, preload });
   /** What a fresh prompt shows: the whole room, once. */
   const history = async (cwd: string) => prompt(cwd).close();
-  const transfer = async (from: string, to: string, name: string) =>
-    copyFile(join(from, name + ".json"), join(to, name + ".json"));
   const socket = (home: string) => join(home, ".kalfa-mini", "room.sock");
   try {
-    await Promise.all([mini, a, b].map((path) => mkdir(path, { mode: 0o700 })));
     const builder = spawn(process.execPath, ["src/build-mini.ts", install], {
       cwd: join(import.meta.dirname, ".."),
       stdio: "inherit",
     });
     expect((await once(builder, "close"))[0]).toBe(0);
-    await writeFile(join(install, "lookup.mjs"), preload);
-    const free = createServer().listen(0, "127.0.0.1");
-    await once(free, "listening");
-    const address = free.address();
-    if (!address || typeof address === "string") throw Error("Missing port");
-    free.close();
-    await once(free, "close");
-    // The documented setup, step by step.
-    await step(mini, "project init mini.local 127.0.0.1 " + address.port);
-    for (const home of [a, b]) await transfer(mini, home, "project");
-    await step(b, "project candidate project.json");
-    await transfer(b, a, "candidate");
-    await step(a, "project invite project.json candidate.json");
-    for (const home of [mini, b]) await transfer(a, home, "invitation");
-    await step(b, "project accept invitation.json");
-    for (const home of [mini, a]) await transfer(b, home, "answer");
-    await step(a, "project finish answer.json");
-    await transfer(a, mini, "members");
+    await setUp(mini, a, b);
     let project = await service(mini, "project serve invitation.json answer.json members.json");
     for (const home of [a, b]) await transfer(mini, home, "connection");
 
@@ -214,8 +91,8 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     await other.see("#  from b");
     expect(await other.close()).toMatch(/ a +#  from a\n[^]* b +#  from b\n/u);
 
-    // An import leaves the laptop, past its person's own saved choices. An installed project has no program in `/bin` yet, so
-    // the project is the one that says no. Plant: give the prompt the door that knows only the laptop's own tree.
+    // An import leaves the laptop, past its person's own saved choices. A project with no approved file has no program in
+    // `/bin`, so the project is the one that says no. Plant: give the prompt the door that knows only the laptop's own tree.
     const asking = prompt(a);
     asking.type("from /bin use help");
     await asking.see("The project could not accept this line.");
@@ -432,7 +309,7 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     await left.stop();
     await project.stop();
   } finally {
-    for (const child of children) child.kill("SIGKILL");
+    close();
     await rm(temp, { recursive: true, force: true });
   }
 }, 240_000);

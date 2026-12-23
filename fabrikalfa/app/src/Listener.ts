@@ -1,7 +1,7 @@
 /**
  * Answers the Fabrika listener's reads over the project's code host. Each read the listener asks is read once, then its answer is offered
  * until the project host takes it, so no read is left waiting. It also hands the listener the webhook deliveries its receiver checked, and
- * tells it which of its messages those are. When a delivery was missed, it asks GitHub to send it again, and it tells each new life of the
+ * tells it which of its messages those are, and which `cancel` comes from the one who asked for the watch. When a delivery was missed, it asks GitHub to send it again, and it tells each new life of the
  * listener to catch up.
  */
 import { CodeHost, type Errors, Subject } from "@kalfa/codehost";
@@ -9,7 +9,15 @@ import { describe, redeliverer } from "@kalfa/codehost/github/webhook";
 import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import { GitHub } from "@kalfa/github";
-import { child, EntryId, EntryName, type Ledger, Revision } from "@kalfa/ledger";
+import {
+  child,
+  type Entry,
+  EntryId,
+  EntryName,
+  type Ledger,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { answering, Pack, PackRefused, SendDoor, SendFailed } from "@kalfa/os";
 import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
@@ -331,6 +339,71 @@ export const fromReceiver = ({
   }),
 });
 
+/** Who asked: the outermost job, or, when no job sent the message, the person or agent who did. */
+export type Asker = { readonly job: string } | { readonly sender: Schema.Json };
+
+const startOf = Schema.decodeUnknownSync(Schema.toCodecJson(ProcessLedger.Starting));
+
+/**
+ * Who asked, out of a saved message: a script and all its steps are one job, as for its paid turns, and a job keeps its id over its lives. A
+ * room's flow and the root program are no jobs, since they pass on what many say, so then it is the first sender, without the key it came by.
+ * None for an entry that is not an addressed message. `streams` are those of every process, and `tx` reads their start rows, so a job or a step
+ * that ended is found too.
+ */
+export const findAsker = (
+  tx: Pick<Transaction, "get">,
+  streams: ReadonlyArray<string>,
+  entry: Pick<Entry, "type" | "body">,
+): Asker | undefined => {
+  if (entry.type !== "addressed") return;
+  const { send, senders } = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(entry.body);
+  const started = (id: string) => {
+    const key = EntryId.make("starting:" + id);
+    for (const stream of streams) {
+      const row = Option.getOrUndefined(tx.get(stream, key));
+      if (row !== undefined) return startOf(row.body);
+    }
+    return undefined;
+  };
+  let job: string | undefined;
+  // (a prompt's issuer has no start, so the walk ends before it begins)
+  for (let at = started(send.issuer); at !== undefined;) {
+    if (ProcessLedger.isShared(at.process) || at.process === "root") break;
+    job = at.id;
+    at = at.parent?.id === undefined ? undefined : started(at.parent.id);
+  }
+  return job === undefined ? { sender: senders[0] } : { job };
+};
+
+/**
+ * Tells the listener whether its step's own message is from the one who asked for this watch: the two saved messages have the same asker. So
+ * it holds for every watch that was ever saved. A Ledger failure is a defect: a `false` would drop a real `cancel` for good.
+ */
+export const fromAsker = ({
+  ledger,
+}: Pick<RootedHost, "ledger">): Program.Provider<typeof listener.fromAsker> => ({
+  contract: listener.fromAsker,
+  call: Effect.fnUntraced(function* ({ watch }) {
+    const delivery = yield* ProcessLedger.currentDelivery;
+    if (!delivery) return yield* Effect.die(new Error("No step's own delivery to check"));
+    const streams = yield* Stream.runCollect(ledger.streams("processes/")).pipe(Effect.orDie);
+    const inbox = InboxLedger.streamOf(delivery.name);
+    return yield* ledger
+      .transaction((tx) => {
+        const mine = findAsker(
+          tx,
+          streams,
+          Option.getOrThrow(tx.get(inbox, EntryId.make(delivery.id))),
+        );
+        const asked = Option.getOrUndefined(tx.get(inbox, EntryId.make(watch)));
+        return mine !== undefined && asked !== undefined
+          ? Equal.equals(mine, findAsker(tx, streams, asked))
+          : false;
+      })
+      .pipe(Effect.orDie);
+  }),
+});
+
 /** The origin of a host that does not say who it sends as: it cannot vouch for a delivery, so none counts, and each one is warned of. */
 const noReceiver: Program.Provider<typeof listener.origin> = {
   contract: listener.origin,
@@ -643,6 +716,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
       call: once(work),
       readAll: { contract: listener.readAll, call: once(workJoint) },
       origin: root === undefined ? noReceiver : fromReceiver({ root, ledger }),
+      fromAsker: fromAsker({ ledger }),
       ...(redeliver === undefined ? {} : { redeliver }),
     });
   });

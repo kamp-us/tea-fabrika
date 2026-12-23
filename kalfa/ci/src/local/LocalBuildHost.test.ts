@@ -13,7 +13,6 @@ import {
   Effect,
   Fiber,
   Exit,
-  type FileSystem,
   Layer,
   Logger,
   Option,
@@ -21,7 +20,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { type BuildId, JobName, Report } from "../Build.ts";
@@ -54,12 +52,13 @@ import {
 } from "./LocalBuildHost.test-support.ts";
 import * as Store from "./Store.ts";
 
-it("P1 type: the client needs the repository and the independent host needs process and file services", () => {
+// Plant: give `serve` a runner of its own.
+it("P1 R9 type: the client needs the repository, and the independent host needs a runner for its jobs and gives none", () => {
   expectTypeOf<ReturnType<typeof Local.layer>>().toEqualTypeOf<
     Layer.Layer<BuildHost | Local.Builds, HostError, Repository>
   >();
   expectTypeOf<ReturnType<typeof Local.serve>>().toEqualTypeOf<
-    Effect.Effect<never, HostError, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>
+    Effect.Effect<never, HostError, Local.JobRunner>
   >();
 });
 
@@ -1013,20 +1012,30 @@ it.effect.prop(
   check,
 );
 
-/** The host's connection, whose writes meet the SQLite fault the law sets while its reads go on. */
-const faulty = (database: Database) => {
+/** The host's connection, whose writes, and its `reads` too, meet the SQLite fault the law sets. Naming the file never does. */
+const faulty = (database: Database, { reads = false } = {}) => {
   const fault = { errcode: 0, met: 0 };
+  const meet = () => {
+    if (fault.errcode === 0) return;
+    fault.met++;
+    throw Object.assign(new Error(), { errcode: fault.errcode, errstr: "planned" });
+  };
   const connection: Database = {
-    run: database.run,
+    run: (sql, parameters) => {
+      if (reads && sql !== "PRAGMA database_list") meet();
+      return database.run(sql, parameters);
+    },
     transaction: (body) => {
-      if (fault.errcode === 0) return database.transaction(body);
-      fault.met++;
-      throw Object.assign(new Error(), { errcode: fault.errcode, errstr: "planned" });
+      meet();
+      return database.transaction(body);
     },
   };
   return { fault, connection };
 };
 const ticks = Effect.andThen(tick, Effect.andThen(tick, tick));
+/** What the host says of a held file. A memory database has no name to say. */
+const HELD =
+  "The build host waits: another process holds its file . It goes on by itself once the file is free.";
 
 // Plants: claim in the forked run; drop a result whose save failed; say every try; try again only a busy file.
 it.effect.prop(
@@ -1078,11 +1087,106 @@ it.effect.prop(
       expect(state._tag).toBe("HostEnded");
       expect(yield* host.list(freed), "listed by when it was saved").toEqual([state]);
       expect(machine.calls.map((call) => call.job)).toEqual(jobs);
-      // A held file (busy) is said as that, with the file's name, which a memory database has none of.
+      // A held file (busy) is said as that.
       const line = [5, 261].includes(input.errcode)
-        ? "The build host waits: another process holds its file . It goes on by itself once the file is free."
+        ? HELD
         : "The build host hit an error and will try again: planned.";
       expect(said).toEqual([line, line]);
+    }),
+  check,
+);
+
+// Plants: forget only when nothing was waiting before; say every try; never forget; count a step that ended while it waited for good.
+it.effect.prop(
+  "W3 each hold of the file is said once, whichever steps begin to wait, go on or end in it, and each job runs once and keeps its result",
+  {
+    ...draw,
+    // How many checkouts fail first. The wait for the next one can run out during a hold, and then ends a read that waits.
+    refused: between(0, 3),
+    // In ticks, 10 to a poll of the host, and 30 to its wait for the next checkout. A file free for less than a poll may still be the same hold to it.
+    holds: Arbitrary.array(
+      Arbitrary.all({
+        gap: pick([10, 10, 11, 13, 19]),
+        length: between(10, 30),
+        steps: Arbitrary.array(
+          Arbitrary.all({
+            does: pick(["start", "start", "end", "cancel"]),
+            of: between(0, 4),
+            at: between(0, 29),
+          }),
+          { minLength: 3, maxLength: 8 },
+        ),
+      }),
+      { minLength: 2, maxLength: 4 },
+    ),
+  },
+  ({ holds, ...input }) =>
+    Effect.gen(function* () {
+      const { commit, jobs, db, host, read, saved, code } = yield* scene(input);
+      // A build for each job, so that many steps wait side by side.
+      const builds = yield* Effect.forEach(jobs, (job, n) =>
+        Effect.map(Deferred.make<void>(), (gate) => ({
+          id: asBuildId(buildText(`${input.id}.${n}`)),
+          job,
+          gate,
+          canceled: false,
+        })),
+      );
+      let { refused } = input;
+      const machine = platform({
+        job: (name) => {
+          const build = builds.find(({ job }) => job === name);
+          return build && { status: Effect.as(Deferred.await(build.gate), exited(code(name))) };
+        },
+        checkout: (asked) => (refused-- > 0 ? undefined : asked),
+        host: { poll: Duration.times(poll, 10) },
+      });
+      const { fault, connection } = faulty(db, { reads: true });
+      const said: Array<string> = [];
+      const server = yield* machine
+        .serve(connection, jobs)
+        .pipe(
+          Effect.provide(Logger.layer([Logger.make(({ message }) => said.push(String(message)))])),
+        );
+      yield* tick;
+
+      for (const [n, { gap, length, steps }] of holds.entries()) {
+        for (let now = 0; now < gap + length; now++) {
+          if (now === gap) fault.errcode = 5;
+          for (const { does, of } of steps.filter(({ at }) => at === now)) {
+            const build = Arr.getUnsafe(builds, of % builds.length);
+            if (does === "start") yield* host.start(build.id, commit, [build.job]);
+            else if (does === "end") yield* Deferred.succeed(build.gate, undefined);
+            else {
+              const { state } = Option.getOrUndefined(yield* read(build.id)) ?? {};
+              if (state?._tag !== "HostRunning") continue;
+              yield* host.cancel(state);
+              build.canceled = true;
+            }
+          }
+          yield* tick;
+        }
+        expect(said, "one line for each hold so far").toEqual(Arr.makeBy(n + 1, () => HELD));
+        fault.errcode = 0;
+      }
+
+      for (const { id, job, gate } of builds) {
+        yield* host.start(id, commit, [job]);
+        yield* Deferred.succeed(gate, undefined);
+      }
+      yield* TestClock.adjust("5 minutes");
+      expect(server.pollUnsafe(), "the host goes on").toBeUndefined();
+      expect(said, "nothing more once the file is free").toHaveLength(holds.length);
+      for (const { id, job, canceled } of builds) {
+        const runs = machine.calls.filter((call) => call.job === job).length;
+        const { state, outcomes } = yield* saved(id);
+        // An exit wins until the host acts on the cancel (L3), and a build canceled before its job began has none.
+        if (!canceled) expect(state._tag).toBe("HostEnded");
+        else expect(["HostEnded", "HostCanceled"]).toContain(state._tag);
+        if (state._tag === "HostEnded") expect(runs).toBe(1);
+        else expect(runs).toBeLessThanOrEqual(1);
+        expect(outcomes, "the result").toEqual(runs === 0 ? {} : { [job]: exited(code(job)) });
+      }
     }),
   check,
 );

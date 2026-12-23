@@ -54,24 +54,34 @@ const pushAt = (path: string, build = version(1)) =>
     },
     build,
   );
-const listenerAt = (path: string) =>
-  native(path, {
-    declaration: listener,
-    implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
-  });
-/** The project's program for the script's own `use @watcher`. */
-const watcherAt = (registration: string) =>
-  new Map([
-    ["watcher", { declaration: listener, registration, version: version(1), room: "public" }],
-  ]);
+const listenerAt = (path: string, build = version(1)) =>
+  native(
+    path,
+    {
+      declaration: listener,
+      implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
+    },
+    build,
+  );
 const uses = "use @watcher\ninputs go p.go\npush with { changes: @watcher } as p";
 const files = [
   script("task", "from ./child use push\n" + uses),
   pushAt("child/push"),
-  listenerAt("other/listener"),
+  listenerAt("other/listener", version(77)),
+];
+/** The same role, filled by an earlier step of the script, so an answer names the program behind it. */
+const filled = [
+  script(
+    "task",
+    "from . use mid\nfrom ./other use listener\nlistener as sandbox\n@sandbox: told -> told\nmid with { watcher: @sandbox } as m",
+  ),
+  script("mid", "from ./child use push\n" + uses),
+  ...files.slice(1),
 ];
 type Case = {
-  /** The one room somebody may not read: the inspected program's, its step's, or that of the program its `use` names. */
+  /** An earlier step of the script fills its role. */
+  readonly filled?: true;
+  /** The one room somebody may not read: the inspected program's, its step's, or that of a program that could serve its role, which no answer names. */
   readonly hidden?: "task" | "push" | "listener";
   readonly reader?: "asker" | "other" | "both";
   /** Everyone reads `public`. Only the asker reads `closed`, and nobody reads `mute`, where the asker may still work. */
@@ -91,26 +101,34 @@ const cases: readonly Case[] = [
   { hidden: "push", reader: "other", lands: "mute", shown: false },
   { hidden: "push", reader: "asker", lands: "mute", shown: true },
   { hidden: "listener", reader: "both", lands: "public", shown: true },
-  { hidden: "listener", reader: "asker", lands: "public", shown: false },
-  { hidden: "listener", reader: "other", lands: "mute", shown: false },
+  { hidden: "listener", reader: "asker", lands: "public", shown: true },
+  { hidden: "listener", reader: "other", lands: "mute", shown: true },
+  { filled: true, lands: "public", shown: true },
+  { filled: true, hidden: "listener", reader: "both", lands: "public", shown: true },
+  { filled: true, hidden: "listener", reader: "asker", lands: "public", shown: false },
+  { filled: true, hidden: "listener", reader: "other", lands: "mute", shown: false },
+  { filled: true, hidden: "listener", reader: "asker", lands: "mute", shown: true },
 ];
 
-// I6. Plants: check only the person who asks, leave agents out, or leave out the room of any one program it names, and this is red.
+// I6. Plants: check only the person who asks, leave agents out, or leave out the room of any one program it names, also of the
+// one an earlier step puts behind a role, and this is red.
 it.effect.prop(
   "I6 property: deps and help answer only when the asker and everyone who reads the room the answer lands in may read every program it names",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const source = yield* install(draw, files);
-      const plan = yield* Script.prepare(
-        source.pack,
-        root,
-        "task",
-        watcherAt(root + "/other/listener"),
-      ).pipe(Effect.provideService(Tree, source.tree));
-      for (const { hidden, reader, lands, agent, shown } of cases) {
+      const prepared = Effect.fnUntraced(function* (files: typeof filled) {
+        const { pack, tree } = yield* install(draw, files);
+        const plan = yield* Script.prepare(pack, root, "task").pipe(
+          Effect.provideService(Tree, tree),
+        );
+        return { pack, plan };
+      });
+      const [left, inside] = [yield* prepared(files), yield* prepared(filled)];
+      for (const { filled, hidden, reader, lands, agent, shown } of cases) {
+        const { pack, plan } = filled ? inside : left;
         const f = yield* lab(draw);
-        for (const change of (yield* build(files)).changes) yield* f.change(change);
+        for (const change of pack.changes) yield* f.change(change);
         const tree = yield* f.browser();
         const at = root + { task: "", push: "/child", listener: "/other" }[hidden ?? "task"];
         const secret = (yield* tree.open(at)).read.room;
@@ -149,8 +167,12 @@ it.effect.prop(
           expect(help).toMatchObject({
             _tag: "described",
             name: "task",
-            roles: [{ role: "watcher" }],
+            roles: filled ? [] : [{ role: "watcher" }],
           });
+          for (const behind of [root + "/other/listener", version(77)])
+            if (filled) expect(JSON.stringify(deps)).toContain(behind);
+            else expect(JSON.stringify([deps, help])).not.toContain(behind);
+          if (hidden === "listener") expect(JSON.stringify([deps, help])).not.toContain(secret);
         } else {
           expect(deps).toEqual({ _tag: "refused", reason: "denied" });
           expect(help).toEqual({ _tag: "refused", reason: "denied" });
@@ -175,26 +197,27 @@ it.effect.prop(
 );
 
 const denied = { _tag: "refused", reason: "denied" };
-/** Take a person's or an agent's access to one room away and give it back. Each change alone decides the answer. */
+/** Take a person's or an agent's access to one room away and give it back. Each change alone decides the answer: `shown`, or `without` it. */
 const closing = Effect.fnUntraced(function* (
   f: Pick<Effect.Success<ReturnType<typeof lab>>, "grant" | "me" | "them" | "summon">,
   rooms: readonly string[],
   hidden: string,
   ask: Effect.Effect<unknown>,
   shown: unknown,
+  without: unknown = denied,
 ) {
   for (const at of rooms) for (const who of [f.me, f.them]) yield* f.grant(at, "reader", who);
   expect(yield* ask).toEqual(shown);
   for (const who of [f.me, f.them]) {
     yield* f.grant(hidden, "reader", who, "Delete");
-    expect(yield* ask, who).toEqual(denied);
+    expect(yield* ask, who).toEqual(without);
     yield* f.grant(hidden, "reader", who);
     expect(yield* ask, who).toEqual(shown);
   }
   // An agent reads the public room, but its person's access to a closed one does not reach it.
   const agent = `agent:${encodeURIComponent((yield* f.summon).id)}`;
   for (const at of rooms) if (at !== hidden) yield* f.grant(at, "agentReader", agent);
-  expect(yield* ask).toEqual(denied);
+  expect(yield* ask).toEqual(without);
   yield* f.grant(hidden, "agentReader", agent);
   expect(yield* ask).toEqual(shown);
 });
@@ -238,6 +261,58 @@ it.effect.prop(
   depth,
 );
 
+// I6. Plants: leave the rooms of a job's chosen processes out of the rule, or name in `deps`, or in `help --program`, what serves the role in
+// the job that runs.
+it.effect.prop(
+  "I6 property: a reader without the right to the room of a job's chosen process finds its program, version, name, id and room in no answer, not of the job and not of its script, whose answer is the same with the right and names the role alone",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* promptLab(draw);
+      yield* f.add("public", "inner", "inner", "own");
+      yield* f.grant("inner", "user");
+      const svc = yield* f.serve("svc", "listener", "inner");
+      const p = yield* f.prompt({ chosen: svc });
+      status(yield* p.line(line(f.role, "chosen")), "accepted");
+      const job = yield* f.job(1);
+      const [saved] = yield* f.run(f.p.find());
+      const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
+      const { ledger, project, candidates } = f;
+      const inspect = answers(inspectHost({ ledger, project, candidates }));
+      const registration = root + "/task";
+      const [started] = yield* read(ledger, ProcessLedger.streamOf(job.name));
+      const { version } = started!.body as { version: string };
+      const program = { name: "task", version, source: { room: "bin", registration } };
+      const ask = <A>(answer: Effect.Effect<A>) =>
+        answer.pipe(Effect.provideService(ProcessLedger.Recipient, saved!.to.id!));
+      const running = ask(inspect.help({ process: job.name }, mail!.metadata));
+      const idle = Effect.all([
+        ask(inspect.deps({ program }, mail!.metadata)),
+        ask(inspect.help({ program }, mail!.metadata)),
+      ]);
+      const place = ["svc", svc.to.id!, "inner"];
+      const behind = [...place, svc.registration, svc.version];
+      for (const who of [f.me, f.them]) yield* f.grant("inner", "reader", who);
+      const [deps, help] = yield* idle;
+      expect(deps).toMatchObject({
+        _tag: "listed",
+        uses: expect.arrayContaining([
+          expect.objectContaining({ role: f.role, choice: { _tag: "outstanding" } }),
+        ]),
+      });
+      expect(help).toMatchObject({ _tag: "described", roles: [{ role: f.role }] });
+      for (const each of behind) expect(JSON.stringify([deps, help])).not.toContain(each);
+      for (const each of place) expect(JSON.stringify(yield* running)).toContain(each);
+      for (const who of [f.me, f.them]) {
+        yield* f.grant("inner", "reader", who, "Delete");
+        expect(yield* running, who).toEqual(denied);
+        expect(yield* idle, who).toEqual([deps, help]);
+        yield* f.grant("inner", "reader", who);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // D10 and I6 on a project host. Plants: leave the borrowed service's room, or the room of a program a script uses, out of the rule, or answer no
 // defaults, and this is red.
 it.effect.prop(
@@ -250,7 +325,7 @@ from . use pull
 args --age = @config.maxAge
 pull --age $age as p`;
       const seconds = 30 + draw.word;
-      const f = yield* promptLab(draw, { source, roles: ["config"], ages: true });
+      const f = yield* promptLab(draw, { source, ages: true });
       yield* f.add("public", "inner", "inner", "own");
       yield* f.grant("inner", "user");
       const accept = yield* accepting(f);
@@ -306,14 +381,9 @@ pull --age $age as p`;
           implementation: Program.implement(config, { inputs: {} }),
         }),
       ]);
-      const registration = root + "/other/config";
-      const actor = { declaration: config, registration, version: version(1), room: "public" };
-      const plan = yield* Script.prepare(
-        pack.pack,
-        root,
-        "task",
-        new Map([["config", actor]]),
-      ).pipe(Effect.provideService(Tree, pack.tree));
+      const plan = yield* Script.prepare(pack.pack, root, "task").pipe(
+        Effect.provideService(Tree, pack.tree),
+      );
       const g = yield* lab(draw);
       for (const change of pack.pack.changes) yield* g.change(change);
       const other = (yield* (yield* g.browser()).open(root + "/other")).read.room;
@@ -336,7 +406,8 @@ pull --age $age as p`;
         .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
       const asks = [{ name: "age", type: "Duration", source: "asks @config.maxAge if omitted" }];
       const shown = expect.objectContaining({ _tag: "described", args: asks });
-      yield* closing(g, [other], other, listed, shown);
+      // The answer names the role alone, so whoever may read the script may read it.
+      yield* closing(g, [other], other, listed, shown, shown);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -492,9 +563,9 @@ it.effect.prop(
   depth,
 );
 
-// I5. Plant: answer only for a script whose start is accepted, and this is red.
+// I5. Plant: answer only for a script without a line on a borrowed service, and this is red.
 it.effect.prop(
-  "I5 property: deps and help say the same of a script with an edge on a borrowed service, which the runner cannot start yet, as of one without",
+  "I5 property: deps and help say the same of a script with an edge on a borrowed service as of one without",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -511,16 +582,13 @@ it.effect.prop(
       const { to } = yield* f.start();
       yield* f.run(f.p.submit(to, f.local, "go"));
       const [mail] = yield* read(f.ledger, f.inbox);
-      const registration = root + "/listener";
-      const actors = watcherAt(registration);
       const lent = { ...to, name: Process.Name.make("svc"), role: "watcher" };
       for (const name of ["plain", "edge"]) {
-        const plan = yield* Script.prepare(source.pack, root, name, actors).pipe(
+        const plan = yield* Script.prepare(source.pack, root, name).pipe(
           Effect.provideService(Tree, source.tree),
         );
-        const start = plan.spec(Process.Name.make("job"), "public", {}, [lent]);
-        if (name === "plain") expect(start).toMatchObject({ _tag: "Success" });
-        else expect(start).toMatchObject({ _tag: "Failure", failure: { code: "unsupported" } });
+        const start = plan.spec(Process.Name.make("job"), "public", {}, [lent], [], true);
+        expect(start).toMatchObject({ _tag: "Success" });
         const { candidates } = installation(plan.programs, plan.versions);
         const inspect = answers(inspectHost({ ledger: f.runner, project: f.project, candidates }));
         const target = {
@@ -539,12 +607,7 @@ it.effect.prop(
           uses: expect.arrayContaining([
             expect.objectContaining({
               ...use,
-              requirement: {
-                _tag: "actor",
-                role: "watcher",
-                program: registration,
-                version: version(1),
-              },
+              requirement: { _tag: "actor", role: "watcher" },
             }),
             expect.objectContaining({
               ...use,

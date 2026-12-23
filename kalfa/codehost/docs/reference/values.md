@@ -47,6 +47,7 @@ Who opened a change request. `Author.Author` is one of:
 | `Filter`                  | `{ states?, source?, author? }`, and `matches(changeRequest)`.                                                                                             |
 | `OpenAsk`                 | `{ source: { repository, name }, target, title, description, draft }`.                                                                                     |
 | `QueueEntry`              | `{ change, commit, request }`: a change request in the merge queue, the one commit it merges at, and the id of the ask that queued it.                     |
+| `Withdrawal`              | `Out { account }`, `Pending` or `Merged { as }`: [what came of taking an entry out](Write.md#the-withdraw-rule).                                           |
 | `ClosingIssues`           | `{ id, issues: ReadonlyArray<IssueId> }`. `ClosingIssues.of(id, issues)` sorts by path then number and drops repeats.                                      |
 
 - `target` is a branch of the id's repository. `newest` is the source branch's newest commit.
@@ -122,17 +123,21 @@ The rule every host follows is in [writes](Write.md#the-host-commit-rule).
 
 ## `Check`
 
-| Export       | Is                                                                  |
-| ------------ | ------------------------------------------------------------------- |
-| `CheckName`  | A branded string, exact text.                                       |
-| `CheckState` | `"Pending" \| "Passed" \| "Failed" \| "None"`.                      |
-| `CheckPost`  | `{ name, state }`: what to put on a commit.                         |
-| `Check`      | `{ name, state }`: a check on the commit asked about.               |
-| `CheckSet`   | `{ checks }`: one check for each exact name, sorted by name.        |
-| `Tally`      | `{ passed, failed, pending, none, missing }`, each a list of names. |
-| `postCheck`  | See [writes](Write.md#checkpostcheck).                              |
+| Export         | Is                                                                  |
+| -------------- | ------------------------------------------------------------------- |
+| `CheckName`    | A branded string, exact text.                                       |
+| `CheckState`   | `"Pending" \| "Passed" \| "Failed" \| "None"`.                      |
+| `CheckSummary` | A branded string of 1 to 60,000 UTF-8 bytes: the text to post.      |
+| `CheckPost`    | `{ name, state, summary? }`: what to put on a commit.               |
+| `Check`        | `{ name, state, summary? }`: a check on the commit asked about.     |
+| `CheckSet`     | `{ checks }`: one check for each exact name, sorted by name.        |
+| `Tally`        | `{ passed, failed, pending, none, missing }`, each a list of names. |
+| `postCheck`    | See [writes](Write.md#checkpostcheck).                              |
 
 - Waiting on a person is `Pending`. A check the host gave up on is `None`, not a missing name.
+- A check's `summary` is any text with something in it, never cut, since other programs write them too. Only a post has
+  the limit, so a `Check` is no `CheckPost`. GitHub's side
+  [takes out one invisible character](github.md#open-close-and-post-checks) at each mention.
 - `CheckSet.from(checks)` takes candidates oldest first and keeps the last of each name.
 - `checkSet.tally(names)` sorts only the asked names into the five buckets, each keeping the ask's order and repeats.
   `missing` holds the names with no check at all.

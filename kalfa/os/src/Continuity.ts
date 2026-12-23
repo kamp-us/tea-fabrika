@@ -73,9 +73,10 @@ export function continuity(
   to: To,
   scope?: TargetScope,
   readPaths = false,
+  before = Infinity,
 ) {
   const { senders, project, room } = request;
-  const members = membership(tx, request, position, scope);
+  const members = membership(tx, request, position, scope, before);
   if (members === "denied") return members;
   const readers = readersOf(senders);
   const directory = prefix(tx, tree);
@@ -95,13 +96,37 @@ export function continuity(
     );
   };
   for (const row of data) {
-    if (row.position > through) break;
+    if (row.position > through || row.position >= before) break;
     if (row.position > position && !allowed()) return "denied";
     if (Result.isFailure(state.advance(row, project))) return "waiting";
   }
   if (!allowed()) return "denied";
   // A room under a person's folder is open only while that person stays, whoever they let in.
   const hosts = ids.flatMap((id) => hostOf(state.view, state.grants, id) ?? []);
-  const stay = membership(tx, request, position, scope, Infinity, hosts);
+  const stay = membership(tx, request, position, scope, before, hosts);
   return through === Infinity || stay === "denied" ? stay : "waiting";
+}
+/** The saved change that ended a sender's use, however often it was given back since. It throws while those records cannot be read. */
+export function breakOf(
+  tx: Transaction,
+  request: Pick<PostAttempt, "senders" | "project" | "room">,
+  position: number,
+  to: To,
+) {
+  const said = continuity(tx, request, position, to);
+  if (said === "waiting") throw new Error("this room's access cannot be read");
+  if (said === "allowed") return;
+  const changes = [Identity.STREAM, tree, Permissions.STREAM]
+    .flatMap((stream) => Result.getOrThrow(rows(tx, stream)))
+    .filter((row) => row.position > position)
+    .sort((a, b) => a.position - b.position);
+  // Once use was lost it stays lost for this sender, so the change is found by halves.
+  let [low, high] = [0, changes.length - 1];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const until = changes[middle]!.position + 1;
+    if (continuity(tx, request, position, to, undefined, false, until) === "denied") high = middle;
+    else low = middle + 1;
+  }
+  return changes[low];
 }

@@ -1,7 +1,8 @@
-import { inspectScript, isName } from "@kalfa/fabsh";
+import { allWork, inspectWithin, isName, within, type Work } from "@kalfa/fabsh";
 import { type ProjectId, Sender } from "@kalfa/identity";
 import { STREAM as members } from "@kalfa/identity/ledger";
 import {
+  type Entry,
   EntryId,
   type Ledger,
   Position,
@@ -12,14 +13,28 @@ import {
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
+import {
+  beside,
+  type Connection,
+  jobOf,
+  type Look,
+  lookWith,
+  linesIn,
+  type Reading,
+  type Reads,
+  STREAM as listening,
+  typedIn,
+} from "./BorrowedLines.ts";
 import {
   already,
   author,
   connected,
+  counted,
   type Edge,
   overlaps,
+  partsOf,
   type Reason,
   refusal,
   render,
@@ -27,10 +42,10 @@ import {
 import { continuity } from "./Continuity.ts";
 import { registration, stepName } from "./Pause.ts";
 import { Input } from "./programs/Flow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf, scriptStart } from "./Script.ts";
 import { Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
-import { keyOf } from "./Send.ts";
+import { keyOf, standingOf } from "./Send.ts";
 import { rows, strict, stream as tree } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
@@ -61,30 +76,36 @@ const Decision = Schema.Struct({
         "size",
         "unread",
       ]),
-      /** The step that could not be read. */
+      /** The step of this room that could not be read. Without one, another line does not pass its own check. */
       actor: Schema.optionalKey(Schema.String),
     },
   }),
 });
 type Decided = typeof Decision.Type;
-const Removed = Schema.Struct({ ...line, connection: Revision });
+export const Removed = Schema.Struct({ ...line, connection: Revision });
 const readDecision = Schema.decodeUnknownSync(Decision, strict);
 const readRemoved = Schema.decodeUnknownSync(Removed, strict);
 export const connectionsOf = (flow: Id) => "os/connections/" + flow;
 
-/** What a room's flow needs to read its connections. */
-export interface Room {
-  readonly ledger: Ledger["Service"];
-  readonly project: ProjectId;
+/** What finds the program of a saved start. */
+interface Known {
   readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
 }
+/** What a room's flow needs to read its connections. */
+export interface Room extends Known {
+  readonly ledger: Ledger["Service"];
+  readonly project: ProjectId;
+  /** The program of a start, and what that program is given: whoever reads its events runs its code. */
+  readonly executable: ((start: ProcessLedger.Starting) => Program.Any | undefined) & {
+    readonly given: (program: object) => Context.Context<never>;
+  };
+}
 
-type Reads = Pick<Transaction, "read" | "head" | "get">;
-
-/** Every line a flow answered, by its number, and the numbers that were removed. Rows are never changed. */
-function recordOf(tx: Reads, flow: Id) {
-  const decided = new Map<RevisionType, Decided>();
-  const removed = new Set<RevisionType>();
+type Of<A> = A & { readonly row: Entry };
+/** Every line a flow answered, by its number, and the first removal of each number. Rows are never changed. */
+export function recordOf(tx: Reads, flow: Id) {
+  const decided = new Map<RevisionType, Of<Decided>>();
+  const removed = new Map<RevisionType, Of<typeof Removed.Type>>();
   for (const row of Result.getOrThrow(rows(tx, connectionsOf(flow)))) {
     const value = row.type === "removed" ? readRemoved(row.body) : readDecision(row.body);
     if (
@@ -93,19 +114,13 @@ function recordOf(tx: Reads, flow: Id) {
       !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: value.contributors })
     )
       throw new Error("invalid connection");
-    if ("connection" in value) removed.add(value.connection);
-    else decided.set(row.revision, value);
+    if (!("connection" in value)) decided.set(row.revision, { ...value, row });
+    else if (!removed.has(value.connection)) removed.set(value.connection, { ...value, row });
   }
   return { decided, removed };
 }
 /** What the sender of one line reads of its saved answer, and when it was saved. */
-export function toldOf(
-  tx: Transaction,
-  room: Pick<Room, "executable">,
-  flow: To,
-  key: EntryId,
-  line: Edge,
-) {
+export function toldOf(tx: Transaction, room: Known, flow: To, key: EntryId, line: Edge) {
   const edge = plain(line);
   const row = Option.getOrUndefined(tx.get(connectionsOf(flow.id), key));
   const { decided } = recordOf(tx, flow.id);
@@ -149,12 +164,26 @@ export function liveOf(tx: Reads, room: Pick<Room, "project">, flow: To) {
 }
 export type Live = ReturnType<typeof liveOf>[number];
 
+/**
+ * Whether a step takes nothing any more. One between two lives, or whose first has not begun, is not gone: it takes what waits for it. One that is
+ * being stopped, or that no life follows, is, and nothing starts it again under this id.
+ */
+export const isGone = (
+  { holder, life }: Pick<ReturnType<typeof registration>, "holder" | "life">,
+  id: Id,
+) =>
+  holder?.id !== id ||
+  !!life.closing ||
+  !!life.stopping ||
+  (!!life.started && life.fate._tag === "gone");
+
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
   tx: Reads,
-  { executable }: Pick<Room, "executable">,
+  { executable }: Known,
   flow: To,
   { actor, id }: Pick<Edge["from"], "actor" | "id">,
+  look = lookWith(allWork()),
 ) {
   const name = stepName(flow.id, actor);
   const { holder, life, original } = registration(tx, { name, id });
@@ -167,30 +196,27 @@ export function endOf(
     return;
   const program = executable(original);
   const declaration = program && Program.binding(program).declaration;
+  const job = within(
+    look.work,
+    () => jobOf(tx, { executable, contractOf }, original, look),
+    () => undefined,
+  );
+  // Its lines belong to its own job. Without them nobody can say what it does with a word.
+  const unread = !job && !!program && !!contractOf(program);
   return {
     to: { ...flow, name, id },
     start: original,
-    // A step between two lives is not gone. One that is being stopped, or that no life follows, is.
-    gone:
-      holder?.id !== id ||
-      !!life.closing ||
-      !!life.stopping ||
-      (!!life.started && life.fate._tag === "gone"),
-    ...(program && declaration && original.version
+    gone: isGone({ holder, life }, id),
+    ...(job ? { job } : {}),
+    ...(program && declaration && original.version && !unread
       ? { found: { program, declaration, version: original.version } }
       : {}),
   };
 }
 export type End = NonNullable<ReturnType<typeof endOf>>;
 export const targetsOf = ({ to, cap }: Edge) => [to, ...(cap ? [cap.otherwise] : [])];
-/** The line with its count written the one way a count is written: a person may type `max 03`. A count that is none stays as it is. */
-const plain = (edge: Edge): Edge => {
-  const { cap } = edge;
-  const count = cap && /^\d+$/u.test(cap.count) ? Number(cap.count) : 0;
-  return cap && count > 0 && Number.isSafeInteger(count)
-    ? { ...edge, cap: { ...cap, count: String(count) } }
-    : edge;
-};
+const plain = (edge: Edge): Edge =>
+  edge.cap ? { ...edge, cap: { ...edge.cap, count: counted(edge.cap.count) } } : edge;
 /** The processes a line names. */
 export const endsOf = (edge: Edge) => [
   edge.from,
@@ -204,22 +230,35 @@ const idsOf = (edges: readonly Edge[]) => [
   ...new Set(edges.flatMap((edge) => endsOf(edge).map(({ id }) => id))),
 ];
 /** The checker reads a room as a script with one `use` line for each step. It names them by process, so no old name can mislead it. */
-export function inspect(edges: readonly Edge[], ends: Ends, counts: Counts = []) {
+export function inspect(
+  edges: readonly Edge[],
+  ends: Ends,
+  {
+    counts = [],
+    beside = [],
+    work = allWork(),
+  }: {
+    readonly counts?: Counts;
+    /** The lines of others that run beside these. */
+    readonly beside?: readonly Connection[];
+    /** What this check may still do. One look has the work of one for all of them. */
+    readonly work?: Work;
+  } = {},
+) {
   const ids = idsOf(edges);
   const alias = ({ id }: { readonly id: Id }) => "p" + ids.indexOf(id);
   const actors = ids.flatMap((id) => {
-    const { found, start } = ends.get(id) ?? {};
+    const { found, start, job } = ends.get(id) ?? {};
     if (!found || !start) return [];
-    const { program, declaration, version } = found;
-    const paths = scriptStart(program)?.contract.paths;
+    const { declaration, version } = found;
     const choice = { declaration, version, registration: start.program, room: start.room! };
-    return [[alias({ id }), { ...choice, ...(paths ? { paths } : {}) }] as const];
+    return [[alias({ id }), { ...choice, ...(job ? { paths: job.lines[0].paths } : {}) }] as const];
   });
   const source = [
     ...ids.map((id) => "use @" + alias({ id })),
     ...edges.map((e) => render(e, alias)),
   ];
-  return inspectScript(
+  return inspectWithin(
     {
       name: "room",
       source: source.join("\n"),
@@ -227,9 +266,17 @@ export function inspect(edges: readonly Edge[], ends: Ends, counts: Counts = [])
       programs: new Map(),
       actors: new Map(actors),
     },
-    { bindings: new Map(ids.map((id) => [alias({ id }), id])), counts },
+    work,
+    {
+      bindings: new Map(ids.map((id) => [alias({ id }), id])),
+      counts,
+      existing: [...jobsAt(ids, ends), ...beside],
+    },
   );
 }
+/** The scripts among these steps and behind them, with the processes each one was given. */
+const jobsAt = (ids: readonly Id[], ends: Ends) =>
+  linesIn(ids.flatMap((id) => ends.get(id)?.job ?? []));
 
 type Seen<A> = Effect.Effect<Option.Option<A>>;
 /** The newest state a script or a room's flow saved, and the turn that saved it. */
@@ -249,7 +296,7 @@ export function savedOf(tx: Transaction, start: ProcessLedger.Starting, program:
 /** What is left of each cap of a running script, and of every script it started. */
 function countsIn(
   tx: Transaction,
-  room: Pick<Room, "executable">,
+  room: Known,
   start: ProcessLedger.Starting,
   path: readonly number[],
 ): Seen<Counts>[] {
@@ -274,48 +321,97 @@ const twins = (a: Edge, b: Edge) => {
   return Equal.equals(work(a), work(b));
 };
 const alike = (a: Edge, b: Edge) => {
-  const sorted = (end: Edge["to"]) =>
-    "map" in end && end.map
-      ? { ...end, map: end.map.toSorted((x, y) => (x.field < y.field ? -1 : 1)) }
-      : end;
-  const text = ({ from, to, cap }: Edge) =>
-    render(
-      {
-        from,
-        to: sorted(to),
-        ...(cap ? { cap: { ...cap, otherwise: sorted(cap.otherwise) } } : {}),
-      },
-      ({ id }) => id,
-    );
-  return text(a) === text(b);
+  const parts = (edge: Edge) => partsOf<Pick<Edge["from"], "id">>(edge, ({ id }) => id, true);
+  return Equal.equals(parts(a), parts(b));
 };
 
-/** The live connections joined to this line, however far. A loop or a refill cannot leave them. A step that is gone carries none on. */
-function joined(edge: Edge, live: readonly Live[], ends: Ends) {
-  const ids = new Set(idsOf([edge]));
-  let rest = live.filter((item) => idsOf([item.edge]).every((id) => !ends.get(id)?.gone));
-  const group: Live[] = [];
-  for (;;) {
-    const next = rest.filter((item) => idsOf([item.edge]).some((id) => ids.has(id)));
-    if (!next.length) return group.sort((a, b) => a.number - b.number);
-    group.push(...next);
-    for (const id of idsOf(next.map((item) => item.edge))) ids.add(id);
-    rest = rest.filter((item) => !next.includes(item));
-  }
+/** The live lines of one room as a check of others' lines reads them. A step that is gone carries no line on. */
+const roomLines = (
+  flow: To,
+  live: readonly Live[],
+  ends: Ends,
+  look: Look,
+): ReturnType<Reading["linesOf"]> => {
+  const known = new Map<string, Sifted<unknown>>();
+  const lines = live.flatMap(({ number, edge }) => {
+    const ids = idsOf([edge]);
+    if (ids.some((id) => ends.get(id)?.gone)) return [];
+    return [{ number, edge, ends: stepsOf(flow, edge) }];
+  });
+  return {
+    lines,
+    connections: (near) => {
+      // A line whose step this host cannot run does not run here either.
+      const here = lines.filter(
+        ({ number, edge }) => near.has(number) && idsOf([edge]).every((id) => ends.get(id)?.found),
+      );
+      const key = here.map(({ number }) => number).join();
+      const { read, bad } = known.get(key) ?? sift(here, ends, look);
+      known.set(key, { read, bad });
+      const jobs = jobsAt(idsOf(here.map(({ edge }) => edge)), ends);
+      return { read: [...read, ...jobs], unread: bad.length > 0 };
+    },
+  };
+};
+interface Sifted<A> {
+  /** The lines that pass, as a check of others reads them. */
+  readonly read: readonly Connection[];
+  readonly bad: readonly A[];
 }
+/** Which of these lines pass their own check. They are read together, and one by one only when that fails, so a bad one hides no other. */
+const sift = <A extends { readonly edge: Edge }>(
+  items: readonly A[],
+  ends: Ends,
+  { work }: Look,
+): Sifted<A> => {
+  const read = (some: readonly A[]): Sifted<A> => {
+    const edges = some.map(({ edge }) => edge);
+    const checked = inspect(edges, ends, { work });
+    const bindings = new Map(idsOf(edges).map((id, i) => ["p" + i, id]));
+    return Result.isSuccess(checked)
+      ? { read: [{ paths: checked.success.paths, bindings }], bad: [] }
+      : { read: [], bad: some };
+  };
+  if (!items.length) return { read: [], bad: [] };
+  const all = read(items);
+  if (!all.bad.length || items.length === 1) return all;
+  const each = items.map((item) => read([item]));
+  return { read: each.flatMap(({ read }) => read), bad: each.flatMap(({ bad }) => bad) };
+};
+const stepsOf = (flow: To, edge: Edge) =>
+  endsOf(edge).map(({ actor, id }): To => ({ ...flow, name: stepName(flow.id, actor), id }));
+/** What stands in the room of a flow, for whoever starts a script that shares a step with it. */
+export const linesOf =
+  (room: Room): Reading["linesOf"] =>
+  (tx, flow, look = lookWith(allWork())) => {
+    const live = liveOf(tx, room, flow);
+    const ends = new Map<Id, End>();
+    for (const end of live.flatMap(({ edge }) => endsOf(edge))) {
+      const found = ends.has(end.id) ? undefined : endOf(tx, room, flow, end, look);
+      if (found) ends.set(end.id, found);
+    }
+    return roomLines(flow, live, ends, look);
+  };
 
 export const journalOf = ({ process, id }: ProcessLedger.Starting) => `journal/${process}#${id}`;
 interface Verdict {
   /** The source has said its last word already. */
   readonly over: boolean;
   readonly fault?: Extract<Reason, "fields" | "cycle" | "size" | "unread">;
-  /** The step an `unread` is about. */
+  /** The step of this room that an `unread` is about. Without one it is about another line. */
   readonly actor?: string;
   readonly rounds?: number;
 }
 type Heads = ReadonlyMap<string, RevisionType>;
 const moved = (tx: Transaction, heads: Heads) =>
   [...heads].some(([stream, revision]) => tx.head(stream).revision !== revision);
+/** What a line of this room needs to know of others. Its own room is read already. */
+const readingOf = (room: Room, { id }: To, own: ReturnType<Reading["linesOf"]>): Reading => ({
+  executable: room.executable,
+  contractOf,
+  standingOf,
+  linesOf: (tx, flow, look) => (flow.id === id ? own : linesOf(room)(tx, flow, look)),
+});
 /**
  * Read a line's room once, for a check that runs after the read. `heads` are the streams whose growth can change the answer. `journals` can
  * change only whether it can be read yet and the total it prints. Of the source only what it saved before `until` counts: everything it had
@@ -323,17 +419,34 @@ const moved = (tx: Transaction, heads: Heads) =>
  */
 function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Position) {
   const live = liveOf(tx, room, flow);
+  const look = lookWith(allWork());
   const ends = new Map<Id, End>();
   const heads = new Map<string, RevisionType>();
   const journals = new Map<string, RevisionType>();
   const pin = (stream: string, into = heads) => into.set(stream, tx.head(stream).revision);
-  for (const stream of [connectionsOf(flow.id), members, grants, tree]) pin(stream);
+  for (const stream of [connectionsOf(flow.id), listening, members, grants, tree]) pin(stream);
   for (const end of [edge, ...live.map((item) => item.edge)].flatMap(endsOf)) {
-    const found = ends.get(end.id) ?? endOf(tx, room, flow, end);
+    const found = ends.get(end.id) ?? endOf(tx, room, flow, end, look);
     pin(ProcessLedger.streamOf(stepName(flow.id, end.actor)));
     if (found) ends.set(end.id, found);
   }
-  const group = joined(edge, live, ends);
+  const own = roomLines(flow, live, ends, look);
+  const near = within<ReturnType<typeof beside>, ReturnType<typeof beside>>(
+    look.work,
+    () => beside(tx, readingOf(room, flow, own), stepsOf(flow, edge), look),
+    () => ({ jobs: [], rooms: new Map() }),
+  );
+  const mine = live.filter(({ number }) => near.rooms.get(flow.id)?.near.has(number));
+  // One that does not pass its own check would hide what the rest does.
+  const { bad } = sift(
+    mine.filter(({ edge }) => endsOf(edge).every(({ id }) => ends.get(id)?.found)),
+    ends,
+    look,
+  );
+  const group = mine.filter((item) => !bad.includes(item));
+  for (const id of near.rooms.keys()) pin(connectionsOf(id));
+  const typed = typedIn(near, { room: flow.id });
+  const others = [...linesIn(near.jobs), ...typed.read];
   const edges = [...group.map((item) => item.edge), edge];
   const { original } = registration(tx, flow);
   const program = original && room.executable(original);
@@ -374,7 +487,13 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
     source?.found
       ? ProcessLedger.publications(
           tx,
-          { ...source.found, name: source.to.name, id: source.to.id, owner: flow.id },
+          {
+            ...source.found,
+            name: source.to.name,
+            id: source.to.id,
+            owner: flow.id,
+            given: room.executable.given(source.found.program),
+          },
           before,
         )
       : Effect.succeedNone;
@@ -392,14 +511,20 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
     const over = Option.exists(words, (seen) =>
       seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
     );
+    if (look.work.left < 0) return Option.some({ over, fault: "size" });
     const actor = missing ?? (Option.isNone(words) ? edge.from.actor : undefined);
     if (actor !== undefined) return Option.some({ over, fault: "unread", actor });
     if (!spelled) return Option.some({ over, fault: "fields" });
-    const result = inspect(edges, ends, counts.flatMap(Option.getOrElse((): Counts => [])));
+    const result = inspect(edges, ends, {
+      counts: counts.flatMap(Option.getOrElse((): Counts => [])),
+      beside: others,
+      work: look.work,
+    });
     if (Result.isFailure(result)) {
       const { code } = result.failure;
       return Option.some({ over, fault: code === "cycle" || code === "size" ? code : "fields" });
     }
+    if (bad.length || typed.unread) return Option.some({ over, fault: "unread" });
     const { worstCase } = result.success;
     return Option.some({ over, ...(worstCase._tag === "known" && { rounds: worstCase.rounds }) });
   });
@@ -440,7 +565,8 @@ export const foresee = Effect.fnUntraced(function* (room: Room, flow: To, line: 
     if (!fault) return;
     const declared = (id: string) => ends.get(Process.Id.make(id))?.found?.declaration;
     const text = refusal(fault, edge, declared, actor);
-    return { fault, text };
+    // At a prompt `ended` says that the path leads to another room now, and hides every other word.
+    return { fault: fault === "ended" ? "finished" : fault, text };
   }
 });
 

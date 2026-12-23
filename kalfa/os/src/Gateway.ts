@@ -10,7 +10,7 @@ import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from
 import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { lackingOf, Request, type Fabsh } from "./Fabsh.ts";
+import { type Lacking, lackingOf, Request, type Fabsh } from "./Fabsh.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { postedIn } from "./PostLedger.ts";
@@ -38,6 +38,7 @@ import { commands, Decision, type SendFailed, failure, keyOf } from "./Send.ts";
 import { Operation as Share } from "./Share.ts";
 import { submitSigned } from "./SignedChange.ts";
 import { SendDoor } from "./Tree.ts";
+import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 export { Binding, type Submission } from "./RoutingLedger.ts";
@@ -124,7 +125,20 @@ export const projectHost = Effect.fnUntraced(function* (
       p.issuer === root
     )
       return yield* access();
-    const existing = yield* history(registry);
+    // A computer's issuer names nothing else on the project: no process that runs or ran, a step and a room's flow among them.
+    const processes = yield* Stream.runCollect(ledger.streams("processes/")).pipe(
+      Effect.mapError(storage),
+    );
+    const start = EntryId.make("starting:" + p.issuer);
+    // One read of the computers and of the starts. A later process draws a new id of its own, so it cannot take this one.
+    const { existing, started } = yield* ledger
+      .transaction((tx) =>
+        Result.map(rows(tx, registry), (saved) => ({
+          existing: saved,
+          started: processes.some((stream) => Option.isSome(tx.get(stream, start))),
+        })),
+      )
+      .pipe(Effect.flatMap(Effect.fromResult), Effect.mapError(storage));
     for (const row of existing) {
       const saved = yield* read(row.body).pipe(Effect.mapError(storage));
       if (saved.key === p.key || saved.issuer === p.issuer) {
@@ -132,6 +146,7 @@ export const projectHost = Effect.fnUntraced(function* (
         return yield* binding(p);
       }
     }
+    if (started) return yield* access();
     yield* members.submit(grant).pipe(Effect.mapError(access));
     const ready = yield* binding(p);
     const { runner } = yield* stamped(
@@ -471,11 +486,12 @@ export const projectHost = Effect.fnUntraced(function* (
           (node._tag !== "imports" &&
             node._tag !== "start" &&
             node._tag !== "input" &&
-            node._tag !== "edge")
+            node._tag !== "edge" &&
+            node._tag !== "disconnect")
         )
           return yield* failure("invalid");
-        // An import and a start name a program. An input and a connection name jobs, which only this project looks up.
-        const jobs = node._tag === "input" || node._tag === "edge";
+        // An import and a start name a program. An input, a connection and `disconnect` name jobs, which only this project looks up.
+        const jobs = ["input", "edge", "disconnect"].includes(node._tag);
         const names =
           node._tag === "imports"
             ? node.names.map((n) => n.text)
@@ -502,8 +518,24 @@ export const projectHost = Effect.fnUntraced(function* (
           const why = { code, explanation, range: { start, end }, ...(hint ? { hint } : {}) };
           if (jobs) return { _tag: "lineRefused", ...why };
           const lacking = lackingOf(result.fault);
-          if (op.reasons && Option.isSome(lacking))
-            return { _tag: "launchRefused", lacking: lacking.value };
+          /** Whether the computer that asks can read this reason. */
+          const known = ({ name, why }: typeof Lacking.Type) =>
+            why === "unknown-actor"
+              ? op.names
+              : why === "no-host"
+                ? op.hosts
+                : // An older one ends the connection over a name that no process can have.
+                  why === "unfit" && !Schema.is(Process.Name)(name)
+                  ? op.services && op.hosts
+                  : op.services || why === "no-line" || why === "name-taken";
+          if (op.reasons && Option.isSome(lacking) && known(lacking.value)) {
+            const { name, why } = lacking.value;
+            // A computer refuses an answer with a field it does not know, so an older one does not hear that a script has the name.
+            return {
+              _tag: "launchRefused",
+              lacking: why === "unknown-actor" && !op.hosts ? { name, why } : lacking.value,
+            };
+          }
           if (op.waits)
             return {
               _tag: "launchRefused",
@@ -523,6 +555,7 @@ export const projectHost = Effect.fnUntraced(function* (
         }
         if (result._tag !== "dispatch") {
           if (result._tag === "local" || result._tag === "confirmationRequired") return result;
+          if (jobs && result._tag === "canceled") return { _tag: "lineTold", text: result.text };
           return result._tag === "pending" ? { _tag: "pending" } : yield* failure("invalid");
         }
         const { source, ...checked } = yield* Schema.decodeUnknownEffect(

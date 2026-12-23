@@ -1,9 +1,10 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Change, Device, HumanId, ProjectId, Sheet, Signed } from "@kalfa/identity";
 import { Door } from "@kalfa/kernel";
-import { Ledger } from "@kalfa/ledger";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Result, Schema, type Scope } from "effect";
 
 import { connect } from "./Connection.ts";
@@ -417,6 +418,56 @@ it.effect.prop(
       for (const each of [gone, stays]) yield* Effect.flip(enter(empty, each));
       expect(wrong._tag).toBe("Failure");
     }).pipe(Effect.scoped),
+  depth,
+);
+// Plants: take each of the checks on the program, the place and the life out of `start`.
+it.effect.prop(
+  "P8 a computer lets in only the live registration of its own receiver, whatever the runner answers",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const saved = id();
+      const pid = Process.Pid.make(id());
+      const { name, room } = target;
+      const died = { _tag: "exited", pid, reason: { _tag: "defect", class: "Error" } };
+      const enter = Effect.fnUntraced(function* (
+        change: { readonly program?: string; readonly place?: string },
+        ...later: readonly (typeof died)[]
+      ) {
+        const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
+        const starting = {
+          _tag: "starting",
+          process: name,
+          id: saved,
+          request: JSON.stringify(["app", "start" + draw.id]),
+          program: "remember",
+          place: "personal",
+          journal: name + "#" + saved,
+          shutdown: 5000,
+          room,
+          ...change,
+        };
+        const { process, program, place, journal } = starting;
+        const ready = { _tag: "started", id: saved, pid, process, program, place, journal };
+        for (const { _tag: type, ...body } of [starting, ready, ...later])
+          yield* ledger.append(ProcessLedger.streamOf(name), EntryId.make(id()), {
+            type,
+            body: { _tag: type, ...body },
+          });
+        const runner = { start: () => Effect.succeed({ _tag: "started", id: saved, pid }) };
+        return yield* start(runner as never, ledger).pipe(
+          Effect.provideService(Door, Door.of({ check: () => Effect.die("not asked") })),
+        );
+      });
+      const self = { name, room, computer: Process.Place.make("personal"), id: saved };
+      expect(yield* enter({})).toEqual(self);
+      for (const [what, wrong] of [
+        ["its program", enter({ program: "other" + draw.word })],
+        ["its place", enter({ place: "other" + draw.word })],
+        ["its life", enter({}, died)],
+      ] as const)
+        expect((yield* Effect.exit(wrong))._tag, what).toBe("Failure");
+    }),
   depth,
 );
 it("type: signing, starting, sending and installation require their capabilities", () => {

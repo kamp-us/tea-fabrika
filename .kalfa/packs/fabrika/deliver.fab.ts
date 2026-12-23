@@ -6,15 +6,17 @@
 import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
-// A full commit id, as git prints it. The pack depends on the program package alone, so the form is written here.
-const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
-  identifier: "commit",
-});
+const Commit = Program.CommitId;
 const CommitBody = Schema.Struct({ commit: Commit });
 const Names = Schema.Array(Schema.String);
 
 /** The first seven characters of a commit: all of it that a room shows. */
 const short = (commit: string) => commit.slice(0, 7);
+/** Each way a delivery fails that a repair can answer, as the room reads it. */
+const failures = {
+  conflict: "it conflicts with the target branch",
+  checks: "a required check failed after it was queued",
+} as const;
 /** Null means the host could not say who. */
 const Withdrawn = Schema.Struct({
   account: Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" }),
@@ -26,11 +28,14 @@ const events = {
     _tag: "notice",
     text: "landed as " + short(commit),
   })),
-  failed: Program.say(Schema.Struct({ why: Schema.NonEmptyString }), () => ({
-    _tag: "step",
-    result: "failed",
-    text: "failed to deliver",
-  })),
+  failed: Program.say(
+    Schema.Struct({ why: Schema.Literals(["conflict", "checks"]) }),
+    ({ why }) => ({
+      _tag: "step",
+      result: "failed",
+      text: "failed to deliver: " + failures[why],
+    }),
+  ),
   replaced: Program.say(CommitBody, ({ commit }) => ({
     _tag: "notice",
     text: "another commit took its place in the queue: " + short(commit),
@@ -71,6 +76,12 @@ const Look = Schema.TaggedUnion({
   },
   queued: { commit: Commit, missing: Schema.Array(Missing) },
   landed: events.landed.fields,
+  /** Somebody outside this delivery's job put another commit in its place. No merge of the asked commit that has begun can still land. */
+  replaced: events.replaced.fields,
+  /** Its own job did. That push has told what comes next, so nothing is told here. */
+  own: CommitBody.fields,
+  withdrawn: events.withdrawn.fields,
+  failed: events.failed.fields,
 });
 export type Look = typeof Look.Type;
 export const isSameLook = Schema.toEquivalence(Look);
@@ -97,11 +108,26 @@ export type Msg =
 export interface Ports<R> {
   readonly follow: (question: Question) => Program.Effect<void, never, R>;
   readonly landed: (body: typeof CommitBody.Type) => Program.Effect<void, never, R>;
+  readonly replaced: (body: typeof CommitBody.Type) => Program.Effect<void, never, R>;
+  readonly withdrawn: (body: typeof Withdrawn.Type) => Program.Effect<void, never, R>;
+  readonly failed: (body: typeof events.failed.Type) => Program.Effect<void, never, R>;
 }
 
-const isOver = ({ seen }: Question) => seen?._tag === "landed";
+const isOver = ({ seen }: Question) =>
+  seen !== null && seen._tag !== "waiting" && seen._tag !== "queued";
 
-/** One message, applied to the requests this process holds: those still followed, and the last one, landed or not. */
+/** Asks again for a request that is still followed. For one that is over it tells the end, or nothing after a push of its own job. */
+const tell = <R>(ports: Ports<R>, question: Question): Program.Effect<void, never, R> =>
+  Program.gen(function* () {
+    const { seen } = question;
+    if (seen?._tag === "landed") yield* ports.landed({ commit: seen.commit });
+    else if (seen?._tag === "replaced") yield* ports.replaced({ commit: seen.commit });
+    else if (seen?._tag === "withdrawn") yield* ports.withdrawn({ account: seen.account });
+    else if (seen?._tag === "failed") yield* ports.failed({ why: seen.why });
+    else if (seen?._tag !== "own") yield* ports.follow(question);
+  });
+
+/** One message, applied to the requests this process holds: those still followed, and the last one, over or not. */
 export const step = <R>(
   ports: Ports<R>,
   requests: ReadonlyArray<Question>,
@@ -118,8 +144,7 @@ export const step = <R>(
     if (!asked) return requests;
     const next = commit === asked.message.data.commit ? { ...asked, seen: look } : asked;
     // The answer comes under the sender who asked, so this event leaves under that sender too.
-    if (next.seen?._tag === "landed") yield* ports.landed({ commit: next.seen.commit });
-    else yield* ports.follow(next);
+    yield* tell(ports, next);
     return requests.map((each) => (each === asked ? next : each));
   });
 
@@ -178,6 +203,9 @@ const Requests = State.make("requests", {
 const ports: Ports<Program.Step | Follow | Program.Listed<typeof followed.answer.Type>> = {
   follow: followed,
   landed: (body) => Program.emit(declaration, "landed", body),
+  replaced: (body) => Program.emit(declaration, "replaced", body),
+  withdrawn: (body) => Program.emit(declaration, "withdrawn", body),
+  failed: (body) => Program.emit(declaration, "failed", body),
 };
 const run = (msg: Msg) =>
   Program.gen(function* () {

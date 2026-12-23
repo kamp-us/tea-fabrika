@@ -316,11 +316,12 @@ it.effect.prop(
             const last = saves(rows).at(-1)!;
             return !!last.applied && !last.state.questions?.length;
           });
-          expect(saves(rows).at(-1)?.state).toMatchObject({
+          const last = saves(rows).at(-1)?.state;
+          expect(last).toMatchObject({
             questions: [],
             counts: [{ line: 0, remaining: count - 1 }],
-            held: [],
           });
+          expect(last).not.toHaveProperty("held");
         }).pipe(
           Effect.provideService(Tree, person.tree),
           Effect.provideService(SendDoor, person.sendDoor),
@@ -377,8 +378,7 @@ it.effect.prop(
       for (const change of pack.changes) yield* f.change(change);
       const { tree, sendDoor } = yield* f.bind(f.chain);
       const registration = root + "/config";
-      const actor = { declaration: config, registration, version: of, room: "public" };
-      const plan = yield* Script.prepare(pack, root, "catalog", new Map([["config", actor]])).pipe(
+      const plan = yield* Script.prepare(pack, root, "catalog").pipe(
         Effect.provideService(Tree, tree),
       );
       const file = yield* fileOf;

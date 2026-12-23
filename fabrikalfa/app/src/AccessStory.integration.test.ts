@@ -22,7 +22,7 @@ import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process } from "@kalfa/program";
-import { Context, Duration, Effect, FileSystem, Layer, Result, type Schema, Stream } from "effect";
+import { Context, Duration, Effect, FileSystem, Layer, Result, Stream } from "effect";
 import { Digest } from "effect/crypto";
 
 import {
@@ -180,20 +180,15 @@ it.live(
         });
         return yield* f.open(who);
       });
-      const ask = (request: string): Schema.Json => ({
-        _tag: "propose",
-        data: {
-          job: request,
-          turn: "turn",
-          base: root,
-          title: "Tea",
-          description: "",
-          commits: commitsOf(request, [["a"]]),
-        },
+      const ask = Effect.fnUntraced(function* (request: string) {
+        const asker = { job: request, turn: "turn" };
+        const commits = yield* host.edits.accept(asker, root, commitsOf(request, [["a"]]));
+        const data = { ...asker, base: root, title: "Tea", description: "", commits };
+        return { _tag: "propose", data };
       });
       const room = "/public/land-7";
-      const named = (name: string, request: string) => ({
-        event: { name, data: { request } },
+      const pushed = (request: string) => ({
+        event: { name: "pushed", data: { asker: { request } } },
         identity: { _tag: "stamped", senders: [people.alternate] },
       });
 
@@ -209,11 +204,11 @@ it.live(
         expect((yield* tree.open(room)).read.room).toBe("land-7");
         expect((yield* Effect.flip(tree.open("/public/closed"))).reason).toBe("denied");
         const mine = yield* app.start("mine", "work/x", { room });
-        yield* app.submit(mine.to, "d1", ask("d1"));
-        expect(yield* app.events(mine.target, 1)).toMatchObject([named("pushed", "d1")]);
+        yield* app.submit(mine.to, "d1", yield* ask("d1"));
+        expect(yield* app.events(mine.target, 1)).toMatchObject([pushed("d1")]);
         expect(yield* host.historyOf("work/x", root)).toHaveLength(1);
         const beyond = yield* app.start("beyond", "other/x", { room });
-        yield* app.submit(beyond.to, "d2", ask("d2"));
+        yield* app.submit(beyond.to, "d2", yield* ask("d2"));
         expect(yield* app.events(beyond.target, 1)).toMatchObject([
           { event: { name: "refused", data: { request: "d2", why: "denied" } } },
         ]);
@@ -244,7 +239,7 @@ it.live(
       yield* Effect.gen(function* () {
         const app = yield* open(other, "alternate");
         const late = yield* app.start("late", "work/y", { room });
-        yield* app.submit(late.to, "d3", ask("d3"));
+        yield* app.submit(late.to, "d3", yield* ask("d3"));
         expect(yield* app.events(late.target, 1)).toMatchObject([
           { event: { name: "refused", data: { request: "d3", why: "denied" } } },
         ]);

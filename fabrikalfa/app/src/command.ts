@@ -2,6 +2,14 @@
 /** The `kalfa` this project installs on its computers. `pnpm build:command` puts the Fabrika pack in it. */
 import { runCommand } from "@kalfa/os/command";
 
+import { buildProcess, cancelBuild } from "./BuildCommand.ts";
 import { programs } from "./Programs.ts";
+import { queueProcess } from "./QueueCommand.ts";
 
-runCommand(process.argv.slice(2), programs);
+// Each key is the word a person types: `kalfa project serve builds`, `kalfa project serve queue`, and `kalfa project cancel build BUILD`.
+runCommand(
+  process.argv.slice(2),
+  programs,
+  { builds: buildProcess, queue: queueProcess },
+  { build: cancelBuild },
+);

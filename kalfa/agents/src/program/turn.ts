@@ -68,7 +68,8 @@ export type TurnOperation = typeof operation.input.Type;
 export class Turns extends Context.Service<
   Turns,
   Program.Provider<typeof operation> & {
-    /** End a start for good. A stop lets a running turn finish its cancel. A kill cuts it. */
+    /** End a start for good. A stop lets a running turn finish its cancel. A kill cuts it.
+     * Whoever ends an agent's process for good calls this next. Without it a waiting prompt waits on, as after a restart. */
     readonly retire: (start: typeof Process.Id.Type, how: "stop" | "kill") => Effect.Effect<void>;
   }
 >()("@kalfa/agents/program/Turns") {}

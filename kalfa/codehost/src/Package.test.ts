@@ -183,6 +183,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "QueueWriter",
       "RepositoryVariables",
       "Watching",
+      "WithdrawWriter",
       "make",
     ].toSorted(),
   );
@@ -202,6 +203,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "OpenWrite",
       "PostCheckWrite",
       "QueueWrite",
+      "WithdrawWrite",
       "Write",
       "writerOf",
     ].toSorted(),
@@ -226,6 +228,7 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
     "CheckPost",
     "CheckSet",
     "CheckState",
+    "CheckSummary",
     "postCheck",
   ]);
 });

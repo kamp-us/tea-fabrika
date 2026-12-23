@@ -149,6 +149,11 @@ export const roomName = (room: string) =>
   );
 export const stepName = (owner: Id, alias: string) =>
   Process.Name.make("steps/" + owner + "/" + hex(alias));
+/** The room's flow that started the step with this name. */
+export const flowOf = (name: string) =>
+  Option.getOrUndefined(
+    Schema.decodeUnknownOption(Process.Id)(/^steps\/([^/]+)\//u.exec(name)?.[1]),
+  );
 export const publicName = (name: string, owner: Id | undefined, root: Id) => {
   if (/^(?:steps|unnamed|rooms)\//u.test(name)) return false;
   const slot = Number(name.split("/").at(-1));

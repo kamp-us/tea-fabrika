@@ -542,11 +542,83 @@ it.prop(
   check,
 );
 
+const hex = Schema.Literals([..."0123456789abcdef"]);
+// Plants: take a short id; take capitals; leave out the end of the pattern; drop the identifier.
 it.prop(
-  "D9 an actor's name fits only as a record that holds a non-empty name, and is shown as ActorName",
-  { name: Schema.String },
-  ({ name }) => {
-    expectTypeOf<typeof Program.ActorName.Type>().toEqualTypeOf<{ readonly name: string }>();
+  "D9 a commit id is 40 lowercase hex digits with nothing around them, and is shown as commit",
+  { digits: Schema.Array(hex).check(Schema.isMinLength(40), Schema.isMaxLength(40)) },
+  ({ digits }) => {
+    expectTypeOf<typeof Program.CommitId.Type>().toEqualTypeOf<string>();
+    const id = digits.join("");
+    const is = Schema.is(Program.CommitId);
+    expect(is(id)).toBe(true);
+    const wrong = [
+      id.slice(1),
+      id + "0",
+      " " + id,
+      id + "\n",
+      "g" + id.slice(1),
+      "A" + id.slice(1),
+    ];
+    for (const value of [...wrong, "", 1, null, undefined])
+      expect(is(value), String(value)).toBe(false);
+    const { args } = success(
+      Program.inspect(
+        Program.make("sample", {
+          args: { commit: Program.CommitId },
+          inputs: {},
+          events: {},
+          outputs: {},
+          startup: { actions: [] },
+          needs: [],
+        }),
+      ),
+    );
+    expect(args).toEqual({ commit: { type: "commit" } });
+  },
+  check,
+);
+
+// Plants: take an empty list; take any text as an item; want a non-empty list by its type.
+it.prop(
+  "D9 a list of commit ids holds at least one, and nothing but full ids, and its type is any list",
+  {
+    ids: Schema.Array(Schema.Array(hex).check(Schema.isMinLength(40), Schema.isMaxLength(40))),
+    at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })),
+  },
+  ({ ids: drawn, at }) => {
+    expectTypeOf<typeof Program.CommitIds.Type>().toEqualTypeOf<ReadonlyArray<string>>();
+    const ids = drawn.map((digits) => digits.join(""));
+    const is = Schema.is(Program.CommitIds);
+    expect(is(ids)).toBe(ids.length > 0);
+    for (const wrong of ["", "a".repeat(39), "g".repeat(40), 1, null])
+      expect(is([...ids.slice(0, at), wrong, ...ids.slice(at)]), String(wrong)).toBe(false);
+  },
+  check,
+);
+
+it.prop(
+  "D9 an actor's name fits only as a record that holds a non-empty name, with the whole process it means or none, and is shown as ActorName",
+  { name: Schema.String, to: Schema.Array(Schema.String).check(Schema.isMinLength(4)) },
+  ({ name, to: [process = "", id = "", computer = "", room = ""] }) => {
+    expectTypeOf<typeof Program.ActorName.Type>().toEqualTypeOf<{
+      readonly name: string;
+      readonly to?: {
+        readonly name: string;
+        readonly id: string;
+        readonly computer: string;
+        readonly room: string;
+      };
+    }>();
+    const whole = { name: "p" + process, id: "i" + id, computer: "c" + computer, room: "r" + room };
+    expect(Schema.is(Program.ActorName)({ name, to: whole })).toBe(name !== "");
+    for (const key of ["name", "id", "computer", "room"] as const) {
+      const { [key]: _, ...partial } = whole;
+      for (const to of [partial, { ...whole, [key]: "" }, { ...whole, [key]: 1 }])
+        expect(Schema.is(Program.ActorName)({ name: "scribe", to })).toBe(false);
+    }
+    for (const to of [undefined, null, "scribe", {}, []])
+      expect(Schema.is(Program.ActorName)({ name: "scribe", to })).toBe(false);
     expect(Schema.is(Program.ActorName)({ name })).toBe(name !== "");
     for (const value of [name, "scribe", "@scribe", "", {}, { name: 1 }, null, undefined])
       expect(Schema.is(Program.ActorName)(value)).toBe(false);

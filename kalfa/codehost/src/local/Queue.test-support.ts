@@ -1,6 +1,6 @@
 // What the queue laws share: a change to CI on a local host, open, reviewed and with its checks passed, under a rule that covers it; the
 // things that can happen to it after; and readers of the queue as a program and as a test see it.
-import type { CommitId } from "@kalfa/git/CommitId";
+import { type CommitId, CommitId as CommitIdSchema } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import { Path } from "@kalfa/git/Tree";
 import { Arbitrary, Effect, Option, Result, Schema } from "effect";
@@ -19,7 +19,14 @@ import * as Review from "../Review.ts";
 import { Write } from "../Write.ts";
 import { changeScene, changeWorld, type ChangeWorld } from "./Change.test-support.ts";
 import * as Local from "./index.ts";
-import { branchAt, type Host, pointBranch, World } from "./LocalHost.test-support.ts";
+import {
+  branchAt,
+  commitIn,
+  type Host,
+  newRequest,
+  pointBranch,
+  World,
+} from "./LocalHost.test-support.ts";
 
 export const CI = [".github/**"] as const;
 
@@ -116,14 +123,16 @@ export const post = (
   state: Check.CheckState,
 ) => Check.postCheck(world.repository, commit, { name, state }).pipe(Effect.orDie, Effect.asVoid);
 
-export const approve = (
-  id: ChangeRequest.ChangeRequestId,
-  reviewer: HostAccount,
-  commit: CommitId,
-) =>
-  Local.Reviews.use((reviews) => reviews.add(id, new Review.Approve({ reviewer, commit }))).pipe(
-    Effect.orDie,
-  );
+const answers =
+  (make: typeof Review.Approve | typeof Review.AskForChanges) =>
+  (id: ChangeRequest.ChangeRequestId, reviewer: HostAccount, commit: CommitId) =>
+    Local.Reviews.use((reviews) =>
+      reviews.add(id, new make({ reviewer, commit }), newRequest()),
+    ).pipe(Effect.orDie);
+
+/** One more yes, or one more ask for changes, each under a request of its own. */
+export const approve = answers(Review.Approve);
+export const askForChanges = answers(Review.AskForChanges);
 
 export const dismiss = (id: ChangeRequest.ChangeRequestId, reviewer: HostAccount) =>
   Local.Reviews.use((reviews) => reviews.dismiss(id, reviewer.id)).pipe(Effect.orDie);
@@ -222,6 +231,69 @@ export const onRecord = (id: ChangeRequest.ChangeRequestId) =>
     }),
   );
 
+/** Asks the host once to take an entry out of its queue. */
+export const withdraw = (ask: Ask<"withdraw">) =>
+  Effect.result(CodeHost.WithdrawWriter.use((writer) => writer.write(Write.withdraw(ask))));
+
+export const withdrawalOf = (at: Allowed, entry = "ask-1"): Ask<"withdraw"> => ({
+  request: `withdraw ${entry}`,
+  change: at.id,
+  commit: at.c1,
+  entry,
+});
+
+/** Every entry of a change that was taken out, as the host tells it. */
+export const withdrawn = (id: ChangeRequest.ChangeRequestId) =>
+  Local.Queue.use((queue) => queue.withdrawn(id)).pipe(Effect.orDie);
+
+/** Whether the host says that a merge of the scene's reviewed commit has begun that landed or can still land. */
+export const begun = (at: Allowed) =>
+  Local.Queue.use((queue) => queue.begun(at.id, at.c1)).pipe(Effect.orDie);
+
+/** The merges of a commit that the target branch holds, newest first, read off the store. */
+export const mergesOf = Effect.fnUntraced(function* (world: ChangeWorld, commit: CommitId) {
+  const found: Array<CommitId> = [];
+  let at = yield* targetAt(world);
+
+  while (at !== undefined) {
+    const { parents } = Option.getOrThrow(yield* commitIn(world.repository, at));
+
+    if (parents[1] === commit) {
+      found.push(at);
+    }
+
+    at = parents[0];
+  }
+
+  return found;
+});
+
+/** The merge commits saved with entries that are on their way, each with the target commit its Git move starts from, as the file says. */
+export const onTheirWay = World.use((held) =>
+  Effect.sync(() =>
+    held.db
+      .prepare(
+        "SELECT row ->> '$.as' AS made, row ->> '$.onto' AS onto FROM queue_entries WHERE row ->> '$._tag' = 'Merging'",
+      )
+      .all()
+      .map((row) => ({
+        as: Schema.decodeUnknownSync(CommitIdSchema)(row["made"]),
+        onto: Schema.decodeUnknownSync(CommitIdSchema)(row["onto"]),
+      })),
+  ),
+);
+
+/** A person pushes one more commit to the target branch. */
+export const pushTarget = Effect.fnUntraced(function* (world: ChangeWorld, name: string) {
+  const parent = (yield* targetAt(world)) ?? world.base;
+
+  return yield* commitOn(
+    world,
+    new HostCommit.OnBranch({ branch: world.target, parent }),
+    new Map([[filePath(`pushed/${name}.md`), bytes(`${name}\n`)]]),
+  );
+});
+
 /** The plain words of an answer: `answered`, or the failure's tag, and what a `NotReady` says is missing. */
 export const wordOf = (
   answer: Result.Result<unknown, { readonly _tag: string; readonly missing?: unknown }>,
@@ -285,10 +357,11 @@ export const breaks: Readonly<Record<(typeof BREAKS)[number], Break>> = {
   },
 };
 
-/** Runs `step` as soon as the next `at` Git calls of the host have ended; at once when `at` is 0. */
+/** Runs `step` as soon as the next `at` Git calls of the host have ended, or just before the last of them; at once when `at` is 0. */
 export const after = Effect.fnUntraced(function* (
   at: number,
   step: Effect.Effect<void, never, Host | World>,
+  moment: "before" | "after" = "after",
 ) {
   if (at === 0) {
     return yield* step;
@@ -297,5 +370,5 @@ export const after = Effect.fnUntraced(function* (
   const held = yield* World;
   const context = yield* Effect.context<Host | World>();
   yield* held.calls;
-  yield* held.hook({ cut: Option.some({ at, run: Effect.provideContext(step, context) }) });
+  yield* held.hook({ cut: Option.some({ at, moment, run: Effect.provideContext(step, context) }) });
 });

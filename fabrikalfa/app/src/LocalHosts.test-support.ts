@@ -5,16 +5,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { Build } from "@kalfa/ci";
-import { HostAccount, RepositoryPath } from "@kalfa/codehost";
+import { ChangeRequest, RepositoryPath, Write } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Effect, FileSystem, Layer, Schedule, Schema, type Scope } from "effect";
+import { ChangeHosts, QueueHosts } from "@kalfa/os";
+import { Effect, FileSystem, Layer, Option, Schedule, Schema, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { Place, projectHosts } from "./LocalHosts.ts";
 
 export const repository = RepositoryPath.RepositoryPath.make("local/try");
-export const main = Ref.BranchName.make("main");
+const main = Ref.BranchName.make("main");
 export const jobs = [Build.JobName.make("lint"), Build.JobName.make("tests")] as const;
 export const FILE = `
 [ci.jobs]
@@ -30,7 +31,36 @@ poll-interval = "20 millis"
 [codehost.rules.main]
 qualified = [12]
 needs = []
+[codehost.accounts]
+project = { id = 9, name = "robot" }
+people = [
+  { id = 12, name = "ada", member = "human:ada" },
+  { id = 13, name = "bea", member = "human:bea" },
+]
 `;
+
+/**
+ * Puts a `git` first on this process's `PATH`, which each process it starts gets too. It says it is `version`, refuses `--merge-base` as a Git before
+ * 2.40 does, and is the real one for all else. The `PATH` is put back when the scope ends.
+ */
+export const olderGit = Effect.fnUntraced(function* (version: string) {
+  const bin = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const script = `#!/bin/sh
+for word in "$@"; do
+  case "$word" in --merge-base*) echo "error: unknown option" >&2; exit 129 ;; esac
+  last=$word
+done
+if [ "$last" = version ]; then echo "git version ${version}"; exit 0; fi
+exec "${real}" "$@"
+`;
+  writeFileSync(bin + "/git", script, { mode: 0o755 });
+  const path = process.env["PATH"];
+  yield* Effect.acquireRelease(
+    Effect.sync(() => void (process.env["PATH"] = bin + ":" + path)),
+    () => Effect.sync(() => void (process.env["PATH"] = path)),
+  );
+});
 
 /** A bare repository whose `main` holds one commit, and the project's file. */
 export const scene = Effect.gen(function* () {
@@ -61,7 +91,7 @@ export const scene = Effect.gen(function* () {
     builds: root + "/builds.db",
     changes: root + "/changes.db",
     repository,
-    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), name: "bot" }),
+    target: main,
   });
   /** Another project, whose files lie in the same folder as this one's. */
   const beside = (text: string) => {
@@ -124,6 +154,37 @@ export const until = <A, E, R>(
     }
     return yield* Effect.die(what + " never came");
   });
+/** Opens a branch as a change and asks to queue it, as `changerequest` and `deliver` do. */
+export const queued = Effect.fnUntraced(function* (
+  branch: string,
+  commit: CommitId,
+  path = repository,
+) {
+  const change = yield* (yield* (yield* ChangeHosts).opener(path)).write(
+    Write.Write.open(
+      path,
+      new ChangeRequest.OpenAsk({
+        source: { repository: path, name: Ref.BranchName.make(branch) },
+        target: main,
+        title: branch,
+        description: "",
+        draft: false,
+      }),
+    ),
+  );
+  const hosts = yield* QueueHosts;
+  const rule = Option.getOrThrow(yield* hosts.rule(path, main));
+  yield* (yield* hosts.writer(path)).write(
+    Write.Write.queue({
+      request: "ask " + branch,
+      change: change.id,
+      expected: commit,
+      terms: { rule, ci: [".github/**", ".kalfa/kalfa.toml"] },
+    }),
+  );
+  return change.id;
+});
+
 export const law = <A, E>(
   body: Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Scope.Scope>,
 ) => body.pipe(Effect.scoped, Effect.provide(NodeServices.layer));

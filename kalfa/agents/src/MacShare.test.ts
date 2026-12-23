@@ -54,7 +54,6 @@ it.effect.prop(
         ].map((change) => ({ origin: { ...origin, work: { ...work, ...change } } })),
         { owner: other },
         { payer: other },
-        { place: f.jobs[1]!.place },
         { senders: [f.senders[0]!, ...auth.senders] },
       ]) {
         f.change.current = () => ({ ...auth, ...patch });

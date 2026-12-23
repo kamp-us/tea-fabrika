@@ -77,10 +77,9 @@ it.effect.prop(
         }),
       );
       const ledger = yield* disk(file);
-      expect(saves(yield* read(ledger, stream(to))).at(-1)?.state).toMatchObject({
-        questions: [],
-        held: [],
-      });
+      const last = saves(yield* read(ledger, stream(to))).at(-1)?.state;
+      expect(last).toMatchObject({ questions: [] });
+      expect(last).not.toHaveProperty("held");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );

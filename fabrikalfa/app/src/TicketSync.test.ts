@@ -726,7 +726,7 @@ for (const [what, rows] of Object.entries(bad))
       }).pipe(Effect.scoped),
   );
 
-// Plant: retry without `parked`.
+// Plant: take `entered` out of the program's own process (`kalfa/program/src/internal/process.ts`).
 for (const what of Object.keys(bad))
   it.effect.prop(
     `S7 after ${what} an answer nobody could settle keeps no project from opening, and its tickets read`,
@@ -879,7 +879,7 @@ const Idle = Schema.Union([
   Schema.Literals(["reopen", "pause", "resume"]),
 ]);
 
-// Plants: look by a saved timer; leave out `parked`; do not ask about a pause.
+// Plants: look by a saved timer; take `entered` out of the program's own process; do not ask about a pause.
 it.effect.prop(
   "S10 an idle wait of any length saves nothing, holds up no project that opens, and then hands out one change once, never in a pause",
   { idle: Schema.Array(Idle).check(Schema.isMaxLength(5)), paused: Schema.Boolean },

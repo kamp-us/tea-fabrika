@@ -26,6 +26,7 @@ import type {
   AlreadyOpen,
   AlreadyQueued,
   ChangeRequestEnded,
+  EntryWithdrawn,
   HostUnreadable,
   NoSuchBranch,
   NoSuchChangeRequest,
@@ -57,6 +58,19 @@ export interface QueueAsk {
   readonly change: ChangeRequest.ChangeRequestId;
   readonly expected: CommitId;
   readonly terms: Terms;
+}
+
+/**
+ * What a withdrawal asks: take `entry`, the request that queued this change request at this commit, out of the queue. The host may not know
+ * that request yet: it then keeps it as taken out, so it makes no entry when it does arrive. `request` names this ask.
+ *
+ * @category models
+ */
+export interface WithdrawAsk {
+  readonly request: string;
+  readonly change: ChangeRequest.ChangeRequestId;
+  readonly commit: CommitId;
+  readonly entry: string;
 }
 
 /** Each kind of write: what it asks, what it answers, and how it fails beside every write's `WriteError`. */
@@ -107,7 +121,17 @@ interface Kinds {
   readonly queue: {
     readonly ask: QueueAsk;
     readonly answer: ChangeRequest.QueueEntry;
-    readonly failure: NotReady | AlreadyQueued | NoSuchChangeRequest | ChangeRequestEnded;
+    readonly failure:
+      | NotReady
+      | AlreadyQueued
+      | EntryWithdrawn
+      | NoSuchChangeRequest
+      | ChangeRequestEnded;
+  };
+  readonly withdraw: {
+    readonly ask: WithdrawAsk;
+    readonly answer: ChangeRequest.Withdrawal;
+    readonly failure: NoSuchChangeRequest;
   };
 }
 
@@ -215,6 +239,20 @@ const ownedQueue = (ask: QueueAsk): QueueAsk =>
     terms: Schema.decodeUnknownSync(Terms)(ask.terms),
   });
 
+/** The same for a withdrawal. */
+const ownedWithdraw = (ask: WithdrawAsk): WithdrawAsk => {
+  const nameOf = Schema.decodeUnknownSync(ChangeRequest.QueueEntry.fields.request);
+
+  return frozen({
+    request: nameOf(ask.request),
+    change: Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId)(
+      Schema.encodeUnknownSync(ChangeRequest.ChangeRequestId)(ask.change),
+    ),
+    commit: Schema.decodeUnknownSync(CommitId)(ask.commit),
+    entry: nameOf(ask.entry),
+  });
+};
+
 // The readers of a write's ask. Each class's static block sets its own when the class is defined, before any write exists; none is exported.
 let deletionAskOf: (write: DeleteBranchWrite) => Ask<"deleteBranch">;
 let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
@@ -224,6 +262,7 @@ let closeAskOf: (write: CloseWrite) => Ask<"close">;
 let closeNoteAskOf: (write: CloseNoteWrite) => Ask<"closeNote">;
 let postCheckAskOf: (write: PostCheckWrite) => Ask<"postCheck">;
 let queueAskOf: (write: QueueWrite) => QueueAsk;
+let withdrawAskOf: (write: WithdrawWrite) => WithdrawAsk;
 
 /** Delete one exact branch after checking its expected commit. */
 export class DeleteBranchWrite {
@@ -496,6 +535,34 @@ export class QueueWrite {
   }
 }
 
+/** A frozen write that takes one entry out of the merge queue. Its attributes never name a request, nor the account that took it out. */
+export class WithdrawWrite {
+  readonly #ask: WithdrawAsk;
+  readonly name = "withdraw" as const;
+  readonly attributes: Attributes;
+  /** What a record and the span keep of an answer: which of the three it is. */
+  readonly answered = (withdrawal: ChangeRequest.Withdrawal): Attributes => ({
+    "kalfa.codehost.withdrawal": withdrawal._tag.toLowerCase(),
+  });
+
+  constructor(ask: WithdrawAsk) {
+    const owned = ownedWithdraw(ask);
+    this.#ask = owned;
+    this.attributes = Object.freeze({
+      "kalfa.codehost.repository": owned.change.repository,
+      "vcs.change.id": String(owned.change.number),
+      "vcs.ref.head.revision": owned.commit,
+    });
+    Object.freeze(this);
+  }
+
+  static {
+    withdrawAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
+  }
+}
+
 /** Each kind's write class and the reader of its ask: the one place that ties a kind to its class. */
 interface Classes {
   readonly deleteBranch: DeleteBranchWrite;
@@ -506,6 +573,7 @@ interface Classes {
   readonly closeNote: CloseNoteWrite;
   readonly postCheck: PostCheckWrite;
   readonly queue: QueueWrite;
+  readonly withdraw: WithdrawWrite;
 }
 
 /**
@@ -526,6 +594,7 @@ const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
   closeNote: (write) => closeNoteAskOf(write),
   postCheck: (write) => postCheckAskOf(write),
   queue: (write) => queueAskOf(write),
+  withdraw: (write) => withdrawAskOf(write),
 };
 
 const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) => Attributes } = {
@@ -537,10 +606,11 @@ const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) =
   closeNote: (write, answer) => write.answered(answer),
   postCheck: (write, answer) => write.answered(answer),
   queue: (write) => write.answered(),
+  withdraw: (write, answer) => write.answered(answer),
 };
 
 /**
- * The constructors of a write: a host commit, a branch deletion, a comment, opening or closing a change request, a close note, posting a check, or queueing a change request. Frozen, so no program can re-point them for the
+ * The constructors of a write: a host commit, a branch deletion, a comment, opening or closing a change request, a close note, posting a check, queueing a change request, or taking its entry out of the queue. Frozen, so no program can re-point them for the
  * code that runs after it.
  *
  * @category constructors
@@ -573,6 +643,8 @@ export const Write = Object.freeze({
   ): Write<"postCheck"> => new PostCheckWrite(repository, commit, post),
   /** Puts a change request in the merge queue at one commit, under the caller's terms and the host's rule, and answers its entry. */
   queue: (ask: QueueAsk): Write<"queue"> => new QueueWrite(ask),
+  /** Takes the entry one queue ask made, or may still make, out of the merge queue, and answers what came of it. */
+  withdraw: (ask: WithdrawAsk): Write<"withdraw"> => new WithdrawWrite(ask),
 });
 
 /**
@@ -582,7 +654,7 @@ export const Write = Object.freeze({
  *
  * The adapter is held only here, so a writer taken from one layer writes only to that layer's host, wherever it runs. No entry point exports this, so a program writes only through the writers its context holds. The writer is frozen when made, so no program re-points its `write` for the code after it.
  *
- * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text, check name or file content is ever an attribute.
+ * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text, check name, check summary or file content is ever an attribute.
  *
  * @category constructors
  */

@@ -1,9 +1,14 @@
 /** Gives the project computer its start file and settings, and reads them back when it opens. */
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { RepositoryPath } from "@kalfa/codehost";
-import type { SettingGroup } from "@kalfa/config";
+import { RefRuleSettings, RepositoryPath } from "@kalfa/codehost";
+import { SettingGroup } from "@kalfa/config";
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/process";
+import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
+import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import type { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import type { Process } from "@kalfa/program";
@@ -40,6 +45,8 @@ export interface ProjectPlace extends Saved {
   /** The project computer's own name in the project. */
   readonly computer: typeof Process.Place.Type;
 }
+/** What an app's own process beside the project works on. It is the approved setup, by the resolved path of its folder. */
+export type ApprovedPlace = Saved;
 interface Saved {
   readonly repository: RepositoryPath.RepositoryPath;
   /** The folder whose `.kalfa/kalfa.toml` is the project's. */
@@ -47,6 +54,10 @@ interface Saved {
   /** The project's bare Git repository. */
   readonly git: string;
 }
+
+/** What a person reads of a fault in the project's file that is not in one setting alone. */
+export const fileRefused = (problem: string) =>
+  new ProjectRefused({ reason: lines.settings(problem) });
 
 /** What a person reads of a settings problem: the place and the fault, without how an app's start would close it. */
 export const settingsRefused = (error: SettingGroup.SettingsError) => {
@@ -83,11 +94,36 @@ const placesOf = (folder: string) => {
     staging: join(root, "staging"),
     start: join(root, files.start),
     settings: join(root, files.settings),
+    approved: join(root, "approved.json"),
     git: join(root, "repository.git"),
   };
 };
 const hash = (text: string) =>
   Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)));
+/** The same row in a file, for a process that cannot read the history: the running project holds that alone. */
+const Record = Schema.fromJsonString(Setup);
+const encodeRecord = Schema.encodeEffect(Record);
+const decodeRecord = Schema.decodeUnknownEffect(Record);
+/** Setup asks Git for its version and for one ref name. It reads no commit and writes none. */
+const look: GitSettings = {
+  limits: {
+    commits: 1_000,
+    refs: 1_000,
+    bytes: 1_000_000,
+    files: 1_000,
+    diff: 1_000_000,
+    blob: 1_000_000,
+    time: "10 seconds",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
+/** Refuses a Git that is too old for the project, with the version it is and the one it needs. */
+const newEnoughGit = Git.check({ limits: look.limits }).pipe(
+  Effect.catchTag("GitTooOld", ({ found, needs }) => refuse(lines.oldGit(found, needs))()),
+);
 const newest = (ledger: Ledger["Service"]) =>
   ledger.read(stream, Revision.make(0)).pipe(
     Stream.runLast,
@@ -100,8 +136,8 @@ const newest = (ledger: Ledger["Service"]) =>
 /**
  * Copies `start.fab` and `kalfa.toml` from `home` into the project's folder, makes its Git repository, and saves which
  * repository it works on and which version of its settings was approved. It gives no right: the next open does. Nothing
- * is written before both files are read and checked and `tell` has the rooms. Run again, it finishes a setup that was
- * cut, or replaces the files.
+ * is written before Git's version is checked, both files are read and checked and `tell` has the rooms. Run again, it
+ * finishes a setup that was cut, or replaces the files.
  */
 export const configure = Effect.fn("os.project.configure")(
   function* (
@@ -111,6 +147,9 @@ export const configure = Effect.fn("os.project.configure")(
     approval: Approval,
     tell: (room: string) => Effect.Effect<void> = () => Effect.void,
   ) {
+    yield* newEnoughGit.pipe(
+      Effect.catchTag(["GitUnavailable", "TimedOut"], refuse(lines.gitNotRun)),
+    );
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const text = (file: string) =>
@@ -160,6 +199,10 @@ export const configure = Effect.fn("os.project.configure")(
         type: "setup",
         body: next,
       });
+    // Last, so it is only ever beside the files it is about. It is written again with each setup, since one from before has none.
+    const record = join(to.staging, "approved");
+    yield* fs.writeFileString(record, yield* encodeRecord(next), { mode: 0o600, flag: "wx" });
+    yield* fs.rename(record, to.approved);
     yield* fs.remove(to.staging, { recursive: true });
     return repository;
   },
@@ -167,7 +210,10 @@ export const configure = Effect.fn("os.project.configure")(
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.notSaved)),
 );
 
-/** The project's finished setup, or none when nobody began one. A setup that was cut is refused. */
+/**
+ * The project's finished setup, or none when nobody began one. A setup that was cut is refused. So is a Git that is too
+ * old, since a person can change it after the setup.
+ */
 export const configured = Effect.fn("os.project.configured")(
   function* (folder: string, ledger: Ledger["Service"]) {
     const fs = yield* FileSystem.FileSystem;
@@ -175,6 +221,8 @@ export const configured = Effect.fn("os.project.configured")(
     const saved = yield* newest(ledger);
     if (!saved && !(yield* fs.exists(at.root))) return undefined;
     if (!saved?.revision) return yield* refuse(lines.unfinished)();
+    // Another trouble with Git is said by the step that needs it.
+    yield* newEnoughGit.pipe(Effect.catchTag(["GitUnavailable", "TimedOut"], () => Effect.void));
     const { revision } = saved;
     const other = refuse(lines.otherCopy(revision));
     if (!(yield* fs.exists(at.git))) return yield* other();
@@ -189,3 +237,60 @@ export const configured = Effect.fn("os.project.configured")(
   Effect.provide(Digest.layerWebCrypto),
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
 );
+
+/**
+ * The finished setup of the project in this folder, for a process of the app's own beside it. It reads no history, so it runs while the project
+ * does. A setup that was cut, a copy that somebody changed, and a setup from before the record was kept are refused.
+ */
+export const approved = Effect.fn("os.project.approved")(
+  function* (folder: string) {
+    const fs = yield* FileSystem.FileSystem;
+    // Two spellings of one folder must be one place: a link, or on a Mac other letter case. Node's own answer sees both.
+    const real = yield* Effect.tryPromise({
+      try: () => realpath(folder),
+      catch: refuse(lines.noComputer),
+    });
+    const at = placesOf(real);
+    const saved = yield* read(at.approved).pipe(Effect.flatMap(decodeRecord));
+    const other = refuse(saved.revision ? lines.otherCopy(saved.revision) : lines.unfinished);
+    if (!(yield* fs.exists(at.git))) return yield* other();
+    for (const name of ["start", "settings"] as const) {
+      const copy = yield* read(at[name]).pipe(Effect.mapError(other));
+      if (saved[name] !== (yield* hash(copy))) return yield* other();
+    }
+    return { repository: saved.repository, settings: real, git: at.git } satisfies ApprovedPlace;
+  },
+  Effect.provide(Digest.layerWebCrypto),
+  Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
+);
+
+const rules = SettingGroup.make("kalfa", RefRuleSettings.rules);
+
+/** The target branches that the project's file has a rule for and its Git repository does not hold. */
+export const missingBranches = Effect.fn("os.project.missingBranches")(function* ({
+  settings,
+  git,
+}: Pick<ProjectPlace, "settings" | "git">) {
+  const branches = yield* rules.pipe(
+    Effect.provide(SettingGroup.layer(rules, { version: "0.0.0", repo: settings })),
+    Effect.map((values) => Object.keys(values.rules).map((name) => Ref.BranchName.make(name))),
+    // Only a file with no rules names no branch. Any other fault is said with its place.
+    Effect.catchTag("SettingsError", (error) =>
+      error.reason === "missing" ? Effect.succeed([]) : Effect.fail(settingsRefused(error)),
+    ),
+  );
+  if (!branches.length) return branches;
+  return yield* Effect.gen(function* () {
+    const repository = yield* Repository;
+    return yield* Effect.filter(branches, (branch) => {
+      const ref = Ref.toRef(branch);
+      // Git also answers with the refs under the name, which are other branches.
+      return repository
+        .readRefs(ref)
+        .pipe(Effect.map((refs) => refs.every(({ name }) => name !== ref)));
+    });
+  }).pipe(
+    Effect.provide(Git.layer({ path: git, settings: look })),
+    Effect.mapError(refuse(lines.noRead)),
+  );
+});

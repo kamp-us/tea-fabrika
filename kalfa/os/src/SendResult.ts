@@ -81,16 +81,21 @@ export function unsent(
   },
 ): string | undefined {
   const answers = held?.by.startsWith("answer");
-  if (held && decision._tag === "refused" && decision.reason === "NoProcess")
+  // Its step was gone when it came, or ended before it took it.
+  const late = outcome?._tag === "untouched";
+  if (held && (late || (decision._tag === "refused" && decision.reason === "NoProcess")))
     return `${held.step} ended. ${answers ? "Your notes weren't sent" : "Not sent: " + held.words}.`;
-  if (outcome ? outcome._tag !== "refused" : decision._tag === "accepted") return;
+  if (outcome ? !late && outcome._tag !== "refused" : decision._tag === "accepted") return;
   const row = Option.getOrUndefined(tx.get("os/refusals", keyOf(send)));
   const mail =
     decision._tag === "accepted" ? tx.get(decision.stream, decision.entry) : Option.none();
   const { origin } = Option.getOrUndefined(mail)?.metadata ?? {};
   const mark = held ?? (Schema.is(Origin)(origin) ? origin : undefined);
+  // The job was over before it took the answer. The words are the line, which starts with the job's name.
+  const answer = mark?.by === "answer" ? mark.words : undefined;
+  if (late) return answer && answer.split(" ")[0] + " ended. Your notes weren't sent.";
   // An answer that was refused before its script took it leaves its question open.
-  const line = Schema.is(Waits)(row?.body) ? row.body.line : mark?.by === "answer" && mark.words;
+  const line = Schema.is(Waits)(row?.body) ? row.body.line : answer;
   const tab = mayAnswer(senders) ? " Press Tab to answer it." : "";
   return line ? line + " waits for an answer." + tab + " Nothing was sent." : undefined;
 }

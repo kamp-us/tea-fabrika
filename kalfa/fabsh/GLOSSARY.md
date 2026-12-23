@@ -65,6 +65,11 @@ It catches up on matching events saved from the moment the project saves the lin
 an explicit request. A removed edge never returns.
 _Avoid_: pipe, wire, rule, handler
 
+**Open line**:
+A **line** of a **script** that names a **role** nobody has filled yet: its **program** is not known until a job starts.
+A script that calls this one can fill the role with a step of its own. Then the line is open no more.
+_Avoid_: unbound edge, dangling route
+
 **Cap**:
 How many times an edge may fire, written `max 3`, which counts for the whole flow. Every automatic loop has one.
 A used-up cap stays used up, even after an answer. Only `per` refills it. `per @reviewer: changes` names the
@@ -73,7 +78,7 @@ _Avoid_: limit, retry count, budget, quota
 
 **Worst case**:
 The most automatic rounds a flow can take before the next question or ending, printed in one line when the flow
-starts. It is `unknown` unless whatever refills a cap must itself stop or ask.
+starts. It is `unknown` unless whatever refills a cap must itself stop or ask, and while the script has an **open line**.
 _Avoid_: budget, estimate, cost
 
 **Budget**:
@@ -122,8 +127,9 @@ _Avoid_: member, which is who joined a room (Rooms); subject, which holds a rela
 
 **Name**:
 A label people type for an **actor** in a **flow** or at the top. A **room** scopes no actor names. A **step** may
-leave out `as`, starting an unnamed **process** that `@` cannot reach. A direct send or **edge** looks up the name
-once, when the **line** is read, and keeps the process's **id**.
+leave out `as`, starting an unnamed **process** that `@` cannot reach. A name means a step of the flow first, then the
+asker's own agent, then a name at the top. A direct send, an **edge** or an argument looks up the name once, when the
+**line** is read, and keeps the process's **id**.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
@@ -204,8 +210,9 @@ with the merged commit (Source control).
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-`ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit` are the seven words no **program** can take as
-its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `disconnect` and `exit` are the eight words no **program** can take
+as its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`disconnect` is the one that changes that flow.
 _Avoid_: builtin, command, keyword
 
 **Process control**:
@@ -213,6 +220,10 @@ A **fabsh word** that acts on a named **process**, as in `pause @t7`, `resume @t
 `pause @nightly` holds new work in the **schedule** and its **children**, while the **typed input** `@nightly pause`
 holds only future starts.
 _Avoid_: typed input, step
+
+**Disconnect**:
+To remove a connection, an **edge** a person typed at a **prompt**, so it sends nothing more.
+_Avoid_: stop, delete, unlink, unsubscribe
 
 **Summon**:
 Starting a process and handing it to the root program, so it outlives the flow that summoned it. `stop` or `kill`

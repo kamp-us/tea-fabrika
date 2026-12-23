@@ -1,4 +1,3 @@
-import type { ScriptFile } from "@kalfa/fabsh";
 import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
@@ -39,6 +38,7 @@ import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { command, request } from "./Pause.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
+import { installation } from "./Versions.ts";
 
 export const blank = {
   args: {},
@@ -103,6 +103,8 @@ interface Asks {
   readonly twice?: Effect.Effect<void> | "together";
   /** What the leaf's program writes around its request, in its tool when it asks in one. */
   readonly around?: (one: Effect.Effect<number>) => Effect.Effect<number>;
+  /** How old an answer the leaf takes at most: a fixed age, or what its argument `every` gave. */
+  readonly age?: NonNullable<Program.Operation["age"]>;
 }
 
 interface Options {
@@ -144,14 +146,10 @@ interface Options {
   readonly afterHandoff?: (process: string, tool: string) => Effect.Effect<void>;
   /** Runs once a fact of the process with this name is saved, such as `started`, before whoever waits for it hears. */
   readonly afterFact?: (name: string, type: string) => Effect.Effect<void>;
-  /**
-   * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
-   * script uses itself: the pack's own listener, the project's, an older version of it, or one of the extra programs by its place.
-   */
+  /** Scripts to install in place of `outer` and `inner`, and the one to launch. */
   readonly scripts?: {
     readonly root: string;
     readonly files: Readonly<Record<string, string>>;
-    readonly actors?: Readonly<Record<string, "step" | "project" | "older" | number>>;
   };
   /** More native programs in the job's pack. */
   readonly natives?: ReadonlyArray<ReturnType<typeof native>>;
@@ -196,7 +194,7 @@ interface Outage {
 
 type Plan = Effect.Success<ReturnType<typeof Script.prepare>>;
 /** A plan and every script it imports, however deep. */
-const scriptsIn = (plan: Plan): Plan[] => [
+export const scriptsIn = (plan: Plan): Plan[] => [
   plan,
   ...[...plan.imports.values()].flatMap((item) => ("spec" in item ? scriptsIn(item) : [])),
 ];
@@ -216,7 +214,8 @@ export const world = Effect.fnUntraced(function* (
   const over = new Set<string>();
   /** What each call answered its leaf, in order: the number of the call that reached a provider. */
   const answers: unknown[] = [];
-  const { way = "call", before = () => Effect.void, twice, around } = options.asks ?? {};
+  const { way = "call", before = () => Effect.void, twice, around, age } = options.asks ?? {};
+  const contract = age ? { ...watch, age } : watch;
   /** How each failed provider call ended for its leaf: the tag of its failure or defect. */
   const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
@@ -242,8 +241,9 @@ export const world = Effect.fnUntraced(function* (
   const asking = State.make("asking", { schema: Schema.Int, defaultValue: () => 0 });
   const push = Program.make("push", {
     ...blank,
+    args: age ? { every: Schema.optionalKey(Schema.Duration) } : {},
     inputs: { ...go, done: later.answer.annotate({ actions: [] }) },
-    needs: [{ service: Watch, contract: watch }] as const,
+    needs: [{ service: Watch, contract }] as const,
   });
   const asks = Effect.fnUntraced(function* (n: number, one: Effect.Effect<unknown, any, any>) {
     yield* before(n);
@@ -251,7 +251,7 @@ export const world = Effect.fnUntraced(function* (
     yield* one;
     if (twice) yield* Effect.andThen(twice, one);
   });
-  const { files, root: top, actors: named = {} } = options.scripts ?? nested;
+  const { files, root: top } = options.scripts ?? nested;
   const { pack, ...source } = yield* install(draw, [
     ...Object.entries(files).map(([name, text]) => script(name, text)),
     native("listener", {
@@ -309,25 +309,7 @@ export const world = Effect.fnUntraced(function* (
       implementation: Program.implement(idle, { inputs: { probe: () => Effect.void } }),
     }),
   );
-  const step = yield* pack.inspect(root, "listener").pipe(
-    Effect.flatMap((selected) => pack.resolve(selected)),
-    Effect.provideService(Tree, tree),
-  );
-  const providers = {
-    step: { registration: step.name, version: step.version, room, declaration: step.declaration },
-    project: { registration: "svc-listener", version: version(7), room, declaration: serving },
-    older: { registration: "svc-listener", version: version(6), room, declaration: serving },
-  };
-  const actors: ScriptFile["actors"] = new Map(
-    Object.entries(named).map(([role, kind]) => {
-      if (typeof kind === "string") return [role, providers[kind]];
-      const [registration, declaration] = options.extra!.declared![kind]!;
-      return [role, { registration, version: version(9 + kind), room, declaration }];
-    }),
-  );
-  const plan = yield* Script.prepare(pack, root, top, actors).pipe(
-    Effect.provideService(Tree, tree),
-  );
+  const plan = yield* Script.prepare(pack, root, top).pipe(Effect.provideService(Tree, tree));
   const known: ReadonlyArray<readonly [string, Program.Declaration, string]> = [
     ["svc-listener", serving, version(7)],
     ["svc-other", idle, version(8)],
@@ -363,10 +345,13 @@ export const world = Effect.fnUntraced(function* (
   );
   /** The versions this host knows nothing about. */
   const unknown = new Set<string>();
+  // A real host knows the steps of its packs too.
+  const { candidates } = installation(plan.programs, plan.versions);
   const declarations = (program: string, at: string) =>
     unknown.has(at)
       ? undefined
-      : known.find(([name, , version]) => name === program && version === at)?.[1];
+      : (known.find(([name, , version]) => name === program && version === at)?.[1] ??
+        candidates(program, at)[0]?.declaration);
   /** The client a host has for one provider, as a stand-in: it records each call that reaches its provider, and answers its number. */
   const client = (
     to: { readonly name: string; readonly id: string },
@@ -524,7 +509,7 @@ export const world = Effect.fnUntraced(function* (
         uses.flatMap((use) => ("need" in use ? [use.need] : [])),
       ),
       // Last, so it wins: the contract object its author wrote, for a program of a test that needs the same service.
-      { service: Watch, contract: watch },
+      { service: Watch, contract },
     ],
     services: options.own
       ? Context.make(Watch, {

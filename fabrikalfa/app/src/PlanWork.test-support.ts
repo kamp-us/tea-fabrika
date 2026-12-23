@@ -3,20 +3,21 @@
 import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
 import * as work from "@kalfa/fabrika/work/plan_work";
 import { Reserve, reserve } from "@kalfa/fabrika/work/reserve";
-import { Ledger, Revision } from "@kalfa/ledger";
+import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { Program, Tool } from "@kalfa/program";
-import { Context, Effect, Option, Schema, Stream } from "effect";
-import { TestClock } from "effect/testing";
+import { Context, Effect, Schema } from "effect";
 
 import { computer, database, mounted, place, project } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
+import { nameScribe, publishedOn, questionOn } from "./Published.test-support.ts";
 
 const brief = Schema.decodeUnknownSync(work.declaration.events.ready.fields.brief)({
   ticket: 7,
   revision: 1,
+  author: { _tag: "human", id: "a" },
   title: "Help link",
   titleVersion: 1,
   body: "",
@@ -45,25 +46,6 @@ const question = {
     { name: "outside", means: "The chat provider's page." },
   ],
 };
-
-const Event = Schema.Struct({ name: Schema.String, data: Schema.Json });
-const Row = Schema.Struct({
-  record: Schema.Struct({
-    msg: Schema.Struct({
-      _tag: Schema.Literal("step_ok"),
-      // A script keeps each of its events beside whom it speaks for.
-      value: Schema.Struct({
-        events: Schema.Array(Schema.Union([Event, Schema.Struct({ event: Event })])),
-      }),
-    }),
-  }),
-});
-const events = (body: unknown) =>
-  Option.match(Schema.decodeUnknownOption(Row)(body), {
-    onNone: () => [],
-    onSome: ({ record }) =>
-      record.msg.value.events.map((saved) => ("event" in saved ? saved.event : saved)),
-  });
 
 export const scene = Effect.fnUntraced(function* (
   path: string,
@@ -140,7 +122,10 @@ export const scene = Effect.fnUntraced(function* (
     { file: path, computer, programs: planning.programs, versions: planning.versions, senders },
     (host) => {
       trusted = host;
-      return Effect.as(readBy.pipe(Effect.provideService(Ledger, host.ledger)), services(host));
+      return Effect.as(
+        readBy.pipe(Effect.provideService(Ledger, host.ledger)),
+        Context.add(services(host), Tree, tree),
+      );
     },
   ).pipe(Effect.provideService(Tree, tree));
   const door = SendDoor.bound(project, place, senders);
@@ -154,21 +139,16 @@ export const scene = Effect.fnUntraced(function* (
       })
       .prompt("/public"),
   );
-  const type = (line: string, id?: string) =>
-    live(prompt.line(line, id === undefined ? undefined : Program.DeliveryId.make(id)));
+  const type = (line: string, id?: string, question?: string) =>
+    live(
+      prompt.submit(
+        { source: line, ...(question && { question }) },
+        id === undefined ? undefined : Program.DeliveryId.make(id),
+      ),
+    );
+  const asks = questionOn((line) => live(prompt.look({ source: line })));
   const { ledger } = trusted!;
-  /** Each event of this name that the job's processes published, once there are `count`. A script looks for its steps' news every ten seconds. */
-  const published = Effect.fnUntraced(function* (event: string, count = 1) {
-    for (let n = 0; n < 60; n++) {
-      const found: Schema.Json[] = [];
-      for (const stream of yield* Stream.runCollect(ledger.streams("journal/")))
-        for (const { body } of yield* Stream.runCollect(ledger.read(stream, Revision.make(0))))
-          for (const { name, data } of events(body)) if (name === event) found.push(data);
-      if (found.length >= count) return found;
-      yield* TestClock.adjust("10 seconds");
-      yield* TestClock.withLive(Effect.sleep("20 millis"));
-    }
-    return yield* Effect.die("no " + event);
-  });
-  return { type, asked, chosen, published, plan };
+  yield* nameScribe(type, ledger);
+  const published = publishedOn(ledger);
+  return { type, asks, asked, chosen, published, plan };
 });

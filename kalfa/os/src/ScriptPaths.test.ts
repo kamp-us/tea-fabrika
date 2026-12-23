@@ -1,9 +1,11 @@
 import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Exit, Result, Schema, Stream } from "effect";
 
+import { type To, world } from "./BorrowedLines.test-support.ts";
 import { Script, Tree } from "./index.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
+import { decisions } from "./RoomFlow.test-support.ts";
 import { saves, send, setup } from "./ScriptOrder.test-support.ts";
 import { draws, depth } from "./Tree.test-support.ts";
 
@@ -75,57 +77,83 @@ inner as child
   depth,
 );
 
+// Plant: take the check of a start's loops out, at the prompt or in the room.
 it.effect.prop(
   "F5 launch joins sibling routes by borrowed id before initialization",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const log: string[] = [];
-      const roles = ["a", "b", "c", "d"].map((n) => n + draw.id);
-      const [a, b, c, d] = roles;
+      const [a, b, c, d] = ["a", "b", "c", "d"].map((n) => n + draw.id);
       const connect = (from: string, to: string) => `use @${from}
 use @${to}
-@${from}: pushed -> @${to}.apply { notes: commit }`;
+@${from}: synced -> @${to}.synced`;
+      const f = yield* world(draw, {
+        left: connect(a!, b!),
+        right: connect(c!, d!),
+        job: "from ./tickets use note_log\nfrom . use left, right\nnote_log as first\nleft\nright",
+      });
+      const w1 = yield* f.serve("w1", "provider");
+      const w2 = yield* f.serve("w2", "provider");
+      const w3 = yield* f.serve("w3", "provider");
+      const actors = { w1, w2, w3 };
+      const line = (end: string) =>
+        `job with { ${a}: @w1, ${b}: @w2, ${c}: @w2, ${d}: @${end} } as to_${end}`;
+      expect(yield* f.type(line("w1"), actors)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "cycle" },
+      });
+      // The room asks again, also when the prompt let the line in.
+      const old = yield* f.prompt(actors, f.unchecked);
+      expect(yield* old.line(line("w1"))).toMatchObject({ _tag: "accepted" });
+      const all = (yield* decisions(f.ledger, 1)) as { result: object }[];
+      expect(all.map(({ result }) => result)).toEqual([{ _tag: "refused", reason: "invalid" }]);
+      const steps = yield* Stream.runCollect(f.ledger.streams("processes/flow/"));
+      expect([...steps]).toEqual([]);
+      // Separate processes make no loop.
+      expect(yield* f.type(line("w3"), actors)).toMatchObject({ _tag: "accepted" });
+      const next = (yield* decisions(f.ledger, 2)) as { result: { to: To } }[];
+      const job = next[1]!.result.to;
+      yield* f.child(job.id, 2);
+      yield* f.still;
+      expect(yield* f.over(job)).toBe(false);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 120_000 },
+);
+
+// Plant: let a start through whose lines on its roles nobody checked.
+it.effect.prop(
+  "F5 a start with lines on its roles never goes through before those lines were checked with the programs of its own processes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
       const { pack, tree } = yield* install(draw, [
-        ...pair(log),
-        script("left", connect(a!, b!)),
-        script("right", connect(c!, d!)),
-        script("job", "from . use record, left, right\nrecord as first\nleft\nright"),
+        ...pair([]),
+        script("inner", "use @a\n@a: pushed -> @a.apply { notes: commit }"),
+        script("lines", "use @a\n@a: pushed -> @a.apply { notes: commit }"),
+        script("calls", "from . use inner\nuse @a\ninner with { a: @a }"),
+        script("plain", "from . use record\nrecord"),
       ]);
-      const room = "public";
-      const actors = new Map(
-        roles.map((role) => [
-          role,
-          { declaration, room, registration: root + "/edit", version: version(1) },
-        ]),
-      );
-      const plan = yield* Script.prepare(pack, root, "job", actors).pipe(
-        Effect.provideService(Tree, tree),
-      );
-      const bind = (end: number) =>
-        plan.spec(
-          Process.Name.make("job"),
-          room,
-          {},
-          roles.map((role, i) => {
-            const id = [1, 2, 2, end][i]!;
-            return {
-              role,
-              room,
-              name: Process.Name.make("worker" + id),
-              computer: Process.Place.make("local"),
-              id: Process.Id.make("00000000-0000-4000-8000-" + String(id).padStart(12, "0")),
-            };
-          }),
-        );
-      const code = (end: number) => {
-        const answer = bind(end);
-        return Result.isFailure(answer) ? answer.failure.code : "opens";
+      const lent = {
+        role: "a",
+        room: "public",
+        name: Process.Name.make("worker"),
+        computer: Process.Place.make("local"),
+        id: Process.Id.make("00000000-0000-4000-8000-000000000001"),
       };
-      // Separate processes make no loop. What stops this start is the arrow in a called script, which the runner cannot deliver.
-      expect(code(3)).toBe("unsupported");
-      expect(code(1)).toBe("cycle");
-      expect(log).toEqual([]);
+      for (const name of ["lines", "calls", "plain"]) {
+        const { spec } = yield* Script.prepare(pack, root, name).pipe(
+          Effect.provideService(Tree, tree),
+        );
+        const given = name === "plain" ? [] : [lent];
+        const asked = (judged: boolean) =>
+          Effect.sync(() => spec(Process.Name.make("job"), "public", {}, given, [], judged)).pipe(
+            Effect.flatMap(Effect.fromResult),
+            Effect.exit,
+            Effect.map(Exit.isSuccess),
+          );
+        expect(yield* asked(true), name).toBe(true);
+        expect(yield* asked(false), name).toBe(name === "plain");
+      }
     }).pipe(Effect.scoped),
   depth,
 );
@@ -196,7 +224,7 @@ it.effect.prop(
       expect(saves(yield* f.ready("stable")).at(-1)?.state).toMatchObject({
         questions,
         counts: [{ line: 0, remaining: 0 }],
-        held: [{ message: { _tag: "check" }, origin: { words: "right passed" } }],
+        held: [{ message: { _tag: "check" }, metadata: { origin: { words: "right passed" } } }],
       });
       // The question takes only its saved answer, so the typed line is set aside.
       expect(yield* f.inbox(2)).toHaveLength(count);
@@ -224,10 +252,9 @@ it.effect.prop(
       expect(yield* f.inbox(2)).toHaveLength(count);
       yield* f.publish(1, "finish", value, 1, "cancel");
       yield* f.submit("close");
-      expect(saves(yield* f.ready("close")).at(-1)?.state).toMatchObject({
-        questions: [],
-        held: [],
-      });
+      const last = saves(yield* f.ready("close")).at(-1)?.state;
+      expect(last).toMatchObject({ questions: [] });
+      expect(last).not.toHaveProperty("held");
       expect(yield* f.inbox(2)).toHaveLength(count);
     }).pipe(Effect.scoped),
   depth,

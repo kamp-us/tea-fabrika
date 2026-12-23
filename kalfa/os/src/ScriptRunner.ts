@@ -1,5 +1,11 @@
 import "#source-snapshot";
-import { type checkGiven, type OperationUse, tooRare, type Traced } from "@kalfa/fabsh";
+import {
+  type checkGiven,
+  type OperationUse,
+  rolesNeeded,
+  tooRare,
+  type Traced,
+} from "@kalfa/fabsh";
 import * as Identity from "@kalfa/identity/ledger";
 import { TreeRefused } from "@kalfa/kernel";
 import {
@@ -32,6 +38,7 @@ import {
   AgeRefused,
   BindingExpired,
   BindingRecheck,
+  BindingLost,
   BindingRefused,
   BindingWait,
   type Borrowed,
@@ -45,10 +52,24 @@ import {
   ownerOf,
   type RefusedCause,
   resolve,
+  suits,
   type Resolved,
   type Shape,
   sliceFor,
 } from "./Bindings.ts";
+import {
+  behind,
+  byPerson,
+  borrows,
+  endsOf,
+  heard,
+  joined,
+  listen,
+  type Reading,
+  rolesIn,
+  scriptLines,
+  slotsOf,
+} from "./BorrowedLines.ts";
 import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
 import {
   choose,
@@ -116,7 +137,7 @@ export const Launch = Schema.Struct({
     }),
   ),
   borrowed: BorrowedList,
-  /** The roles whose program the start line's `with` chose, also when it is the project's. Their operations were checked at the start. */
+  /** The roles an explicit `with` chose. Earlier launches have it, so they still open. Every role is resolved the same way now. */
   chosen: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 });
 /** A runner's wait for a provider to come back, and what is left of an earlier one. */
@@ -197,6 +218,8 @@ export interface Child {
   readonly choice?: typeof Choice.Type;
   readonly registration: string;
   readonly declaration: Program.Declaration;
+  /** What the program is given, for whoever reads what it shows. */
+  readonly given?: () => Context.Context<never>;
   /** A nested script's uses, so its caller can give it only the roles it leaves outstanding. */
   readonly uses?: ReadonlyArray<Traced>;
   readonly nested?: (
@@ -204,6 +227,8 @@ export interface Child {
     room: string,
     args: unknown,
     borrowed: readonly Borrowed[],
+    chosen?: readonly string[],
+    judged?: boolean,
   ) => Result.Result<{ args: typeof Launch.Type }, unknown>;
 }
 
@@ -221,6 +246,8 @@ export class ScriptHost extends Context.Service<
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
     readonly resolveChild?: (child: Child) => Child;
+    /** What this host knows of a saved process, also of one a script did not start. */
+    readonly reading: Reading;
     /** Whether whoever is behind this may use the room, as this transaction reads it. */
     readonly permits: (tx: Transaction, input: Program.Metadata, room: string) => boolean;
     /** The same, in a transaction of its own. */
@@ -240,20 +267,24 @@ export class ScriptHost extends Context.Service<
     ) => Effect.Effect<void, never, Scope.Scope>;
     /** This job has ended, and so does its watch. */
     readonly unwatch: (id: Id) => Effect.Effect<void>;
+    /** `lender` is the script's own name, for a send to a process that it did not start itself. */
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
+      lender?: typeof Process.Name.Type,
     ) => Effect.Effect<void>;
   }
 >()("@kalfa/os/ScriptHost") {}
 
 export const wake = { _tag: "@wake" } as const;
+/** The same for a program that declares its inputs by name. */
+export const namedWake = { ...wake, data: {} } as const;
 /**
  * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
  * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
  */
 export const startMessage = (script: boolean, { inputs }: Program.Declaration) =>
-  script ? wake : Object.hasOwn(inputs, wake._tag) ? { ...wake, data: {} } : undefined;
+  script ? wake : Object.hasOwn(inputs, wake._tag) ? namedWake : undefined;
 /** Whether the start message is all a program takes. With nobody behind its start, it could never do anything. */
 export const onlyStarts = ({ inputs }: Program.Declaration) =>
   Object.keys(inputs).join() === wake._tag;
@@ -272,7 +303,7 @@ const checkedInput = (contract: Inspected) =>
       );
     }),
   );
-/** Who answers a role's defaults: the process that holds the role, and the program and version its script was checked with. */
+/** Who answers a role's defaults: the process that holds the role, and the program and version this launch chose. */
 type Answerer = Pick<Asked, "to" | "program" | "version">;
 interface Served {
   readonly use: OperationUse;
@@ -294,17 +325,32 @@ type Verdict =
       readonly cause: RefusedCause | "access";
     };
 
-/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. A nested script's caller chose its programs. */
+/**
+ * Resolve every role this launch's uses leave to its caller. The right to use a process that a line names, here or in a script it calls, comes
+ * first, also when that one is away or over: without it the script does the same for all of them, and tells nothing of a room its person may
+ * not use. A replacement that serves them is ready. Every program is the one the launch saved.
+ */
 const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
   declarations: Declarations,
-  nested: boolean,
+  lined: ReadonlyMap<string, unknown>,
+  { ends }: Lent,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
-  const open = uses.filter((u) => u.choice._tag === "outstanding");
+  for (const one of launch.borrowed) {
+    // Another step of the enclosing script runs in the script's own room.
+    const lent = one._tag === "process" && lined.has(one.role) ? one.to : undefined;
+    if (lent && !(yield* host.verify(metadata, lent.room)))
+      return { _tag: "refused", role: one.role, cause: "access" } satisfies Verdict;
+  }
+  const over = new Set(ends.filter(isOver).map(({ role }) => role));
+  // A line stays on the process it was given. When that one is over, no other can stand in for it, so there is nothing to wait for.
+  const open = uses.filter(
+    (u) => u.choice._tag === "outstanding" && ("need" in u || !over.has(u.role)),
+  );
   const asking = new Map<string, Omit<Answerer, "to">>();
   const answerers = new Map<string, Answerer>();
   const served: Served[] = [];
@@ -313,7 +359,10 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation. Nobody chose it, so its calls go to the host's own service.
       if (!entry && "need" in use) return [];
-      const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
+      // No version of another program can come back for the job, so it ends and does not wait.
+      if (!("need" in use) && !suits(tx, entry, open, declarations))
+        return [{ _tag: "refused", role: use.role, cause: "program" }];
+      const asked = chosen(tx, entry, use);
       const { program, version } = "need" in asked ? {} : asked.requirement;
       if ("defaults" in use && program !== undefined && version !== undefined)
         asking.set(use.role, { program, version: ProgramVersion.make(version) });
@@ -336,7 +385,7 @@ const check = Effect.fnUntraced(function* (
       opening = false;
       continue;
     }
-    if (!(yield* host.verify(metadata, answer.to.room)))
+    if (!lined.has(answer.role) && !(yield* host.verify(metadata, answer.to.room)))
       return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
     if (answer.use) served.push({ use: answer.use, shortest: answer.shortest });
     const from = asking.get(answer.role);
@@ -355,8 +404,8 @@ const check = Effect.fnUntraced(function* (
 type Services = (
   launch: typeof Launch.Type,
   metadata: Program.Metadata,
-  nested: boolean,
   started: boolean,
+  lent: Lent,
 ) => Effect.Effect<Verdict, Failure | Refusal, ScriptHost | Process>;
 
 /** How old an answer a step takes at most: fixed, or what its argument was given. None when it says nothing, or waits for a default. */
@@ -403,7 +452,9 @@ const activate = Effect.fnUntraced(function* (
     const { args, bindings } = step;
     const borrowed = sliceFor(child.uses ?? [], bindings, shape, id, launch.borrowed);
     const nested = child.nested
-      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed)).pipe(Effect.orDie)
+      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed, [], true)).pipe(
+          Effect.orDie,
+        )
       : undefined;
     const values = nested?.args ?? (Object.keys(child.declaration.args).length ? args : undefined);
     const base = { name, program: child.program, room: launch.room, version: child.version };
@@ -445,13 +496,119 @@ function continuing(prior: Saved): Saved {
   return { ...kept, actions: [] };
 }
 
+type Lent = ReturnType<typeof endsOf> & {
+  /** The lines of the script, read with this job's own processes. See `scriptLines`. */
+  readonly lines: ReturnType<typeof scriptLines>;
+};
+/** The borrowed processes a job has lines on, as they are now. A job without such a line reads nothing for it. */
+const lentTo = (
+  { ledger, reading }: ScriptHost["Service"],
+  job: Id,
+  contract: Inspected,
+  { borrowed }: typeof Launch.Type,
+  started: boolean,
+): Effect.Effect<Lent, Failure | Refusal> =>
+  // A script checks the lines of those it calls before its first step starts. After that they read their own.
+  rolesIn(contract.paths).length || (!started && borrows(contract.paths))
+    ? ledger.transaction((tx) => ({
+        ...endsOf(tx, reading, job, contract, borrowed),
+        lines: scriptLines(tx, reading, contract, borrowed),
+      }))
+    : Effect.succeed({ since: 0, ends: [], lines: Result.succeed(contract) });
+/** Those lines when a turn can go by them. */
+const readable = ({ lines }: Lent) =>
+  lines && Result.isSuccess(lines) ? lines.success : undefined;
+/** Whether a borrowed process ended for good. */
+const isOver = ({ standing }: Lent["ends"][number]) => standing === "gone" || standing === "lost";
+const roleAt = ({ slots, paths }: Inspected, slot: number) =>
+  paths.roles[slot - slots.length]!.alias.text;
+/** The words of a borrowed process that a line of the script hears, under any of its roles. */
+const heardFrom = (contract: Inspected, children: Saved["children"], { ends }: Lent, id: Id) => {
+  const slots = slotsOf(contract, children, ends);
+  const slot = slots.findIndex((to) => to?.id === id);
+  const { routes } = joined(contract, slots);
+  const words = routes.flatMap(({ source, event }) => (source === slot ? [event] : []));
+  return { role: roleAt(contract, slot), words };
+};
+/** What the last word of a borrowed process means to the script: under which role it was, why it is over, and whether a line hears that word. */
+const lastWord = (
+  contract: Inspected,
+  children: Saved["children"],
+  lent: Lent,
+  { source, event }: Pick<Occurrence, "source" | "event">,
+) => {
+  const { role, words } = heardFrom(contract, children, lent, source);
+  const ended = ProcessLedger.Event.guards.ended(event);
+  const name = ended ? "ended" : event.name;
+  return { role, reason: ended ? event.reason._tag : name, heard: words.includes(name) };
+};
+/** Every word that can be a program's last. */
+const lastWords = (program: Program.Any | undefined) => [
+  "ended",
+  ...Object.entries((program && Program.binding(program).declaration?.events) ?? {}).flatMap(
+    ([name, schema]) => (Schema.resolveAnnotations(schema)?.final === true ? [name] : []),
+  ),
+];
+/**
+ * A borrowed process that this turn cannot go on without: what it said last cannot be read, or it was over before the script's first turn and
+ * no line hears that. A script that has started first handles what the process still said.
+ */
+const missed = Effect.fnUntraced(function* (
+  { ledger, reading }: ScriptHost["Service"],
+  contract: Inspected,
+  lent: Lent,
+  started: boolean,
+) {
+  for (const end of lent.ends) {
+    if (end.standing === "lost") return { role: end.role, reason: end.standing };
+    if (end.standing !== "gone" || started) continue;
+    const source = end.to.id;
+    const { read } = yield* ledger.transaction((tx) => ({
+      read: heard(tx, reading, end, lent.since),
+    }));
+    const said = Option.getOrUndefined(yield* read)?.at(-1)?.event;
+    if (said && !ProcessLedger.Event.guards.event(said)) {
+      const last = lastWord(contract, [], lent, { source, event: said });
+      if (!last.heard) return last;
+      continue;
+    }
+    // Its last word is not known yet: a person stopped it while its host still closes it. A line for any end may be the one that hears it.
+    const { role, words } = heardFrom(contract, [], lent, source);
+    if (!lastWords(end.program).some((word) => words.includes(word)))
+      return { role, reason: "shutdown" };
+  }
+  return undefined;
+});
+/** End a script whose lines cannot run with the processes it was given, before any step starts. */
+const refuseLines = Effect.fnUntraced(function* (cause: string, explanation: string) {
+  yield* Effect.logWarning("Refused a borrowed service").pipe(
+    Effect.annotateLogs({ cause, explanation }),
+  );
+  return yield* ProcessLedger.propagate(BindingRefused);
+});
+/** Where the lines of one event send it: the slots, or -1 for a line that is no send. */
+const targets = ({ routes }: Inspected, slot: number, name: string) =>
+  routes.flatMap(({ source, event, send }) =>
+    source === slot && event === name ? [send?.slot ?? -1] : [],
+  );
+/** Whether an event of the script's own step goes to borrowed processes and nowhere else. */
+const onlyLends = (contract: Inspected, slot: number, name: string) => {
+  const all = targets(contract, slot, name);
+  return all.length > 0 && all.every((at) => at >= contract.slots.length);
+};
+const overBy = Effect.fnUntraced(function* (role: string, reason: string) {
+  yield* Effect.logWarning("A borrowed process ended").pipe(Effect.annotateLogs({ role, reason }));
+  return yield* ProcessLedger.propagate(BindingLost);
+});
+
 /** What a job has to act on now: the oldest event it has not handled, else its next review, or what keeps it from knowing. Only reads. */
 const search = Effect.fnUntraced(function* (
   host: ScriptHost["Service"],
-  { name, id }: Job,
+  { name, id, room }: Omit<To, "computer">,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
+  { since, ends }: Lent,
 ) {
   const waiting = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
     ({ _tag: "waiting", source, reason }) as const;
@@ -465,46 +622,100 @@ const search = Effect.fnUntraced(function* (
     if (Option.isNone(found)) return waiting(id, "request");
     before = found.value;
   }
-  const reads = yield* host.ledger.transaction((tx) =>
-    state.children.map(({ name, id: source }, i) => {
-      const { version, program } = steps[i]!;
-      return ProcessLedger.publications(
-        tx,
-        { name, id: source, owner: id, version, program },
-        before,
-      );
+  // Two roles can be one process, whose events are read once.
+  const lent = [...new Map(ends.map((end) => [end.to.id, end])).values()];
+  const reads = yield* host.ledger.transaction((tx) => [
+    ...state.children.map(({ name, id: source }, i) => {
+      const step = steps[i]!;
+      const { version, program, given } = host.resolveChild?.(step) ?? step;
+      const from = {
+        name,
+        id: source,
+        owner: id,
+        version,
+        program,
+        ...(given && { given: given() }),
+      };
+      const read = ProcessLedger.publications(tx, from, before);
+      return {
+        source,
+        read: Effect.map(
+          read,
+          Option.map(({ events }) => events),
+        ),
+      };
     }),
-  );
+    ...lent.map((end) => ({
+      source: end.to.id,
+      read: heard(tx, host.reading, end, since, before),
+    })),
+  ]);
   const events: Occurrence[] = [];
-  for (const [i, read] of reads.entries()) {
+  for (const { source, read } of reads) {
     const result = yield* read;
-    if (Option.isNone(result)) return waiting(state.children[i]!.id, "unverified");
-    events.push(...result.value.events);
+    if (Option.isNone(result)) return waiting(source, "unverified");
+    events.push(...result.value);
   }
   const event = oldestUnhandled(events, state.progress);
   if (event) {
-    const slot = state.children.findIndex((c) => c.id === event.source);
-    if (
-      !ProcessLedger.Event.guards.ended(event.event) &&
-      !(yield* host.verify(event.metadata, state.children[slot]!.room))
-    )
-      return waiting(event.source, "access");
-    return { _tag: "event", event, slot } as const;
+    const slot = slotsOf(contract, state.children, ends).findIndex((to) => to?.id === event.source);
+    const over = ProcessLedger.Event.guards.ended(event.event);
+    if (slot < state.children.length) {
+      // Nobody could ever have it sent to another's process. A line to one of the script's own steps waits.
+      if (!byPerson(event.metadata) && !over && onlyLends(contract, slot, event.event.name))
+        return { _tag: "event", event, slot, metadata: "nobody" } as const;
+      if (!over && !(yield* host.verify(event.metadata, state.children[slot]!.room)))
+        return waiting(event.source, "access");
+      const metadata = over ? state.activation : event.metadata;
+      return { _tag: "event", event, slot, metadata } as const;
+    }
+    const metadata = behind(event, state);
+    const may = yield* host.ledger.transaction((tx) => ({
+      script: host.permits(tx, state.activation, room),
+      all: !!metadata && host.permits(tx, metadata, room),
+    }));
+    // The script's own person may get access back. Somebody else's word does not hold the script for that.
+    if (!may.script) return waiting(event.source, "access");
+    const behindIt = !metadata ? "nobody" : may.all ? metadata : "denied";
+    return { _tag: "event", event, slot, metadata: behindIt } as const;
   }
   if (request) return { _tag: "review", action: request.action, later } as const;
   return { _tag: "nothing" } as const;
 });
 
 const hear = Effect.fnUntraced(function* (
-  job: Job,
+  job: Omit<To, "computer">,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
+  lent: Lent,
 ) {
-  const found = yield* search(yield* ScriptHost, job, state, contract, steps);
+  const found = yield* search(yield* ScriptHost, job, state, contract, steps, lent);
   switch (found._tag) {
-    case "event":
-      return yield* choose(job.id, state, contract, found.event, found.slot);
+    case "event": {
+      const { event, slot, metadata } = found;
+      const slots = slotsOf(contract, state.children, lent.ends);
+      const lines = joined(contract, slots);
+      const { event: said } = event;
+      // The last word of a borrowed process. If no line takes it, the script has nobody left to work with.
+      if (slot >= state.children.length && !ProcessLedger.Event.guards.event(said)) {
+        const { role, reason, heard } = lastWord(contract, state.children, lent, event);
+        if (!heard || typeof metadata === "string") return yield* overBy(role, reason);
+      }
+      if (typeof metadata === "string" && !ProcessLedger.Event.guards.ended(said)) {
+        const role = [slot, ...targets(contract, slot, said.name)].find(
+          (at) => at >= contract.slots.length,
+        )!;
+        yield* Effect.logWarning("A word was passed over").pipe(
+          Effect.annotateLogs({
+            role: roleAt(contract, role),
+            event: said.name,
+            reason: metadata,
+          }),
+        );
+      }
+      return yield* choose(job.id, state, lines, event, slot, slots, metadata);
+    }
     case "review":
       return yield* save({ ...state, actions: [found.action], reviews: found.later }, "again");
     case "waiting": {
@@ -583,9 +794,12 @@ const committed = (
     const id = yield* ProcessLedger.Recipient;
     if (!id) return yield* Effect.die(new Error("unregistered flow"));
     const host = yield* ScriptHost;
-    for (const action of state.actions) yield* host.dispatch(id, action);
-    if (state.answer) return yield* host.unwatch(id);
     const { name, room } = launch;
+    for (const action of state.actions) {
+      const own = state.children.some((child) => child.id === action.to.id);
+      yield* own ? host.dispatch(id, action) : host.dispatch(id, action, name);
+    }
+    if (state.answer) return yield* host.unwatch(id);
     const to = { name, id, room, computer: host.place };
     const { activation, timer } = state;
     // The wait for a service has checks of its own.
@@ -593,8 +807,10 @@ const committed = (
     if (blocked?.waiting) return yield* host.watch(to, activation);
     // The guard skips a timer whose sender lost access, and it never comes again. So a job is watched beside its timer too.
     const turn = state.turn ?? Program.DeliveryId.make("timer:" + (timer ?? id));
+    const lentNow = lentTo(host, id, contract, launch, true);
+    const { ends } = yield* lentNow.pipe(Effect.orDie);
     const streams = [
-      ...state.children.flatMap((c) => [
+      ...[...state.children, ...ends.map(({ to }) => to)].flatMap((c) => [
         ProcessLedger.streamOf(c.name),
         "journal/" + c.name + "#" + c.id,
       ]),
@@ -617,17 +833,17 @@ const committed = (
         if (ended || shut(valid.failure)) return { blocked: "access " + id };
         return { id: local("news-over", turn) };
       }
-      const nested = yield* host.ledger.transaction((tx) => {
-        const { original } = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
-        return !!original && rootOf(tx, original) !== undefined;
-      });
-      const verdict = yield* services(taken, activation, nested, true);
+      const lent = yield* lentNow;
+      const verdict = yield* services(taken, activation, true, lent);
       if (verdict._tag === "refused" && verdict.cause === "access")
         return { blocked: "access " + verdict.role };
-      if (verdict._tag !== "ready") return { id: local("news-service", turn) };
+      const lines = readable(lent);
+      if (lines && (yield* missed(host, lines, lent, true)))
+        return { id: local("news-over", turn) };
+      if (!lines || verdict._tag !== "ready") return { id: local("news-service", turn) };
       // A turn that could not read left an input held back.
       if (blocked?.held.length) return { id: local("news-held", turn) };
-      const found = yield* search(host, to, continuing(state), contract, steps);
+      const found = yield* search(host, to, continuing(state), lines, steps, lent);
       if (found._tag === "nothing") return "nothing" as const;
       if (found._tag === "waiting") return { blocked: found.reason + " " + found.source };
       if (found._tag === "review") return { id: local("news-review", turn) };
@@ -647,7 +863,6 @@ export function runner(
   contract: Inspected,
   steps: readonly Child[],
   validate: Validate,
-  declarations: Declarations = () => undefined,
 ) {
   const shape = shapeOf(contract, steps);
   /** Whether an answer from the ledger is one its argument takes. */
@@ -659,14 +874,15 @@ export function runner(
     return (answer: Schema.Json) => Result.isSuccess(decode(answer));
   };
   /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
-  const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started) {
+  const services: Services = Effect.fnUntraced(function* (launch, metadata, started, lent) {
     const known = yield* KnownPrograms;
     return yield* check(
       launch,
       started ? contract.uses.filter((use) => !("once" in use)) : contract.uses,
       metadata,
-      (program, at) => declarations(program, at) ?? known(program, at),
-      nested,
+      known,
+      rolesNeeded(contract.paths),
+      lent,
     );
   });
   const send = committed(contract, steps, validate, services);
@@ -794,19 +1010,31 @@ export function runner(
             held = blocked?.held ?? [];
             return yield* without();
           });
-          const verdict = yield* services(launch, metadata, holder.root !== undefined, !!prior);
+          const lent = yield* lentTo(host, id, contract, args, !!prior);
+          const verdict = yield* services(launch, metadata, !!prior, lent);
+          // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
+          if (verdict._tag === "refused" && verdict.cause === "access")
+            return yield* denied(missing.find((asked) => asked.role === verdict.role)?.arg);
+          if (lent.lines && Result.isFailure(lent.lines)) {
+            const { code: cause, explanation } = lent.lines.failure;
+            return yield* refuseLines(cause, explanation);
+          }
+          const lines = readable(lent);
+          const lost = lent.ends.find(({ standing }) => standing === "lost");
+          const gone = lines
+            ? yield* missed(host, lines, lent, !!prior)
+            : lost && { role: lost.role, reason: "lost" };
+          if (gone) return yield* overBy(gone.role, gone.reason);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
-            // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
-            if (cause === "access")
-              return yield* denied(missing.find((asked) => asked.role === role)?.arg);
             yield* Effect.logWarning("Refused a borrowed service").pipe(
               Effect.annotateLogs({ role, cause }),
             );
             return yield* ProcessLedger.propagate(BindingRefused);
           }
-          if (verdict._tag === "waiting") {
-            const { opening } = verdict;
+          // Without the program behind one of its lines this host cannot read the line, and no other version stands in for it.
+          if (!lines || verdict._tag === "waiting") {
+            const opening = verdict._tag === "waiting" && verdict.opening;
             // A provider that was opening left after all: from this check on, the wait is the job's.
             const left = timer && paused?.opening && !opening && message.ref === paused.recheck;
             if (paused && !left) return yield* stay(paused);
@@ -873,8 +1101,26 @@ export function runner(
           if (blocked) yield* Wait.set({ ...blocked, waiting: false, held });
           let state: Saved;
           if (!prior) {
+            // Whoever starts a script asks `wrongLines` or `loopBeside` first, so a person hears it at once. This asks once more, with what runs
+            // now: another job may have started since, and a room checks nothing for somebody who may not use the process.
+            const listening = borrows(contract.paths)
+              ? yield* host.ledger.transaction((tx) =>
+                  listen(tx, host.reading, start, holder.root, contract, args.borrowed),
+                )
+              : Result.void;
+            if (Result.isFailure(listening)) {
+              const { code: cause, explanation } = listening.failure;
+              return yield* refuseLines(cause, explanation);
+            }
             const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
-            const begun = yield* activate(id, launch, validated, selected, shape, metadata);
+            const begun = yield* activate(
+              id,
+              launch,
+              { ...validated, routes: lines.routes },
+              selected,
+              shape,
+              metadata,
+            );
             if (!begun) return;
             const initial = { ...begun, ...(defaults.length > 0 && { defaults }) };
             if (waking && !held.length) return yield* save(initial, "idle");
@@ -886,14 +1132,14 @@ export function runner(
             // This step checked its own sender or the wait's, not the oldest input's. The script's own timer, set at once, acts for that one.
             if (paused || !timer) return yield* save(state, "again");
             yield* Wait.set({ ...blocked, waiting: false, held: rest });
-            yield* forward(host, job, state, contract, next.input, next.data, next);
+            yield* forward(host, job, state, lines, next.input, next.data, next);
             // The script's own timer may have fired during the wait, so set it again.
             const after = yield* Current;
             if (after) yield* save(after, "again");
             return;
           }
-          if (waking) return yield* hear(job, state, contract, steps);
-          return yield* forward(host, job, state, contract, String(message._tag), message.data!);
+          if (waking) return yield* hear({ ...job, room: args.room }, state, lines, steps, lent);
+          return yield* forward(host, job, state, lines, String(message._tag), message.data!);
         });
         return yield* run.pipe(
           // Only a step that ended the wait clears its timers. A failed read keeps them, under the first sender's authority.

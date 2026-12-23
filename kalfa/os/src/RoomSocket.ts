@@ -1,24 +1,11 @@
 import { createHash } from "node:crypto";
-import { lstat, unlink } from "node:fs/promises";
-import { join, relative } from "node:path";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
-import {
-  type Cause,
-  Deferred,
-  Effect,
-  Fiber,
-  Option,
-  Predicate,
-  Queue,
-  Schema,
-  Stream,
-  Terminal,
-} from "effect";
+import { type Cause, Deferred, Effect, Option, Queue, Schema, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 import { Socket } from "effect/socket";
 
+import * as PrivateSocket from "./PrivateSocket.ts";
 import { storage, strict } from "./ProjectFile.ts";
 
 const Size = { columns: Schema.Natural, rows: Schema.Natural };
@@ -218,81 +205,14 @@ export const show = Effect.fnUntraced(function* (
 }, Effect.scoped);
 
 const name = "room.sock";
-const place = (folder: string) => join(folder, name);
-const mine = ({ uid, mode }: { readonly uid: number; readonly mode: number }) =>
-  uid === process.geteuid?.() && (mode & 0o077) === 0;
-const stat = (path: string) =>
-  lstat(path).catch((error: unknown) => {
-    if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") return undefined;
-    throw error;
-  });
-/**
- * File rights are what keep another account out: Node cannot ask who is at the other end.
- * The folder is the wall. Some systems ignore the socket's own mode, so it is only a second one.
- */
-const find = async (folder: string) => {
-  const info = await stat(folder);
-  if (!info) return undefined;
-  if (!info.isDirectory() || !mine(info)) throw new Error("Private folder required");
-  const socket = await stat(place(folder));
-  if (socket && (!socket.isSocket() || socket.uid !== info.uid))
-    throw new Error("Own socket required");
-  return socket;
-};
-const live = async (folder: string) => {
-  const socket = await find(folder);
-  if (socket && !mine(socket)) throw new Error("Private socket required");
-  return socket;
-};
 
 /**
  * Listens in the receiver's private folder. The caller must hold the lock on the
  * receiver's history: that makes any socket already here a dead one.
  */
 export const listen = Effect.fnUntraced(function* <R>(folder: string, prompt: Prompt<R>) {
-  const path = place(folder);
-  yield* Effect.tryPromise({
-    try: async () => {
-      if (await find(folder)) await unlink(path);
-    },
-    catch: storage,
-  });
-  // A socket's path has room for about 100 bytes, and a home folder can be longer. The receiver
-  // stays in its home folder, and from there the path is short.
-  const near = relative(process.cwd(), path);
-  const server = yield* NodeSocketServer.make({
-    path: near.length < path.length ? near : path,
-  }).pipe(Effect.mapError(storage));
-  yield* Effect.tryPromise({
-    try: async () => {
-      if (!(await live(folder))) throw new Error("Private socket required");
-    },
-    catch: storage,
-  });
-  const tabs = new Map<NodeSocket.NetSocket["Service"], Fiber.Fiber<unknown, unknown>>();
-  yield* Effect.forkScoped(
-    server.run((socket) =>
-      Effect.withFiber((fiber) =>
-        Effect.gen(function* () {
-          // The server gives each handler its connection, which its type does not say.
-          const tab = Option.getOrThrow(yield* Effect.serviceOption(NodeSocket.NetSocket));
-          tabs.set(tab, fiber);
-          tab.once("close", () => tabs.delete(tab));
-          yield* answer(socket, prompt);
-        }),
-      ),
-    ),
-  );
-  // Closing waits until each tab has read its last text, and a frozen tab never does. All tabs
-  // are told at once, so none waits behind a frozen one, and what is left after a second is cut off.
-  yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
-      setTimeout(() => {
-        for (const tab of tabs.keys()) tab.destroy();
-      }, 1000).unref();
-      return Fiber.interruptAll(tabs.values());
-    }),
-  );
+  const server = yield* PrivateSocket.listen(folder, name);
+  yield* Effect.forkScoped(server.run((socket) => answer(socket, prompt)));
 });
 
 /**
@@ -300,8 +220,7 @@ export const listen = Effect.fnUntraced(function* <R>(folder: string, prompt: Pr
  * the folder, because only the bare name always fits. Note the person's own folder first.
  */
 export const reach = Effect.fnUntraced(function* (folder: string) {
-  const socket = yield* Effect.tryPromise({ try: () => live(folder), catch: storage });
-  if (!socket) return undefined;
+  if (!(yield* PrivateSocket.live(folder, name))) return undefined;
   yield* Effect.try({ try: () => process.chdir(folder), catch: storage });
   return yield* NodeSocket.makeNet({ path: name });
 });

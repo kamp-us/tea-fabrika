@@ -1,18 +1,21 @@
+import { checkWithin } from "@kalfa/fabsh";
 import type { Row } from "@kalfa/fabsh/terminal";
 import type { Sender } from "@kalfa/identity";
-import type { Ledger, Transaction } from "@kalfa/ledger";
+import { type Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
+import { borrows, lookWith, scriptLines } from "./BorrowedLines.ts";
 import { toldOf } from "./Connections.ts";
+import { toldOff } from "./Disconnect.ts";
 import type { Request } from "./Fabsh.ts";
 import { declaration as Launch } from "./InterpreterBuild.ts";
 import { Input } from "./programs/Flow.ts";
 import { Read } from "./Read.ts";
 import { enter, flowStart, join, unavailable } from "./Requests.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf, scriptStart } from "./Script.ts";
 import { type authenticate, failure, keyOf, permitted, type SendFailed, verify } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
@@ -31,7 +34,7 @@ const Report = Schema.TaggedUnion({
     at: Schema.Int,
     worstCase: WorstCase,
   },
-  /** What the room answered a typed connection. Only its sender reads it. */
+  /** What the room answered a typed connection, or a `disconnect` that came second. Only its sender reads it. */
   connection: { send, at: Schema.Int, text: Schema.NonEmptyString },
 });
 type Report = typeof Report.Type;
@@ -77,6 +80,12 @@ function find(
     const told = toldOf(tx, { executable: (start) => executable?.(start) }, target, row.id, line);
     return told ? { record, report: { _tag: "connection", send, ...told } } : waiting(send);
   }
+  const removal = target && !denied && Option.getOrUndefined(removalOf(record.message));
+  if (removal && target.name.startsWith("rooms/")) {
+    const told = toldOff(tx, target, row.id, Revision.make(removal.connection));
+    if (told === "waiting") return waiting(send);
+    return told === "quiet" ? quiet : { record, report: { _tag: "connection", send, ...told } };
+  }
   if (!target || denied || !start) return quiet;
   if (!decision) return waiting(send);
   if (!original) return quiet;
@@ -97,6 +106,21 @@ function find(
   const launch = Schema.decodeUnknownSync(Launch, strict)(original.args);
   if (launch.borrowed.length || !launch.selections.every((s) => view.allowed(s.room)))
     return waiting(send);
+  // A script may fill the role of a script it calls with a step of its own.
+  const look = lookWith(script.contract.paths.rest);
+  const lines = scriptLines(
+    tx,
+    { executable: (start) => executable?.(start), contractOf },
+    script.contract,
+    [],
+    look,
+  );
+  const checked =
+    lines &&
+    Result.flatMap(lines, ({ paths }) =>
+      borrows(paths) ? checkWithin(paths, {}, look.work) : lines,
+    );
+  if (!checked || Result.isFailure(checked)) return waiting(send);
   return {
     record,
     report: {
@@ -105,7 +129,7 @@ function find(
       id: original.id,
       name: start.alias ?? start.start.program.name,
       at: decision.row.arrivedAt,
-      worstCase: script.contract.worstCase,
+      worstCase: checked.success.worstCase,
     },
   };
 }
@@ -156,9 +180,10 @@ export function startReader(
 }
 
 const edgeOf = Schema.decodeUnknownOption(Input.cases.edge);
+const removalOf = Schema.decodeUnknownOption(Input.cases.disconnect);
 /** Whether the room has something to tell the sender of this line alone, once it answers. */
 const answers = ({ message, shared }: Request) => {
-  if (shared && Option.isSome(edgeOf(message))) return true;
+  if (shared && (Option.isSome(edgeOf(message)) || Option.isSome(removalOf(message)))) return true;
   const start = shared && Option.getOrUndefined(flowStart(message));
   const name = start && start.start.program.source.registration;
   return !!start && start.selections.some((s) => s.registration === name && "choice" in s);

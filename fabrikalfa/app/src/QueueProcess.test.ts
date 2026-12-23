@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Build, Fact, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
-import type { RefRule } from "@kalfa/codehost";
+import { Check, type RefRule } from "@kalfa/codehost";
 import * as Ref from "@kalfa/git/Ref";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Exit, Option, Result, Schema, type Scope } from "effect";
@@ -527,6 +527,39 @@ it.effect.prop(
   { arbitrary: { runs: 24 } },
 );
 
+// Plants: say it at the start; say it before the rules are there; say it at each turn; say it before the file is compared.
+it.effect.prop(
+  "R5: the queue process says that it is ready once: after the build host has run what the file says and the rules are in place, and before it copies or merges",
+  {
+    ran: Schema.Boolean,
+    same: pick([true, true, false]),
+    down: pick([undefined, "commands", "rule", "set rule"]),
+  },
+  ({ ran, same, down }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const runs = same ? commands : new Map([[lint, ["pnpm", "lint", "--old"]]]);
+      if (ran) w.serves(runs);
+      if (down) w.meet({ down });
+      const queue = yield* w.start();
+      const early = w.take();
+      expect(early.readies).toHaveLength(ran && same && !down ? 1 : 0);
+      if (typeof queue.first !== "string") return expect(same).toBe(false);
+      w.meet({});
+      w.serves(runs);
+      yield* queue.step;
+      if (same) yield* queue.step;
+      const late = w.take();
+      expect([...early.readies, ...late.readies]).toHaveLength(same ? 1 : 0);
+      if (!same) return;
+      const { calls, readies } = early.readies.length ? early : late;
+      expect(readies[0]).toBeGreaterThan(calls.lastIndexOf("set rule"));
+      expect(readies[0]).toBeLessThanOrEqual(calls.indexOf("history"));
+      expect(yield* w.rules.read(repository, main)).toEqual(Option.some(rule));
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 40, full: 200 }) } },
+);
+
 it.effect("a build of a commit the repository lacks is named and holds nothing back", () =>
   Effect.gen(function* () {
     const w = yield* world;
@@ -549,6 +582,7 @@ const before = {
   commands: new Map([[lint, ["pnpm", "lint", "--old"] as const]]),
   required: [lint],
   rules: new Map([[main, { checks: [], needs: strict.needs }]]),
+  accounts: rows.accounts,
   budget: 0,
 } as const;
 const when = ["never", "old file", "new file"] as const;
@@ -594,4 +628,89 @@ it.effect.each(when.flatMap((builds) => when.map((queue) => ({ builds, queue }))
       if (queue && began.builds === "never") yield* queue.step;
       expect(yield* w.rules.read(repository, main)).toEqual(Option.some(rule));
     }).pipe(Effect.scoped),
+);
+
+const KINDS = ["commands", "checks", "reviews"] as const;
+const PROCESSES = ["build host", "queue process", "project"] as const;
+/** Every order of the three processes. */
+const orders = PROCESSES.flatMap((first) =>
+  PROCESSES.filter((each) => each !== first).map(
+    (second) =>
+      [first, second, PROCESSES.find((each) => each !== first && each !== second)!] as const,
+  ),
+);
+/** Another file: what of it changed. */
+const changedIn = (kinds: ReadonlyArray<(typeof KINDS)[number]>) => {
+  const runs = new Map<Build.JobName, readonly [string, ...string[]]>(commands);
+  if (kinds.includes("commands")) runs.set(lint, ["pnpm", "lint", "--new"]);
+  const required = kinds.includes("checks") ? ([lint] as const) : rows.required;
+  const needs = kinds.includes("reviews") ? strict.needs : rule.needs;
+  const wants = { checks: [...required].map((name) => Check.CheckName.make(name)), needs };
+  return { ...rows, commands: runs, required, rules: new Map([[main, wants]]) };
+};
+const changes = Array.from({ length: 2 ** KINDS.length }, (_each, bits) =>
+  KINDS.filter((_kind, at) => (bits >> at) % 2 === 1),
+);
+
+// Plants: leave the needs out of what the project compares; let the queue process go on with a build host that runs an older file; name the
+// queue process alone while the build host never ran.
+it.effect.each(
+  orders.flatMap((order) => [true, false].map((before) => ({ order, before, said: order.join() }))),
+)(
+  "R5: started in the order $said, after a run on the file before: $before, each process that is too early names the one to start first",
+  ({ order, before: ran }) =>
+    Effect.forEach(changes, (kinds) =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        if (ran) {
+          w.serves(commands);
+          yield* (yield* w.start()).stop;
+        }
+        const file = changedIn(kinds);
+        const what = `${ran} ${kinds.join(" and ")}`;
+        let builds = false;
+        /** Whether the queue process put the new file's rules in place. */
+        let works = false;
+        let queue: Effect.Success<ReturnType<typeof w.start>> | undefined;
+        for (const process of order) {
+          if (process === "build host") {
+            w.serves(file.commands);
+            builds = true;
+            // One that waited for its first run goes on by itself.
+            if (queue?.first === "waits" && !works) {
+              yield* queue.step;
+              works = true;
+            }
+            continue;
+          }
+          const older = ran && !builds && kinds.includes("commands");
+          if (process === "queue process") {
+            queue = yield* w.start(file);
+            const { first } = queue;
+            if (typeof first !== "string") {
+              expect(older, what).toBe(true);
+              const { message } = Option.getOrThrow(Exit.findErrorOption(first.ended));
+              expect(message, what).toMatch(/: lint differs\. Restart the build host\.$/u);
+            } else expect(older, what).toBe(false);
+            works = !older && (ran || builds);
+            continue;
+          }
+          const exit = yield* Effect.exit(checkHosts(file, w.hosts));
+          const said = Option.getOrUndefined(Exit.findErrorOption(exit))?.message;
+          const parts = kinds.filter((kind) => kind !== "commands");
+          if (older) expect(said, what).toMatch(/: lint differs\. Restart the build host\.$/u);
+          else if (works || (ran && parts.length === 0)) expect(said, what).toBeUndefined();
+          else if (ran)
+            expect(said, what).toMatch(
+              new RegExp(`its ${parts.join(" and ")} differ\\. Restart the queue process\\.$`, "u"),
+            );
+          else
+            expect(said, what).toMatch(
+              builds
+                ? /no merge rule for main yet\. Start the queue process\.$/u
+                : /no merge rule for main yet\. Start the build host, then start the queue process\.$/u,
+            );
+        }
+      }).pipe(Effect.scoped),
+    ),
 );

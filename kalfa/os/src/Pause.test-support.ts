@@ -8,6 +8,7 @@ import { type Array, Context, Effect, Layer, Result, type Schema } from "effect"
 
 import { approvals, line } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
+import { none } from "./Given.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
@@ -74,7 +75,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.tap((answer) => Effect.sync(() => expect(answer._tag).toBe("accepted"))),
       );
     const open = rooms
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, p.scripts, none)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),

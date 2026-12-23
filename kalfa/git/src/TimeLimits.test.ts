@@ -69,6 +69,7 @@ const LOCAL: ReadonlyArray<
   // `make` writes these three from several raw calls under one limit of their own, so a limit on each raw call alone would not be this one.
   ["rangePatchId", (repo) => repo.rangePatchId({ upstream: ID, commit: OTHER })],
   ["readFile", (repo) => repo.readFile(ID, PATH)],
+  ["readFiles", (repo) => repo.readFiles(ID, [PATH])],
   ["readText", (repo) => repo.readText(ID, PATH)],
   ["diff", (repo) => repo.diff(ID, OTHER)],
   ["editTree", (repo) => repo.editTree(ID, new Map())],
@@ -116,6 +117,7 @@ const standIn = (hold: Hold, steps: Array<string>) => {
     isAncestor: never,
     patchId: never,
     readFile: never,
+    readFiles: never,
     diff: never,
     editTree: never,
     writeCommit: never,

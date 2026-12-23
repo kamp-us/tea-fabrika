@@ -158,25 +158,36 @@ const skipped = new Set([
   "tests",
   "__tests__",
 ]);
-type Compile = (
+interface Compiled {
+  readonly inputs: ReadonlyMap<string, string>;
+}
+type Compile<A extends Compiled> = (
   entry: string,
-) => Effect.Effect<
-  Omit<Native, "path"> & { readonly inputs: ReadonlyMap<string, string> },
-  BuildError,
-  FileSystem.FileSystem | Path.Path | Digest.Digest
->;
+) => Effect.Effect<A, BuildError, FileSystem.FileSystem | Path.Path | Digest.Digest>;
 
 // Node caches the entry and its imports by URL for the lifetime of the host.
 // Reserve all inputs together before loading. A changed graph needs a fresh host.
 const imported = new Map<string, string>();
+export const reserve = Effect.fnUntraced(function* ({ inputs }: Compiled) {
+  for (const [url, hash] of inputs) {
+    const previous = imported.get(url);
+    if (previous !== undefined && previous !== hash)
+      return yield* input(new Error("Native module changed since import"));
+  }
+  for (const [url, hash] of inputs) imported.set(url, hash);
+});
 
 /** Walk just this reviewed package, with no glob that can swallow a failed directory read. */
-export const readFiles = Effect.fnUntraced(function* (source: URL, compile: Compile) {
+export const readFiles = Effect.fnUntraced(function* <A extends Compiled>(
+  source: URL,
+  compile: Compile<A>,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = path.resolve(yield* path.fromFileUrl(source).pipe(Effect.mapError(input)));
   const pending = [root];
-  const entries: File[] = [];
+  const entries: Array<{ readonly path: string } & (A | { readonly bytes: Uint8Array })> = [];
+  const documents: Array<{ readonly path: string; readonly bytes: Uint8Array }> = [];
   for (const directory of pending) {
     const stat = yield* fs.lstat(directory).pipe(Effect.mapError(input));
     if (stat.type !== "Directory") return yield* invalid();
@@ -192,26 +203,22 @@ export const readFiles = Effect.fnUntraced(function* (source: URL, compile: Comp
         continue;
       }
       if (info.type === "SymbolicLink") return yield* invalid();
-      if (!suffix.test(child.name)) continue;
+      const isDocument = child.name.endsWith(".md");
+      if (!isDocument && !suffix.test(child.name)) continue;
       if (info.type !== "File") return yield* invalid();
       const relative = path.relative(root, file).split(path.sep).join("/");
       if (child.name.endsWith(".fab.ts")) {
-        const { inputs, version, load } = yield* compile(file);
-        for (const [url, hash] of inputs) {
-          const previous = imported.get(url);
-          if (previous !== undefined && previous !== hash)
-            return yield* input(new Error("Native module changed since import"));
-        }
-        for (const [url, hash] of inputs) imported.set(url, hash);
-        entries.push({ path: relative, version, load });
+        const compiled = yield* compile(file);
+        yield* reserve(compiled);
+        entries.push({ ...compiled, path: relative });
       } else
-        entries.push({
+        (isDocument ? documents : entries).push({
           path: relative,
           bytes: yield* fs.readFile(file).pipe(Effect.mapError(input)),
         });
     }
   }
-  return { name: path.basename(root), files: entries };
+  return { name: path.basename(root), files: entries, documents };
 });
-export const readPack = (source: URL, compile: Compile) =>
+export const readPack = (source: URL, compile: Compile<Omit<Native, "path"> & Compiled>) =>
   Effect.flatMap(readFiles(source, compile), ({ name, files }) => assemble(name, files));

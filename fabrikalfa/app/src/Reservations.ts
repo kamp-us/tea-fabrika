@@ -1,7 +1,7 @@
 import { brief, Positive } from "@kalfa/fabrika/tickets/read_ticket";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
-import { Script, waitingOnPause } from "@kalfa/os";
+import { Script, standingOf, waitingOnPause } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -174,6 +174,12 @@ function fold(tx: View, project: ProjectId) {
   const slots = new Map<string, Slot>();
   const versions = new Map<string, number>();
   const receipts = new Map<EntryId, typeof Saved.cases.take.Type>();
+  /** Each saved take that held, oldest first, with where it was saved and the slot it got. A released one stays. */
+  const held: {
+    readonly take: typeof Saved.cases.take.Type;
+    readonly at: number;
+    readonly slot: Slot;
+  }[] = [];
   const decide = (take: Take, at = Infinity) =>
     Result.gen(function* () {
       const { origin, job, brief, work } = take;
@@ -227,29 +233,63 @@ function fold(tx: View, project: ProjectId) {
       );
       if (!Equal.equals(saved, expected)) return yield* Result.fail(unavailable());
       receipts.set(row.id, saved);
+      const slot = slots.get(keyOf({ project, ticket: brief.ticket, work }));
+      if (saved.decision === "held" && slot) held.push({ take: saved, at: row.position, slot });
     }
-    return { decide, receipts, releasable, slots };
+    return { decide, held, receipts, releasable, slots };
   });
 }
 
-/** The ticket work one job held, as each of its accepted takes saved it, oldest first. */
-export const heldBy = (view: View, project: ProjectId, job: string, work: string) =>
-  Result.gen(function* () {
-    // The fold checks every row, so what is read below is what the rule decided.
-    const { receipts } = yield* fold(view, project);
-    return (yield* entriesOf(view, stream(project))).flatMap(({ id, position }) => {
-      const take = receipts.get(id);
-      return take?.decision === "held" && take.job.id === job && take.work === work
-        ? [{ brief: take.brief, position }]
-        : [];
-    });
-  });
+/** What a project's saved reservations say. They are checked and folded once here, so ask all your questions of one of these. */
+export const holdings = (view: View, project: ProjectId) =>
+  Result.map(fold(view, project), ({ held, slots }) => ({
+    /** Each reservation of this work that a job holds now, when this process is that job or a step inside it. */
+    around: (id: typeof Process.Id.Type, work: string) =>
+      Result.gen(function* () {
+        const all: Slot[] = [];
+        for (const slot of slots.values())
+          if (
+            slot.work === work &&
+            (yield* isWithin(view, slot.holder, id)) &&
+            !(yield* free(view, slot, Infinity))
+          )
+            all.push(slot);
+        return all;
+      }),
+    /**
+     * Every job that ever held this ticket's work, each with how it stands, and the one that holds it now. A job can have ended, so that
+     * another holds its ticket, before it is `gone`: until then its steps can still send.
+     */
+    jobsOf: (ticket: number, work: string) =>
+      Result.gen(function* () {
+        const now = slots.get(keyOf({ project, ticket, work }));
+        const holder = now && !(yield* free(view, now, Infinity)) ? now.holder : undefined;
+        const jobs = new Map<typeof Process.Id.Type, ReturnType<typeof standingOf>>();
+        for (const { slot } of held) {
+          const { name, holder: id } = slot;
+          if (slot.ticket !== ticket || slot.work !== work || jobs.has(id)) continue;
+          const entries = yield* entriesOf(view, ProcessLedger.streamOf(name));
+          const saved = ProcessLedger.registration(
+            { read: () => ({ entries, next: Option.none() }) },
+            name,
+            id,
+          );
+          jobs.set(id, standingOf(yield* Result.mapError(saved, unavailable), id));
+        }
+        return { holder, jobs };
+      }),
+    /** The ticket work one job held, as each of its accepted takes saved it, oldest first. */
+    heldBy: (job: string, work: string) =>
+      held.flatMap(({ take, at }) =>
+        take.job.id === job && take.work === work ? [{ brief: take.brief, position: at }] : [],
+      ),
+  }));
 
 const Child = Schema.Struct({ id: Process.Id, parent: Schema.Struct({ id: Process.Id }) });
 const readChild = Schema.decodeUnknownResult(Child);
 
-/** Whether a process is the job itself or a step inside it, at any depth. A script names its steps in order, with no gap. */
-export const isWithin = (view: View, job: typeof Process.Id.Type, id: typeof Process.Id.Type) =>
+/** The job itself and every step inside it, at any depth. A script names its steps in order, with no gap. */
+export const within = (view: View, job: typeof Process.Id.Type) =>
   Result.gen(function* () {
     const all = new Set([job]);
     for (const owner of all) {
@@ -266,8 +306,11 @@ export const isWithin = (view: View, job: typeof Process.Id.Type, id: typeof Pro
         }
       }
     }
-    return all.has(id);
+    return all as ReadonlySet<string>;
   });
+/** Whether a process is the job itself or a step inside it. */
+export const isWithin = (view: View, job: typeof Process.Id.Type, id: typeof Process.Id.Type) =>
+  Result.map(within(view, job), (all) => all.has(id));
 
 type Append = (
   tx: Transaction,

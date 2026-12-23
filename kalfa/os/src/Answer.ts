@@ -1,6 +1,6 @@
 /** A script's question to people, as the second kind beside whether a job ends. */
-import type { Looked, Reply } from "@kalfa/fabsh";
-import { Sender } from "@kalfa/identity";
+import { linesWritten, type Looked, type Reply } from "@kalfa/fabsh";
+import { type HumanId, Sender } from "@kalfa/identity";
 import type { AnswerRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -9,26 +9,38 @@ import { Equal, Option, Result, Schema, SchemaAST } from "effect";
 import { Hex } from "effect/encoding";
 import { hash } from "fast-sha256";
 
-import { allows, Reader, readersOf } from "./Access.ts";
+import { door, takesFrom, Reader, readersOf } from "./Access.ts";
+import {
+  endsOf as lentTo,
+  joined,
+  listeners,
+  type Reading,
+  type Reads,
+  rolesIn,
+  slotsOf,
+} from "./BorrowedLines.ts";
 import { type Kind, type State } from "./Confirmation.ts";
-import { type End, endOf, endsOf, liveOf, targetsOf } from "./Connections.ts";
+import { type End, endOf, endsOf, isGone, liveOf, targetsOf } from "./Connections.ts";
 import { starterOf } from "./Consequences.ts";
 import { type Cost, type Host, writer } from "./ControlAdmission.ts";
-import { roomName } from "./Pause.ts";
+import { registration, roomName } from "./Pause.ts";
 import { proof } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
 import {
+  aliasOf,
   heardAs,
   heldAt,
   type Inspected,
   local,
+  markOf,
   type Origin,
   type Question,
   Saved,
   stepAlias,
   waitingAt,
 } from "./ScriptDecision.ts";
-import { Launch } from "./ScriptRunner.ts";
+import { launchOf, rootOf } from "./ScriptRunner.ts";
+import type { Launch } from "./ScriptRunner.ts";
 import { canonical, evidence, keyOf, refusals } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -37,7 +49,6 @@ export const mayAnswer = (senders: readonly { readonly _tag: string }[]) =>
   !senders.some(({ _tag }) => _tag === "agent");
 
 type Id = typeof Process.Id.Type;
-type Reads = Pick<Transaction, "read" | "head" | "get">;
 const { to: To, send: Send } = ProcessLedger.Addressed.fields;
 type To = typeof To.Type;
 type Script = NonNullable<ReturnType<typeof scriptStart>>;
@@ -119,13 +130,13 @@ interface Machines {
   readonly tx: Reads;
   readonly host: Host;
   readonly root: Id;
-  /** The installed program behind a start, or none while this host lacks its version. */
-  readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+  /** What this host knows of a saved process. It finds no program behind a start while it lacks that version. */
+  readonly reading: Reading;
 }
 type Heard = Pick<Inspected["routes"][number], "source" | "event">;
 type Route = Pick<Inspected["routes"][number], "line" | "otherwise"> &
   Heard & {
-    readonly limit?: { readonly refill?: Heard | undefined } | undefined;
+    readonly limit?: { readonly count: number; readonly refill?: Heard | undefined } | undefined;
     readonly send?: { readonly slot: number; readonly input: string } | undefined;
     readonly target?: Inspected["routes"][number]["target"];
   };
@@ -133,7 +144,7 @@ type Route = Pick<Inspected["routes"][number], "line" | "otherwise"> &
 interface Lines {
   readonly contract: Pick<Inspected, "inputs"> &
     Parameters<typeof stepAlias>[0] & { readonly routes: readonly Route[] };
-  /** One for each slot. A step of a room has none while this host lacks its version. */
+  /** One for each slot. A step of a room or a borrowed process has none while this host lacks its version. */
   readonly children: readonly (
     | Pick<Script["children"][number], "declaration" | "program">
     | undefined
@@ -143,22 +154,76 @@ interface Level {
   readonly job: To;
   readonly script: Lines;
   readonly state: Pick<Saved, "children" | "counts" | "held" | "questions">;
+  /** The process at each slot its lines count with: its own steps, then the processes it borrowed. */
+  readonly slots: readonly (To | undefined)[];
   readonly launch: Pick<typeof Launch.Type, "borrowed">;
-  /** The step of the script around it that this job is, or the step of its room. */
-  readonly parent: Omit<Place, "input"> | undefined;
+  /** The step of the script around it that this job is. */
+  readonly parent: Step | undefined;
 }
-type Place = { readonly level: Level; readonly slot: number; readonly input: string };
+type Step = { readonly level: Level; readonly slot: number };
+type Place = Step & { readonly input: string };
 const holderOf = ({ tx }: Machines, { name }: To) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name)).holder;
-function levelOf(on: Machines, job: To, parent?: Level["parent"]): Level | undefined {
-  const holder = holderOf(on, job);
-  const program = holder && on.executable(holder);
-  const script = program && scriptStart(program);
-  const state = script && savedState(on.tx, "journal/" + holder.journal);
-  const launch = holder && Option.getOrUndefined(Schema.decodeUnknownOption(Launch)(holder.args));
-  return script && state && launch ? { job, script, state, launch, parent } : undefined;
+/** Reads a job as a script, each one once. None while this host lacks its version, and before it saved anything. */
+function levels(on: Machines) {
+  const { tx, reading } = on;
+  const known = new Map<Id, Level | undefined>();
+  const read = (job: To): Level | undefined => {
+    const holder = holderOf(on, job);
+    const program = holder && reading.executable(holder);
+    const script = program && scriptStart(program);
+    const state = script && savedState(tx, "journal/" + holder.journal);
+    const launch = holder && Option.getOrUndefined(launchOf(holder.args));
+    if (!script || !state || !launch) return;
+    const loaded = script.contract;
+    // These are the lines as the file writes them, so a job still has its question while a program it was given is away. No program was
+    // behind a role when the file was loaded. An answer reads from them only what the file says: who, which word, to whom, how often and
+    // the names. What a program says, as the fields of a word, whether it is a last word or what an input does, comes from the process that
+    // runs, below.
+    const { roles, routes } = linesWritten(loaded.paths);
+    const contract = { ...loaded, routes, paths: { ...loaded.paths, roles } };
+    const { ends } = rolesIn(loaded.paths).length
+      ? lentTo(tx, reading, job.id, loaded, launch.borrowed)
+      : { ends: [] };
+    const slots = slotsOf(contract, state.children, ends);
+    const lent = roles.map(({ alias }) => {
+      const program = ends.find(({ role }) => role === alias.text)?.program;
+      const declaration = program && Program.binding(program).declaration;
+      return declaration && { declaration, program };
+    });
+    const { process, id } = holder.parent ?? {};
+    const around =
+      process !== undefined && id !== undefined
+        ? levelAt({ ...job, name: Process.Name.make(process), id })
+        : undefined;
+    return {
+      job,
+      script: {
+        contract: joined(contract, slots),
+        children: [...script.children, ...lent],
+      },
+      state,
+      slots,
+      launch,
+      parent: around && {
+        level: around,
+        slot: around.state.children.findIndex((child) => child.id === job.id),
+      },
+    };
+  };
+  const levelAt = (job: To) => {
+    if (!known.has(job.id)) known.set(job.id, read(job));
+    return known.get(job.id);
+  };
+  return levelAt;
 }
-const childOf = (level: Level, slot: number) => level.state.children[slot]!;
+type Levels = ReturnType<typeof levels>;
+const childOf = ({ slots }: Level, slot: number) => slots[slot]!;
+/** Whether the step at a slot is over for good, or was never there. */
+const ended = ({ tx }: Machines, { level, slot }: Step) => {
+  const step = level.slots[slot];
+  return !step || isGone(registration(tx, step), step.id);
+};
 const enter = (level: Level | undefined, name: string): Place | undefined => {
   const to = level?.script.contract.inputs.get(name);
   return level && to && { level, slot: to.slot, input: to.input };
@@ -168,25 +233,16 @@ const startOf = ({ script }: Level, slot: number) => {
   return child && scriptStart(child.program);
 };
 /** Where a step that is a script itself sends this input on. */
-const inside = (on: Machines, { level, slot, input }: Place) =>
-  startOf(level, slot)
-    ? enter(levelOf(on, childOf(level, slot), { level, slot }), input)
-    : undefined;
-const aliasAt = ({ level, slot }: Omit<Place, "input">) => stepAlias(level.script.contract, slot);
-/**
- * The room around a job that stands in it, read as one script: its steps are the processes that the live connections name. A step that is
- * gone takes nothing any more.
- */
-function roomOf(on: Machines, job: To): Level["parent"] {
-  const { tx, host, executable } = on;
-  const name = roomName(job.room);
-  const { parent } = holderOf(on, job) ?? {};
-  if (!parent?.id) return;
-  const flow = { ...job, name, id: parent.id };
+const inside = (levelAt: Levels, { level, slot, input }: Place) =>
+  startOf(level, slot) ? enter(levelAt(childOf(level, slot)), input) : undefined;
+const aliasAt = ({ level, slot }: Step) => stepAlias(level.script.contract, slot);
+/** The room of this flow, read as one script: its steps are the processes that the live connections name. */
+function roomOf(on: Machines, flow: To): Level {
+  const { tx, host, reading } = on;
   const live = liveOf(tx, host, flow);
   const ends = new Map<Id, End & { readonly actor: string }>();
   for (const end of live.flatMap(({ edge }) => endsOf(edge))) {
-    const found = ends.has(end.id) ? undefined : endOf(tx, { executable }, flow, end);
+    const found = ends.has(end.id) ? undefined : endOf(tx, reading, flow, end);
     if (found) ends.set(end.id, { ...found, actor: end.actor });
   }
   const ids = [...ends.keys()];
@@ -196,7 +252,8 @@ function roomOf(on: Machines, job: To): Level["parent"] {
   });
   const saved = savedState(tx, "journal/" + holderOf(on, flow)?.journal);
   const all = [...ends.values()];
-  const level: Level = {
+  const steps = all.map(({ to }) => to);
+  return {
     job: flow,
     script: {
       contract: {
@@ -206,10 +263,13 @@ function roomOf(on: Machines, job: To): Level["parent"] {
           targetsOf(edge).map((end, i) => {
             const refill = edge.cap?.refill;
             const route = { ...at(edge.from), line: number, otherwise: i > 0 };
-            if (!("actor" in end) || ends.get(end.id)?.gone) return route;
+            if (!("actor" in end)) return route;
             return {
               ...route,
-              limit: edge.cap && { refill: refill && at(refill) },
+              limit: edge.cap && {
+                count: Number(edge.cap.count),
+                refill: refill && at(refill),
+              },
               send: { slot: ids.indexOf(end.id), input: end.input },
             };
           }),
@@ -218,67 +278,121 @@ function roomOf(on: Machines, job: To): Level["parent"] {
       children: all.map(({ found }) => found),
     },
     state: {
-      children: all.map(({ to }) => to),
+      children: steps,
       counts: live.flatMap(({ number: line, edge: { cap } }) => {
         const last = saved?.counts.find((count) => count.line === line);
         return cap ? [last ?? { line, remaining: Number(cap.count) }] : [];
       }),
     },
+    slots: steps,
     launch: { borrowed: [] },
     parent: undefined,
   };
-  return { level, slot: ids.indexOf(job.id) };
 }
+const isRoom = ({ name, room }: To) => name === roomName(room);
 const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 
+const left = ({ state }: Level, { line }: Route) =>
+  state.counts.find((count) => count.line === line)?.remaining ?? 0;
+
 /**
- * Every step this answer can start before a person is asked again, by the script's checked lines and by nothing else. An input where another
- * question waits only holds what comes to it, and that question can be answered first. So the walk goes on through it.
+ * Every step this answer can start before a person is asked again, by checked lines and by nothing else: of the script, of the rooms where a
+ * step stands, and of every other script that borrowed it. An input where another question waits only holds what comes to it, and that
+ * question can be answered first. So the walk goes on through it. A step that is gone takes nothing any more, so a line to it does nothing.
  */
-function reach(on: Machines, start: Place) {
+function reach(on: Here, levelAt: Levels, way: readonly Place[]) {
+  const { tx, reading, state } = on;
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
-  const caps: (Omit<Place, "input"> & { route: Route })[] = [];
-  /** The connections it goes through, by their numbers. */
-  const wires = new Set<number>();
-  let top = start.level;
-  while (top.parent) top = top.parent.level;
-  const room = roomOf(on, top.job);
-  const around = (level: Level) => level.parent ?? (level === top ? room : undefined);
+  const caps: (Step & { readonly route: Route; readonly refill: (Step & Heard) | undefined })[] =
+    [];
+  /** The scripts that a message comes into. Each of them asks whether its sender may use what it borrowed. */
+  const entered = way.map(({ level }) => level);
+  const own = new Set(entered.map(({ job }) => job.id));
+  /** The lines of rooms and of others' scripts that it goes through. */
+  const wires = new Set<string>();
+  const rooms = new Set<string>();
+  /** Scripts that hear a word and cannot be read here now. */
+  const unread: { readonly job: To; readonly event: string }[] = [];
   const done = new Set<string>();
-  const once = (key: string) => !done.has(key) && !!done.add(key);
-  const heard = ({ job }: Level, slot: number, event: string) =>
-    JSON.stringify([job.id, slot, event]);
-  const says = (level: Level, slot: number, event: string): void => {
-    if (!once(heard(level, slot, event))) return;
-    const { script } = level;
-    const parent = around(level);
-    const lines = script.contract.routes.filter((r) => r.source === slot && r.event === event);
-    if (!lines.length && event === "ended" && parent) says(parent.level, parent.slot, event);
-    for (const route of lines) {
-      if (level === room?.level) wires.add(route.line);
-      if (route.limit && !route.otherwise) caps.push({ level, slot, route });
-      if (route.send) takes({ level, ...route.send });
-      else if (route.target && "event" in route.target && parent)
-        says(parent.level, parent.slot, route.target.event.text);
+  const once = (...key: readonly string[]) => {
+    const text = JSON.stringify(key);
+    return !done.has(text) && !!done.add(text);
+  };
+  const flows = new Map<string, Level>();
+  const listening = listeners(tx, reading);
+  /** Whose lines hear this process: the script or the room it is a step of, and every script that borrowed it. */
+  const hearers = (to: To) => {
+    const { process, id } = holderOf(on, to)?.parent ?? {};
+    const around: (Level | undefined)[] = [];
+    if (process !== undefined && id !== undefined) {
+      const name = Process.Name.make(process);
+      const flow = { ...to, name, id };
+      if (isRoom(flow)) {
+        if (!flows.has(id)) flows.set(id, roomOf(on, flow));
+        around.push(flows.get(id));
+      } else around.push(levelAt(flow));
+    }
+    const lost: To[] = [];
+    // The project passes a word over where its sender may not use the room of the script that hears it.
+    for (const job of listening(to.id)) {
+      if (!takesFrom(state.gate, job.room)) continue;
+      const level = levelAt(job);
+      if (level) around.push(level);
+      else lost.push(job);
+    }
+    const all = [...new Set(around)].flatMap((level) => {
+      const slot = level?.slots.findIndex((step) => step?.id === to.id) ?? -1;
+      return level && slot >= 0 ? [{ level, slot }] : [];
+    });
+    return { all, lost };
+  };
+  const says = (to: To, event: string): void => {
+    if (!once("word", to.id, event)) return;
+    const { all, lost } = hearers(to);
+    unread.push(...lost.map((job) => ({ job, event })));
+    for (const { level, slot } of all) {
+      const { job, script } = level;
+      const lines = script.contract.routes.filter((r) => r.source === slot && r.event === event);
+      // A script that no line of its own keeps going ends with its step.
+      if (!lines.length && event === "ended") says(job, event);
+      for (const route of lines) {
+        rooms.add(job.room);
+        if (!own.has(job.id)) wires.add(job.id + ":" + route.line);
+        const { limit, send, target } = route;
+        const to = send && level.slots[send.slot];
+        if (send && (ended(on, { level, slot: send.slot }) || !takesFrom(state.gate, to!.room)))
+          continue;
+        if (limit && !route.otherwise) {
+          const { refill: word } = limit;
+          const from = word && { level, slot: word.source, ...word };
+          // A word of a step that is over never comes again.
+          const refill = from && !ended(on, from) ? from : undefined;
+          caps.push({ level, slot, route, refill });
+          // With no try left, a line starts nothing for good only when no word fills it. Such a word can come from anybody, at any time.
+          if (!refill && !left(level, route)) continue;
+        }
+        if (send) takes({ level, ...send });
+        else if (target && "event" in target) says(job, target.event.text);
+      }
     }
   };
   const takes = (place: Place, typed = false): void => {
     const { level, slot, input } = place;
-    if (!once(JSON.stringify(["input", level.job.id, slot, input]))) return;
-    const next = inside(on, place);
+    const to = childOf(level, slot);
+    if (!once("input", to.id, input)) return;
+    const next = inside(levelAt, place);
     steps.push({ ...place, script: !!next, typed });
-    if (next) return takes(next, typed);
-    const events = level.script.contract.routes.filter((r) => r.source === slot);
-    for (const event of ["ended", ...events.map((r) => r.event)]) says(level, slot, event);
+    if (next) {
+      entered.push(next.level);
+      return takes(next, typed);
+    }
+    const events = hearers(to).all.flatMap(({ level, slot }) =>
+      level.script.contract.routes.flatMap((r) => (r.source === slot ? [r.event] : [])),
+    );
+    for (const event of ["ended", ...events]) says(to, event);
   };
-  takes(start, true);
-  const refilled = (level: Level, { limit }: Route) =>
-    !!limit?.refill && done.has(heard(level, limit.refill.source, limit.refill.event));
-  return {
-    steps,
-    caps: caps.map((cap) => ({ ...cap, unknown: refilled(cap.level, cap.route) })),
-    wires: [...wires].sort((a, b) => a - b),
-  };
+  takes(way.at(-1)!, true);
+  return { steps, caps, entered, rooms, unread, wires: [...wires].sort() };
 }
 
 type NoVersion = { readonly _tag: "noVersion"; readonly step: string; readonly line: string };
@@ -286,6 +400,8 @@ type NoVersion = { readonly _tag: "noVersion"; readonly step: string; readonly l
 type Block =
   | NoVersion
   | { readonly _tag: "hidden" }
+  /** The person may read all of it, and may not use a service that a script on the way borrows. It does not say which. */
+  | { readonly _tag: "noUse" }
   | { readonly _tag: "noPayer"; readonly line: string }
   | { readonly _tag: "undescribed"; readonly step: string; readonly input: string };
 /** Why a line was not taken as an answer. A program reads the tag, and a person reads what `say` makes of it. */
@@ -329,7 +445,9 @@ export const say = (why: Refusal | Block): string => {
     case "noVersion":
       return `The version of ${why.step} this job uses is not installed, so ${why.line} cannot be answered.`;
     case "hidden":
-      return "This answer can do something you may not see, so you cannot give it.";
+      return "You can't answer this. It can do something you may not see.";
+    case "noUse":
+      return "You can't answer this. It needs something you may not use.";
     case "noPayer":
       return `The payer and cost are not available yet, so ${why.line} cannot be answered.`;
     case "undescribed":
@@ -341,17 +459,38 @@ const money = ({ payer, amount, budget }: Cost) => {
   return `${payer} pays · ${budget || amount !== null ? known : "cost not reported"}`;
 };
 
+/** The way to a step in the names of its room, as a person types them: `@t7 builder`, and `@one` for a step of the room itself. */
+const wayTo = (request: AnswerRequest, { level, slot }: Step): string => {
+  const alias = aliasAt({ level, slot });
+  if (level.parent) return wayTo(request, level.parent) + " " + alias;
+  if (level.job.id === request.to.id) return `@${request.name} ${alias}`;
+  return isRoom(level.job) ? "@" + alias : `@${aliasOf(level.job.name)} ${alias}`;
+};
+
 type Effects = { blocked: Block | undefined; details: Shown["details"]; facts: Schema.Json };
 /** Everything this answer can do, in the words its person reads, or why nobody can give it yet. */
-function effects(on: Here, way: readonly Place[], question: Question): Effects {
-  const { tx, host, state, line } = on;
+function effects(on: Here, levelAt: Levels, way: readonly Place[], question: Question): Effects {
+  const { tx, host, reading, state, line } = on;
   const { data } = on.request.input;
   const place = way.at(-1)!;
   const readers = readersOf(host.senders);
-  const { steps, caps, wires } = reach(on, place);
-  const rooms = new Set<string>();
+  const { steps, caps, entered, unread, wires, rooms } = reach(on, levelAt, way);
+  const idOf = ({ level, slot }: Step) => childOf(level, slot).id;
+  const named = [...steps, ...caps, ...caps.flatMap(({ refill }) => refill ?? [])];
+  /** What a line calls a step: its own name, or the way to it when another step here has that name too. */
+  const called = (step: Step) => {
+    const same = named.filter((other) => aliasAt(other) === aliasAt(step));
+    return new Set([step, ...same].map(idOf)).size > 1 ? wayTo(on.request, step) : aliasAt(step);
+  };
+  // A script takes nothing from a person who may not use what it borrows, whichever step that is for.
+  const borrowed = new Set(
+    entered.flatMap(({ launch }) =>
+      launch.borrowed.flatMap((lent) => (lent._tag === "process" ? [lent.to.room] : [])),
+    ),
+  );
+  for (const room of borrowed) rooms.add(room);
   const texts: string[] = [];
-  const costs: Cost[] = [];
+  const costs: { readonly step: Id; readonly name: string; readonly cost: Cost }[] = [];
   const versions: (string | null)[] = [];
   let missing: Block | undefined;
   let unpaid = false;
@@ -360,9 +499,16 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     rooms.add(level.job.room).add(room ?? level.job.room);
   };
   at(place.level, asker(place.level, question));
-  // A script takes nothing from a person who may not use what it borrows, whichever step that is for.
-  for (const { level } of [...way, ...steps])
-    for (const lent of level.launch.borrowed) if (lent._tag === "process") rooms.add(lent.to.room);
+  for (const { refill } of caps) if (refill) at(refill.level, refill.slot);
+  for (const { job, event } of unread) {
+    rooms.add(job.room);
+    const holder = holderOf(on, job);
+    const step = aliasOf((holder && rootOf(tx, holder))?.name ?? job.name);
+    missing ??=
+      holder && reading.executable(holder)
+        ? { _tag: "undescribed", step, input: event }
+        : { _tag: "noVersion", step, line };
+  }
   for (const { level, slot, input, script, typed } of steps) {
     at(level, slot);
     const step = childOf(level, slot);
@@ -378,14 +524,16 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     const { declaration, program } = child;
     const { actions } = Result.getOrThrow(Program.inspect(declaration)).inputs[input]!;
     const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[input]!.ast);
-    if (!holder || !on.executable(holder)) missing ??= { _tag: "noVersion", step: alias, line };
+    if (!holder || !reading.executable(holder))
+      missing ??= { _tag: "noVersion", step: alias, line };
     else if (scriptStart(program) || (actions.length && !says))
       missing ??= { _tag: "undescribed", step: alias, input };
-    if (actions.length) texts.push(`${alias} may ${lower(says ?? "")}`);
+    const name = called({ level, slot });
+    if (actions.length) texts.push(`${name} may ${lower(says ?? "")}`);
     if (!actions.includes("turn")) continue;
     const cost = host.authority?.cost?.(step, input, typed ? data : undefined, tx);
     if (cost?.room) rooms.add(cost.room);
-    if (cost) costs.push(cost);
+    if (cost) costs.push({ step: step.id, name, cost });
     else unpaid = true;
   }
   const canSee = (room: string) =>
@@ -393,6 +541,11 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   if (![...rooms].every(canSee)) {
     const hidden: Block = { _tag: "hidden" };
     return { blocked: hidden, details: [say(hidden)], facts: "hidden" };
+  }
+  const [what, asked, who] = header(on, place, question, { rooms, borrowed });
+  if (![...borrowed].every((room) => takesFrom(state.gate, room))) {
+    const noUse: Block = { _tag: "noUse" };
+    return { blocked: noUse, details: [what, asked, say(noUse)], facts: "noUse" };
   }
   if (unpaid) missing = { _tag: "noPayer", line };
   const waiting = heldAt(place.level.state, place);
@@ -402,20 +555,23 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const messages = waiting.length + " held message" + (waiting.length === 1 ? "" : "s");
   const held = another
     ? `${messages} ${waiting.length === 1 ? "stays" : "stay"}: another question about ${line} is still open.`
-    : `Then ${aliasAt(place)} also gets ${messages}: ${waiting.map((h) => h.origin?.words).join(", ")}.` +
+    : `Then ${called(place)} also gets ${messages}: ${waiting.map((h) => markOf(h.metadata)?.origin.words).join(", ")}.` +
       (costs.length ? " It may start another paid turn." : "");
-  const rounds = caps.map(({ level, slot, route, unknown }) => {
-    const left = level.state.counts.find((c) => c.line === route.line)?.remaining ?? 0;
-    const known = `up to ${left} more ${left === 1 ? "try" : "tries"} without asking.`;
-    const tries = unknown ? "how many more tries is not known." : known;
-    return `After ${aliasAt({ level, slot })} ${route.event}: ${tries}`;
+  const rounds = caps.map(({ level, slot, route, refill }) => {
+    const more = left(level, route);
+    const word = refill && called(refill).replace(/^@?/u, "@") + ": " + refill.event;
+    const again = word ? `, and ${route.limit!.count} again after each ${word}` : "";
+    return `After ${called({ level, slot })} ${route.event}: up to ${more} more ${more === 1 ? "try" : "tries"} without asking${again}.`;
   });
+  // One paid step needs no name. With more, each says its own cost, also when two cost the same.
+  const several = new Set(costs.map(({ step }) => step)).size > 1;
+  const bills = costs.map(({ name, cost }) => money(cost) + (several ? " for " + name : ""));
   const details = missing
     ? [say(missing)]
-    : [...new Set([...costs.map(money), ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
+    : [...new Set([...bills, ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
   return {
     blocked: missing,
-    details: [...header(on, place, question), ...details],
+    details: [what, asked, who, ...details],
     facts: [details, versions, wires],
   };
 }
@@ -428,11 +584,16 @@ const workOf = ({ trigger }: Question): { readonly work?: string } => {
   const commit = data.commit ?? data.head;
   return typeof commit === "string" ? { work: commit } : {};
 };
-const asker = ({ state }: Level, { trigger }: Question) =>
-  state.children.findIndex((c) => c.id === trigger.source);
+const asker = ({ slots }: Level, { trigger }: Question) =>
+  slots.findIndex((step) => step?.id === trigger.source);
 const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 /** What is asked, about what, and who may answer. The question's own id already stands for all of it but the last. */
-function header(on: Here, { level }: Place, question: Question): [string, ...string[]] {
+function header(
+  on: Here,
+  { level }: Place,
+  question: Question,
+  { rooms, borrowed }: Record<"rooms" | "borrowed", ReadonlySet<string>>,
+): [string, string, string] {
   const { tx, host, state, line } = on;
   const { to } = on.request;
   const starter = starterOf(tx, host, to);
@@ -440,10 +601,19 @@ function header(on: Here, { level }: Place, question: Question): [string, ...str
   const heard = heardAs(level.script.contract, asker(level, question), question.trigger.event);
   const me = host.senders[0].actsFor;
   const { humans, keys } = state.project;
+  const reads = new Set([...rooms].flatMap((room) => state.view.route(room)));
+  /** Whether this person could give the answer, by what this one is asked here. */
+  const may = (id: HumanId) => {
+    const gate = door(state.view, state.grants, [{ _tag: "human", id }], state.project);
+    return (
+      [to.room, ...borrowed].every((room) => takesFrom(gate, room)) &&
+      [...reads].every((room) => Result.isSuccess(gate.check(room, "read")))
+    );
+  };
   const others = humans.flatMap(({ id }) =>
     id !== me &&
     keys.some((key) => key.human === id && key.state._tag === "in" && key.kind !== "recovery") &&
-    allows(state.view, state.grants, `human:${id}`, to.room, "use")
+    may(id)
       ? [id]
       : [],
   );
@@ -505,13 +675,13 @@ function waitsAt(on: Looking, look: boolean) {
     if (Result.isFailure(state.gate.check(to.room, "use")))
       return given || look ? refused({ _tag: "denied" }) : undefined;
     const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
-    const ended = refused({ _tag: "ended", who: "@" + name });
     if (life.holder?.id !== to.id || life.closing || life.stopping)
-      return given || look ? ended : undefined;
-    const top = levelOf(on, to);
+      return given || look ? refused({ _tag: "ended", who: "@" + name }) : undefined;
+    const levelAt = levels(on);
+    const top = levelAt(to);
     // From the job that the line names down to the step that takes it.
     const places: Place[] = [];
-    for (let at = enter(top, input); at; at = inside(on, at)) places.push(at);
+    for (let at = enter(top, input); at; at = inside(levelAt, at)) places.push(at);
     const won = (question: string) =>
       places.map(({ level }) => answerTo(tx, level.job.id, question)).find((a) => a);
     const depth = places.findIndex((p) => waitingAt(p.level.state, p).length);
@@ -519,13 +689,17 @@ function waitsAt(on: Looking, look: boolean) {
     const open = at
       ? waitingAt(at.level.state, at).filter((question) => !won(questionId(question)))
       : [];
-    if (!open.length && !given) return look ? refused({ _tag: "notWaiting", line }) : undefined;
+    const notWaiting = refused({ _tag: "notWaiting", line });
+    if (!open.length && !given) return look ? notWaiting : undefined;
     if (!mayAnswer(host.senders)) {
       const agent = host.senders.find(Sender.guards.agent)!;
       return refused(given ? { _tag: "mayNot", who: agent.name, line } : { _tag: "waits", line });
     }
-    if (!on.executable(life.holder)) return refused({ _tag: "noVersion", step: name, line });
-    if (life.fate._tag !== "live" || !top) return refused({ _tag: "restarting", job: name });
+    const program = on.reading.executable(life.holder);
+    if (!program) return refused({ _tag: "noVersion", step: name, line });
+    if (!scriptStart(program)) return notWaiting;
+    const restarting = refused({ _tag: "restarting", job: name });
+    if (!top) return restarting;
     const answer = want && won(want);
     if (answer) {
       const { senders, work } = answer;
@@ -537,17 +711,20 @@ function waitsAt(on: Looking, look: boolean) {
       const stop = places.at(-1);
       const last = stop && startOf(stop.level, stop.slot);
       const unread = last && holderOf(on, childOf(stop.level, stop.slot));
-      if (unread && !on.executable(unread))
+      if (unread && !on.reading.executable(unread))
         return refused({ _tag: "noVersion", step: aliasAt(stop), line });
-      // The job goes on, so the step that asked for this answer is what ended.
+      // The job goes on. A question that nobody answered closes when the step that would take its answer ends.
       const own = places.find(({ level }) => want?.startsWith(ownerTag(level.job.id)));
-      return own ? refused({ _tag: "ended", who: aliasAt(own) }) : ended;
+      return own && ended(on, own) ? refused({ _tag: "ended", who: aliasAt(own) }) : notWaiting;
     }
+    if (life.fate._tag !== "live") return restarting;
+    // Its end is saved, and the script has not heard of it yet.
+    if (ended(on, at)) return refused({ _tag: "ended", who: aliasAt(at) });
     const way = places.slice(0, depth + 1);
     const here = { ...on, state, line };
     const shape = (question: Question): Asked => {
       const id = questionId(question);
-      const { blocked, details, facts: found } = effects(here, way, question);
+      const { blocked, details, facts: found } = effects(here, levelAt, way, question);
       const facts = short([to.id, id, found], 16);
       const shown = { id: id + "." + facts, line, details };
       return { facts, seen, blocked, shown, question, way };

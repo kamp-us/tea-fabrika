@@ -27,14 +27,16 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 
-import { Reader, readersOf } from "./Access.ts";
+import { Reader, readersOf, takesFrom } from "./Access.ts";
+import { pathOf } from "./AccessSetup.ts";
 import { arrival, looked, plain, say, type Verdict } from "./Answer.ts";
-import { lend } from "./Bindings.ts";
+import { lend, standingOf } from "./Bindings.ts";
+import type { Reading } from "./BorrowedLines.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
-import { Boundary } from "./FollowLedger.ts";
+import { Boundary, labelOf } from "./FollowLedger.ts";
 import { oversize } from "./MessageSize.ts";
 import { ownOutcomes } from "./Notices.ts";
 import { waiting as held, pauses } from "./Pause.ts";
@@ -43,8 +45,9 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { aliasOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
-import { ScriptHost, wake } from "./ScriptRunner.ts";
+import { contractOf } from "./Script.ts";
+import { aliasOf, type Mark, markOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
+import { namedWake, ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import type { Rooming } from "./RoomTurn.ts";
@@ -53,6 +56,8 @@ import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { watcher } from "./Watcher.ts";
 import { isMention, stamped } from "./Writers.ts";
+
+export { standingOf } from "./Bindings.ts";
 
 const stream = "os/sends";
 const waiting = "os/pending";
@@ -104,6 +109,8 @@ const Saved = Schema.Struct({
 type Saved = typeof Saved.Type;
 /** What a room's own host asks of its flow. */
 const ask = Input.cases.look.make({});
+/** Each form of the message that holds nothing. A program gets it from whoever starts it, and from its host when there is news. */
+const wakes = [wake, namedWake];
 /**
  * Whether this is the message by which a host tells a waiting job that it has news. It goes out in the name of the person behind the job, who
  * neither sent it nor hears of it. A room's flow is told the same way. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
@@ -113,7 +120,7 @@ export const isWakeUp = ({
   message,
 }: Pick<Evidence, "saved"> & { readonly message?: Schema.Json | undefined }) =>
   saved.send.issuer === saved.to.id &&
-  (message === undefined || Equal.equals(message, wake) || Equal.equals(message, ask));
+  (message === undefined || [...wakes, ask].some((own) => Equal.equals(message, own)));
 export const permitted = (
   tx: Transaction,
   { saved, message }: Evidence,
@@ -128,7 +135,7 @@ export const permitted = (
 type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
 export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
-const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+export const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 const readableAddress = Schema.decodeUnknownOption(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
@@ -261,7 +268,8 @@ const resolve = (tx: Transaction, name: typeof Process.Name.Type, id?: typeof Pr
   return read.success;
 };
 
-export function current(tx: Transaction, to: Destination) {
+/** The process a send is for, if it can take one. With `held`, also one that is out of restarts: it reads its inbox once a person restarts it. */
+export function current(tx: Transaction, to: Destination, held = false) {
   const { holder, life, first } = resolve(tx, to.name);
   if (
     !Schema.is(To)(to) ||
@@ -273,27 +281,13 @@ export function current(tx: Transaction, to: Destination) {
     life.started?.id !== to.id ||
     life.closing ||
     life.stopping ||
-    life.fate._tag === "gone"
+    (life.fate._tag === "gone" && !(held && ProcessLedger.isHeld(life)))
   )
     return undefined;
   return { holder, life, to };
 }
 
-/**
- * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
- * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
- * stopped or killed never comes back, though its host may still be closing it.
- */
-export const standingOf = (
-  { holder, life }: Pick<ReturnType<typeof resolve>, "holder" | "life">,
-  id: typeof Process.Id.Type,
-) => {
-  if (holder?.id !== id || life.closing || life.stopping) return "gone";
-  return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
-};
-
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
-type Mark = Pick<typeof ScriptAction.Type, "origin" | "held">;
 /** Decide a typed line by the question that waits at its input. Undefined when none does, and the line is an ordinary send. */
 type Typed<V> = (
   tx: Transaction,
@@ -325,6 +319,7 @@ function decide(
   replay: boolean,
   shared: boolean,
   owned: boolean,
+  lent: boolean,
   rooms: Rooms | undefined,
   mode: Mode,
   limit: number | undefined,
@@ -358,7 +353,7 @@ function decide(
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
   if (mode === "private") return refuse("denied");
-  const recipient = current(tx, claim.to);
+  const recipient = current(tx, claim.to, lent);
   if (!recipient) {
     // A held process may come back for this one answer. A saved refusal would stand for good.
     const { name, id } = claim.to;
@@ -389,7 +384,10 @@ function decide(
     return mode === "normal" || mode === "answer"
       ? Result.fail(tooLarge(large))
       : refuse("invalid");
-  const target = rooms?.executable(holder);
+  // A room may have stopped between the start of a job and its first message. A job that is held for a helper has its own program, so it gets that
+  // message now and reads it later. Without this the room would try again until it ran out of restarts.
+  const early = owned && rooms?.executable.lacksHelper(holder.id);
+  const target = rooms?.executable(holder, early ? { waiting: true } : undefined);
   if (life.fate._tag === "down" || (rooms && !target)) {
     // A send that already waits keeps waiting. Its use is checked again once the job can take it.
     if (!original && !canUse) return deny();
@@ -446,6 +444,25 @@ export function placeMail(
   return Decision.cases.accepted.make({ stream: inbox, entry, position, revision });
 }
 
+/** One saved request of a program: its name, its version, the id of the request and the message as it was saved. */
+type Saying = readonly [
+  program: string,
+  version: string,
+  id: Program.DeliveryId,
+  input: Schema.Json,
+];
+/** The last number that is there, or 0. They count from 1 with no gap, so a long row is found in few looks. */
+const lastOf = (isThere: (count: number) => boolean) => {
+  let [low, high] = [0, 1];
+  while (isThere(high)) [low, high] = [high, high * 2];
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (isThere(middle)) low = middle;
+    else high = middle;
+  }
+  return low;
+};
+
 /** The accepted send behind a message of this job. A timer, and mail no command sent, has none. */
 function addressed(
   tx: Pick<Transaction, "get">,
@@ -480,11 +497,13 @@ export function commands(
   personal?: ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"],
 ) {
   const { place: home, project } = computer;
-  const validWork = (tx: Transaction, source: Chain, checked: Work) => {
+  /** `into` is the room whose flow takes this line, when one does: it starts the job or the connection there. */
+  const validWork = (tx: Transaction, source: Chain, checked: Work, into?: string) => {
     const readers = readersOf(source);
     const live = access(tx, project, source);
     if (Result.isFailure(live)) throw live.failure;
     const state = live.success;
+    if (into !== undefined && Result.isFailure(state.gate.run(into))) return false;
     const same = (read: Request["room"]) =>
       Result.match(proof(state, read.room, project, home, readers), {
         onFailure: () => false,
@@ -543,6 +562,8 @@ export function commands(
         catch: invalid,
       });
       const send = { issuer, local };
+      // A script's line to a process it did not start.
+      const lent = mode === "step" && origin !== undefined && target.id !== issuer;
       const readers = readersOf(source);
       const writer =
         raw && !Equal.equals(source, senders)
@@ -602,7 +623,7 @@ export function commands(
         senders: readers,
         to,
         ...(checked?.source !== undefined ? { sourceHash: yield* digest(checked.source) } : {}),
-        ...(mark?.held && mark.origin ? { held: { step: mark.held, ...mark.origin } } : {}),
+        ...(mark?.held ? { held: { step: mark.held, ...mark.origin } } : {}),
       };
       const fingerprint = yield* digest({ ...request, message });
       const claim = { ...request, fingerprint };
@@ -614,7 +635,7 @@ export function commands(
             )
               return false;
             if (checked.shared && (!rooms || !rooms.current(tx, checked.to))) return false;
-            return validWork(tx, source, checked);
+            return validWork(tx, source, checked, checked.shared ? checked.to.room : undefined);
           }
         : undefined;
       /**
@@ -625,8 +646,13 @@ export function commands(
         // The host writes this row: the sender may have no place in the project any more.
         ledger
           .transaction((tx): Result.Result<Decision | Evidence, SendFailed> => {
+            // A lent process can be in another room than the script. The sender needs both.
+            const from = lent ? resolve(tx, origin).holder?.room : undefined;
             const permit = Result.flatMap(access(tx, project, source), ({ gate }) =>
-              gate.check(to.room!, "use"),
+              Result.all([
+                gate.check(to.room!, "use"),
+                ...(from === undefined ? [] : [gate.check(from, "use")]),
+              ]),
             );
             if (Result.isSuccess(permit) || permit.failure.reason === "unavailable")
               return Result.fail(cause);
@@ -672,6 +698,7 @@ export function commands(
                 // Only a line may enter a room, and what its own host asks of it.
                 !!checked?.shared || (issuer === claim.to.id && Equal.equals(message, ask)),
                 owned,
+                lent,
                 rooms,
                 typeof mode === "function" ? mode(tx) : mode,
                 computer.messageBytes,
@@ -684,7 +711,7 @@ export function commands(
             const verdict = known ? undefined : typed?.(tx, local, place);
             if (!verdict) return place();
             return Result.isResult(verdict) ? verdict : Result.succeed(verdict);
-          }).pipe(Effect.catchIf(() => owned && Schema.is(To)(to), aside));
+          }).pipe(Effect.catchIf(() => (owned || lent) && Schema.is(To)(to), aside));
           if (typeof answer === "number") {
             yield* ProcessLedger.parked;
             yield* writer
@@ -911,8 +938,10 @@ export function commands(
   /** Send what a script or a room chose, as the people behind it. */
   const sendAs = Effect.fnUntraced(function* (
     issuer: typeof Process.Id.Type,
-    { to, local, message, metadata, ...mark }: typeof ScriptAction.Type,
+    { to, local, message, metadata }: typeof ScriptAction.Type,
     mode: Mode | Routed,
+    /** The script's own name, for a send to a process that it did not start itself. */
+    lender?: typeof Process.Name.Type,
   ) {
     const chain = chainOf(metadata);
     if (!chain || (!raw && !Equal.equals(chain, senders)))
@@ -926,10 +955,10 @@ export function commands(
       chain,
       false,
       undefined,
-      true,
+      lender === undefined,
       mode,
-      undefined,
-      mark,
+      lender,
+      markOf(metadata),
     ).pipe(Effect.orDie);
   });
   const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
@@ -937,10 +966,22 @@ export function commands(
     return (
       !!chain &&
       Result.match(access(tx, project, chain), {
-        onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+        onSuccess: ({ gate }) => takesFrom(gate, room),
         onFailure: () => false,
       })
     );
+  };
+  const reading: Reading = {
+    executable: Object.assign((start: ProcessLedger.Starting) => executable?.(start), {
+      given: (program: object) => executable?.given(program) ?? Context.empty(),
+    }),
+    contractOf,
+    standingOf,
+    linesOf: (tx, flow, look) =>
+      rooms?.linesOf(tx, flow, look) ?? {
+        lines: [],
+        connections: () => ({ read: [], unread: false }),
+      },
   };
   const watches = watcher(ledger);
   /**
@@ -959,21 +1000,16 @@ export function commands(
       id = Program.DeliveryId.make(child(EntryName.make("again"), EntryId.make(id)));
     }
   };
-  /** Put one message of its own host in a waiting job's inbox, in the name of these people. */
-  const tell = Effect.fnUntraced(function* (
+  /** Puts one message of its own host in a job's inbox, in the name of these people. */
+  const put = Effect.fnUntraced(function* (
     job: typeof To.Type,
-    first: Program.DeliveryId,
+    id: Program.DeliveryId,
     message: Schema.Json,
-    chain: Chain | undefined,
+    chain: Chain,
   ) {
-    if (!chain) return yield* Effect.die(failure("unauthenticated"));
-    const { id, sent, paused } = yield* ledger
-      .transaction((tx) => ({
-        ...standing(tx, job, first),
-        paused: held(tx, job, { project, computer: home }),
-      }))
-      .pipe(Effect.orDie);
-    if (sent) return "told";
+    const paused = yield* ledger
+      .transaction((tx) => held(tx, job, { project, computer: home }))
+      .pipe(Effect.mapError(unavailable));
     if (paused === false) return "gone";
     // A paused job hears its news after the resume, so nothing is saved for it before.
     if (paused !== undefined) return "later";
@@ -990,16 +1026,30 @@ export function commands(
       false,
       "step",
       job.name,
-    ).pipe(Effect.orDie);
+    );
     if (reply._tag === "accepted") return "told";
     // Lost access can come back. Nothing else that refuses such a message can.
     return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
+  });
+  /** Tells a waiting job its news once, whatever became of a try that was refused. */
+  const tell = Effect.fnUntraced(function* (
+    job: typeof To.Type,
+    first: Program.DeliveryId,
+    message: Schema.Json,
+    chain: Chain | undefined,
+  ) {
+    if (!chain) return yield* Effect.die(failure("unauthenticated"));
+    const { id, sent } = yield* ledger
+      .transaction((tx) => standing(tx, job, first))
+      .pipe(Effect.orDie);
+    return sent ? "told" : yield* Effect.orDie(put(job, id, message, chain));
   });
   const scripts = ScriptHost.of({
     unwatch: watches.end,
     watch: (job, metadata, wait) =>
       watches.set(job, wait && { ...wait, tell: (id) => tell(job, id, wake, chainOf(metadata)) }),
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
+    reading,
     ledger,
     place: home,
     answers: (job, id, questions) =>
@@ -1024,8 +1074,8 @@ export function commands(
           });
         })
         .pipe(Effect.orDie),
-    dispatch: Effect.fnUntraced(function* (issuer, action) {
-      const reply = yield* sendAs(issuer, action, "step");
+    dispatch: Effect.fnUntraced(function* (issuer, action, lender) {
+      const reply = yield* sendAs(issuer, action, "step", lender);
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
   });
@@ -1097,13 +1147,15 @@ export function commands(
   const starts = startReader(ledger, computer, senders, executable);
   const mayDo = (tx: Transaction, door: SendDoor["Service"], work: Work) =>
     Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
-      Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
+      Result.isFailure(gate.check(work.room.room, "use")) ||
+      !validWork(tx, senders, work, work.room.room)
         ? Result.fail(failure("denied"))
         : Result.void,
     );
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
+      asker: senders[0].actsFor,
       limit: computer.messageBytes,
       rooms,
       bind: rooms
@@ -1135,7 +1187,21 @@ export function commands(
       look: Effect.fnUntraced(function* (work, read) {
         const door = yield* SendDoor;
         return yield* ledger
-          .transaction((tx) => Result.map(mayDo(tx, door, work), () => read(tx)))
+          .transaction((tx) =>
+            Result.flatMap(mayDo(tx, door, work), () =>
+              Result.map(
+                Result.mapError(access(tx, project, senders), unavailable),
+                ({ view, gate }) =>
+                  read(tx, reading, (job) => {
+                    const route = view.route(job.room!);
+                    const seen =
+                      route.length > 0 &&
+                      route.every((room) => Result.isSuccess(gate.check(room, "read")));
+                    return seen ? `@${labelOf(job)} in ${pathOf(view, job.room!)}` : undefined;
+                  }),
+              ),
+            ),
+          )
           .pipe(
             Effect.mapError(unavailable),
             Effect.flatMap(Effect.fromResult),
@@ -1163,7 +1229,7 @@ export function commands(
                 // Only what reads. A look has nothing to write with.
                 tx: { read: tx.read, head: tx.head, get: tx.get },
                 root,
-                executable,
+                reading,
                 request,
               }),
             ),
@@ -1180,7 +1246,7 @@ export function commands(
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
         const { to, question, message } = request;
-        const name = Process.Name.make(aliasOf(to.name));
+        const name = aliasOf(to.name);
         const about = question ? { question } : {};
         const outcome = yield* execute<Verdict>(
           issuer,
@@ -1200,7 +1266,7 @@ export function commands(
                 const reply = installed.answer({
                   tx,
                   root,
-                  executable,
+                  reading,
                   issuer,
                   place,
                   request: { _tag: "answer", name, to, local, input: message, ...about },
@@ -1243,18 +1309,22 @@ export function commands(
       return yield* failure("denied");
     return result;
   });
+  /** A saved request and the people behind it, once they may still use its room. */
+  const usable = Effect.fnUntraced(function* (...request: Saying) {
+    const saved = yield* requestOf(ledger, computer, ...request);
+    yield* ledger
+      .transaction((tx) => mayUse(tx, computer, saved.to.room, saved.senders))
+      .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+    return saved;
+  });
   /**
    * The saved request, for a sender who may still use the room. It fails `denied` when that sender may not, and also when the
    * process is only held, so no failure here says that the request is over. `askers` tells those apart.
    */
   const bind = Effect.fnUntraced(
-    function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
-      const saved = yield* requestOf(ledger, computer, program, version, id, input);
-      const { recipient, to, senders: chain } = saved;
+    function* (...request: Saying) {
+      const { recipient, to, senders: chain } = yield* usable(...request);
       const door = SendDoor.bound(project, home, chain);
-      yield* ledger
-        .transaction((tx) => mayUse(tx, computer, to.room, chain))
-        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       return {
         recipient,
         senders: chain,
@@ -1273,6 +1343,41 @@ export function commands(
           ).pipe(Effect.map((outcome) => outcome._tag === "accepted")),
       };
     },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+  /**
+   * Tells the process that got this request that its host has news, in the name of the people behind the request. The message holds nothing, so
+   * whoever is woken asks its host. One is under way at a time for each request. One that is over leaves its place to the next, however it
+   * ended, so a host that asks again for as long as it has news is heard in the end. It fails as `bind` does.
+   */
+  const wakeFor = Effect.fnUntraced(
+    function* (...request: Saying) {
+      const { recipient, to, senders: chain } = yield* usable(...request);
+      const idOf = (count: number) =>
+        Program.DeliveryId.make(child(EntryName.make("wake-" + count), EntryId.make(request[2])));
+      const { last, fate } = yield* ledger.transaction((tx) => {
+        const key = (count: number) => keyOf({ issuer: recipient, local: idOf(count) });
+        const last = lastOf((count) => Option.isSome(tx.get(stream, key(count))));
+        const row = Option.getOrUndefined(tx.get(stream, key(last)));
+        const decision = row && evidence(tx, row).saved.decision;
+        // One that was refused, before it was saved or by the process, is over.
+        if (decision?._tag !== "accepted" || Option.isSome(tx.get(refusals, key(last))))
+          return { last };
+        const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        return {
+          last,
+          fate: ProcessLedger.deliveryResult(tx, to.name, recipient, mail, namedWake),
+        };
+      });
+      if (fate) {
+        const found = Option.getOrUndefined(yield* fate);
+        if (found?.answered === undefined && found?.refused === undefined) return;
+      }
+      // It ended just now, or it is a program that takes no such message.
+      if ((yield* put(to, idOf(last + 1), namedWake, chain)) === "gone")
+        return yield* failure("denied");
+    },
+    Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
   const prepare = (options: Fabsh, path: string, pin: Read) => shell(options).host(path, pin);
@@ -1344,6 +1449,7 @@ export function commands(
     observer,
     scripts: { ...scripts, offer, attend },
     bind,
+    wake: wakeFor,
     prepare,
     notices,
     fabsh: client,
@@ -1647,3 +1753,108 @@ export const acceptedOn = (
     Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
+
+/** A process a message was sent to, by any version of its program. */
+export interface Receiver {
+  readonly name: typeof Process.Name.Type;
+  readonly id: typeof Process.Id.Type;
+  readonly standing: ReturnType<typeof standingOf>;
+  /** What it was started with. */
+  readonly args: Schema.Json | undefined;
+  /** What its journal holds, or none when its version is not the one asked with: then its journal cannot be read here. */
+  readonly journal: ReturnType<typeof ProcessLedger.observation>;
+}
+/** One message, accepted or still waiting to be. */
+interface Message {
+  readonly to: Receiver;
+  readonly issuer: typeof Process.Id.Type;
+  /**
+   * A `wake` holds nothing, whoever sent it: what it makes its program do is for that program to say. Anything else is a `request`. A waiting
+   * message is known by its digest alone, which is read outside the transaction.
+   */
+  readonly kind: Effect.Effect<"wake" | "request", SendFailed>;
+}
+/** One accepted message, whatever became of it. */
+export interface Sent extends Message {
+  readonly id: Program.DeliveryId;
+  /** Its process turned it away before any step of it ran, and always will. */
+  readonly refused: boolean;
+}
+
+/**
+ * Every message to a process of this program that its sender saved as accepted, and each one that still waits to be. Unlike `acceptedOn`
+ * it leaves none out: a process of another version, one whose step failed and one that moved past a message can each still have work
+ * under way. So the caller lists what is surely over, and never what may still come. What a process sent itself, as the host's
+ * answers are, is no request and is left out. A wake is in the list and says that it is one. All of it comes from the one transaction it is
+ * given.
+ */
+export const sentTo = (
+  tx: Transaction,
+  {
+    name,
+    version,
+    program,
+  }: { readonly name: string; readonly version: string; readonly program: Program.Any },
+) => {
+  const receivers = new Map<string, Receiver | undefined>();
+  const receiverOf = (to: Destination) => {
+    const key = JSON.stringify([to.name, to.id]);
+    if (receivers.has(key)) return receivers.get(key);
+    const saved = resolve(tx, to.name, to.id);
+    const start = to.id === undefined ? saved.holder : saved.original;
+    if (!start) throw new Error("a message was sent to a process that never started");
+    const { id, args, parent } = start;
+    const source = {
+      name: to.name,
+      id,
+      version,
+      program,
+      ...(parent?.id ? { owner: parent.id } : {}),
+    };
+    const receiver: Receiver | undefined =
+      start.program === name
+        ? {
+            name: to.name,
+            id,
+            standing: standingOf(saved, id),
+            args,
+            journal:
+              start.version === version
+                ? ProcessLedger.observation(tx, source, undefined, "history")
+                : Effect.succeedNone,
+          }
+        : undefined;
+    receivers.set(key, receiver);
+    return receiver;
+  };
+  const sent: Sent[] = [];
+  for (const row of Result.getOrThrow(rows(tx, stream))) {
+    const { to, decision, send } = readSaved(row.body);
+    if (decision._tag !== "accepted" || send.issuer === to.id) continue;
+    const receiver = receiverOf(to);
+    if (!receiver) continue;
+    const id = Program.DeliveryId.make(decision.entry);
+    const refused = Option.isSome(tx.get(refusals, row.id));
+    const { message } = readAddress(
+      Option.getOrThrow(tx.get(decision.stream, decision.entry)).body,
+    );
+    const kind = Effect.succeed(
+      wakes.some((own) => Equal.equals(message, own)) ? ("wake" as const) : ("request" as const),
+    );
+    sent.push({ to: receiver, id, issuer: send.issuer, refused, kind });
+  }
+  const held: Message[] = [];
+  for (const row of Result.getOrThrow(rows(tx, waiting))) {
+    const { fingerprint, ...request } = readClaim(row.body);
+    const { to, send } = request;
+    if (send.issuer === to.id || Option.isSome(tx.get(stream, row.id))) continue;
+    const receiver = receiverOf(to);
+    if (!receiver) continue;
+    const kind = Effect.forEach(wakes, (message) => digest({ ...request, message })).pipe(
+      Effect.map((prints) => (prints.includes(fingerprint) ? "wake" : "request")),
+      Effect.mapError(unavailable),
+    );
+    held.push({ to: receiver, issuer: send.issuer, kind });
+  }
+  return { sent, held };
+};

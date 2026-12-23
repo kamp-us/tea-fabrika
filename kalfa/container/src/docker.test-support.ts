@@ -17,6 +17,14 @@ const docker = (...to: ReadonlyArray<string>) => {
 };
 const all = (kind: string, ids: string) =>
   ids.trim() === "" ? [] : JSON.parse(docker(kind, "inspect", ...ids.trim().split("\n")));
+/** All there are now. One that goes between the two calls is left out: Docker then prints the others and fails. */
+const listed = (kind: string, ...list: ReadonlyArray<string>) => {
+  const ids = docker(...list, "--quiet").trim();
+  if (ids === "") return [];
+  return JSON.parse(
+    spawnSync("docker", [kind, "inspect", ...ids.split("\n")], { encoding: "utf8" }).stdout,
+  );
+};
 const say = (value: unknown) => process.stdout.write(JSON.stringify(value));
 
 interface Container {
@@ -71,16 +79,16 @@ const same = (...to: ReadonlyArray<string>) =>
 const [first = "", second = "", ...rest] = args;
 switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : first) {
   case "list":
-    say(all("container", docker("ps", "--all", "--quiet")).map(container));
+    say(listed("container", "ps", "--all").map(container));
     break;
   case "inspect":
     say(all("container", second).map(container));
     break;
   case "volume list":
-    say(all("volume", docker("volume", "ls", "--quiet")).map(named));
+    say(listed("volume", "volume", "ls").map(named));
     break;
   case "network list":
-    say(all("network", docker("network", "ls", "--quiet")).map(named));
+    say(listed("network", "network", "ls").map(named));
     break;
   case "image inspect":
     say(
@@ -110,7 +118,18 @@ switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : 
       "never",
       "--security-opt",
       "seccomp=unconfined",
-      ...args.slice(1).map((arg, at) => (args[at] === "--tmpfs" ? `${arg}:mode=1777` : arg)),
+      // What Apple's machine of 256M allows, about. Docker's own number is another on each computer, and may be none.
+      "--ulimit",
+      "nproc=1500:1500",
+      // Docker lets a container use as much swap again, where the computer has any. Then a memory is never full.
+      ...args.flatMap((arg, at) =>
+        arg === "--memory" ? ["--memory-swap", args[at + 1] ?? ""] : [],
+      ),
+      ...args
+        .slice(1)
+        .map((arg, at) =>
+          args[at] === "--tmpfs" ? `${arg}${arg.includes(":") ? "," : ":"}mode=1777` : arg,
+        ),
     );
     break;
   default:
