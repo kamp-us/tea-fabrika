@@ -105,7 +105,16 @@ export const lab = Effect.fnUntraced(function* (
   mode = "",
   reverse = false,
   /** Later builds of a service, installed beside the first, and the build the project names for the script's role. */
-  later: { readonly builds?: readonly Entry[]; readonly named?: typeof ProgramVersion.Type } = {},
+  later: {
+    readonly builds?: readonly Entry[];
+    readonly named?: typeof ProgramVersion.Type;
+    /** Scripts of the law itself, by name, with the programs they use. The project names one of those for every role in `roles`. */
+    readonly own?: {
+      readonly scripts: Readonly<Record<string, string>>;
+      readonly programs: Readonly<Record<string, Parameters<typeof native>[1]>>;
+      readonly roles: Readonly<Record<string, string>>;
+    };
+  } = {},
 ) {
   const project = ProjectId.make("p" + n);
   const root = id();
@@ -198,7 +207,8 @@ export const lab = Effect.fnUntraced(function* (
   };
   // In `default`, a script asks `@config` for the argument its line leaves out.
   const defaults = mode === "default";
-  const scripts = defaults || ["script", "imports", "relay", "unmapped"].includes(mode);
+  const { own } = later;
+  const scripts = !!own || defaults || ["script", "imports", "relay", "unmapped"].includes(mode);
   const build = Program.make("build", {
     ...common,
     args: { age: Schema.Duration },
@@ -296,6 +306,10 @@ export const lab = Effect.fnUntraced(function* (
       Effect.succeed(source("broken", "wrong", calls)),
     ),
     ...(reverse ? programs.reverse() : programs),
+    ...Object.entries(own?.programs ?? {}).map(([path, pair], i) =>
+      native(path, pair, version(50 + i)),
+    ),
+    ...Object.entries(own?.scripts ?? {}).map(([name, text]) => script(name, text)),
   ]).pipe(Effect.provide(Digest.layerWebCrypto));
   const f = yield* fixture({ id: n, word: n, order: false });
   for (const change of pack.changes) yield* f.change(change);
@@ -340,10 +354,30 @@ export const lab = Effect.fnUntraced(function* (
                 ],
         ),
       ).pipe(Effect.provideService(Tree, tree));
+    const plans = new Map<string, Effect.Success<ReturnType<typeof prepare>>>();
+    if (own) {
+      const actors = new Map(
+        yield* Effect.forEach(Object.entries(own.roles), ([role, name]) =>
+          Effect.gen(function* () {
+            const found = yield* pack.inspect("/packs/fabrika", name);
+            const { room } = found;
+            const { declaration, version, name: registration } = yield* pack.resolve(found);
+            return [role, { registration, version, room, declaration }] as const;
+          }).pipe(Effect.provideService(Tree, tree)),
+        ),
+      );
+      for (const name of Object.keys(own.scripts))
+        plans.set(
+          "/packs/fabrika/" + name,
+          yield* Script.prepare(pack, "/packs/fabrika", name, actors).pipe(
+            Effect.provideService(Tree, tree),
+          ),
+        );
+    }
     const plan = yield* prepare(defaults ? "land" : mode === "relay" ? "relay" : "sync_tickets");
     const outer =
       mode === "script" ? yield* prepare("outer") : defaults ? yield* prepare("follow") : undefined;
-    return { plan, tree, outer };
+    return { plan, tree, outer, plans };
   });
   const local = {
     room: "etc",
@@ -378,9 +412,11 @@ export const lab = Effect.fnUntraced(function* (
       ? {
           script: ({ path }) =>
             Effect.succeed(
-              ["/packs/fabrika/outer", "/packs/fabrika/follow"].includes(path) && scriptSetup.outer
-                ? scriptSetup.outer
-                : scriptSetup.plan,
+              scriptSetup.plans.get(path) ??
+                (["/packs/fabrika/outer", "/packs/fabrika/follow"].includes(path) &&
+                scriptSetup.outer
+                  ? scriptSetup.outer
+                  : scriptSetup.plan),
             ),
         }
       : {}),

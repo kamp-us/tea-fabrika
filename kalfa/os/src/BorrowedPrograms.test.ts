@@ -1,86 +1,499 @@
-// Another program behind a role than the one its script was loaded with, as a start file's `with` can choose it.
+// Which program a borrowed line is read with: the one behind the very process that job was given.
 import { expect, it } from "@effect/vitest";
+import { EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Result } from "effect";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Logger, Option, Result, Schema } from "effect";
 
 import { lend } from "./Bindings.ts";
-import { type World, world } from "./BorrowedLines.test-support.ts";
+import {
+  programs,
+  roomFor,
+  round,
+  type To,
+  type World,
+  world,
+} from "./BorrowedLines.test-support.ts";
 import { root } from "./Pack.test-support.ts";
+import { lab } from "./PromptBinding.test-support.ts";
+import { decisions } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
+import { read } from "./Send.test-support.ts";
 import { LineClaim } from "./Start.ts";
+import { lab as startup } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
-const lined = (word: string) => `from ./tickets use note_log, pending_updates
+const roles = { provider: "provider", source: "hearing" };
+/** Its log takes a note, which only the later build of the provider says. */
+const noting = `from ./tickets use note_log
+use @provider
+note_log as log
+@provider: synced -> @log.confirm`;
+/** What the log of a job was told, notes too. */
+const told = (f: World, log: To, job: To) =>
+  Effect.map(read(f.ledger, InboxLedger.streamOf(log.name)), (rows) =>
+    rows.flatMap(({ body }) => {
+      const Row = Schema.Struct({
+        send: Schema.Struct({ issuer: Schema.Literal(job.id) }),
+        message: Schema.Struct({
+          data: Schema.Struct({ update: Schema.Int, note: Schema.optionalKey(Schema.String) }),
+        }),
+      });
+      return Option.toArray(Schema.decodeUnknownOption(Row)(body)).map(
+        ({ message }) => message.data,
+      );
+    }),
+  );
+const plain = (update: number) => ({ update });
+const noted = (update: number) => ({ update, note: "note " + update });
+
+// Plants: read the lines of the loaded script; or keep one answer for every program.
+it.effect.prop(
+  "C1 property: two jobs of one script with different programs behind its role each read their own, also after a reopen beside a newer build of the helper",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { noting }, [], roles);
+      // At first the host has no later build of the provider.
+      f.absent.add("noted");
+      yield* f.revive;
+      const start = Effect.fnUntraced(function* (kind: string) {
+        const board = yield* f.serve("board_" + kind, kind);
+        const job = yield* f.start(`noting with { provider: @board } as job_${kind}`, { board });
+        return { board: board.to, job, log: yield* f.child(job.id, 0) };
+      });
+      const old = yield* start("provider");
+      yield* f.tell(old.board, "synced", 1);
+      yield* f.still;
+      f.absent.clear();
+      yield* f.revive;
+      const next = yield* start("noted");
+      for (const [i, { board }] of (draw.order ? [old, next] : [next, old]).entries())
+        yield* f.tell(board, "synced", 2 + i);
+      yield* f.still;
+      yield* f.revive;
+      for (const { board } of [old, next]) yield* f.tell(board, "synced", 4);
+      yield* f.still;
+      const [a, b] = draw.order ? [2, 3] : [3, 2];
+      expect(yield* told(f, old.log, old.job)).toEqual([1, a, 4].map(plain));
+      expect(yield* told(f, next.log, next.job)).toEqual([b, 4].map(noted));
+      for (const { job } of [old, next]) expect(yield* f.over(job)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plants: end the job when the program is missing; or let another build stand in for it, and a job whose helper is over never ends.
+for (const over of [false, true])
+  it.effect.prop(
+    `C2 property: a job whose helper's program this host no longer has ${over ? "ends as lost when the helper is over" : "waits, and goes on when the program is back"}, and never reads a word with another build`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, { noting }, [], roles);
+        const board = yield* f.serve("board", "noted");
+        const job = yield* f.start("noting with { provider: @board } as job", { board });
+        const log = yield* f.child(job.id, 0);
+        const waiting = yield* f.stopAt({ at: "send", side: "before", of: job.id + ">" + log.id });
+        yield* f.tell(board.to, "synced", 1);
+        yield* waiting;
+        yield* f.tell(board.to, "synced", 2);
+        yield* f.spoke(board.to, 2);
+        if (over) {
+          yield* f.stop(board.to.name);
+          yield* f.ended(board.to);
+        }
+        f.absent.add("noted");
+        yield* f.revive;
+        if (over) {
+          yield* f.ended(job);
+          expect(yield* f.reasons(job)).toContain("BindingLost");
+        } else yield* Effect.repeat(round, { times: 9 });
+        expect(yield* f.over(job)).toBe(over);
+        // Only the word that was chosen before is on its way.
+        expect([[], [noted(1)]]).toContainEqual(yield* told(f, log, job));
+        if (over) return;
+        f.absent.clear();
+        yield* f.revive;
+        yield* f.still;
+        expect(yield* told(f, log, job)).toEqual([1, 2].map(noted));
+      }).pipe(Effect.scoped),
+    times,
+  );
+
+// Plant: read a line only over a process that provides something.
+it.effect.prop(
+  "C3 property: a line on a process that cannot answer `--age` asks no more of it than its words: a start is answered as without that line, and a job that was given its `--age` runs",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const said = [];
+      for (const line of ["", "\n@a: told -> @p.go {}"]) {
+        const f = yield* lab(draw, {
+          source: `from . use pull\nuse @a\nargs --age = @a.maxAge\ninputs go p.go\npull --age $age as p${line}`,
+          roles: ["a"],
+          ages: true,
+        });
+        const { declaration } = yield* f.serve("one");
+        const no = yield* f.serve("no", "other");
+        const typed = ["named --age 45sec with { a: @no } as job", "named with { a: @no } as asks"];
+        const p = yield* f.prompt({ no });
+        for (const start of typed) said.push(yield* p.line(start));
+        // A line that an earlier build saved, when the process could still answer.
+        const old = yield* f.prompt({ no: { ...no, declaration } });
+        expect(yield* old.line(typed[0]!)).toMatchObject({ _tag: "accepted" });
+        expect(yield* f.asked(yield* f.job(1))).toBe("goes on");
+      }
+      expect(said.slice(0, 2)).toMatchObject(
+        [1, 2].map(() => ({ _tag: "refused", fault: { code: "binding" } })),
+      );
+      expect(said.slice(2)).toEqual(said.slice(0, 2));
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** Every line about a borrowed service that was refused, as the host logs it. */
+const logged = () => {
+  const all: Readonly<Record<string, unknown>>[] = [];
+  const logger = Logger.map(Logger.formatStructured, ({ message, annotations }) => {
+    if (String(message).includes("Refused a borrowed service")) all.push(annotations);
+  });
+  return { all, layer: Logger.layer([logger]) };
+};
+/** A script that shows it runs when it is told to look, with one line on its role. */
+const lined = (line: string) => `from ./tickets use note_log, pending_updates
 use @provider
 inputs look u.look
 note_log as log
 pending_updates as u
 @u: pending -> @log.confirm
-@provider: ${word} -> @log.confirm`;
-const called = (inner: string) => `from . use ${inner}
-use @y
+${line}`;
+const looking = lined("@provider: synced -> @log.confirm");
+const words = "The declaration does not cover this use.";
+
+// Plants: in the room, or in the job, look at the lines before the right.
+it.effect.prop(
+  "C4 property: whoever may not use the room of a process hears the same of one that a line does not fit as of one it fits, at the prompt, in the room and from the job, and the reason only once they may",
+  draws,
+  (draw) => {
+    const { all, layer } = logged();
+    return Effect.gen(function* () {
+      const f = yield* world(draw, { looking }, [], roles);
+      const here = yield* f.serve("here", "provider");
+      const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
+      const actors = {
+        here,
+        fits: yield* f.serve("fits", "provider", there.room),
+        mute: yield* f.serve("mute", "mute", there.room),
+      };
+      const line = (board: string, as: string) => `looking with { provider: @${board} } as ${as}`;
+      yield* f.use(there.room);
+      const first = yield* f.start(line("here", "first"), actors);
+      yield* f.child(first.id, 0);
+      // The room stops at its second line, so the two after it are decided once the right is gone.
+      const waiting = yield* f.stopAt({ at: "send", side: "before", of: yield* f.room });
+      yield* f.type(line("here", "second"), actors);
+      yield* waiting;
+      const old = yield* f.prompt(actors, f.unchecked);
+      for (const [board, as] of [
+        ["mute", "third"],
+        ["fits", "fourth"],
+      ] as const)
+        expect(yield* old.line(line(board, as))).toMatchObject({ _tag: "accepted" });
+      yield* f.use(there.room, "Delete");
+      // At the prompt.
+      const before = (yield* f.sends).length;
+      const said = [];
+      for (const board of ["mute", "fits"]) said.push(yield* f.type(line(board, "x"), actors));
+      expect(said[0]).toEqual(said[1]);
+      expect(said[0]).toMatchObject({ _tag: "refused", fault: { code: "denied" } });
+      expect(yield* f.sends).toHaveLength(before);
+      // In the room, and from the jobs it starts.
+      yield* f.revive;
+      const decided = (yield* decisions(f.ledger, 4)) as { result: object }[];
+      expect(decided.slice(2)).toMatchObject([
+        { result: { _tag: "started" } },
+        { result: { _tag: "started" } },
+      ]);
+      const [not, fits] = [yield* f.job(3), yield* f.job(4)];
+      yield* f.still;
+      for (const job of [not, fits]) {
+        expect(yield* f.over(job)).toBe(false);
+        expect(yield* f.children(job)).toEqual([]);
+        expect(yield* f.reasons(job)).not.toContain("Binding");
+      }
+      expect(all).toEqual([]);
+      yield* f.use(there.room);
+      for (const job of [not, fits]) yield* f.tell(job, "look", 3);
+      yield* f.ended(not);
+      expect(yield* f.children(not)).toEqual([]);
+      expect(yield* f.reasons(not)).toContain("BindingRefused");
+      expect(all).toMatchObject([{ cause: "contract", explanation: words }]);
+      const log = yield* f.child(fits.id, 0);
+      yield* f.tell(actors.fits.to, "synced", 7);
+      yield* f.still;
+      expect(yield* told(f, log, fits)).toEqual([3, 7].map(plain));
+      expect(yield* f.type(line("mute", "x"), actors)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "contract", explanation: words },
+      });
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  },
+  times,
+);
+
+/** Says what its provider said, through a step of its own. */
+const middle = `from ./tickets use relay
+use @provider
+relay as r
+@provider: synced -> @r.pass
+@r: passed -> heard`;
+/** A provider that is a script: what it is told never makes it say `synced`. */
+const quiet = `from ./tickets use relay, note_log
+inputs synced log.confirm
+inputs look r.pass
+relay as r
+note_log as log
+@r: passed -> synced`;
+/** Tells the provider what a script on that very provider said. */
+const back = `from ./tickets use note_log
+use @source
+use @provider
+note_log as log
+@source: heard -> @provider.synced`;
+
+// Plants: read a running script with the lines it was loaded with; or ask this start who fills the roles of a script it was lent.
+it.effect.prop(
+  "C5 property: a script that borrows a running one reads its lines with that job's own programs: the same line is a loop over one job and none over another",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { middle, quiet, back }, [], roles);
+      const board = yield* f.serve("board", "provider");
+      const still = yield* f.start("quiet as still", {});
+      const on = { board: "over_board", still: "over_still" };
+      const names = draw.order ? (["board", "still"] as const) : (["still", "board"] as const);
+      const jobs = new Map<string, To>();
+      for (const name of names)
+        jobs.set(
+          name,
+          yield* f.start(`middle with { provider: @${name} } as ${on[name]}`, { board }),
+        );
+      for (const job of jobs.values()) yield* f.child(job.id, 0);
+      yield* f.still;
+      const line = (name: keyof typeof on) =>
+        `back with { source: @${on[name]}, provider: @${name} } as back_${name}`;
+      const look = Effect.gen(function* () {
+        expect(yield* f.type(line("board"), { board })).toMatchObject({
+          _tag: "refused",
+          fault: { code: "cycle" },
+        });
+      });
+      yield* look;
+      const job = yield* f.start(line("still"), { board });
+      yield* f.child(job.id, 0);
+      yield* f.still;
+      yield* look;
+      yield* f.tell(still, "look", 5);
+      yield* f.still;
+      expect(yield* told(f, still, job)).toEqual([plain(5)]);
+      expect(yield* told(f, yield* f.child(still.id, 1), still)).toEqual([plain(5)]);
+      expect(yield* f.over(job)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+const both = { provider: "provider", a: "provider", b: "provider" };
+const apply = "@u: pending -> @provider.apply";
+const calls = (inner: string) => `from . use ${inner}
+use @provider
 inputs look i.look
-${inner} with { provider: @y } as i`;
-const scripts = {
-  says: lined("synced"),
-  fits: lined("failed"),
-  says_below: called("says"),
-  fits_below: called("fits"),
+${inner} as i`;
+const given = {
+  notes: lined("@provider: synced -> @log.confirm"),
+  fits: lined("@provider: failed -> @log.confirm"),
+};
+const chosen = {
+  ...given,
+  notes_below: calls("notes"),
+  fits_below: calls("fits"),
 };
 
 /** Start a script as a start file does whose `with` chose this process for the script's one role. */
-const chosen = Effect.fnUntraced(function* (
+const choose = Effect.fnUntraced(function* (
   f: World,
-  script: keyof typeof scripts,
+  script: keyof typeof chosen,
+  kind: string,
   board: Effect.Success<ReturnType<World["serve"]>>,
 ) {
   const program = f.programs.find((one) => Program.binding(one).name === root + "/" + script)!;
-  const role = script.endsWith("below") ? "y" : "provider";
-  const lent = yield* f.ledger.transaction((tx) => lend(tx, role, board.to));
-  const name = Process.Name.make("job_" + script);
-  const spec = Result.getOrThrow(scriptStart(program)!.spec(name, "public", {}, [lent], [role]));
+  const lent = yield* f.ledger.transaction((tx) => lend(tx, "provider", board.to));
+  const name = Process.Name.make(`job_${script}_${kind}`);
+  const { spec } = scriptStart(program)!;
+  const start = Result.getOrThrow(spec(name, "public", {}, [lent], ["provider"]));
   const answer = yield* f.registry
-    .start(spec, {
+    .start(start, {
       root: f.root,
       caller: { name: "root", pid: Process.Pid.make("root") },
-      id: "chosen-" + script,
+      id: name,
     })
     .pipe(Effect.provideService(LineClaim, ProcessLedger.streamOf(name)));
   if (answer._tag !== "started") return yield* Effect.die(new Error(JSON.stringify(answer)));
   return { name, id: answer.id!, room: "public", computer: f.computer };
 });
 
-// B16. Plant: look at the program the script was loaded with. The job then starts, and stops for good at the first such word.
+// B16. Plant: read the lines of the loaded script.
 it.effect.prop(
-  "B16 property: a script given another program than the one it was loaded with ends before any step starts when a line does not fit it, here or in a script it calls, and runs when every line does",
+  "B16 property: a script given another program than the one it was loaded with is read with that one, here and in a script it calls, and ends before any step starts only when a line does not fit it",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, scripts, [], { provider: "provider", y: "provider" });
-      const board = yield* f.serve("board", "noted");
-      const all = ["fits", "fits_below", "says", "says_below"] as const;
-      for (const script of draw.order ? all : all.toReversed()) {
-        const job = yield* chosen(f, script, board);
+      const f = yield* world(draw, chosen, [], roles);
+      const boards = [
+        // Its `synced` says a note too.
+        ["noted", yield* f.serve("board", "noted")],
+        // It has no `synced`.
+        ["mute", yield* f.serve("silent", "mute")],
+      ] as const;
+      const all = (Object.keys(chosen) as (keyof typeof chosen)[]).flatMap((script) =>
+        boards.map(([kind, board]) => ({ script, kind, board })),
+      );
+      for (const { script, kind, board } of draw.order ? all : all.toReversed()) {
+        const on = script + " on " + kind;
+        const job = yield* choose(f, script, kind, board);
         yield* f.tell(job, "look", 3);
         yield* f.still;
-        for (const word of ["synced", "failed"]) yield* f.tell(board.to, word, 4);
-        yield* f.still;
-        if (script.startsWith("says")) {
-          expect(yield* f.over(job), script).toBe(true);
-          expect(yield* f.children(job), script).toEqual([]);
-          expect(yield* f.reasons(job), script).toContain("BindingRefused");
+        if (kind === "mute" && script.startsWith("notes")) {
+          expect(yield* f.over(job), on).toBe(true);
+          expect(yield* f.children(job), on).toEqual([]);
+          expect(yield* f.reasons(job), on).toContain("BindingRefused");
           continue;
         }
-        const inner = script === "fits" ? job : yield* f.child(job.id, 0);
+        const words = kind === "mute" ? [] : [script.startsWith("notes") ? noted(4) : plain(4)];
+        for (const word of ["synced", "failed"]) yield* f.tell(board.to, word, 4);
+        yield* f.still;
+        const inner = script.endsWith("below") ? yield* f.child(job.id, 0) : job;
         const log = yield* f.child(inner.id, 0);
-        expect(yield* f.inbox(log, inner), script).toEqual([
-          ["confirm", 3],
-          ["confirm", 4],
-        ]);
-        expect(yield* f.over(job), script).toBe(false);
+        expect(yield* told(f, log, inner), on).toEqual([plain(3), ...words]);
+        expect(yield* f.over(job), on).toBe(false);
       }
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** Each start that must be refused: the kind behind its one role, and what is said about it. */
+const wrong = {
+  event: { kind: "mute", code: "contract" },
+  input: { kind: "deaf", code: "contract" },
+  below: { kind: "mute", code: "contract" },
+  loop: { kind: "provider", code: "cycle" },
+} as const;
+const pairs = (name: string, board: string) =>
+  (name === "loop" ? ["a", "b"] : ["provider"]).map((role) => `${role}: @${board}`).join(", ");
+const asked = {
+  event: lined("@provider: synced -> @log.confirm"),
+  input: lined(apply),
+  below: calls("event"),
+  // A loop only when both roles are one process.
+  loop: "use @a\nuse @b\n@a: synced -> @b.synced",
+};
+
+/** The same scripts and programs for a project with a start file. */
+const ownOf = (
+  scripts: Readonly<Record<string, string>>,
+  roles: Readonly<Record<string, string>>,
+) => {
+  const made = programs();
+  const own = {
+    "tickets/note_log": made.noting,
+    "tickets/pending_updates": made.steps.pending_updates,
+    provider: { declaration: made.provider, implementation: made.provides },
+    mute: made.mute,
+    deaf: made.deaf,
+  };
+  return { scripts, programs: own, roles };
+};
+
+// Plants: look at no line at the prompt, in the room, or in the start file.
+it.effect.prop(
+  "C6 property: a start whose lines its process cannot do is refused before anything runs, with the same words at the prompt and in the start file, and by the room that got its line unchecked",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, asked, [], both);
+      const file = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(asked, both) });
+      const p = yield* file.open;
+      let nth = 0;
+      for (const [name, { kind, code }] of Object.entries(wrong)) {
+        const board = yield* f.serve("board_" + name, kind);
+        const line = `${name} with { ${pairs(name, "board")} } as job_${name}`;
+        const typed = yield* f.type(line, { board });
+        expect(typed, name).toMatchObject({ _tag: "refused", fault: { code } });
+        const old = yield* f.prompt({ board }, f.unchecked);
+        expect(yield* old.line(line), name).toMatchObject({ _tag: "accepted" });
+        const all = (yield* decisions(f.ledger, ++nth)) as { result: object }[];
+        expect(all.at(-1)!.result, name).toEqual({ _tag: "refused", reason: "invalid" });
+        // With no `with` at all the prompt and the room look at the same lines.
+        const bare = `${name} as bare_${name}`;
+        expect(yield* f.type(bare, {}), name).toMatchObject({
+          _tag: "refused",
+          fault: { code: "binding" },
+        });
+        expect(yield* old.line(bare), name).toMatchObject({ _tag: "accepted" });
+        const next = (yield* decisions(f.ledger, ++nth)) as { result: object }[];
+        expect(next.at(-1)!.result, name).toEqual({ _tag: "refused", reason: "invalid" });
+        const text = `from /packs/fabrika use ${kind}, ${name}
+summon ${kind} as board_${name}
+summon ${name} with { ${pairs(name, "board_" + name)} } as job_${name}`;
+        const reports = yield* p.deploy({
+          request: EntryId.make(name),
+          source: text,
+          deploy: name,
+        });
+        const said = typed._tag === "refused" ? typed.fault.explanation : "";
+        expect(
+          reports.find((one) => one.name === "job_" + name),
+          name,
+        ).toMatchObject({ status: "refused", reason: said });
+      }
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plant: look at the lines before any look at the grant. There are two, and one alone holds this.
+it.effect.prop(
+  "C7 property: a start file whose project may not start the script hears the same of a line that does not fit as of one that fits, and the reason only once it may",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const scripts = { event: asked.event, fits: lined("@provider: failed -> @log.confirm") };
+      const f = yield* startup(draw.id, 0, "", draw.order, {
+        own: ownOf(scripts, { provider: "provider" }),
+      });
+      const p = yield* f.open;
+      const names = draw.order ? (["event", "fits"] as const) : (["fits", "event"] as const);
+      const start = (request: string, script: string) =>
+        Effect.map(
+          p.deploy({
+            request: EntryId.make(request + script),
+            source: `from /packs/fabrika use mute, ${script}
+summon mute as board
+summon ${script} with { provider: @board } as job`,
+            deploy: request + script,
+          }),
+          (reports) =>
+            reports.flatMap(({ name, status, reason }) =>
+              name === "job" ? [{ status, reason }] : [],
+            ),
+        );
+      for (const script of names) f.denied.add("/packs/fabrika/" + script);
+      const said = [];
+      for (const script of names) said.push(yield* start("first", script));
+      expect(said[0]).toMatchObject([{ status: "refused" }]);
+      expect(said[0]).toEqual(said[1]);
+      f.denied.clear();
+      expect(yield* start("then", "event")).toMatchObject([{ status: "refused", reason: words }]);
+      expect(yield* start("then", "fits")).toMatchObject([{ status: "started" }]);
     }).pipe(Effect.scoped),
   times,
 );

@@ -1,6 +1,6 @@
 import type { Sender } from "@kalfa/identity";
 import { type Entry, EntryId, type Ledger, type NewEntry } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, State } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Array,
@@ -19,10 +19,10 @@ import { TestClock } from "effect/testing";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
-import { lab, type More } from "./PromptBinding.test-support.ts";
+import { lab, type More, Watch, watch } from "./PromptBinding.test-support.ts";
 import { approve, save } from "./Restart.ts";
 import { comes, published, saves, stream } from "./ScriptOrder.test-support.ts";
-import { read } from "./Send.test-support.ts";
+import { read, reasked } from "./Send.test-support.ts";
 import { keyOf, ScriptHost } from "./Send.ts";
 
 type Draw = Parameters<typeof lab>[0];
@@ -67,6 +67,10 @@ const word = Schema.Struct({ update: Schema.Int });
 const input = word.annotate({ actions: [] });
 const final = word.annotate({ final: true });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
+
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+/** How long the timer of a `ticker` runs: longer than a law takes to change who may do what. */
+export const timer = Duration.toMillis(recheck) * 96;
 
 /** Test programs with the decided inputs and events, and what each was told, in order. */
 export const programs = () => {
@@ -147,21 +151,71 @@ export const programs = () => {
       quit: (data: typeof word.Type) => Program.emit(noted, "closed", data),
     },
   } as never);
-  /** Whether a script's own service was there, each time the provider below showed something. */
-  const shown: boolean[] = [];
+  /** Whether a script's own service was there, and the one it declared itself, each time the provider below showed something. */
+  const shown: { readonly script: boolean; readonly own: boolean }[] = [];
   /** A provider that shows something, so whoever reads what it says runs its code. */
-  const showing = Program.make("showing", { ...provider, outputs: { n: Schema.Int } });
+  const showing = Program.make("showing", {
+    ...provider,
+    outputs: { n: Schema.Int },
+    needs: [{ service: Watch, contract: watch }],
+  });
   const shows = Program.implement(showing, {
     inputs: {
       ...quiet,
       synced: (data: typeof word.Type) => Program.emit(showing, "synced", data),
     },
     outputs: () =>
-      Effect.map(Effect.serviceOption(ScriptHost), (host) => {
-        shown.push(Option.isSome(host));
+      Effect.gen(function* () {
+        const script = Option.isSome(yield* Effect.serviceOption(ScriptHost));
+        shown.push({ script, own: Option.isSome(yield* Effect.serviceOption(Watch)) });
         return { n: 1 };
       }),
   } as never);
+  /** Other providers: one never says `synced`, and one takes no `apply`. */
+  const lacking = (name: string, input: string, event: string) => {
+    const without = (all: object, key: string) =>
+      Object.fromEntries(Object.entries(all).filter(([name]) => name !== key));
+    const declaration = Program.make(name, {
+      ...provider,
+      inputs: without(provider.inputs, input) as typeof provider.inputs,
+      events: without(provider.events, event) as typeof provider.events,
+    });
+    const inputs = Object.fromEntries(
+      Object.keys(declaration.inputs).map((input) => [input, () => Effect.void]),
+    );
+    return { declaration, implementation: Program.implement(declaration, { inputs } as never) };
+  };
+  /** Which update each run of the wait words below was about. */
+  const asked: number[] = [];
+  const Due = State.make("due", { schema: Schema.NullOr(Schema.Int), defaultValue: () => null });
+  /** A program that says `synced` when its timer fires, and says while it waits which update that is for. */
+  const ticker = Program.make("ticker", {
+    ...blank,
+    inputs: { later: input, synced: input },
+    events: { synced: word },
+    outputs: {
+      due: Program.sayWait(Schema.NullOr(Schema.Int), (update) => {
+        if (update === null) return [];
+        asked.push(update);
+        return ["update " + update];
+      }),
+    },
+  });
+  const ticks = Program.implement(ticker, {
+    inputs: {
+      later: ({ update }) =>
+        Effect.andThen(Due.set(update), Effect.asVoid(Process.startTimer(timer))),
+      synced: (data) => Program.emit(ticker, "synced", data),
+    },
+    timeout: () =>
+      Effect.gen(function* () {
+        const update = yield* Due;
+        yield* Due.set(null);
+        yield* Program.emit(ticker, "synced", { update: update! });
+      }),
+    outputs: () => Effect.map(Due, (due) => ({ due })),
+  });
+  const ticking = { declaration: ticker, implementation: ticks };
   /** A step that says one word for each word it is told. */
   const says = <const E extends string>(name: string, inputs: string, event: E) => {
     const declaration = Program.make(name, {
@@ -223,9 +277,13 @@ export const programs = () => {
     says,
     steps,
     noting,
+    ticking,
+    asked,
     noted: { declaration: noted, implementation: notes },
     showing: { declaration: showing, implementation: shows },
     shown,
+    mute: lacking("mute", "synced", "synced"),
+    deaf: lacking("deaf", "apply", ""),
   };
 };
 
@@ -239,7 +297,6 @@ export type Point = {
   readonly of: string;
 };
 
-const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const real = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 2)));
 /** One look of every watch, with the work it starts. */
 export const round = Effect.andThen(
@@ -349,6 +406,8 @@ export const world = Effect.fnUntraced(function* (
   });
   /** The words with these numbers are saved as the project's own, as what a service does by itself after the project started it. */
   const unsigned = new Set<number>();
+  /** Updates whose timer names nobody who asked for it, as an older build saved it. */
+  const nameless = new Set<number>();
   /** What each answer to a typed line read. */
   const surveyed: string[][] = [];
   /** While this is set, the host does not get to close the process of that name. */
@@ -363,12 +422,17 @@ export const world = Effect.fnUntraced(function* (
       "tickets/own_provider": { declaration: made.owned, implementation: made.ownedProvides },
       "tickets/relay": made.says("relay", "pass", "passed"),
       "tickets/note_log": made.noting,
+      "tickets/ticker": made.ticking,
     },
     services: {
       provider: service(20),
       later: service(21),
       noted: service(22, made.noted),
       showing: service(23, made.showing),
+      mute: service(26, made.mute),
+      deaf: service(24, made.deaf),
+      ticker: service(27, made.ticking),
+      hearing: service(25, made.says("hearing", "pass", "heard")),
     },
     roles,
     roleRoom,
@@ -466,8 +530,15 @@ export const world = Effect.fnUntraced(function* (
       append: (name: string, key: EntryId, entry: NewEntry, options) => {
         const about = JSON.stringify(entry.body);
         const nobody =
-          name.startsWith("journal/") && [...unsigned].some((n) => about.includes(`"update":${n}`));
-        const body = nobody ? byProject(entry.body, f.project) : entry.body;
+          name.startsWith("journal/") &&
+          [...unsigned].some((n) =>
+            [`"update":${n}`, `"due":${n}`].some((part) => about.includes(part)),
+          );
+        const old = [...nameless].some((n) => about.includes(`"due":${n}`));
+        const named = old
+          ? reasked({ body: entry.body } as Entry, () => "nobody").body
+          : entry.body;
+        const body = nobody ? byProject(named, f.project) : named;
         const saved = runner.append(name, key, { ...entry, body }, options);
         return name.startsWith("journal/") && JSON.stringify(entry.body).includes('"step_ok"')
           ? around("step", name.slice(name.indexOf("#") + 1), saved)
@@ -624,6 +695,7 @@ export const world = Effect.fnUntraced(function* (
     ...f,
     made,
     unsigned,
+    nameless,
     surveyed,
     /** Who the inputs of `tell` come from. */
     asker: { id: f.root },
