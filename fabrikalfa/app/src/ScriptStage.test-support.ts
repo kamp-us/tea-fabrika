@@ -235,7 +235,10 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     /** Types one line, as the answer to a waiting question when it is given. */
     const type = (line: string, id: string, question?: string) =>
       live(
-        prompt.submit({ source: line, ...(question && { question }) }, Program.DeliveryId.make(id)),
+        prompt.submit(
+          { source: line, ...(question && { question, kind: "script" as const }) },
+          Program.DeliveryId.make(id),
+        ),
       );
     /** What a person reads of the question that waits for this line, before they answer it. */
     const asks = questionOn((line) => live(prompt.look({ source: line })));

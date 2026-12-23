@@ -596,7 +596,7 @@ it.effect("L3c scenario: notes without the question's id do not move a job that 
         });
         yield* passes(60);
         yield* rests(life, job, []);
-        const unsent = "@t7 fix waits for an answer. Nothing was sent.";
+        const unsent = "@t7 fix waits for an answer. Press Tab to answer it. Nothing was sent.";
         expect(yield* life.notices).not.toContain(unsent);
         // Sent straight to the job, they reach its script. It sets them aside, and tells their sender.
         yield* life.send(job, "sent", { _tag: "fix", data: { notes: "Keep the shortcut" } });

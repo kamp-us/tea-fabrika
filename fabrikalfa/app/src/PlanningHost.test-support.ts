@@ -255,7 +255,10 @@ export const scene = Effect.fnUntraced(function* (path: string, pack: Pack, says
   );
   const type = (line: string, id: string, question?: string) =>
     live(
-      prompt.submit({ source: line, ...(question && { question }) }, Program.DeliveryId.make(id)),
+      prompt.submit(
+        { source: line, ...(question && { question, kind: "script" as const }) },
+        Program.DeliveryId.make(id),
+      ),
     );
   const asks = questionOn((line) => live(prompt.look({ source: line })));
   yield* nameScribe(type, ledger);

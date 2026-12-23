@@ -142,7 +142,7 @@ export const scene = Effect.fnUntraced(function* (
   const type = (line: string, id?: string, question?: string) =>
     live(
       prompt.submit(
-        { source: line, ...(question && { question }) },
+        { source: line, ...(question && { question, kind: "script" as const }) },
         id === undefined ? undefined : Program.DeliveryId.make(id),
       ),
     );
