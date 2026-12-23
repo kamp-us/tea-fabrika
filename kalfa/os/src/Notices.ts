@@ -174,10 +174,13 @@ export const ownOutcomes = Effect.fnUntraced(
               const take = Option.getOrUndefined(tx.get("os/takes", sent.key));
               const refusal = Option.getOrUndefined(tx.get(refusals, sent.key));
               admission(row, record.saved, entry, take, refusal);
-              const why = unsent(tx, {
-                ...record.saved,
-                outcome: { _tag: "refused", entry: entry.id },
-              });
+              const why = {
+                refused: unsent(tx, {
+                  ...record.saved,
+                  outcome: { _tag: "refused", entry: entry.id },
+                }),
+                untouched: unsent(tx, { ...record.saved, outcome: { _tag: "untouched" } }),
+              };
               return { sent, round: sent.round, record, entry, take, refusal, why };
             });
             const results = ProcessLedger.deliveryResults(reads(tx, job), unread[0]!.name, id);
@@ -199,7 +202,9 @@ export const ownOutcomes = Effect.fnUntraced(
         yield* verify(record);
         const result = record.message === undefined ? undefined : resultOf?.(entry, record.message);
         const end = told(entry.id, result, take, refusal);
-        const outcome = end && (end._tag === "refused" && why ? { text: why } : { outcome: end });
+        const text =
+          end?._tag === "refused" || end?._tag === "untouched" ? why[end._tag] : undefined;
+        const outcome = text ? { text } : end && { outcome: end };
         if (outcome) found.set(sent, outcome);
         if (sent.round !== round) continue;
         if (!outcome) {

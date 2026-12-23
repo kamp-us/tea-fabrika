@@ -342,6 +342,13 @@ const money = ({ payer, amount, budget }: Cost) => {
   return `${payer} pays · ${budget || amount !== null ? known : "cost not reported"}`;
 };
 
+/** The way to a step in the names of its room, as a person types them: `@t7 builder`, and `@one` for a step of the room itself. */
+const wayTo = (request: AnswerRequest, { level, slot }: Omit<Place, "input">): string => {
+  const alias = aliasAt({ level, slot });
+  if (level.parent) return wayTo(request, level.parent) + " " + alias;
+  return level.job.id === request.to.id ? `@${request.name} ${alias}` : "@" + alias;
+};
+
 type Effects = { blocked: Block | undefined; details: Shown["details"]; facts: Schema.Json };
 /** Everything this answer can do, in the words its person reads, or why nobody can give it yet. */
 function effects(on: Here, way: readonly Place[], question: Question): Effects {
@@ -350,9 +357,15 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const place = way.at(-1)!;
   const readers = readersOf(host.senders);
   const { steps, caps, wires } = reach(on, place);
+  const idOf = ({ level, slot }: Omit<Place, "input">) => childOf(level, slot).id;
+  /** What a line calls a step: its own name, or the way to it when another step here has that name too. */
+  const called = (step: Omit<Place, "input">) => {
+    const same = steps.filter((other) => aliasAt(other) === aliasAt(step));
+    return new Set([step, ...same].map(idOf)).size > 1 ? wayTo(on.request, step) : aliasAt(step);
+  };
   const rooms = new Set<string>();
   const texts: string[] = [];
-  const costs: Cost[] = [];
+  const costs: { readonly step: Id; readonly name: string; readonly cost: Cost }[] = [];
   const versions: (string | null)[] = [];
   let missing: Block | undefined;
   let unpaid = false;
@@ -382,11 +395,12 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     if (!holder || !on.executable(holder)) missing ??= { _tag: "noVersion", step: alias, line };
     else if (scriptStart(program) || (actions.length && !says))
       missing ??= { _tag: "undescribed", step: alias, input };
-    if (actions.length) texts.push(`${alias} may ${lower(says ?? "")}`);
+    const name = called({ level, slot });
+    if (actions.length) texts.push(`${name} may ${lower(says ?? "")}`);
     if (!actions.includes("turn")) continue;
     const cost = host.authority?.cost?.(step, input, typed ? data : undefined, tx);
     if (cost?.room) rooms.add(cost.room);
-    if (cost) costs.push(cost);
+    if (cost) costs.push({ step: step.id, name, cost });
     else unpaid = true;
   }
   const canSee = (room: string) =>
@@ -403,17 +417,20 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const messages = waiting.length + " held message" + (waiting.length === 1 ? "" : "s");
   const held = another
     ? `${messages} ${waiting.length === 1 ? "stays" : "stay"}: another question about ${line} is still open.`
-    : `Then ${aliasAt(place)} also gets ${messages}: ${waiting.map((h) => h.origin?.words).join(", ")}.` +
+    : `Then ${called(place)} also gets ${messages}: ${waiting.map((h) => h.origin?.words).join(", ")}.` +
       (costs.length ? " It may start another paid turn." : "");
   const rounds = caps.map(({ level, slot, route, unknown }) => {
     const left = level.state.counts.find((c) => c.line === route.line)?.remaining ?? 0;
     const known = `up to ${left} more ${left === 1 ? "try" : "tries"} without asking.`;
     const tries = unknown ? "how many more tries is not known." : known;
-    return `After ${aliasAt({ level, slot })} ${route.event}: ${tries}`;
+    return `After ${called({ level, slot })} ${route.event}: ${tries}`;
   });
+  // One paid step needs no name. With more, each says its own cost, also when two cost the same.
+  const several = new Set(costs.map(({ step }) => step)).size > 1;
+  const bills = costs.map(({ name, cost }) => money(cost) + (several ? " for " + name : ""));
   const details = missing
     ? [say(missing)]
-    : [...new Set([...costs.map(money), ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
+    : [...new Set([...bills, ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
   return {
     blocked: missing,
     details: [...header(on, place, question), ...details],
