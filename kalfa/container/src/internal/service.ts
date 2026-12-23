@@ -5,7 +5,7 @@
  */
 import { isAbsolute } from "node:path";
 
-import { Clock, Duration, Effect, Exit, Semaphore } from "effect";
+import { Clock, Duration, Effect, Exit, Option, Result, Semaphore } from "effect";
 
 import { Refused } from "../values.ts";
 import * as Answers from "./answers.ts";
@@ -13,12 +13,16 @@ import type { Computer } from "./computer.ts";
 import type { Ended, Run } from "./tool.ts";
 
 const STARTED = "The container service did not run, so it was started.";
-const NEVER =
-  "The container service was never started on this computer. Run: container system start";
+const SLOW =
+  "The container service did not run. A start was asked for and has not answered yet. It is asked again.";
+const NO_FOLDER =
+  "The container service does not run, and its usual data folder is not there. If it never ran on this computer, run: container system start. If it keeps its data in another folder, run: container system start --app-root <folder>";
 const FAILED =
   "The container service does not run and could not be started. Run: container system start";
 const away = (data: string) =>
   `The data folder of the container service is not there: ${data}. Connect its disk, or correct the setting containers.data.`;
+const stuck = (folder: string) =>
+  `The container service does not run, and its data folder has not answered: ${folder}. It is asked again.`;
 
 /** What the tool says where launchd knows no service. One that hangs says nothing, and one that crashed is back at once. */
 const absent = ({ code, stderr }: Ended) => code !== 0 && stderr.includes("Connection invalid");
@@ -51,11 +55,16 @@ export const service = ({
     said = sentence;
     return yield* down(detail);
   });
+  /** The same, and nothing is tried again for a while. */
+  const pauses = Effect.fnUntraced(function* (sentence: string, detail: string) {
+    pausedUntil = (yield* Clock.currentTimeMillis) + Duration.toMillis(time);
+    return yield* stays(sentence, detail);
+  });
 
   /** One look at a service that a list did not find, and the start if it is truly absent. */
   const bring = Effect.gen(function* () {
     if ((yield* Clock.currentTimeMillis) < pausedUntil)
-      return yield* down("the last start failed a moment ago");
+      return yield* down("the last try was a moment ago");
     const status = yield* Answers.status(
       (yield* run(["system", "status", "--format", "json"])).stdout,
     );
@@ -71,26 +80,33 @@ export const service = ({
       return yield* failed("its service runs and does not answer");
     // The tool would make a missing folder, and then every container seems to be gone.
     const folder = data ?? computer.data;
-    const there = computer.there(folder).pipe(
-      // A disk of another computer may not answer.
-      Effect.timeoutOrElse({ duration: time, orElse: () => Effect.succeed(false) }),
-    );
-    if (!isAbsolute(folder) || !(yield* there))
-      return yield* stays(data === undefined ? NEVER : away(data), "its data folder is not there");
+    const there = isAbsolute(folder)
+      ? yield* Effect.timeoutOption(computer.there(folder), time)
+      : Option.some(false);
+    // A disk of another computer may not answer. Each question to it holds a thread of this process, so few are asked.
+    if (Option.isNone(there))
+      return yield* pauses(stuck(folder), "its data folder has not answered");
+    if (!there.value)
+      return yield* stays(
+        data === undefined ? NO_FOLDER : away(data),
+        "its data folder is not there",
+      );
     const named = data === undefined ? [] : ["--app-root", data];
-    const start = yield* Effect.exit(
+    const start = yield* Effect.result(
       run(["system", "start", "--disable-kernel-install", ...named]),
     );
-    if (Exit.isSuccess(start) && start.value.code === 0) {
+    if (Result.isSuccess(start) && start.success.code === 0) {
       said = undefined;
       return yield* Effect.logInfo(STARTED);
     }
-    pausedUntil = (yield* Clock.currentTimeMillis) + Duration.toMillis(time);
-    return yield* stays(
+    // One that we cut off may work yet, and then the next list finds the service. The tool itself waits for longer.
+    if (Result.isFailure(start) && start.failure.reason === "failed")
+      return yield* pauses(SLOW, "the start has not answered yet");
+    return yield* pauses(
       data === undefined ? FAILED : `${FAILED} --app-root "${data}"`,
-      Exit.isSuccess(start)
-        ? `the start ended with ${start.value.code}: ${start.value.stderr}`
-        : "the start gave no answer",
+      Result.isSuccess(start)
+        ? `the start ended with ${start.success.code}: ${start.success.stderr}`
+        : start.failure.detail,
     );
   });
 

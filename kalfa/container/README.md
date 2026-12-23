@@ -58,9 +58,12 @@ service, the package starts it, says so in one logged sentence and goes on, each
 - **`data` is the [data folder](./GLOSSARY.md) to start it over,** as an absolute path. Give it on a Mac where the service
   does not use its own default: `Container.make({ data: "/Volumes/One Disk/containers" })`. The service does not remember
   the folder itself.
+- **Without `data` it starts the tool's default folder, if that exists.** On a Mac whose service uses a folder of its own,
+  that is the wrong one.
 - **It never makes a data folder.** Without one the refusal is `service`. On a Mac where the service never ran, a person
   runs `container system start` once, and answers its question about a kernel.
-- **After a start that failed,** none is tried for the `time` setting. Callers that wait at the same moment share one
+- **After a start that failed or did not answer in time,** none is tried for the `time` setting. A data folder on a disk
+  that does not answer is not asked for that long either. Callers that wait at the same moment share one
   start.
 - **Before you update the tool, stop the processes that use this package.** An update needs the service to be stopped, and
   a process that waits for a container would start it again.
@@ -68,8 +71,13 @@ service, the package starts it, says so in one logged sentence and goes on, each
 **The wrong data folder.** If somebody starts the service over another folder, all containers seem to be gone. They are
 still in the old one. The image is not in the new folder either, so an `open` or a `keep` is refused with `image` and
 not with `lost`, and a kept job is not told as `Gone`. See which folder it is with `container system status`, at
-`paths.appRoot`. To go back, run `container system stop` and then
-`container system start --app-root "<the right folder>"`.
+`paths.appRoot`. To go back:
+
+1. Stop the processes that use this package. One that waits would start the service again, over the default folder or the
+   one in `data`, and your own start would then change nothing.
+2. Run `container system stop`.
+3. Run `container system start --app-root "<the right folder>"`.
+4. Start the processes again.
 
 - **A folder that has the very same image is not noticed.** Then a kept job there is `Gone`, and files are `lost`.
 - **A `remove` passes there and removes nothing.** The container and its files stay in the old folder.
@@ -149,7 +157,7 @@ an empty one in its place, and the refusal is `foreign`.
 | Reason      | What to do                                                                                                                                                                                           |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `missing`   | Install the `container` tool, or give its path as the `tool` setting.                                                                                                                                |
-| `service`   | The container service does not run and was not started. The logged sentence says what to run.                                                                                                        |
+| `service`   | The container service was not there, and no start of it has worked yet. The logged sentence says what to do.                                                                                         |
 | `image`     | See that the service runs over [the right data folder](#the-container-service). Then build the image again, or give the digest it has now.                                                           |
 | `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                                                                                         |
 | `lost`      | The volume is gone while the image is there, and the files with it. To start empty, `remove` and then `make`.                                                                                        |

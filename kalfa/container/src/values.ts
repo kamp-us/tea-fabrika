@@ -119,7 +119,7 @@ export interface Settings {
 
 const MESSAGES = {
   missing: "The container tool did not start. Check that it is installed.",
-  service: "The container service does not run, and it was not started.",
+  service: "The container service was not there, and no start of it has worked yet.",
   image: "The container image is not on this computer, or it is not the approved one.",
   foreign: "Something else already has this container's name, so it was left alone.",
   lost: "The container's volume is gone, and with it the files. No empty one was made in its place.",
