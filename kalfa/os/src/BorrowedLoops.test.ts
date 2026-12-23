@@ -22,7 +22,7 @@ relay as r
 @r: passed -> told`;
 /** A limit, with somewhere for the words above it. */
 const capped = " max 2 then -> @log.confirm";
-const roles = { x: "provider", y: "provider", provider: "provider" };
+const roles = { x: "provider", y: "provider", provider: "provider", source: "hearing" };
 const loops = "An automatic loop can run without a limit.";
 const advice = " A line typed in a room is part of it. There, disconnect takes a line out.";
 const listening = "os/borrowed-lines";
@@ -157,6 +157,16 @@ own_provider as p
   passes: pass(capped),
   tell: heard(),
   tells: heard(capped),
+  hears: `from ./tickets use relay
+use @provider
+relay as r
+@provider: synced -> @r.pass
+@r: passed -> heard`,
+  returns: `from ./tickets use sync_log
+use @source
+use @provider
+sync_log as log
+@source: heard -> @provider.synced`,
 };
 type Reply = Effect.Success<ReturnType<World["type"]>>;
 /** One line that carries each word from one process to the next. A `tell` is a script's line to its own event, which a typed line can hear. */
@@ -349,6 +359,37 @@ it.effect.prop(
       expect(yield* put({ kind: "pass", from: "p0", to: "p0" })).toMatchObject({
         _tag: "refused",
         fault: { code: "cycle", explanation: loops },
+      });
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B13. Plant: take any fault of the lines without one job for the loop.
+it.effect.prop(
+  "B13 property: a loop through a script that a start is lent is told by that script's name, and as one through a typed line only when one is in it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, path, room, put, stands } = yield* ring(draw, 2);
+      const at = { by: f.owner, path };
+      yield* f.start("hears with { provider: @p0 } as one", {}, at);
+      yield* f.still;
+      const line = { kind: "typed", from: "p0", to: "p1" } as const;
+      const other = { kind: "pass", from: "p1", to: "p0" } as const;
+      if (draw.order) yield* stands(line, yield* put(line));
+      expect(
+        yield* f.type("returns with { source: @one, provider: @p0 } as x", {}, at),
+      ).toMatchObject({
+        _tag: "refused",
+        fault: {
+          code: "cycle",
+          explanation: `${loops} Another running job shares @provider: @one in /public/${room}.`,
+        },
+      });
+      if (!draw.order) yield* stands(line, yield* put(line));
+      expect(yield* put(other)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "cycle", explanation: loops + advice },
       });
     }).pipe(Effect.scoped),
   times,

@@ -22,7 +22,7 @@ import { decisions } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
 import { read } from "./Send.test-support.ts";
 import { LineClaim } from "./Start.ts";
-import { lab as startup } from "./Startup.test-support.ts";
+import { lab as startup, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
@@ -367,16 +367,18 @@ const chosen = {
   fits_below: calls("fits"),
 };
 
-/** Start a script as a start file does whose `with` chose this process for the script's one role. */
+/** Start a script as a start file does whose `with` chose this process for its roles, or one for each. */
 const choose = Effect.fnUntraced(function* (
   f: World,
   script: string,
   kind: string,
-  board: { readonly to: To },
+  board: { readonly to: To } | Readonly<Record<string, To>>,
   roles: readonly string[] = ["provider"],
 ) {
   const program = f.programs.find((one) => Program.binding(one).name === root + "/" + script)!;
-  const lent = yield* f.ledger.transaction((tx) => roles.map((role) => lend(tx, role, board.to)));
+  const lent = yield* f.ledger.transaction((tx) =>
+    roles.map((role) => lend(tx, role, (board as Record<string, To>)[role] ?? board.to!)),
+  );
   const name = Process.Name.make(`job_${script}_${kind}`);
   const { spec } = scriptStart(program)!;
   const start = Result.getOrThrow(spec(name, "public", {}, lent, roles, true));
@@ -460,6 +462,7 @@ const ownOf = (
     provider: { declaration: made.provider, implementation: made.provides },
     mute: made.mute,
     deaf: made.deaf,
+    hearing: made.says("hearing", "pass", "heard"),
   };
   return { scripts, programs: own, roles };
 };
@@ -741,6 +744,138 @@ ${["synced", "failed", "answer", "closed"].map((word) => `@p: ${word} -> said`).
       yield* f.still;
       expect(yield* told(f, yield* f.child(still.id, 1), still)).toEqual([plain(5)]);
       expect(yield* f.over(loud)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** The room knows a step it can type once a script has it. */
+const holds =
+  "from ./tickets use own_provider\nown_provider as p" +
+  ["synced", "failed", "answer", "closed"].map((word) => `\n@p: ${word} -> said`).join("");
+/** Says what a running script said, and lives on when that one ends. */
+const after = `from ./tickets use relay
+use @source
+relay as r
+@source: heard -> @r.pass
+@source: ended -> gone
+@r: passed -> heard`;
+const near =
+  after.replace("use @source", "use @source\nuse @provider") + "\n@provider: failed -> @r.pass";
+/** A person can tell it something, so it has a turn that a law starts. */
+const returns = back.replace("note_log as log", "inputs look log.confirm\nnote_log as log");
+const refused = { _tag: "refused", fault: { code: "cycle" } };
+
+// Plants: count a script that is over; take its absence for a fault of what stands beside it; or judge a job by what ran before its turn.
+it.effect.prop(
+  "C12 property: no line passes through a script that is over, and nobody else's start or line is refused for it: a script that was lent it lives on, with its other lines",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { middle, after, near, returns, holds }, [], roles);
+      const loud = yield* f.start("own_provider as loud", {});
+      const last = yield* f.start("own_provider as last", {});
+      const jobs: To[] = [];
+      for (const line of [
+        "middle with { provider: @loud } as one",
+        "after with { source: @one } as two",
+        "after with { source: @two } as three",
+        "near with { source: @one, provider: @loud } as four",
+      ]) {
+        const job = yield* f.start(line, {});
+        yield* f.child(job.id, 0);
+        jobs.push(job);
+      }
+      yield* f.still;
+      const [one, two, three, four] = jobs as [To, To, To, To];
+      // The script that is over is lent to this one, or to the one before it.
+      const source = draw.order ? two : three;
+      const at = draw.order ? "@two" : "@three";
+      const line = (as: string, to = at) =>
+        `returns with { source: ${to}, provider: @loud } as ${as}`;
+      const wire = `${at}: heard -> @loud.synced`;
+      const old = yield* f.prompt({}, f.unchecked);
+      let nth = 6;
+      const asked = Effect.fnUntraced(function* (as: string) {
+        expect(yield* old.line(line(as))).toMatchObject({ _tag: "accepted" });
+        const all = (yield* decisions(f.ledger, ++nth)) as { result: object }[];
+        return all.at(-1)!.result;
+      });
+      const direct = (kind: string) =>
+        choose(f, "returns", kind, { source, provider: loud }, ["source", "provider"]);
+
+      // While they all run it is a loop, whoever looks.
+      expect(yield* f.type(line("a"), {})).toMatchObject(refused);
+      expect(yield* f.type(wire, {})).toMatchObject({ _tag: "refused" });
+      expect(yield* asked("b")).toEqual({ _tag: "refused", reason: "invalid" });
+      const early = yield* direct("early");
+      yield* f.tell(early, "look", 3);
+      yield* f.ended(early);
+      expect(yield* f.reasons(early)).toContain("BindingRefused");
+
+      // This one reads its lines while they all run, and is judged once one is over.
+      const held = yield* f.stopAt({ at: "right", side: "after", of: "public" });
+      const late = yield* direct("late");
+      yield* f.tell(late, "look", 3);
+      yield* held;
+      yield* f.end(one);
+      yield* f.go;
+      yield* f.child(late.id, 0);
+      yield* f.ended(one);
+      yield* f.still;
+
+      expect(yield* asked("c")).toMatchObject({ _tag: "started" });
+      const started = [yield* f.job(nth)];
+      for (const start of [line("d"), "middle with { provider: @loud } as fresh"]) {
+        expect(yield* f.type(start, {}), start).toMatchObject({ _tag: "accepted" });
+        started.push(yield* f.job(++nth));
+      }
+      for (const typed of [wire, "@four: heard -> @last.synced"])
+        expect(yield* f.type(typed, {}), typed).toMatchObject({ _tag: "accepted" });
+      yield* f.still;
+      expect(yield* f.wires()).toMatchObject([{ _tag: "connected" }, { _tag: "connected" }]);
+      for (const job of [two, three, four, late, ...started]) {
+        expect(yield* f.over(job), job.name).toBe(false);
+        yield* f.child(job.id, 0);
+      }
+      yield* f.tell(loud, "failed", 5, f.owner);
+      yield* f.still;
+      expect((yield* f.said(last)).map(({ event, update }) => [event, update])).toEqual([
+        ["synced", 5],
+      ]);
+      // One that runs still makes a loop.
+      expect(yield* f.type(line("e", "@fresh"), {})).toMatchObject(refused);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plant: count a script that is over.
+it.effect.prop(
+  "C12 property: a start file gives a script one that was lent a script: it is refused for a loop while they all run, and started when that one is over",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const scripts = { middle, after, back };
+      const f = yield* startup(draw.id, 0, "", draw.order, { own: ownOf(scripts, roles) });
+      const p = yield* f.open;
+      const source = `from /packs/fabrika use provider, middle, after, back
+summon provider as board
+summon middle with { provider: @board } as one
+summon after with { source: @one } as two`;
+      const deploy = (request: string, more = "") =>
+        p.deploy({ request: EntryId.make(request), source: source + more, deploy: "all" });
+      const first = yield* deploy("first");
+      expect(first.map(({ status }) => status)).toEqual(["started", "started", "started"]);
+      const line = "\nsummon back with { source: @two, provider: @board } as x";
+      const last = Effect.fnUntraced(function* (request: string) {
+        const all = yield* deploy(request, line);
+        return all.find(({ name }) => name === "x");
+      });
+      expect(yield* last("alive")).toMatchObject({ status: "refused" });
+      const one = yield* f.ledger.transaction(
+        (tx) => Result.getOrThrow(ProcessLedger.registration(tx, Process.Name.make("one"))).holder!,
+      );
+      yield* stop(p, f.root, { name: one.process, id: one.id });
+      expect(yield* last("over")).toMatchObject({ status: "started" });
     }).pipe(Effect.scoped),
   times,
 );
