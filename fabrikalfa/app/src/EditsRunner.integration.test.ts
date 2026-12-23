@@ -33,6 +33,7 @@ it.live(
         expect(yield* next.asked).toBe(1);
         expect(yield* next.rows).toMatchObject([
           { _tag: "asked" },
+          { _tag: "taken" },
           { _tag: "accepted" },
           { _tag: "verified" },
         ]);

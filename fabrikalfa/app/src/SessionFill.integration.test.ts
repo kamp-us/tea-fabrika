@@ -78,7 +78,11 @@ it.live(
             }
             expect(yield* life).toMatchObject({ _tag: "edited" });
             expect(on.paid).toHaveLength(1);
-            expect((yield* on.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
+            expect((yield* on.rows).map(({ _tag }) => _tag)).toEqual([
+              "asked",
+              "taken",
+              "accepted",
+            ]);
             expect(on.answers).toHaveLength(1);
             return { calls: [...on.calls], filled: yield* on.inside(owner.id, "cat ../filled") };
           }).pipe(Effect.scoped);

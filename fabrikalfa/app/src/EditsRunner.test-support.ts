@@ -60,6 +60,44 @@ const planned = {
   corrections: [],
 };
 
+/** A ticket with its plan, in the project's own file, before any runner has it open. */
+export const filed = Effect.fnUntraced(function* (
+  file: string,
+  senders: readonly [Sender, ...Sender[]],
+) {
+  const host = tracker();
+  const saved = Sqlite.fromNodeSqlite(yield* database(file));
+  const ledger = yield* Ledger.pipe(
+    Effect.provide(
+      Sqlite.layer(saved, undefined, [TicketAdmission]).pipe(
+        Layer.provide(Layer.succeed(TicketAdmission, host.admission)),
+      ),
+    ),
+  );
+  const { connect, origin } = yield* tickets(false);
+  const api = connect({ ledger, host }, { ...origin, project, computer: place, senders });
+  yield* api.fileTicket(request("file"));
+  yield* api.record(request("plan"), 1, 1, planned);
+  const [found] = yield* api.runRead(1);
+  if (!found?.answer || !("brief" in found.answer)) return yield* Effect.die("no ticket");
+  return found.answer.brief;
+}, Effect.scoped);
+
+/** The rows of a session go to a Ledger with the guard. No installed project has it yet (ticket 4206). */
+export const guards = Effect.map(memory, (store) => ({
+  store,
+  files: (host: Parameters<typeof store.host.files>[0]) => {
+    const files = store.host.files(host);
+    const kept = Effect.provideService(Ledger, store.ledger);
+    return {
+      pin: (...args: Parameters<typeof files.pin>) => kept(files.pin(...args)),
+      of: (...args: Parameters<typeof files.of>) => kept(files.of(...args)),
+      ask: <A, E, R>(...args: Parameters<typeof files.ask<A, E, R>>) =>
+        kept(files.ask<A, E, R>(...args)),
+    };
+  },
+}));
+
 /** One project file with one ticket in it, and any number of lives of its runner. */
 export const scene = Effect.gen(function* () {
   const { real } = yield* world;
@@ -82,24 +120,7 @@ export const scene = Effect.gen(function* () {
   });
 
   const opened = Effect.map(database(file), Sqlite.fromNodeSqlite);
-  /** The ticket, in the project's own file, before any runner has it open. */
-  const brief = yield* Effect.gen(function* () {
-    const host = tracker();
-    const ledger = yield* Ledger.pipe(
-      Effect.provide(
-        Sqlite.layer(yield* opened, undefined, [TicketAdmission]).pipe(
-          Layer.provide(Layer.succeed(TicketAdmission, host.admission)),
-        ),
-      ),
-    );
-    const { connect, origin } = yield* tickets(false);
-    const api = connect({ ledger, host }, { ...origin, project, computer: place, senders });
-    yield* api.fileTicket(request("file"));
-    yield* api.record(request("plan"), 1, 1, planned);
-    const [found] = yield* api.runRead(1);
-    if (!found?.answer || !("brief" in found.answer)) return yield* Effect.die("no ticket");
-    return found.answer.brief;
-  }).pipe(Effect.scoped);
+  const brief = yield* filed(file, senders);
 
   /** Who has the work. The law starts one job, and no `reserve` runs here. */
   let holder:
@@ -114,18 +135,7 @@ export const scene = Effect.gen(function* () {
       }),
     budget: () => Result.succeed(20),
   };
-  // The rows of a session go to a Ledger with the guard. No installed project has it yet (ticket 4206).
-  const store = yield* memory;
-  const guarded = (host: Parameters<typeof store.host.files>[0]) => {
-    const files = store.host.files(host);
-    const kept = Effect.provideService(Ledger, store.ledger);
-    return {
-      pin: (...args: Parameters<typeof files.pin>) => kept(files.pin(...args)),
-      of: (...args: Parameters<typeof files.of>) => kept(files.of(...args)),
-      ask: <A, E, R>(...args: Parameters<typeof files.ask<A, E, R>>) =>
-        kept(files.ask<A, E, R>(...args)),
-    };
-  };
+  const { store, files: guarded } = yield* guards;
 
   const turns = new Map<string, Origin>();
   const paid: string[] = [];

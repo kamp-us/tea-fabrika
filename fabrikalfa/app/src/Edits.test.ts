@@ -132,6 +132,7 @@ it.effect.each(LEFT.map(([what, left, why]) => ({ what, left, why })))(
       }
       expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual([
         "asked",
+        "taken",
         why ? "stuck" : "accepted",
       ]);
     }).pipe(Effect.scoped),
@@ -206,7 +207,7 @@ it.effect(
         }),
       );
       expect(world.answers).toEqual([]);
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked"]);
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "taken"]);
       const [turn] = world.turns.values();
       turn!.outcome = { how: "ended", reason: "end_turn" };
       expect(yield* inTime(Fiber.join(answer))).toMatchObject({ _tag: "edited" });
@@ -323,7 +324,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       for (const [asker, rows] of [
-        ["Lost", ["asked", "accepted"]],
+        ["Lost", ["asked", "taken", "accepted"]],
         ["Held", []],
       ] as const) {
         const world = yield* building;
@@ -336,7 +337,7 @@ it.effect(
         yield* TestClock.adjust("1 second").pipe(
           Effect.repeat({
             times: 20,
-            while: () => Effect.map(world.rows, (all) => all.length < 2),
+            while: () => Effect.map(world.rows, (all) => all.length < 3),
           }),
         );
         expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(rows);
@@ -373,14 +374,14 @@ it.effect(
           expect(
             (yield* world.rows).map(({ _tag }) => _tag),
             name,
-          ).toEqual(["asked"]);
+          ).toEqual(["asked", "taken"]);
           for (const turn of world.turns.values())
             turn.outcome = { how: "ended", reason: "end_turn" };
           yield* TestClock.adjust("3 seconds");
           expect(
             (yield* world.rows).map(({ _tag }) => _tag),
             name,
-          ).toEqual(["asked", "accepted"]);
+          ).toEqual(["asked", "taken", "accepted"]);
           world.script.asker = "Live";
           expect(yield* inTime(Fiber.join(second)), name).toMatchObject({ _tag: "edited" });
           expect(world.paid, name).toHaveLength(1);
@@ -471,7 +472,7 @@ it.effect(
       for (const [n, [what, edit]] of altered(is).entries())
         expect(yield* check("c" + n, edit), what).toEqual(failed("other"));
       // A no writes nothing, so no later step can take one for a yes.
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "taken", "accepted"]);
       expect(yield* check("yes", is)).toEqual({ _tag: "verified", edit: is, check: "yes" });
       expect((yield* world.rows).at(-1)).toEqual({ _tag: "verified", request: "yes", edit: "w1" });
       expect(world.paid).toHaveLength(1);
@@ -578,7 +579,11 @@ for (const [what, move] of Object.entries(MOVES))
             yield* move(made);
           }
           expect(yield* inTime(Fiber.join(checking)), String(during)).toEqual(failed("moved"));
-          expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
+          expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual([
+            "asked",
+            "taken",
+            "accepted",
+          ]);
         }
       }).pipe(Effect.scoped),
   );
@@ -668,7 +673,7 @@ it.effect(
       void (yield* ask({ kind: "check", id: "c1", by: job.step, data: { edit }, saved }));
       yield* settle;
       expect(world.answers.map(({ id }) => id)).toEqual(["w1"]);
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "taken", "accepted"]);
     }).pipe(Effect.scoped),
 );
 
@@ -704,11 +709,15 @@ it.effect("E8 the builder is told the open criteria, and not one that is met or 
 
 /** The kinds of private calls and of rows, over all lives, and what a finished write leaves. */
 const over = Effect.fnUntraced(function* (world: World) {
-  const [asked, ended] = (yield* world.rows) as readonly {
+  const [asked, , ended] = (yield* world.rows) as readonly {
     readonly reference?: string;
     readonly edit?: Edit;
   }[];
-  expect((yield* world.rows).map(({ _tag }) => _tag).slice(0, 2)).toEqual(["asked", "accepted"]);
+  expect((yield* world.rows).map(({ _tag }) => _tag).slice(0, 3)).toEqual([
+    "asked",
+    "taken",
+    "accepted",
+  ]);
   expect(world.paid).toEqual([asked!.reference]);
   expect((yield* world.refs).map(({ commit }) => commit)).toEqual([
     ended!.edit!.commits.at(-1)!.commit,
@@ -829,7 +838,7 @@ it.effect(
       world.script.stops = true;
       expect(yield* inTime(wrote(world))).toEqual(stuck("refused"));
       expect(world.paid).toEqual([]);
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "stuck"]);
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "taken", "stuck"]);
     }).pipe(Effect.scoped),
 );
 // Plants: save `accepted` before the ref; send before `asked` is saved; send a setting before the prompt.
@@ -922,7 +931,7 @@ it.effect(
         expect(world.issued, how).toHaveLength(how === "at once" ? 2 : 1);
         expect(world.paid, how).toHaveLength(1);
         const [first, ...none] = tagsOf(yield* world.rows);
-        expect(none, how).toEqual([]);
+        expect(none, how).toEqual([first === "asked w1" ? "taken w1" : "taken w2"]);
         world.script.left = iced;
         const [turn] = [...world.turns.values()].filter(({ sent }) => sent);
         turn!.outcome = { how: "ended", reason: "end_turn" };
@@ -932,9 +941,10 @@ it.effect(
           (all) => all as unknown as readonly { readonly edit: Edit }[],
         );
         const order = first === "asked w1" ? ["w1", "w2"] : ["w2", "w1"];
-        expect(tagsOf(yield* world.rows).slice(1), how).toEqual([
+        expect(tagsOf(yield* world.rows).slice(2), how).toEqual([
           `accepted ${order[0]}`,
           `asked ${order[1]}`,
+          `taken ${order[1]}`,
           `accepted ${order[1]}`,
         ]);
         expect(world.paid, how).toHaveLength(2);
@@ -950,11 +960,13 @@ it.effect(
 /** Where an earlier write of the job stood when its process ended for good, how it ends then, and the turns that are paid for in all. */
 const LEFT_AT = {
   "before the ask": ["stuck", 1],
+  "before it is saved that the ask was taken": ["stuck", 1],
   "before the send": ["stuck", 1],
   "while its turn runs": ["accepted", 2],
   "after its turn ended": ["accepted", 2],
 } as const;
-// Plants: wait for a write whose process is gone; ask to pay for its turn again; end it as refused without a look at its turn.
+// Plants: wait for a write whose process is gone; send its prompt though nothing says that its ask was taken; end it as refused without a look at
+// its turn.
 for (const [when, [end, turns]] of Object.entries(LEFT_AT))
   it.effect(
     "E7 a later write ends an earlier one whose process is gone, and then takes its own turn: " +
@@ -974,8 +986,8 @@ for (const [when, [end, turns]] of Object.entries(LEFT_AT))
           whole.goOn();
           const ask = yield* whole.open();
           yield* yield* ask({ kind: "write", id: "w1", by: step, data: whole.data });
-          const port = when === "before the ask" ? "ask" : "send";
-          const hit = yield* world.stopAt(whole.calls.indexOf(port) + 1, "before");
+          const at = whole.calls.indexOf(when === "before the send" ? "send" : "ask") + 1;
+          const hit = yield* world.stopAt(at, when.startsWith("before it") ? "after" : "before");
           yield* Effect.raceFirst(Effect.asVoid(write("w1")), hit);
           world.goOn();
         } else {
@@ -994,24 +1006,91 @@ for (const [when, [end, turns]] of Object.entries(LEFT_AT))
         const second = yield* Effect.forkChild(write("w2"));
         yield* settle;
         if (when === "while its turn runs") {
-          expect(tagsOf(yield* world.rows)).toEqual(["asked w1"]);
+          expect(tagsOf(yield* world.rows)).toEqual(["asked w1", "taken w1"]);
           expect(world.paid).toHaveLength(1);
         }
         world.script.outcome = { how: "ended", reason: "end_turn" };
         over();
         expect(yield* inTime(Fiber.join(second))).toMatchObject({ _tag: "edited" });
+        const noted = end === "accepted" || when === "before the send";
         expect(tagsOf(yield* world.rows)).toEqual([
           "asked w1",
+          ...(noted ? ["taken w1"] : []),
           `${end} w1`,
           "asked w2",
+          "taken w2",
           "accepted w2",
         ]);
+        // A prompt whose ask may not have been taken is never sent: it would hold the builder's next ones for good.
+        expect(world.sent()).toBe(noted ? 2 : 1);
         expect(world.paid).toHaveLength(turns);
         expect(world.together()).toBe(0);
         expect(world.answers.map(({ id }) => id)).toEqual(["w2"]);
         expect(yield* world.refs).toHaveLength(turns);
       }).pipe(Effect.scoped),
   );
+
+// Plant: end an earlier write whose process is held.
+it.effect(
+  "E7 an earlier write whose process is held is left alone until that process is back",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const { step: by } = yield* world.job(20);
+      const write = (id: string) => ({ kind: "write", id, by, data: world.data }) as const;
+      world.script.outcome = "running";
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ask = yield* world.open();
+          void (yield* ask(write("w1")));
+          yield* settle;
+        }),
+      );
+      const over = { how: "ended", reason: "end_turn" } as const;
+      for (const turn of world.turns.values()) turn.outcome = over;
+      world.script.outcome = over;
+      world.script.held.add("w1");
+      const ask = yield* world.open();
+      const first = yield* Effect.forkChild(yield* ask(write("w1")));
+      const second = yield* Effect.forkChild(yield* ask(write("w2")));
+      yield* settle;
+      expect(tagsOf(yield* world.rows)).toEqual(["asked w1", "taken w1"]);
+      expect(world.calls).not.toContain("home");
+      world.script.held.delete("w1");
+      world.script.left = iced;
+      yield* inTime(Effect.all([Fiber.join(first), Fiber.join(second)]));
+      expect(tagsOf(yield* world.rows)).toEqual([
+        "asked w1",
+        "taken w1",
+        "accepted w1",
+        "asked w2",
+        "taken w2",
+        "accepted w2",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+// Plant: take an ask that got no answer for a no.
+it.effect("E3 an ask to be paid for that the project cannot take now is asked again", () =>
+  Effect.gen(function* () {
+    const world = yield* building;
+    const { step: by } = yield* world.job(20);
+    world.script.refusal = "unavailable";
+    const ask = yield* world.open();
+    const answer = yield* Effect.forkChild(
+      yield* ask({ kind: "write", id: "w1", by, data: world.data }),
+    );
+    yield* TestClock.adjust("70 seconds").pipe(
+      Effect.repeat({ while: () => world.calls.filter((name) => name === "ask").length < 3 }),
+    );
+    expect(tagsOf(yield* world.rows)).toEqual(["asked w1"]);
+    expect(world.sent()).toBe(0);
+    world.script.refusal = undefined;
+    expect(yield* inTime(Fiber.join(answer))).toMatchObject({ _tag: "edited" });
+    expect(world.paid).toHaveLength(1);
+    expect(world.issued).toHaveLength(1);
+  }).pipe(Effect.scoped),
+);
 
 // Plant: end an earlier write while its process still works on it.
 for (const fate of ["Live", "Gone"] as const)
@@ -1036,11 +1115,15 @@ for (const fate of ["Live", "Gone"] as const)
         world.script.left = iced;
         const one = yield* inTime(Fiber.join(first));
         yield* inTime(Fiber.join(second));
-        const end = fate === "Live" ? "accepted w1" : "stuck w1";
-        expect(rows).toEqual(
-          fate === "Live" ? ["asked w1"] : ["asked w1", end, "asked w2", "accepted w2"],
-        );
-        expect(tagsOf(yield* world.rows)).toEqual(["asked w1", end, "asked w2", "accepted w2"]);
+        const all = [
+          "asked w1",
+          ...(fate === "Live" ? ["taken w1", "accepted w1"] : ["stuck w1"]),
+          "asked w2",
+          "taken w2",
+          "accepted w2",
+        ];
+        expect(rows).toEqual(fate === "Live" ? ["asked w1"] : all);
+        expect(tagsOf(yield* world.rows)).toEqual(all);
         expect(one).toMatchObject(fate === "Live" ? { _tag: "edited" } : stuck("refused"));
         expect(world.paid).toHaveLength(fate === "Live" ? 2 : 1);
       }).pipe(Effect.scoped),
@@ -1076,8 +1159,10 @@ it.effect("E7 the first end of a write stays, though its own ask comes back refu
     expect(yield* inTime(Fiber.join(first))).toMatchObject({ _tag: "edited" });
     expect(tagsOf(yield* world.rows)).toEqual([
       "asked w1",
+      "taken w1",
       "accepted w1",
       "asked w2",
+      "taken w2",
       "accepted w2",
     ]);
   }).pipe(Effect.scoped),
@@ -1106,8 +1191,10 @@ it.effect(
       expect(yield* inTime(Fiber.join(second))).toMatchObject({ _tag: "edited" });
       expect(tagsOf(yield* world.rows)).toEqual([
         "asked w1",
+        "taken w1",
         "accepted w1",
         "asked w2",
+        "taken w2",
         "accepted w2",
       ]);
       expect(world.calls.filter((name) => name === "ref")).toHaveLength(2);

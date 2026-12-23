@@ -10,11 +10,13 @@ import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { handshake, type hold, peer } from "@kalfa/agents/test/peer";
 import * as ci from "@kalfa/fabrika/ci";
+import * as edit from "@kalfa/fabrika/work/edit";
+import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Membership, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type ControlAuthority, Tree, type TurnHosts } from "@kalfa/os";
+import { Asker, askers, BranchHosts, type ControlAuthority, Tree, type TurnHosts } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -24,6 +26,7 @@ import {
   Cause,
   Context,
   Deferred,
+  Duration,
   Effect,
   Exit,
   FileSystem,
@@ -38,9 +41,19 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 
-import { agentTurns } from "./AgentTurns.ts";
-import { computer, database, mounted, project, read } from "./CI.test-support.ts";
+import { agentTurns, turnFor } from "./AgentTurns.ts";
+import {
+  computer,
+  database,
+  mounted,
+  place as thisComputer,
+  project,
+  read,
+} from "./CI.test-support.ts";
+import { editing, rulesOf } from "./Edits.ts";
+import { filed, guards } from "./EditsRunner.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
+import { sources, target } from "./SessionFiles.test-support.ts";
 
 // The reviewed program itself, under a fixed version, so every life installs the same one.
 const version = ProgramVersion.make("c".repeat(64));
@@ -125,7 +138,14 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   /** What each saved request of a step is for. Its commit is only a name here. */
   const orders = new Map<
     string,
-    { worker: number; version: number; reference?: string; raise?: (id: string) => object }
+    {
+      worker: number;
+      version: number;
+      reference?: string;
+      raise?: (id: string) => object;
+      /** What the step does with its saved request, instead of asking for a turn itself. */
+      use?: (request: Request) => Effect.Effect<unknown, unknown>;
+    }
   >();
   type Request = Parameters<ReturnType<Node.PayingHost["turns"]>["ask"]>[0];
   /** The saved request each turn was asked with, and its step. */
@@ -185,6 +205,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
                       id,
                       { _tag: "check", data: { commit } },
                     ];
+                    if (order.use) return yield* order.use(request);
                     if (order.raise) return yield* turns.raise(request, order.raise(id));
                     const { issue, send } = yield* Deferred.await(up);
                     const job = yield* ProcessLedger.Recipient;
@@ -347,24 +368,32 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           )
           .pipe(Effect.provideContext(services)),
       );
+      const originOf = (index: number, job: string) => {
+        const { agent } = workers[index]!;
+        return {
+          start: starts[index]!.id,
+          work: { agent: agent.id, starter: caller.actsFor, room: "team", role: agent.name, job },
+          caller: "signed",
+        };
+      };
+      const issue = Effect.fnUntraced(function* (...given: Parameters<typeof mac.issue>) {
+        const message = yield* mac.issue(...given);
+        origins.set(message.reference, given[0]);
+        return message;
+      });
+      const send = (index: number, reference: string) =>
+        registry.send(
+          nameOf(workers[index]!.agent.name),
+          { _tag: "prompt", data: { reference } },
+          { id: reference },
+        );
       yield* Deferred.succeed(up, {
-        issue: Effect.fnUntraced(function* (index, job) {
-          const { agent } = workers[index]!;
-          const origin = {
-            start: starts[index]!.id,
-            work: { agent: agent.id, starter: caller.actsFor, room: "team", role: agent.name, job },
-            caller: "signed",
-          };
-          const { reference } = yield* mac.issue(origin, { _tag: "prompt", text: "work" });
-          origins.set(reference, origin);
-          return reference;
-        }),
-        send: (index, reference) =>
-          registry.send(
-            nameOf(workers[index]!.agent.name),
-            { _tag: "prompt", data: { reference } },
-            { id: reference },
+        issue: (index, job) =>
+          Effect.map(
+            issue(originOf(index, job), { _tag: "prompt", text: "work" }),
+            ({ reference }) => reference,
           ),
+        send,
       });
       const hands = handsOn({
         runner,
@@ -385,6 +414,11 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         hands,
         turns: turns(hosts),
         outcome: mac.outcome,
+        origin: mac.origin,
+        originOf,
+        issue,
+        send,
+        jobOf: host!.jobOf,
         /** Ends an agent for good, as its person does. */
         dismiss: (worker: number) =>
           calls.stop(workers[worker]!.agent.id).pipe(Effect.provideContext(services)),
@@ -541,6 +575,8 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     refused,
     heldYes: () => heldYes,
     caller,
+    file,
+    agent: workers[0]!.agent,
   };
 });
 
@@ -792,6 +828,196 @@ for (const [what, stood] of Object.entries(losses))
           at = yield* w.life;
           expect(yield* ended(at)).toEqual({ how: "refused" });
           expect(w.sent()[1]).toBe(0);
+        }),
+      ),
+    60_000,
+  );
+
+const sentWrite = Schema.encodeSync(
+  Schema.toCodecJson(
+    Schema.TaggedStruct("write", { data: Schema.Struct(edit.declaration.inputs.write.fields) }),
+  ),
+);
+/** Where an earlier write stopped, with its process gone for good. */
+const STOPS = {
+  "before it asked": { asked: false, noted: false },
+  "before it saved that its ask was taken": { asked: true, noted: false },
+  "before it sent its prompt": { asked: true, noted: true },
+} as const;
+// Plants: send the prompt of a gone write that has no row for its ask; leave that row out, and end every gone write as refused.
+for (const [when, { asked, noted }] of Object.entries(STOPS))
+  it.live(
+    "C6 a write that stopped for good " +
+      when +
+      " is ended by the job's next one, pays for nothing, and the builder's next turn gets its prompt",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const w = yield* world(["scout"], 20);
+          const brief = yield* filed(w.file, [w.caller]);
+          const { files } = yield* guards;
+          const { git, commits, move, branches } = yield* sources;
+          yield* move(commits[0]);
+          const at = yield* w.life;
+          yield* at.hands.team.add;
+          const first = yield* w.start(at, "after");
+          const second = yield* w.start(at, "second");
+          const job = second.target;
+          const about = turnFor(brief, { work: "land", version: 1 });
+          Object.assign(w.work, { holder: job.id, about: about.about });
+
+          // The earlier step got as far as this law says. Its row is the one a write leaves.
+          const origin = at.originOf(0, job.id);
+          const { reference } = yield* at.issue(origin, { _tag: "prompt", text: "work" });
+          const ask = { reference, agent: w.agent, ...about };
+          const reached = yield* Deferred.make<Parameters<typeof at.turns.ask>[0]>();
+          yield* w.put(at, first, {
+            worker: 0,
+            version: 1,
+            use: (request) =>
+              Effect.andThen(
+                asked ? at.turns.ask(request, ask) : Effect.void,
+                Deferred.succeed(reached, request),
+              ),
+          });
+          const stopped = yield* Deferred.await(reached);
+          const rows = Effect.map(read(at.ledger, "edits/" + project), (all) =>
+            all.map(({ body }) => body as { readonly _tag: string }),
+          );
+          const save = (tag: string, body: object) =>
+            at.ledger.append(
+              "edits/" + project,
+              child(EntryName.make(tag), EntryId.make(stopped[2])),
+              {
+                type: tag,
+                body: { _tag: tag, request: stopped[2], ...body },
+              },
+            );
+          yield* save("asked", {
+            job: job.id,
+            step: first.target.id,
+            agent: Schema.encodeSync(Sender.cases.agent)(w.agent),
+            ticket: 1,
+            revision: brief.revision,
+            version: 1,
+            reference,
+            parent: commits[0],
+          });
+          if (noted) yield* save("taken", {});
+          yield* at.hands.close(first.target);
+          // The ended step cannot ask again, not even for a turn that is there. So its row alone says whether the project took its ask.
+          expect(
+            Exit.isFailure(
+              yield* at.turns
+                .ask(stopped, ask)
+                .pipe(Effect.provideService(ProcessLedger.Recipient, first.target.id), Effect.exit),
+            ),
+          ).toBe(true);
+
+          const data = { brief, plan: brief.plan! };
+          const requests = new Map<string, Parameters<typeof at.turns.ask>[0]>();
+          const message = sentWrite({ _tag: "write", data });
+          const work = yield* editing({
+            project,
+            computer: thisComputer,
+            builders: {
+              find: (_, holder) =>
+                Effect.succeed({ agent: w.agent, origin: at.originOf(0, holder) }),
+              issue: at.issue,
+              send: (_, reference) => Effect.asVoid(at.send(0, reference)) as never,
+              origin: at.origin,
+              outcome: at.outcome,
+              home: () => Effect.fail(new NoSession()),
+            },
+            tickets: {
+              current: () =>
+                Result.succeed(
+                  Option.some({
+                    holder: job.id,
+                    name: job.name,
+                    version: 1,
+                    project,
+                    ticket: 1,
+                    work: "land",
+                  }),
+                ),
+              files,
+            },
+            target,
+            rules: rulesOf({ commits: 2, tests: [] }),
+            limit: { bytes: 1_000, time: Duration.minutes(1), commits: 10 },
+            tries: 0,
+            pause: Duration.millis(20),
+            poll: Duration.millis(20),
+          }).pipe(
+            Effect.provideService(Repository, git),
+            Effect.provideService(BranchHosts, branches),
+          );
+          // The steps here are `ci`, so the one that writes is shown its own request in the form of a write.
+          const services = yield* work({
+            ledger: at.ledger,
+            turns: { ask: ([, , id], input) => at.turns.ask(requests.get(id)!, input) },
+            asker: (name, version) => {
+              const look = askers(at.ledger, { project, place: thisComputer }, { name, version });
+              return (id) =>
+                Effect.map(look(id), (asker) =>
+                  asker._tag === "Live" ? Asker.Live({ message }) : asker,
+                );
+            },
+            jobOf: ([, , id]) => at.jobOf(requests.get(id)!),
+            bind: () =>
+              Effect.succeed({
+                recipient: job.id,
+                senders: [w.caller],
+                answer: () => Effect.succeed(true),
+              }),
+          })({ edit: { name: stopped[0], version }, verify: { name: "none", version } });
+          yield* w.put(at, second, {
+            worker: 0,
+            version: 1,
+            use: (request) => {
+              requests.set(request[2], request);
+              return Context.get(services, edit.Write).call({
+                args: { ticket: 1, by: { name: "scout" } },
+                ...data,
+                id: Program.DeliveryId.make(request[2]),
+                token: Schema.decodeUnknownSync(edit.edited.token)({
+                  tool: "edit.write",
+                  id: crypto.randomUUID(),
+                }),
+              });
+            },
+          });
+          w.finish(yield* w.prompted(), 0.5);
+          const all = yield* w.soon(
+            "both ends",
+            Effect.map(rows, (all) =>
+              all.filter(({ _tag }) => _tag === "stuck").length === 2 ? all : undefined,
+            ),
+          );
+          expect(all.map(({ _tag }) => _tag)).toEqual([
+            "asked",
+            ...(noted ? ["taken"] : []),
+            "stuck",
+            "asked",
+            "taken",
+            "stuck",
+          ]);
+          // The second one's worktree is not there in this law, so that is how it ends.
+          expect(all.filter(({ _tag }) => _tag === "stuck")).toMatchObject([
+            { request: stopped[2], why: "refused" },
+            { why: "worktree" },
+          ]);
+          expect(w.sent()).toEqual([1]);
+          expect(yield* w.costOf(at, reference)).toBe(-1);
+          // Whether the earlier one was asked for or not, it holds no money and no other turn.
+          const [yes, ...more] = (yield* read(at.ledger, "os/turns")).filter(
+            ({ type }) => type === "yes",
+          );
+          expect(more).toEqual([]);
+          expect(yes!.body).toMatchObject({
+            evidence: { open: [], spend: { known: 0, missing: 0 } },
+          });
         }),
       ),
     60_000,

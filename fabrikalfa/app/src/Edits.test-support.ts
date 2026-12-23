@@ -1,3 +1,5 @@
+// What the laws of `edit` and `verify` share: tickets and jobs on a Ledger in memory, a repository in memory, and a scripted computer that pays,
+// which keeps its own book. All of it outlives the installed service, which a law stops at a chosen call and starts again.
 import { inspect } from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -12,8 +14,6 @@ import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Tree from "@kalfa/git/Tree";
-// What the laws of `edit` and `verify` share: tickets and jobs on a Ledger in memory, a repository in memory, and a scripted computer that pays,
-// which keeps its own book. All of it outlives the installed service, which a law stops at a chosen call and starts again.
 import { AgentId, Sender } from "@kalfa/identity";
 import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Asker, BranchHosts, TurnRefused } from "@kalfa/os";
@@ -235,6 +235,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** What each request was answered, once it is. */
   const told = new Map<string, Deferred.Deferred<Schema.Json>>();
   const paid: string[] = [];
+  /** Whether the builder's worker holds a prompt that can neither start nor end. */
+  let jammed = false;
   /** How many turns were sent while another one of the same job had no end. The two would work in one worktree. */
   let together = 0;
   /** Each private request, with the session and the commit that were saved for it by then. */
@@ -259,6 +261,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     asker: "Live" as "Live" | "Lost" | "Held",
     /** The requests whose own process has ended for good. */
     ended: new Set<string>(),
+    /** The requests whose own process is down and may come back. */
+    held: new Set<string>(),
     /** The requests whose ask to be paid for is on its way until its gate opens. */
     late: new Map<string, Deferred.Deferred<void>>(),
     /** While it is there, no private request is saved before it opens. */
@@ -353,15 +357,17 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
               reason: new StorageFailed({ cause: Redacted.make(MARK) }),
             });
           }
-          // The project says no to a turn it was never asked for, and to one whose asker has ended.
+          turn.sent = true;
           const asked = turn.asked as { readonly request: readonly string[] } | undefined;
-          if (!asked || script.ended.has(asked.request[2]!)) {
-            turn.sent = true;
+          // The project knows no such turn and takes no report of it, so it never ends, and the builder's next prompts wait behind it.
+          jammed ||= !asked;
+          if (!asked || jammed) return;
+          // The project says no to a turn whose asker has ended.
+          if (script.ended.has(asked.request[2]!)) {
             turn.outcome = { how: "refused" };
             return;
           }
           if (real) yield* loud(real.open(turn.origin, files, db.ledger, port));
-          turn.sent = true;
           paid.push(reference);
           for (const other of turns.values())
             if (
@@ -585,7 +591,9 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
           // A process is only told of the messages it took itself.
           const by = yield* ProcessLedger.Recipient;
           if (!message || by !== steps.get(id) || script.ended.has(id)) return Asker.Gone();
-          return script.asker === "Held" ? Asker.Held() : Asker[script.asker]({ message });
+          return script.asker === "Held" || script.held.has(id)
+            ? Asker.Held()
+            : Asker[script.asker]({ message });
         }),
       bind: (_name, _version, id) =>
         Effect.succeed({
@@ -750,6 +758,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     calls,
     rows,
     together: () => together,
+    /** How many prompts arrived, paid for or not. */
+    sent: () => [...turns.values()].filter(({ sent }) => sent).length,
     refs: git.readRefs(Ref.RefName.make("refs/kalfa")),
     showParent: (to: string) => void (parentShown = to),
     /** Ends the next life at its `at`th call. */
