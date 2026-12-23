@@ -40,7 +40,7 @@ const allow = (f: World, relations: string[], type: "Write" | "Delete" = "Write"
 for (const target of targets)
   for (const right of rights)
     it.effect.prop(
-      `M10 property: a name that found ${target} in a room closed to the writer reads like a name that nobody holds, at every step (rights: ${right})`,
+      `M10 property: a name that found ${target} in a room closed to the writer reads like a name that nobody holds (rights: ${right})`,
       inputs,
       (draw) =>
         Effect.gen(function* () {
@@ -65,7 +65,7 @@ for (const target of targets)
                     ...(own ? { addressee: f.member } : {}),
                   });
                 const seen: string[] = [];
-                /** All that the author can read: the room, the page with its reports, the export and the screen's lines. */
+                /** What the author reads about the mentions: in the room, the page with its reports, the export and the screen's lines. */
                 const look = Effect.gen(function* () {
                   const { view, run, client } = yield* f.session();
                   const rows = yield* view();
@@ -297,5 +297,22 @@ it.effect(
       const [row] = yield* f.view();
       expect(row).toMatchObject({ mentioned: true });
       expect(row).not.toHaveProperty("mentions");
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "M10 scenario: another sender of a post reads a refused name by their own access, not by its author's",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setup(drawn);
+      yield* f.add("public", f.room, f.room, "own");
+      yield* f.start("other", f.room, f.wrong.registration);
+      const { request } = yield* (yield* f.session([f.host, f.guest])).post("@other");
+      const { name, send, target } = request.mentions[0]!;
+      expect(target).toMatchObject({ _tag: "found" });
+      yield* f.settle(request);
+      const missing = { _tag: "missing" };
+      const refused = { _tag: "refused", reason: "NoProcess" };
+      expect(yield* results(f)).toEqual([{ name, send, target: missing, result: refused }]);
     }).pipe(Effect.scoped),
 );

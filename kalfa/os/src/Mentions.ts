@@ -229,7 +229,7 @@ function decide(
   return save(placeMail(tx, claim, to, message, { post: operation }));
 }
 
-/** What the writer reads for a name that nobody holds. A mention whose process they may not know of reads as this very value. */
+/** What a writer reads for a name that nobody holds. Also what they read when they may neither read nor use the process's room. */
 const unheld = ({ name, send }: Mention, { _tag }: MentionResult) => ({
   name,
   send,
