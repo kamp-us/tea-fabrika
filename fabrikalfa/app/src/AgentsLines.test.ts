@@ -1,7 +1,7 @@
 // What the agents process says of a trouble, and that nothing of a prompt gets into it (ticket 4422).
 import { expect, it } from "@effect/vitest";
 import { NoSession } from "@kalfa/agents";
-import { AgentsUnavailable } from "@kalfa/agents/ledger";
+import { AgentsUnavailable, UnknownTurn } from "@kalfa/agents/ledger";
 import { Refused } from "@kalfa/container";
 import { Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -47,7 +47,7 @@ const away = new AgentsUnavailable({
   reason: new Unreachable({ cause: Redacted.make(SECRET) }),
 });
 
-// Plants: print the cause; print a refusal's own detail.
+// Plants: print the cause; print a refusal's own detail; say it of an end that is not known yet; look at the first reason alone.
 it.effect("a trouble is said in words of our own, and no text of its cause", () =>
   Effect.gen(function* () {
     const causes: Array<Cause.Cause<unknown>> = [
@@ -67,11 +67,18 @@ it.effect("a trouble is said in words of our own, and no text of its cause", () 
       expect(said[0]).not.toContain(SECRET);
       expect(said[0]).toMatch(/^[A-Z].*\.$/u);
     }
-    // The socket to the project says when that one is news, and a stop is no trouble.
-    for (const cause of [Cause.fail(away), Cause.die(away), Cause.interrupt()]) {
+    // The socket to the project says when that one is news, an end that is not known yet is asked for again, and a stop is no trouble.
+    const quiet = [new UnknownTurn(), away].flatMap((error) => [
+      Cause.fail(error),
+      Cause.die(error),
+    ]);
+    for (const cause of [...quiet, Cause.interrupt()]) {
       const { said, says } = heard();
       yield* says.failure(cause);
-      expect(said).toEqual([]);
+      expect(said, String(cause)).toEqual([]);
+      // It hides nothing that comes with it.
+      yield* says.failure(Cause.combine(cause, Cause.die(new Error(SECRET))));
+      expect(said, String(cause)).toHaveLength(1);
     }
   }),
 );

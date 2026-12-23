@@ -46,6 +46,7 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { agentsHost } from "./AgentsHost.ts";
+import { saying } from "./AgentsLines.ts";
 import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { gitSettings } from "./Changes.test-support.ts";
@@ -587,11 +588,18 @@ if (import.meta.main) {
   const [folder = "", text = ""] = process.argv.slice(2);
   const order = Schema.decodeSync(Order)(text);
   process.umask(0o077);
+  /** What the installed command would say of it to a person. */
+  const says = saying((_state, { say }) =>
+    Effect.sync(() => appendFileSync(join(folder, "said-" + order.side), say + "\n")),
+  );
   const failure = (cause: Cause.Cause<unknown>) =>
-    Effect.sync(() => {
-      for (const kind of kinds(cause))
-        appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
-    });
+    Effect.andThen(
+      Effect.sync(() => {
+        for (const kind of kinds(cause))
+          appendFileSync(join(folder, "failures"), order.side + " " + kind + "\n");
+      }),
+      says.failure(cause),
+    );
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* order.side === "agents"

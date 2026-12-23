@@ -203,6 +203,8 @@ const world = Effect.gen(function* () {
       }),
     /** What is in the project's file. Nobody may have it open. */
     saved: on("project.db", savedOn),
+    /** What the agents process said of its failures, in all its lives. */
+    said: () => text("said-agents"),
     /** How long the last open took, in milliseconds. */
     took: () => Number(text("opened")),
     /** How long the agents process took until its socket was open, the last time. */
@@ -274,6 +276,8 @@ for (const [when, known] of [
         yield* agents.kill;
         expect(w.prompts()).toBe(1);
         expect(yield* w.saved).toEqual({ told, answers: ["stuck"] });
+        // All of that is the way it goes on by itself, so its person hears of no failure.
+        expect(w.said()).toBe("");
       }).pipe(Effect.scoped),
     90_000,
   );

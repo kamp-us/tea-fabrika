@@ -17,6 +17,7 @@ import {
   Logger,
   References,
   Result,
+  Schedule,
   Schema,
   Scope,
   Tracer,
@@ -29,6 +30,7 @@ import {
   calls,
   every,
   pass,
+  sample,
   serve,
   settle,
   type Side,
@@ -383,7 +385,7 @@ const listening = Effect.gen(function* () {
     "lookup b": lookup("b"),
     summoned: project.summoned({ agent: "scout" } as any),
   };
-  return { on, heard, asks };
+  return { on, heard, asks, project };
 });
 const Call = Schema.Literals(["lookup a", "lookup b", "summoned"]);
 const Asks = Schema.Struct({
@@ -541,6 +543,41 @@ it.effect(
       yield* pass(70);
       expect(heard).toEqual(["stuck", "other", "stuck"]);
     }),
+);
+
+const Gap = Schema.Literals([35, 60, 90, 119]);
+// Plants: count a try that was open for long; leave the count of an earlier short one as it was.
+it.effect.prop(
+  "W4 a call that waits at a project that is fine: cuts of the connection far apart are not heard as no answer, and many close together are",
+  { gaps: Arbitrary.array(Arbitrary.schema(Gap), { minLength: 1, maxLength: 5 }) },
+  ({ gaps }) =>
+    Effect.gen(function* () {
+      const given = yield* sample("cuts");
+      for (const name of ["changed", "admit"] as const)
+        for (const [cuts, expected] of [
+          // The first cut comes right after the call.
+          [[2, ...gaps], []],
+          [Array.from({ length: 12 }, () => 10), ["stuck"]],
+        ] as const)
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { on, heard, project } = yield* listening;
+              yield* serve("project", () => Effect.never).pipe(on.server);
+              yield* pass(2);
+              yield* (project[name] as any)(given[name].input).pipe(
+                Effect.retry(Schedule.spaced("1 second")),
+                Effect.forkScoped,
+              );
+              for (const gap of cuts) {
+                yield* pass(gap);
+                on.cut();
+              }
+              yield* pass(3);
+              expect(heard, `${name} ${cuts.join()}`).toEqual(expected);
+            }),
+          );
+    }),
+  { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },
 );
 
 const secrets = ["the-prompt-of-ada", "person-ada", "room-secret", "job-secret"] as const;
