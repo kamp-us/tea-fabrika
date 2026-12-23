@@ -52,7 +52,10 @@ const matches = (lines: readonly string[], pattern: RegExp) =>
   unique(lines.flatMap((line) => Array.from(line.matchAll(pattern), (m) => m[1]!)));
 
 function script(name: string, { steps, inputs = [], hears = one, lines }: Parts): Job {
-  const roles = matches(lines, /@([rq]): /g);
+  const lent = steps
+    .flatMap(([, , lends = {}]) => Object.values(lends))
+    .filter((to) => /^[rq]$/.test(to));
+  const roles = unique([...matches(lines, /@([rq]): /g), ...lent]);
   const outputs = matches(lines, /-> (\w+)!/g);
   const text = [
     "from . use " + unique(steps.map(([, program]) => program.name)).join(", "),
@@ -349,19 +352,21 @@ function waits({ chance, pick, shuffle }: Dice): Job {
 }
 
 /**
- * A fix goes through a process that the script borrows, and another role ends the script. Only a start that gives both roles one
- * process can end the script in the turn that answers the fix, or before it.
+ * The answer to a fix comes from one role, and a called script on the way of the fix ends by a word of the other. So only a start
+ * that gives both roles one process ends that script in the turn of the answer.
  */
-function lent({ int, shuffle }: Dice): Job {
-  const way = relays("n", int(3), "@p: a", "@r.go");
+function lent({ chance, int, shuffle }: Dice): Job {
+  const last = chance(0.7) ? "z!" : `seen max ${1 + int(2)} then -> z!`;
+  const child = script("s1", {
+    steps: [["w", one]],
+    inputs: [["begin", "w.go"]],
+    lines: shuffle(["@w: a -> x", `@q: a -> ${last}`]),
+  });
+  const way = relays("n", int(3), "@m: x", "@r.go");
   return script("s0", {
-    steps: [["p", one], ...way.steps],
-    inputs: [["fix", "p.go"]],
-    lines: shuffle([
-      ...way.lines,
-      `@r: a -> seen max ${1 + int(3)} then -> pushed`,
-      `@q: a -> seen max ${1 + int(3)} then -> z!`,
-    ]),
+    steps: [["m", child, { q: "q" }], ...way.steps],
+    inputs: [["fix", "m.begin"]],
+    lines: shuffle([...way.lines, "@r: a -> pushed", "@m: z -> y"]),
   });
 }
 

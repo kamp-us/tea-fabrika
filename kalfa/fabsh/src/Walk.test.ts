@@ -205,7 +205,7 @@ const floors = {
   "a fix without a way, and one line twice": 50,
   "a script ends only through a called one": 600,
   "a script ends only through a borrowed step, apart": 400,
-  "a script ends only through a borrowed step, shared": 150,
+  "a script ends only through a borrowed step, shared": 200,
   "a loop": 400,
   "a called script that never ends": 350,
   "refused for its size by both": 500,
