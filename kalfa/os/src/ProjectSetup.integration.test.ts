@@ -25,6 +25,7 @@ import {
 import { ChildProcessSpawner } from "effect/process";
 
 import { approve, commitOf } from "./AccessFile.test-support.ts";
+import { progress } from "./Progress.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
 import { configure, configured } from "./ProjectSetup.ts";
 
@@ -225,77 +226,91 @@ const stopping = (at: number, after: boolean, source: Ledger["Service"]) => {
 /** The first setup's own commit, which is not the next one's. */
 const earlier = (f: Effect.Success<typeof lab>) =>
   Effect.map(f.approval, (approved) => ({ ...approved, revision: commitOf(9) }));
-it.effect.prop(
-  "L6 property: a setup cut at any write is refused or whole, never half used, and the next one finishes it",
-  { first: Arbitrary.schema(Files), next: Arbitrary.schema(Files) },
-  Effect.fnUntraced(function* ({ first, next }) {
-    const outcomes = new Set<string>();
-    for (const replacing of [false, true])
-      for (const after of [false, true])
-        for (let at = 0, done = false; !done; at++)
-          yield* Effect.gen(function* () {
-            const f = yield* lab;
-            const old = replacing ? first : undefined;
-            if (old) {
-              yield* f.put(old);
-              yield* configure(f.home, f.folder, f.ledger, yield* earlier(f));
-            }
-            const before = old && (yield* earlier(f));
-            const files: Files = {
-              ...next,
-              owner: first.owner,
-              name: first.name,
-              text: first.text + "!",
-              more: first.more === "rows" ? "table" : "rows",
-            };
-            yield* f.put(files);
-            const cut = stopping(at, after, f.ledger);
-            const exit = yield* Effect.exit(
-              Effect.flatMap(f.approval, (approved) =>
-                configure(f.home, f.folder, cut.ledger, approved),
-              ).pipe(Effect.provide(cut.layer)),
-            );
-            done = cut.count.writes <= at;
-            expect(exit._tag).toBe(done ? "Success" : "Failure");
-            const { rows } = yield* f.held;
-            const seen = yield* Effect.result(f.get);
-            if (Result.isFailure(seen)) {
-              // Beside a finished setup, the line says which commit is the approved one.
-              expect(seen.failure.reason).toBe(
-                before ? lines.otherCopy(before.revision) : lines.unfinished,
+// Each draw cuts the setup at every write it makes. Four laws share that work: the first setup or a later one, cut before
+// or after the write.
+for (const replacing of [false, true])
+  for (const after of [false, true]) {
+    const { at: step, watch } = progress("L6", 60_000, 2_000);
+    it.effect.prop(
+      `L6 property: a ${replacing ? "later" : "first"} setup cut ${after ? "after" : "before"} any write is refused or whole, never half used, and the next one finishes it`,
+      { first: Arbitrary.schema(Files), next: Arbitrary.schema(Files) },
+      Effect.fnUntraced(
+        function* ({ first, next }) {
+          const outcomes = new Set<string>();
+          for (let at = 0, done = false; !done; at++)
+            yield* Effect.gen(function* () {
+              step("cut " + at);
+              const f = yield* lab;
+              const old = replacing ? first : undefined;
+              if (old) {
+                yield* f.put(old);
+                yield* configure(f.home, f.folder, f.ledger, yield* earlier(f));
+              }
+              const before = old && (yield* earlier(f));
+              const files: Files = {
+                ...next,
+                owner: first.owner,
+                name: first.name,
+                text: first.text + "!",
+                more: first.more === "rows" ? "table" : "rows",
+              };
+              yield* f.put(files);
+              const cut = stopping(at, after, f.ledger);
+              const exit = yield* Effect.exit(
+                Effect.flatMap(f.approval, (approved) =>
+                  configure(f.home, f.folder, cut.ledger, approved),
+                ).pipe(Effect.provide(cut.layer)),
               );
-              outcomes.add("refused");
-            } else if (seen.success === undefined) {
-              // Nobody would notice a setup that left nothing at all.
-              expect(old).toBeUndefined();
-              expect((yield* f.held).files).toEqual([]);
-              outcomes.add("nothing");
-            } else {
-              expect(rows.length).toBeGreaterThan(0);
-              // The start file comes with the settings it was given with, never with another setup's.
-              const { files: copies } = yield* f.held;
-              const settings = copies.find(([path]) => path === "/.kalfa/kalfa.toml")![1];
-              const whole = [old, files].flatMap((one) =>
-                one
-                  ? [
-                      {
-                        ...shown(one, f.folder),
-                        ...(one === old && before ? { approved: before } : {}),
-                        settings: settingsOf(one),
-                      },
-                    ]
-                  : [],
-              );
-              expect(whole).toContainEqual({ ...seen.success, settings });
-              outcomes.add("whole");
-            }
-            yield* f.set;
-            expect(yield* f.get).toEqual(shown(files, f.folder));
-          }).pipe(Effect.scoped);
-    expect([...outcomes].toSorted()).toEqual(["nothing", "refused", "whole"]);
-  }, Effect.provide(NodeServices.layer)),
-  { ...depth, timeout: 60_000 },
-);
+              done = cut.count.writes <= at;
+              expect(exit._tag).toBe(done ? "Success" : "Failure");
+              const { rows } = yield* f.held;
+              const seen = yield* Effect.result(f.get);
+              if (Result.isFailure(seen)) {
+                // Beside a finished setup, the line says which commit is the approved one.
+                expect(seen.failure.reason).toBe(
+                  before ? lines.otherCopy(before.revision) : lines.unfinished,
+                );
+                outcomes.add("refused");
+              } else if (seen.success === undefined) {
+                // Nobody would notice a setup that left nothing at all.
+                expect(old).toBeUndefined();
+                expect((yield* f.held).files).toEqual([]);
+                outcomes.add("nothing");
+              } else {
+                expect(rows.length).toBeGreaterThan(0);
+                // The start file comes with the settings it was given with, never with another setup's.
+                const { files: copies } = yield* f.held;
+                const settings = copies.find(([path]) => path === "/.kalfa/kalfa.toml")![1];
+                const whole = [old, files].flatMap((one) =>
+                  one
+                    ? [
+                        {
+                          ...shown(one, f.folder),
+                          ...(one === old && before ? { approved: before } : {}),
+                          settings: settingsOf(one),
+                        },
+                      ]
+                    : [],
+                );
+                expect(whole).toContainEqual({ ...seen.success, settings });
+                outcomes.add("whole");
+              }
+              yield* f.set;
+              expect(yield* f.get).toEqual(shown(files, f.folder));
+            }).pipe(Effect.scoped);
+          // Only a first setup cut before its first write leaves nothing.
+          expect([...outcomes].toSorted()).toEqual([
+            ...(replacing || after ? [] : ["nothing"]),
+            "refused",
+            "whole",
+          ]);
+        },
+        Effect.provide(NodeServices.layer),
+        watch,
+      ),
+      { ...depth, timeout: 60_000 },
+    );
+  }
 
 it.effect.prop(
   "F5 property: beside a saved approval, a copy that is gone stops the open and names its commit",

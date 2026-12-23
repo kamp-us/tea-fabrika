@@ -117,7 +117,10 @@ const scenario = (lostLaptop: boolean) => async () => {
     });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const next = async () => {
-      const line = await lines.next();
+      let line = await lines.next();
+      // What setup still needs is a plain sentence, and this law is about the answers.
+      for (; !line.done && !line.value.startsWith("{"); line = await lines.next())
+        output += line.value;
       if (line.done) throw Error("No reply for " + args + " (exit " + String(await ended) + ")");
       output += line.value;
       return decode(line.value);

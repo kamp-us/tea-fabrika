@@ -169,7 +169,7 @@ export function jobRows(
           read: Read,
           step: (tx: Transaction) => Result.Result<A, SendFailed>,
         ) => Effect.Effect<A, SendFailed, SendDoor>;
-        /** Reads the room's whole history, so it is asked only when a row depends on it. */
+        /** Asked only when a row depends on it. */
         readonly membership: (
           read: Read,
         ) => Effect.Effect<{ state: Membership }, SendFailed, SendDoor>;
