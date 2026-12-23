@@ -18,6 +18,7 @@ import {
   faultsOf,
   goodCommits,
   id,
+  itself,
   moves,
   pick,
   type Played,
@@ -218,7 +219,7 @@ const malformed = [
 // C3, the declared inputs. Plants: let `push` carry an empty list of commits; let a commit be a message and an edit again, beside an id; let a
 // commit be any text, or any text that is not empty.
 it.prop(
-  "C3 property: the declared inputs take commits by id alone, and refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, one that is no text or any text but a full commit id",
+  "C3 property: the declared inputs take commits by id alone, and take a `propose` that names none; they refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, one that is no text or any text but a full commit id",
   {
     kind: pick(["propose", "push"] as const),
     count: between(1, 4),
@@ -226,14 +227,18 @@ it.prop(
     text: Arbitrary.schema(Schema.String),
   },
   ({ kind, count, at, text }) => {
-    const takes = (commits: ReadonlyArray<Schema.Json>) =>
-      kind === "push"
-        ? Schema.is(writer.declaration.inputs.push)({ ...J1, parent: BASE, commits })
-        : Schema.is(writer.declaration.inputs.propose)({ ...J1, base: BASE, commits });
+    const takes = (commits: ReadonlyArray<Schema.Json> | undefined) => {
+      const named = { ...J1, ...(commits && { commits }) };
+      return kind === "push"
+        ? Schema.is(writer.declaration.inputs.push)({ ...named, parent: BASE })
+        : Schema.is(writer.declaration.inputs.propose)({ ...named, base: BASE });
+    };
     const good: ReadonlyArray<Schema.Json> = goodCommits(count, "e");
     expect(takes(good), "no fault").toBe(true);
-    // A `propose` with no commits only opens the change request, so the schema takes it and C4 holds when it may.
+    // A `propose` with no commits only opens the change request, on the commit the branch is at.
     expect(takes([]), "no commits").toBe(kind === "propose");
+    // A prompt has no way to write a list, so it leaves the key out.
+    expect(takes(undefined), "no key").toBe(kind === "propose");
     const edit = { "src/tea.ts": Buffer.from(text).toString("base64") };
     for (const wrong of [
       { message: "Swap the leaves", edit },
@@ -318,28 +323,32 @@ it.each(Object.entries(places))(
   },
 );
 
-// C4. Plant: drop the `stale` check, and a push on an older head of ours reaches the host.
+// C4. Plants: drop the `stale` check, and a push on an older head of ours reaches the host; refuse a `propose` that names no commits, which only
+// the host can judge; let a change from a branch to itself reach the host.
 it.effect.prop(
-  "C4 property: over any run, a request the writer's own state rules out (`exists`, `none`, `busy`, `stale`, `moved`, `empty`) is refused for a reason that is true, naming its asker and the head, with no publish and nothing saved; any other request is published once, as it was sent, and stays unsettled",
+  "C4 property: over any run, a request the writer's own state rules out (`exists`, `none`, `busy`, `stale`, `moved`), or its own args do (`target`), is refused for a reason that is true, naming its asker and the head, with no publish and nothing saved; any other request is published once, as it was sent, and stays unsettled",
   { run: moves },
   ({ run }) =>
     Effect.gen(function* () {
-      for (const one of yield* started().play(run)) {
-        const { msg, model, before, after, asks, events } = one;
-        if (msg._tag === "Answered") continue;
-        const { request, message } = msg;
-        const { job, turn } = message.data;
-        const faults = faultsOf(model, message);
-        if (faults.length === 0) {
-          expect(asks).toEqual([{ args, id: request, change: before.change, message }]);
-          expect(events).toEqual([]);
-          expect(after.unsettled).toMatchObject({ job, turn, request });
-        } else {
-          const why = refusedWith(one);
-          expect(faults).toContain(why);
-          expect(events).toEqual([{ _tag: "refused", job, turn, request, why, head: before.head }]);
+      for (const on of [args, itself])
+        for (const one of yield* started(on).play(run)) {
+          const { msg, model, before, after, asks, events } = one;
+          if (msg._tag === "Answered") continue;
+          const { request, message } = msg;
+          const { job, turn } = message.data;
+          const faults = faultsOf(model, message, on);
+          if (faults.length === 0) {
+            expect(asks).toStrictEqual([{ args: on, id: request, change: before.change, message }]);
+            expect(events).toEqual([]);
+            expect(after.unsettled).toMatchObject({ job, turn, request });
+          } else {
+            const why = refusedWith(one);
+            expect(faults).toContain(why);
+            expect(events).toEqual([
+              { _tag: "refused", job, turn, request, why, head: before.head },
+            ]);
+          }
         }
-      }
     }),
   check(200, 1000),
 );
@@ -675,4 +684,62 @@ it.effect.prop(
       }
     }),
   check(200, 1000),
+);
+
+/** What the room reads of the one event a message gave. */
+const lastTold = ({ events }: Played) => {
+  const [event, ...more] = events;
+  expect(more).toEqual([]);
+  if (event === undefined) return undefined;
+  const { _tag, ...data } = event;
+  return Program.wordsFrom(writer.declaration, { name: _tag, data });
+};
+
+const hash = Arbitrary.schema(Program.CommitId);
+
+// P6 and P7. https://github.com/kamp-us/tea-fabrika/issues/4307: only a branch that held a commit of this writer can lose one.
+// Plants: save each move, and the right base is refused; save none, and P7 is red; say "someone else moved the branch" of a base typed wrong.
+it.effect.prop(
+  "P6 and P7 property: on a branch where this writer has no commit, each wrong base is told with the commit found and the right one is published; once it has one there, a move stops it and every later request is refused",
+  {
+    from: pick(Standing),
+    wrong: Arbitrary.array(hash, { minLength: 1, maxLength: 3 }),
+    right: hash,
+  },
+  ({ from, wrong, right }) =>
+    Effect.gen(function* () {
+      const { send, writer: saved } = yield* standing(from);
+      const { head } = saved();
+      for (const [n, base] of wrong.entries()) {
+        const request = id("wrong" + n);
+        // A writer that holds a commit refuses any other base by itself, so its request names its own.
+        const message =
+          head === null ? propose(J1, base) : requestOn(saved(), J1, goodCommits(1, "w" + n));
+        const asked = yield* send({ _tag: "Asked", request, message });
+        if (head !== null && n > 0) {
+          expect(refusedWith(asked)).toBe("moved");
+          continue;
+        }
+        expect(asked.asks.map((ask) => ask.message)).toStrictEqual([message]);
+        const expected = head ?? base;
+        const answered = yield* send({
+          _tag: "Answered",
+          request,
+          answer: { _tag: "moved", expected, found: right, head },
+        });
+        expect(answered.events).toEqual([
+          { _tag: "moved", ...J1, request, expected, found: right },
+        ]);
+        expect(lastTold(answered)).toEqual({
+          _tag: "step",
+          result: "failed",
+          text: `failed to publish: the branch is at ${right.slice(0, 7)}, not at ${expected.slice(0, 7)}`,
+        });
+      }
+      const message = head === null ? propose(J1, right) : requestOn(saved(), J1, [commitOf("r")]);
+      const last = yield* send({ _tag: "Asked", request: id("right"), message });
+      if (head === null) expect(last.asks.map((ask) => ask.message)).toStrictEqual([message]);
+      else expect(refusedWith(last)).toBe("moved");
+    }),
+  check(60, 300),
 );
