@@ -74,11 +74,13 @@ export const house = Effect.fnUntraced(function* (
     readonly mayAdd?: PageOptions["mayAdd"];
     readonly name?: string;
     readonly wait?: Duration.Duration;
+    /** The people of a project that a law made already. */
+    readonly fixture?: Fixture;
     /** Opens the project another way than in memory. */
     readonly open?: (f: Fixture) => ReturnType<typeof plain>;
   } = {},
 ) {
-  const f = yield* fixture(draw);
+  const f = options.fixture ?? (yield* fixture(draw));
   const clock = yield* Clock.Clock;
   const { raw, register: join, base, page } = yield* options.open?.(f) ?? plain(f);
   // A law may act just before any call of the project's Ledger.
@@ -230,6 +232,7 @@ export const house = Effect.fnUntraced(function* (
     theirs,
     open,
     ask,
+    reach,
     replies,
     session,
     claim,

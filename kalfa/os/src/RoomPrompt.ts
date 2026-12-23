@@ -6,6 +6,7 @@ import { Duration, Effect, Fiber, Match, Queue, type Scope, Stream, Terminal } f
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { access, type ConnectionFailed, failed } from "./ProjectFile.ts";
+import type { roomRestarts } from "./RoomRestarts.ts";
 import type { Prompt } from "./RoomSocket.ts";
 import type { SendFailed } from "./Send.ts";
 import { terminal } from "./Terminal.ts";
@@ -37,6 +38,8 @@ interface Host {
   readonly name: string;
   readonly retry: Duration.Duration;
   readonly door: SendDoor["Service"];
+  /** What a member may restart, where a person can approve that. */
+  readonly restarts?: ReturnType<typeof roomRestarts>;
   readonly remote: (link: Link) => NonNullable<Fabsh["remote"]>;
   readonly shell: (options: Fabsh) => Parameters<typeof terminal>[0];
 }
@@ -95,7 +98,9 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       const state = line();
       if (state._tag === "ended") return diagnostic(state.error, name);
       if (state._tag === "live") {
-        const remote = host.remote({ ...state.link, exchange });
+        const link = { ...state.link, exchange };
+        const own = host.remote(link);
+        const remote = host.restarts?.(state.link, link, own, () => wake(pinned)) ?? own;
         const shell = host.shell({ remote });
         const result = yield* terminal(
           {

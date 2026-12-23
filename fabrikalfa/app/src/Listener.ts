@@ -10,7 +10,7 @@ import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import { GitHub } from "@kalfa/github";
 import { child, EntryId, EntryName, type Ledger, Revision } from "@kalfa/ledger";
-import { Pack, PackRefused, SendDoor, SendFailed } from "@kalfa/os";
+import { answering, Pack, PackRefused, SendDoor, SendFailed } from "@kalfa/os";
 import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -200,19 +200,22 @@ export const reply = Effect.fn("fabrikalfa.listener.reply")(function* (
 const Watching = Schema.toCodecJson(Schema.TaggedStruct("watch", { data: listener.WatchRequest }));
 const sameRequest = Schema.toEquivalence(listener.WatchRequest);
 
-/** Whether a stored inbox entry is the watch request a read says it is for, sent to this process. */
+/** Whether a saved message is the watch request a read says it is for. */
+const isOpening = (message: Schema.Json, request: listener.WatchRequest) =>
+  Option.exists(Schema.decodeUnknownOption(Watching)(message), ({ data }) =>
+    sameRequest(data, request),
+  );
+/** Whether a stored inbox entry is that request, sent to this process. */
 const opened = (
   entry: { readonly type: string; readonly body: Schema.Json },
   id: typeof Process.Id.Type,
   request: listener.WatchRequest,
-) => {
-  if (entry.type !== "addressed") return;
-  const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed, strict)(entry.body);
-  if (Option.isNone(mail) || mail.value.to.id !== id) return;
-  const { message } = mail.value;
-  const sent = Schema.decodeUnknownOption(Watching)(message);
-  return Option.isSome(sent) && sameRequest(sent.value.data, request) ? message : undefined;
-};
+) =>
+  entry.type === "addressed" &&
+  Option.exists(
+    Schema.decodeUnknownOption(ProcessLedger.Addressed, strict)(entry.body),
+    ({ to, message }) => to.id === id && isOpening(message, request),
+  );
 
 /**
  * One answer's id: the read's token, and a hash of the message and the watch whose asker it goes through. So a read answered differently after a
@@ -486,7 +489,9 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
   values: Values,
   github?: GitHub["Service"],
 ) {
-  const loaded = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "listener"));
+  const chosen = yield* pack.inspect("/packs/fabrika", "listener");
+  const place = chosen.read;
+  const loaded = yield* pack.resolve(chosen);
   if (!Pack.matches(loaded, listener)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name: registration } = loaded;
   const services = Effect.fnUntraced(function* (
@@ -498,6 +503,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     /** The tokens of the reads in work here. The project host sends a waiting read again on each wake. */
     const working = new Set<string>();
     const names = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+    const askerOf = answering(ledger, { project: place.project, place: place.computer }, loaded);
     const redeliver = github && (yield* redelivering(github, values));
 
     const nameOf = Effect.fnUntraced(function* (id: typeof Process.Id.Type) {
@@ -516,31 +522,15 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
       { watch, request }: One,
       message: Schema.Json,
     ) {
-      const id = yield* ProcessLedger.Recipient;
-      const name = id && (yield* nameOf(id));
-      if (!name) return true;
-      const entry = yield* ledger.transaction((tx) => {
-        const history = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
-        const { holder, life } = history;
-        const ended =
-          holder?.id !== id ||
-          holder.program !== registration ||
-          holder.version !== version ||
-          life.closing ||
-          (life.started !== undefined && life.fate._tag === "gone");
-        return ended
-          ? "ended"
-          : Option.getOrUndefined(tx.get(InboxLedger.streamOf(name), EntryId.make(watch)));
-      });
+      const asker = yield* askerOf(watch);
       // Nobody waits for an answer to a process that ended.
-      if (entry === "ended") return true;
-      // `bind` compares the whole stored message, which a rebuilt one need not equal: it may hold a key the listener does not know.
-      const stored = entry && opened(entry, id, request);
-      if (stored === undefined) {
+      if (asker._tag === "Gone") return true;
+      if (!isOpening(asker.message, request)) {
         yield* Effect.logWarning("A listener's read does not match its watch request");
         return true;
       }
-      const original = yield* bind(registration, version, watch, stored);
+      // One who lost access is refused here, and may have it again at a later try.
+      const original = yield* bind(registration, version, watch, asker.message);
       return yield* original.answer(yield* keyOf(token, watch, message), message);
     });
 
