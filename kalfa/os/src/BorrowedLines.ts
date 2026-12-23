@@ -435,7 +435,7 @@ const Lent = Schema.decodeUnknownOption(Schema.Struct({ borrowed: BorrowedList }
 const bindingsOf = (borrowed: readonly Borrowed[]) =>
   new Map(borrowed.flatMap((b) => (b._tag === "process" ? [[b.role, b.to.id] as const] : [])));
 /** A running script for a check: its own lines, then those of every script they were read with, for they mean nothing without them. */
-export interface Job {
+interface Job {
   readonly start: ProcessLedger.Starting;
   readonly lines: readonly [Connection, ...Connection[]];
 }
