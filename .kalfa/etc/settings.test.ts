@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 
 import { expect, it } from "@effect/vitest";
-import { inspectScript } from "@kalfa/fabsh";
+import { cannotAnswer, inspectScript } from "@kalfa/fabsh";
 import { Answers } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
@@ -17,6 +17,7 @@ import {
   Option,
   Path,
   PlatformError,
+  Result,
   Schema,
 } from "effect";
 
@@ -172,14 +173,17 @@ it("D8 scenario: a script can leave its review age to this project's `@config`",
         },
       ],
     ]),
-    actors: new Map([
-      ["config", { declaration, version, room: "etc", registration: "/etc/config" }],
-    ]),
+    // The script loads before anybody knows which program is behind `@config`.
+    actors: new Map(),
   });
-  expect(inspected).toMatchObject({
-    _tag: "Success",
-    success: {
-      defaults: [{ arg: "reviewMaxAge", role: "config", operation: "reviewMaxAge", version }],
-    },
-  });
+  const { defaults } = Result.getOrThrow(inspected);
+  expect(defaults).toMatchObject([
+    { arg: "reviewMaxAge", role: "config", operation: "reviewMaxAge" },
+  ]);
+  // A start asks this of the program that it does get.
+  expect(cannotAnswer(defaults[0]!, "config", declaration)).toBe(undefined);
+  const without = { ...declaration, provides: [] };
+  expect(cannotAnswer(defaults[0]!, "config", without)).toBe(
+    "@config does not answer reviewMaxAge, so --reviewMaxAge cannot ask for it.",
+  );
 });
