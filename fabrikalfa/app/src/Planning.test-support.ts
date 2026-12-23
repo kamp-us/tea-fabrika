@@ -380,8 +380,7 @@ export const scene = Effect.fnUntraced(function* ({
   /** Every answer that reached a step, in order. */
   const told: { readonly id: string; readonly outcome: Outcome }[] = [];
   const law = {
-    /** Processes that are down and may come back. */
-    held: new Set<string>(),
+    /** Processes that ended. */
     gone: new Set<string>(),
     /** How often the host asked who may hear an answer. */
     looks: 0,
@@ -476,7 +475,7 @@ export const scene = Effect.fnUntraced(function* ({
     });
     const lettersOf = (id: string) =>
       Effect.flatMap(mine(id), (letter) =>
-        law.held.has(letter.step.id) || law.gone.has(letter.step.id)
+        law.gone.has(letter.step.id)
           ? Effect.fail(new SendFailed({ reason: "denied" }))
           : Effect.succeed(letter),
       );
@@ -499,7 +498,6 @@ export const scene = Effect.fnUntraced(function* ({
         if (Option.isNone(letter) || law.gone.has(letter.value.step.id))
           return { _tag: "Gone" } as const;
         const { step, sender, message, request } = letter.value;
-        if (law.held.has(step.id)) return { _tag: "Held" } as const;
         const from = {
           project,
           computer: env.origin.computer,

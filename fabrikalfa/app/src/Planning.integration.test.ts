@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
-import { expect, it } from "@effect/vitest";
+import { beforeAll, expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
@@ -148,12 +148,19 @@ it.effect("C8 the ids of a plan's files are the ones real Git gives them", () =>
   }).pipe(play, Effect.provide(NodeServices.layer)),
 );
 
+let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+beforeAll(async () => {
+  pack = await Effect.runPromise(
+    buildPacks("es2022").pipe(
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+    ),
+  );
+});
 // Plants: name the step's own process as the job; send the prompt as the agent's owner; read the message from the program's input.
 it.effect(
   "C7 a typed plan pays one turn on a real project, asks its question, and shows the plan of the answer",
   () =>
     Effect.gen(function* () {
-      const pack = yield* buildPacks("es2022");
       const f = yield* hosted(join(yield* folder, "project.db"), pack, questionText);
       expect(yield* f.type("from /packs/fabrika use plan", "import")).toMatchObject({
         _tag: "local",
