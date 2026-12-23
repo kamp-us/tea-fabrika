@@ -5,13 +5,13 @@
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import { Revision } from "@kalfa/ledger";
 import { SendDoor } from "@kalfa/os";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, FileSystem, Layer, Schema, type Scope, Stream } from "effect";
+import { Effect, FileSystem, Schema, type Scope, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -27,18 +27,16 @@ const { changing, inboxOf, receiving }: typeof Support = load(
 );
 const { scriptedGitHub }: typeof Scripted = load("./Listener.catchUp.test-support.ts");
 const { catchingUp }: typeof import("./Listener.ts") = load("./Listener.ts");
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 type App = Support.App;
 type Started = Support.Started;
 type Open = Parameters<Support.Lab["open"]>;
 type Checking = NonNullable<Open[2]>;
 
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 

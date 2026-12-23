@@ -39,7 +39,6 @@ const packed = Effect.fnUntraced(function* (folder: string) {
   const rows = files.map((file) => {
     if ("bytes" in file)
       return `{path:${JSON.stringify(file.path)},bytes:encoder.encode(${JSON.stringify(new TextDecoder().decode(file.bytes))})}`;
-    if (!("version" in file)) return "";
     const load = `import(${JSON.stringify(sources.shift())}).then(({declaration,implementation})=>({declaration,implementation,version}))`;
     return `((version)=>({path:${JSON.stringify(file.path)},version,load:Effect.promise(()=>${load})}))(${JSON.stringify(file.version)})`;
   });
