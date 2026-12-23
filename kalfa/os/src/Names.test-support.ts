@@ -59,6 +59,7 @@ export const bot = Program.make("bot", {
   },
   inputs: {
     note: go,
+    quit: go,
     ask: Schema.Struct({ who: Program.ActorName, helper: Schema.optionalKey(Step) }).annotate({
       actions: [],
     }),
@@ -72,7 +73,7 @@ export const bot = Program.make("bot", {
     }).annotate({ actions: [] }),
   },
   outputs: {},
-  events: { told: Schema.Struct({}) },
+  events: { told: Schema.Struct({}), left: Schema.Struct({}).annotate({ final: true }) },
   startup: { actions: [] },
   needs: [],
   provides: [watch],
@@ -88,6 +89,7 @@ const taker = Program.make("taker", {
 export const implementation = Program.implement(bot, {
   inputs: {
     note: () => Effect.void,
+    quit: () => Program.emit(bot, "left", {}),
     ask: () => Effect.void,
     edge: () => Effect.void,
     mention: () => Effect.void,
@@ -100,7 +102,7 @@ const scripts = {
   loose: "from . use taker\nuse @Own\ninputs go p.go\ntaker with { changes: @Own } as p",
   /** Hands an argument on to its step. */
   relay:
-    "from . use bot\nargs --planner bot.by\ninputs note p.note\noutputs over {}\nbot --by $planner as p\n@p: told -> over!",
+    "from . use bot\nargs --planner bot.by\ninputs note p.note\noutputs over {}\nbot --by $planner as p\n@p: told -> over!\n@p: left -> over!",
 };
 const imports = "from /packs/sample use bot, given, relay, loose";
 
@@ -352,6 +354,14 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     const found = yield* rooms.local(f.room, name);
     return found!.to;
   });
+  /** End a step of the room by its own word, and wait until its name is free. */
+  const quit = Effect.fnUntraced(function* (name: string) {
+    expect(yield* host.line("@" + name + " quit")).toMatchObject({ _tag: "accepted" });
+    yield* Effect.repeat(rooms.last(f.room, name), {
+      until: (gone) => gone !== undefined,
+      schedule: Schedule.spaced("5 millis"),
+    });
+  });
   /** The prompt of a laptop of this person that joined the project over a wire in memory. */
   const joined = Effect.fnUntraced(function* (
     person: Person,
@@ -405,6 +415,7 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     live: (agent: typeof Sender.cases.agent.Type) => Effect.map(live(agent), ({ to }) => to),
     leave,
     step,
+    quit,
     end,
     joined,
     /** Every row the project has, but for what a running job saves by itself: its journal, and that it took a message. */

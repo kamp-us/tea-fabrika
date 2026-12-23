@@ -507,3 +507,39 @@ it.live.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plants: ask for the agent before the step that is gone; take the agent for an end of a connection.
+it.live.prop(
+  "C1.10 a connection joins steps of the room alone: a step that is gone tells its own story, also to one who has an agent of its name, and an agent is no end",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      yield* f.step("base");
+      yield* f.step("scout");
+      yield* f.quit("scout");
+      yield* f.agent(f.people.noor, "scout", "live");
+      yield* f.agent(f.people.noor, "kite", "live");
+      const places = {
+        ada: yield* f.connected([f.host]),
+        noor: yield* f.connected([f.guest]),
+        "noor's laptop": yield* f.joined(f.people.noor),
+      };
+      const before = yield* f.settled.pipe(Effect.andThen(f.rows));
+      for (const [place, { line }] of Object.entries(places)) {
+        // From a laptop the project answers a finished source with its plain refusal, whoever asks.
+        expect(text(yield* line("@scout: told -> @base.note")), place).toMatch(
+          place === "noor's laptop"
+            ? /^The project could not accept this line\.$/u
+            : /^not connected · @scout already finished\./u,
+        );
+        const others = [ways["from"]!, ways["to"]!].map((way) => way.line("kite"));
+        for (const other of others)
+          expect(text(yield* line(other)), place + ", " + other).toBe(
+            place === "ada" ? words.job : outside.text,
+          );
+        expect(yield* f.rows, place).toEqual(before);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
