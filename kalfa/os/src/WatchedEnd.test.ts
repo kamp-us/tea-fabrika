@@ -543,7 +543,11 @@ it.effect.prop(
         undefined,
         undefined,
         undefined,
-        (_tx, job) => draw.order && job.id === to.id,
+        {
+          acts: (_tx, job) => (draw.order && job.id === to.id ? "may" : "no"),
+          begins: () => "no",
+          line: () => undefined,
+        },
       ).forJob(to, Effect.void);
       const given = { id: key, inbox: mail.revision, metadata: mail.metadata, message };
       expect(yield* own.input(given)).toEqual(draw.order && { metadata: initiator });

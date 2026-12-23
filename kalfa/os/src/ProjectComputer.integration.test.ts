@@ -459,7 +459,9 @@ it("I1 the installed kalfa refuses a script's line without its row, and with the
   // Nothing tells a person that a step ran, so give the script a while and read the history of the stopped project.
   await new Promise((done) => setTimeout(done, 3000));
   await second.stop();
-  const starts = (await historyIn(home, "processes/flow/")).filter((row) => row.type === "starting");
+  const starts = (await historyIn(home, "processes/flow/")).filter(
+    (row) => row.type === "starting",
+  );
   expect(starts.map((row) => row.stream)).toEqual(
     [0, 1].map((slot) => `processes/flow/${job!["id"]}/${slot}`),
   );

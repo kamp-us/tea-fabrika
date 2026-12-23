@@ -472,6 +472,8 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   let launch: StartRoom["Service"] | undefined;
+  /** The project's own writer, and what its start file and rows let a program do. Only a host that reads the start file has them. */
+  let project: { readonly runner: Ledger["Service"]; readonly starts: Starts } | undefined;
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
@@ -484,12 +486,13 @@ export function roomHost<P extends readonly Program.Any[]>(
       >;
     },
   ) {
+    project = startup;
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
     if (!startup) yield* installed.load(ledger);
     const guarded = (writer: Ledger["Service"]) =>
       protectedLedger(writer, options.mentions, options.computer, installed, root);
     const own = guarded(ledger);
-    // Nobody stands behind a start file's line, so its claim, and no other row, is the project's.
+    // Nobody stands behind a start file's line, so its claim is the project's own row. So is what a program sends as itself.
     const file = startup && guarded(startup.runner);
     const registry = yield* ProcessLedger.recoverOn(
       file
@@ -604,6 +607,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     unsupplied,
     resolve,
     recover,
+    project: () => project,
     availability,
     executable: installed.executable,
     installed,
@@ -617,6 +621,7 @@ export type Rooms = Pick<
   | "programs"
   | "bindDoor"
   | "resolveChild"
+  | "project"
   | "executable"
   | "canStart"
   | "current"

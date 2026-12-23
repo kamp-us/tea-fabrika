@@ -3,12 +3,11 @@ import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
-import { readersOf } from "./Access.ts";
 import { frozen, type Source, type Boundary } from "./FollowLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { local, Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
-import { digest, evidence, failure, keyOf, stamp, verify } from "./Send.ts";
+import { digest, evidence, failure, keyOf, proven, verify } from "./Send.ts";
 
 type Picture = typeof Program.FollowReply.cases.updated.Type;
 type Change = Picture["changes"][number];
@@ -69,15 +68,13 @@ export const deliveries = Effect.fnUntraced(function* (
       decision,
     );
     const saved = yield* verify(record);
-    const chain = Option.getOrUndefined(stamp(row.metadata.identity))?.senders;
     if (
-      !chain ||
       saved.decision._tag !== "accepted" ||
       keyOf(saved.send) !== key ||
       !Equal.equals(saved.to, to) ||
       saved.project !== boundary.project ||
       saved.home !== boundary.place ||
-      !Equal.equals(saved.senders, readersOf(chain)) ||
+      !proven(row.metadata, saved, boundary.project) ||
       !Equal.equals(record.message, mail.message)
     )
       return yield* unavailable();

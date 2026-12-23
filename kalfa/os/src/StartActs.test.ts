@@ -397,7 +397,11 @@ it.effect(
           undefined,
           undefined,
           undefined,
-          () => line,
+          {
+            acts: () => (line ? "may" : "no"),
+            begins: () => "no",
+            line: () => undefined,
+          },
         );
         const answers = yield* f.owner.runner.transaction((tx) =>
           [undefined, start.room, "public", "nowhere"].map((at) =>

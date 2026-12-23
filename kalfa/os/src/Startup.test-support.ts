@@ -12,6 +12,7 @@ import { controls } from "./Control.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
+import { driversOf } from "./ProgramRights.test-support.ts";
 import { id } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
@@ -401,6 +402,7 @@ export const lab = Effect.fnUntraced(function* (
     computer,
     root,
     installation,
+    relationships: driversOf(installation),
     ledger: Ledger.of({
       ...ledger,
       transaction: (step) =>
@@ -435,6 +437,7 @@ export const lab = Effect.fnUntraced(function* (
             place: computer.place,
             verify: () => Effect.succeed(true),
             permits: () => true,
+            line: () => Effect.succeed(undefined),
             setAside: () => Effect.void,
             wasSetAside: () => false,
             // The real watch. The project's member tells the job, as they send it everything else here.

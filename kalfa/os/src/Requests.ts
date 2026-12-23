@@ -34,6 +34,7 @@ import {
 } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { projectOf } from "./Writers.ts";
 
 export const Query = Schema.Struct({ read: Read, job: Schema.optionalKey(Schema.NonEmptyString) });
 export type Query = typeof Query.Type;
@@ -205,6 +206,8 @@ export function join(
   const { saved, message } = record;
   const { to: destination, decision, send } = saved;
   if (saved.project !== project || saved.home !== place || destination.room !== room) return;
+  // What a program sent by its own right is nobody's request.
+  if (Option.isSome(projectOf(row.metadata))) return;
   const { senders } = Option.getOrThrow(stamp(row.metadata.identity));
   const writers = readersOf(senders);
   if (!Equal.equals(writers, saved.senders)) {

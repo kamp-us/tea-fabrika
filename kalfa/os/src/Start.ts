@@ -5,6 +5,7 @@ import { Process, type Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
+import type { Row } from "./BranchSettings.ts";
 import type { Starts } from "./Execution.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { Definition, type Entry, type Installation } from "./StartFile.ts";
@@ -72,6 +73,8 @@ export class StartupHost extends Context.Service<
     };
     readonly root: typeof Process.Id.Type;
     readonly ledger: Ledger["Service"];
+    /** The rows of the project's approved file that give its programs rights. Without them no program has any. */
+    readonly relationships?: readonly Row[];
     readonly installation: Installation;
     /** What the project itself supplies to every program it runs. A line's `with` still chooses a process instead. */
     readonly services?: Context.Context<never>;
@@ -90,7 +93,7 @@ export class StartupHost extends Context.Service<
       readonly services: Context.Context<never>;
       /** What each process may do. Only startup knows which processes the start file started. */
       readonly guard: Effect.Effect<ProcessLedger.InstallationGuard, StartupFailed>;
-      /** The check inside `guard`, for a host whose one guard also covers other processes. */
+      /** The checks inside `guard`, for a host whose one guard also covers other processes. */
       readonly starts: Starts;
     }) => Effect.Effect<Registry, unknown, Scope.Scope>;
     /** The original operation object is shared by declarations using the same service key. */

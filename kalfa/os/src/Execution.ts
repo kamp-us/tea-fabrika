@@ -42,7 +42,7 @@ import { endsWait } from "./ScriptRunner.ts";
 import {
   authenticate,
   canonical,
-  deliveryOf,
+  delivered,
   evidence,
   isWakeUp,
   failure,
@@ -134,12 +134,24 @@ export function standaloneDoors() {
   };
 }
 
-/** Whether the project's start file started this process. */
-export type Starts = (tx: Transaction, job: Job) => boolean;
+/**
+ * What a process may do when only the project stands behind it. `waits`: it could, but a reviewed row it needs is gone. The row may come back
+ * at a later open, so its work is kept, as a paused job's is.
+ */
+export type Standing = "may" | "waits" | "no";
+/** What the project's start file and its reviewed rows let a process do with nobody behind it. Only startup can answer. */
+export interface Starts {
+  /** Whether it may act as the project: a line of the start file started it, or a script that may act so has it as its own step. */
+  readonly acts: (tx: Transaction, job: Job) => Standing;
+  /** Whether it may start this child: only a script that may act as the project starts anything, and only its own steps. */
+  readonly begins: (tx: Transaction, job: Job, child: ProcessLedger.Starting) => Standing;
+  /** The project's stamp on the start of a process that a line of the start file started. None for any other process. */
+  readonly line: (tx: Transaction, job: Job) => Program.Metadata | undefined;
+}
 
 /**
- * The wait happens after the transaction. Only the retry decides whether the job can proceed. `starts` says whether a process is one its
- * project's start file started: nobody stands behind such a process, so the saved start line is what lets it work.
+ * The wait happens after the transaction. Only the retry decides whether the job can proceed. `starts` says what a process with nobody
+ * behind it may do: the saved start line is what lets it work.
  */
 export function guardFor(
   ledger: Ledger["Service"],
@@ -153,17 +165,24 @@ export function guardFor(
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
     Option.exists(projectOf(metadata), ({ project }) => project === computer.project);
+  /** Work that only the project stands behind. A host that cannot read the start file leaves it for one that can. */
+  const byLine = (tx: Transaction, ask: (starts: Starts) => Standing) => {
+    const standing = starts ? ask(starts) : "waits";
+    return standing === "waits"
+      ? { wake: wake(ledger, tx.head(pauses).revision) }
+      : standing === "may";
+  };
   /** Whether the sender may use the job's room, or `at`, another one, for the job. */
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
     // Nobody sends a signal. The operation behind it names whom its step acts for.
     if ("signal" in metadata) return false;
-    // The stamp alone proves no start line. A host that cannot read the start file leaves the work for one that can.
+    // The stamp alone proves no start line.
     if (byProject(metadata)) {
       // A start line puts its process in one room, and nothing saved lets it use another.
       if (at !== undefined && at !== holder.room) return false;
-      return starts ? starts(tx, job) : { wake: wake(ledger, tx.head(pauses).revision) };
+      return byLine(tx, ({ acts }) => acts(tx, job));
     }
     const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
     if (!senders) return false;
@@ -295,7 +314,7 @@ export function guardFor(
             })
             .pipe(checked);
           if (page.reply) {
-            yield* deliveryOf(ledger, page.route, page.reply, page.reply.message, computer).pipe(
+            yield* delivered(ledger, page.route, page.reply, page.reply.message, computer).pipe(
               checked,
             );
             return page.reply;
@@ -334,7 +353,7 @@ export function guardFor(
           return waiting(tx, job, scope, root) ?? allowed(tx, job, metadata);
         });
       const route = address(mail.body);
-      yield* deliveryOf(ledger, route, message, message.message, computer).pipe(checked);
+      yield* delivered(ledger, route, message, message.message, computer).pipe(checked);
       return yield* check((tx) => {
         const { send, to } = route;
         const receipt = keyOf(send);
@@ -501,20 +520,19 @@ export function guardFor(
         if (after === false) return Result.succeed("denied");
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        // No start line can say yet that its process may start another.
-        const permit = metadata && !byProject(metadata) && allowed(tx, job, metadata);
+        const child = Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body);
+        const permit =
+          metadata &&
+          (byProject(metadata)
+            ? !!starts && byLine(tx, ({ begins }) => begins(tx, job, child))
+            : allowed(tx, job, metadata));
         if (!permit) return Result.succeed("denied");
         if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
         const placed = tx.append(stream, key, {
           ...entry,
           metadata: { ...entry.metadata, initiator: metadata },
         });
-        if (Result.isSuccess(placed))
-          indexChild(
-            tx,
-            Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body),
-            placed.success.position,
-          );
+        if (Result.isSuccess(placed)) indexChild(tx, child, placed.success.position);
         return placed;
       })
       .pipe(Effect.flatMap(Effect.fromResult));

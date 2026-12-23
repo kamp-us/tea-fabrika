@@ -422,6 +422,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     Reader.match(actor, {
       human: ({ id }) => human(id),
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
+      program: ({ id }) => human(id),
     }),
   );
   const { starter } = senders[0]!;
