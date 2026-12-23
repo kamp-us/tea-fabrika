@@ -23,7 +23,7 @@ const seconds = (minimum: number, maximum: number) =>
 
 /** One drawn merge: how long after the one before it, and what happened on the way. */
 export const Merge = Schema.Struct({
-  gap: seconds(0, 20_000),
+  gap: Schema.Union([seconds(0, 900), seconds(0, 20_000)]),
   open: seconds(1000, 50_000),
   /** Seconds until GitHub's search knows of it. Under the hour a read looks back. */
   lag: Schema.Union([Schema.Literal(0), seconds(0, 3500)]),

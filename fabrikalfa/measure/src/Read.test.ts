@@ -96,8 +96,9 @@ const content = (saved: Saved) =>
 
 const millis = (time: DateTime.Utc) => DateTime.toEpochMillis(time);
 
-/** The file holds each merge of its own stretch that GitHub knew of, once, and nothing else. */
+/** The file holds each merge of its own stretch that GitHub knew of, once, every open one, and nothing else. */
 const isWhole = (saved: Snapshot, of: World) => {
+  expect(plain({ open: saved.open })).toEqual(of.savedOpen());
   expect(plain({ merged: saved.merged })).toEqual(of.saved(millis(saved.from), millis(saved.at)));
 };
 
@@ -143,7 +144,6 @@ describe("R1, reading in steps gives the file that one read gives", () => {
 
         expect(content(file)).toEqual(content(single));
         isWhole(snapshotOf(single), once);
-        expect(plain({ open: snapshotOf(single).open })).toEqual(once.savedOpen());
         expect(snapshotOf(single).required).toEqual(["ci-required", "gitleaks"]);
         expect(millis(snapshotOf(single).from)).toBe(Math.max(START, clock - 14 * DAY));
       }),
@@ -170,6 +170,27 @@ describe("R1, reading in steps gives the file that one read gives", () => {
       // The open list, and one page for the 12 merges of two hours. The first day took six pages more.
       expect(later.watch.sent.filter((name) => name === "MergedPullRequests")).toHaveLength(1);
       expect(of.state.spent - spent).toBe(18);
+    }),
+  );
+
+  it.effect("pinned: a merge the search did not know yet is there after the next read", () =>
+    Effect.gen(function* () {
+      const late = {
+        gap: 80_000,
+        open: 1000,
+        lag: 3500,
+        answer: "none",
+        reason: "manual",
+        ticket: false,
+        commits: 2,
+      } as const;
+      const of = world(shape({ merges: [late] }));
+      const clock = START + 80_001_000;
+      const early = yield* reads(of, clock, { saved: Option.none(), from: START });
+      expect(snapshotOf(early.file).merged).toHaveLength(0);
+
+      const next = yield* reads(of, clock + HOUR, { saved: Option.some(early.file), from: START });
+      expect(snapshotOf(next.file).merged).toHaveLength(1);
     }),
   );
 
@@ -224,6 +245,7 @@ describe("R1, reading in steps gives the file that one read gives", () => {
             merges: [
               { ...merge, answer: "merge-ready", commits: 130 },
               { ...merge, answer: "merge-ready", commits: 2 },
+              { ...merge, answer: "merge-ready", commits: 30 },
               { ...merge, answer: "none", commits: 130 },
             ],
           }),
@@ -234,8 +256,10 @@ describe("R1, reading in steps gives the file that one read gives", () => {
         });
 
         isWhole(snapshotOf(file), of);
-        // 130 commits are two pages of 100.
-        expect(watch.sent.filter((name) => name === "CommitsOfOne")).toHaveLength(2);
+        // 130 commits are two pages of 100, and 30 are one.
+        expect(watch.sent.filter((name) => name === "CommitsOfOne")).toHaveLength(3);
+        // R3 too: these requests also leave one after the other.
+        expect(watch.most).toBe(1);
       }),
   );
 
@@ -323,6 +347,66 @@ describe("R2, a failure leaves the whole pieces as they were", () => {
         expect(last?.failed ?? "").not.toContain("MARKED");
       }),
     check,
+  );
+});
+
+describe("R2 again, a stop between two pages", () => {
+  it.effect(
+    "pinned: 60 merges on three pages, stopped at each request, never leave a part of the list",
+    () =>
+      Effect.gen(function* () {
+        const merge = {
+          gap: 60,
+          open: 1000,
+          lag: 0,
+          answer: "none",
+          reason: "manual",
+          ticket: false,
+          commits: 2,
+        } as const;
+        const merges = Array.from({ length: 60 }, () => merge);
+        // The account, the rules, two pages of open pull requests, three of merges.
+        for (const at of [0, 1, 2, 3, 4, 5, 6]) {
+          const of = world(shape({ merges, open: 30 }));
+          const { file, watch } = yield* reads(of, START + DAY, {
+            saved: Option.none(),
+            from: START,
+            spoil: { at, fault: "no network" },
+          });
+          expect(watch.sent).toHaveLength(at + 1);
+          expect(file._tag).toBe("NothingRead");
+        }
+      }),
+  );
+});
+
+describe("R2 again, a list shorter than its count", () => {
+  it.effect(
+    "pinned: the open list, the merges and one pull request's commits each fail the piece",
+    () =>
+      Effect.gen(function* () {
+        const merge = {
+          gap: 60,
+          open: 1000,
+          lag: 0,
+          answer: "merge-ready",
+          reason: "manual",
+          ticket: false,
+          commits: 130,
+        } as const;
+        const names = ["OpenPullRequests", "MergedPullRequests", "CommitsOfOne", "CommitsOfOne"];
+        for (const [index, name] of names.entries()) {
+          const of = world(shape({ merges: [merge] }));
+          const { file, watch } = yield* reads(of, START + DAY, {
+            saved: Option.none(),
+            from: START,
+            spoil: { at: 2 + index, fault: "short" },
+          });
+          expect(watch.sent[2 + index]).toBe(name);
+          expect(file._tag).toBe("NothingRead");
+          expect(file.tries.at(-1)?.failed).toContain("shorter");
+        }
+      }),
   );
 });
 

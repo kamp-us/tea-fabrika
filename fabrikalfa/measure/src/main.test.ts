@@ -29,7 +29,8 @@ const START = Date.parse("2026-12-10T00:00:00Z");
 const DAY = 86_400_000;
 
 type Gh = "signed in" | "signed out" | "missing";
-type Answer = "good" | "refused" | "errors" | "no network" | "limited";
+const FAULTS = ["refused", "forbidden", "errors", "no network", "limited"] as const;
+type Answer = "good" | (typeof FAULTS)[number];
 
 /** One computer: what is on its disk, whether `gh` works, and how GitHub answers. */
 const computer = (merges: ReadonlyArray<typeof Merge.Type>, gh: Gh = "signed in") => {
@@ -52,6 +53,8 @@ const computer = (merges: ReadonlyArray<typeof Merge.Type>, gh: Gh = "signed in"
         return reply(github.http(request.url, body));
       case "refused":
         return reply({ message: `Bad credentials ${TOKEN} ${MARK}` }, 401);
+      case "forbidden":
+        return reply({ message: `Not for you ${TOKEN} ${MARK}` }, 403);
       case "errors":
         return request.url.endsWith("/graphql")
           ? reply({ data: null, errors: [{ type: MARK, message: `${MARK} ${TOKEN}` }] })
@@ -141,44 +144,47 @@ const twelve = Array.from({ length: 23 }, () => merge);
 const readAnswer = Schema.decodeUnknownSync(Schema.fromJsonString(DeliveryAnswer));
 
 describe("R4, no text of a stranger, no name and no token leaves the read", () => {
-  it.effect.prop(
-    "neither in the file, nor in the answer, nor in an error, however GitHub answers",
-    {
-      merges: Schema.Array(Merge).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
-      fault: Schema.Literals(["refused", "errors", "no network", "limited"]),
-      had: Schema.Boolean,
-    },
-    ({ merges, fault, had }) =>
-      Effect.gen(function* () {
-        const mine = computer(merges);
-        const seen: Array<string> = [];
-        const args = ["delivery", "--json", "--refresh", "--window", "7d"];
-        if (had) {
-          const good = yield* mine.run(NOW, ...args);
-          expect(good.code).toBe(0);
-          expect(readAnswer(good.out).open.count).toBe(2);
-          seen.push(good.out, good.err);
-        }
-        mine.state.answer = fault;
-        const bad = yield* mine.run(NOW + 3_600_000, ...args);
-        seen.push(bad.out, bad.err, ...mine.at.files.values());
+  // Every way to fail is visited, with a file from before and without one.
+  const cases = FAULTS.flatMap((fault) => [true, false].map((had) => ({ fault, had })));
 
-        // The failure is told in one line, and in the answer when there is one.
-        expect(bad.err).toContain("GitHub");
-        expect(bad.code).toBe(had ? 0 : 1);
-        if (had) {
-          expect(readAnswer(bad.out).read.lastTry.failed).not.toBeNull();
-        }
-        // The token did go to GitHub, so this law could have seen it.
-        expect(mine.sent.every(({ authorization }) => authorization === `Bearer ${TOKEN}`)).toBe(
-          true,
-        );
-        for (const text of seen) {
-          expect(text).not.toContain("MARKED");
-        }
-      }),
-    { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },
-  );
+  for (const { fault, had } of cases) {
+    it.effect.prop(
+      `neither in the file, nor in the answer, nor in an error: ${fault}, ${had ? "with" : "without"} a file`,
+      {
+        merges: Schema.Array(Merge).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+      },
+      ({ merges }) =>
+        Effect.gen(function* () {
+          const mine = computer(merges);
+          const seen: Array<string> = [];
+          const args = ["delivery", "--json", "--refresh", "--window", "7d"];
+          if (had) {
+            const good = yield* mine.run(NOW, ...args);
+            expect(good.code).toBe(0);
+            expect(readAnswer(good.out).open.count).toBe(2);
+            seen.push(good.out, good.err);
+          }
+          mine.state.answer = fault;
+          const bad = yield* mine.run(NOW + 3_600_000, ...args);
+          seen.push(bad.out, bad.err, ...mine.at.files.values());
+
+          // The failure is told in one line, and in the answer when there is one.
+          expect(bad.err).toContain("GitHub");
+          expect(bad.code).toBe(had ? 0 : 1);
+          if (had) {
+            expect(readAnswer(bad.out).read.lastTry.failed).not.toBeNull();
+          }
+          // The token did go to GitHub, so this law could have seen it.
+          expect(mine.sent.every(({ authorization }) => authorization === `Bearer ${TOKEN}`)).toBe(
+            true,
+          );
+          for (const text of seen) {
+            expect(text).not.toContain("MARKED");
+          }
+        }),
+      { arbitrary: { runs: runsFor({ fast: 4, full: 40 }) } },
+    );
+  }
 });
 
 describe("C1, the command", () => {
