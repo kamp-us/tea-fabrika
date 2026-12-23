@@ -461,7 +461,7 @@ export const projectHost = Effect.fnUntraced(function* (
       }
       if (op._tag === "prepare") {
         if (!installed) return yield* failure("denied");
-        const { line, path, prompt } = op;
+        const { line, path, pin, prompt } = op;
         const { nodes, faults } = parse(line.source, line.entry);
         const node = nodes[0];
         if (
@@ -490,11 +490,14 @@ export const projectHost = Effect.fnUntraced(function* (
         )
           return yield* failure("invalid");
         const manager = yield* command(issuer)
-          .prepare(installed.options, path)
+          .prepare(installed.options, path, pin)
           .pipe(Effect.provideService(SendDoor, door));
         const result = yield* manager.prepare(line, node);
         if (result._tag === "refused") {
           const { code, explanation, hint, range } = result.fault;
+          // The path no longer leads to the room the prompt opened, so nothing else about the line is said.
+          if (code === "ended")
+            return op.waits ? { _tag: "launchRefused", reason: "ended" } : yield* failure("denied");
           const { start, end } = range;
           const why = { code, explanation, range: { start, end }, ...(hint ? { hint } : {}) };
           if (jobs) return { _tag: "lineRefused", ...why };
@@ -505,7 +508,7 @@ export const projectHost = Effect.fnUntraced(function* (
           if (op.waits)
             return {
               _tag: "launchRefused",
-              reason: ["denied", "ended", "unauthenticated"].includes(result.fault.code)
+              reason: ["denied", "unauthenticated"].includes(result.fault.code)
                 ? "denied"
                 : "invalid",
             };

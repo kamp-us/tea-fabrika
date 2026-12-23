@@ -277,6 +277,8 @@ export const Operation = Schema.TaggedUnion({
     services: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
+    /** The room the prompt opened. The project refuses the line once the path leads anywhere else. */
+    pin: Read,
     path: Schema.NonEmptyString,
     line: Schema.Struct({
       id: Program.DeliveryId,
@@ -329,7 +331,7 @@ export const Outcome = Schema.Union([
   Schema.TaggedStruct("prepared", { call: Call }),
   Schema.TaggedStruct("launchRefused", { lacking: Lacking }),
   Schema.TaggedStruct("launchRefused", {
-    reason: Schema.Literals(["denied", "changed", "invalid"]),
+    reason: Schema.Literals(["denied", "ended", "changed", "invalid"]),
   }),
   Schema.TaggedStruct("local", {}),
   Schema.TaggedStruct("confirmationRequired", {}),

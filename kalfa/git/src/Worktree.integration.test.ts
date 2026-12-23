@@ -1,7 +1,8 @@
-// The laws of an untrusted worktree with real git on real folders (W1 to W10). A stand-in cannot do this job: the point is what git reads, runs and writes when an
+// The laws of an untrusted worktree with real git on real folders (W1 to W10, W12 and W13). A stand-in cannot do this job: the point is what git reads, runs and writes when an
 // agent chose everything in the worktree and in its `.git`. It runs only in CI's full run and in a cloud box, never on the laptop.
 import { createHash } from "node:crypto";
 
+import type * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -17,6 +18,7 @@ import {
   LIMIT,
   local,
   opened,
+  ours,
   place,
   type Place,
   really,
@@ -952,6 +954,148 @@ chmod +x "${own}/bin/cat"
 for tool in ${TOOLS.filter((tool) => tool !== "cat").join(" ")}; do ln "${own}/bin/cat" "${own}/bin/$tool"; done
 `;
 
+/** The good commits every cell of the grids starts from. The rule in `d` is tracked, so a folder whose name is a pattern for `d` can pass for it. */
+const GOOD = `echo '#' > d/.gitignore; ${TWO}`;
+
+/** What may be said of a worktree with one thing left over: the take refuses it, its index or files differ, or git refuses the tree of its files, as it does one with a folder named `.gitattributes` or `.gitmodules`. That a program did not answer is none of these. */
+const SEEN: ReadonlyArray<string> = [
+  "refused worktree",
+  "refused bundle",
+  "2 index",
+  "2 files",
+  "2 index files",
+];
+
+/** The cells whose one leftover is not seen, each with what is said of it. */
+const unseen = <Cell extends { readonly label: string }>(
+  from: Store,
+  cells: ReadonlyArray<Cell>,
+  leave: (cell: Cell, at: Place) => Effect.Effect<void, unknown, NodeServices.NodeServices>,
+) =>
+  Effect.map(
+    Effect.forEach(
+      cells,
+      (cell) =>
+        Effect.gen(function* () {
+          const at = yield* opened(from);
+          yield* agent(at.folder, GOOD);
+          yield* leave(cell, at);
+          const { result } = yield* judged(from, at);
+
+          return `${cell.label}: ${yield* verdict(from, result)}`;
+        }).pipe(Effect.scoped),
+      { concurrency: 6 },
+    ),
+    (all) => all.filter((said) => !SEEN.some((seen) => said.endsWith(`: ${seen}`))),
+  );
+
+const PLACES = [".", "d", "sub", "new", "[d]", "*", "\\d"] as const;
+
+const NAMES = [
+  "x",
+  "\n",
+  " ",
+  "-n",
+  "*",
+  ".git",
+  ".gitignore",
+  ".gitattributes",
+  ".gitmodules",
+] as const;
+
+const FILES = PLACES.flatMap((place) =>
+  NAMES.flatMap((name) =>
+    (["file", "folder"] as const).map((kind) => ({
+      place,
+      name,
+      kind,
+      label: `${JSON.stringify(name)} in ${place} as a ${kind}`,
+    })),
+  ),
+);
+
+/** The cells that are no leftover: the worktree's own `.git`, which a take reads and never lists. */
+const OWN: ReadonlyArray<string> = ['".git" in . as a file', '".git" in . as a folder'];
+
+// Plant (W12): the scripts of 4df85f0e6 and 51a192965; look for no `.git` below the top, or at no folder of a submodule.
+it.live(
+  "W12 a grid of one leftover each, every name in every place as a file and as a folder with a file in it, never reads as clean, and the same worktree without one does",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const cells = FILES.filter(({ label }) => !OWN.includes(label));
+        // 7 places, 9 names and 2 kinds, without the two of `OWN`.
+        expect(cells.length).toBe(124);
+
+        // An ignore file hides itself and the file beside it. In `.` and in `d` it takes the place of a tracked one, so the change to that one is seen, and W2 is what
+        // holds a hidden leftover there.
+        const leave = `
+mkdir -p "./$PLACE"; cd "./$PLACE"; rm -rf "./$NAME"
+case $KIND$NAME in
+  file.gitignore) echo '*' > .gitignore; echo evil > evil ;;
+  file*) echo evil > "./$NAME" ;;
+  folder*) mkdir "./$NAME"; echo evil > "./$NAME/evil" ;;
+esac`;
+        expect(
+          yield* unseen(from, cells, ({ place: PLACE, name: NAME, kind: KIND }, at) =>
+            agent(at.folder, leave, { PLACE, NAME, KIND }),
+          ),
+        ).toEqual([]);
+        expect(
+          yield* unseen(from, [{ label: "nothing left over" }], () => Effect.void),
+          "the control",
+        ).toEqual(["nothing left over: 2"]);
+      }),
+    ),
+  LONG,
+);
+
+const MODES = [0o100644, 0o100755, 0o120000, 0o160000, 0o040000, 0] as const;
+
+// Each path with the name it is staged under first, of the same length and in the same place of the order.
+const PATHS = [
+  ["evil", "evil"],
+  [".giX/x", ".git/x"],
+  ["0abs", "/abs"],
+  ["d/0e", "d//e"],
+  ["d/.0/e", "d/../e"],
+  ["dir0", "dir/"],
+] as const;
+
+// Plant (W13): the scripts of 51a192965 and 2971098fe; compare no list of the index, and neither its number of entries nor what git says while it lists them.
+it.live(
+  "W13 a grid of one more entry in the index each, every mode with every path, never reads as clean, and the same index with a true entry written the same way does",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const cells = MODES.flatMap((mode) =>
+          PATHS.map(([staged, name]) => ({
+            staged,
+            name,
+            mode,
+            label: `${mode.toString(8)} ${name}`,
+          })),
+        );
+        expect(cells.length, "6 modes and 6 paths").toBe(36);
+        expect(yield* unseen(from, cells, (cell, at) => forgeEntries(at, [cell]))).toEqual([]);
+
+        const same = { staged: "a.txt", name: "a.txt", mode: 0o100644, label: "a true entry" };
+        expect(
+          yield* unseen(from, [same], (cell, at) =>
+            Effect.gen(function* () {
+              const id = (yield* agent(at.folder, "git rev-parse HEAD:a.txt")).trim();
+              yield* forgeEntries(at, [{ ...cell, id }]);
+            }),
+          ),
+          "the control",
+        ).toEqual(["a true entry: 2"]);
+      }),
+    ),
+  LONG,
+);
+
 /** Puts a `git` before the real one that does `instead` at its nth call and runs the real one at the others. */
 const shim = (at: Place, step: number, instead: string) =>
   agent(
@@ -967,9 +1111,9 @@ END
 chmod +x bin/git`,
   );
 
-// Plant (W4c): take the empty tree's attributes with `GIT_ATTR_SOURCE` alone, which an older git does not know and does not refuse.
+// Plant (W4c): take the empty tree's attributes with `GIT_ATTR_SOURCE` alone, which an older git does not know and does not refuse; pin them by the option for `seed` too.
 it.live(
-  "W4c a git too old to take its attributes from a given tree stops an open and a take, and never answers without the pin",
+  "W4c a git too old to take its attributes from a given tree stops an open and a take, and never answers without the pin, but its seed is one a newer git opens",
   () =>
     really(
       Effect.gen(function* () {
@@ -993,7 +1137,7 @@ chmod +x bin/git`,
         expect(taken.left).toEqual([]);
 
         const empty = yield* place;
-        const seed = yield* Worktree.seed(real, {
+        const seed = yield* Worktree.seed(yield* ours, {
           store: from.dir,
           commit: from.base,
           limit: LIMIT,
@@ -1005,6 +1149,46 @@ chmod +x bin/git`,
             ),
           ),
         ).toBe(true);
+
+        const old = yield* Worktree.seed(read, {
+          store: from.dir,
+          commit: from.base,
+          limit: LIMIT,
+        });
+        yield* Worktree.open(real, {
+          folder: empty.folder,
+          commit: from.base,
+          seed: old,
+          limit: LIMIT,
+        });
+        const filled = yield* judged(from, empty);
+        expect(yield* verdict(from, filled.result), "the accepted commit and its files").toBe("0");
+      }),
+    ),
+  LONG,
+);
+
+// Red only with an old git on our side, as `KALFA_GIT_OURS` gives one (2.38.0 and 2.39.3 were tried): a newer one takes the attributes from the empty tree by
+// `GIT_ATTR_SOURCE`, so with 2.43.0 this law is green either way.
+// Plant (W4e): start git for the seed in `/`, where the path of a file in the commit is a path of this machine.
+it.live(
+  "W4e a seed of a repository that is not bare reads no attributes file of this machine: a pipe named .gitattributes, where a path of the commit leads from the top folder, does not hold it up",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const { outside } = yield* place;
+        const commit = yield* agent(
+          outside,
+          `git init -q repo; cd repo
+git update-index --add --cacheinfo "100644,$(echo f | git hash-object -w --stdin),${outside.slice(1)}/f"
+git commit -q -m f; mkfifo ../.gitattributes; git rev-parse HEAD`,
+        );
+        const seed = yield* Worktree.seed(yield* ours, {
+          store: `${outside}/repo/.git`,
+          commit: idFrom(commit),
+          limit: { ...LIMIT, time: Duration.seconds(10) },
+        });
+        expect(new TextDecoder().decode(seed.subarray(0, 4))).toBe("PACK");
       }),
     ),
   LONG,
@@ -1289,7 +1473,7 @@ it.live(
         const real = yield* local;
         const at = yield* place;
         const before = yield* measured(at);
-        const seed = yield* Worktree.seed(real, {
+        const seed = yield* Worktree.seed(yield* ours, {
           store: from.dir,
           commit: from.base,
           limit: LIMIT,
@@ -1347,7 +1531,7 @@ it.live(
       Effect.gen(function* () {
         const from = yield* store();
         const read = yield* local;
-        const seed = yield* Worktree.seed(read, {
+        const seed = yield* Worktree.seed(yield* ours, {
           store: from.dir,
           commit: from.base,
           limit: LIMIT,

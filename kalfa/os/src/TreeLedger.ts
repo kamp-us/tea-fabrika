@@ -11,6 +11,8 @@ import { ProgramVersion } from "./version.ts";
 export const stream = "os/tree";
 /** The approvals that a project applied, oldest first. */
 export const accessStream = "os/access";
+/** These say themselves who may write a row, in `TreeAdmission.ts`: only the installer, before or outside the host's own writers. */
+export const settled = new Set([stream, Permissions.STREAM, accessStream]);
 export const strict = { onExcessProperty: "error" } as const;
 const readStamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", {

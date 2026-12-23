@@ -384,7 +384,7 @@ const refusedAge = (
 /** This step's sender may not use the job any more. The step is dropped with its input and saves nothing; the job goes on. */
 class InputRefused extends Schema.TaggedError<InputRefused>()("InputRefused", {}) {}
 /** That sender, as this file finds it, or as the installed guard says it when it refuses one of the step's tools. */
-const lostAccess = (cause: unknown) =>
+export const lostAccess = (cause: unknown) =>
   Schema.is(InputRefused)(cause) || Predicate.isTagged(cause, "HandoffDenied");
 
 const activate = Effect.fnUntraced(function* (

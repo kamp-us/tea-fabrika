@@ -622,7 +622,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   ordinary event and keeps running. Add `!` after an event name to emit the event and end the flow
   ([ending rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7835757651)).
 - A [new edge starts live](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863418222).
-  It takes only matching events the source saves after the edge takes effect. The flow keeps the source's
+  It takes only matching events the source saves after the edge takes effect. It takes effect at the position the
+  project gave the saved line, however long the room then takes to answer it. The flow keeps the source's
   position at that point. If the reply is lost, a retry finds the same starting place.
 - Suppose Ada starts CI and a reviewer for ticket 7 as two steps at the room prompt. CI saves a pass for `c12`
   with no edge to the reviewer. Ada posts `# @scout why did c12 miss review?`. Scout can inspect the history

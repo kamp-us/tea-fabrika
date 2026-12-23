@@ -1,4 +1,4 @@
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, type State } from "@kalfa/program";
 
 const { Schema } = Program;
 /** A process by its id, as the host addresses it. */
@@ -7,6 +7,20 @@ const To = Schema.Struct({
   id: Process.Id,
   computer: Process.Place,
   room: Schema.NonEmptyString,
+});
+const end = { actor: Schema.NonEmptyString, id: Process.Id };
+const mapping = {
+  map: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ field: Schema.NonEmptyString, value: Schema.NonEmptyString })),
+  ),
+};
+const Source = Schema.Struct({ ...end, event: Schema.NonEmptyString });
+const Target = Schema.TaggedUnion({
+  send: { ...end, input: Schema.NonEmptyString, ...mapping },
+  // A room takes none of these. An earlier build saved them, so their lines have to stay readable.
+  question: { ...end, input: Schema.NonEmptyString, ...mapping },
+  event: { event: Schema.NonEmptyString, ...mapping },
+  ending: { event: Schema.NonEmptyString, ...mapping },
 });
 const Answer = Process.StartAnswer.pipe(Schema.toTaggedUnion("_tag"));
 export const Input = Schema.TaggedUnion({
@@ -35,10 +49,18 @@ export const Input = Schema.TaggedUnion({
     selections: Schema.Array(Schema.JsonObject),
   },
   edge: {
-    from: Schema.JsonObject,
-    to: Schema.JsonObject,
-    cap: Schema.optionalKey(Schema.JsonObject),
+    from: Source,
+    to: Target,
+    cap: Schema.optionalKey(
+      Schema.Struct({
+        count: Schema.NonEmptyString,
+        refill: Schema.optionalKey(Source),
+        otherwise: Target,
+      }),
+    ),
   },
+  /** The host asks the room to take the oldest event of its connections. It says nothing about which. */
+  look: {},
 });
 /**
  * The processes a line lends its script, by role, each with the last change of version it had made when the line was accepted. Admission
@@ -59,7 +81,10 @@ export class FlowSteps extends Program.Service<
         readonly child: Parameters<typeof Process.startChild>[0];
         readonly record: (result: typeof Outcome.Type) => Program.Effect<void>;
       }
-    | undefined
+    | undefined,
+    never,
+    /** What a look reads and saves: the room's counts and what it owes. */
+    Program.Step | State.Any | State.Write
   >
 >()("@kalfa/os/FlowSteps") {}
 

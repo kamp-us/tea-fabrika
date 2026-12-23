@@ -27,7 +27,7 @@ import { grantOf } from "./Preparation.ts";
 import { authority, laptop } from "./Project.test-support.ts";
 import { failed } from "./ProjectFile.ts";
 import { decisions, facts, setup, setupOwner } from "./RoomFlow.test-support.ts";
-import { issue, network, place, wire } from "./Routing.test-support.ts";
+import { issue, network, pinOf, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { fingerprint, mail as routed, type Owner } from "./RoutingLedger.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
@@ -190,8 +190,21 @@ it.effect.prop(
         source: f.first,
         choices: [{ room: "/bin", name: "ci", origin: { start: 0, end: 2 } }],
       };
-      const selected = yield* link.exchange({ _tag: "prepare", prompt: id(), path: f.path, line });
-      const parallel = yield* link.exchange({ _tag: "prepare", prompt: id(), path: f.path, line });
+      const pin = yield* pinOf(host, binding, f.path);
+      const selected = yield* link.exchange({
+        _tag: "prepare",
+        pin,
+        prompt: id(),
+        path: f.path,
+        line,
+      });
+      const parallel = yield* link.exchange({
+        _tag: "prepare",
+        pin,
+        prompt: id(),
+        path: f.path,
+        line,
+      });
       if (selected._tag !== "prepared" || parallel._tag !== "prepared")
         return expect.fail("two checked preparations");
       expect(selected.call.send.local).toEqual(parallel.call.send.local);
@@ -208,7 +221,8 @@ it.effect.prop(
         const path = "/public/" + relation;
         yield* f.add("public", relation, relation, "own");
         yield* f.setup(relation);
-        const result = yield* link.exchange({ _tag: "prepare", prompt: id(), path, line });
+        const pin = yield* pinOf(host, binding, path);
+        const result = yield* link.exchange({ _tag: "prepare", pin, prompt: id(), path, line });
         if (result._tag !== "prepared")
           return expect.fail("expected preparation before revocation");
         yield* f.grant(relation, relation, f.me, "Delete");
@@ -291,7 +305,8 @@ it.effect.prop(
         choices: [{ room: "/bin", name: "ci", origin: { start: 0, end: 2 } }],
       };
       const other = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
-      const repeated = { _tag: "prepare", prompt: id(), path: f.path, line } as const;
+      const pin = yield* pinOf(host, yield* host.register(prepared), f.path);
+      const repeated = { pin, _tag: "prepare", prompt: id(), path: f.path, line } as const;
       racing = true;
       const twin = yield* Effect.all([link.exchange(repeated), other.exchange(repeated)], {
         concurrency: 2,

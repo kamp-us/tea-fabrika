@@ -5,8 +5,10 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
+import { toldOf } from "./Connections.ts";
 import type { Request } from "./Fabsh.ts";
 import { declaration as Launch } from "./InterpreterBuild.ts";
+import { Input } from "./programs/Flow.ts";
 import { Read } from "./Read.ts";
 import { enter, flowStart, join, unavailable } from "./Requests.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
@@ -29,9 +31,11 @@ const Report = Schema.TaggedUnion({
     at: Schema.Int,
     worstCase: WorstCase,
   },
+  /** What the room answered a typed connection. Only its sender reads it. */
+  connection: { send, at: Schema.Int, text: Schema.NonEmptyString },
 });
 type Report = typeof Report.Type;
-type Started = typeof Report.cases.started.Type;
+type Started = typeof Report.cases.started.Type | typeof Report.cases.connection.Type;
 export const Reply = Schema.TaggedStruct("starts", { read: Read, reports: Schema.Array(Report) });
 /** Ask only for this prompt's own sends. Each key gets one report, in the same order. */
 export type ReadStarts<R = never> = (
@@ -67,6 +71,12 @@ function find(
     return waiting(send);
   const { record, denied, target, start, original } = joined;
   const quiet: Found = { record, report: { _tag: "quiet", send } };
+  const edge = target && !denied && Option.getOrUndefined(edgeOf(record.message));
+  if (edge && target.name.startsWith("rooms/")) {
+    const { _tag, ...line } = edge;
+    const told = toldOf(tx, { executable: (start) => executable?.(start) }, target, row.id, line);
+    return told ? { record, report: { _tag: "connection", send, ...told } } : waiting(send);
+  }
   if (!target || denied || !start) return quiet;
   if (!decision) return waiting(send);
   if (!original) return quiet;
@@ -145,13 +155,16 @@ export function startReader(
   );
 }
 
-const isScript = ({ message, shared }: Request) => {
+const edgeOf = Schema.decodeUnknownOption(Input.cases.edge);
+/** Whether the room has something to tell the sender of this line alone, once it answers. */
+const answers = ({ message, shared }: Request) => {
+  if (shared && Option.isSome(edgeOf(message))) return true;
   const start = shared && Option.getOrUndefined(flowStart(message));
   const name = start && start.start.program.source.registration;
   return !!start && start.selections.some((s) => s.registration === name && "choice" in s);
 };
 
-/** One prompt's script starts, kept by their original sends until the writer has their lines. */
+/** One prompt's script starts and connections, kept by their original sends until the writer has their lines. */
 export function promptStarts() {
   type Item = { send: Send; read: Read; reader: ReadStarts<SendDoor> };
   const outstanding = new Map<string, Item>();
@@ -160,7 +173,7 @@ export function promptStarts() {
   return {
     remember: (reader: ReadStarts<SendDoor> | undefined, send: Send, request: Request) => {
       const key = keyOf(send);
-      if (reader && isScript(request) && !handed.has(key))
+      if (reader && answers(request) && !handed.has(key))
         outstanding.set(key, { send, read: request.room, reader });
     },
     shown: (starts: readonly Started[]) => {
@@ -187,7 +200,7 @@ export function promptStarts() {
         );
         for (const report of reports) {
           if (report._tag === "quiet") outstanding.delete(keyOf(report.send));
-          if (report._tag === "started") started.push(report);
+          if (report._tag === "started" || report._tag === "connection") started.push(report);
         }
       }
       return started;
@@ -196,17 +209,23 @@ export function promptStarts() {
 }
 
 export function startRow(pin: Read, starter: string, report: Started): Row {
-  const { send, id, name, at, worstCase } = report;
+  const { send, at } = report;
+  const row = {
+    project: pin.project,
+    room: pin.room,
+    id: "start:" + JSON.stringify([pin.project, pin.room, keyOf(send)]),
+    at,
+  };
+  if (report._tag === "connection")
+    return { ...row, _tag: "refusal", reader: JSON.stringify(pin.readers), text: report.text };
+  const { id, name, worstCase } = report;
   const total =
     worstCase._tag === "unknown"
       ? "unknown"
       : worstCase.rounds + " automatic round" + (worstCase.rounds === 1 ? "" : "s");
   return {
+    ...row,
     _tag: "notice",
-    project: pin.project,
-    room: pin.room,
-    id: "start:" + JSON.stringify([pin.project, pin.room, keyOf(send)]),
-    at,
     senders: [{ id, name, starter }],
     text: "worst case " + total,
   };

@@ -16,7 +16,7 @@ import { version } from "./Pack.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { lab } from "./PromptBinding.test-support.ts";
 import { decisions, facts, mailOf } from "./RoomFlow.test-support.ts";
-import { place, wire } from "./Routing.test-support.ts";
+import { pinOf, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { id, read } from "./Send.test-support.ts";
 import { activate, summon, words } from "./ServiceCheck.test-support.ts";
@@ -579,8 +579,10 @@ for (const which of ["serving", "misfit", "version", "down", "hidden", "denied"]
           source,
           choices: [{ room: "/packs/sample", name: "named", origin: { start: 0, end: 5 } }],
         };
-        const typed = yield* calls.remote(link).prepare(id(), "/public", line);
-        const ask = { _tag: "prepare", keep: true, prompt: id(), path: "/public", line } as const;
+        const pin = yield* pinOf(host, binding, "/public");
+        const typed = yield* calls.remote(link).prepare(id(), "/public", line, pin);
+        const prepare = { _tag: "prepare", keep: true, prompt: id(), path: "/public" } as const;
+        const ask = { ...prepare, pin, line };
         const older = yield* link.exchange({ ...ask, reasons: true, waits: true });
         if (which === "serving") {
           expect(typed).toMatchObject({ _tag: "dispatch" });
