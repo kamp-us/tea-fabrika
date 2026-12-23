@@ -396,6 +396,7 @@ const spent = (f: Desk) => {
     ready: count("deliver.ready"),
   };
 };
+// Plants: leave out the question's id; `max 3` on the review; take a second answer to a question that has one.
 it.effect(
   "L4 scenario: the simulated repair sequence asks for 13 fixes by itself, and one answer adds one fix and one review",
   () =>
@@ -513,7 +514,7 @@ it.effect("L6 scenario: `land` again goes on with the change of a job that was s
   ),
 );
 
-// Plant: type the first line with the question's id.
+// Plants: type the first line with the question's id; in `forward`, hold what is typed to a waiting input in place of setting it aside.
 it.effect("L3c scenario: notes without the question's id do not move a job that waits", () =>
   run(
     onDesk((f) =>
