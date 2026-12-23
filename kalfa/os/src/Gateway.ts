@@ -38,6 +38,7 @@ import { commands, Decision, type SendFailed, failure, keyOf } from "./Send.ts";
 import { Operation as Share } from "./Share.ts";
 import { submitSigned } from "./SignedChange.ts";
 import { SendDoor } from "./Tree.ts";
+import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 export { Binding, type Submission } from "./RoutingLedger.ts";
@@ -124,7 +125,20 @@ export const projectHost = Effect.fnUntraced(function* (
       p.issuer === root
     )
       return yield* access();
-    const existing = yield* history(registry);
+    // A computer's issuer names nothing else on the project: no process that runs or ran, a step and a room's flow among them.
+    const processes = yield* Stream.runCollect(ledger.streams("processes/")).pipe(
+      Effect.mapError(storage),
+    );
+    const start = EntryId.make("starting:" + p.issuer);
+    // One read of the computers and of the starts. A later process draws a new id of its own, so it cannot take this one.
+    const { existing, started } = yield* ledger
+      .transaction((tx) =>
+        Result.map(rows(tx, registry), (saved) => ({
+          existing: saved,
+          started: processes.some((stream) => Option.isSome(tx.get(stream, start))),
+        })),
+      )
+      .pipe(Effect.flatMap(Effect.fromResult), Effect.mapError(storage));
     for (const row of existing) {
       const saved = yield* read(row.body).pipe(Effect.mapError(storage));
       if (saved.key === p.key || saved.issuer === p.issuer) {
@@ -132,6 +146,7 @@ export const projectHost = Effect.fnUntraced(function* (
         return yield* binding(p);
       }
     }
+    if (started) return yield* access();
     yield* members.submit(grant).pipe(Effect.mapError(access));
     const ready = yield* binding(p);
     const { runner } = yield* stamped(
