@@ -128,6 +128,9 @@ export const stamp = Schema.decodeUnknownOption(
 );
 export const keyOf = ({ issuer, local }: Send) =>
   child(EntryName.make(issuer), EntryId.make(local));
+/** Whether a post reserved this send for a name in it. A post from before intents were saved has its links alone. */
+const isOfPost = (tx: Transaction, key: EntryId) =>
+  ["os/post-intents", "os/post-mentions"].some((stream) => Option.isSome(tx.get(stream, key)));
 type Computer = {
   readonly project: ProjectId;
   readonly place: typeof Process.Place.Type;
@@ -312,12 +315,7 @@ function decide(
 ) {
   const { send } = claim;
   const key = keyOf(send);
-  if (
-    isMention(message) ||
-    Option.isSome(tx.get("os/post-intents", key)) ||
-    Option.isSome(tx.get("os/post-mentions", key))
-  )
-    return Result.fail(failure("invalid"));
+  if (isMention(message) || isOfPost(tx, key)) return Result.fail(failure("invalid"));
   const previous = Option.getOrUndefined(tx.get(stream, key));
   if (previous) return Result.succeed(evidence(tx, previous));
   if (replay) return Result.fail(failure("unavailable"));
@@ -804,6 +802,8 @@ export function commands(
         .transaction((tx) =>
           Result.gen(function* () {
             const gate = yield* authenticate(tx, door, computer, senders);
+            // The result of a mention is read beside its post, and only there. The answer is the same for every name.
+            if (send && isOfPost(tx, keyOf(send))) return yield* Result.fail(failure("denied"));
             const all = send
               ? Option.toArray(tx.get(stream, keyOf(send)))
               : yield* Result.mapError(rows(tx, stream), unavailable);
