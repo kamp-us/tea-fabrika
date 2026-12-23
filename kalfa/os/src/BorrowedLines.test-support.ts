@@ -39,8 +39,8 @@ check_answer as answers
 @provider: failed -> @log.record_failure
 @provider: answer -> @answers.check`;
 /** Its lines as a law reads them: what says a word, the word, and who is told what. */
-export type Line = readonly [from: string, event: string, to: string, input: string];
-export const lines: readonly Line[] = [
+type Line = readonly [from: string, event: string, to: string, input: string];
+const lines: readonly Line[] = [
   ["updates", "pending", "provider", "apply"],
   ["provider", "synced", "log", "confirm"],
   ["provider", "failed", "log", "record_failure"],

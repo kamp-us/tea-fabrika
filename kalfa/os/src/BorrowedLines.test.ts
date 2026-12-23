@@ -311,6 +311,36 @@ it.effect.prop(
   times,
 );
 
+// B8. Plant: drop a word that was chosen and not sent when the host opens again.
+it.effect.prop(
+  "B8 property: a word chosen for a provider that goes away before it leaves goes out once when the provider is back",
+  { ...draws, updates: some(2) },
+  ({ updates, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {}, away);
+      const ends = yield* f.tracker(yield* board(f));
+      const since = yield* f.typed;
+      const leaving = yield* f.stopAt({
+        at: "send",
+        side: "before",
+        of: ends.job.id + ">" + ends.provider.id,
+      });
+      for (const [i, update] of updates.entries())
+        yield* f.tell(ends.updates, "look", 10 * i + update);
+      yield* leaving;
+      yield* f.crash(ends.provider);
+      yield* f.revive;
+      yield* round;
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([]);
+      yield* TestClock.adjust(away[0]!);
+      yield* f.still;
+      const expected = yield* whole(f, ends, since);
+      expect(expected.provider).toHaveLength(updates.length);
+      expect(yield* f.refusals(ends.job)).toEqual([]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
 // B6. One deadline for the script's whole life is the decided rule, made for one run of `land`. Whether a script that runs for weeks needs
 // another is https://github.com/kamp-us/tea-fabrika/issues/4461, so whoever changes it finds this law.
 it.effect.prop(
