@@ -687,7 +687,7 @@ it.effect.prop(
         expect(late.writer).toEqual(after);
         expect(take()).toEqual({ asks: [], events: one.events });
         const again = yield* writer.turn(host(null), args, late, msg);
-        expect([again.writer, again.kept]).toEqual([late.writer, late.kept]);
+        expect(again).toEqual(late);
         expect(take()).toEqual({ asks: [], events: [] });
       }
     }),

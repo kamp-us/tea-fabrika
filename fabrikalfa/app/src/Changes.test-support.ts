@@ -19,7 +19,14 @@ import { Path, TreeId } from "@kalfa/git/Tree";
 import type { Sender } from "@kalfa/identity";
 import { EntryId, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
+import {
+  AcceptedEdits,
+  BranchHosts,
+  ChangeHosts,
+  type ControlAuthority,
+  type SendFailed,
+  Tree,
+} from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -323,11 +330,14 @@ export const prepare = Effect.fnUntraced(function* (
     {
       handed,
       answering,
+      answered,
       as,
       beside = { programs: [], versions: new Map() },
     }: {
       /** Runs just before the installer sends an answer, when its publish is over. */
       readonly answering?: Effect.Effect<void>;
+      /** Runs once an answer is saved, before the installer hears so. When it fails, the installer does not hear it. */
+      readonly answered?: Effect.Effect<void, SendFailed>;
       readonly handed?: (
         use: Handed,
         call: (input: Handed["input"]) => Effect.Effect<void>,
@@ -399,7 +409,9 @@ export const prepare = Effect.fnUntraced(function* (
                 Effect.map((bound) => ({
                   ...bound,
                   answer: (...reply: Parameters<typeof bound.answer>) =>
-                    Effect.andThen(answering ?? Effect.void, bound.answer(...reply)),
+                    Effect.andThen(answering ?? Effect.void, bound.answer(...reply)).pipe(
+                      Effect.tap(() => answered ?? Effect.void),
+                    ),
                 })),
               );
             },

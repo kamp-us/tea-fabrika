@@ -600,6 +600,12 @@ export const world = Effect.fnUntraced(function* (
     const tree = yield* git.editTree(parents[0], changed);
     return (yield* git.writeCommit({ tree, parents, author: seeder, message })).id;
   }, Effect.orDie);
+  /** Another person's commit with the parent, files and message of this one. */
+  const copy = Effect.fnUntraced(function* (of: CommitId) {
+    const { parents, tree, message } = yield* git.readCommit(of);
+    if (!isReadonlyArrayNonEmpty(parents)) return yield* Effect.die("a first commit has no copy");
+    return (yield* git.writeCommit({ tree, parents, author: seeder, message })).id;
+  }, Effect.orDie);
   /** A commit made with plain Git: each path gets this file with its mode, or none. */
   const plain = Effect.fnUntraced(function* (
     parent: CommitId,
@@ -803,6 +809,7 @@ export const world = Effect.fnUntraced(function* (
     looked,
     headOf,
     point,
+    copy,
     foreign,
     commitOf: (id: CommitId) => Effect.orDie(git.readCommit(id)),
     history,

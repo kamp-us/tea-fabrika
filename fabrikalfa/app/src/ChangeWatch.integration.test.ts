@@ -1,16 +1,19 @@
 // O4 to O7 of https://github.com/kamp-us/tea-fabrika/issues/3838: a patch set that somebody pushes from outside, told by the real writer on a
 // real project, over the local change host with Git in memory.
+import { execFileSync } from "node:child_process";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ChangeRequest, CodeHost, Errors, RepositoryPath } from "@kalfa/codehost";
 import * as Commit from "@kalfa/git/Commit";
-import type { CommitId } from "@kalfa/git/CommitId";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/memory";
+import * as RealGit from "@kalfa/git/process";
 import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { ChangeHosts, Publications } from "@kalfa/os";
+import { ChangeHosts, Publications, SendFailed } from "@kalfa/os";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -59,14 +62,17 @@ const upTo = (minimum: number, maximum: number) =>
 const Down = ["change", "patch sets", "commit", "no change", "no patch sets"] as const;
 type Down = (typeof Down)[number];
 
-/** One project and one local host over Git in memory. The host stays while runners come and go. */
-const scene = Effect.gen(function* () {
+/** One project and one local host, over Git in memory or the repository that is given. The host stays while runners come and go. */
+const sceneOf = Effect.fnUntraced(function* (given?: {
+  readonly git: Repository["Service"];
+  readonly root: CommitId;
+}) {
   const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   const seeded = yield* Git.tree(
     Git.empty,
     new Map([[Path.make("seed"), { mode: "100644", content: new Uint8Array([1]) }]]),
   );
-  const first = yield* Git.commit({
+  const seed = yield* Git.commit({
     tree: seeded.id,
     parents: [],
     author: person,
@@ -74,11 +80,10 @@ const scene = Effect.gen(function* () {
     message: "seed",
   });
   const main = Ref.toRef(Ref.BranchName.make("main"));
-  const store = Result.getOrThrow(Git.add(seeded.store, first));
-  const git = Context.get(
-    yield* Layer.build(Git.layer(Result.getOrThrow(Git.point(store, main, first.id)), gitSettings)),
-    Repository,
-  );
+  const store = Result.getOrThrow(Git.add(seeded.store, seed));
+  const memory = Git.layer(Result.getOrThrow(Git.point(store, main, seed.id)), gitSettings);
+  const git = given?.git ?? Context.get(yield* Layer.build(memory), Repository);
+  const root = given?.root ?? seed.id;
   const db = fromNodeSqlite(yield* database(":memory:"));
   let held = Effect.void;
   const host = yield* changeHost(git, db, {
@@ -94,8 +99,10 @@ const scene = Effect.gen(function* () {
   let met = 0;
   /** What happens right after the first read of the host that a later look makes. */
   let amid: { readonly due: () => boolean; readonly happens: Effect.Effect<unknown> } | undefined;
+  let reading: (() => void) | undefined;
   const meets = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.suspend(() => {
+      reading?.();
       const now = amid?.due() ? amid.happens : undefined;
       if (now) amid = undefined;
       return now ? Effect.tap(effect, () => now) : effect;
@@ -156,7 +163,7 @@ const scene = Effect.gen(function* () {
   return {
     ...installation,
     ...host,
-    root: first.id,
+    root,
     accounts,
     /** Every such read goes wrong from now on, or none does. */
     fail: (what: Down | undefined) => {
@@ -167,6 +174,10 @@ const scene = Effect.gen(function* () {
     amid: (next: typeof amid) => {
       amid = next;
     },
+    /** Hears of each read of the change or its patch sets from now on. */
+    onRead: (hears: () => void) => {
+      reading = hears;
+    },
     /** Every write of ours waits for this first. */
     hold: (first: Effect.Effect<void>) => {
       held = first;
@@ -174,11 +185,7 @@ const scene = Effect.gen(function* () {
     /** The change's one patch set after another, as Git holds them. */
     sets: Effect.map(host.changesOf(branch), ([change]) => change?.sets ?? []),
     close: (number: number, how: "Closed" | "Merged") =>
-      become(
-        db,
-        idOf(number),
-        how === "Closed" ? { _tag: how } : { _tag: how, mergedAs: first.id },
-      ),
+      become(db, idOf(number), how === "Closed" ? { _tag: how } : { _tag: how, mergedAs: root }),
     headOf,
     /** Moves the branch with plain Git, to a commit of this person or to one that is there already. Whoever reads next records it. */
     push: Effect.fnUntraced(function* (back?: CommitId) {
@@ -199,12 +206,13 @@ const scene = Effect.gen(function* () {
     }),
   };
 });
+const scene = sceneOf();
 type Scene = Effect.Success<typeof scene>;
 type App = Effect.Success<ReturnType<Scene["open"]>>;
 type Site = Effect.Success<ReturnType<App["start"]>>;
 
 const provided = <A, E>(
-  effect: Effect.Effect<A, E, Effect.Services<typeof scene>>,
+  effect: Effect.Effect<A, E, Effect.Services<typeof scene | typeof onDisk>>,
 ): Effect.Effect<A, E> =>
   effect.pipe(
     Effect.scoped,
@@ -411,6 +419,141 @@ it.effect.prop(
           name: "moved",
           data: { ...from, expected: parent, found },
         });
+      }),
+    ),
+  few,
+);
+
+/** A bare Git repository on disk with one commit on main, and commits that Git holds and no host can read. */
+const onDisk = Effect.gen(function* () {
+  const path = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const run = (args: readonly string[], input: string | Buffer = "") =>
+    execFileSync("git", ["--git-dir", path, ...args], { input, encoding: "utf8" }).trim();
+  run(["init", "--quiet", "--bare"]);
+  const as = ["-c", "user.name=PRIVATE", "-c", "user.email=person@example.invalid"];
+  const base = run(
+    [...as, "commit-tree", run(["hash-object", "-w", "-t", "tree", "--stdin"])],
+    "seed",
+  );
+  run(["update-ref", "refs/heads/main", base]);
+  const git = Context.get(
+    yield* Layer.build(RealGit.layer({ path, settings: gitSettings })),
+    Repository,
+  );
+  const on = (parent: CommitId, message: Buffer, ...how: string[]) =>
+    CommitId.make(run([...as, ...how, "commit-tree", parent + "^{tree}", "-p", parent], message));
+  return {
+    git,
+    root: CommitId.make(base),
+    latin: (parent: CommitId) =>
+      on(parent, Buffer.from("caf\u00e9", "latin1"), "-c", "i18n.commitEncoding=ISO-8859-1"),
+    large: (parent: CommitId) => on(parent, Buffer.alloc(gitSettings.limits.bytes + 1, "a")),
+  };
+});
+
+// Plants: fail on a commit that can never be read; wait for it while a request of ours is on its way.
+for (const moved of [false, true])
+  it.effect.prop(
+    `O5 a commit in Latin-1 and one past the size limit are each told once, a later plain push too, and then the watch ends with the change${moved ? ", also when a request of ours met the first one and ended as moved" : ""}`,
+    { end: oneOf("Closed", "Merged") },
+    ({ end }) =>
+      provided(
+        Effect.gen(function* () {
+          const real = yield* onDisk;
+          const f = yield* sceneOf(real);
+          const app = yield* f.open("caller");
+          const site = yield* app.start("one", branch);
+          yield* pushes(f, app, site, 1);
+          yield* eventsOf(app, site, 1);
+          const parent = yield* f.headOf;
+          const latin = real.latin(parent);
+          let own = 1;
+          if (moved) {
+            const [reached, goes] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+            f.hold(Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(goes)));
+            yield* pushes(f, app, site, 2, parent);
+            yield* Deferred.await(reached);
+            yield* f.push(latin);
+            yield* Deferred.succeed(goes, undefined);
+            own = 2;
+          } else yield* f.push(latin);
+          yield* eventsOf(app, site, own + 1);
+          yield* f.push(real.large(latin));
+          yield* eventsOf(app, site, own + 2);
+          yield* f.push();
+          const events = yield* eventsOf(app, site, own + 3);
+          const sets = yield* f.sets;
+          expect(sets).toHaveLength(4);
+          const told = events
+            .slice(1)
+            .filter((one) => one._tag === "event" && one.name === "pushed");
+          expect(told).toEqual(sets.slice(1).map((set) => outside(set)));
+          expect(events.filter((one) => one._tag === "event" && one.name === "moved")).toHaveLength(
+            own - 1,
+          );
+          yield* f.close(1, end);
+          yield* stops(f, app, site);
+        }),
+      ),
+    few,
+  );
+
+// Plant: take `conflict` out of the ends of a question.
+it.effect.prop(
+  "O5 an answer that was saved but not heard of is the one that counts: what came after it is told by the next question, and the old one is asked no more",
+  { count: upTo(1, 2) },
+  ({ count }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        let answers = 0;
+        const app = yield* f.open("caller", {
+          // The first answer tells the job of its own push, the second one of the person's.
+          answered: Effect.gen(function* () {
+            if (++answers !== 2) return;
+            for (let n = 0; n < count; n++) {
+              yield* f.push();
+              yield* f.sets;
+            }
+            return yield* new SendFailed({ reason: "unavailable", cause });
+          }).pipe(Effect.catchIf((error) => error._tag !== "SendFailed", Effect.die)),
+        });
+        const site = yield* app.start("one", branch);
+        yield* pushes(f, app, site, 1);
+        yield* eventsOf(app, site, 1);
+        yield* f.push();
+        const events = yield* eventsOf(app, site, count + 2);
+        expect(events.slice(1)).toEqual((yield* f.sets).slice(1).map((set) => outside(set)));
+        yield* f.close(1, "Closed");
+        yield* stops(f, app, site);
+      }),
+    ),
+  few,
+);
+
+// Plant: read the change and its patch sets at each look.
+it.effect.prop(
+  "O5 a look at a change where nothing happens reads its patch sets once, though both the change and its list hold them",
+  { count: upTo(0, 2) },
+  ({ count }) =>
+    provided(
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        const site = yield* app.start("one", branch);
+        yield* pushes(f, app, site, 1);
+        yield* eventsOf(app, site, 1);
+        for (let n = 0; n < count; n++) {
+          yield* f.push();
+          yield* eventsOf(app, site, n + 2);
+        }
+        const looks: number[] = [];
+        f.onRead(() => looks.push(app.looks()));
+        yield* rests;
+        // The first look may have begun before.
+        const whole = looks.slice(2);
+        expect(whole.length).toBeGreaterThan(2);
+        expect(whole).toEqual([...new Set(whole)]);
       }),
     ),
   few,
