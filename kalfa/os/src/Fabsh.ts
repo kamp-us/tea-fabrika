@@ -5,6 +5,7 @@ import {
   LineHost,
   openPrompt,
   type Range,
+  read as parse,
   type Reply,
   Step,
   usesOf,
@@ -24,13 +25,14 @@ import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { isProjects } from "./Access.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
-import { Read } from "./Read.ts";
+import { Read, type reader } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import type { JobQuery, Picked } from "./RoutingLedger.ts";
@@ -159,6 +161,16 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
+/** Why a control typed in one of the project's own rooms was refused. Nothing to say elsewhere. */
+export const theProjects = (
+  { source, entry }: Pick<Submission, "source" | "entry">,
+  { route }: Pick<Read, "route">,
+) => {
+  const node = parse(source, entry).nodes[0];
+  return node?._tag === "control" && isProjects(route[1])
+    ? `@${node.actor.text} belongs to the project. Nobody can ${node.action} it from a room.`
+    : undefined;
+};
 /**
  * A process that a line needs and cannot count on: the start file has no line for it, another process has its name, or
  * nobody here answers to the name. That last one is what a person typed, so it may be a name that no process can have.
@@ -352,7 +364,11 @@ interface Admission {
   ) => Effect.Effect<Reply, SendFailed, SendDoor>;
 }
 
-export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
+export function fabsh(
+  options: Fabsh,
+  tree: Tree["Service"] & Pick<ReturnType<typeof reader>, "run">,
+  admission: Admission,
+) {
   const lookupName = named(options, admission.rooms, admission.asker);
   /** The process that holds a name in a room now. One that its asker may neither read nor use is no such name to them. */
   const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
@@ -806,14 +822,14 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             // No process can have such a name, so no start file line could fill the role either.
             const unnamed = roles.find((role) => !isProcessName(role));
             if (unnamed !== undefined) {
-              yield* tree.check(read.room, "use");
+              yield* tree.run(read.room);
               return lacks({ name: unnamed, why: "unknown-actor" }, node.range);
             }
             const lacking = roles.length
               ? yield* admission.rooms!.unsupplied(roles.filter(isProcessName))
               : undefined;
             if (lacking) {
-              yield* tree.check(read.room, "use");
+              yield* tree.run(read.room);
               // Only a person who may read the room of that process hears that it has the name.
               const seen =
                 lacking.lacking.why === "no-line" ||
@@ -958,10 +974,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           const { ask, source, entry, range } = raw;
           if (!admission.control || ask.local !== id)
             return Effect.succeed(refuse("invalid", range));
+          const why = Result.isSuccess(opened)
+            ? theProjects({ source, entry }, opened.success.read)
+            : undefined;
           return admission.control(issuer, source, entry, ask).pipe(
             Effect.map((reply): Reply =>
               reply._tag === "refused"
-                ? refuse(reply.reason, range)
+                ? refuse(reply.reason, range, reply.reason === "denied" ? why : undefined)
                 : reply._tag === "accepted"
                   ? { ...reply, stream: "os/pauses" }
                   : reply,
