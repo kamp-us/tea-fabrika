@@ -4,9 +4,9 @@ import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "ef
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
 import { argumentsOf } from "./arguments.ts";
-import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
+import { canBeHeld, keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
-import { remaining } from "./ledgerLocalRestart.ts";
+import { remaining, settlements } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
@@ -15,6 +15,8 @@ import { PROCESSES } from "./streams.ts";
 import { waitsOf } from "./supervise.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
+
+type History = Effect.Success<ReturnType<typeof registrationsOn>>[number];
 
 const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
@@ -44,6 +46,29 @@ export const registrationsOn = Effect.fnUntraced(function* (ledger: RemoteLedger
   return histories.sort((a, b) => a.claimed - b.claimed);
 });
 
+/**
+ * The starts that the registry of this place and root does not own. It leaves them alone: it never runs or ends them, and never
+ * reports them. Another registry on the same ledger started them, in another place, or here with no parent at all while this one
+ * has a root. Every child of such a start belongs with it.
+ */
+export const foreignStarts = (
+  histories: Effect.Success<ReturnType<typeof registrationsOn>>,
+  owner: { readonly place: Place; readonly root?: Id | undefined },
+): ReadonlySet<Id> => {
+  const foreign = new Set<Id>();
+  // A parent starts before its children, and a child can outlive it. So ended starts count too, oldest first.
+  const starts = histories.flatMap((history) => history.starts);
+  for (const { start } of starts.toSorted((a, b) => a.position - b.position)) {
+    const parent = start.parent?.id;
+    if (
+      start.place !== owner.place ||
+      (parent === undefined ? owner.root !== undefined : foreign.has(parent))
+    )
+      foreign.add(start.id);
+  }
+  return foreign;
+};
+
 /** Only the sole owner can finish interrupted releases or resume these exact registrations. */
 export const recoverable = Effect.fnUntraced(function* (
   ledger: RemoteLedger["Service"],
@@ -55,6 +80,7 @@ export const recoverable = Effect.fnUntraced(function* (
   holdOnExhaustion?: (name: Name) => boolean,
   installation?: Installation,
   endedBy?: import("./ledgerRegistration.ts").InstallationGuard["endedBy"],
+  guarded = false,
 ) {
   const catalog = new Map<string, Any>();
   const key = (name: string, version?: string) => JSON.stringify([name, version]);
@@ -66,45 +92,13 @@ export const recoverable = Effect.fnUntraced(function* (
     catalog.set(identity, program);
     installed.set(program, versions?.get(program));
   }
-  const histories = yield* registrationsOn(ledger);
-  const saved: Saved[] = [];
-  const owners = new Map<Id, Starting>();
-  const release: Closing[] = [];
-  const closing = new Map<string, Closing>();
-  for (const history of histories) {
-    const { holder: start, life, answers, first, exhausted, selections } = history;
-    if (start === undefined) {
-      if (life.started !== undefined) return yield* invalid("missing registration");
-      continue;
-    }
-    if (start.place !== place || owners.has(start.id))
-      return yield* invalid("invalid registration");
-    const [owner] = requestOf(start.request);
-    const parent = start.parent;
-    if (parent?.id !== undefined && owner === parent.id) {
-      const issuer = owners.get(parent.id);
-      if (issuer !== undefined && issuer.process !== parent.process)
-        return yield* invalid("invalid parent");
-    } else if (
-      root !== undefined &&
-      (parent?.id !== root || parent.process !== "root" || !start.room)
-    ) {
-      return yield* invalid("invalid root");
-    }
-    owners.set(start.id, start);
-    const pending = first === undefined && !answers.has(start.request);
-    const held =
-      (life.fate._tag === "down" && life.local?._tag !== "restart") ||
-      (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
-    const flow = closing.get(owner);
-    const operation = life.stopping && endedBy ? endedBy(life.stopping, start) : undefined;
-    if (life.stopping && endedBy && !operation) return yield* invalid("invalid stopping operation");
-    if (operation || life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
-      const stop: Closing = { start, pending, operation, children: [] };
-      (flow?.children ?? release).push(stop);
-      if (operation || start.role === "flow") closing.set(start.id, stop);
-      continue;
-    }
+  /** What the registry needs to run one saved job again: nothing while its code is not installed. */
+  const jobOf = Effect.fnUntraced(function* (
+    history: History,
+    start: Starting,
+    held: boolean,
+  ): Effect.fn.Return<Saved | undefined, ProgramUnavailable> {
+    const { life, first, facts, approved, selections } = history;
     if (first !== undefined) {
       const journal = yield* unavailable(
         Stream.runHead(ledger.read("journal/" + start.journal, Revision.make(0))),
@@ -112,7 +106,7 @@ export const recoverable = Effect.fnUntraced(function* (
       if (Option.isNone(journal) || journal.value.type !== "opened")
         return yield* invalid("missing journal");
     }
-    if (installation?.waiting.has(start.id)) continue;
+    if (installation?.waiting.has(start.id)) return undefined;
     const program = installation
       ? installation.resolve(start)
       : catalog.get(key(start.program, start.version));
@@ -128,21 +122,93 @@ export const recoverable = Effect.fnUntraced(function* (
     const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
     const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);
     if (start.waits && !local) return yield* invalid("missing local restart policy");
-    const allowance = local
-      ? yield* remaining(ledger, start, history).pipe(
-          Effect.provideService(Writer, buildOf(program, installed, installation)),
-        )
-      : undefined;
-    saved.push({
+    const writer = Effect.provideService(Writer, buildOf(program, installed, installation));
+    const allowance = local ? yield* remaining(ledger, start, history).pipe(writer) : undefined;
+    // A crash between a flow's death and its policy's answer leaves nobody to give one.
+    // For a job that is never held that answer is its end, so it waits for a stop as before.
+    if (held && start.role === "flow" && canBeHeld(start) && life.fate._tag === "down")
+      yield* appendFact(ledger, start.process, { _tag: "ended", pid: life.fate.last }).pipe(writer);
+    const { approval, started } = life;
+    let next: Saved["next"];
+    if (approval && started) {
+      const died = facts.findLast((fact) => fact._tag === "exited" && fact.pid === started.pid);
+      if (died?._tag !== "exited" || died.reason._tag !== "defect")
+        return yield* invalid("missing death before an approved life");
+      next = { pid: approval.next, last: started.pid, reason: died.reason };
+    }
+    const spent =
+      next !== undefined ||
+      (approved !== undefined && !(yield* settlements(ledger, start)).some((p) => p > approved));
+    return {
       start,
       program,
-      owner,
+      owner: requestOf(start.request)[0],
       args,
       first,
       held,
       selected,
       ...(allowance ? { remaining: allowance } : {}),
-    });
+      ...(next ? { next } : {}),
+      ...(spent ? { spent } : {}),
+    };
+  });
+  const histories = yield* registrationsOn(ledger);
+  const foreign = foreignStarts(histories, { place, root });
+  const saved: Saved[] = [];
+  const owners = new Set<Id>();
+  // A child can outlive its parent, so an ended start still tells where its children belong.
+  const issuers = new Map(
+    histories.flatMap(({ starts }) => starts.map(({ start }) => [start.id, start] as const)),
+  );
+  const release: Closing[] = [];
+  const closing = new Map<string, Closing>();
+  for (const history of histories) {
+    const { holder: start, life, answers, first, exhausted } = history;
+    if (start === undefined) {
+      if (life.started !== undefined) return yield* invalid("missing registration");
+      continue;
+    }
+    if (owners.has(start.id)) return yield* invalid("invalid registration");
+    const [owner] = requestOf(start.request);
+    const parent = start.parent;
+    if (parent?.id !== undefined && owner === parent.id) {
+      const issuer = issuers.get(parent.id);
+      // A registry starts every child in its own place.
+      if (
+        issuer !== undefined &&
+        (issuer.process !== parent.process || issuer.place !== start.place)
+      )
+        return yield* invalid("invalid parent");
+    } else if (
+      !foreign.has(start.id) &&
+      root !== undefined &&
+      (parent?.id !== root || parent.process !== "root" || !start.room)
+    ) {
+      return yield* invalid("invalid root");
+    }
+    owners.add(start.id);
+    if (foreign.has(start.id)) continue;
+    const pending = first === undefined && !answers.has(start.request);
+    const held =
+      (life.fate._tag === "down" && life.local?._tag !== "restart") ||
+      // A saved approval gives it another life. Ended while a restart of its plan was still due, its restarts did not run out: someone ended it.
+      (keepOnExhaustion(start, holdOnExhaustion) &&
+        exhausted &&
+        !life.approval &&
+        life.local?._tag !== "restart");
+    const flow = closing.get(owner);
+    const operation = life.stopping && endedBy ? endedBy(life.stopping, start) : undefined;
+    if (life.stopping && endedBy && !operation) return yield* invalid("invalid stopping operation");
+    if (operation || life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
+      const stop: Closing = { start, pending, operation, children: [] };
+      (flow?.children ?? release).push(stop);
+      // What a process started can outlive it. But a guard judges a process by the owners above it, so under one nothing works on once an
+      // owner is gone. This registry ended that owner for good and may have stopped before it ended the rest.
+      if (operation || guarded || start.role === "flow") closing.set(start.id, stop);
+      continue;
+    }
+    const job = yield* jobOf(history, start, held);
+    if (job) saved.push(job);
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.
@@ -237,5 +303,13 @@ export const recoverable = Effect.fnUntraced(function* (
       else yield* join(holder);
     }
   });
-  return { saved, installed, finishMissing, joinChildren };
+  /** One held job again, once a saved approval names its next life. */
+  const approvedJob = Effect.fnUntraced(function* (start: Starting) {
+    const history = yield* readFacts(ledger, start.process);
+    const { holder, life } = history;
+    if (holder?.id !== start.id || !life.approval || life.stopping || life.closing)
+      return undefined;
+    return yield* jobOf(history, holder, false);
+  });
+  return { saved, installed, finishMissing, joinChildren, approvedJob };
 });

@@ -74,6 +74,11 @@ need. `inspect` describes each offer under `provides`. An absent list means the 
 can choose it. An offer with an empty name or version, a value that is not a schema, events that are not a plain map,
 or a repeated operation and version refuses the declaration at `["provides", index, ...]`.
 
+An offer may also have a `minimum`: `{ argument: "min-watch-interval" }`. It names the program's own argument that says how
+often a process of it checks at most. The argument must be declared in `args` and take a duration, or the declaration is
+refused at `["provides", index, "minimum", "argument"]`. `inspect` shows it with the offer. A host compares it with a need's
+`age`, so a program that leaves it out promises no age.
+
 ### `say`
 
 ```ts
@@ -163,6 +168,26 @@ const picture = yield * reader.call({ _tag: "open", id, target, name });
 - A finished picture includes the last permitted changes. Leaving with `{ _tag: "leave", id, target }`
   retires this follow alone. An ended reply discards the picture after leaving, losing access or
   losing required history. A new follow starts with a fresh opening.
+
+## `ask`
+
+```ts
+const host = yield * ReadTicket;
+const result = yield * Program.ask(() => host.call({ args, id, metadata }));
+```
+
+- Declare a provider's refusal in its contract with `failed: Program.refusal`. Its `reason` is `denied`, `invalid` or
+  `unavailable`.
+- `ask` gives back the program's own results. Both forms of "not now", `failed` with `unavailable` and a bare `unavailable`,
+  are taken out of the type, so a program that calls the provider without `ask` still has them to handle.
+- While the provider is unavailable it is asked again: after 0.1 seconds, then more slowly, up to every 5 seconds. The last
+  try comes at the limit, `Program.AskWait`, one minute by default. A restart of the process starts the wait again.
+- Each try must be the same request with the same delivery id. Access is checked before each try after the first.
+- `denied` and `invalid` at once, and `unavailable` at the limit, fail with `Program.Refused { reason, waited? }`. `waited` is
+  the limit in milliseconds, when it was reached. That ends the program, and so
+  does failing with `Program.Refused` by hand. An error of your own with the same name does not. A program that catches it goes
+  on. Use
+  `ask` only in a program that [answers once](./failures.md#a-program-that-answers-once).
 
 ## `Step`
 

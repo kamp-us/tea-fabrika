@@ -1,7 +1,7 @@
 import type { ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import type { RoomDoor } from "@kalfa/kernel";
-import { Ledger, Revision, type Transaction } from "@kalfa/ledger";
+import { type Entry, Ledger, type Prefix, Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -29,11 +29,27 @@ const decisions = "os/post-decisions";
 const sends = "os/sends";
 const waiting = { _tag: "waiting" } as const;
 const recheck = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck;
+/** Is the row an id gives also the row at its revision, between the rows beside it? A walk of the whole stream would ask no more of this one row. */
+function inPlace(tx: Transaction, stream: string, entry: Entry) {
+  const at = (revision: number) =>
+    tx.read(stream, Revision.make(revision - 1), { limit: 1 }).entries[0];
+  const { revision, position } = entry;
+  const head = tx.head(stream);
+  const before = revision > 1 ? at(revision - 1) : { position: 0 };
+  const after = revision < head.revision ? at(revision + 1) : { position: head.position + 1 };
+  return (
+    Equal.equals(at(revision), entry) &&
+    !!before &&
+    before.position < position &&
+    !!after &&
+    position < after.position &&
+    (revision < head.revision || (revision === head.revision && position === head.position))
+  );
+}
 function proof(tx: Transaction, stream: string, send: Send, request: PostAttempt, after: number) {
   const key = keyOf(send);
   const entry = Option.getOrUndefined(tx.get(stream, key));
-  const matches = Result.getOrThrow(rows(tx, stream)).filter((e) => e.id === key);
-  if (!Equal.equals(matches, entry ? [entry] : [])) throw new Error("detached mention proof");
+  if (entry && !inPlace(tx, stream, entry)) throw new Error("detached mention proof");
   if (
     entry &&
     (entry.stream !== stream ||
@@ -213,6 +229,14 @@ function decide(
   return save(placeMail(tx, claim, to, message, { post: operation }));
 }
 
+/** What a writer reads for a name that nobody holds. Also what they read when they may neither read nor use the process's room. */
+const unheld = ({ name, send }: Mention, { _tag }: MentionResult) => ({
+  name,
+  send,
+  target: { _tag: "missing" as const },
+  result: _tag === "waiting" ? waiting : ({ _tag: "refused", reason: "NoProcess" } as const),
+});
+
 export function projectMentions(
   tx: Transaction,
   gate: RoomDoor["Service"],
@@ -230,11 +254,16 @@ export function projectMentions(
   const mentions = [];
   for (const m of request.mentions) {
     let hidden = false;
+    let known = m.target._tag !== "missing";
     if (m.target._tag === "found") {
       const { to, addressee } = m.target;
       const scope = scopeOf(tx, request.project, m.target, row.position);
+      known = (["read", "use"] as const).some((action) =>
+        Result.isSuccess(gate.check(to.room, action)),
+      );
       if (
         !row.removed &&
+        (known || !author) &&
         addressee &&
         readers.every((r) => r._tag === "human" && r.id === addressee)
       )
@@ -243,8 +272,10 @@ export function projectMentions(
     }
     if (!contributor) continue;
     const result = resultOf(tx, request, m, after, row);
-    if (author || result._tag === "refused")
-      mentions.push(hidden ? { send: m.send, state: result._tag } : { ...m, result });
+    if (!author && result._tag !== "refused") continue;
+    // A delivery was told to its writer when they still had their right, so it stays told.
+    if (!known && result._tag !== "received") mentions.push(unheld(m, result));
+    else mentions.push(hidden ? { send: m.send, state: result._tag } : { ...m, result });
   }
   return {
     ...row,
@@ -263,9 +294,9 @@ export function recovery(
   build?: Schema.Json,
 ) {
   const owner = { _tag: "project", project: computer.project, root } as const;
-  const load = (tx: Transaction, post: Send, send: Send) => {
-    const items = records(tx, owner);
-    const found = items.get(keyOf(post));
+  const load = (tx: Transaction, prefix: Prefix | undefined, post: Send, send: Send) => {
+    const all = records(tx, prefix, owner);
+    const found = all.items.get(keyOf(post));
     const m = found?.request.mentions.find((m) => Equal.equals(m.send, send));
     if (
       !found ||
@@ -275,20 +306,15 @@ export function recovery(
       found.request.read.computer !== computer.place
     )
       throw new Error("missing mention");
-    const row = projectRoom(
-      tx,
-      found.decision.stream,
-      items,
-      content,
-      owner,
-      new Set([keyOf(post)]),
-    ).visible.get(keyOf(post));
-    if (row?._tag !== "posted") throw new Error("missing room post");
+    const row = projectRoom(tx, prefix, found.decision.stream, all, content, owner).shown(
+      keyOf(post),
+    );
+    if (!row) throw new Error("missing room post");
     return { ...found, m, row };
   };
   const recover = Effect.fnUntraced(function* (post: Send, send: Send) {
-    const { source, reporter } = yield* transaction(ledger, (tx) => {
-      const { request, row, m, position } = load(tx, post, send);
+    const { source, reporter } = yield* transaction(ledger, (tx, prefix) => {
+      const { request, row, m, position } = load(tx, prefix, post, send);
       const revoked =
         resultOf(tx, request, m, position, row)._tag === "waiting" &&
         membership(tx, request, row.position) === "denied";
@@ -297,8 +323,8 @@ export function recovery(
     const { runner } = yield* Effect.scoped(
       stamped(Context.make(Ledger, ledger), reporter ?? source.senders, build),
     );
-    return yield* transaction(runner, (tx) => {
-      const { request, position, m, row } = load(tx, post, send);
+    return yield* transaction(runner, (tx, prefix) => {
+      const { request, position, m, row } = load(tx, prefix, post, send);
       if (!Equal.equals(source, request)) throw new Error("changed mention");
       return Result.succeed(decide(tx, request, m, position, row, rooms, reporter));
     });
@@ -308,12 +334,12 @@ export function recovery(
     let seen = Revision.make(0);
     let through = 0;
     const cycle = Effect.gen(function* () {
-      const changes = yield* transaction(ledger, (tx) => {
+      const changes = yield* transaction(ledger, (tx, prefix) => {
         const { revision, position } = tx.head(decisions);
         const posts =
           revision === seen
             ? []
-            : [...records(tx, owner).values()].filter(
+            : [...records(tx, prefix, owner).items.values()].filter(
                 (item) => item.position > through && item.decision?._tag === "posted",
               );
         return Result.succeed({ revision, posts, position });

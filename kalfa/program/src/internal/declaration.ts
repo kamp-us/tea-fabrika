@@ -38,6 +38,8 @@ export interface Offer {
   readonly input: Field;
   readonly answer: Field;
   readonly events: Fields;
+  /** The duration argument that says how often the program checks at most. Absent means that it promises no age. */
+  readonly minimum?: { readonly argument: string };
 }
 
 interface Requirement {
@@ -131,6 +133,7 @@ interface DescribedOffer {
   readonly input: DescribedType;
   readonly answer: DescribedType;
   readonly events: Readonly<Record<string, DescribedType>>;
+  readonly minimum?: { readonly argument: string };
 }
 
 interface DescribedOperation {
@@ -241,6 +244,10 @@ const describeFields = (fields: Fields): Readonly<Record<string, DescribedType>>
     Object.entries(fields).map(([name, field]) => [name, describeType(field.ast)]),
   );
 
+/** Whether a name is one of the program's own arguments that takes a duration. */
+const namesDuration = (args: Fields, name: unknown): name is string =>
+  isName(name) && Object.hasOwn(args, name) && isDuration(args[name]!.ast);
+
 const checkContract = (
   contract: unknown,
   args: Fields,
@@ -268,7 +275,7 @@ const checkContract = (
     const tag = own(age, "_tag");
     if (tag === "argument") {
       const name = own(age, "name");
-      if (!isName(name) || !Object.hasOwn(args, name) || !isDuration(args[name]!.ast)) {
+      if (!namesDuration(args, name)) {
         return Result.fail(invalid("declaration", ...path, "age", "name"));
       }
       source = Object.freeze({ _tag: "argument", name });
@@ -333,7 +340,11 @@ const checkNeed = (
   });
 };
 
-const checkOffer = (offer: unknown, index: number): Result.Result<Offer, InvalidProgram> => {
+const checkOffer = (
+  offer: unknown,
+  args: Fields,
+  index: number,
+): Result.Result<Offer, InvalidProgram> => {
   const path = ["provides", String(index)];
   const operation = own(offer, "operation");
   const version = own(offer, "version");
@@ -345,6 +356,10 @@ const checkOffer = (offer: unknown, index: number): Result.Result<Offer, Invalid
   if (!Schema.isSchema(input)) return Result.fail(invalid("declaration", ...path, "input"));
   if (!Schema.isSchema(answer)) return Result.fail(invalid("declaration", ...path, "answer"));
   if (events === undefined) return Result.fail(invalid("declaration", ...path, "events"));
+  const minimum = own(offer, "minimum");
+  const argument = own(minimum, "argument");
+  if (minimum !== undefined && !namesDuration(args, argument))
+    return Result.fail(invalid("declaration", ...path, "minimum", "argument"));
   return Result.succeed(
     Object.freeze({
       operation,
@@ -352,18 +367,20 @@ const checkOffer = (offer: unknown, index: number): Result.Result<Offer, Invalid
       input: input as Field,
       answer: answer as Field,
       events,
+      ...(namesDuration(args, argument) && { minimum: Object.freeze({ argument }) }),
     }),
   );
 };
 
 const checkOffers = (
   value: unknown,
+  args: Fields,
 ): Result.Result<ReadonlyArray<Offer> | undefined, InvalidProgram> => {
   if (value === undefined) return Result.succeed(undefined);
   if (!Array.isArray(value)) return Result.fail(invalid("declaration", "provides"));
   const offers: Array<Offer> = [];
   for (const [index, item] of value.entries()) {
-    const checked = checkOffer(item, index);
+    const checked = checkOffer(item, args, index);
     if (Result.isFailure(checked)) return Result.fail(checked.failure);
     const { operation, version } = checked.success;
     if (offers.some((o) => o.operation === operation && o.version === version))
@@ -373,12 +390,20 @@ const checkOffers = (
   return Result.succeed(Object.freeze(offers));
 };
 
-const describeOffer = ({ operation, version, input, answer, events }: Offer): DescribedOffer => ({
+const describeOffer = ({
+  operation,
+  version,
+  input,
+  answer,
+  events,
+  minimum,
+}: Offer): DescribedOffer => ({
   operation,
   version,
   input: describeType(input.ast),
   answer: describeType(answer.ast),
   events: describeFields(events),
+  ...(minimum && { minimum }),
 });
 
 const describeOperation = ({
@@ -456,7 +481,7 @@ const checkDeclaration = (
     serviceKeys.add(checked.success.service.key);
     needs.push(checked.success);
   }
-  const offers = checkOffers(own(options, "provides"));
+  const offers = checkOffers(own(options, "provides"), maps.args);
   if (Result.isFailure(offers)) return Result.fail(offers.failure);
   const provides = offers.success;
 
@@ -565,6 +590,15 @@ export const matchesProvider = (provider: unknown, need: CheckedNeed): boolean =
 };
 
 export const isFinal = (field: Field) => Schema.resolveAnnotations(field)?.final === true;
+
+/**
+ * Whether a program answers once: it declares events, and every one of them ends it. Such a program has no other way to say that it is
+ * over, so the run ends it when a step of it fails. This reads the declaration alone: there is nothing for an author to switch on.
+ */
+export const answersOnce = (declaration: Declaration | undefined) => {
+  const events = Object.values(declaration?.events ?? {});
+  return events.length > 0 && events.every(isFinal);
+};
 
 /** A checked script derives its maps from selected declarations at runtime. */
 export const derive = (name: string, options: Options) =>

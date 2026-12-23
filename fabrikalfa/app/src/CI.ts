@@ -4,7 +4,7 @@ import { BuildRequests, layer, RequestBuild } from "@kalfa/ci/program";
 import { Setting } from "@kalfa/config";
 import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
-import { Sender } from "@kalfa/identity";
+import { ProjectId, Sender } from "@kalfa/identity";
 import { child, defaults, EntryId, EntryName, RemoteLedger, Revision } from "@kalfa/ledger";
 import {
   acceptedOn,
@@ -128,6 +128,7 @@ interface Waiting {
     | {
         readonly process: typeof Process.Name.Type;
         readonly id: typeof Process.Id.Type;
+        readonly input: Program.DeliveryId;
         readonly passed: Deferred.Deferred<boolean>;
       }
     | undefined;
@@ -135,23 +136,32 @@ interface Waiting {
   why: Wait | Judged | undefined;
 }
 
-/** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
-export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  repository: Build.Repository,
-  values: Settings.Values,
-  poll: Duration.Duration,
-  why: number,
-) {
-  const selected = yield* pack.inspect("/packs/fabrika", "ci");
-  const loaded = yield* pack.resolve(selected);
-  if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
-  const { program, version, name } = loaded;
-  const { project, computer } = selected.read;
+/** The services the pack's `ci` needs, for one installed copy of the program in one project. The hosts it takes must outlive each runner opened on it. */
+export const ciServices = Effect.fnUntraced(function* ({
+  name,
+  version,
+  program,
+  project,
+  computer,
+  repository,
+  values,
+  poll,
+  why,
+}: {
+  readonly name: string;
+  readonly version: ProgramVersion;
+  readonly program: Program.Any;
+  readonly project: ProjectId;
+  readonly computer: typeof Process.Place.Type;
+  readonly repository: Build.Repository;
+  readonly values: Settings.Values;
+  readonly poll: Duration.Duration;
+  readonly why: number;
+}) {
   // Taken now, as `installDelivery` does, so that whoever opens the runner need not hold them.
   const builds = yield* Local.Builds;
   const host = Layer.succeed(BuildHost.BuildHost, yield* BuildHost.BuildHost);
-  const services = Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
+  return Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
     const scope = yield* Effect.scope;
     const context = yield* Layer.build(
       CI.layer(values, repository).pipe(Layer.provide([Layer.succeed(RemoteLedger, ledger), host])),
@@ -166,6 +176,12 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
     const askerOf = askers(ledger, { project, place: computer }, { name, version });
     const entryOf = (recipient: typeof Process.Id.Type, id: Program.DeliveryId) =>
       child(EntryName.make(recipient), EntryId.make(id));
+    /** Whether a check saved other jobs than CI runs now. It asks for nothing until those jobs are back, though it is tried again and again. */
+    const otherJobs = (choice: { readonly body: unknown }) =>
+      Schema.decodeUnknownEffect(
+        Selection,
+        strict,
+      )(choice.body).pipe(Effect.map(({ rule }) => !Equal.equals(rule.jobs, values.jobs)));
     /** The accepted checks of this commit whose process can bring a build, now or once it is back. */
     const able = Effect.fnUntraced(function* (commit: CommitId) {
       const checks = yield* accepted((message) =>
@@ -182,11 +198,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           result: tx.get(results, entry),
         }));
         if (Option.isSome(result)) continue;
-        if (choice) {
-          const { rule } = yield* Schema.decodeUnknownEffect(Selection, strict)(choice.body);
-          // One saved under other jobs asks for nothing until those jobs are back.
-          if (!Equal.equals(rule.jobs, values.jobs)) continue;
-        }
+        if (choice && (yield* otherJobs(choice))) continue;
         const asker = yield* askerOf(id).pipe(
           Effect.provideService(ProcessLedger.Recipient, recipient),
         );
@@ -204,8 +216,13 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       const checks = yield* able(commit);
       for (const { operation, commit: head, door } of waiting.values()) {
         if (operation !== "check" || head !== commit || !door) continue;
-        const { process, id, passed } = door;
+        const { process, id, input, passed } = door;
         if (checks.some((check) => check.id === id)) continue;
+        // A check saved under other jobs is tried forever. Tries and looks can run in step, so counting it here could hold an observe for long.
+        const choice = yield* ledger.transaction((tx) =>
+          Option.getOrUndefined(tx.get(choices, entryOf(id, input))),
+        );
+        if (choice && (yield* otherJobs(choice))) continue;
         // (no answer from the door yet: it may let the check in)
         const inside = yield* Deferred.await(passed).pipe(Effect.timeoutOption(poll));
         if (Option.getOrElse(inside, () => true)) checks.push({ process, id, state: "at work" });
@@ -244,7 +261,12 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       const asking = yield* ProcessLedger.Recipient;
       const door =
         operation === "check" && asking
-          ? { process: stored.process, id: asking, passed: Deferred.makeUnsafe<boolean>() }
+          ? {
+              process: stored.process,
+              id: asking,
+              input: id,
+              passed: Deferred.makeUnsafe<boolean>(),
+            }
           : undefined;
       self.door = door;
       const original = yield* bind(name, version, id, stored.message);
@@ -458,6 +480,32 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         call: (input) => dispatch("observe", input),
       }),
     );
+  });
+});
+
+/** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
+export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  repository: Build.Repository,
+  values: Settings.Values,
+  poll: Duration.Duration,
+  why: number,
+) {
+  const selected = yield* pack.inspect("/packs/fabrika", "ci");
+  const loaded = yield* pack.resolve(selected);
+  if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
+  const { program, version, name } = loaded;
+  const { project, computer } = selected.read;
+  const services = yield* ciServices({
+    name,
+    version,
+    program,
+    project,
+    computer,
+    repository,
+    values,
+    poll,
+    why,
   });
   return { program, version, services };
 });

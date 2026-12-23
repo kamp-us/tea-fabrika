@@ -1,0 +1,158 @@
+// Ticket 4204: this project's own kalfa, built with the Fabrika pack and copied away, starts the pack's real `ci` over a
+// real Git folder, and finds the same process again after a kill. Fixed: it is one path through one installation. The
+// refusals and a second project are in kalfa/os, ProjectComputer.integration.test.ts.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { copyFile, cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+
+import manifest from "../package.json" with { type: "json" };
+
+const Report = Schema.fromJsonString(
+  Schema.Struct({
+    state: Schema.String,
+    status: Schema.optionalKey(Schema.String),
+    name: Schema.optionalKey(Schema.String),
+    program: Schema.optionalKey(Schema.String),
+    reason: Schema.optionalKey(Schema.String),
+    id: Schema.optionalKey(Schema.String),
+  }),
+);
+const decode = Schema.decodeUnknownSync(Report);
+
+it("the built kalfa starts the pack's ci once, and finds it again after a kill", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "programs-")));
+  const children = new Set<ReturnType<typeof spawn>>();
+  try {
+    const built = join(temp, "built");
+    const [node, script, output, ...rest] = manifest.scripts["build:command"].split(" ");
+    expect([node, output]).toEqual(["node", "dist/kalfa"]);
+    const build = spawnSync(process.execPath, [script!, built, ...rest], {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+    });
+    expect([build.status, build.stderr]).toEqual([0, ""]);
+    const kalfa = join(temp, "copied");
+    await cp(built, kalfa, { recursive: true });
+    await rm(built, { recursive: true });
+    const open = (home: string, line: string) => {
+      const child = spawn(process.execPath, [join(kalfa, "kalfa"), ...line.split(" ")], {
+        cwd: home,
+        env: { HOME: home, PATH: process.env["PATH"] },
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      children.add(child);
+      const ended = once(child, "close").then(([code, signal]) => {
+        children.delete(child);
+        return code ?? signal;
+      });
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      const next = async () => {
+        const said = await lines.next();
+        if (said.done) throw new Error(line + " ended with " + (await ended));
+        return decode(said.value);
+      };
+      return { child, ended, next };
+    };
+    const step = async (home: string, line: string) => {
+      const { child, ended, next } = open(home, line);
+      const said = await next();
+      child.stdin.end();
+      expect([line, said.state, said.reason, await ended]).toEqual([line, "saved", undefined, 0]);
+    };
+    const [home, a, b] = [join(temp, "project"), join(temp, "a"), join(temp, "b")];
+    for (const folder of [home, a, b]) await mkdir(folder, { mode: 0o700 });
+    const move = (from: string, to: string, name: string) =>
+      copyFile(join(from, name + ".json"), join(to, name + ".json"));
+    const listener = createServer().listen(0, "127.0.0.1");
+    await once(listener, "listening");
+    const address = listener.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    listener.close();
+    await once(listener, "close");
+    await step(home, "project init mini.local 127.0.0.1 " + address.port);
+    await move(home, a, "project");
+    await move(home, b, "project");
+    await step(b, "project candidate project.json");
+    await move(b, a, "candidate");
+    await step(a, "project invite project.json candidate.json");
+    await move(a, b, "invitation");
+    await move(a, home, "invitation");
+    await step(b, "project accept invitation.json");
+    await move(b, a, "answer");
+    await move(b, home, "answer");
+    await step(a, "project finish answer.json");
+    await move(a, home, "members");
+
+    const give = (name: string, text: string) => writeFile(join(home, name), text, { mode: 0o600 });
+    await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
+    // L9 with the setting the pack's host really reads: which jobs a commit must pass has no default.
+    const access = [
+      "[access]",
+      'repository = "sample/one"',
+      "roles = []",
+      "rooms = []",
+      "relationships = []",
+      "[access.controls]",
+      ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
+      "",
+    ].join("\n");
+    const configure = async (text: string) => {
+      await give("kalfa.toml", text);
+      const digest = createHash("sha256").update(text).digest("hex");
+      await step(home, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+    };
+    await configure(access);
+    const early = open(home, "project serve invitation.json answer.json members.json");
+    const stopped = await early.next();
+    expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
+    expect(await early.ended).toBe(1);
+    await configure(access + "[ci.jobs]\nlint = { counts = true }\n");
+    // The builds file is where the program's host keeps its work. A folder in its place cannot open, and text is no database.
+    const builds = join(home, ".kalfa-mini", "builds.db");
+    for (const [spoil, reason] of [
+      [
+        () => mkdir(builds),
+        "The project's builds could not be opened. Stop any other kalfa and run this again.",
+      ],
+      [
+        () => writeFile(builds, "not a database".repeat(100)),
+        "The project's Git folder or builds could not be opened. Stop any other kalfa and run this again.",
+      ],
+    ] as const) {
+      await spoil();
+      const spoiled = open(home, "project serve invitation.json answer.json members.json");
+      expect(await spoiled.next()).toEqual({ state: "refused", reason });
+      expect(await spoiled.ended).toBe(1);
+      await rm(builds, { recursive: true });
+    }
+    const first = open(home, "project serve invitation.json answer.json members.json");
+    const started = await first.next();
+    expect(started).toEqual({
+      state: "program",
+      status: "started",
+      name: "ci",
+      program: "/packs/fabrika/ci",
+      id: expect.any(String),
+    });
+    expect((await first.next()).state).toBe("ready");
+    first.child.kill("SIGKILL");
+    expect(await first.ended).toBe("SIGKILL");
+    const second = open(home, "project serve");
+    expect(await second.next()).toEqual({ ...started, status: "running" });
+    expect((await second.next()).state).toBe("ready");
+    second.child.stdin.end("stop\n");
+    expect((await second.next()).state).toBe("stopped");
+    expect(await second.ended).toBe(0);
+  } finally {
+    for (const child of children) child.kill("SIGKILL");
+    await rm(temp, { recursive: true, force: true });
+  }
+}, 180_000);

@@ -11,6 +11,16 @@ export const Recipient = Context.Reference<Id | undefined>("@kalfa/program/Recip
   defaultValue: () => undefined,
 });
 
+/** The key of the tool use whose `execute` runs now, a deferred one's retries included. */
+export const UseKey = Context.Reference<string | undefined>("@kalfa/program/UseKey", {
+  defaultValue: () => undefined,
+});
+
+/** Ends the process that started this one, for a reason, or only lets this one close without its grace time. Each launch provides its own. */
+export const EndOwner = Context.Reference<
+  ((reason: Defect | undefined) => Effect.Effect<void>) | undefined
+>("@kalfa/program/EndOwner", { defaultValue: () => undefined });
+
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
   readonly name: string;
@@ -48,6 +58,10 @@ export interface Hooks {
     readonly save: (pid: Pid, reason: Defect, decision: LocalDecision) => Effect.Effect<void>;
     readonly resume: (pending: Extract<LocalDecision, { _tag: "restart" }>) => Effect.Effect<void>;
   };
+  /** The first life's pid, when a saved approval already names it. */
+  readonly next?: Pid;
+  /** The first life has no restart left until it gets past the step it runs again. */
+  readonly spent?: boolean;
   readonly name: string;
   /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
   readonly journal: string;

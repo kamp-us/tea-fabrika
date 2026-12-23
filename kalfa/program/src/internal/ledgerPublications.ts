@@ -10,7 +10,7 @@ import { Effect, Equal, Match, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
-import { isFinal } from "./declaration.ts";
+import { answersOnce, isFinal } from "./declaration.ts";
 import * as facts from "./facts.ts";
 import { priorTimer } from "./journal.ts";
 import { framed } from "./ledger.ts";
@@ -18,7 +18,7 @@ import { factsIn, processesOf, unavailable } from "./ledgerFacts.ts";
 import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
-import { type Id, type Name } from "./schemas.ts";
+import { type Id, type Name, refusedEnd } from "./schemas.ts";
 import { bufferContext, Event, Names, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
@@ -202,8 +202,12 @@ const projection = Effect.fnUntraced(function* (
   );
 });
 
-function valid(parts: Parts, event: typeof Event.Type) {
-  if (Event.guards.ended(event)) return parts.committed !== undefined;
+function valid(parts: Parts, event: typeof Event.Type, refused: boolean) {
+  // A flow ends with any reason. A program that answers once has just the bare end of a refused step.
+  if (Event.guards.ended(event))
+    return parts.committed !== undefined
+      ? !refused
+      : refused && answersOnce(parts.declaration) && Equal.equals(event, refusedEnd);
   const fields = parts.declaration?.events;
   const field = fields && Object.hasOwn(fields, event.name) ? fields[event.name] : undefined;
   return (
@@ -245,6 +249,16 @@ function matches({ cmd, value }: typeof Success.Type, next: Model) {
     Equal.equals(next.states, { ...cmd.states, ...value.writes })
   );
 }
+
+const answeredIn = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.TaggedStruct("message", {
+      msg: Schema.TaggedStruct("step_ok", {
+        value: Schema.Struct({ finish: Schema.optionalKey(Schema.Boolean) }),
+      }),
+    }),
+  }),
+);
 
 type Copy = (key: string) => readonly Entry[];
 
@@ -349,55 +363,101 @@ function capture(copy: Copy, name: Name, id: Id) {
   return { start, exit, parked, settled, read };
 }
 
-/** Check a delivery against the exact saved command, including a reply saved
- * before its application. A cursor says nothing about whether a handler ran. */
-export function deliveryResult(
+const byId = <A>(items: readonly A[], id: (item: A) => string) => {
+  const found = new Map<string, A[]>();
+  for (const item of items) {
+    const same = found.get(id(item));
+    if (same) same.push(item);
+    else found.set(id(item), [item]);
+  }
+  return (id: string): readonly A[] => found.get(id) ?? [];
+};
+
+/**
+ * Check deliveries to one process against the exact saved commands, including a reply saved before its application. A cursor says nothing about
+ * whether a handler ran. The process's history is read and checked once, and the answer tells what became of each delivery asked about.
+ */
+export function deliveryResults(tx: Pick<Transaction, "read">, name: Name, id: Id) {
+  const snapshot = capture((stream) => rows(tx, stream), name, id);
+  if (!snapshot) return Effect.succeedNone;
+  const { start, exit, settled } = snapshot;
+  // The new place can take or answer an input after the release. The result given there stays.
+  const shown = ({ position }: { position: Position }) => !settled || position < settled;
+  return Effect.map(
+    snapshot.read,
+    Option.map(({ applied, pending, failures, inputs }) => {
+      const takings = byId(inputs, ({ input }) => String(input.id));
+      const answered = byId([...applied, ...pending.values()], ({ answer }) =>
+        String(answer.cmd.id),
+      );
+      const failed = byId(failures, ({ input }) => String(input.id));
+      return (entry: Entry, message: Schema.Json) => {
+        const check = (
+          input: Pick<Input, "id" | "message" | "metadata">,
+          { position }: { position: Position },
+        ) => {
+          if (
+            position <= entry.position ||
+            !Equal.equals(input.message, message) ||
+            !Equal.equals(input.metadata, entry.metadata)
+          )
+            throw new Error("invalid delivery evidence");
+          return true;
+        };
+        const taking = takings(entry.id).find(
+          (taking) =>
+            check(taking.input, taking) &&
+            shown(taking) &&
+            (taking.input.inbox === undefined || taking.input.inbox === entry.revision),
+        );
+        const answers = answered(entry.id).filter((saved) => check(saved.answer.cmd, saved));
+        const rejected = failed(entry.id).filter((failure) => check(failure.input, failure));
+        if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
+        const saved = answers.find(shown);
+        // A refusal that ended its program is saved as an answer. To its sender it is a refusal, with the reason.
+        const refusal = saved?.answer.value.refused;
+        return {
+          taken: !!taking,
+          takenAt: taking?.position,
+          answered: refusal ? undefined : saved?.position,
+          refused: refusal ? saved?.position : rejected.find(shown)?.position,
+          refusal: refusal && { program: start.program, ...refusal },
+          exited: !!exit,
+          ending: exit?.position ?? settled,
+        };
+      };
+    }),
+  );
+}
+
+/**
+ * Whether a process saved the step that finishes it, which its registration may not say yet: the exit is a later write. The last answered
+ * step says so, so it looks at the journal's last few rows first, and at twice as many while none of them is an answer.
+ */
+export function finishing(tx: Pick<Transaction, "read" | "head">, journal: string): boolean {
+  const stream = "journal/" + journal;
+  const end = tx.head(stream).revision;
+  for (let size = 8; ; size *= 2) {
+    const from = Revision.make(Math.max(0, end - size));
+    const rows = [...walk(from, (after) => tx.read(stream, after))];
+    const answer = rows.map(({ body }) => answeredIn(body)).findLast(Option.isSome);
+    if (answer) return answer.value.record.msg.value.finish === true;
+    if (from === 0) return false;
+  }
+}
+
+/** What became of one delivery. */
+export const deliveryResult = (
   tx: Pick<Transaction, "read">,
   name: Name,
   id: Id,
   entry: Entry,
   message: Schema.Json,
-) {
-  const snapshot = capture((stream) => rows(tx, stream), name, id);
-  if (!snapshot) return Effect.succeedNone;
-  const { exit, settled } = snapshot;
-  // The new place can take or answer an input after the release. The result given there stays.
-  const shown = ({ position }: { position: Position }) => !settled || position < settled;
-  return Effect.map(
-    snapshot.read,
-    Option.flatMap(({ applied, pending, failures, inputs }) => {
-      const same = (input: Pick<Input, "id" | "message" | "metadata">, position: Position) => {
-        if (String(input.id) !== entry.id) return false;
-        if (
-          position <= entry.position ||
-          !Equal.equals(input.message, message) ||
-          !Equal.equals(input.metadata, entry.metadata)
-        )
-          throw new Error("invalid delivery evidence");
-        return true;
-      };
-      const taking = inputs.find(
-        (taking) =>
-          same(taking.input, taking.position) &&
-          shown(taking) &&
-          (taking.input.inbox === undefined || taking.input.inbox === entry.revision),
-      );
-      const answers = [...applied, ...pending.values()].filter(({ answer, position }) =>
-        same(answer.cmd, position),
-      );
-      const rejected = failures.filter(({ input, position }) => same(input, position));
-      if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
-      return Option.some({
-        taken: !!taking,
-        takenAt: taking?.position,
-        answered: answers.find(shown)?.position,
-        refused: rejected.find(shown)?.position,
-        exited: !!exit,
-        ending: exit?.position ?? settled,
-      });
-    }),
+) =>
+  Effect.map(
+    deliveryResults(tx, name, id),
+    Option.map((resultOf) => resultOf(entry, message)),
   );
-}
 
 /** The position of the successful answer, including a quiet step. Its application only confirms it. */
 export function readStepPosition(
@@ -536,7 +596,7 @@ function project(
         if ("event" in publication && !parts.committed) return false;
         const { event, metadata } =
           "event" in publication ? publication : { event: publication, metadata: cmd.metadata };
-        if (terminal || !valid(parts, event)) return false;
+        if (terminal || !valid(parts, event, value.refused !== undefined)) return false;
         terminal = !Event.guards.event(event);
         if (terminal && !value.finish) return false;
         events.push({

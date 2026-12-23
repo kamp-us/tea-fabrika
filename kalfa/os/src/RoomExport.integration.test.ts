@@ -7,6 +7,7 @@ import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, Position, type Entry } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Context,
   Deferred,
@@ -20,6 +21,7 @@ import {
   Stream,
   type Exit,
 } from "effect";
+import { TestClock } from "effect/testing";
 
 import { acquire, owner } from "./Computer.ts";
 import { connect } from "./Connection.ts";
@@ -38,7 +40,7 @@ import { setup as members, setupOwner as setup } from "./RoomFlow.test-support.t
 import { roomHost, stepDecision } from "./RoomFlow.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
-import { fingerprint } from "./RoutingLedger.ts";
+import { type JobQuery, fingerprint } from "./RoutingLedger.ts";
 import { success } from "./ScriptOrder.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
 import { Decision, failure } from "./Send.ts";
@@ -183,6 +185,25 @@ const scripted = Effect.fnUntraced(function* (
           posts.exportRoom(pin, { format: "jsonl", includeMine: true }).pipe(Effect.result),
           { until: (file) => Result.isSuccess(file) && file.success.body.includes(words[name]) },
         );
+        // Each script the word passes through says so in its own event.
+        let seen = 0;
+        yield* Effect.repeat(
+          Effect.suspend(() =>
+            // A script looks for its step's events every ten seconds, so a smaller move of the clock only asks more often.
+            Effect.andThen(
+              TestClock.adjust("10 seconds"),
+              posts.followJobs({
+                read: pin,
+                follow: delivery("wait-" + name + seen++),
+                history: true,
+              }),
+            ),
+          ),
+          {
+            until: ({ rows }) =>
+              rows.filter((row) => row.text.endsWith("seen-" + name)).length === (inner ? 2 : 1),
+          },
+        );
       }
       yield* posts.submit(pin, delivery("two"), "last");
     }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
@@ -259,11 +280,15 @@ it.effect.prop(
       const gap = { ...job, _tag: "gap", text: lost };
       const whole = yield* files(f.host, programs);
       // The starter's file also holds a receipt for each input, theirs and the ones sent for them.
-      const Sent = Schema.Struct({ send: Schema.Struct({ local: Schema.String }) });
-      const texts = (yield* read(ledger, "os/sends")).map(
-        ({ body }) =>
-          "Your input " + Schema.decodeUnknownSync(Sent)(body).send.local + " was answered.",
-      );
+      const Sent = Schema.Struct({
+        send: Schema.Struct({ issuer: Schema.String, local: Schema.String }),
+        to: Schema.Struct({ id: Schema.String }),
+      });
+      // What a job sends to itself is its host's wake-up. Nobody typed it, so it has no receipt.
+      const texts = (yield* read(ledger, "os/sends"))
+        .map(({ body }) => Schema.decodeUnknownSync(Sent)(body))
+        .filter(({ send, to }) => send.issuer !== to.id)
+        .map(({ send }) => "Your input " + send.local + " was answered.");
       const receipts = whole.filter(receipt);
       expect(receipts.map((row) => row.text).sort()).toEqual(texts.sort());
       expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(4);
@@ -273,16 +298,29 @@ it.effect.prop(
         return rows.filter((row) => !receipt(row));
       });
       const shared = whole.filter((row) => !receipt(row));
-      const [first, , last] = shared;
+      // The script's own rows: its first work, and its own event by its bare name.
+      const own = shared.filter((row) => row.job === outer.id);
+      expect(own).toMatchObject([
+        { starter: f.owner, author: "after", text: "running" },
+        { starter: f.owner, author: "after", text: "seen-worker" },
+      ]);
+      const [begun, seen] = own;
+      const first = shared[0];
+      const last = shared.at(-1);
       expect(shared).toMatchObject([
         { text: "first" },
+        begun!,
+        { ...job, text: "running" },
         { ...job, text: "nested-words" },
+        seen!,
         { text: "last" },
       ]);
       const worker = root + "/tools/worker";
       expect(yield* mine(without(worker))).toEqual([
         first,
         { ...gap, at: inner!.arrivedAt, occurrence: expect.any(String) },
+        begun,
+        seen,
         last,
       ]);
       const covered = { ...gap, author: "after", job: outer.id, at: started!.arrivedAt };
@@ -294,77 +332,108 @@ it.effect.prop(
         ]);
       // This reader may not open the nested step's folder.
       for (const held of [programs, without(worker), without(root + "/task"), []])
-        expect(yield* files(f.guest, held)).toEqual([first, last]);
+        expect(yield* files(f.guest, held)).toEqual(
+          held.some((program) => Program.binding(program).name === root + "/task")
+            ? [first, begun, seen, last]
+            : [first, last],
+        );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
 
-it.effect.prop(
-  "E23 after a restart only the step without its version leaves a row, and the live script stays",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const { f, options, shell, without } = yield* scripted(draw, ["worker", "helper"]);
-      const reopened = Effect.fnUntraced(function* (
-        sender: typeof f.host | typeof f.guest,
-        programs: typeof options.programs,
-        line?: string,
-      ) {
-        const { tree, sendDoor } = yield* f.bind([sender]);
-        return yield* Effect.scoped(
-          Effect.gen(function* () {
-            const p = yield* open({ ...options, programs, senders: [sender] });
-            const rows = yield* rowsIn(p.posts!, f.path);
-            if (sender !== f.host) return rows;
-            // Everything but the export still waits for the missing version.
-            const [saved] = yield* p.find();
-            const step = yield* p.step(saved!.send);
-            if (step?.result._tag !== "started") return yield* Effect.die("missing job");
-            const { name, id: target } = step.result.to;
-            const id = delivery("follow");
-            const followed = yield* Effect.result(p.follow({ _tag: "open", id, name, target }));
-            if (programs === options.programs) expect(followed._tag).toBe("Success");
-            else expect(Result.isFailure(followed) && followed.failure.reason).toBe("unavailable");
-            if (!line) return rows;
-            const prompt = yield* p.fabsh(shell).prompt(f.path);
-            expect(yield* prompt.line(line)).toMatchObject({ _tag: "pending" });
-            return rows;
-          }),
-        ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
-      });
-      const row = (name: keyof typeof words) => ({ author: jobOf[name], text: words[name] });
-      const gap = (name: keyof typeof words) => ({ _tag: "gap", author: jobOf[name], text: lost });
-      const [first, last] = [{ text: "first" }, { text: "last" }];
-      const tools = (name: string) => root + "/tools/" + name;
-      // The start reaches the room's flow and the script. Each input reaches the script and its step.
-      const receipts = (yield* reopened(f.host, options.programs)).filter(receipt);
-      expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(6);
-      expect(receipts.every((row) => String(row.text).endsWith(" was answered."))).toBe(true);
-      for (const [programs, rows] of [
-        [without(tools("worker")), [gap("worker"), row("helper")]],
-        [without(tools("helper")), [gap("helper"), row("worker")]],
-        [without(tools("worker"), tools("helper")), [gap("worker"), gap("helper")]],
-        [without(root + "/task"), [{ ...gap("worker"), author: "after" }]],
-        [options.programs, [row("worker"), row("helper")]],
-      ] as const) {
-        expect(yield* reopened(f.guest, programs)).toMatchObject([first, last]);
-        const whole = yield* reopened(f.host, programs);
-        expect(whole.filter(receipt)).toEqual(receipts);
-        const seen = whole.filter((row) => !receipt(row));
-        expect(seen).toMatchObject([first, ...rows, last]);
-        expect(seen).toHaveLength(rows.length + 2);
-      }
-      yield* reopened(f.host, without(tools("worker")), "@after help");
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  depth,
-);
+// Half of the cases each, since every case opens the project a dozen times.
+for (const order of [false, true])
+  it.effect.prop(
+    `E23 after a restart only the step without its version leaves a row, and the live script stays, order ${order}`,
+    { id: inputs.id, word: inputs.word, text: inputs.text },
+    (drawn) =>
+      Effect.gen(function* () {
+        const draw = { ...drawn, order };
+        const { f, options, shell, without } = yield* scripted(draw, ["worker", "helper"]);
+        const reopened = Effect.fnUntraced(function* (
+          sender: typeof f.host | typeof f.guest,
+          programs: typeof options.programs,
+          line?: string,
+        ) {
+          const { tree, sendDoor } = yield* f.bind([sender]);
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              const p = yield* open({ ...options, programs, senders: [sender] });
+              const rows = yield* rowsIn(p.posts!, f.path);
+              if (sender !== f.host) return rows;
+              // Everything but the export still waits for the missing version.
+              const [saved] = yield* p.find();
+              const step = yield* p.step(saved!.send);
+              if (step?.result._tag !== "started") return yield* Effect.die("missing job");
+              const { name, id: target } = step.result.to;
+              const id = delivery("follow");
+              const followed = yield* Effect.result(p.follow({ _tag: "open", id, name, target }));
+              if (programs === options.programs) expect(followed._tag).toBe("Success");
+              else
+                expect(Result.isFailure(followed) && followed.failure.reason).toBe("unavailable");
+              if (!line) return rows;
+              const prompt = yield* p.fabsh(shell).prompt(f.path);
+              expect(yield* prompt.line(line)).toMatchObject({ _tag: "pending" });
+              return rows;
+            }),
+          ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
+        });
+        const ran = (name: keyof typeof words) => ({ author: jobOf[name], text: "running" });
+        const row = (name: keyof typeof words) => ({ author: jobOf[name], text: words[name] });
+        const own = (text: string) => ({ author: "after", text });
+        const gap = (name: keyof typeof words) => ({
+          _tag: "gap",
+          author: jobOf[name],
+          text: lost,
+        });
+        const [first, last] = [{ text: "first" }, { text: "last" }];
+        const tools = (name: string) => root + "/tools/" + name;
+        // The start reaches the room's flow and the script. Each input reaches the script and its step.
+        const receipts = (yield* reopened(f.host, options.programs)).filter(receipt);
+        expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(6);
+        expect(receipts.every((row) => String(row.text).endsWith(" was answered."))).toBe(true);
+        const mine = Effect.fnUntraced(function* (programs: typeof options.programs) {
+          const whole = yield* reopened(f.host, programs);
+          expect(whole.filter(receipt)).toEqual(receipts);
+          return whole.filter((row) => !receipt(row));
+        });
+        for (const [programs, held] of [
+          [without(tools("worker")), { worker: false, helper: true }],
+          [without(tools("helper")), { worker: true, helper: false }],
+          [without(tools("worker"), tools("helper")), { worker: false, helper: false }],
+          [options.programs, { worker: true, helper: true }],
+        ] as const) {
+          // The script itself stays. A gap stands where its step started, before any work.
+          const begun = own("running");
+          const names = ["worker", "helper"] as const;
+          const seen = names.map((name) => own("seen-" + name));
+          expect(yield* reopened(f.guest, programs)).toEqual(
+            [first, begun, ...seen, last].map((row) => expect.objectContaining(row)),
+          );
+          const gaps = names.filter((name) => !held[name]).map(gap);
+          const told = names.flatMap((name) => [
+            ...(held[name] ? [ran(name), row(name)] : []),
+            own("seen-" + name),
+          ]);
+          expect(yield* mine(programs)).toEqual(
+            [first, ...gaps, begun, ...told, last].map((row) => expect.objectContaining(row)),
+          );
+        }
+        const alone = without(root + "/task");
+        expect(yield* reopened(f.guest, alone)).toMatchObject([first, last]);
+        const whole = [first, { ...gap("worker"), author: "after" }, last];
+        expect(yield* mine(alone)).toMatchObject(whole);
+        yield* reopened(f.host, without(tools("worker")), "@after help");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { arbitrary: { runs: runsFor({ fast: 3, full: 3 }) } },
+  );
 
-it.effect.prop(
-  "E26 a nested script without its version needs every folder it chose from",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const readable of [true, false]) {
+for (const readable of [true, false])
+  it.effect.prop(
+    `E26 a nested script without its version needs every folder it chose from, the step's folder ${readable ? "open" : "closed"} to the reader`,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
         const { f, options, without } = yield* scripted(draw, ["worker"], {
           inner: true,
           open: readable,
@@ -381,13 +450,21 @@ it.effect.prop(
           ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
         });
         const [first, last] = [{ text: "first" }, { text: "last" }];
-        const step = { author: "job", text: words.worker };
+        const own = (author: string, text: string) => ({ author, text });
+        const outer = [own("after", "running")];
+        const seen = own("after", "seen-worker");
+        const step = [
+          own("sub", "running"),
+          own("job", "running"),
+          own("job", words.worker),
+          own("sub", "seen-worker"),
+        ];
         const gap = { _tag: "gap", author: "sub", text: lost };
-        let own: Schema.JsonObject[] | undefined;
-        for (const [programs, row] of [
-          [options.programs, step],
-          [without(root + "/inner"), gap],
-          [without(root + "/inner", root + "/tools/worker"), gap],
+        let mine: Schema.JsonObject[] | undefined;
+        for (const [programs, inside] of [
+          [options.programs, [...outer, ...step]],
+          [without(root + "/inner"), [gap, ...outer]],
+          [without(root + "/inner", root + "/tools/worker"), [gap, ...outer]],
         ] as const)
           for (const [sender, sees] of [
             [f.host, true],
@@ -395,18 +472,24 @@ it.effect.prop(
           ] as const) {
             const all = yield* files(sender, programs);
             const rows = all.filter((each) => !receipt(each));
-            expect(rows).toMatchObject(sees ? [first, row, last] : [first, last]);
-            expect(rows).toHaveLength(sees ? 3 : 2);
+            // The outer script and the one inside it are readable. Only the step's own folder is not.
+            const shown = sees
+              ? inside
+              : programs === options.programs
+                ? inside.filter((row) => row.author !== "job")
+                : outer;
+            expect(rows).toEqual(
+              [first, ...shown, seen, last].map((row) => expect.objectContaining(row)),
+            );
             // The host sent the script's inputs. Its own results stay, whichever version is missing, and are only in its file.
             const receipts = all.filter(receipt);
-            own ??= receipts;
-            expect(own.length).toBeGreaterThan(0);
-            expect(receipts).toEqual(sender === f.host ? own : []);
+            mine ??= receipts;
+            expect(mine.length).toBeGreaterThan(0);
+            expect(receipts).toEqual(sender === f.host ? mine : []);
           }
-      }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  depth,
-);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    depth,
+  );
 
 const object = Schema.decodeUnknownSync(Schema.JsonObject);
 const published = Schema.Struct({
@@ -429,6 +512,16 @@ const faults = [
   "inbox stamp",
 ] as const;
 type Fault = (typeof faults)[number];
+/** The ones about the link from an answer to its question. */
+const answers: readonly Fault[] = [
+  "same turn",
+  "already queued",
+  "reuse",
+  "wrong question",
+  "wrong head",
+  "lost head",
+  "second answer",
+];
 
 function changePublication(
   event: Schema.Json,
@@ -500,7 +593,7 @@ function changeJournal(row: Entry, fault: Fault, question: string, name: "publis
 
 // The same rows and the same faults for both ways to declare them. Words put on an event with `say` name no sender and carry no time: the
 // answer's name comes from the saved input, and the time is when the project saved the event.
-// Plant: take the answer's name from the words; skip the check of the question for `say`.
+// Plant: take the answer's name from the words; skip the check of the question for `say`; skip it for the prompt.
 for (const [way, name] of [
   ["RoomPublication", "published"],
   ["W10 Program.say", "said"],
@@ -731,6 +824,7 @@ for (const [way, name] of [
               expect(rows).toMatchObject([
                 ...(live ? [{ _tag: "post", text: words, author: f.owner }] : []),
                 answered[0],
+                { ...job, _tag: "notice", text: "running" },
                 {
                   ...job,
                   _tag: "step",
@@ -739,6 +833,8 @@ for (const [way, name] of [
                   at: when(0, at),
                   text: "old failure",
                 },
+                // Its bare name, and nothing of its data.
+                { ...job, _tag: "notice", at: times[0], text: "internal" },
                 ...links.map((link) => ({
                   ...job,
                   _tag: "question",
@@ -796,6 +892,24 @@ for (const [way, name] of [
               return [jsonl, text];
             });
             yield* trace(true);
+            const prompted = (posts: typeof localPosts, key: string) =>
+              posts
+                .followJobs({
+                  read: pin,
+                  follow: delivery("prompt-" + key.replaceAll(" ", "-")),
+                  history: true,
+                })
+                .pipe(Effect.provideService(SendDoor, sendDoor));
+            // The joined prompt names the same person, from the same saved input. The name in the words of an event is never read.
+            const shown = yield* prompted(localPosts, "whole");
+            expect(shown.rows.map((row) => row.text)).toEqual([
+              "running",
+              "old failure",
+              "internal",
+              ...links.map(() => "Proceed?"),
+              ...links.map(() => f.owner + ": Yes"),
+              "later success",
+            ]);
             const inbox = "inbox/" + step.result.to.name;
             const [ask, reply] = yield* read(ledger, inbox);
             // A reply submitted before the question can be taken after it. Move the inbox
@@ -872,6 +986,11 @@ for (const [way, name] of [
                   .pipe(Effect.provideService(SendDoor, sendDoor), Effect.result);
                 if (Result.isSuccess(attempt)) accepted.push(fault + " " + format);
                 else expect(attempt.failure.reason).toBe("unavailable");
+              }
+              // A job whose answer cannot be checked tells the prompt nothing, as the file is not given.
+              if (answers.some((one) => one === fault)) {
+                const { rows } = yield* prompted(broken, fault);
+                if (rows.length) accepted.push(fault + " prompt");
               }
             }
             expect(accepted, accepted.join(", ")).toEqual([]);
@@ -955,3 +1074,43 @@ for (const [way, name] of [
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     depth,
   );
+
+it.effect.prop(
+  "F7 a job whose step lost its version says so once, as the job, and is told whole when it is back",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, options, without } = yield* scripted(draw, ["worker", "helper"]);
+      const rows = Effect.fnUntraced(function* (
+        sender: typeof f.host | typeof f.guest,
+        programs: typeof options.programs,
+        after?: JobQuery["after"],
+      ) {
+        const { tree, sendDoor } = yield* f.bind([sender]);
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { posts } = yield* open({ ...options, programs, senders: [sender] });
+            const read = yield* posts!.open(f.path);
+            const follow = delivery("rows");
+            return yield* posts!.followJobs({
+              read,
+              follow,
+              history: true,
+              ...(after ? { after } : {}),
+            });
+          }),
+        ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
+      });
+      const gone = without(root + "/tools/worker");
+      const lone = yield* rows(f.host, gone);
+      expect(lone.rows).toMatchObject([{ text: lost, job: { name: "after" } }]);
+      const back = yield* rows(f.host, options.programs, lone.after);
+      const texts = back.rows.map((row) => row.text);
+      expect(texts).toContain("job: nested-words");
+      expect(texts).toContain("two: helper-words");
+      // This reader may not open the folder of the missing step.
+      const shown = JSON.stringify((yield* rows(f.guest, gone)).rows);
+      expect(shown).not.toMatch(/job|two|nested|helper/u);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);

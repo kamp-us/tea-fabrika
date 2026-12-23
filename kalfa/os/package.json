@@ -10,7 +10,8 @@
     "dist/host",
     "src",
     "!src/**/*.test.ts",
-    "!src/**/*.test-support.ts"
+    "!src/**/*.test-support.ts",
+    "!src/fixtures"
   ],
   "type": "module",
   "imports": {
@@ -23,6 +24,7 @@
     ".": "./src/index.ts",
     "./bindings": "./src/Bindings.ts",
     "./build": "./src/build-api.ts",
+    "./command": "./src/command.ts",
     "./inspect": "./src/Inspect.ts",
     "./startup": "./src/startup.ts",
     "./node": "./src/node.ts",
@@ -45,6 +47,10 @@
       "./build": {
         "types": "./src/build-api.ts",
         "default": "./dist/host/build.js"
+      },
+      "./command": {
+        "types": "./src/command.ts",
+        "default": "./dist/host/command.js"
       },
       "./inspect": {
         "types": "./src/Inspect.ts",
@@ -88,6 +94,9 @@
     "@kalfa/program": "workspace:*",
     "@kalfa/secrets": "workspace:*",
     "@kalfa/transport": "workspace:*",
+    "@peculiar/asn1-schema": "catalog:",
+    "@peculiar/asn1-x509": "catalog:",
+    "@peculiar/x509": "catalog:",
     "esbuild": "catalog:",
     "oxc-parser": "catalog:",
     "selfsigned": "catalog:",

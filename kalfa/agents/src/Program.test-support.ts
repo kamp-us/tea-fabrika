@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 import {
   AgentId,
@@ -18,6 +18,7 @@ import { Process } from "@kalfa/program";
 import { JournalLedger } from "@kalfa/program/ledger";
 import { SupervisorMemory } from "@kalfa/program/memory";
 import { Context, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+import { WebCrypto } from "effect/crypto";
 
 import { make, type makeTurns, supervise, Turns, operation } from "./program.ts";
 
@@ -45,6 +46,30 @@ const invite = signer();
 const sheet = signer();
 const otherSheet = signer();
 
+const shas = new Map(
+  ["SHA-1", "SHA-256", "SHA-384", "SHA-512"].map((sha) => [sha, sha.replace("-", "")]),
+);
+const digest: typeof crypto.subtle.digest = (algorithm, data) => {
+  const sha = shas.get((typeof algorithm === "string" ? algorithm : algorithm.name).toUpperCase());
+  if (sha === undefined) return crypto.subtle.digest(algorithm, data);
+  const bytes = ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8Array(data);
+  return Promise.resolve(Uint8Array.from(createHash(sha).update(bytes).digest()).buffer);
+};
+/** The real one with some of its members swapped. Its own methods still run on the real one. */
+const but = <T extends object>(real: T, swapped: Partial<T>): T =>
+  new Proxy(real, {
+    get: (_, name) => {
+      if (Object.hasOwn(swapped, name)) return Reflect.get(swapped, name);
+      const value: unknown = Reflect.get(real, name);
+      return typeof value === "function" ? value.bind(real) : value;
+    },
+  });
+/** Node answers a hash from another thread, after a time no law can count. Here a SHA is computed in
+ * the call, so all of a worker's work is on the event loop and `idle` can see the end of it. */
+const hashing = WebCrypto.layer(but(crypto, { subtle: but(crypto.subtle, { digest }) }));
+
 const members = Membership.layer.pipe(Layer.provide(MembershipLedger.layer));
 export const services = Layer.mergeAll(
   Layer.succeed(
@@ -59,7 +84,7 @@ export const services = Layer.mergeAll(
   JournalLedger.layer(),
   SupervisorMemory.layer,
   Process.layerMemory(),
-).pipe(Layer.provideMerge(Memory.layer()));
+).pipe(Layer.provideMerge(Memory.layer()), Layer.provideMerge(hashing));
 
 export const membership = (book: RemoteLedger["Service"]) =>
   Layer.build(Layer.fresh(members).pipe(Layer.provide(Layer.succeed(RemoteLedger, book)))).pipe(
@@ -73,10 +98,18 @@ export const view = Effect.flatMap(Membership, (service) =>
   service.view.pipe(Effect.map(Option.getOrThrow)),
 );
 export const program = supervise(Schedule.spaced("1 second"));
-export const calls = (
-  who = first,
-  caller?: Parameters<Process["Service"]["startChild"]>[1]["caller"],
-) => make({ signer: who, error: Schema.Never, program, caller });
+type Home = Parameters<typeof make>[0]["home"];
+/** What a project gives a summon: whose start it is, and the room of each agent. */
+export const homeOf = (caller: Home["caller"], room: Home["room"] = roomed): Home => ({
+  caller,
+  root: Process.Id.make(caller.pid),
+  room,
+});
+const roomed: Home["room"] = (agent) => Effect.succeed("room-of-" + agent);
+export const root = { name: "root", pid: Process.Pid.make("6f1d8a52-9f0c-4e1b-8a53-1c1f7f2f9a01") };
+const top = homeOf(root);
+export const calls = (who = first, home = top) =>
+  make({ signer: who, error: Schema.Never, program, home });
 
 type Project = Parameters<typeof makeTurns>[1]["project"];
 type Ask = Parameters<Project["admit"]>[0];

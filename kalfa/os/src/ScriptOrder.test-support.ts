@@ -177,6 +177,27 @@ export const saves = (rows: readonly Entry[]) =>
 export const stream = ({ name, id }: { name: string; id: string }) => "journal/" + name + "#" + id;
 export const message = (_tag: string, head: string, count = 1) => ({ _tag, data: { head, count } });
 
+/**
+ * Look until something is there, and answer it. A look may wait for a signature or a hash. Those take real time, which neither a yield nor the
+ * test clock gives, so this waits in real time and never counts looks. `turn` runs between two looks, such as a step of the test clock.
+ * It keeps looking, so it does not notice a wake that comes late. W1 in `Watcher.test.ts` holds that.
+ */
+export const comes = <A, E, R, E2 = never, R2 = never>(
+  what: string,
+  look: Effect.Effect<Option.Option<A>, E, R>,
+  turn: Effect.Effect<void, E2, R2> = Effect.void as Effect.Effect<void, E2, R2>,
+) =>
+  Effect.gen(function* () {
+    const limit = performance.now() + 40_000;
+    for (;;) {
+      const found = yield* look;
+      if (Option.isSome(found)) return found.value;
+      if (performance.now() > limit)
+        return yield* Effect.die(new Error(`waited 40 seconds for ${what}`));
+      yield* turn;
+      yield* Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
+    }
+  });
 export const observeOn =
   (ledger: Ledger["Service"]) =>
   <A, E, R>(name: string, read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>
@@ -249,6 +270,8 @@ export const setup = Effect.fnUntraced(function* (
     hold: "",
     dispatch: -1,
     awaitReview: false,
+    /** What a script's saved turn becomes before it is written, for a journal this build would not write. */
+    rewrite: (body: typeof success.Type): Schema.Json => body as Schema.Json,
     arrived: yield* Deferred.make<void>(),
     resume: yield* Deferred.make<void>(),
   };
@@ -260,8 +283,10 @@ export const setup = Effect.fnUntraced(function* (
   const remote = RemoteLedger.of({
     ...runner,
     append: (name, key, entry, options) => {
-      const save = runner.append(name, key, entry, options);
-      if (!name.startsWith("journal/task") || !Schema.is(success)(entry.body)) return save;
+      const { body } = entry;
+      if (!name.startsWith("journal/task") || !Schema.is(success)(body))
+        return runner.append(name, key, entry, options);
+      const save = runner.append(name, key, { ...entry, body: controls.rewrite(body) }, options);
       if (controls.hold === "before") return Effect.andThen(pause, save);
       if (controls.hold === "after") return Effect.tap(save, () => pause);
       return save;

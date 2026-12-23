@@ -17,6 +17,7 @@ import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import {
   answer,
+  asker,
   type Chain,
   check,
   formats,
@@ -723,6 +724,65 @@ it.effect.prop(
   depth,
 );
 
+// Plants: show the reason to every reader; put it in the public event; leave the program's folder in its name; say that a refused step was answered.
+it.effect.prop(
+  "E29 only the sender reads why a step that answers once was refused, at the prompt and in their own export",
+  { ...draws, waited: Schema.Literals([0, 400, 1_000, 60_000, 90_000, 120_000]) },
+  ({ waited, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const time = {
+        0: "",
+        400: " for 1 second",
+        1000: " for 1 second",
+        60000: " for 1 minute",
+        90000: " for 90 seconds",
+      };
+      const words = {
+        answer: "Your input answer was answered.",
+        denied: "look_up was refused: you may not do this here.",
+        invalid: "look_up was refused: the project could not use the values it was given.",
+        unavailable:
+          "look_up gave up: the project's record could not be reached" +
+          ({ ...time, 120000: " for 2 minutes" } as const)[waited] +
+          ". Start it again later.",
+        // Last, since the member who stops this job is told of the stop.
+        other: refused("other"),
+      };
+      const mine = yield* f.sender([f.guest]);
+      const reader = yield* f.reader([f.guest]);
+      const other = yield* f.reader([f.host]);
+      const expected: Item[] = [];
+      const others: unknown[] = [];
+      const room: unknown[] = [];
+      for (const [how, text] of Object.entries(words)) {
+        const to = yield* f.begin(f.room, asker);
+        const sent = yield* mine.send(to, how, "", {
+          _tag: "ask",
+          data: { how, ...(waited ? { waited } : {}) },
+        });
+        // Any other typed error leaves the job open, so it is stopped here.
+        const open = how === "other";
+        const row = yield* answer(f.ledger, to, open ? "step_err" : "step_ok", sent.entry);
+        expected.push(f.place(text, sent, row));
+        yield* f.end(to, open ? "stop" : "normal");
+        if (!open) others.push({ files: yield* other.files(), told: yield* other.told });
+        if (how !== "answer" && !open) room.push(Option.getOrThrow(yield* f.published(to)));
+      }
+      // The room's record, which a follow and an export read, is the same for each reason.
+      const bare = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } };
+      expect(room).toEqual(room.map(() => ({ events: [bare], outputs: {} })));
+      expect(room).toHaveLength(3);
+      for (const seen of others) expect(seen).toEqual(others[0]);
+      check(yield* reader.files(), expected);
+      const told = (yield* reader.told).map(({ text }) => text);
+      expect(told.filter((text) => /look_up|Your input/u.test(text))).toEqual(Object.values(words));
+      expect(JSON.stringify(others)).not.toMatch(/look_up|reached|refused/u);
+      expect(JSON.stringify(yield* reader.told)).not.toContain(secret);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "S7 ps never calls a job that was taken over ended, and never asks it for input",
   draws,
@@ -1231,3 +1291,53 @@ for (const [link, group] of Object.entries(links))
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plants: work the next step out from an idle step alone; let a pause or an owed life win over the hold.
+it.effect.prop(
+  "S7 ps calls a job that ran out of restarts exhausted until it ends or gets another life",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin(f.room, nameOf("worker"), "root");
+      const { send } = yield* f.sender([f.guest]);
+      const stream = "processes/" + to.name;
+      const facts = Effect.map(read(f.ledger, stream), (all) => all.map(versioned));
+      yield* send(to, "taken", "crash");
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, facts), {
+        until: (all) => all.some((r) => r.type === "ended"),
+        times: 5000,
+      });
+      const held = yield* facts;
+      const failed = json(held.findLast((r) => r.type === "started")!.body);
+      const add = Effect.fnUntraced(function* (type: string, body: Schema.JsonObject) {
+        const key = EntryId.make(type + ":by-hand");
+        yield* f.operator.runner.append(stream, key, { type, body: { _tag: type, ...body } });
+        return (yield* facts).at(-1)!;
+      });
+      const says = Effect.fnUntraced(function* (...rows: readonly Entry[]) {
+        const reader = yield* f.reader([f.guest], saved(f.ledger, stream, rows));
+        const [job] = yield* reader.jobs;
+        return [job?.state, job?.next];
+      });
+      expect(yield* says(...held)).toEqual(["exhausted", "wait"]);
+      const approval = { id: to.id, request: "row", next: "another" };
+      const owed = yield* add("owed", { pid: failed.pid!, approval });
+      expect(yield* says(...held, owed)).toEqual(["restarting", "wait"]);
+      // Only a job with a life may be paused, so it is paused now and read as it was before.
+      expect((yield* f.operator.control(to, "pause"))._tag).not.toBe("refused");
+      expect(yield* says(...held)).toEqual(["exhausted", "wait"]);
+      const started = held.findLast((r) => r.type === "started")!;
+      // Rows written by hand come after every real one.
+      let at = 1_000_000;
+      const after = (row: Entry) => ({ ...row, position: Position.make(++at) });
+      const next = after({ ...started, body: { ...failed, pid: "another" } });
+      expect(yield* says(...held, owed, next)).toEqual(["paused", "resume"]);
+      const fact = (type: string, body: Schema.JsonObject = {}) =>
+        after({ ...owed, type, body: { _tag: type, process: to.name, id: to.id, ...body } });
+      const stopping = fact("stopping", { operation: "stop" });
+      expect(yield* says(...held, stopping)).toEqual(["stopping", "wait"]);
+      expect(yield* says(...held, stopping, fact("closing"))).toEqual(["ended", "none"]);
+    }).pipe(Effect.scoped),
+  depth,
+);

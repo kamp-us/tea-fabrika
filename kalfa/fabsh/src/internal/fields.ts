@@ -1,3 +1,4 @@
+import { Program } from "@kalfa/program";
 import { Duration, Option, Predicate, Result, Schema, SchemaAST } from "effect";
 
 import { Value } from "../Syntax.ts";
@@ -6,9 +7,8 @@ import { once } from "./programs.ts";
 
 export type Field = Schema.Codec<unknown, unknown>;
 
-const Name = Schema.Struct({ name: Schema.NonEmptyString });
 const Selection = Schema.Struct({
-  ...Name.fields,
+  name: Schema.NonEmptyString,
   version: Schema.NonEmptyString,
   source: Schema.optionalKey(
     Schema.Struct({ room: Schema.NonEmptyString, registration: Schema.NonEmptyString }),
@@ -22,8 +22,6 @@ const StepData = Schema.Struct({
   ),
 });
 
-/** The name of an actor named with @ in a line. */
-export const ActorName = Schema.declare(Schema.is(Name), { identifier: "ActorName" });
 /** The name and version of the visible program selected for an argument. */
 export const ProgramSelection = Schema.declare(Schema.is(Selection), {
   identifier: "ProgramSelection",
@@ -55,7 +53,7 @@ const shapes = once((type: SchemaAST.AST): ReadonlySet<Shape> => {
     } else if (SchemaAST.isDeclaration(ast)) {
       if (ast.run === DurationSchema) shapes.add("duration");
       else if (ast.run === Step.ast.run) shapes.add("step");
-      else if (ast.run === ActorName.ast.run) shapes.add("actor");
+      else if (ast.run === Program.ActorName.ast.run) shapes.add("actor");
       else if (ast.run === ProgramSelection.ast.run) shapes.add("program");
     } else if (
       SchemaAST.isNumber(ast) ||
@@ -86,6 +84,28 @@ const duration = (text: string) => {
   const nanos = BigInt(match[1]) * (match[2] === "min" ? 60_000_000_000n : 1_000_000_000n);
   return Duration.nanos(nanos);
 };
+
+/** A value as a person writes it in a line: `30sec`, `5min`, a number or a text. */
+export function valueText(value: unknown): string {
+  if (Duration.isDuration(value)) {
+    const seconds = Duration.toMillis(value) / 1000;
+    if (!Number.isInteger(seconds)) return Duration.format(value);
+    return seconds > 0 && seconds % 60 === 0 ? seconds / 60 + "min" : seconds + "sec";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+const words: Record<Shape, string> = {
+  actor: "Actor",
+  program: "Program",
+  step: "Step",
+  duration: "Duration",
+  number: "Number",
+  text: "Text",
+};
+/** What a person writes for this argument, in a word, or none when no line can hold it. */
+export const typeText = (field: Field): string | undefined =>
+  [...shapesOf(field)].map((shape) => words[shape]).join(" or ") || undefined;
 
 export const badValue = (value: Value) =>
   fault("value-type", "The value does not fit the declared field.", value.range, {

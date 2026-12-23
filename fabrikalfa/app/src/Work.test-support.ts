@@ -169,7 +169,13 @@ export const operations = (
   const edit = Effect.fnUntraced(function* (local: string, change: Write) {
     if ("brief" in change || "assignee" in change) {
       const { assigning, input } = yield* prepare(local, change);
-      return yield* assigning.call(input);
+      const answer = yield* assigning.call(input);
+      if (answer._tag !== "assigned") return answer;
+      // The brief is the ticket as this change left it. The saved result has only its numbers.
+      const { brief, ...numbers } = answer;
+      const { ticket, revision, assignee } = brief;
+      expect({ _tag: "assigned", ticket, revision, assignee }).toEqual(numbers);
+      return numbers;
     }
     const send = request(local);
     const { unassigning } = yield* db.host

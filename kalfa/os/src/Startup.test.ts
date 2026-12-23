@@ -4,13 +4,25 @@ import { HumanId, ProjectId, Sender, Sheet } from "@kalfa/identity";
 import { type Entry, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Duration,
+  Effect,
+  FileSystem,
+  Logger,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
+import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
+import { assemble } from "./build-pack.ts";
 import { job as jobOf, line as command } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
 import { waitFor } from "./node.test-support.ts";
-import { version } from "./Pack.test-support.ts";
+import { native, source, version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import {
@@ -26,7 +38,7 @@ import {
   stamp,
   stop,
 } from "./Startup.test-support.ts";
-import { openStartup, StartupHost } from "./startup.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -161,7 +173,10 @@ it.effect.prop(
             (path === wrong ? "from /packs/fabrika/other use listener\n" : imports) + line("x"),
           ),
         );
-        expect(reports.at(-1)?.status).toBe("refused");
+        expect(reports.at(-1)).toMatchObject({
+          status: "refused",
+          reason: "The project may not start this program here.",
+        });
         denied.delete(path);
       }
       expect(calls).toHaveLength(0);
@@ -332,6 +347,7 @@ it.effect.prop(
       expect(yield* p.use(key("lastDenied"), two)).toMatchObject({
         _tag: "refused",
         name: changes,
+        reason: "The project may not start this program here.",
       });
       expect(calls).toHaveLength(2);
       denied.clear();
@@ -342,7 +358,10 @@ it.effect.prop(
       expect(yield* p.use(key("await"), [board])).toEqual({ _tag: "pending", name: board });
       state.root = true;
       denied.add("/etc/config");
-      expect((yield* p.use(key("unauthorized"), [board]))._tag).toBe("refused");
+      expect(yield* p.use(key("unauthorized"), [board])).toMatchObject({
+        _tag: "refused",
+        reason: "The project may not start this program here.",
+      });
       expect(calls).toHaveLength(2);
       denied.clear();
       expect((yield* p.use(key("await"), [board]))._tag).toBe("ready");
@@ -750,7 +769,11 @@ it.effect.prop(
       const prefix = "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\n";
       const missing = yield* p.deploy(file("missing", prefix + "summon relay as relay"));
       expect(missing.at(-1)).toMatchObject({ status: "refused" });
-      expect(missing.at(-1)).not.toMatchObject({ reason: "Startup denied." });
+      // The missing role is the reason, not a right the project lacks.
+      expect(missing.at(-1)?.reason).toContain('"provider"');
+      expect(missing.at(-1)).not.toMatchObject({
+        reason: "The project may not start this program here.",
+      });
       expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
       const wrong = yield* p.deploy(
         file(
@@ -971,5 +994,243 @@ it.effect.prop(
       for (const alias of ["alone", "mixed", "board"])
         expect(yield* read(ledger, "inbox/" + alias)).toEqual([]);
     }),
+  depth,
+);
+
+// D15. Plants: leave the check out; ask it of the project's own program too; ask it although the line gives a value; look for the program's name alone.
+it.effect.prop(
+  "D15 property: a start line whose `with` chooses a program with no accepted answer is refused before it starts, and takes that program's own answer once there is one",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, member, calls } = yield* lab(id, 0, "default");
+      const p = yield* open;
+      const urgent = "/packs/fabrika/tickets/providers/urgent";
+      const answer = (program: string, at: number, seconds: number, operation = "maxAge") => ({
+        program,
+        operation,
+        version: version(at),
+        answer: { _tag: "Millis", value: seconds * 1000 },
+        source: "project file" as const,
+      });
+      const source = [
+        "from . use config",
+        "from /packs/fabrika use land",
+        "from /packs/fabrika/tickets/providers use urgent",
+        "summon config as config",
+        "summon urgent as spare",
+        "summon land as plain",
+        "summon land --age 45sec with { config: @spare } as given",
+        "summon land with { config: @spare } as other",
+      ].join("\n");
+      const own = answer("/etc/config", 1, 300);
+      const why = "@spare has no accepted answer for maxAge, so --age cannot ask it. Supply --age.";
+      for (const [i, answers] of [
+        undefined,
+        [],
+        [own],
+        [own, answer(urgent, 4, 30)],
+        [own, answer(urgent, 3, 30, "minAge")],
+      ].entries()) {
+        const reports = yield* p.deploy({
+          ...file("none" + i, source),
+          ...(answers && { answers }),
+        });
+        // The project's own program is asked by the job itself, as without a `with`.
+        expect(reports.map((r) => r.status)).toEqual([
+          ...Array(4).fill(i ? "running" : "started"),
+          "refused",
+        ]);
+        expect(reports.at(-1)!.reason).toBe(why);
+      }
+      const seconds = 30 + id;
+      const last = [own, answer(urgent, 3, seconds)];
+      const reports = yield* p.deploy({
+        ...file("accepted", source),
+        answers: order ? last : last.toReversed(),
+      });
+      expect(reports.at(-1)!.status).toBe("started");
+      yield* member.append("inbox/other", key("wake-other"), {
+        type: "message",
+        body: { _tag: "@wake" },
+      });
+      const built = () => calls.filter((call) => Array.isArray(call) && call[0] === "build");
+      yield* until(Effect.sync(() => built().length === 1));
+      expect(built()).toEqual([["build", Duration.seconds(seconds)]]);
+      expect((yield* read(ledger, "os/defaults")).map((row) => row.body)).toMatchObject([
+        { request: { program: urgent, version: version(3) }, activation: "accepted" },
+      ]);
+    }),
+  depth,
+);
+
+// D14, D3 and D11 through a start file. Plants: take the answer or the id from the start's own `Choice.activation`; skip the check of a chosen program's
+// answer at the start.
+it.effect.prop(
+  "D14 property: a start line may leave a default out, and a job reserved under one activation and first asked after the next takes the next one's answer, source and id",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, member, calls, project } = yield* lab(id, 0, "default");
+      const p = yield* open;
+      const land = name("t7");
+      const answer = (seconds: number, source: "project file" | "start flag") => ({
+        program: "/etc/config",
+        operation: "maxAge",
+        version: version(1),
+        answer: { _tag: "Millis", value: seconds * 1000 },
+        source,
+      });
+      const lines = (...more: string[]) =>
+        [
+          "from . use config",
+          "from /packs/fabrika use land",
+          "from /packs/fabrika/tickets/providers use local",
+          "summon config as config",
+          "summon land as t7",
+          ...more,
+        ].join("\n");
+      const x = yield* p.deploy({ ...file("x", lines()), answers: [answer(10, "start flag")] });
+      expect(x.map((r) => r.status)).toEqual(["started", "started"]);
+      expect(x[1]!.actual).toMatchObject({ activation: "x", launch: { args: {} } });
+      const y = yield* p.deploy({
+        ...file(
+          "y",
+          lines(
+            "summon land --age 45sec as given",
+            "summon land --age 5mni as wrong",
+            "summon local as spare",
+            `summon land ${order ? "--age 45sec " : ""}with { config: @spare } as other`,
+          ),
+        ),
+        answers: [answer(20 + id, "project file")],
+      });
+      expect(y.map((r) => r.status)).toEqual([
+        "running",
+        "running",
+        "started",
+        "refused",
+        "started",
+        "refused",
+      ]);
+      // A program chosen with `with` must answer the default too, also when this line gives a value.
+      expect(y.at(-1)!.reason).toBe("@spare does not answer maxAge, so --age cannot ask for it.");
+      const built = () => calls.filter((call) => Array.isArray(call) && call[0] === "build");
+      const wake = (to: string) =>
+        member.append("inbox/" + to, key("wake-" + to), {
+          type: "message",
+          body: { _tag: "@wake" },
+        });
+      expect(yield* read(ledger, "os/defaults")).toEqual([]);
+      yield* wake(land);
+      yield* until(Effect.sync(() => built().length === 1));
+      expect(built()).toEqual([["build", Duration.seconds(20 + id)]]);
+      const rows = yield* read(ledger, "os/defaults");
+      const job = y[1]!.actual!;
+      expect(rows.map((row) => row.body)).toMatchObject([
+        {
+          request: {
+            from: { name: land, id: job.id, room: job.room },
+            to: { name: "config", id: y[0]!.actual!.id, room: "etc" },
+            program: "/etc/config",
+            version: version(1),
+            operation: "maxAge",
+          },
+          answer: { _tag: "Millis", value: (20 + id) * 1000 },
+          source: "project file",
+          activation: "y",
+        },
+      ]);
+      expect(rows[0]!.metadata).toMatchObject(stamp(project));
+      yield* wake("given");
+      yield* until(Effect.sync(() => built().length === 2));
+      expect(built()[1]).toEqual(["build", Duration.seconds(45)]);
+      expect(yield* read(ledger, "os/defaults")).toHaveLength(1);
+    }),
+  depth,
+);
+
+// M2 through a start file. Plant: take the interval from the latest start line, and the job runs.
+it.effect.prop(
+  "M2 property: a job is refused for the interval its running listener was started with, also when the start file now says a shorter one",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const told: string[] = [];
+      const logger = Logger.map(Logger.formatStructured, ({ message }) => {
+        told.push(Array.isArray(message) ? message.join(" ") : String(message));
+      });
+      const { open, member, calls, ledger } = yield* lab(id, 0, "default");
+      yield* Effect.gen(function* () {
+        const p = yield* open;
+        const lines = (every: string, ...more: string[]) =>
+          [
+            "from . use config",
+            "from /packs/fabrika use listener, follow",
+            line("r").replace("10sec", every),
+            ...more,
+          ].join("\n");
+        yield* p.deploy(file("slow", lines("60sec")));
+        const reports = yield* p.deploy(
+          file(
+            "fast",
+            lines("10sec", "summon follow --age 30sec with { provider: @changes } as job"),
+          ),
+        );
+        expect(reports.map((r) => r.status)).toEqual(["changed", "started"]);
+        yield* member.append("inbox/job", key("wake-job"), {
+          type: "message",
+          body: { _tag: "@wake" },
+        });
+        const job = ProcessLedger.streamOf(name("job"));
+        const over = () =>
+          Effect.map(read(ledger, job), (rows) => rows.some((row) => row.type === "released"));
+        const started = () => calls.some((call) => Array.isArray(call) && call[0] === "watcher");
+        yield* until(Effect.map(over(), (ended) => ended || started()));
+        expect(started()).toBe(false);
+        expect(told.filter((text) => text.includes("Step "))).toEqual([
+          "Step w needs watch from @provider checked every 30sec, but @provider checks no more often than every 1min. Give 1min or longer.",
+        ]);
+      }).pipe(Effect.provide(Logger.layer([logger])));
+    }),
+  depth,
+);
+
+// Plant: let a start with a launch change version, and this is red.
+it.effect.prop(
+  "D14 property: a script's job never changes version, so no version can bring an argument it was never asked for",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const registration = "/packs/fabrika/land";
+      const builds: NonNullable<StartupHost["Service"]["replacements"]>[number][] = [];
+      const { open, host } = yield* lab(id, 0, "default", false, { builds });
+      const land = host.installation.entries.get(registration)!;
+      const to = version(20);
+      // A later build of that name which is no script: only the job's own launch stands in its way.
+      const pack = yield* assemble("fabrika", [native("land", source("land", "land", []), to)]);
+      const restart = ProcessLedger.restartAfter([]);
+      const { entries } = yield* prepareStartup({
+        packs: [pack],
+        restart,
+        changes: [],
+        direct: [],
+      });
+      expect(entries.get(registration)!.source).toEqual(land.source);
+      builds.push(entries.get(registration)!);
+      const p = yield* open;
+      const lines = `from . use config
+from /packs/fabrika use land
+summon config as config
+summon land as t7`;
+      const [, job] = yield* p.deploy({ ...file("x", lines), answers: [] });
+      const start = job!.actual!;
+      expect(land.plan?.defaults.map(({ arg }) => arg)).toEqual(["age"]);
+      const change = { name: start.name, id: start.id, registration, from: start.version, to };
+      expect(yield* p.changeService({ request: key("change"), ...change })).toMatchObject({
+        _tag: "refused",
+        reason: "Service or replacement unavailable.",
+      });
+    }).pipe(Effect.provide(Digest.layerWebCrypto)),
   depth,
 );

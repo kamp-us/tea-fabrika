@@ -1,8 +1,11 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 
-import { NodeRuntime } from "@effect/platform-node";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Change, Device } from "@kalfa/identity";
 import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Console,
@@ -17,6 +20,9 @@ import {
   Stream,
 } from "effect";
 
+import { Approval } from "./AccessFile.ts";
+import { terminal, trust } from "./ApprovalWords.ts";
+import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
@@ -45,9 +51,12 @@ import {
   signed,
   submit,
 } from "./MiniMember.ts";
-import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
+import { passkeyCommand, passkeyLines, trustCommand } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
-import { attachPersonal } from "./Personal.ts";
+import { bin, setUp } from "./node.ts";
+import { attachPersonal, localHome } from "./Personal.ts";
+import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
+import { up as connect } from "./ProjectConnection.ts";
 import {
   access,
   type ConnectionFailed,
@@ -56,8 +65,11 @@ import {
   storage,
   strict,
 } from "./ProjectFile.ts";
+import * as words from "./ProjectLines.ts";
+import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
+import { runRoom } from "./RoomCommand.ts";
 import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
@@ -65,6 +77,7 @@ import { type Decision, keyOf } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { history, Installed, once } from "./Up.ts";
 
+const { lines } = words;
 const invalid = failed("file");
 const say = (state: string, fields: Schema.Json = {}) =>
   Console.log(JSON.stringify({ state, ...(typeof fields === "object" ? fields : {}) }));
@@ -106,11 +119,50 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
   for (const record of [invitation, answer, members]) yield* pin(ledger, record._tag, record);
   const sender = yield* submit(yield* membership(ledger), chain, device);
   const options = { hostname: intent.hostname, bind: intent.bind, port: intent.port };
-  return { sender, computer, first: members.computer, second: answer.computer, options };
+  const setup = yield* configured(folder, ledger).pipe(Effect.provide(NodeServices.layer));
+  return { sender, computer, first: members.computer, second: answer.computer, options, setup };
 }, Effect.scoped);
-const serve = Effect.fnUntraced(function* (importing: boolean) {
-  const { sender, computer, first, second, options } = yield* bootstrap(importing);
-  const { gateway, ledger } = yield* host(computer, sender, folder);
+/** Loads the project's programs, then makes its rooms and rights what the approved file says. Nothing has started yet. */
+const prepared = Effect.fnUntraced(function* (
+  { approved, place }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
+  sender: Effect.Success<ReturnType<typeof bootstrap>>["sender"],
+  computer: typeof Computer.cases.project.Type,
+  programs?: ProjectPrograms<ProjectPlace>,
+) {
+  if (!programs?.packs.length) return yield* new ProjectRefused({ reason: lines.noPrograms });
+  const loaded = yield* prepareProject(programs, {
+    restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+  });
+  // A prompt lists `help` and `deps` only when the project tree has them.
+  const installed = [...loaded.changes, ...bin.changes];
+  const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
+    Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
+  );
+  for (const room of access.changed) yield* say("room", { ...room });
+  if (access.waiting.length) yield* say("waiting", { people: access.waiting });
+  for (const row of access.idle) yield* say("idle", { ...row });
+  if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
+  for (const program of access.outdated) yield* say("outdated", { program });
+  return {
+    place: { ...place, project: computer.project, computer: computer.place },
+    prepared: loaded,
+    access,
+  };
+});
+const serve = Effect.fnUntraced(function* (
+  importing: boolean,
+  programs?: ProjectPrograms<ProjectPlace>,
+) {
+  const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
+  const start = setup && (yield* prepared(setup, sender, computer, programs));
+  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  if (setup && startup)
+    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
+      yield* say("program", {
+        ...(name ? { name } : {}),
+        ...report,
+        ...(actual ? { program: actual.program, version: actual.version, id: actual.id } : {}),
+      });
   const members = yield* membership(ledger);
   const old = yield* saved(ledger, "bindings");
   const earlier = Option.isSome(old)
@@ -133,7 +185,9 @@ const serve = Effect.fnUntraced(function* (importing: boolean) {
   const connection = yield* Option.isSome(prior) ? gateway.listen(named) : gateway.setup(named);
   yield* pin(ledger, "published", connection);
   yield* publish("connection", connection);
-  yield* say("ready", { role: "project" });
+  yield* say("ready", { role: words.computer });
+  if (limit(connection.ca, { ...connection, hostname: options.hostname }) === "none")
+    yield* Console.log(trust.oldHome);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "pair a.json b.json") {
@@ -325,6 +379,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const passkey = yield* passkeyLines(ledger, p);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
+      // An open question about trust takes the next line, whatever that would do otherwise.
+      if (passkey.asking()) return yield* Effect.asVoid(passkey.take(line));
       if (line === "offline" && worker) {
         yield* Fiber.interrupt(worker);
         yield* Scope.close(scope, Exit.void);
@@ -412,19 +468,54 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
 });
 
-export const runMini = (args: readonly string[]) => {
+/** Gives the project computer its start file and its settings, as they were approved. */
+const configureProject = Effect.fnUntraced(function* (approval: Approval) {
+  const { intent, ledger } = yield* profile().pipe(
+    Effect.mapError(
+      ({ reason }) =>
+        new ProjectRefused({ reason: reason === "access" ? lines.noComputer : lines.noHistory }),
+    ),
+  );
+  if (intent._tag !== "mini") return yield* new ProjectRefused({ reason: lines.noComputer });
+  return yield* configure(homedir(), folder, ledger, approval, Console.log).pipe(
+    Effect.provide(NodeServices.layer),
+  );
+});
+const readApproval = Schema.decodeUnknownOption(Approval);
+export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
+  const personal = !existsSync(folder) && existsSync(localHome());
+  if (args[0] === "up" && personal) return connect(args.slice(1));
+  const page = args[0] === "trust" ? trust : terminal;
+  if (((args[0] === "passkey" && args.length === 1) || page === trust) && personal) {
+    // This home holds only its computer's own key. The person's key is on the laptop they set up first.
+    console.log(page.noDevice);
+    process.exitCode = 1;
+    return;
+  }
+  if (args[0] === "program" && args[1] === "fabsh") return runRoom(args.slice(1), folder);
   process.umask(0o077);
   const program = Effect.gen(function* () {
+    const line = args.join(" ");
+    if (line.startsWith(words.configure)) {
+      const [revision, digest] = args.slice(-2);
+      const approval = readApproval({ revision, digest });
+      if (
+        Option.isNone(approval) ||
+        line !== [words.configure, ...Object.values(words.files), revision, digest].join(" ")
+      )
+        return yield* new ProjectRefused({ reason: lines.usage });
+      return yield* say("saved", { repository: yield* configureProject(approval.value) });
+    }
     if (args.some((arg) => /\s/u.test(arg))) return yield* invalid();
     const [command, action, host, bind, port] = args;
-    const line = args.join(" ");
     if (line === "up" || line === "up connection.json") return yield* up(!!action);
     if (
       line === "project serve" ||
       line === "project serve invitation.json answer.json members.json"
     )
-      return yield* serve(!!host);
+      return yield* serve(!!host, programs);
     if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);
+    if (line === "trust" || line === "trust stop") return yield* trustCommand(!!action);
     if (command === "project" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
     else if (line === "project invite project.json candidate.json") yield* prepare("invite");
@@ -435,7 +526,9 @@ export const runMini = (args: readonly string[]) => {
     yield* say("saved");
   }).pipe(
     Effect.scoped,
-    Effect.tapError(() => say("refused")),
+    Effect.tapError((error) =>
+      say("refused", Schema.is(ProjectRefused)(error) ? { reason: error.reason } : {}),
+    ),
   );
   NodeRuntime.runMain(program, { disableErrorReporting: true });
 };

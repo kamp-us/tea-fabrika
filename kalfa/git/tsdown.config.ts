@@ -23,6 +23,7 @@ export default defineConfig({
     Remote: "src/Remote.ts",
     Bundle: "src/Bundle.ts",
     Credentials: "src/Credentials.ts",
+    Worktree: "src/Worktree.ts",
     memory: "src/MemoryRepository.ts",
     process: "src/ProcessRepository.ts",
   },

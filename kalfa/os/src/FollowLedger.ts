@@ -1,5 +1,5 @@
 import { ProjectId, type Sender } from "@kalfa/identity";
-import { type RoomDoor } from "@kalfa/kernel";
+import { Directory, type RoomDoor } from "@kalfa/kernel";
 import { type Entry, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -11,7 +11,7 @@ import type { Rooms } from "./RoomFlow.ts";
 import { scriptStart } from "./Script.ts";
 import { childName, type Child } from "./ScriptRunner.ts";
 import { failure, keyOf } from "./Send.ts";
-import { rows, strict } from "./TreeLedger.ts";
+import { apply, rows, stream as tree, strict } from "./TreeLedger.ts";
 import { choiceOf, readChoice } from "./Versions.ts";
 
 const Point = Schema.Struct({
@@ -123,6 +123,39 @@ export const frozen = (facts: readonly Entry[], journal: readonly Entry[] = []) 
 });
 
 type Start = ProcessLedger.Starting;
+const { to, send } = ProcessLedger.Addressed.fields;
+const Asked = Schema.Struct({ flow: Schema.Struct({ to, send }) });
+
+/**
+ * The folder the program's path named when the job was asked for. A room's job was asked for by
+ * the accepted line its start names. Any other job was asked for by its start.
+ */
+function folderOf(
+  tx: Transaction,
+  data: readonly Entry[],
+  { parent, program }: Start,
+  { metadata, position }: Entry,
+) {
+  let through = position;
+  if (parent?.process.startsWith("rooms/")) {
+    const { flow } = Schema.decodeUnknownSync(Asked)(metadata.initiator);
+    const line = Option.getOrThrow(tx.get("os/sends", keyOf(flow.send)));
+    if (flow.to.id !== parent.id || line.position >= position) throw failure("unavailable");
+    through = line.position;
+  }
+  const view = new Directory();
+  for (const row of data) {
+    if (row.position > through) break;
+    if (row.stream === tree) Result.getOrThrow(apply(view, row));
+  }
+  let room = "root";
+  for (const part of program.slice(1).split("/").slice(0, -1)) {
+    const item = view.rooms.get(room)?.entries.get(part);
+    if (item?.kind !== "room") return;
+    room = item.id;
+  }
+  return room;
+}
 type Binding = {
   owner: Start;
   choice: Child["choice"];
@@ -133,20 +166,13 @@ type Binding = {
   version: string;
 };
 
-export function capture(
+/** The rooms this reader may read now, each with the start of the access that holds. */
+function permission(
   tx: Transaction,
   gate: RoomDoor["Service"],
   senders: Arrays.NonEmptyReadonlyArray<Sender>,
-  scope: Pick<typeof Scope.Type, "project" | "place" | "readers">,
-  name: typeof Process.Name.Type,
-  target: typeof Process.Id.Type,
-  executable: Rooms["executable"] | undefined,
-  previous?: Boundary,
-  replay?: Pick<Boundary, "sources">,
-  /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
-  launched?: { readonly rooms: readonly string[]; readonly choice: () => Child["choice"] },
+  { project, place, readers }: Pick<typeof Scope.Type, "project" | "place" | "readers">,
 ) {
-  const { project, place, readers } = scope;
   const state = Result.getOrThrow(access(tx, project, senders));
   const permissions = new Map<string, Read>();
   const permitted = (room: string) => {
@@ -165,7 +191,40 @@ export function capture(
     permissions.set(room, current);
     return current;
   };
+  const holds = ({ sources: [job] }: Pick<Boundary, "sources">) =>
+    job.reads.every((read) => Equal.equals(permitted(read.room), read));
+  return { state, permitted, holds };
+}
+/** Whether this reader may read every one of these rooms now. */
+export const permits = (rooms: readonly string[], ...reader: Parameters<typeof permission>) => {
+  const { permitted } = permission(...reader);
+  return rooms.every((room) => !!permitted(room));
+};
+/** Whether the access behind a saved place still holds. */
+export const holds = (from: Boundary, ...reader: Parameters<typeof permission>) =>
+  permission(...reader).holds(from);
+
+export function capture(
+  tx: Transaction,
+  gate: RoomDoor["Service"],
+  senders: Arrays.NonEmptyReadonlyArray<Sender>,
+  scope: Pick<typeof Scope.Type, "project" | "place" | "readers">,
+  name: typeof Process.Name.Type,
+  target: typeof Process.Id.Type,
+  executable: Rooms["executable"] | undefined,
+  previous?: Boundary,
+  replay?: Pick<Boundary, "sources">,
+  /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
+  launched?: { readonly rooms: readonly string[]; readonly choice: () => Child["choice"] },
+  /** Called once this reader is known to be allowed the job, by its own records. What fails before it must stay unsaid. */
+  allowed?: () => void,
+) {
+  const { place } = scope;
+  const reader = permission(tx, gate, senders, scope);
+  const { state, permitted } = reader;
   const root = previous ?? replay;
+  // A hole in a job's records is said only to a reader who may still know of the job.
+  if (root && !reader.holds(root)) throw new Revoked();
   const seen = new Set<string>();
   const sources: Source[] = [];
   const gaps: Gap[] = [];
@@ -213,13 +272,8 @@ export function capture(
       // A native program has no script launch.
       let direct: Read | undefined;
       if (!binding && !launch && start.program.startsWith("/")) {
-        let room = "root";
-        for (const part of start.program.slice(1).split("/").slice(0, -1)) {
-          const item = state.view.rooms.get(room)?.entries.get(part);
-          if (item?.kind !== "room") throw new Revoked();
-          room = item.id;
-        }
-        direct = permitted(room);
+        const folder = folderOf(tx, state.data, start, facts[revision - 1]!);
+        direct = folder === undefined ? undefined : permitted(folder);
         if (!direct) throw new Revoked();
       }
       if (selection && !source) {
@@ -251,6 +305,7 @@ export function capture(
       const bound = saved?.find((s) => s.id === id);
       if (!binding && root && !Equal.equals(root.sources[0].reads, reads)) throw new Revoked();
       if (replay && (!bound || !Equal.equals(bound.reads, reads))) continue;
+      if (!binding) allowed?.();
       if (!program && !missing) throw failure("unavailable");
       const script = program && scriptStart(program);
       // The saved launch must still agree with its choice when no code can say so.

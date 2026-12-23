@@ -49,6 +49,10 @@
       "imports": [],
       "pure": false
     },
+    "kalfa-container": {
+      "imports": [],
+      "pure": false
+    },
     "kalfa-github": {
       "imports": ["kalfa-config"],
       "pure": false
@@ -72,6 +76,10 @@
     "fabrika-pack": {
       "imports": ["kalfa-program", "kalfa-quality"],
       "pure": true
+    },
+    "project-etc": {
+      "imports": ["kalfa-config", "kalfa-fabsh", "kalfa-os", "kalfa-program", "kalfa-quality"],
+      "pure": false
     },
     "kalfa-fabsh": {
       "imports": ["kalfa-program", "kalfa-quality"],
@@ -150,6 +158,7 @@
     }
   },
   "libraries": {
+    ".kalfa/etc": "project-etc",
     ".kalfa/packs/fabrika": "fabrika-pack",
     "kalfa/config": "kalfa-config",
     "kalfa/design": "kalfa-design",
@@ -160,6 +169,7 @@
     "kalfa/diagnostics": "kalfa-diagnostics",
     "kalfa/cli": "kalfa-cli",
     "kalfa/git": "kalfa-git",
+    "kalfa/container": "kalfa-container",
     "kalfa/github": "kalfa-github",
     "kalfa/secrets": "kalfa-secrets",
     "kalfa/codehost": "kalfa-codehost",
@@ -177,7 +187,7 @@
     "kalfa/kernel": "kalfa-kernel",
     "kalfa/os": "kalfa-os"
   },
-  "libraryRoots": ["fabrikalfa", "kalfa", ".kalfa/packs"],
+  "libraryRoots": ["fabrikalfa", "kalfa", ".kalfa", ".kalfa/packs"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
   "configFiles": [
     "vitest.config.ts",

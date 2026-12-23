@@ -45,3 +45,8 @@ prompt = "The retro format in the `retro` skill: one file per session worth lear
 # is settled. To see them, run with `--search.left-out '[]'`.
 [search]
 left-out = ["docs/plan/", ".kalfa/quests/"]
+
+# What this project's `@config` answers. A job reads it once, at its start, so a change reaches only later jobs.
+[delivery]
+# How old the last successful review check may be. A start may give its own value.
+review-max-age = "5 minutes"

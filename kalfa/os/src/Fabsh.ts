@@ -16,6 +16,7 @@ import {
   type ControlFailed,
   type TreeRefused,
 } from "@kalfa/kernel";
+import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -23,12 +24,14 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import type { Binding as JobBinding } from "./Confirmation.ts";
+import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { JobQuery, Picked } from "./RoutingLedger.ts";
 import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
@@ -36,6 +39,7 @@ import { SendFailed } from "./Send.ts";
 import type { Notice } from "./SendResult.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
+import type { Requests } from "./Waiting.ts";
 
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
@@ -48,7 +52,7 @@ type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "followJobs" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -68,6 +72,7 @@ export interface Fabsh {
     readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     readonly starts?: ReadStarts;
+    readonly requests?: Requests;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -76,6 +81,8 @@ export interface Fabsh {
     ) => Effect.Effect<Effect.Success<ReturnType<LineHost["Service"]["prepare"]>>>;
     admit: (id: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
   };
+  /** The launches that wait on this computer. They can be read and canceled with no connection. */
+  readonly requests?: Requests;
   readonly home?: string;
   readonly profile?: readonly {
     readonly base: string;
@@ -131,6 +138,22 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
+/** A project process that a script needs and cannot count on: the start file has no line for it, or another process has its name. */
+export const Lacking = Schema.Struct({
+  name: Process.Name,
+  why: Schema.Literals(["no-line", "name-taken"]),
+});
+export const sentence = ({ name, why }: typeof Lacking.Type) =>
+  why === "no-line"
+    ? `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`
+    : `A different process holds @${name}.`;
+/** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
+export const lacks = (lacking: typeof Lacking.Type, range: Range): Reply => ({
+  _tag: "refused",
+  fault: { ...faultOf(lacking.why, range, sentence(lacking)), expected: lacking.name },
+});
+export const lackingOf = ({ code, expected }: Fault) =>
+  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -259,6 +282,11 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
+  /** Read something for the sender of this work, once they may do it. */
+  readonly look?: <A>(
+    work: Work,
+    read: (tx: Transaction) => A,
+  ) => Effect.Effect<A, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
@@ -270,6 +298,33 @@ interface Admission {
 }
 
 export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
+  /** The process that holds a name in a room now. One that its asker may neither read nor use is no such name to them. */
+  const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
+    if (admission.rooms) {
+      const saved = yield* admission.rooms.local(read.room, name);
+      if (saved) return saved;
+    }
+    const local = options.local?.(read.room, name);
+    if (local && local.to.room !== read.room) return;
+    const binding = local ?? options.top?.(name);
+    if (!binding) return;
+    if (admission.rooms && !(yield* admission.rooms.publicActor(binding.to))) return;
+    if (binding.to.room === read.room) return binding;
+    for (const action of ["read", "use"] as const) {
+      const may = yield* Effect.result(tree.check(binding.to.room, action));
+      if (Result.isSuccess(may)) return binding;
+      if (may.failure.reason === "unavailable") return yield* may.failure;
+    }
+    return;
+  });
+  /** The job that a pause or resume of this name means, as stop finds it: also one that the start file started. */
+  const jobAt = Effect.fnUntraced(function* (read: Read, name: string) {
+    const actor = yield* actorAt(read, name);
+    return (
+      actor?.to ??
+      (yield* admission.rooms?.named(read.room, Process.Name.make(name)) ?? Effect.undefined)
+    );
+  });
   const host = Effect.fnUntraced(function* (path: string) {
     const proof = yield* Effect.context<SendDoor>();
     const issuer = Process.Id.make(SecureRandom.uuidV4Unsafe());
@@ -286,18 +341,6 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     let pinned = pin ? yield* pin : undefined;
     const replies = new Set<Program.DeliveryId>();
     const starts = promptStarts();
-    const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
-      if (admission.rooms) {
-        const saved = yield* admission.rooms.local(read.room, name);
-        if (saved) return saved;
-      }
-      const local = options.local?.(read.room, name);
-      if (local && local.to.room !== read.room) return;
-      const binding = local ?? options.top?.(name);
-      if (admission.rooms && binding && !(yield* admission.rooms.publicActor(binding.to))) return;
-      return binding;
-    });
-
     const imports = new Map<string, { id: Program.DeliveryId; room: string | undefined }>();
     const attempted = new Set<Program.DeliveryId>();
     const display = Effect.gen(function* () {
@@ -308,7 +351,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
-      const { membership, change, page } = posts;
+      const { membership, change, page, followJobs } = posts;
       const unread = posts.unread?.(pin);
       return {
         pin,
@@ -317,6 +360,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ? {
               inspect: (job?: string) =>
                 inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
+        ...(followJobs
+          ? {
+              followJobs: (query: Omit<JobQuery, "read">) =>
+                check(followJobs({ ...query, read: pin })),
             }
           : {}),
         ...(privateView
@@ -385,6 +434,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               },
             }
           : {}),
+        ...(requests
+          ? {
+              waiting: Effect.gen(function* () {
+                for (const { send, checked } of yield* requests.sent(issuer))
+                  starts.remember(options.remote?.starts, send, checked);
+                return yield* requests.lines(path, pin, issuer);
+              }),
+            }
+          : {}),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
@@ -427,13 +485,28 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     const personal = admission.personal?.();
     const uncertain = new Set<Program.DeliveryId>();
     const waiting = new Map<Program.DeliveryId, Work>();
+    const requests = options.requests ?? options.remote?.requests;
+    const picked = new Map<Program.DeliveryId, readonly Picked[]>();
+    const pick = (line: Submission, chosen: Iterable<typeof Evidence.Type>) =>
+      picked.set(
+        line.id,
+        Array.from(chosen, ({ source: { registration, room, version } }) => ({
+          registration,
+          room,
+          version,
+        })),
+      );
     /** The refusal of a value over the limit. A sender whose use of the room was refused hears that, and not the size. */
     const heavy = Effect.fnUntraced(function* (value: Schema.Json, range: Range) {
       const large = oversize(value, admission.limit);
       if (large === undefined) return;
-      const use = yield* Effect.result(
-        Effect.flatMap(Effect.fromResult(opened), ({ read }) => tree.check(read.room, "use")),
-      );
+      // A connected computer does not hold the project's rooms. What it knows is whether the project let it read this one.
+      const use =
+        options.remote && pinned
+          ? Result.map(pinned, () => undefined)
+          : yield* Effect.result(
+              Effect.flatMap(Effect.fromResult(opened), ({ read }) => tree.check(read.room, "use")),
+            );
       return Result.isFailure(use) && use.failure.reason !== "unavailable"
         ? trouble(use.failure, range)
         : refuse("too-large", range, large);
@@ -443,6 +516,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         if (node?._tag === "post") return refuse("invalid", node.range);
         const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
         if (large) return large;
+        // A host that answers controls itself keeps doing so.
+        if (node?._tag === "cancel" && requests && !options.control)
+          return yield* requests.cancel(node.request.text, node.range);
         if (
           personal &&
           node &&
@@ -457,17 +533,25 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (!("line" in prepared)) return prepared;
           line = prepared.line;
         }
+        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
+        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
+        if (joined && options.remote && (node?._tag === "input" || node?._tag === "edge")) {
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          // A connection names no program, and where this prompt's imports came from stays on this laptop.
+          const sent = node._tag === "edge" ? { ...line, choices: [] } : line;
+          return yield* options.remote.prepare(issuer, path, sent);
+        }
+        if (joined && options.remote && node?._tag === "control") {
+          if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          return yield* options.remote.prepare(issuer, path, line, pinned.success);
+        }
         if (node?._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
           uncertain.add(line.id);
         }
         const final =
           node?._tag === "control" && (node.action === "stop" || node.action === "kill");
-        if (final && options.remote && !/^\/users\/[^/]+\/computers\//u.test(path)) {
-          if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
-          yield* admission.open.pipe(Effect.provideContext(proof));
-          return yield* options.remote.prepare(issuer, path, line, pinned.success);
-        }
         const program = node?._tag === "start" ? node.program.text : undefined;
         const source =
           node?._tag === "imports"
@@ -487,7 +571,14 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                   ? node.names.some((n) => n.text === c.name)
                   : c.name === program,
               );
-          return yield* options.remote.prepare(issuer, path, { ...line, choices: selected });
+          if (pin && pinned?._tag === "Failure" && pinned.failure.reason === "unavailable")
+            pinned = yield* pin;
+          return yield* options.remote.prepare(
+            issuer,
+            path,
+            { ...line, choices: selected },
+            pinned && Result.getOrUndefined(pinned),
+          );
         }
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
           opened = yield* enter;
@@ -499,20 +590,21 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const { select, checked, programs } = selection(options, tree, path, line);
         if (node._tag === "imports") {
           for (const name of node.names) yield* select(name.text, name.range);
+          pick(line, programs.values());
           return { _tag: "local" } as const;
         }
         const lookup = (name: string) => actorAt(read, name);
         if (node._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (!admission.control) return refuse("unsupported", node.range);
-          const binding = yield* lookup(node.actor.text);
+          const to = yield* jobAt(read, node.actor.text);
           uncertain.delete(line.id);
-          if (!binding) return refuse("unknown-actor", node.range);
+          if (!to) return refuse("unknown-actor", node.range);
           const request = yield* Schema.decodeUnknownEffect(
             Control,
             strict,
           )({
             _tag: "control",
-            ask: { _tag: node.action, local: line.id, name: node.actor.text, to: binding.to },
+            ask: { _tag: node.action, local: line.id, name: node.actor.text, to },
             source: line.source,
             entry: line.entry,
             range: node.range,
@@ -577,6 +669,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         }
         let message: Schema.Json;
         let to: To | undefined;
+        /** Why a program this line's `with` chose has no answer for a default the line leaves out. */
+        let unanswerable: ((tx: Transaction) => Fault | undefined) | undefined;
         if (call._tag === "input" && actor) {
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
@@ -595,6 +689,46 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
             const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
             if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
+            const line = node._tag === "summon" ? node.start : node;
+            if (script && "bindings" in line && line.bindings) {
+              const { args } = call.start;
+              const pairs = line.bindings;
+              unanswerable = (tx) => {
+                for (const { field, value } of pairs) {
+                  const { text } = value;
+                  const why = unaccepted(
+                    tx,
+                    script.contract.uses,
+                    args,
+                    field.text,
+                    text,
+                    endpoints.get(text)!,
+                  );
+                  if (why) return faultOf("binding", value.range, why);
+                }
+                return undefined;
+              };
+            }
+            // A role nobody fills is the project's process of that name, so the start file must have a line for it.
+            const roles = (script?.contract.uses ?? []).flatMap((use) =>
+              use.choice._tag !== "outstanding" ||
+              "need" in use ||
+              lent.some(({ role }) => role === use.role)
+                ? []
+                : [Process.Name.make(use.role)],
+            );
+            const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
+            if (lacking) {
+              yield* tree.check(read.room, "use");
+              // Only a person who may read the room of that process hears that it has the name.
+              const seen =
+                lacking.lacking.why === "no-line" ||
+                (lacking.room !== undefined &&
+                  Result.isSuccess(yield* Effect.result(tree.check(lacking.room, "read"))));
+              return seen
+                ? lacks(lacking.lacking, node.range)
+                : refuse("unknown-actor", node.range);
+            }
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,
@@ -632,12 +766,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           })),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
+        if (unanswerable && admission.look) {
+          const fault = yield* admission
+            .look(work, unanswerable)
+            .pipe(Effect.provideContext(proof));
+          if (fault) return { _tag: "refused", fault } as const;
+        }
         if (shared && admission.resolve) {
           const before = waiting.get(line.id);
           if (before && !Equal.equals(before, work))
             return { _tag: "confirmationRequired" } as const;
 
           waiting.set(line.id, work);
+          pick(line, selections);
           const selected = yield* admission.resolve(work).pipe(Effect.provideContext(proof));
           if (selected === "required") return { _tag: "confirmationRequired" } as const;
           to = selected;
@@ -747,7 +888,14 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         );
       },
     });
-    return { ...service, display, exportHistory, canExport: !!posts?.exportRoom };
+    return {
+      ...service,
+      display,
+      exportHistory,
+      canExport: !!posts?.exportRoom,
+      /** The exact programs an import or a waiting launch stood for. */
+      picked: (id: Program.DeliveryId) => picked.get(id),
+    };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const service = yield* host(path);
@@ -783,16 +931,20 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         Effect.flatMap((reply) =>
           reply._tag === "accepted" || reply._tag === "local" || reply._tag === "ended"
             ? Effect.void
-            : reply._tag === "confirmationRequired" && reply.question
-              ? Console.log([...reply.question.details, reply.question.line].join("\n")).pipe(
-                  Effect.andThen(Effect.fail(reply)),
-                )
-              : Effect.fail(reply),
+            : reply._tag === "canceled"
+              ? Console.log(reply.text)
+              : reply._tag === "pending" && reply.request
+                ? Effect.andThen(Console.log(reply.request.text), Effect.fail(reply))
+                : reply._tag === "confirmationRequired" && reply.question
+                  ? Console.log([...reply.question.details, reply.question.line].join("\n")).pipe(
+                      Effect.andThen(Effect.fail(reply)),
+                    )
+                  : Effect.fail(reply),
         ),
       ),
   );
   const command = Command.make("program").pipe(
     Command.withSubcommands([Command.make("fabsh").pipe(Command.withSubcommands([run]))]),
   );
-  return { prompt, exec, command, host };
+  return { prompt, exec, command, host, jobAt };
 }
