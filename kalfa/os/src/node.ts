@@ -329,7 +329,6 @@ export interface ProjectHost {
   readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
-  readonly bindMention: ReturnType<typeof commands>["bindMention"];
   /** The most bytes one message may hold as saved. */
   readonly messageBytes?: number;
   /** The repository and the programs' rights in the project's approved file. No program is told them. */
@@ -617,7 +616,6 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     scripts,
     bind,
-    bindMention,
     wake,
   } = commands(
     runner,
@@ -654,7 +652,6 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     root,
     ledger,
     bind,
-    bindMention,
     wake,
     publish: publisher(runner, computer),
     queue: queuer(runner, computer, limited.messageBytes),

@@ -54,7 +54,6 @@ import type { Rooming } from "./RoomTurn.ts";
 import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
-import { book } from "./TurnRows.ts";
 import { watcher } from "./Watcher.ts";
 import { isMention, stamped } from "./Writers.ts";
 
@@ -1321,37 +1320,6 @@ export function commands(
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
   /**
-   * The same for the turn of a mention, by its reference. No send is saved for one: the post put it in the agent's inbox. The answer goes in
-   * the agent's own name, since whoever mentioned it may have no place in the agent's room.
-   */
-  const bindMention = Effect.fnUntraced(
-    function* (reference: string) {
-      const asked = yield* ledger
-        .transaction((tx) => Result.map(book(tx), ({ all }) => all.get(reference)?.asked))
-        .pipe(
-          Effect.mapError(unavailable),
-          Effect.flatMap(Effect.fromResult),
-          Effect.mapError(unavailable),
-        );
-      if (asked?._tag !== "mention" || asked.project !== project || asked.computer !== home)
-        return yield* failure("denied");
-      const { name, id, room } = asked.step;
-      const chain = [asked.agent] as const;
-      yield* ledger
-        .transaction((tx) => mayUse(tx, computer, room, chain))
-        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
-      const door = SendDoor.bound(project, home, chain);
-      const to = { name, id, computer: home, room };
-      return {
-        answer: (token: string, message: Schema.Json) =>
-          execute(id, to, token, message, door, chain, false, undefined, false, "answer").pipe(
-            Effect.map((outcome) => outcome._tag === "accepted"),
-          ),
-      };
-    },
-    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
-  );
-  /**
    * Tells the process that got this request that its host has news, in the name of the people behind the request. The message holds nothing, so
    * whoever is woken asks its host. One is under way at a time for each request. One that is over leaves its place to the next, however it
    * ended, so a host that asks again for as long as it has news is heard in the end. It fails as `bind` does.
@@ -1455,7 +1423,6 @@ export function commands(
     observer,
     scripts: { ...scripts, offer, attend },
     bind,
-    bindMention,
     wake: wakeFor,
     prepare,
     notices,

@@ -46,7 +46,7 @@ type MayUse = Parameters<typeof Mac.projectSide>[0]["mayUse"];
 
 export const agentsHost = Effect.fnUntraced(function* (
   { folder, project }: { readonly folder: string; readonly project: ProjectId },
-  host: Pick<ListedHost, "ledger" | "turns" | "bind" | "bindMention" | "agents" | "opened">,
+  host: Pick<ListedHost, "ledger" | "turns" | "bind" | "agents" | "opened">,
   {
     files,
     version,
@@ -140,20 +140,16 @@ export const agentsHost = Effect.fnUntraced(function* (
     receipt,
     message,
   }: Parameters<Parameters<typeof serveProject>[0]["send"]>[0]) {
-    const { delivery, reference, outcome, start, token, work } = receipt;
+    const { delivery, reference, outcome, token, work } = receipt;
     // An answer starts the agent's next step, so it waits until the whole project is open.
     yield* host.opened;
     const summoned = yield* (yield* Fiber.join(running)).summoned({ agent: work.agent });
     // Only an agent that is gone for good never takes its answer.
     if (Option.isNone(summoned) || summoned.value.life === "over") return false;
     const step = { _tag: outcome === "set" ? "config" : "prompt", data: { reference } };
-    const session = Option.getOrUndefined(yield* unread(on(files.of({ start, work }))));
-    const { answer } =
-      session?._tag === "bare-session"
-        ? yield* host.bindMention(reference)
-        : yield* host
-            .bind("agent", version, delivery, step)
-            .pipe(Effect.provideService(ProcessLedger.Recipient, summoned.value.started.id));
+    const { answer } = yield* host
+      .bind("agent", version, delivery, step)
+      .pipe(Effect.provideService(ProcessLedger.Recipient, summoned.value.started.id));
     const data = yield* Schema.encodeUnknownEffect(answered)(message);
     if (yield* answer(token.id, data)) return true;
     return yield* later("the agent did not take its answer");
