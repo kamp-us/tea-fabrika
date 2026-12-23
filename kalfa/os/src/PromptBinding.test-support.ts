@@ -211,11 +211,15 @@ export const lab = Effect.fnUntraced(function* (
     live = yield* open;
   });
   let count = 0;
-  /** A running service that the start file started, as the prompt's host offers it under a name. */
+  /**
+   * A running service that the start file started, as the prompt's host offers it under a name. With another `parent`,
+   * the history holds no start of the process above it, so it cannot say who started it.
+   */
   const serve = Effect.fnUntraced(function* (
     name: string,
     kind: keyof typeof kinds = "listener",
     room = "public",
+    parent = top,
   ) {
     const { program, declaration, version } = kinds[kind];
     const child = {
@@ -228,7 +232,7 @@ export const lab = Effect.fnUntraced(function* (
     const caller = { name: "root", pid: Process.Pid.make("root") };
     const answer = started(
       yield* live.registry
-        .start(child, { root: top, caller, id: name + count++ })
+        .start(child, { root: parent, caller, id: name + count++ })
         .pipe(Effect.provideService(LineClaim, ProcessLedger.streamOf(child.name))),
     );
     const to = { name: child.name, id: answer.id!, room, computer: f.computer };

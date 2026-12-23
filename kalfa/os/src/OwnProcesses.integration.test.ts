@@ -48,7 +48,7 @@ import { lab as binding, line as withLine } from "./PromptBinding.test-support.t
 import { decisions, programFor } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
 import { childName } from "./ScriptRunner.ts";
-import { read } from "./Send.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
 import { refusals, type ScriptHost } from "./Send.ts";
 import { prepareStartup } from "./StartFile.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
@@ -1007,6 +1007,30 @@ it.effect.prop(
       for (const room of [undefined, "packs", "etc"]) expect(yield* may(room), room).toBe(true);
       // The answer is one that can be no.
       expect(yield* may("bin")).toBe(false);
+    }).pipe(Effect.scoped),
+  { arbitrary: depth.arbitrary },
+);
+
+it.effect.prop(
+  "P19 property: a job in /packs whose saved starts cannot say who started it asks its sender the right to start there",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* binding(draw);
+      const known = yield* f.serve("known" + draw.word, "listener", "packs");
+      // The same start, under a process above it that no saved start names.
+      const lost = yield* f.serve("lost" + draw.word, "listener", "packs", id());
+      expect(yield* f.asked(known.to)).toBe("goes on");
+      // The member's message as it was saved.
+      const sent = yield* read(f.ledger, InboxLedger.streamOf(known.to.name));
+      const { metadata } = sent.at(-1)!;
+      const guard = guardFor(f.ledger, { project: f.project, place: f.computer }, f.root);
+      const may = ({ to }: typeof known) =>
+        f.ledger.transaction((tx) => guard.allowed(tx, to, metadata));
+      expect(yield* may(known), "started by the start file").toBe(true);
+      expect(yield* may(lost), "cannot say").toBe(false);
+      yield* f.use("packs");
+      expect(yield* may(lost), "cannot say, with the right to start").toBe(true);
     }).pipe(Effect.scoped),
   { arbitrary: depth.arbitrary },
 );
