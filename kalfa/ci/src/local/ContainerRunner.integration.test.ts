@@ -155,10 +155,16 @@ const scene = Effect.fnUntraced(function* ({
     );
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      for (const { id } of yield* containers) yield* by("delete", "--force", id);
+      // Each by itself: a host that was just killed may have had one of them removed already.
+      for (const { id } of yield* containers)
+        yield* Effect.ignoreCause(by("delete", "--force", id));
       for (const kind of ["volume", "network"] as const)
-        for (const { id } of yield* left(kind)) yield* by(kind, "delete", id);
+        for (const { id } of yield* left(kind)) yield* Effect.ignoreCause(by(kind, "delete", id));
     }).pipe(Effect.ignoreCause),
+  );
+  /** Whether the host took everything away. It does so one after the other: the container, its volume, its network. */
+  const cleaned = Effect.map(Effect.all([containers, left("volume"), left("network")]), (all) =>
+    all.every((found) => found.length === 0),
   );
 
   const database = yield* Effect.acquireRelease(
@@ -192,7 +198,7 @@ const scene = Effect.fnUntraced(function* ({
           ),
       }),
     );
-  return { host, containers, left, database, until, on, read };
+  return { host, containers, cleaned, database, until, on, read };
 });
 
 it.live.runIf(able)(
@@ -217,7 +223,7 @@ it.live.runIf(able)(
       expect(commit("second")).not.toBe(first);
       writeFileSync(join(repo, "folder/plain"), "not committed\n");
 
-      const { host, containers, left, until, on, read } = yield* scene({
+      const { host, containers, cleaned, until, on, read } = yield* scene({
         root,
         repo,
         commit: first,
@@ -409,11 +415,7 @@ it.live.runIf(able)(
         "the cancel",
         Effect.map(Effect.orDie(read(lost)), ({ state }) => state._tag === "HostCanceled"),
       );
-      yield* until(
-        "the end of every container",
-        Effect.map(containers, (all) => all.length === 0),
-      );
-      expect([yield* left("volume"), yield* left("network")]).toEqual([[], []]);
+      yield* until("the end of every container, volume and network", cleaned);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   120_000,
 );
@@ -443,7 +445,7 @@ it.live.runIf(able)(
             const place = join(root, cut);
             mkdirSync(place);
             const waits = cut === "job over";
-            const { host, containers, left, database, until, on, read } = yield* scene({
+            const { host, containers, cleaned, database, until, on, read } = yield* scene({
               root: place,
               repo,
               commit: first,
@@ -545,11 +547,7 @@ it.live.runIf(able)(
               expect(log, `${cut}: in the container of its start`).toBe(
                 `1 ${Option.getOrThrow(where).stdout}`,
               );
-            yield* until(
-              "the end of the container",
-              Effect.map(containers, (all) => all.length === 0),
-            );
-            expect([yield* left("volume"), yield* left("network")], cut).toEqual([[], []]);
+            yield* until("the end of the container, its volume and its network", cleaned);
           }).pipe(Effect.scoped),
         { concurrency: "unbounded", discard: true },
       );

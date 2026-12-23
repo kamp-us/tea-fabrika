@@ -30,7 +30,10 @@ const Receipt = {
 };
 const Reply = Schema.TaggedUnion({
   local: {},
-  /** A launch that waited and was canceled before it left. */
+  /**
+   * The line did what it could here and sent nothing, and this is what its sender reads: a launch that waited was canceled before it left,
+   * or `disconnect` alone says what is connected. It is no refusal. Each line of the text is a row of its own.
+   */
   canceled: Said.fields,
   accepted: {
     stream: Schema.String,

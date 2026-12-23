@@ -639,7 +639,7 @@ it.live.prop(
 );
 
 it.live.prop(
-  "P4 property: nobody starts a job or makes a connection in /etc or /packs, at a prompt or through the start door, and the same start in /public runs",
+  "P4 property: nobody starts a job, makes a connection or removes one in /etc or /packs, at a prompt or through the start door, and the same start in /public runs",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -675,6 +675,13 @@ it.live.prop(
             expect(yield* say("@t7: progress -> @after.verify"), `${who} ${path}`).toMatchObject(
               denied,
             );
+            // What is connected here is read by whoever could change it, so the word alone gets the same answer.
+            const whole = yield* say("disconnect @t7: progress -> @after.verify");
+            expect(whole, `${who} ${path}`).toMatchObject(denied);
+            const alone = yield* say("disconnect");
+            expect(alone, `${who} ${path} list`).toMatchObject(denied);
+            if (whole._tag === "refused" && alone._tag === "refused")
+              expect(alone.fault.explanation).toBe(whole.fault.explanation);
             // The start door, which a host asks in a person's name. An agent has no way through it at all.
             const name = Process.Name.make(`${who}-${id}`);
             const through = yield* Effect.result(
