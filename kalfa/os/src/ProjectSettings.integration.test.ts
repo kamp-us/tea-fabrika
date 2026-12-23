@@ -54,7 +54,13 @@ const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0], ow
     {
       packs: own
         ? []
-        : [{ name: "sample", files: [native("config", { ...config }, configVersion)] }],
+        : [
+            {
+              name: "sample",
+              files: [native("config", { ...config }, configVersion)],
+              documents: [],
+            },
+          ],
       hosts: [],
       ...(own && {
         config: configOf({
