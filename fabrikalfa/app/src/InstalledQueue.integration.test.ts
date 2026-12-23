@@ -54,10 +54,16 @@ const folder = (home: string) => join(home, ".kalfa-mini");
 const git = (home: string) => join(folder(home), ".kalfa", "repository.git");
 type Hosts = Layer.Success<ReturnType<typeof projectHosts>>;
 /** Does this in a project that opens for it, and is down again after it. */
-const inProject = <A, E>(home: string, body: Effect.Effect<A, E, Hosts | Scope.Scope>) =>
+const inProject = <A, E>(
+  home: string,
+  body: Effect.Effect<A, E, Hosts | Scope.Scope>,
+  path = repository,
+) =>
   Effect.runPromise(
     body.pipe(
-      Effect.provide(projectHosts(placeOf({ settings: folder(home), git: git(home), repository }))),
+      Effect.provide(
+        projectHosts(placeOf({ settings: folder(home), git: git(home), repository: path })),
+      ),
       Effect.scoped,
       Effect.provide(NodeServices.layer),
     ),
@@ -196,32 +202,38 @@ it("a queue process says which Git it found and which it needs, or that it canno
   );
 }, 120_000);
 
-// Plants: remove a row of the file; give the image a made-up digest.
-it("R6 this repository's own file is approved, its queue process starts, and its build host asks for the image alone", async () => {
-  const text = readFileSync(new URL("../../../.kalfa/kalfa.toml", import.meta.url), "utf8");
+// The image's row is this law's own, so it holds whether the file names an image or not.
+// Plants: remove a row of the file; ask for a second setting that the file lacks.
+it("R6 this repository's own file starts the build host, the queue process and the project, and without an image the build host asks for that alone", async () => {
+  const text = readFileSync(new URL("../../../.kalfa/kalfa.toml", import.meta.url), "utf8")
+    .replace(/^image = .*\n/mu, "")
+    .replace(/^\[ci\.local\]\n/mu, "");
+  const row = `[ci.local]\nimage = "x@sha256:${"a".repeat(64)}"\n`;
   const home = join(temp, "own");
   await mkdir(home, { mode: 0o700 });
   await run(home, `project init mini.local 127.0.0.1 ${await free()}`).only(0);
   const approve = async (file: string) => {
     await give(home, { "start.fab": "# nothing yet\n", "kalfa.toml": file });
     const digest = createHash("sha256").update(file).digest("hex");
-    return run(home, `project configure start.fab kalfa.toml ${COMMIT} ${digest}`).only(0);
+    expect(
+      await run(home, `project configure start.fab kalfa.toml ${COMMIT} ${digest}`).only(0),
+    ).toMatchObject({ state: "saved" });
   };
-  expect(await approve(text)).toMatchObject({ state: "saved" });
+  await approve(text);
   expect(await refusal(home, BUILDS)).toBe(
     `ci.local.image is required, and nothing sets it. Set it in kalfa.toml. Fix the file and run: ${CONFIGURE}`,
   );
-  const queue = run(home, QUEUE);
-  expect(await queue.sees("waiting")).toEqual(WAITS);
-  // Nothing else is missing: with an image the build host starts, and then the queue process.
-  const image = `[ci.local]\nimage = "x@sha256:${"a".repeat(64)}"\n`;
-  await queue.stop();
-  await approve(text.replace("[ci.local.commands]", image + "\n[ci.local.commands]"));
+  const early = run(home, QUEUE);
+  expect(await early.sees("waiting")).toEqual(WAITS);
+  await early.stop();
+
+  await approve(text.replace("[ci.local.commands]", row + "\n[ci.local.commands]"));
   const host = run(home, BUILDS);
   await host.sees("ready");
-  const next = run(home, QUEUE);
-  expect(await next.sees("ready")).toEqual(READY);
-  await next.stop();
+  const queue = run(home, QUEUE);
+  expect(await queue.sees("ready")).toEqual(READY);
+  await inProject(home, Effect.void, RepositoryPath.RepositoryPath.make("kamp-us/tea-fabrika"));
+  await queue.stop();
   await host.stop();
 }, 120_000);
 
