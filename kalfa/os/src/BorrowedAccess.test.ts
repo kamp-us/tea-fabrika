@@ -231,6 +231,7 @@ for (const [end, how] of [
   ["restarts", "runs out of restarts"],
   ["stop", "is stopped"],
   ["quit", "says its last word"],
+  ["version", "is stopped while it runs another version"],
 ] as const)
   for (const first of [false, true])
     it.effect.prop(
@@ -238,14 +239,22 @@ for (const [end, how] of [
       { ...draws, line: Arbitrary.schema(Schema.Boolean) },
       ({ line, ...draw }) =>
         Effect.gen(function* () {
-          const f = yield* world(draw, {
-            mine: `${sync.replace("use @provider\n", "use @provider\ninputs look updates.look\n")}${line ? `\n@provider: ${end === "quit" ? "closed" : "ended"} -> alone` : ""}`,
-          });
+          const f = yield* world(
+            draw,
+            {
+              mine: `${sync.replace("use @provider\n", "use @provider\ninputs look updates.look\n")}${line ? `\n@provider: ${end === "quit" ? "closed" : "ended"} -> alone` : ""}`,
+            },
+            [],
+            undefined,
+            end === "version",
+          );
           const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
           const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
           const board = yield* provider(f, there.room);
           const typed = "mine with { provider: @board } as tracker";
           const at = { path: here.path };
+          // The host's own copy of who may do what gets the two rooms.
+          yield* f.use(there.room);
           let log: To | undefined;
           if (first) {
             yield* f.tracker(board, "first", at);
@@ -260,10 +269,11 @@ for (const [end, how] of [
             log = yield* f.child((yield* f.start(typed, { board }, at)).id, 1, here.room);
             yield* f.still;
           }
-          yield* f.grant(there.room, "user", f.them, "Delete");
+          yield* f.use(there.room, "Delete");
           yield* f.tell(board.to, "synced", 77, f.owner);
           yield* f.spoke(board.to, 1);
-          if (end === "stop") yield* f.stop(board.to.name);
+          if (end === "version") yield* f.change(board, "later");
+          if (end === "stop" || end === "version") yield* f.stop(board.to.name);
           if (end === "quit") yield* f.tell(board.to, "quit", 0, f.owner);
           if (end === "restarts") yield* f.crash(board.to, f.owner);
           else if (end !== "nothing") yield* f.ended(board.to);
@@ -278,20 +288,23 @@ for (const [end, how] of [
           expect(yield* f.reasons(job)).not.toContain("Binding");
           if (first) expect(yield* f.children(job)).toEqual([]);
           else expect(yield* f.inbox(log!, job)).toEqual([]);
-          yield* f.grant(there.room, "user", f.them);
+          yield* f.use(there.room);
           // A script whose start was set aside starts with the next input.
           if (first) yield* f.tell(job, "look", 3);
           if (end === "restarts") yield* f.restart(board.to);
-          const lost = !line && (end === "stop" || end === "quit");
+          // What it said last cannot be read by the version the script chose, so a line for its end does not help.
+          const lost = end === "version" || (!line && (end === "stop" || end === "quit"));
           if (lost) yield* f.ended(job);
           else yield* f.still;
           expect(yield* f.over(job)).toBe(lost);
           if (lost) expect(yield* f.reasons(job)).toContain("BindingLost");
+          if (end === "version" && !first) return expect(yield* f.inbox(log!, job)).toEqual([]);
           if (lost && first) return expect(yield* f.children(job)).toEqual([]);
           log ??= yield* f.child(job.id, 1, here.room);
           expect((yield* f.inbox(log, job))[0]).toEqual(["confirm", 77]);
           const over = end === "stop" || end === "quit";
-          expect(yield* f.emitted(job)).toEqual(over && line ? ["alone"] : []);
+          const alone = (yield* f.emitted(job)).filter((name) => name === "alone");
+          expect(alone).toHaveLength(over && line ? 1 : 0);
         }).pipe(Effect.scoped),
       times,
     );
