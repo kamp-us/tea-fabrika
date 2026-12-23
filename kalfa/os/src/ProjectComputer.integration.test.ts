@@ -262,10 +262,18 @@ it("the installed project starts its program once, and a second project runs fro
     ["ready", undefined, undefined],
   ]);
   await third.stop();
-  // A job outside the start file and a room, whose records do not read. Both are told before `ready`, and everything else runs.
+  // Two jobs outside the start file and a room, whose records do not read. All are told before `ready`, and everything else runs.
   const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
   const two = String(reports[0]!["id"]);
-  const broken = { loose: randomUUID(), "rooms/7075626c6963": randomUUID() };
+  // Started in a prompt as "loose": its saved name holds that one as hex.
+  const loose = "steps/" + randomUUID() + "/6c6f6f7365";
+  // And one started there without a name, which has its program's.
+  const unnamed = "unnamed/" + randomUUID() + "/00";
+  const broken = {
+    [loose]: randomUUID(),
+    [unnamed]: randomUUID(),
+    "rooms/7075626c6963": randomUUID(),
+  };
   for (const [name, id] of Object.entries(broken)) {
     history.function("renamed", (text) =>
       String(text)
@@ -288,11 +296,13 @@ it("the installed project starts its program once, and a second project runs fro
     ["program", undefined, "refused"],
     ["program", "one", "removed"],
     ["program", "loose", "waiting"],
+    ["program", "worker", "waiting"],
     ["room", undefined, "waiting"],
     ["ready", undefined, undefined],
   ]);
-  expect(held[3]).toMatchObject({ id: broken.loose, reason: unreadable.job });
-  expect(held[4]).toEqual({
+  expect(held[3]).toMatchObject({ id: broken[loose], reason: unreadable.job });
+  expect(held[4]).toMatchObject({ id: broken[unnamed], reason: unreadable.job });
+  expect(held[5]).toEqual({
     state: "room",
     path: "/public",
     status: "waiting",
@@ -333,14 +343,32 @@ it("the installed project starts its program once, and a second project runs fro
       FROM ledger_entries ORDER BY position DESC LIMIT 1`)
     .run(JSON.stringify(message));
   later.close();
+  expect(unreadable.history).toContain(
+    "New messages here are not taken while it waits, and the jobs started from here wait too.",
+  );
   const fifth = run(home, ...serve);
   const told = await fifth.upTo("ready");
   expect(told.slice(3)).toEqual([
     expect.objectContaining({ name: "loose", reason: unreadable.job }),
+    expect.objectContaining({ name: "worker", reason: unreadable.job }),
     { state: "room", path: "/public", status: "waiting", reason: unreadable.history },
     { state: "ready", role: computer },
   ]);
   await fifth.stop();
+  // The same message, when the file holds text that is not JSON.
+  const torn = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  torn.exec("UPDATE ledger_entries SET body = '{' WHERE stream = 'inbox/rooms/7075626c6963'");
+  torn.close();
+  const sixth = run(home, ...serve);
+  const heard = await sixth.upTo("ready");
+  expect(heard[0]).toMatchObject({ name: "two", status: "running" });
+  expect(heard.slice(3)).toEqual([
+    expect.objectContaining({ name: "loose", reason: unreadable.job }),
+    expect.objectContaining({ name: "worker", reason: unreadable.job }),
+    { state: "room", path: "/public", status: "waiting", reason: unreadable.message },
+    { state: "ready", role: computer },
+  ]);
+  await sixth.stop();
 
   const other = await paired("two");
   await give(other, { "start.fab": start("own"), "kalfa.toml": settings("sample/two") });

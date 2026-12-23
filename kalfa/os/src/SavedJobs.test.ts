@@ -1,6 +1,6 @@
 // The laws of ticket 4298 for saved jobs: a record that only one job needs holds that job, and the project opens.
 import { expect, it } from "@effect/vitest";
-import { BadRow, EntryId, type Entry, type Ledger } from "@kalfa/ledger";
+import { BadRow, EntryId, type Entry, type Ledger, StorageFailed } from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Record, Redacted, Schema, Stream } from "effect";
@@ -36,6 +36,10 @@ const faults: Readonly<
     edit: (body) => ({ ...body, version: version(77) }),
   },
   "a program with args it does not take": { of: "native", edit: (body) => ({ ...body, args: 1 }) },
+  "a script's step with args it does not take": {
+    of: "step",
+    edit: (body) => ({ ...body, args: 1 }),
+  },
 };
 
 // Plants: run the job on the installed version; hold it and not its children; save no row that says why; stop the open.
@@ -115,8 +119,14 @@ for (const [fault, { of, edit }] of Object.entries(faults))
   );
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
-const mails = ["never here", "once here", "message", "room"] as const;
-// Plants: wait for a version that was never here; answer a line whose version may come back; let mail that does not read stop the open; let the room's jobs run without it; name a message as the room's own record.
+const mails = [
+  "never here",
+  "once here",
+  "message",
+  "a message its Ledger cannot read",
+  "room",
+] as const;
+// Plants: wait for a version that was never here; answer a line whose version may come back; let mail that does not read stop the open; let the room's jobs run without it; name a message as the room's own record; hold the room for storage that failed.
 it.effect.prop(
   "SJ2 property: a line its room had not answered is refused when its version was never here, waits when it was, and a room that does not read is held alone with the jobs started in it, and goes on with a kalfa that reads it",
   draws,
@@ -151,9 +161,10 @@ it.effect.prop(
         (ledger) => ({ mail, ledger }),
       ),
     );
+    const isLate = (row: Entry) => row.stream === late.stream && row.id === late.id;
     /** The same history, as a kalfa meets it that cannot read this one row. */
     const seenBy = (mail: (typeof mails)[number], row: Entry): Schema.Json =>
-      mail === "message" && row.stream === late.stream && row.id === late.id
+      mail === "message" && isLate(row)
         ? text(row.body, '"_tag":"start"', '"_tag":"none"')
         : mail === "room" && row.type === "starting" && (row.body as Body)["id"] === room
           ? { ...(row.body as Body), args: 1 }
@@ -162,17 +173,35 @@ it.effect.prop(
       Effect.map(read(source, "os/steps"), (rows) =>
         rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
       );
+    // Storage that failed says nothing about the message. It may read at the next open, so this one is refused.
+    const { ledger: sound } = histories[2]!;
+    const out: Ledger["Service"] = {
+      ...sound,
+      read: (...args) =>
+        Stream.mapEffect(sound.read(...args), (row) =>
+          isLate(row)
+            ? Effect.fail(new StorageFailed({ cause: Redacted.make("disk") }))
+            : Effect.succeed(row),
+        ),
+    };
+    expect(yield* Effect.flip(Effect.scoped(f.open([f.guest], out)))).toMatchObject({
+      _tag: "StartupFailed",
+    });
     // Mail is looked at again on this clock.
     const turn = Effect.andThen(
       TestClock.adjust(recheck),
       Effect.repeat(Effect.yieldNow, { times: 100 }),
     );
     for (const { mail, ledger } of histories) {
-      const held = mail === "message" || mail === "room";
+      const held = mail !== "never here" && mail !== "once here";
       const met: Ledger["Service"] = {
         ...ledger,
         read: (...args) =>
-          Stream.map(ledger.read(...args), (row) => ({ ...row, body: seenBy(mail, row) })),
+          Stream.mapEffect(ledger.read(...args), (row) =>
+            mail === "a message its Ledger cannot read" && isLate(row)
+              ? Effect.fail(new BadRow({ cause: Redacted.make("not JSON") }))
+              : Effect.succeed({ ...row, body: seenBy(mail, row) }),
+          ),
       };
       for (const n of [1, 2]) {
         yield* Effect.scoped(
@@ -181,7 +210,9 @@ it.effect.prop(
             const reports = statuses(yield* p.deploy(f.file("open" + n, lines)));
             expect(reports.get(nameOf("good"))).toMatchObject({ status: "running" });
             expect(p.rooms.installed.unreadable()).toMatchObject(
-              held ? [{ id: room, room: "public", what: mail }] : [],
+              held
+                ? [{ id: room, room: "public", what: mail === "room" ? "room" : "message" }]
+                : [],
             );
             if (held) {
               const count = f.seen.work.length;
@@ -227,7 +258,7 @@ const unread: Readonly<Record<string, (body: Body) => Schema.Json>> = {
   "a version that is no digest": (body) => ({ ...body, version: "7" }),
   "another kind of row": (body) => ({ ...body, _tag: "code.none" }),
 };
-// Plants: refuse the open; skip the row; read these rows when no line needs them; let one that the Ledger cannot read stop the open.
+// Plants: refuse the open; skip the row; read these rows when no line needs them; let one that the Ledger cannot read stop the open; take storage that failed for such a row.
 for (const was of ["once here", "never here"])
   it.effect.prop(
     `SJ5 property: a line whose version is not here waits as it was saved while a row of what was here does not read, and the project opens and works. Once every row reads, or the version is back, it is settled as for a version that was ${was}`,
@@ -266,6 +297,7 @@ for (const was of ["once here", "never here"])
         source: Ledger["Service"],
         id: Entry["id"],
         edit?: (body: Body) => Schema.Json,
+        fault: BadRow | StorageFailed = new BadRow({ cause: Redacted.make("not JSON") }),
       ): Ledger["Service"] => ({
         ...source,
         read: (...args) =>
@@ -274,9 +306,12 @@ for (const was of ["once here", "never here"])
               ? Effect.succeed(row)
               : edit
                 ? Effect.succeed({ ...row, body: edit(row.body as Body) })
-                : Effect.fail(new BadRow({ cause: Redacted.make("not JSON") })),
+                : Effect.fail(fault),
           ),
       });
+      const down = new StorageFailed({ cause: Redacted.make("disk") });
+      const out = f.open([f.guest], met(ledger, own.id, undefined, down), false, gone);
+      expect(yield* Effect.flip(Effect.scoped(out))).toMatchObject({ _tag: "StartupFailed" });
       const turn = Effect.andThen(
         TestClock.adjust(recheck),
         Effect.repeat(Effect.yieldNow, { times: 100 }),
@@ -505,6 +540,47 @@ it.effect.prop(
       }),
     );
     expect(yield* answers).toEqual(["started"]);
+  }, Effect.scoped),
+  each,
+);
+
+// Plant: wait when one of the versions that are gone was here once.
+it.effect.prop(
+  "SJ7 property: a script's line with two versions that are not here is refused when one of them never was, whichever it is, and the room goes on",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const f = yield* lab(draw, { names: ["ci", "board"], script: "check" });
+    const by = yield* f.another(["ci", "board"], ["ci"], "\nci as more");
+    yield* Effect.scoped(Effect.flatMap(f.open(), (p) => p.job("check", "late")));
+    const all = yield* f.history(f.ledger);
+    const mail = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
+    const accepted = all.find((row) => row.stream === "os/sends" && row.position > mail.position)!;
+    // Every history is made before the clock moves.
+    const histories = yield* Effect.forEach(["ci", "check"], (never) =>
+      f.cut(f.ledger, accepted.position, undefined, (row: Entry) =>
+        row.stream === "os/code" && (row.body as Body)["registration"] === "/packs/sample/" + never
+          ? { ...(row.body as Body), registration: "/packs/sample/none" }
+          : row.body,
+      ),
+    );
+    const turn = Effect.andThen(
+      TestClock.adjust(recheck),
+      Effect.repeat(Effect.yieldNow, { times: 100 }),
+    );
+    for (const ledger of histories) {
+      const answers = Effect.map(read(ledger, "os/steps"), (rows) =>
+        rows.map((row) => ((row.body as Body)["result"] as Body)["_tag"]),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open([f.guest], ledger, false, by.installation);
+          for (let left = 50; left > 0 && !(yield* answers).length; left--) yield* turn;
+          expect(yield* answers).toEqual(["refused"]);
+          yield* p.job("board", "after");
+        }),
+      );
+      expect(yield* answers).toEqual(["refused", "started"]);
+    }
   }, Effect.scoped),
   each,
 );

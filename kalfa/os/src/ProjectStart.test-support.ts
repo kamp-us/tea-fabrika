@@ -295,8 +295,8 @@ export const lab = Effect.fnUntraced(function* (
     });
   const made = filesOf();
   /** One build of this kalfa: its pack, and what it installs. */
-  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
-    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
+  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[], more = "") {
+    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step" + more;
     const pack = yield* build([...made, ...(options.script ? [script(options.script, text)] : [])]);
     const plan = Effect.gen(function* () {
       const f = yield* fixture(draw);
@@ -374,12 +374,13 @@ export const lab = Effect.fnUntraced(function* (
         Context.add(context, service, { ...provider("project", contract.role), contract }),
       Context.empty() as Context.Context<never>,
     );
-  /** Another build of this kalfa, with these programs, some in another version. */
+  /** Another build of this kalfa, with these programs, some in another version. With `more` lines the script is another version too. */
   const another = Effect.fnUntraced(function* (
     names: readonly string[],
     changed: readonly string[],
+    more?: string,
   ) {
-    const { installation } = yield* built(filesOf({ changed }, names).files);
+    const { installation } = yield* built(filesOf({ changed }, names).files, more);
     return { installation, admitted: rules([...installation.programs, shared.program]) };
   });
   const open = Effect.fnUntraced(function* (
