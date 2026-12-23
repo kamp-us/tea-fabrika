@@ -171,14 +171,15 @@ const unplanned = [
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
+/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle and one of its fourth. */
 const undecided = [
-  "the reviewer wrote part of this change",
+  "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
   "the reviewer is no longer here",
   "no ticket is reserved for this work",
   "the ticket has no plan that fits",
   "a newer commit is on this change",
+  "this commit is not on an open change of this ticket",
   "this commit has no passing build",
   "the change is too large to review",
   "the person who asked may not use this agent here. Ask someone who may",
@@ -531,6 +532,7 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
   // The first is near a reason, and the second was dropped for lines that name a cause.
   ...[
+    "the reviewer wrote part of this change",
     "the reviewer's turn was cut off.",
     "the turn was not allowed",
     "constructor",

@@ -204,6 +204,11 @@ function faultsOf(rows: readonly Row[]) {
       "y",
       /right/u,
     ],
+    "another repository's checks": [
+      push(...right("program:fabrika/review", "checker", "checks:other/shop")),
+      "y",
+      /right/u,
+    ],
     "a right nobody knows": [
       push(...right("program:fabrika/deliver", "owner", `queue:${repository}`)),
       "y",
