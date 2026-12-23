@@ -33,6 +33,8 @@ const Facts = Schema.Struct({
     "older only",
     "names none",
     "then names none",
+    "changes, then changes that names none",
+    "merge-ready, then merge-ready that names none",
     "no answer",
   ]),
   required: Schema.Literals(["passed", "skipped", "failed", "running", "waiting", "not there"]),
@@ -40,14 +42,16 @@ const Facts = Schema.Struct({
 });
 type Facts = typeof Facts.Type;
 
+const wordOf = (says: Facts["says"]) => (says.startsWith("changes") ? "changes" : "merge-ready");
+
 /** The pull request the facts tell of. Drawn times count from `start`, when the first check began. */
 const pull = (facts: Facts, queued: boolean): Open => {
   const { start } = facts;
   const newest = Option.some(facts.short ? NEWEST.slice(0, 9) : NEWEST);
   // An older commit was asked for changes, then found good: neither says a thing about the newest.
   const old: ReadonlyArray<Answered> = [
-    answered(1, "changes", Option.some(OLDER)),
-    answered(2, "merge-ready", Option.some(OLDER.slice(0, 7))),
+    answered(start - 2, "changes", Option.some(OLDER)),
+    answered(start - 1, "merge-ready", Option.some(OLDER.slice(0, 7))),
   ];
   const mine: ReadonlyArray<Answered> =
     facts.says === "no answer"
@@ -60,13 +64,25 @@ const pull = (facts: Facts, queued: boolean): Open => {
             ? [
                 ...old,
                 answered(start, facts.draft ? "changes" : "merge-ready", newest),
-                answered(start + 1 + facts.answered, facts.otherFailed ? "changes" : "merge-ready"),
+                answered(start + 1, facts.draft ? "merge-ready" : "changes"),
+                // Then the first word once more, or not: any of the two may be about the newest commit.
+                ...(facts.otherFailed
+                  ? [answered(start + 2 + facts.answered, facts.draft ? "changes" : "merge-ready")]
+                  : []),
               ]
-            : [
-                ...old,
-                answered(start, facts.says === "changes" ? "merge-ready" : "changes", newest),
-                answered(start + 1 + facts.answered, facts.says, newest),
-              ];
+            : facts.says === "changes, then changes that names none" ||
+                facts.says === "merge-ready, then merge-ready that names none"
+              ? [
+                  ...old,
+                  answered(start, wordOf(facts.says), newest),
+                  answered(start + 1, wordOf(facts.says)),
+                  answered(start + 2 + facts.answered, wordOf(facts.says)),
+                ]
+              : [
+                  ...old,
+                  answered(start, facts.says === "changes" ? "merge-ready" : "changes", newest),
+                  answered(start + 1 + facts.answered, facts.says, newest),
+                ];
   const gate: ReadonlyArray<Check> =
     facts.required === "not there"
       ? []
@@ -167,12 +183,23 @@ const rules: ReadonlyArray<{
     since: ({ answered: time }) => time + 1,
   },
   {
+    name: "4: and it still does when a later answer says the same and names no commit",
+    fix: (facts) => ({
+      ...facts,
+      conflict: "no",
+      says: "changes, then changes that names none",
+      required: facts.required === "failed" ? "running" : facts.required,
+    }),
+    gives: "changes",
+    since: () => 0,
+  },
+  {
     name: "4: a required check failed",
     fix: (facts) => ({
       ...facts,
       conflict: "no",
       required: "failed",
-      says: facts.says === "changes" ? "merge-ready" : facts.says,
+      says: wordOf(facts.says) === "changes" ? "merge-ready" : facts.says,
     }),
     gives: "changes",
     since: ({ first }) => first + 1,
@@ -194,7 +221,7 @@ const rules: ReadonlyArray<{
     fix: (facts) => ({
       ...facts,
       conflict: "no",
-      says: facts.says === "changes" ? "older only" : facts.says,
+      says: wordOf(facts.says) === "changes" ? "older only" : facts.says,
       required: facts.draft ? "waiting" : "not there",
     }),
     gives: "checks",
@@ -222,6 +249,17 @@ const rules: ReadonlyArray<{
     fix: (facts) => ({ ...facts, ...clear, says: "then names none" }),
     gives: "unknown",
     since: () => null,
+  },
+  {
+    name: "7 and 8: a later merge-ready that names no commit leaves the first one standing",
+    fix: (facts) => ({
+      ...facts,
+      ...clear,
+      says: "merge-ready, then merge-ready that names none",
+      autoMerge: false,
+    }),
+    gives: "nobody",
+    since: ({ first, second }) => Math.max(first, second) + 1,
   },
   {
     name: "7: all clear, and auto-merge is on",
@@ -258,9 +296,7 @@ describe("D3, what an open pull request waits for", () => {
         const missing = (what: string) =>
           all.unknown.find((each) => each.what === what)?.pullRequests;
         // Counted whatever the rule: a reader sees that an answer could not be placed.
-        expect(missing(GAPS.commit)).toEqual(
-          facts.says === "names none" || facts.says === "then names none" ? [5] : [],
-        );
+        expect(missing(GAPS.openCommit)).toEqual(facts.says.includes("names none") ? [5] : []);
         expect(missing(GAPS.waitsFor)).toEqual(gives === "unknown" ? [5] : []);
         expect(missing(GAPS.since)).toEqual(time === null && gives !== "unknown" ? [5] : []);
       },

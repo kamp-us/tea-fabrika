@@ -30,7 +30,7 @@ const gap = (of: ReturnType<typeof answer>, what: string) =>
 
 const only = (row: Merged) => {
   const all = answer(snapshot({ merged: [row] }), everything);
-  const [first] = all.merged.pullRequests;
+  const [first] = all.merged.pullRequests ?? [];
   if (first === undefined) {
     throw new Error("the pull request is not in the answer");
   }
@@ -291,7 +291,54 @@ describe("D4, unknown is counted as unknown", () => {
     expect(none.parts.every(({ minutes, n }) => minutes === 0 && n === 0)).toBe(true);
   });
 
-  it("pinned: a review answer that does not say which commit it read is counted, merged or open", () => {
+  it.prop(
+    "a window the file does not hold gives null for all that is said of merged work: no number and no empty list",
+    {
+      length: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })),
+      away: Seconds,
+      before: Schema.Boolean,
+      merges: Schema.Array(Seconds).check(Schema.isMaxLength(12)),
+    },
+    ({ length, away, before, merges }) => {
+      const [start, end] = [0, 20_001];
+      const from = before ? start - away - length : end + away;
+      const all = answer(
+        snapshot({
+          from: at(start),
+          at: at(end),
+          merged: merges.map((time, index) => merged(index + 1, -10, time)),
+        }),
+        { _tag: "Between", from: at(from), to: at(from + length) },
+      );
+
+      // Named here is only what is not about merged work, so a total that is added later is held too.
+      const {
+        version: _version,
+        repository: _repository,
+        window,
+        read: _read,
+        open: _open,
+        ...rest
+      } = all;
+      const about = {
+        ...rest,
+        unknown: rest.unknown.filter(({ what }) => !what.startsWith("open ")),
+      };
+      const claims = (value: unknown, path: string): ReadonlyArray<string> =>
+        typeof value === "number" || (Array.isArray(value) && value.length === 0)
+          ? [path]
+          : typeof value === "object" && value !== null
+            ? Object.entries(value).flatMap(([key, each]) => claims(each, `${path}.${key}`))
+            : [];
+
+      expect(window).toMatchObject({ covered: false, holds: null });
+      expect(claims(about, "")).toEqual([]);
+      expect(about.unknown.length).toBeGreaterThan(0);
+    },
+    check,
+  );
+
+  it("pinned: a review answer that does not say which commit it read is counted", () => {
     const named = Option.some("7e09be5");
     const all = answer(
       snapshot({
@@ -306,7 +353,7 @@ describe("D4, unknown is counted as unknown", () => {
     );
     expect(gap(all, GAPS.commit)).toMatchObject({ count: 1, pullRequests: [1] });
     expect(
-      all.merged.pullRequests.map(({ answers }) => answers?.map(({ commit }) => commit)),
+      all.merged.pullRequests?.map(({ answers }) => answers?.map(({ commit }) => commit)),
     ).toEqual([[null, null], ["7e09be5"]]);
   });
 });
@@ -345,7 +392,7 @@ describe("D5, a window holds its start and not its end", () => {
       vi.useRealTimers();
 
       const [first] = answers;
-      expect(first?.merged.pullRequests.map(({ number }) => number).toSorted()).toEqual([2, 3]);
+      expect(first?.merged.pullRequests?.map(({ number }) => number).toSorted()).toEqual([2, 3]);
       expect(first?.window.covered).toBe(true);
       for (const other of answers) {
         expect(JSON.stringify(other)).toBe(JSON.stringify(first));
@@ -548,7 +595,7 @@ describe("D8, three real pull requests", () => {
     [4361, [617, 0, 3958, 5137, 1804, 1988], 13_504],
   ] as const)("pinned: %i has the parts worked out by hand", (number, parts, whole) => {
     const saved = Schema.decodeUnknownSync(Snapshot)(real);
-    const found = answer(saved, { _tag: "Last", span: "24h" }).merged.pullRequests.find(
+    const found = answer(saved, { _tag: "Last", span: "24h" }).merged.pullRequests?.find(
       (each) => each.number === number,
     );
 

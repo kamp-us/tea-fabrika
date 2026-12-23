@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   ConfigProvider,
+  DateTime,
   Effect,
   Layer,
   Option,
@@ -37,7 +38,7 @@ const computer = (merges: ReadonlyArray<typeof Merge.Type>, gh: Gh = "signed in"
   const at = disk();
   const github = world({ start: START, merges, open: 2, cost: 9, left: 5000 });
   const sent: Array<{ readonly url: string; readonly authorization: string | null }> = [];
-  const state: { answer: Answer } = { answer: "good" };
+  const state: { answer: Answer; mostPoints: string } = { answer: "good", mostPoints: "400" };
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -104,9 +105,6 @@ const computer = (merges: ReadonlyArray<typeof Merge.Type>, gh: Gh = "signed in"
       }),
     ),
     FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
-    ConfigProvider.layer(
-      ConfigProvider.fromEnv({ env: { HOME: "/people/one", KALFA_MEASURE_REPOSITORY: "o/r" } }),
-    ),
   );
 
   /** Runs the command at a time, with what it alone printed. */
@@ -124,7 +122,20 @@ const computer = (merges: ReadonlyArray<typeof Merge.Type>, gh: Gh = "signed in"
         out: text(yield* TestConsole.logLines, logged),
         err: text(yield* TestConsole.errorLines, errors),
       };
-    }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide([
+        layer,
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              HOME: "/people/one",
+              KALFA_MEASURE_REPOSITORY: "o/r",
+              KALFA_MEASURE_MOST_POINTS: state.mostPoints,
+            },
+          }),
+        ),
+      ]),
+    );
 
   return { at, sent, state, run };
 };
@@ -225,7 +236,7 @@ describe("C1, the command", () => {
         "--to",
         "2026-12-10T06:00:00Z",
       );
-      expect(readAnswer(some.out).merged.pullRequests.map(({ number }) => number)).toEqual([1, 2]);
+      expect(readAnswer(some.out).merged.pullRequests?.map(({ number }) => number)).toEqual([1, 2]);
 
       const bad = yield* mine.run(NOW, "delivery", "--json", "--window", "3w");
       expect(bad).toMatchObject({ code: 1, out: "" });
@@ -326,6 +337,57 @@ describe("C1, the command", () => {
       expect(gone.err).toContain("not the whole window");
       expect(gone.err).toContain("measure.keep");
       expect(gone.err).not.toContain("--refresh");
+    }),
+  );
+
+  it.effect("pinned: an answer from an old read says how old it is, and what is missing", () =>
+    Effect.gen(function* () {
+      const mine = computer(twelve);
+      const ask = (clock: number, ...args: ReadonlyArray<string>) =>
+        mine.run(clock, "delivery", "--json", ...args);
+      const old = "2026-12-12T00:00:00.000Z";
+      const fresh = yield* ask(NOW, "--refresh");
+      expect(fresh.err).not.toContain("This answer is from");
+
+      // A read that fails, and later the answer from the file alone: both are of the old read, and end 0.
+      mine.state.answer = "no network";
+      const failed = yield* ask(NOW + 3 * DAY, "--refresh");
+      const later = yield* ask(NOW + 3 * DAY + 7_200_000);
+      for (const [{ code, out, err }, age] of [
+        [failed, "3d old"],
+        [later, "3d 2h old"],
+      ] as const) {
+        expect(code).toBe(0);
+        expect(readAnswer(out).window.covered).toBe(true);
+        expect(err).toContain(old);
+        expect(err).toContain(age);
+        expect(err).toContain("missing");
+      }
+
+      // A read that spends its points in the middle of the gap says it too, and the one that ends it does not.
+      mine.state.answer = "good";
+      mine.state.mostPoints = "9";
+      const short = yield* ask(NOW + 4 * DAY, "--refresh");
+      expect(short.code).toBe(0);
+      expect(short.err).toContain("4d old");
+      mine.state.mostPoints = "400";
+      const closed = yield* ask(NOW + 5 * DAY, "--refresh");
+      expect(closed.err).not.toContain("This answer is from");
+      expect((yield* ask(NOW + 5 * DAY + 60_000)).err).not.toContain("This answer is from");
+
+      // A read that failed on an older day has the newest ones, so its answer is not old.
+      mine.state.mostPoints = "27";
+      const wide = yield* ask(
+        NOW + 6 * DAY,
+        "--refresh",
+        "--from",
+        "2026-12-04",
+        "--to",
+        "2026-12-18",
+      );
+      expect(wide.err).toContain("not read to the end");
+      expect(readAnswer(wide.out).read.at).toEqual(DateTime.makeUnsafe(NOW + 6 * DAY));
+      expect(wide.err).not.toContain("This answer is from");
     }),
   );
 

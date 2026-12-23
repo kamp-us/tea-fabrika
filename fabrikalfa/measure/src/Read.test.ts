@@ -196,6 +196,52 @@ describe("R1, reading in steps gives the file that one read gives", () => {
     }),
   );
 
+  it.effect("pinned: what is read twice within the hour is kept as it stands the second time", () =>
+    Effect.gen(function* () {
+      const merge = {
+        gap: 600,
+        open: 1000,
+        lag: 0,
+        answer: "none",
+        reason: "manual",
+        ticket: true,
+        commits: 2,
+      } as const;
+      // GitHub closes the ticket a moment after the merge, and the first read comes in between.
+      let closed = false;
+      const of = world(
+        shape({
+          merges: [merge],
+          change: {
+            merged: (raw) =>
+              closed
+                ? raw
+                : Schema.decodeUnknownSync(Schema.JsonObject)(
+                    JSON.parse(JSON.stringify(raw), (key: string, value: unknown) =>
+                      key === "closedAt" || key === "stateReason" ? null : value,
+                    ),
+                  ),
+          },
+        }),
+      );
+      const clock = START + 601_000;
+      const early = yield* reads(of, clock, { saved: Option.none(), from: START });
+      expect(snapshotOf(early.file).merged[0]?.closes).toMatchObject({
+        value: [{ closedAt: Option.none(), completed: false }],
+      });
+
+      closed = true;
+      const next = yield* reads(of, clock + HOUR / 2, {
+        saved: Option.some(early.file),
+        from: START,
+      });
+      isWhole(snapshotOf(next.file), of);
+      expect(snapshotOf(next.file).merged[0]?.closes).toMatchObject({
+        value: [{ closedAt: Option.some(DateTime.makeUnsafe(START + 602_000)), completed: true }],
+      });
+    }),
+  );
+
   it.effect("pinned: a second read within the shortest gap asks GitHub nothing", () =>
     Effect.gen(function* () {
       const of = world(shape({}));
