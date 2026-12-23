@@ -21,6 +21,8 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const fixed = { id: 5, word: 7, order: false };
 const kinds = Object.keys(ways);
+/** The ends of a connection. Only a step of the room can be one, so any other process they reach is named and refused. */
+const ends = ["from", "to", "refill"];
 const text = (reply: Reply) => (reply._tag === "refused" ? reply.fault.explanation : reply._tag);
 /** What `@name` means, written out: a step, then the asker's own agent, then the installer's name. */
 const reach = (step: To | undefined, state: State, agent: To | undefined, top: To | undefined) => {
@@ -87,7 +89,10 @@ it.live.prop(
             const kind = kinds[way++ % kinds.length]!;
             const { line, at, no } = ways[kind]!;
             const got = yield* meant(f, yield* prompt.line(line(name)), at);
-            expect(got, told + ", as " + kind).toBe(want === "nobody" ? no(name) : want);
+            const joins = ends.includes(kind) && want !== "nobody" && want !== step?.id;
+            expect(got, told + ", as " + kind).toBe(
+              want === "nobody" ? no(name) : joins ? outside.text : want,
+            );
           }
           const [mention] = yield* prompt.post("@" + name + " hello");
           expect(mention?.to?.id ?? "nobody", told + ", in a post").toBe(means);
@@ -240,7 +245,9 @@ it.live(
       for (const [index, kind] of kinds.entries()) {
         const { line, at, no } = ways[kind]!;
         for (const prompt of [project, laptop, older])
-          expect(yield* meant(f, yield* prompt.line(line("scout")), at), kind).toBe(scout.id);
+          expect(yield* meant(f, yield* prompt.line(line("scout")), at), kind).toBe(
+            ends.includes(kind) ? outside.text : scout.id,
+          );
         const before = yield* f.settled.pipe(Effect.andThen(f.rows));
         expect(text(yield* project.line(line("nobody"))), kind).toBe(no("nobody"));
         expect(text(yield* laptop.line(line("nobody"))), kind).toBe(no("nobody"));
@@ -484,7 +491,6 @@ it.live.prop(
         project: yield* f.connected([f.guest]),
         laptop: yield* f.joined(f.people.noor),
       };
-      const ends = ["from", "to", "refill"];
       for (const may of [false, true]) {
         if (may) yield* f.grant("closed", "user");
         for (const [place, prompt] of Object.entries(places))

@@ -398,6 +398,8 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     yield* line(imports);
     return { line, sync: calls.sync(over).pipe(run) };
   });
+  // `first` speaks and `base` hears, so no line of `ways` closes a loop with another.
+  yield* step("first");
   return {
     ...f,
     root,
@@ -454,9 +456,9 @@ const args = ["message", "start", "args"];
 export const ways: Readonly<Record<string, Way>> = {
   input: { line: (n) => `@${n} note`, at: ["to", "id"], no: job },
   from: { line: (n) => `@${n}: told -> @base.note`, at: ["message", "from", "id"], no: job },
-  to: { line: (n) => `@base: told -> @${n}.note`, at: ["message", "to", "id"], no: job },
+  to: { line: (n) => `@first: told -> @${n}.note`, at: ["message", "to", "id"], no: job },
   refill: {
-    line: (n) => `@base: told -> @base.note max 2 per @${n}: told then -> @base.note`,
+    line: (n) => `@first: told -> @base.note max 2 per @${n}: told then -> @base.note`,
     at: ["message", "cap", "refill", "id"],
     no: job,
   },
