@@ -1558,3 +1558,87 @@ export const acceptedOn = (
     Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
+
+/** A process a message was sent to, by any version of its program. */
+export interface Receiver {
+  readonly name: typeof Process.Name.Type;
+  readonly id: typeof Process.Id.Type;
+  readonly standing: ReturnType<typeof standingOf>;
+  /** What it was started with. */
+  readonly args: Schema.Json | undefined;
+  /** What its journal holds, or none when its version is not the one asked with: then its journal cannot be read here. */
+  readonly journal: ReturnType<typeof ProcessLedger.observation>;
+}
+/** One accepted message, whatever became of it. */
+export interface Sent {
+  readonly to: Receiver;
+  readonly id: Program.DeliveryId;
+  readonly issuer: typeof Process.Id.Type;
+  /** Its process turned it away before any step of it ran, and always will. */
+  readonly refused: boolean;
+}
+
+/**
+ * Every message to a process of this program that its sender saved as accepted, and each one that still waits to be. Unlike `acceptedOn`
+ * it leaves none out: a process of another version, one whose step failed and one that moved past a message can each still have work
+ * under way. So the caller lists what is surely over, and never what may still come. What a process sent itself, as the host's
+ * answers are, is no request and is left out. All of it comes from the one transaction it is given.
+ */
+export const sentTo = (
+  tx: Transaction,
+  {
+    name,
+    version,
+    program,
+  }: { readonly name: string; readonly version: string; readonly program: Program.Any },
+) => {
+  const receivers = new Map<string, Receiver | undefined>();
+  const receiverOf = (to: Destination) => {
+    const key = JSON.stringify([to.name, to.id]);
+    if (receivers.has(key)) return receivers.get(key);
+    const saved = resolve(tx, to.name, to.id);
+    const start = to.id === undefined ? saved.holder : saved.original;
+    if (!start) throw new Error("a message was sent to a process that never started");
+    const { id, args, parent } = start;
+    const source = {
+      name: to.name,
+      id,
+      version,
+      program,
+      ...(parent?.id ? { owner: parent.id } : {}),
+    };
+    const receiver: Receiver | undefined =
+      start.program === name
+        ? {
+            name: to.name,
+            id,
+            standing: standingOf(saved, id),
+            args,
+            journal:
+              start.version === version
+                ? ProcessLedger.observation(tx, source, undefined, "history")
+                : Effect.succeedNone,
+          }
+        : undefined;
+    receivers.set(key, receiver);
+    return receiver;
+  };
+  const sent: Sent[] = [];
+  for (const row of Result.getOrThrow(rows(tx, stream))) {
+    const { to, decision, send } = readSaved(row.body);
+    if (decision._tag !== "accepted" || send.issuer === to.id) continue;
+    const receiver = receiverOf(to);
+    if (!receiver) continue;
+    const id = Program.DeliveryId.make(decision.entry);
+    const refused = Option.isSome(tx.get(refusals, row.id));
+    sent.push({ to: receiver, id, issuer: send.issuer, refused });
+  }
+  const held: Pick<Sent, "to" | "issuer">[] = [];
+  for (const row of Result.getOrThrow(rows(tx, waiting))) {
+    const { to, send } = readClaim(row.body);
+    if (send.issuer === to.id || Option.isSome(tx.get(stream, row.id))) continue;
+    const receiver = receiverOf(to);
+    if (receiver) held.push({ to: receiver, issuer: send.issuer });
+  }
+  return { sent, held };
+};

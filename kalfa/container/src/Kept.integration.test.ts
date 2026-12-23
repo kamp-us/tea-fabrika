@@ -567,12 +567,17 @@ law("K4 a job that takes all memory is killed, and its keeper still says so", ()
 quick("K4 a job ends though a child it left prints on and on", () =>
   run(
     Effect.gen(function* () {
+      const [one] = yield* draw(
+        { code: Code, bytes: Schema.Int.check(Schema.isBetween({ minimum: 20, maximum: 9000 })) },
+        1,
+      );
+      const { code, bytes } = one!;
       const { look, run: begin } = yield* keep();
-      yield* begin(Job.make({ command: bash("/usr/bin/yes & exit 3"), bytes: 5000 }));
+      yield* begin(Job.make({ command: bash(`/usr/bin/yes & exit ${code}`), bytes }));
       const state = yield* settled(look);
-      expect(state).toMatchObject({ _tag: "Ended", status: exited(3) });
+      expect(state).toMatchObject({ _tag: "Ended", status: exited(code) });
       // What the child goes on to print has no end, so of this log only the length is known.
-      expect(state._tag === "Ended" && state.log.length).toBe(5000);
+      expect(state._tag === "Ended" && state.log.length).toBe(bytes);
     }),
   ),
 );

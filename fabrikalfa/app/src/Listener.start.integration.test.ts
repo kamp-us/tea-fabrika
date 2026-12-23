@@ -3,7 +3,7 @@
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { expect, it } from "@effect/vitest";
+import { expect, inject, it } from "@effect/vitest";
 import { Setting } from "@kalfa/config";
 import { SendDoor } from "@kalfa/os";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -23,7 +23,7 @@ const { accountOf, changing, receiving }: typeof import("./Listener.deliveries.t
   load("./Listener.deliveries.test-support.ts");
 const { read }: typeof import("./CI.test-support.ts") = load("./CI.test-support.ts");
 const { catchingUp }: typeof import("./Listener.ts") = load("./Listener.ts");
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 
 // LS1. Plants: leave the optional members out of what start-up gives a program; ask another process's choice for them.
 it.effect(
@@ -31,7 +31,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      const app = yield* started(dir + "/project.db", yield* buildPacks("es2022"));
+      const app = yield* started(dir + "/project.db", yield* loadPack(inject("pack")));
       const { subjects } = app.local;
       yield* app.send("one", { _tag: "watch", data: { subject: subjects.checks } });
       yield* app.send("two", { _tag: "watch", data: { subject: subjects.reviews } });
@@ -63,7 +63,7 @@ it.effect(
     Effect.gen(function* () {
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
       let crashing = false;
-      const app = yield* started(dir + "/project.db", yield* buildPacks("es2022"), {
+      const app = yield* started(dir + "/project.db", yield* loadPack(inject("pack")), {
         joined: true,
         readTimeout: Setting.DurationText.make("40 seconds"),
         checking: (check) =>

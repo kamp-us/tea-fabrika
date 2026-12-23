@@ -57,6 +57,8 @@ words are ours. The client names no operation: each entry point declares the Git
   input to the flow. Conversation carries questions and answers between Tracker and chat. When a question has picks,
   the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh.
   Other chat text is talk.
+- **Asker has two meanings.** In [Code hosting](../../kalfa/codehost/GLOSSARY.md) it is who may cancel a watch. In
+  [fabrikalfa](../../fabrikalfa/GLOSSARY.md) it is the name a bearer token stands for.
 - **Ticket vs issue.** Tracker keeps each ticket's history on the
   [project's Ledger](../decisions/0031-tickets-live-on-our-ledger.md). Only Ledger members can file or edit a ticket.
   From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
