@@ -201,7 +201,7 @@ const makers: Record<string, (at: Open) => Effect.Effect<unknown, unknown>> = {
   "the project": (at) => at.summon(),
   "a step": (at) => at.desk,
 };
-// Plants: register in RoomFlow.ts alone; put the mark outside `callWith`; use two writes.
+// Plants: register in RoomFlow.ts alone; leave the claim out where node.ts starts an agent; use two writes.
 for (const [maker, summon] of Object.entries(makers))
   law(
     `C1.3 fixed list: a summon by ${maker} that is cut leaves one start and one registration, or neither`,

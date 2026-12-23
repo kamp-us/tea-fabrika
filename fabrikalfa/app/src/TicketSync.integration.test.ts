@@ -122,7 +122,7 @@ const scene = Effect.gen(function* () {
         Effect.sync(() => {
           holder = ledger;
           opened = checkedBy(host, ledger, () => void looks++);
-          return updates(opened);
+          return Context.add(updates(opened), Tree, tree);
         }),
     ).pipe(Effect.provideService(Tree, tree));
     yield* Effect.addFinalizer(() => Effect.sync(() => void (holder = undefined)));

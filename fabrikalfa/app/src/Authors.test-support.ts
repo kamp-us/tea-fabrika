@@ -107,7 +107,8 @@ export const pushRows = (append: Append) => {
       title: null,
       branchIs: "held",
       parent: "0".repeat(40),
-      commits: commits.map(({ tree }) => ({ tree, message: "work" })),
+      edit: commits.length ? "edit" : null,
+      commits: commits.map(({ tree }) => ({ accepted: "e".repeat(40), tree, message: "work" })),
     });
     for (const [at, { commit }] of commits.entries())
       if (commit) yield* row("settled", { step: at + 1, commit, recovered: false });

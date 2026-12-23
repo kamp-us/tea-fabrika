@@ -64,6 +64,7 @@ const buildSettings = SettingGroup.make(
   Builds.pollInterval,
   Builds.logBytes,
   Builds.logWait,
+  Builds.retryInterval,
 );
 const changeSettings = SettingGroup.make("kalfa", ...Settings.all, Changes.pollInterval);
 const duration = Schema.decodeSync(Schema.DurationFromString);
@@ -131,19 +132,19 @@ const onlyOne = Effect.fnUntraced(function* (path: string, kind: string, owner: 
   );
 });
 
-/** Runs the project's jobs for each build it is asked for, until it is stopped. */
+/** Runs the project's jobs for each build it is asked for, until it is stopped. The runner it is given says where they run. */
 export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: Place) {
   // First, so a host that waited here works by the file as it is now, and the lock goes last, after the jobs have ended.
   yield* onlyOne(place.builds + ".host", "build host", "build host");
   const { commands } = yield* readRows(place.settings);
-  const { pollInterval, logBytes, logWait } = yield* buildValues(place);
+  const { pollInterval, logBytes, logWait, retryInterval } = yield* buildValues(place);
   return yield* Builds.serve({
     database: yield* open(place.builds),
-    gitDirectory: place.git,
     commands,
     poll: duration(pollInterval),
     logBytes,
     logWait: duration(logWait),
+    retry: duration(retryInterval),
   });
 }, Effect.scoped);
 

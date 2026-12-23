@@ -8,7 +8,7 @@ import { NoSession } from "@kalfa/agents";
 import { AgentsUnavailable, UnknownTurn } from "@kalfa/agents/ledger";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
-import { handshake, type hold, peer } from "@kalfa/agents/test/peer";
+import { computer as containers, handshake, type hold, image, peer } from "@kalfa/agents/test/peer";
 import * as ci from "@kalfa/fabrika/ci";
 import * as edit from "@kalfa/fabrika/work/edit";
 import { Repository } from "@kalfa/git/Repository";
@@ -61,7 +61,6 @@ const version = ProgramVersion.make("c".repeat(64));
 type Wire = Effect.Success<ReturnType<typeof hold>["wire"]>;
 const program = Agent.supervise(Schedule.spaced("50 millis"));
 const place = Process.Place.make("payer");
-const folder = (n: number) => ({ device: "1", inode: String(n), path: "/worker-" + n });
 const authority: ControlAuthority = {
   verify: () => Result.fail("denied"),
   policy: () => ({ project: "allow" }),
@@ -104,16 +103,6 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
       name: AgentName.make(name),
       actsFor: caller.actsFor,
     });
-    const where: Mac.Place = {
-      project,
-      owner: caller.actsFor,
-      harness: "first",
-      uid: 501 + n,
-      setup: name,
-      folder: folder(n),
-      objects: folder(n + 1),
-      home: folder(n + 2),
-    };
     const p = peer(n, [
       { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
       handshake(n)[1]!,
@@ -121,8 +110,11 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         Queue.offerUnsafe(prompts, wire);
       }),
     ]);
-    return { agent, place: where, p, prompts };
+    return { agent, p, prompts };
   });
+  const box = containers();
+  /** Whose session works in which folder. */
+  const folders = new Map<string, (typeof workers)[number]>();
   const nameOf = (name: string) => Process.Name.make(caller.actsFor + "/" + name);
   /** What the tickets would say. The test moves it by hand, since no installed project holds tickets yet. */
   const work = { holder: "" as string, version: 1, about: "brief 1" };
@@ -150,7 +142,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   type Request = Parameters<ReturnType<Node.PayingHost["turns"]>["ask"]>[0];
   /** The saved request each turn was asked with, and its step. */
   const requests = new Map<string, { request: Request; step: typeof Process.Id.Type }>();
-  const origins = new Map<string, Parameters<Mac.Workers["current"]>[0]>();
+  const origins = new Map<string, Parameters<Mac.Sessions["current"]>[0]>();
   const refused: unknown[] = [];
   const soon = <A>(what: string, look: Effect.Effect<A | undefined, unknown>) =>
     Effect.repeat(look, {
@@ -283,7 +275,6 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           authorize: (origin) => Effect.succeed(origin.work),
           look: (origin) => Effect.succeed(origin.work),
           open: (origin) => ({
-            folder: workers.find((w) => w.agent.id === origin.work.agent)!.place.folder.path,
             permissions: { _tag: "reject" },
             declaration: Program.make(origin.work.role, {
               args: {},
@@ -304,8 +295,6 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
             Effect.isSuccess(
               registry.send(nameOf(receipt.work.role), message, { id: receipt.token.id }),
             ),
-          // The whole computer went down, so nothing it started can still run.
-          exited: () => Effect.succeed(true),
           waits: { cancel: "50 millis", cost: "50 millis" },
           failure: (cause) =>
             Effect.sync(() => {
@@ -325,18 +314,27 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           },
         },
         {
-          rows: workers.map(({ place, p }) => ({
-            place,
-            harness: p.row,
-            inspect: () => Effect.succeed({ place, clean: true }),
-          })),
-          storage: Effect.succeed({ service: folder(1), book: folder(2) }),
+          containers: box.process(),
+          spec: { image },
+          fill: (origin, { folder }) =>
+            Effect.sync(() => {
+              folders.set(
+                folder,
+                workers.find((w) => w.agent.id === origin.work.agent)!,
+              );
+            }),
+          harnesses: {
+            first: {
+              harness: {
+                start: (folder) => Effect.suspend(() => folders.get(folder)!.p.row.start(folder)),
+              },
+            },
+          },
           current: (origin) =>
             Effect.succeed({
               origin,
               owner: caller.actsFor,
               payer: caller.actsFor,
-              place: workers.find((w) => w.agent.id === origin.work.agent)!.place,
               senders: [caller],
               refuse: () => Effect.void,
             }),

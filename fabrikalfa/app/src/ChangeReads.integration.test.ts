@@ -132,7 +132,10 @@ for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases
 
           const asking = yield* project("ask");
           const proposed = JSON.parse(yield* wrote("proposed"));
-          expect(proposed._tag).toBe(work === "refused" ? "refused" : "pushed");
+          // It is the repository that says no, before any write, and not the check of who may name the edit.
+          expect(proposed).toMatchObject(
+            work === "refused" ? { _tag: "refused", why: "gone" } : { _tag: "pushed" },
+          );
           let { commit } = proposed;
           if (hand?.[0] === "before") commit = byHand(hand[1]);
           writeFileSync(file("push"), "");

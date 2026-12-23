@@ -13,9 +13,12 @@ import * as review from "@kalfa/fabrika/review";
 import { brief } from "@kalfa/fabrika/tickets/read_ticket";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import * as reserve from "@kalfa/fabrika/work/reserve";
+import { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/process";
+import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Script, SendDoor, Tree } from "@kalfa/os";
+import { AcceptedEdits, Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -25,7 +28,7 @@ import { Digest } from "effect/crypto";
 
 import { editRows } from "./Authors.test-support.ts";
 import { eventually, filing, holds } from "./ChangeReads.process.test-support.ts";
-import { write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -197,6 +200,12 @@ const run = Effect.fnUntraced(function* (
         yield* store.append("tracker/" + project, id, entry);
       }),
     );
+  const git = Context.get(
+    yield* Layer.build(Git.layer({ path: hosts.git, settings: gitSettings })),
+    Repository,
+  );
+  // A later life starts with none: only the start of a publish looks one up.
+  const edits = editsOf(git);
   const own = tracker();
   const { installed, script } = yield* Effect.gen(function* () {
     return {
@@ -223,7 +232,7 @@ const run = Effect.fnUntraced(function* (
       ),
       script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
     };
-  }).pipe(Effect.provideService(Tree, tree));
+  }).pipe(Effect.provideService(Tree, tree), Effect.provideService(AcceptedEdits, edits.service));
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const [program, at] of [...installed.versions, ...script.versions])
     if (!known.has(Program.binding(program).name))
@@ -250,7 +259,9 @@ const run = Effect.fnUntraced(function* (
     },
     (host) => {
       ledger = host.ledger;
-      return Effect.map(installed.services(host), Context.merge(holds(host, caller.actsFor)));
+      return Effect.map(installed.services(host), (services) =>
+        services.pipe(Context.merge(holds(host, caller.actsFor)), Context.add(Tree, tree)),
+      );
     },
   ).pipe(Effect.provideService(Tree, tree));
   const held = ledger ?? (yield* Effect.die("installer missing"));
@@ -356,38 +367,40 @@ const run = Effect.fnUntraced(function* (
       (stream, id, type, body) => held.append(stream, EntryId.make(id), { type, body }),
       project,
     );
-    /** One commit of a builder of this job, pushed by its writer and built. The parent process gives the tree that the commit has. */
-    const publish = Effect.fnUntraced(function* (n: number, message: Schema.Json) {
-      yield* send("publish" + n, message);
+    /** One commit of a builder of this job, on `parent`, pushed by its writer and built. */
+    const publish = Effect.fnUntraced(function* (n: number, parent: CommitId, message: string) {
+      const asker = { job: to.id, turn: String(n) };
+      const drawn = [{ message, edit: write("tea", asker.turn) }];
+      const commits = yield* edits.accept(asker, parent, drawn);
+      yield* edit(
+        agents.forge,
+        1,
+        parent,
+        edits.all()[n - 1]!.commits.map(({ tree }) => tree),
+        to.id,
+      );
+      yield* send(
+        "publish" + n,
+        n === 1
+          ? { _tag: "propose", data: { ...asker, base: parent, commits } }
+          : { _tag: "push", data: { ...asker, parent, commits } },
+      );
       const commit = yield* eventually(
         "push " + n,
         Effect.map(read(held, "os/branch-outcomes"), (rows) => {
           const row = rows.filter(({ type }) => type === "answered")[n - 1];
-          return row && (row.body as { answer: { commit: string } }).answer.commit;
+          return row && CommitId.make((row.body as { answer: { commit: string } }).answer.commit);
         }),
       );
       tell("pushed" + n, commit);
-      const tree = yield* eventually(
-        "the tree",
-        Effect.sync(() => (has("tree" + n) ? readFileSync(inside("tree" + n), "utf8") : undefined)),
-      );
-      yield* edit(agents.forge, 1, base, [tree as never], to.id);
       yield* send("build" + n, { _tag: "build", data: { commit } });
       yield* send("check" + n, { _tag: "check", data: { commit } });
       return commit;
     });
-    const asker = { job: to.id, turn: "1" };
-    const parent = yield* publish(1, {
-      _tag: "propose",
-      data: { ...asker, base, commits: [{ message: "Add tea", edit: write("tea", "1") }] },
-    });
+    const parent = yield* publish(1, CommitId.make(base), "Add tea");
     if (stop === "never") {
       yield* wait("next", "stop");
-      if (has("next"))
-        yield* publish(2, {
-          _tag: "push",
-          data: { ...asker, parent, commits: [{ message: "More tea", edit: write("tea", "2") }] },
-        });
+      if (has("next")) yield* publish(2, parent, "More tea");
     }
   }
   if (!first) yield* telling;

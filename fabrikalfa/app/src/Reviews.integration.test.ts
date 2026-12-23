@@ -54,12 +54,9 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
       ],
       { stdin: "ignore", stdout: "inherit", stderr: "inherit" },
     );
-  /** The commit of the job's next push, once the builder's edit with its tree is told to the project. */
-  const pushed = Effect.fnUntraced(function* (n: number) {
-    const commit = CommitId.make(JSON.parse(yield* wrote("pushed" + n)));
-    put("tree" + n, s.bare("rev-parse", commit + "^{tree}"));
-    return commit;
-  });
+  /** The commit of the job's push. */
+  const pushed = (n: number) =>
+    Effect.map(wrote("pushed" + n), (text) => CommitId.make(JSON.parse(text)));
   const says = (turn: number, said: Schema.Json) => put("says-turn-" + turn, JSON.stringify(said));
   /** What the job's reviewer said, once there are so many answers and time for one too many. */
   const answers = Effect.fnUntraced(function* (count: number) {

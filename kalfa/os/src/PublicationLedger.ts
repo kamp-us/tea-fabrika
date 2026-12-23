@@ -25,7 +25,21 @@ export const Answer = Schema.TaggedUnion({
   },
   /** `head` is where our last confirmed commit left the branch. */
   refused: {
-    why: Schema.Literals(["exists", "empty", "path", "denied", "host"]),
+    why: Schema.Literals([
+      "exists",
+      "empty",
+      "path",
+      "denied",
+      "host",
+      /** Not a verified edit that this sender may name. Every such edit gets this one answer. */
+      "edit",
+      /** The accepted edit can no longer be read. */
+      "gone",
+      /** The branch does not hold the files the edit was made on. */
+      "stale",
+      /** A commit needs a file mode that an edit cannot carry. */
+      "mode",
+    ]),
     head: Schema.NullOr(CommitId),
   },
   moved: {
@@ -59,11 +73,17 @@ export const Row = Schema.TaggedUnion({
     turn: words,
     senders: Schema.Array(Reader),
     target: Ref.BranchName,
+    /** The change's title, with the one the first commit gives when the request names none. Null for a push, which opens no change. */
     title: Schema.NullOr(Schema.String),
     /** Whether the first commit makes the branch or goes on top of it. */
     branchIs: Schema.Literals(["new", "held"]),
     parent: CommitId,
-    commits: Schema.Array(Schema.Struct({ tree: TreeId, message: Schema.String })),
+    /** The accepted edit it publishes. Null only for a propose that names no commits. */
+    edit: Schema.NullOr(EntryId),
+    /** Each commit it names, with what the branch must hold once it is made there. */
+    commits: Schema.Array(
+      Schema.Struct({ accepted: CommitId, tree: TreeId, message: Schema.String }),
+    ),
   },
   /** One try to open the change request, saved before it is sent. */
   opening: { ...publish, try: positive, program: words, head: CommitId, target: Ref.BranchName },
@@ -107,6 +127,18 @@ const rowsOf = (tx: View) =>
   });
 
 const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
+
+/** The process that sent this request, as the writer's inbox holds it. None when the inbox has no such request for this process. */
+export const issuerOf = (
+  tx: Transaction,
+  at: Pick<Place, "name" | "id"> & { readonly request: EntryId },
+) =>
+  Result.gen(function* () {
+    const saved = tx.get(InboxLedger.streamOf(at.name), at.request);
+    if (Option.isNone(saved)) return Option.none<typeof Process.Id.Type>();
+    const { to, send } = yield* readMail(saved.value.body);
+    return to.id === at.id ? Option.some(send.issuer) : Option.none();
+  });
 
 /** Who asked for a publish: the job its request names, which is only the sender's word, and the process that sent it, which the project saved. */
 interface From {

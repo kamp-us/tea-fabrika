@@ -329,7 +329,8 @@ export const world = Effect.gen(function* () {
         title: null,
         branchIs: "new",
         parent: root.id,
-        commits,
+        edit: commits.length ? "edit" : null,
+        commits: commits.map((each) => ({ ...each, accepted: "e".repeat(40) })),
       }),
       settled: (commit: CommitId) => saved("settled", { step: 1, commit, recovered: false }),
       opened: (change: number) => saved("opened", { change, recovered: false }),
@@ -341,9 +342,8 @@ export const world = Effect.gen(function* () {
       /** Its step fails after it handed the publish to the host. It gives how many times it was handed over. */
       failed: Effect.gen(function* () {
         let handed = 0;
-        const edit = { a: "" };
         const call = Effect.sync(() => void handed++);
-        yield* propose([{ message: "one", edit }], call, failing);
+        yield* propose([root.id], call, failing);
         return handed;
       }),
     };

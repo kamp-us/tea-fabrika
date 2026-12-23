@@ -9,7 +9,7 @@ import type * as review from "@kalfa/fabrika/review";
 import type * as reader from "@kalfa/fabrika/work/read_change_request";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type { Repository } from "@kalfa/git/Repository";
-import type { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
+import type { AcceptedEdits, BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
 import type { Place, projectHosts, ReviewHost, reviewHosts } from "./LocalHosts.ts";
@@ -57,4 +57,10 @@ it("T1 type: a runner gets the ports of the five programs and no host, and needs
     | review.Review
   >();
   expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
+});
+
+// Plant: provide `AcceptedEdits` inside `localPrograms`.
+it("T1 type: whoever installs the programs of a project says which accepted edits a sender may name", () => {
+  type Needs = Effect.Services<ReturnType<typeof localPrograms>>;
+  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<AcceptedEdits>();
 });

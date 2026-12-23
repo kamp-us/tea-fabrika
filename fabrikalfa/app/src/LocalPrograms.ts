@@ -36,6 +36,7 @@ type Reviewing = Pick<Parameters<typeof installReviews>[1], "tracker" | "reviewe
 /**
  * Installs the five programs for a runner to hold. The build host and the queue process must work by the project's file already, or this
  * fails and says which one to start. `relationships` are the reviewed rows that say which program may push, queue and publish a verdict.
+ * Its caller also gives the `AcceptedEdits` that says which edit a sender may publish.
  */
 export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,

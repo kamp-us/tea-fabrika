@@ -228,14 +228,6 @@ it.effect(
       }
       // This list only shrinks.
       expect(own.toSorted()).toEqual([
-        // The writer takes a base that is no commit id and answers `refused` (law A1 in the app's `Changes.integration.test.ts`), so that has to be
-        // settled first. Until then no script can send its `pushed` on to `ci` or `review`.
-        "changerequest moved expected",
-        "changerequest moved found",
-        "changerequest propose base",
-        "changerequest push parent",
-        "changerequest pushed commit",
-        "changerequest refused head",
         // The listener takes a commit id of up to 64 characters (law LW21), and the shared check takes 40. No event of the pack holds a subject.
         "listener delivered touches.subject.commit",
         "listener watch subject.commit",
@@ -243,15 +235,29 @@ it.effect(
       // The search really finds what scripts hand on today.
       expect(shared).toEqual(
         expect.arrayContaining([
+          "changerequest moved expected",
+          "changerequest moved found",
+          "changerequest propose base",
+          "changerequest propose commits[]",
+          "changerequest push commits[]",
+          "changerequest push parent",
+          "changerequest pushed commit",
+          "changerequest refused head",
           "ci check commit",
           "ci passed commit",
           "deliver ready commit",
           "review approved commit",
           "review check commit",
           "tickets/verify_landing verify commit",
+          "work/edit edited edit.commits[].commit",
+          "work/edit edited edit.parent",
           "work/read_change_request merged commit",
           "work/read_change_request open commit",
           "work/read_change_request queued commit",
+          "work/verify check edit.commits[].commit",
+          "work/verify check edit.parent",
+          "work/verify verified edit.commits[].commit",
+          "work/verify verified edit.parent",
         ]),
       );
     }),
