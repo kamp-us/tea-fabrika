@@ -278,7 +278,10 @@ const saved = (tx: View, project: Checked["project"]) =>
     }
     return { asked, taken, ended, verified };
   });
-/** Every agent that was asked to build in a project, for which ticket, and the tree of each commit of its edit once that was accepted. */
+/**
+ * Every agent that was asked to build in a project, for which ticket, and the tree of each commit its turn made once that was accepted. The
+ * commits before those are in the edits of the turns that made them.
+ */
 export const buildersOf = (tx: View, project: Checked["project"]) =>
   Result.gen(function* () {
     const { asked, ended } = yield* saved(tx, project);
@@ -286,12 +289,12 @@ export const buildersOf = (tx: View, project: Checked["project"]) =>
     // A stuck one without its request was refused before anyone was asked, so it has no builder.
     if ([...ended.values()].some((end) => Row.guards.accepted(end) && !requests.has(end.request)))
       return yield* Result.fail(unavailable("an edit without its request"));
-    return asked.map(({ request, agent, ticket }) => {
+    return asked.map(({ request, agent, ticket, parent }) => {
       const end = ended.get(request);
       return {
         agent: agent.id,
         ticket,
-        trees: end?._tag === "accepted" ? end.edit.commits.map(({ tree }) => tree) : [],
+        trees: end?._tag === "accepted" ? after(end.edit, parent).map(({ tree }) => tree) : [],
       };
     });
   });
