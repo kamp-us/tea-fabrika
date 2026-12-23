@@ -1,4 +1,4 @@
-import { inspectScript, isName } from "@kalfa/fabsh";
+import { allWork, inspectScript, isName, within } from "@kalfa/fabsh";
 import { type ProjectId, Sender } from "@kalfa/identity";
 import { STREAM as members } from "@kalfa/identity/ledger";
 import {
@@ -19,6 +19,7 @@ import {
   beside,
   type Connection,
   jobOf,
+  lookWith,
   type Reading,
   STREAM as listening,
   typedIn,
@@ -166,6 +167,7 @@ export function endOf(
   { executable }: Known,
   flow: To,
   { actor, id }: Pick<Edge["from"], "actor" | "id">,
+  look = lookWith(allWork()),
 ) {
   const name = stepName(flow.id, actor);
   const { holder, life, original } = registration(tx, { name, id });
@@ -178,7 +180,11 @@ export function endOf(
     return;
   const program = executable(original);
   const declaration = program && Program.binding(program).declaration;
-  const job = jobOf(tx, { executable, contractOf }, original);
+  const job = within(
+    look.work,
+    () => jobOf(tx, { executable, contractOf }, original, look),
+    () => undefined,
+  );
   // Its lines belong to its own job. Without them nobody can say what it does with a word.
   const unread = !job && !!program && !!contractOf(program);
   return {
@@ -325,11 +331,11 @@ const stepsOf = (flow: To, edge: Edge) =>
 /** What stands in the room of a flow, for whoever starts a script that shares a step with it. */
 export const linesOf =
   (room: Room): Reading["linesOf"] =>
-  (tx, flow) => {
+  (tx, flow, look = lookWith(allWork())) => {
     const live = liveOf(tx, room, flow);
     const ends = new Map<Id, End>();
     for (const end of live.flatMap(({ edge }) => endsOf(edge))) {
-      const found = ends.has(end.id) ? undefined : endOf(tx, room, flow, end);
+      const found = ends.has(end.id) ? undefined : endOf(tx, room, flow, end, look);
       if (found) ends.set(end.id, found);
     }
     return roomLines(flow, live, ends);
@@ -352,7 +358,7 @@ const readingOf = (room: Room, { id }: To, own: ReturnType<Reading["linesOf"]>):
   executable: room.executable,
   contractOf,
   standingOf,
-  linesOf: (tx, flow) => (flow.id === id ? own : linesOf(room)(tx, flow)),
+  linesOf: (tx, flow, look) => (flow.id === id ? own : linesOf(room)(tx, flow, look)),
 });
 /**
  * Read a line's room once, for a check that runs after the read. `heads` are the streams whose growth can change the answer. `journals` can
@@ -361,18 +367,23 @@ const readingOf = (room: Room, { id }: To, own: ReturnType<Reading["linesOf"]>):
  */
 function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Position) {
   const live = liveOf(tx, room, flow);
+  const look = lookWith(allWork());
   const ends = new Map<Id, End>();
   const heads = new Map<string, RevisionType>();
   const journals = new Map<string, RevisionType>();
   const pin = (stream: string, into = heads) => into.set(stream, tx.head(stream).revision);
   for (const stream of [connectionsOf(flow.id), listening, members, grants, tree]) pin(stream);
   for (const end of [edge, ...live.map((item) => item.edge)].flatMap(endsOf)) {
-    const found = ends.get(end.id) ?? endOf(tx, room, flow, end);
+    const found = ends.get(end.id) ?? endOf(tx, room, flow, end, look);
     pin(ProcessLedger.streamOf(stepName(flow.id, end.actor)));
     if (found) ends.set(end.id, found);
   }
   const own = roomLines(flow, live, ends);
-  const near = beside(tx, readingOf(room, flow, own), stepsOf(flow, edge));
+  const near = within<ReturnType<typeof beside>, ReturnType<typeof beside>>(
+    look.work,
+    () => beside(tx, readingOf(room, flow, own), stepsOf(flow, edge), look),
+    () => ({ jobs: [], rooms: new Map() }),
+  );
   const group = live.filter(({ number }) => near.rooms.get(flow.id)?.near.has(number));
   for (const id of near.rooms.keys()) pin(connectionsOf(id));
   const others = [...near.jobs, ...typedIn(near, { room: flow.id })];
@@ -440,6 +451,7 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
     const over = Option.exists(words, (seen) =>
       seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
     );
+    if (look.work.left < 0) return Option.some({ over, fault: "size" });
     const actor = missing ?? (Option.isNone(words) ? edge.from.actor : undefined);
     if (actor !== undefined) return Option.some({ over, fault: "unread", actor });
     if (!spelled) return Option.some({ over, fault: "fields" });

@@ -1,5 +1,11 @@
 import "#source-snapshot";
-import { type checkGiven, type OperationUse, tooRare, type Traced } from "@kalfa/fabsh";
+import {
+  type checkGiven,
+  type OperationUse,
+  rolesNeeded,
+  tooRare,
+  type Traced,
+} from "@kalfa/fabsh";
 import * as Identity from "@kalfa/identity/ledger";
 import { TreeRefused } from "@kalfa/kernel";
 import {
@@ -220,6 +226,8 @@ export interface Child {
     room: string,
     args: unknown,
     borrowed: readonly Borrowed[],
+    chosen?: readonly string[],
+    judged?: boolean,
   ) => Result.Result<{ args: typeof Launch.Type }, unknown>;
 }
 
@@ -270,12 +278,14 @@ export class ScriptHost extends Context.Service<
 >()("@kalfa/os/ScriptHost") {}
 
 export const wake = { _tag: "@wake" } as const;
+/** The same for a program that declares its inputs by name. */
+export const namedWake = { ...wake, data: {} } as const;
 /**
  * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
  * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
  */
 export const startMessage = (script: boolean, { inputs }: Program.Declaration) =>
-  script ? wake : Object.hasOwn(inputs, wake._tag) ? { ...wake, data: {} } : undefined;
+  script ? wake : Object.hasOwn(inputs, wake._tag) ? namedWake : undefined;
 /** Whether the start message is all a program takes. With nobody behind its start, it could never do anything. */
 export const onlyStarts = ({ inputs }: Program.Declaration) =>
   Object.keys(inputs).join() === wake._tag;
@@ -317,23 +327,26 @@ type Verdict =
     };
 
 /**
- * Resolve every role this launch's uses leave to its caller. The right to use a process that a line names comes first, also when that one is
- * away or over: without it the script does the same for all of them, and tells nothing of a room its person may not use. A replacement that serves them is ready.
- * Every program is the one the launch saved.
+ * Resolve every role this launch's uses leave to its caller. The right to use a process that a line names, here or in a script it calls, comes
+ * first, also when that one is away or over: without it the script does the same for all of them, and tells nothing of a room its person may
+ * not use. A replacement that serves them is ready. Every program is the one the launch saved.
  */
 const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
   declarations: Declarations,
+  lined: ReadonlyMap<string, unknown>,
   { ends }: Lent,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
-  for (const { role, to } of ends)
-    if (!(yield* host.verify(metadata, to.room)))
-      return { _tag: "refused", role, cause: "access" } satisfies Verdict;
-  const lined = new Set(ends.map(({ role }) => role));
+  for (const one of launch.borrowed) {
+    // Another step of the enclosing script runs in the script's own room.
+    const lent = one._tag === "process" && lined.has(one.role) ? one.to : undefined;
+    if (lent && !(yield* host.verify(metadata, lent.room)))
+      return { _tag: "refused", role: one.role, cause: "access" } satisfies Verdict;
+  }
   const over = new Set(ends.filter(isOver).map(({ role }) => role));
   // A line stays on the process it was given. When that one is over, no other can stand in for it, so there is nothing to wait for.
   const open = uses.filter(
@@ -440,7 +453,9 @@ const activate = Effect.fnUntraced(function* (
     const { args, bindings } = step;
     const borrowed = sliceFor(child.uses ?? [], bindings, shape, id, launch.borrowed);
     const nested = child.nested
-      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed)).pipe(Effect.orDie)
+      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed, [], true)).pipe(
+          Effect.orDie,
+        )
       : undefined;
     const values = nested?.args ?? (Object.keys(child.declaration.args).length ? args : undefined);
     const base = { name, program: child.program, room: launch.room, version: child.version };
@@ -867,6 +882,7 @@ export function runner(
       started ? contract.uses.filter((use) => !("once" in use)) : contract.uses,
       metadata,
       known,
+      rolesNeeded(contract.paths),
       lent,
     );
   });
@@ -1089,7 +1105,7 @@ export function runner(
             // now: another job may have started since, and a room checks nothing for somebody who may not use the process.
             const listening = borrows(contract.paths)
               ? yield* host.ledger.transaction((tx) =>
-                  listen(tx, host.reading, start, holder.root, lines, args.borrowed),
+                  listen(tx, host.reading, start, holder.root, contract, args.borrowed),
                 )
               : Result.void;
             if (Result.isFailure(listening)) {

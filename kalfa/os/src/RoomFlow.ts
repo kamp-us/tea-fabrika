@@ -636,7 +636,7 @@ export function roomHost<P extends readonly Program.Any[]>(
           );
           if (wrong) return yield* Effect.fail(wrong);
           const roles = bindings.flatMap((b) => ("to" in b && !b.project ? [b.role] : []));
-          return yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles));
+          return yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles, true));
         }),
       );
       if (Result.isFailure(prepared)) {

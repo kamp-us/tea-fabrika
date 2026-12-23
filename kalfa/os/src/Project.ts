@@ -31,10 +31,12 @@ export class ProjectRefused extends Schema.TaggedError<ProjectRefused>()("Projec
 
 const refuse = (reason: string) => Effect.mapError(() => new ProjectRefused({ reason }));
 
-/** What `assemble` takes: a pack's name and its files. */
+/** What `assemble` takes, a pack's name and its files, with the pack's documents beside them. */
 export interface Pack {
   readonly name: string;
   readonly files: Parameters<typeof assemble>[1];
+  /** Each Markdown file of the pack, with the very bytes it was written with. What one is for is the project's business. */
+  readonly documents: readonly { readonly path: string; readonly bytes: Uint8Array }[];
 }
 /** The project's own `/etc/config`: its version and how to load it. */
 export interface Config {

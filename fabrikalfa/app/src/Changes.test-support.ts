@@ -17,7 +17,7 @@ import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { Path, TreeId } from "@kalfa/git/Tree";
 import type { Sender } from "@kalfa/identity";
-import { EntryId, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { AcceptedEdits, BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -144,6 +144,26 @@ export const editsOf = (git: Repository["Service"], known: readonly Accepted[] =
     }),
   };
 };
+/**
+ * Saves the newest accepted edit as `edit` and `verify` save one, for a project whose own `find` reads the rows. That real rows look like
+ * these is what N12 in `AcceptedEdits.integration.test.ts` shows. No ticket is asked about here, so the row of the request is left out.
+ */
+export const saveNewest = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  { all }: ReturnType<typeof editsOf>,
+) {
+  const { job, turn, edit, parent, commits } = all().at(-1)!;
+  const { tree } = commits.at(-1)!;
+  const rows = {
+    accepted: { request: edit, edit: { job, turn, request: edit, parent, commits, tree } },
+    verified: { request: EntryId.make("check-" + edit), edit },
+  };
+  for (const [type, row] of Object.entries(rows))
+    yield* ledger.append("edits/" + project, child(EntryName.make(type), row.request), {
+      type,
+      body: { _tag: type, ...row },
+    });
+});
 const builder = new Commit.Signature({
   name: "builder",
   email: "builder@local.invalid",
@@ -322,11 +342,17 @@ export const prepare = Effect.fnUntraced(function* (
     {
       handed,
       answering,
+      asking,
+      admissions = [],
       as,
       beside = { programs: [], versions: new Map() },
     }: {
       /** Runs just before the installer sends an answer, when its publish is over. */
       readonly answering?: Effect.Effect<void>;
+      /** Runs when a woken writer asks what others pushed, before it hears it. */
+      readonly asking?: Effect.Effect<void>;
+      /** More rules on what the project saves. One that refuses a row holds the runner right before it, since it tries again. */
+      readonly admissions?: Parameters<typeof Node.openWith>[0]["admissions"];
       readonly handed?: (
         use: Handed,
         call: (input: Handed["input"]) => Effect.Effect<void>,
@@ -342,6 +368,7 @@ export const prepare = Effect.fnUntraced(function* (
     let outcome: Context.Service.Shape<typeof changerequest.Outcome> | undefined;
     const ports: string[] = [];
     let looks = 0;
+    let histories = 0;
     let broken: Broken | undefined;
     let early = false;
     /** The installer's Ledger, with each of its reads counted, and one of them out of order while a law says so. */
@@ -354,6 +381,7 @@ export const prepare = Effect.fnUntraced(function* (
             step({
               ...tx,
               read: (...args) => {
+                if (args[0].startsWith("journal/")) histories++;
                 const page = tx.read(...args);
                 if (!early) return page;
                 return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
@@ -383,6 +411,7 @@ export const prepare = Effect.fnUntraced(function* (
         programs: [program, ...beside.programs],
         versions: new Map<Program.Any, string>([[program, version], ...beside.versions]),
         senders,
+        admissions,
         authority: given ? { ...authority, verify: given.verify } : authority,
         ...(given ? { access: given.access } : {}),
       },
@@ -406,20 +435,26 @@ export const prepare = Effect.fnUntraced(function* (
           ports.push(...provided.mapUnsafe.keys());
           const real = Context.get(provided, changerequest.Publish);
           outcome = Context.get(provided, changerequest.Outcome);
-          return Context.add(provided, changerequest.Publish, {
-            ...real,
-            call: Effect.fnUntraced(function* (input) {
-              if (!handed) return yield* real.call(input);
-              const message = yield* Schema.decodeUnknownEffect(Schema.Json)(input.message);
-              const bound = yield* host.bind(
-                "/packs/fabrika/changerequest",
-                version,
-                input.id,
-                message,
-              );
-              yield* handed({ input, recipient: bound.recipient, bound }, real.call);
-            }, Effect.orDie),
-          });
+          const found = Context.get(provided, changerequest.Outside);
+          return Context.add(provided, changerequest.Outside, {
+            ...found,
+            call: (input) => Effect.andThen(asking ?? Effect.void, found.call(input)),
+          }).pipe(
+            Context.add(changerequest.Publish, {
+              ...real,
+              call: Effect.fnUntraced(function* (input) {
+                if (!handed) return yield* real.call(input);
+                const message = yield* Schema.decodeUnknownEffect(Schema.Json)(input.message);
+                const bound = yield* host.bind(
+                  "/packs/fabrika/changerequest",
+                  version,
+                  input.id,
+                  message,
+                );
+                yield* handed({ input, recipient: bound.recipient, bound }, real.call);
+              }, Effect.orDie),
+            }),
+          );
         });
       },
     );
@@ -472,6 +507,15 @@ export const prepare = Effect.fnUntraced(function* (
         confirmation: "confirmed",
       });
     });
+    const answersTo = ({ name }: typeof Target.Type) =>
+      Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
+        rows.flatMap(({ body }) => {
+          const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
+          return Option.toArray(Option.flatMap(mail, ({ message }) => readAnswer(message))).map(
+            ({ data }) => data.result.value,
+          );
+        }),
+      );
     return {
       ...hands,
       begin,
@@ -482,15 +526,18 @@ export const prepare = Effect.fnUntraced(function* (
           .call({ request: Program.DeliveryId.make(request) })
           .pipe(Effect.provideService(ProcessLedger.Recipient, id)),
       /** Each answer its inbox holds, as the host sent it. */
-      answersTo: ({ name }: typeof Target.Type) =>
-        Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
-          rows.flatMap(({ body }) => {
-            const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
-            return Option.toArray(Option.flatMap(mail, ({ message }) => readAnswer(message))).map(
-              ({ data }) => data.result.value,
-            );
-          }),
-        ),
+      answersTo,
+      /** Whether a room shows this process at work, and not as idle: a message of it is not over, or a question of it is open. */
+      isBusy: Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
+        const { read } = yield* ledger.transaction((tx) => {
+          const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+          const owner = holder?.parent?.id;
+          const source = { name, id, version, program, ...(owner ? { owner } : {}) };
+          return { read: ProcessLedger.observation(tx, source, undefined, "history") };
+        });
+        const { handoff, busy } = Option.getOrThrow(yield* read);
+        return handoff || busy.size > 0;
+      }),
       start,
       /** Starts one process of any program in the pack. */
       startOther: hands.start,
@@ -499,6 +546,8 @@ export const prepare = Effect.fnUntraced(function* (
       ledger,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
+      /** How often it read a page of a process's whole record. */
+      histories: () => histories,
       /** The installer reads its processes as they were before their life was saved as started, until it is told that they are. */
       starting: (still = true) => {
         early = still;

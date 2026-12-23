@@ -96,6 +96,7 @@ const answer = (
 };
 const close = (tab: Tab) => Effect.andThen(tab.end, Fiber.join(tab.fiber));
 
+// Plant: never read the lines of a script that lends a step of its own.
 it.effect.prop(
   "F9 the prompt prints the checked limit once for each script start",
   draws,
@@ -112,13 +113,14 @@ it.effect.prop(
         "task as " + name,
         "repeat as twice",
         "unlimited as next",
+        "lender as lent",
       );
-      yield* f.decided(5);
+      yield* f.decided(6);
       yield* tab.send(type("draft"));
       // An empty external update carries no start. The prompt must read its own.
       yield* tab.wake();
       if (draw.order) {
-        yield* printed(tab, 5);
+        yield* printed(tab, 6);
         yield* draft(tab);
       }
       yield* tab.wake();
@@ -129,6 +131,7 @@ it.effect.prop(
         known(name, f.count),
         known("twice", f.repeated),
         unknown("next"),
+        known("lent", 2),
       ]);
       expect(f.calls).toEqual([]);
     }).pipe(Effect.scoped),

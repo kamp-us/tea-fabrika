@@ -381,6 +381,42 @@ it.live.prop(
   depth,
 );
 
+// Plant: let a deploy join a cut start that this open holds back.
+it.live.prop(
+  "SL12 property: a cut start that was held as the project opened, and may run now, stays pending until the next open, which goes on with it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* startup(draw.id);
+      f.state.init = Effect.never;
+      const scope = yield* Scope.fork(yield* Effect.scope);
+      const p = yield* f.open.pipe(Scope.provide(scope));
+      const text = listens(line("a")) + "\nfrom . use config\nsummon config as board";
+      yield* p.deploy(file("first", text)).pipe(Effect.forkIn(scope));
+      yield* until(f, "changes", "starting");
+      yield* Scope.close(scope, Exit.void);
+      f.state.init = Effect.void;
+      f.denied.add("/packs/fabrika/listener");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open;
+          f.denied.clear();
+          const reports = yield* p.deploy(file("held", text)).pipe(Effect.timeout("5 seconds"));
+          expect(reports[0]).toMatchObject({ name: "changes", status: "pending" });
+          expect(yield* typesOf(f, "changes")).toEqual(["starting"]);
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const [report] = yield* (yield* f.open).deploy(file("next", text));
+          expect(report).toMatchObject({ name: "changes", status: "running" });
+        }),
+      );
+      expect(yield* typesOf(f, "changes")).toEqual(["starting", "started"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plants: start a script that was not registered yet with the steps of this version, or say that the script itself has another version.
 it.effect.prop(
   "SL7 property: a script whose step has another version waits and says so, wherever its start was cut, never runs the other step, and goes on in the build it was accepted for",

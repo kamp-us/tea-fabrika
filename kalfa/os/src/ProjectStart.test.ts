@@ -5,7 +5,7 @@ import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Effect, Option, Schema } from "effect";
+import { Arbitrary, Context, Effect, Exit, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Writer } from "./Given.test-support.ts";
@@ -606,6 +606,40 @@ it.effect.prop(
           expect(f.seen.inits.slice(before), why).toEqual(change === "both" ? ["ci"] : []);
         }).pipe(Effect.scoped);
   }),
+  depth,
+);
+
+// Plant: let a deploy decide on a cut start that the project may not make now, and the line is refused while its program still starts.
+it.effect.prop(
+  "L30 property: a line whose first init was cut and waits for its host stays pending at a deploy once its provider has ended, and its start is as it was",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const f = yield* lab(draw, {
+      names: ["ci", "good"],
+      needs: [needs[0]],
+      serving: ["good"],
+      first: Effect.never,
+    });
+    const file = (request: string) =>
+      f.file(request, ["summon good as good", "summon ci with { ci: @good } as ci"]);
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const p = yield* f.open([f.host]).pipe(Scope.provide(scope));
+    yield* p.deploy(file("one")).pipe(Effect.forkIn(scope));
+    const asked = (times: number) =>
+      Effect.repeat(Effect.yieldNow, {
+        until: () => f.seen.inits.filter((name) => name === "ci").length === times,
+      });
+    yield* asked(1);
+    yield* Scope.close(scope, Exit.void);
+    const before = yield* f.rowsOf("ci");
+    const again = yield* f.open([f.host]);
+    yield* asked(2);
+    const provider = Option.getOrThrow(yield* again.registry.whereis(nameOf("good")));
+    yield* again.stop({ name: nameOf("good"), id: provider.id! });
+    const reports = statuses(yield* again.deploy(file("two")));
+    expect(reports.get(nameOf("ci"))?.status).toBe("pending");
+    expect(yield* f.rowsOf("ci")).toEqual(before);
+  }, Effect.scoped),
   depth,
 );
 

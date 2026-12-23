@@ -2,7 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { Arbitrary, Result, Schema } from "effect";
 
-import { checkPaths, inspectScript, linesWith, rolesNeeded, type ScriptFile } from "./index.ts";
+import {
+  allWork,
+  checkPaths,
+  inspectScript,
+  linesWith,
+  rolesNeeded,
+  type ScriptFile,
+} from "./index.ts";
 import { checks, from, integer, refusal, success } from "./Line.test-support.ts";
 
 type Choice = ScriptFile["programs"] extends ReadonlyMap<string, infer C> ? C : never;
@@ -281,6 +288,60 @@ it.prop(
     );
     expect([...rolesNeeded(plan.paths)]).toEqual([]);
     expect(success(linesWith(plan.paths, asMap({ x: one })))).toBe(plan.paths);
+  },
+  checks,
+);
+
+// Plants: read them again all the same; or take one program, one version or the lines of a running script for another.
+it.prop(
+  "lines that were loaded with the very programs of a job are not read again, here and in a script it calls, and those of any other are",
+  {
+    where: from("here", "below"),
+    kind,
+    first: from("plain", "more", "mute"),
+    second: from("plain", "more", "mute"),
+  },
+  ({ where, kind, first, second }) => {
+    const below = where === "below";
+    const holds = file(
+      "holds",
+      "from . use relay\nuse @h\nrelay as r\n@r: passed -> synced\n@h: failed -> failed",
+      [relay],
+      given({ h: "plain" }),
+    );
+    const { declaration, paths } = load(holds);
+    /** One script, as the job reads it that was given this program. */
+    const running = (one: Kind) => pick(declaration, success(linesWith(paths!, asMap({ h: one }))));
+    const plain = pick(providers.plain);
+    const again = (loaded: Choice, now: Choice) => {
+      const text = "from . use log, relay\nuse @x\nlog as log\nrelay as r\n@r: passed -> heard\n";
+      const inner = file("inner", text + "@x: synced -> @log.confirm", [log, relay], { x: loaded });
+      const outer = "from . use inner\nuse @x\ninner with { x: @x } as i\n@i: heard -> heard";
+      const script = below ? file("outer", outer, [load(inner)], { x: loaded }) : inner;
+      const { paths } = success(inspectScript(script));
+      const work = allWork();
+      const { left } = work;
+      const lines = linesWith(paths, new Map([["x", now]]), work);
+      const own = Result.map(lines, (all) => (below ? all.slots[0]!.paths! : all).roles[0]!);
+      return {
+        lines,
+        own,
+        same: Result.isSuccess(lines) && lines.success === paths,
+        took: left - work.left,
+      };
+    };
+    const same = again(plain, { ...plain });
+    expect(same.same).toBe(true);
+    // One step for each line on a role or program it looks at, and none for a line it reads.
+    expect(same.took).toBeLessThanOrEqual(4);
+    const other = again(plain, pick(providers[kind]));
+    expect(other.same).toBe(kind === "plain");
+    const moved = again(plain, { ...plain, version: "v2" });
+    expect(success(moved.own).version).toBe("v2");
+    const [loaded, now] = [running(first), running(second)];
+    const script = again(loaded, now);
+    expect(success(script.own).paths).toBe(now.paths);
+    expect(script.same).toBe(first === "plain" && second === "plain");
   },
   checks,
 );

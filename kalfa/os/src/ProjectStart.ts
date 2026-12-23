@@ -409,8 +409,15 @@ function choose(
     if (claim) {
       const under = downUnder(tx, host, saved, reviewed, claim.choice);
       if (under) return waits(name, under);
-      const answer = evidence(tx, host, claim.choice, claim.position);
-      if (answer === "starting" || host.available(readOnly(tx)) !== true)
+      const cut = evidence(tx, host, claim.choice, claim.position) === "starting";
+      if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
+      // The registry runs a start that was cut again, and a deploy joins it, as it waits for a new one.
+      if (
+        cut &&
+        (operation === "use" ||
+          !allowed(tx, host, claim.choice) ||
+          isHeld(host, registration(tx, name).holder!.id))
+      )
         return { _tag: "pending", name };
       if (!allowed(tx, host, claim.choice)) {
         const fates = claim.choice.bindings.map((bound) => fateOf(tx, bound));
@@ -499,7 +506,7 @@ function choose(
         strict,
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
-      const spec = plan.spec(name, def.room, args.success, borrowed);
+      const spec = plan.spec(name, def.room, args.success, borrowed, [], true);
       if (Result.isFailure(spec)) return refused(name, spec.failure.explanation);
       launch = spec.success.args;
     }

@@ -128,7 +128,27 @@ export const startsPack = Effect.fnUntraced(function* (
       ["failed", "fresh"].map((event) => `@${name}: ${event} -> fresh`),
     ),
   ].join("\n");
-  const names = "once, task, repeat, unlimited, plain, told, passes, lends";
+  // It lends a step of its own to a script that has a line on that role.
+  const borrower = [
+    "from /packs/sample/private use worker",
+    "use @side",
+    "inputs fail own.fail",
+    "worker as own",
+    "@own: failed -> @side.retry max 2 then -> fresh",
+    "@own: fresh -> fresh",
+    "@own: done -> fresh",
+  ].join("\n");
+  const lender = [
+    "from . use borrower",
+    "from /packs/sample/private use worker",
+    "inputs fail child.fail",
+    "worker as mine",
+    "borrower with { side: @mine } as child",
+    ...["mine: failed", "mine: fresh", "mine: done", "child: fresh"].map(
+      (event) => `@${event} -> fresh`,
+    ),
+  ].join("\n");
+  const names = "once, task, repeat, unlimited, plain, told, passes, lends, lender";
   const pack = yield* runtime
     .assemble("sample", [
       native("private/worker", { declaration, implementation }),
@@ -141,6 +161,8 @@ export const startsPack = Effect.fnUntraced(function* (
       script("told", told),
       script("passes", passes),
       script("lends", lends),
+      script("borrower", borrower),
+      script("lender", lender),
       script("catalog", "from . use " + names),
     ])
     .pipe(Effect.provide(Digest.layerWebCrypto));

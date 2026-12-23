@@ -630,7 +630,7 @@ it.effect.prop(
 /** What can keep a step of `local` from an answer. */
 const outages = ["the board's file", "a bad sync row", "the look at the right"] as const;
 for (const what of outages)
-  // Plants: ask again without `parked`; ask for ever; give up at once.
+  // Plants: take `entered` out of the program's own process; ask for ever; give up at once.
   it.effect(
     `L7 without ${what} a step asks for one minute and then says so, and a project that opens does not wait for it`,
     () =>

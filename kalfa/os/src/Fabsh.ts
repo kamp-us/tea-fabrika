@@ -1001,7 +1001,7 @@ export function fabsh(
                   return { ...refusal, fault: { ...refusal.fault, code: "binding" } };
               }
               // Where the start file has no line for a role that only a step needs, the script's own check speaks first.
-              yield* Effect.fromResult(script.check(args, lent));
+              yield* Effect.fromResult(script.check(args, lent, !refusal));
               if (refusal) return refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;
