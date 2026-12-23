@@ -368,7 +368,7 @@ export const lab = Effect.fnUntraced(function* (
         }
       : next;
   });
-  const packs = new Map([["sample", installation.packs[0]!]]);
+  const { packs } = installation;
   const replacements = options.later
     ? [...(yield* built(options.later)).installation.entries.values()]
     : [];
@@ -474,12 +474,16 @@ export const lab = Effect.fnUntraced(function* (
       );
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
+      /** A prompt of theirs in a room, which imported nothing yet. */
+      const typist = Effect.fnUntraced(function* (path: string) {
+        const { packs } = installed;
+        const prompt = yield* p.fabsh({ packs }).prompt(path).pipe(allow);
+        return (...line: Parameters<typeof prompt.line>) => prompt.line(...line).pipe(allow);
+      });
       const line = Effect.fnUntraced(function* (text: string, key: string) {
-        const packs = new Map([["sample", installed.packs[0]!]]);
-        const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
-        for (const name of options.names)
-          yield* prompt.line("from /packs/sample use " + name).pipe(allow);
-        return yield* prompt.line(text, delivery(key)).pipe(allow);
+        const type = yield* typist("/public");
+        for (const name of options.names) yield* type("from /packs/sample use " + name);
+        return yield* type(text, delivery(key));
       });
       type To = { name: typeof Process.Name.Type; id: Id; room: string };
       const send = ({ name, id, room }: To, key: string, message: Schema.Json) =>
@@ -487,7 +491,7 @@ export const lab = Effect.fnUntraced(function* (
       const work = (to: To, n: number, key = "work" + n) =>
         send(to, key, { _tag: "work", data: { n } });
       const wake = (to: To) => send(to, "wake", { _tag: "@wake" });
-      return { p, line, work, wake };
+      return { p, line, typist, work, wake };
     });
     const caller = yield* connect(opener);
     const provided = yield* Layer.build(

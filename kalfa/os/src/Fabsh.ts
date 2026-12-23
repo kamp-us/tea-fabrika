@@ -192,6 +192,8 @@ export const Lacking = Schema.Union([
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
   }),
+  // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
+  Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
 ]);
 export const sentence = (lacking: typeof Lacking.Type) => {
   const { name } = lacking;
@@ -206,19 +208,31 @@ export const sentence = (lacking: typeof Lacking.Type) => {
       return lacking.says;
     case "unknown-actor":
       return `No @${name} here. Check the name and try again.`;
+    case "no-host":
+      return `${name} needs ${JSON.stringify(lacking.role)}, and this project does not supply it.`;
   }
 };
 const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
-  ...faultOf(lacking.why, range, sentence(lacking)),
+  ...faultOf(
+    lacking.why,
+    range,
+    sentence(lacking) + (lacking.why === "no-host" ? " Nothing was started." : ""),
+  ),
   expected: lacking.name,
+  ...(lacking.why === "no-host" ? { actor: lacking.role } : {}),
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
 export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
   _tag: "refused" as const,
   fault: faultFor(lacking, range),
 });
-export const lackingOf = ({ code, expected, explanation }: Fault) =>
-  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code, says: explanation });
+export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
+  Schema.decodeUnknownOption(Lacking)({
+    name: expected,
+    why: code,
+    says: explanation,
+    role: actor,
+  });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -866,6 +880,8 @@ export function fabsh(
         const actor = alias === undefined ? undefined : yield* lookup(alias);
         if (node._tag === "input" && !actor)
           return refuse("unknown-actor", node.actor.range, noJob);
+        // Only a person who may start a job here hears which programs are there and what the project has for them.
+        if (admission.rooms && node._tag === "start") yield* tree.run(read.room);
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = !!admission.rooms && (call._tag === "start" || node._tag === "edge");
@@ -880,6 +896,14 @@ export function fabsh(
               program,
             );
             if (!found) return refuse("unknown-program", node.range);
+            // The room asks the same again before it starts the job.
+            const name = call._tag === "start" ? call.start.program.name : undefined;
+            const role =
+              name !== undefined && programs.get(name)?.source.registration === source.registration
+                ? admission.rooms!.hostless(found)
+                : undefined;
+            if (name !== undefined && role !== undefined)
+              return lacks({ name, why: "no-host", role }, node.range);
             if (found.script) {
               yield* found.script.fresh;
               choices.set(source.registration, found.script.choice);
@@ -928,10 +952,7 @@ export function fabsh(
               const project = yield* filling(read, contract, chosen, node.range);
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
               yield* Effect.fromResult(script.check(args, lent));
-              if (project.refusal) {
-                yield* tree.run(read.room);
-                return project.refusal;
-              }
+              if (project.refusal) return project.refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;
               const typed = ("bindings" in line && line.bindings) || [];

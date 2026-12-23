@@ -15,6 +15,8 @@ export interface Call {
 
 /** A name for an image that is on no computer. */
 export const image = "kalfa-test:1@sha256:" + "a".repeat(64);
+/** The same, built anew. */
+export const newer = "kalfa-test:2@sha256:" + "b".repeat(64);
 const failed = (detail: string) => new Refused({ reason: "failed", detail });
 
 export const computer = () => {
@@ -25,6 +27,12 @@ export const computer = () => {
   const calls: Call[] = [];
   /** Volumes made so far, by name. A second one for a name is a home that was replaced. */
   const made: string[] = [];
+  /** The one image in the data folder of all this. */
+  let approved = image;
+  /** The container service runs over another data folder, with nothing in it. */
+  let elsewhere = false;
+  const there = (spec: Spec) => !elsewhere && spec.image === approved;
+  const absent = () => new Refused({ reason: "image", detail: "no such image" });
   const note = (what: Call["what"], name: string, args: Call["args"] = []) =>
     void calls.push({ what, name, args });
 
@@ -78,6 +86,7 @@ export const computer = () => {
         note("make", name);
         yield* Effect.gen(function* () {
           yield* at("before make", name);
+          if (!there(spec)) return yield* absent();
           if (!volumes.has(name)) {
             if (boxes.has(name))
               return yield* new Refused({ reason: "lost", detail: "no volume has this name" });
@@ -93,6 +102,7 @@ export const computer = () => {
         yield* Semaphore.takeScoped(lock(name), 1);
         note("open", name);
         yield* at("before open", name);
+        if (!there(spec)) return yield* absent();
         if (!volumes.has(name))
           return yield* new Refused({ reason: "lost", detail: "no volume has this name" });
         const token = {};
@@ -108,17 +118,24 @@ export const computer = () => {
         yield* at("after open", name);
         return guest(name, token);
       }),
-      /** As the real one: the container goes first, then the volume, and what is gone already is no failure. */
+      /**
+       * As the real one: the container goes first, then the volume, and what is gone already is no failure. With neither there
+       * and no image, it cannot say that they are gone.
+       */
       remove: Effect.fnUntraced(function* (spec) {
         const { name } = spec;
         note("remove", name);
-        yield* Effect.gen(function* () {
+        return yield* Effect.gen(function* () {
           yield* at("before remove", name);
-          boxes.delete(name);
-          yield* Effect.yieldNow;
-          if (gone()) return yield* Effect.never;
-          volumes.delete(name);
-          return yield* at("after remove", name);
+          const found = !elsewhere && (boxes.has(name) || volumes.has(name));
+          if (found) {
+            boxes.delete(name);
+            yield* Effect.yieldNow;
+            if (gone()) return yield* Effect.never;
+            volumes.delete(name);
+          }
+          yield* at("after remove", name);
+          return found || there(spec) ? ("gone" as const) : ("unsure" as const);
         }).pipe(Semaphore.withPermit(lock(name)));
       }),
       keep: () => Effect.die("nobody keeps a container"),
@@ -137,6 +154,15 @@ export const computer = () => {
     specOf: (name: string) => boxes.get(name)?.spec,
     running: (name: string) => boxes.get(name)?.runs !== undefined,
     files: (name: string) => volumes.get(name),
+    /** A person starts the service over another folder, or over the right one again. No container runs after that. */
+    move: (away: boolean) => {
+      for (const box of boxes.values()) box.runs = undefined;
+      elsewhere = away;
+    },
+    /** A person builds the image anew and deletes the old one. */
+    rebuild: (next: string) => {
+      approved = next;
+    },
     /** Someone else deletes a volume. */
     lose: (name: string) => volumes.delete(name),
     /** Someone else deletes the volume and its container. */
