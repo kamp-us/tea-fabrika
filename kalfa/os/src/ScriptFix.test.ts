@@ -802,8 +802,8 @@ it("F1 the landing scripts have room for five more builder steps and two more le
     return { file: 1_000_000 - paths.rest.left, start: enough };
   };
   expect({ repair: steps("repair"), fix: steps("fix") }).toEqual({
-    repair: { file: 127_718, start: 125_651 },
-    fix: { file: 242_443, start: 240_394 },
+    repair: { file: 127_416, start: 125_349 },
+    fix: { file: 242_141, start: 240_092 },
   });
 });
 

@@ -17,7 +17,7 @@ import {
   type Route,
   type Send,
 } from "./routes.ts";
-import { keyOf, refillKey, start, tracesFrom, type Certain, type Trace } from "./walk.ts";
+import { keyOf, refillKey, start, walkOver, type Certain, type Trace } from "./walk.ts";
 import { spend, tooLarge, within, type Purse, type Work } from "./work.ts";
 
 interface Selection {
@@ -943,8 +943,6 @@ function expand(
       certain.says.get(from)!.push(said);
     }
     for (const [trigger, by] of fatal) {
-      // This event never ends it.
-      if (by === Infinity) continue;
       certain.ends.set(trigger, certain.ends.get(trigger) ?? []);
       certain.ends.get(trigger)!.push({ owner: key, by });
     }
@@ -1103,7 +1101,7 @@ function recipients(work: Purse, at: string, hops: readonly Hop[]) {
 
 // A relay does not revive the step that reported an ending. Follow each
 // closing event forward, even if it came from startup rather than an input.
-function liveAnswers(work: Purse, hops: readonly Hop[], certain: Certain) {
+function liveAnswers(work: Purse, hops: readonly Hop[], walk: ReturnType<typeof walkOver>) {
   const answers = hops
     .filter((h) => h.answer)
     .map((hop) => ({ hop, needed: recipients(work, hop.to, hops) }));
@@ -1116,7 +1114,7 @@ function liveAnswers(work: Purse, hops: readonly Hop[], certain: Certain) {
       spend(work, answers.length);
       if (!answers.some((a) => a.needed.has(owner))) continue;
       const first = { ...start(end.to), ended: new Set([owner]), via: [range], unverified: [] };
-      const { reached } = tracesFrom(work, first, hops, certain, true);
+      const { reached } = walk(first, true);
       for (const { hop, needed } of answers) {
         if (!needed.has(owner)) continue;
         spend(work, reached.get(hop.from)?.length);
@@ -1133,7 +1131,7 @@ function outcomesOf(
   work: Purse,
   paths: Paths,
   hops: readonly Hop[],
-  certain: Certain,
+  walk: ReturnType<typeof walkOver>,
   flows: readonly Flow[],
   triggers: readonly Trigger[],
   own: string,
@@ -1148,7 +1146,7 @@ function outcomesOf(
         unverified: [],
         ended: new Set(),
       };
-      const { reached, related } = tracesFrom(work, first, hops, certain);
+      const { reached, related } = walk(first);
       const possible = Object.keys(events).flatMap((out) => {
         const trace = reached.get(event(own, out))?.[0];
         if (!trace) return [];
@@ -1267,7 +1265,8 @@ function check(paths: Paths, options: Options, work: Work) {
         return { hops, caps, flows, triggers, certain };
       });
     const { hops, caps, flows, triggers, certain } = yield* expanded(false);
-    yield* liveAnswers(work, hops, certain);
+    const walk = walkOver(work, hops, certain);
+    yield* liveAnswers(work, hops, walk);
     const whole = yield* limits(work, hops, caps);
     // An answer lets the work go on, so only the count may stop at a question.
     const counted = yield* expanded(true);
@@ -1280,7 +1279,7 @@ function check(paths: Paths, options: Options, work: Work) {
       rounds < Infinity && proved(work, flows, triggers, rounds)
         ? { _tag: "known" as const, rounds }
         : { _tag: "unknown" as const };
-    const outcomes = yield* outcomesOf(work, paths, hops, certain, flows, triggers, starts[0]!.key);
+    const outcomes = yield* outcomesOf(work, paths, hops, walk, flows, triggers, starts[0]!.key);
     return { worstCase, outcomes, caps };
   });
 }

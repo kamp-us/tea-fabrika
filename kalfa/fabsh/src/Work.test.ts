@@ -403,11 +403,11 @@ it("each loop of the check draws on the work: these scripts take exactly these s
     loose: inspect(loose).spent,
     full: inspect(full()).spent,
   }).toEqual({
-    looped: [2786, 84, 1391, 149],
-    asking: [1752, 97, 1327, 165],
-    unheard: [2222, 118, 1698, 200],
-    caller: [7003, 7992, 5012, 8484],
-    finals: [3068, 354, 1276, 357],
+    looped: [2776, 84, 1381, 149],
+    asking: [1750, 97, 1325, 165],
+    unheard: [2176, 118, 1652, 200],
+    caller: [6912, 7992, 4921, 8484],
+    finals: [3046, 354, 1253, 357],
     loose: 754,
     full: 1110,
   });

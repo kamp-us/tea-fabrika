@@ -28,7 +28,18 @@ import {
   type Job,
 } from "./WalkJobs.test-support.ts";
 
-type Walks = Pick<typeof Walk, "start" | "tracesFrom">;
+type Over = Parameters<typeof Walk.walkOver>;
+type Route = ReturnType<typeof Walk.walkOver>;
+interface Walks extends Pick<typeof Walk, "start"> {
+  /** One walk over the lines of a check. It keeps nothing for the next one. */
+  readonly tracesFrom: (
+    work: Over[0],
+    first: Parameters<Route>[0],
+    hops: Over[1],
+    certain: Over[2],
+    followAnswers?: boolean,
+  ) => ReturnType<Route>;
+}
 // A plain switch: a spy would keep every call and its result.
 const using = vi.hoisted((): { walks: Walks | undefined; routes: number } => ({
   walks: undefined,
@@ -36,15 +47,20 @@ const using = vi.hoisted((): { walks: Walks | undefined; routes: number } => ({
 }));
 vi.mock("./internal/walk.ts", async (original) => {
   const real = await original<typeof Walk>();
-  const { start, tracesFrom }: Walks = real;
+  const { start, walkOver } = real;
   return {
     ...real,
     start: ((at) => (using.walks?.start ?? start)(at)) satisfies typeof start,
-    tracesFrom: ((...args) => {
-      const found = (using.walks?.tracesFrom ?? tracesFrom)(...args);
-      for (const traces of found.reached.values()) using.routes += traces.length;
-      return found;
-    }) satisfies typeof tracesFrom,
+    walkOver: ((work, hops, certain) => {
+      const walk = walkOver(work, hops, certain);
+      return (first, followAnswers) => {
+        const found = using.walks
+          ? using.walks.tracesFrom(work, first, hops, certain, followAnswers)
+          : walk(first, followAnswers);
+        for (const traces of found.reached.values()) using.routes += traces.length;
+        return found;
+      };
+    }) satisfies typeof walkOver,
   };
 });
 
