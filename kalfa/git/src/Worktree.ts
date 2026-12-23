@@ -113,7 +113,7 @@ export const seed = <E>(
  *
  * **When to use**
  *
- * Use before the program you do not trust starts, and again after a stop, but never once that program ran.
+ * Use before the program you do not trust starts, and again after a stop, but never once that program ran. That is about work you take back out. Where nothing is taken back, it may also be filled again between two turns of that program, while none runs.
  *
  * **Details**
  *
