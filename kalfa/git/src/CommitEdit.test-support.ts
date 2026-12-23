@@ -1,4 +1,4 @@
-// The laws of the commit edit helper (S34 and S35) and of a commit read back as an edit (S49 to S51), run on each adapter's store. A runner gives the same `Subject` the shared laws of
+// The laws of the commit edit helper (S34 and S35) and of a commit read back as an edit (S49 to S52), run on each adapter's store. A runner gives the same `Subject` the shared laws of
 // Repository take. The helper is written once over the service, so these laws hold the two adapters to one answer: the commit an
 // edit makes, the edits it refuses, the spans it ends. They sit beside RepositoryTest.test-support.ts, the suite a runner calls, and not in it: a law of
 // the helper needs the helper's own module, and a runner that did not run them would never load it.
@@ -540,7 +540,7 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
 
     // Plant: name the span `git.commitEdit`; put a changed path or a content in it; leave `kalfa.git.changes` out.
     it.effect.prop(
-      "S50 commit read spans: readEdit ends one span named git.readEdit with the two commits and how many changes, a refusal with no count, and no span under it holds a path, a content, a message, a name, an email or the repository path",
+      "S50 commit read spans: readEdit ends one span named git.readEdit, and readChanges one named git.readChanges, with the two commits and how many changes, a refusal with no count, and no span under it holds a path, a content, a message, a name, an email or the repository path",
       { texture: textureArb },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -576,6 +576,26 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                   `${shape.label}, readEdit`,
                   read.spans,
                   "git.readEdit",
+                  {
+                    "vcs.ref.base.revision": before,
+                    "vcs.ref.head.revision": next,
+                    "kalfa.git.changes": 2,
+                  },
+                  [],
+                  secrets,
+                );
+
+                // Plant: put a changed path in the span of readChanges.
+                const changes = yield* traced(
+                  CommitEdit.readChanges({ before, commit: next }).pipe(
+                    Effect.provideService(Repository.Repository, seeded.repository),
+                  ),
+                );
+
+                expectNamedSpan(
+                  `${shape.label}, readChanges`,
+                  changes.spans,
+                  "git.readChanges",
                   {
                     "vcs.ref.base.revision": before,
                     "vcs.ref.head.revision": next,
@@ -655,6 +675,92 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
 
                 expect(lost, "the generator reaches files to lose").toBeGreaterThan(5);
               }),
+          );
+        }),
+      run,
+    );
+
+    // Plants: answer a link; read a file; count nothing in its span.
+    it.effect.prop(
+      "S52 changes an edit can carry: for every commit of S49 readChanges names the files of its edit, New, Modified or Deleted, refuses exactly the commits readEdit refuses for a mode or for their text, asks for no file, and ends one span with the two commits and how many changes",
+      { texture: textureArb },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const carrier = commitCarrier(texture);
+          const met = new Set<string>();
+
+          yield* seedEach(
+            subject,
+            [{ label: "commits", history: carrier.history }],
+            settings(),
+            (seeded) =>
+              Effect.gen(function* () {
+                const asked: Array<string> = [];
+                const repository: Repository.Repository["Service"] = {
+                  ...seeded.repository,
+                  readFile: (...at) => {
+                    asked.push("readFile");
+                    return seeded.repository.readFile(...at);
+                  },
+                  readFiles: (...at) => {
+                    asked.push("readFiles");
+                    return seeded.repository.readFiles(...at);
+                  },
+                };
+
+                for (const { label, before, commit, expected } of carrier.cases) {
+                  const [from, to] = [idAt(seeded.ids, before), idAt(seeded.ids, commit)];
+                  const { answer, spans } = yield* traced(
+                    CommitEdit.readChanges({ before: from, commit: to }).pipe(
+                      Effect.provideService(Repository.Repository, repository),
+                      Effect.result,
+                    ),
+                  );
+                  met.add(expected.kind);
+
+                  if (Result.isSuccess(answer)) {
+                    const had = new Set(
+                      carrier.history.nodes[before]?.files.map(({ path }) => path),
+                    );
+                    const kinds = expected.kind === "edit" ? expected.changes : [];
+
+                    expect(expected.kind, label).toBe("edit");
+                    expect(
+                      answer.success.map(({ _tag, path }) => [path, _tag]),
+                      label,
+                    ).toEqual(
+                      kinds.map(([path, change]) => [
+                        path,
+                        change === "absent" ? "Deleted" : had.has(path) ? "Modified" : "New",
+                      ]),
+                    );
+                  } else if (expected.kind === "not-utf8") {
+                    const { path } = expected;
+                    expectFailure(answer.failure, Repository.NotUtf8, { path }, label);
+                  } else {
+                    expect(expected.kind, label).toBe("needs-mode");
+                    expectFailure(answer.failure, CommitEdit.NeedsMode, {}, label);
+                  }
+
+                  const counted = Result.isSuccess(answer)
+                    ? { "kalfa.git.changes": answer.success.length }
+                    : {};
+                  expectNamedSpan(
+                    label,
+                    spans,
+                    "git.readChanges",
+                    { "vcs.ref.base.revision": from, "vcs.ref.head.revision": to, ...counted },
+                    Result.isSuccess(answer) ? [] : ["kalfa.git.changes"],
+                    seeded.hidden,
+                  );
+                }
+
+                expect(asked, "no file is asked for").toEqual([]);
+              }),
+          );
+
+          expect(met, "the generator reaches an edit, a mode and bad text").toEqual(
+            new Set(["edit", "needs-mode", "not-utf8"]),
           );
         }),
       run,

@@ -1,5 +1,5 @@
 import { Setting, SettingGroup } from "@kalfa/config";
-import { actorOf, serves, type Step, type Traced } from "@kalfa/fabsh";
+import { actorOf, type OperationUse, serves, type Step, type Traced } from "@kalfa/fabsh";
 import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -9,6 +9,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Result,
   Schema,
   SchemaTransformation,
@@ -127,6 +128,35 @@ export type Resolved =
   | { readonly _tag: "waiting"; readonly role: string }
   | { readonly _tag: "refused"; readonly role: string; readonly cause: RefusedCause };
 
+/** A duration a process was started with, by the type its declaration gives that argument. None when it was given none, a failure when it cannot be read. */
+const savedDuration = (
+  declaration: Program.Declaration | undefined,
+  argument: string,
+  args: unknown,
+): Result.Result<Duration.Duration | undefined, void> => {
+  const type = declaration?.args[argument];
+  if (type === undefined)
+    return Predicate.hasProperty(args, argument) ? Result.failVoid : Result.succeed(undefined);
+  const saved = Schema.decodeUnknownOption(Schema.toCodecJson(Schema.Struct({ [argument]: type })))(
+    args ?? {},
+  );
+  if (Option.isNone(saved)) return Result.failVoid;
+  const given = saved.value[argument];
+  return given === undefined || Duration.isDuration(given)
+    ? Result.succeed(given)
+    : Result.failVoid;
+};
+
+/** How old an answer a step takes at most: fixed, or what it was started with. None when it asks for no age, a failure when its age cannot be read. */
+export const savedAge = (
+  { age }: Program.Operation,
+  declaration: Program.Declaration | undefined,
+  args: unknown,
+) =>
+  age?._tag === "argument"
+    ? savedDuration(declaration, age.name, args)
+    : Result.succeed(age?.value);
+
 /**
  * How often a process checks at most for a need: the argument its declaration names for the operation, as it was started with. None when it names
  * no argument, was started without it, or it cannot be read. It reads only what it is given, so it also answers for a version that does not run yet.
@@ -139,17 +169,24 @@ export function shortestInterval(
   const argument = declaration?.provides?.find(
     (offer) => offer.operation === operation && offer.version === version,
   )?.minimum?.argument;
-  if (declaration === undefined || argument === undefined) return undefined;
-  const saved = Schema.decodeUnknownOption(
-    Schema.toCodecJson(Schema.Struct({ [argument]: declaration.args[argument]! })),
-  )(args);
-  const shortest = Option.getOrUndefined(saved)?.[argument];
-  return Duration.isDuration(shortest) ? shortest : undefined;
+  if (argument === undefined) return undefined;
+  return Result.getOrUndefined(savedDuration(declaration, argument, args));
 }
 
 /** Whether a process that checks this often at most can give an answer no older than the age. One that does not say cannot promise it. */
 export const freshEnough = (age: Duration.Duration, shortest: Duration.Duration | undefined) =>
   shortest !== undefined && Duration.isGreaterThanOrEqualTo(age, shortest);
+
+/** A process that serves a need, with how often it checks at most. */
+const serving = (
+  to: To,
+  { need }: OperationUse,
+  declaration: Program.Declaration | undefined,
+  args: unknown,
+): Resolved => {
+  const shortest = shortestInterval(need.contract, declaration, args);
+  return { _tag: "ready", to, ...(shortest && { shortest }) };
+};
 
 /** The declaration of a registered program at a version, for checking a replacement's offers. */
 export type Declarations = (program: string, version: string) => Program.Declaration | undefined;
@@ -198,10 +235,13 @@ export function resolve(
     room: holder.room ?? "",
     computer: holder.place,
   };
-  if (entry._tag === "sibling")
-    return holder.parent?.id === owner && holder.version === entry.version
-      ? { _tag: "ready", to }
-      : { _tag: "waiting", role };
+  if (entry._tag === "sibling") {
+    if (holder.parent?.id !== owner || holder.version !== entry.version)
+      return { _tag: "waiting", role };
+    return "need" in use
+      ? serving(to, use, declarations(holder.program, entry.version), holder.args)
+      : { _tag: "ready", to };
+  }
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
   const current = holder.id === entry.to.id ? entry.to : to;
@@ -218,8 +258,7 @@ export function resolve(
   const declaration = declarations(registration, version);
   if (Result.isFailure(serves(use, { declaration, registration, version })))
     return { _tag: "waiting", role };
-  const shortest = shortestInterval(use.need.contract, declaration, holder.args);
-  return { _tag: "ready", to: current, ...(shortest && { shortest }) };
+  return serving(current, use, declaration, holder.args);
 }
 
 /**
