@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect } from "@effect/vitest";
 import type { Sender } from "@kalfa/identity";
-import { type Entry, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { type Entry, EntryId, Ledger, RemoteLedger, type Transaction } from "@kalfa/ledger";
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
@@ -260,10 +260,10 @@ export const world = Effect.fnUntraced(function* (
       Effect.suspend(() => {
         const passed: [string, string][] = [];
         return store
-          .transaction((tx) => {
+          .transaction((tx, prefix) => {
             passed.length = 0;
             taken++;
-            return step({
+            const seen: Transaction = {
               ...tx,
               read: (stream, ...rest) => {
                 passed.push([stream, "read"]);
@@ -273,7 +273,8 @@ export const world = Effect.fnUntraced(function* (
                 passed.push([stream, entry.type]);
                 return tx.append(stream, key, entry, ...rest);
               },
-            });
+            };
+            return step(seen, prefix);
           })
           .pipe(Effect.tap(() => Effect.forEach(passed, ([stream, type]) => at(stream, type))));
       }),

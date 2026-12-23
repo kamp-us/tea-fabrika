@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { STREAM as grants } from "@kalfa/permissions/ledger";
+import { STREAM as members } from "@kalfa/identity/ledger";
 import { InboxLedger } from "@kalfa/program/ledger";
 import { Effect } from "effect";
 
@@ -683,7 +683,8 @@ it.effect.prop(
         const told = yield* reader.next;
         yield* f.regain;
         expect(yield* reader.next).toEqual([]);
-        return { told: told.length, reads: reader.reads(grants) };
+        // Each check of a sender reads this stream once, and it does not grow here.
+        return { told: told.length, reads: reader.reads(members) };
       });
       yield* f.wire("ada", "@a: said -> @b.check");
       const one = yield* cost;
