@@ -283,6 +283,58 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "A3 a late save never pushes out a newer plan",
+  { count: upTo(3, 1), text: Text },
+  Effect.fnUntraced(function* ({ count, text }) {
+    const whole = sections(count, text).join("");
+    const newer = { step: request("newer"), value: turned("2", request("newer")) };
+    const refused = rejected("A newer plan is recorded");
+    // Its transactions: the planned row, each part, the look before the record, and the record.
+    const last = count + 3;
+    // The newer plan is saved while the older save runs, or between the older save's stop and its repeat.
+    for (const how of ["during", "between"] as const)
+      for (let at = 1; at <= last + 1; at++) {
+        const store = yield* memory;
+        const { env, ...calls } = yield* setup(store);
+        const other = Effect.orDie(calls.save(sections(2).join(""), newer));
+        let transactions = 0;
+        const ledger = Ledger.of({
+          ...store.ledger,
+          transaction: (step) =>
+            Effect.suspend(() => {
+              const run = store.ledger.transaction(step);
+              if (++transactions !== at) return run;
+              return how === "during" ? Effect.andThen(other, run) : Effect.die("stopped");
+            }),
+        });
+        const saving = planning(env, { ...store, ledger }).save(whole);
+        if (how === "during") yield* saving;
+        else yield* Effect.exit(saving);
+        if (how === "between" || at > last) yield* other;
+        const before = yield* calls.saved;
+        const answer = yield* calls.save(whole);
+        const { plan } = yield* calls.brief();
+        const mine = before.filter(({ body }) => json(body).plan === expected([]).plan);
+        if (at === 1) {
+          // Its first row came after the newer plan, so nothing here says that it is the older one.
+          expect(answer).toEqual(recorded(3));
+          expect(plan).toMatchObject({ result: "result" });
+        } else {
+          expect(answer).toEqual(at > last ? recorded(2) : refused);
+          expect(plan).toMatchObject({ result: "result2" });
+          expect(mine).toHaveLength(Math.min(at - 1, count + 1));
+          expect(yield* calls.saved).toEqual(before);
+          expect(yield* calls.rows).toHaveLength(at > last ? 3 : 2);
+          expect(yield* calls.check()).toMatchObject({ _tag: "ready", plan });
+        }
+        const revision = at > last ? 3 : 2;
+        expect(yield* calls.save(sections(2).join(""), newer)).toEqual(recorded(revision));
+      }
+  }),
+  depth,
+);
+
+it.effect.prop(
   "A7 each write needs the right to write in the ticket's room, and a hidden ticket is a missing one",
   { count: upTo(3, 1), at: upTo(6, 1) },
   Effect.fnUntraced(function* ({ count, at }) {

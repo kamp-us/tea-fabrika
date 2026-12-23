@@ -10,12 +10,14 @@ const upTo = (most: number, least = 0) =>
 
 // ---- A1: cutting
 
-const Kind = Schema.Literals(["heading", "code", "nested", "long", "lines"]);
+const Kind = Schema.Literals(["heading", "code", "nested", "inline", "long", "lines"]);
 const Block = Schema.Struct({
   kind: Kind,
   size: upTo(6, 1),
   fence: Schema.Literals(["```", "~~~~", "`````"]),
   wide: Schema.Boolean,
+  /** Whether a code block ends with a longer fence than it starts with. */
+  longer: Schema.Boolean,
   /** Whether a blank line follows. */
   gap: Schema.Boolean,
 });
@@ -35,14 +37,17 @@ function draw(blocks: readonly (typeof Block.Type)[]) {
     text += words + "\n";
     blank = false;
   };
-  for (const { kind, size, fence, wide, gap } of blocks) {
+  for (const { kind, size, fence, wide, longer, gap } of blocks) {
     const words = (wide ? "\u{1F680}ü " : "word ").repeat(size);
     if (kind === "heading") line("#".repeat(size) + " Title", 4);
+    // Code on one line opens no block, however many backticks it has.
+    if (kind === "inline") line("```" + words + "```", 2);
     if (kind === "long") line(words.repeat(4), 2);
     if (kind === "lines") for (let i = 0; i < size; i++) line("- " + words, 2);
     if (kind === "code" || kind === "nested") {
       const pad = kind === "nested" ? "      " : "";
-      line(pad + fence + "md", 2);
+      // Only a fence of backticks may have none in the words after it.
+      line(pad + fence + (fence.startsWith("~") ? "md `x`" : "md"), 2);
       line("## Not a heading", 1);
       line("", 1);
       // A shorter fence, another kind of fence and a fence with words after it do not end the block.
@@ -50,7 +55,7 @@ function draw(blocks: readonly (typeof Block.Type)[]) {
       line(pad + (fence.startsWith("~") ? "```" : "~~~"), 1);
       line(pad + fence + "sh", 1);
       for (let i = 0; i < size; i++) line(words, 1);
-      line(pad + fence, 1);
+      line(pad + fence + (longer ? fence[0]! : ""), 1);
     }
     if (gap) {
       line("", 2);
@@ -122,10 +127,14 @@ const Answer = {
     "## Choice: none\n\nNot a choice here.",
   ]),
   paths: Schema.Array(Path).check(Schema.isMinLength(1), Schema.isMaxLength(limits.files)),
-  picks: Schema.Array(Schema.Struct({ prepared: Schema.Boolean, gap: Schema.Boolean })).check(
-    Schema.isMinLength(2),
-    Schema.isMaxLength(limits.choices),
-  ),
+  picks: Schema.Array(
+    Schema.Struct({
+      prepared: Schema.Boolean,
+      gap: Schema.Boolean,
+      /** How a prepared pick starts. Its first line keeps its indent. */
+      lead: Schema.Literals(["", "    code\n\n", "  - item\n  - more\n", "\tcode\r\n"]),
+    }),
+  ).check(Schema.isMinLength(2), Schema.isMaxLength(limits.choices)),
 };
 type Drawn = { readonly [K in keyof typeof Answer]: (typeof Answer)[K]["Type"] };
 const heading = "# Files this plan relies on\n";
@@ -138,10 +147,10 @@ function build({ before, body, paths, picks }: Drawn) {
   });
   const plan = "# Plan\n\n" + body + "\n\n";
   const names = ["support", "Outside-2", "no_help"];
-  const choices = picks.map(({ prepared }, i) => ({
+  const choices = picks.map(({ prepared, lead }, i) => ({
     name: names[i]!,
     means: "Our page " + i + ".",
-    ...(prepared ? { prepared: "Write page " + i + ".\n\n```\n## Choice: x\n```" } : {}),
+    ...(prepared ? { prepared: lead + "Write page " + i + ".\n\n```\n## Choice: x\n```" } : {}),
   }));
   const choice = (name: string, means: string, prepared?: string, gap = true) =>
     "## Choice: " +
@@ -149,7 +158,7 @@ function build({ before, body, paths, picks }: Drawn) {
     (gap ? "\n\n" : "\n") +
     means +
     "\n\n" +
-    (prepared ? "### Then\n" + prepared + "\n\n" : "");
+    (prepared ? "### Then" + (gap ? "\n \r\n\n" : "\n") + prepared + " \n\n" : "");
   const asked = "Where does Help go?";
   const question =
     "# Question\n" +
@@ -191,6 +200,13 @@ it.prop(
     const good = choice("support", "Ours.");
     const other = choice("outside", "Theirs.");
     expect(readAnswer(ask(good, other), limits)).toMatchObject({ _tag: "question" });
+    // The longest question, meaning and name still fit. One character more is a fault below.
+    const [name, means] = ["n".repeat(30), "m".repeat(100)];
+    const longest = ask(good, choice(name, means)).replace("Where?", "w".repeat(300));
+    expect(readAnswer(longest, limits)).toMatchObject({
+      question: "w".repeat(300),
+      choices: [{ name: "support" }, { name, means }],
+    });
     const faults: Record<string, string> = {
       "no marker": before + "Here is my plan.\n" + list,
       nothing: "",
