@@ -2,7 +2,7 @@
 import { known, look, type Question, rowsOf, word } from "./TwoComputers.answer.test-support.ts";
 import { CheckStopped, ProductWrong } from "./TwoComputers.results.test-support.ts";
 
-export interface Options {
+interface Options {
   /** One tmux command, on a server of this run's own. */
   readonly tmux: (...args: readonly string[]) => Promise<{ status: number; out: string }>;
   /** The home folder of a person, and the shell that a tab of theirs opens. */
@@ -171,7 +171,7 @@ export const prompts = ({ tmux, shell, clock, wait }: Options) => {
   return { prompt, refusal, closeAll };
 };
 /** What a person can do at an open room prompt, and what they look for there. */
-export interface Prompt {
+interface Prompt {
   readonly say: (line: string) => Promise<void>;
   /** Posts this text, and waits until it is on the person's own screen. */
   readonly post: (text: string) => Promise<Question["post"]>;

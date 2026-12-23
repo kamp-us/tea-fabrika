@@ -2,7 +2,7 @@
 import { randomInt } from "node:crypto";
 
 /** One row of a room as the prompt writes it: `13:45  a        #   words`. A talk row has the sign `#`. */
-export interface Row {
+interface Row {
   readonly by: string;
   readonly sign: string;
   readonly text: string;
@@ -22,7 +22,7 @@ export interface Question {
   readonly answer: string;
 }
 /** `lost`: the post is not on the screen, so nobody can say what is below it. */
-export type Found = "answered" | "no answer" | "lost";
+type Found = "answered" | "no answer" | "lost";
 export const look = (screen: string, { post, by, answer }: Question): Found => {
   const rows = rowsOf(screen);
   const at = rows.findLastIndex(

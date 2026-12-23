@@ -10,7 +10,7 @@ export class CheckStopped extends Error {
   override readonly name = "the check stopped";
 }
 /** An earlier step stopped the run. */
-export class NotRun extends Error {
+class NotRun extends Error {
   override readonly name = "not run";
 }
 export type Result = "passed" | "the product is wrong" | "the check stopped" | "not run";

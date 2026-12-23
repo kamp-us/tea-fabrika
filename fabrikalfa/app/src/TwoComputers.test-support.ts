@@ -238,7 +238,7 @@ export const there = (reach: Reach) => {
       ),
   };
 };
-export type ProjectComputer = ReturnType<typeof there>;
+type ProjectComputer = ReturnType<typeof there>;
 
 /** What each computer is asked first. Each answer is a line of its own. */
 const WHO = `

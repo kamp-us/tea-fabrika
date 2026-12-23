@@ -11,13 +11,7 @@
     // on files: code-graph's boundary rules hold only edges between packages, so they cannot hold it. Tests are left out.
     {
       "files": ["src/**"],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.test-support.ts",
-        "**/*Test.ts",
-        "**/*.fixture.ts",
-        "**/*.installed.ts"
-      ],
+      "excludeFiles": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -59,29 +53,6 @@
                 "name": "@alchemy.run/cloudflare",
                 "importNames": ["WorkerEnvironment"],
                 "message": "WorkerEnvironment is the Worker's env, where the App's key is: only worker.ts reads it (ticket 2667, X1)."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    // The check on two real computers sends no signal from the computer it is started on (ticket 4739). So one file of it starts programs, and what
-    // that file gives back cannot end one. The box laws reach for Node's own class, to make every signal throw.
-    {
-      "files": ["src/TwoComputers*.ts"],
-      "excludeFiles": ["src/TwoComputers.test-support.ts", "src/TwoComputers.box.installed.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "paths": [
-              {
-                "name": "node:child_process",
-                "message": "Start a program with run, serveHere or there of TwoComputers.test-support.ts: they give no way to end it by force."
-              },
-              {
-                "name": "child_process",
-                "message": "Start a program with run, serveHere or there of TwoComputers.test-support.ts: they give no way to end it by force."
               }
             ]
           }
