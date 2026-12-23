@@ -448,6 +448,7 @@ type NewCommit = {
  * - `rangePatchId` answers the patch id of a branch's own changes: from the one merge base of `commit` and `upstream` to `commit`, or none when there are none. It fails with `UnclearBase` naming the merge bases when there is none or more than one, and with `HistoryTooShort` in a shallow repository, as `mergeBases` does. It is one call of the service, with one span and one time limit.
  * - `readFile` answers the bytes of the file at `path` in the files of `commit`, kept exactly, or none when git proved no file is there. An empty file is `Some` of no bytes. It fails with `NoSuchCommit`, then `NotAFile` when the path holds a folder, a link or a submodule, or passes through a link or a submodule, then `FileTooLarge` when the file holds more than `limits.blob` bytes. It reads no history, so it answers in a shallow repository. The bytes are the caller's: a call never hands out its own copy.
  * - `readText` is `readFile` read as UTF-8 with no replacement: a byte that is not UTF-8 fails `NotUtf8` naming the path. A BOM, a CR and a NUL byte are text and are kept. It is one call, with one span and one time limit.
+ * - `readFiles` answers the bytes of the file at each of `paths` in the files of `commit`, by its path, as `readFile` answers for each alone, in one call however many there are. A path that holds nothing is left out, and no paths answer an empty map. It fails with `NoSuchCommit`, then `NotAFile` for the first path by UTF-8 bytes that `readFile` refuses, then `FileTooLarge` for the first by bytes whose file is too large, so the order of `paths` never changes the answer. Each answer is the caller's own bytes, also when two paths hold the same file. `limits.blob` holds each file: the whole call has no limit of its own on their sum. It is one call, with one span and one time limit.
  * - `diff` answers every file the files of `from` and `to` differ in, sorted by path, with the lines added and removed, or `[]` when the two hold the same files. It fails as `patchId` does, with `NotAFile` for a submodule after the files limit and `NotUtf8` for a text file whose lines are not UTF-8 after the size limit.
  *
  * - `editTree` answers the id of the tree of `base`'s files with each change of the edit applied, which the repository then holds. Every other path keeps its entry, byte for byte. A replaced file keeps its mode, a new file is `100644`, a folder left with no files goes, and an edit that changes nothing gives back `base`'s own tree. `"absent"` on a path that holds nothing is no change. It reads no history, so it answers in a shallow repository, and it moves no ref. It fails with `FileTooLarge` when a new content holds more than `limits.blob` bytes, naming the first such path by UTF-8 bytes, before anything else, then `NoSuchCommit`, then `NotAFile` for a path `readFile` refuses (removal included, so a link is never replaced or removed), then `PathInTheWay`. Nothing is written when it fails.
@@ -494,6 +495,13 @@ export class Repository extends Context.Service<
       commit: CommitId,
       path: Path,
     ) => Effect.Effect<Option.Option<Uint8Array>, NoSuchCommit | NotAFile | FileTooLarge | Fails>;
+    readonly readFiles: (
+      commit: CommitId,
+      paths: ReadonlyArray<Path>,
+    ) => Effect.Effect<
+      ReadonlyMap<Path, Uint8Array>,
+      NoSuchCommit | NotAFile | FileTooLarge | Fails
+    >;
     readonly readText: (
       commit: CommitId,
       path: Path,
@@ -883,6 +891,20 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       const file = yield* limited(raw.readFile(commit, path));
 
       return yield* found(file);
+    }),
+    readFiles: Effect.fn("git.readFiles")(function* (commit: CommitId, paths: ReadonlyArray<Path>) {
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.head.revision": commit,
+        "kalfa.git.paths": paths.length,
+      });
+      const files = yield* limited(raw.readFiles(commit, paths));
+
+      yield* Effect.annotateCurrentSpan({
+        "kalfa.git.files": files.size,
+        "kalfa.git.bytes": [...files.values()].reduce((total, file) => total + file.length, 0),
+      });
+
+      return files;
     }),
     readText: Effect.fn("git.readText")(function* (commit: CommitId, path: Path) {
       yield* Effect.annotateCurrentSpan({ "vcs.ref.head.revision": commit });

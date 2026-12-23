@@ -57,7 +57,7 @@ export const MANY_HOLDS = [
 ] as const;
 
 /** What a name is made of, each put before what the path holds. The names of the last two are what `cat-file --batch` prints. */
-export const MANY_NAMES = [
+const MANY_NAMES = [
   "plain",
   "a space",
   "a tab",
@@ -95,13 +95,13 @@ export const MANY_ORDERS = [
 ] as const;
 
 /** One call of `readFiles` on the first commit of the carrier. */
-export interface ManyCall {
+interface ManyCall {
   readonly label: string;
   readonly failures: (typeof MANY_FAILURES)[number];
   readonly paths: ReadonlyArray<string>;
 }
 
-export interface ManyCarrier {
+interface ManyCarrier {
   readonly history: History;
   /** The limit on a file's size under which one kind of file is exactly at it and one is a byte over. */
   readonly limit: number;
@@ -353,20 +353,20 @@ export const STATES = [
 ] as const;
 
 /** What `readEdit` must answer, once `diff` has: the edit, or that it needs a mode. */
-export type CommitModel =
+type CommitModel =
   | { readonly kind: "edit"; readonly changes: ReadonlyArray<readonly [string, PathChange]> }
   | { readonly kind: "needs-mode" }
   | { readonly kind: "not-utf8"; readonly path: string };
 
 /** One commit read as an edit on another: the two by index, and what must come back. */
-export interface CommitCase {
+interface CommitCase {
   readonly label: string;
   readonly before: number;
   readonly commit: number;
   readonly expected: CommitModel;
 }
 
-export interface CommitCarrier {
+interface CommitCarrier {
   readonly history: History;
   readonly cases: ReadonlyArray<CommitCase>;
 }
@@ -375,7 +375,7 @@ const sameContent = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((octet, i) => octet === b[i]);
 
 /** The model of `readEdit`: text that is not UTF-8 is `diff`'s refusal and comes first, then a mode an edit cannot make, then the edit. */
-export const commitModel = (
+const commitModel = (
   before: ReadonlyArray<FileSpec>,
   after: ReadonlyArray<FileSpec>,
 ): CommitModel => {

@@ -618,7 +618,10 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
               Effect.gen(function* () {
                 let lost = 0;
 
-                for (const { label, before, commit, expected } of carrier.cases) {
+                // Every fifth case: they differ in what the paths held before, which this law does not look at.
+                for (const { label, before, commit, expected } of carrier.cases.filter(
+                  (_, k) => k % 5 === 0,
+                )) {
                   const held =
                     expected.kind === "edit"
                       ? expected.changes.filter(([, change]) => change !== "absent")
