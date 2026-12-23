@@ -14,23 +14,43 @@ export const CheckState = Schema.Literals(["Pending", "Passed", "Failed", "None"
 
 export type CheckState = typeof CheckState.Type;
 
-/** The name and state to put on a repository's commit. */
+const encoder = new TextEncoder();
+// Under `u` a whole pair is one code point, so only half of one matches.
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+/**
+ * The text a check carries beside its state, 1 to 60,000 bytes of UTF-8 Markdown. Half a surrogate pair has no bytes, so a text with one is
+ * refused. This is the limit of a post only: a check that another program wrote may hold more.
+ */
+export const CheckSummary = Schema.String.check(
+  Schema.makeFilter(
+    (text) =>
+      text.length > 0 && !LONE_SURROGATE.test(text) && encoder.encode(text).byteLength <= 60_000,
+    { expected: "a summary of 1 to 60,000 UTF-8 bytes" },
+  ),
+).pipe(Schema.brand("@kalfa/codehost/CheckSummary"));
+
+export type CheckSummary = typeof CheckSummary.Type;
+
+/** The name, the state and, when there is one, the summary to put on a repository's commit. */
 export const CheckPost = Schema.Struct({
   name: CheckName,
   state: CheckState,
+  summary: Schema.optionalKey(CheckSummary),
 });
 
 export type CheckPost = typeof CheckPost.Type;
 
-/** A named check on the commit asked about. */
+/** A named check on the commit asked about. Its summary is whole, whoever wrote it, and has no key when the check carries no text. */
 export class Check extends Schema.Class<Check, { readonly brand: unique symbol }>(
   "@kalfa/codehost/Check",
 )({
   name: CheckName,
   state: CheckState,
+  summary: Schema.optionalKey(Schema.NonEmptyString),
 }) {}
 
-/** Puts one exact name on a commit through the current post check writer. */
+/** Puts one exact name on a commit through the current post check writer. A post without a summary leaves none. */
 export const postCheck = (
   repository: RepositoryPath,
   commit: CommitId,

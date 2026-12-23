@@ -29,8 +29,8 @@ copy, so neither the caller nor an adapter can change what a later call asks. It
 | `attributes`       | The span attributes of the ask, a `Write.Attributes`. |
 | `answered(answer)` | The span attributes of an answer.                     |
 
-None of the three holds a path, a message, comment text, a check name or file content, nor a queue ask's request or
-terms.
+None of the three holds a path, a message, comment text, a check name, a check summary or file content, nor a queue
+ask's request or terms.
 
 ## The kinds
 
@@ -126,6 +126,6 @@ A queue ask is `{ request, change, expected, terms }`: put this change request i
 postCheck(repository, commit, post: Check.CheckPost): Effect<Check.Check, PostCheckError, CodeHost.PostCheckWriter>
 ```
 
-Puts `post.state` on the exact name `post.name` on one commit, and answers the check now there. Posting the same name
-again leaves one check. It does not read first and does not retry. `NoSuchCommit` means the host could tell the
+Puts `post.state` and `post.summary` on the exact name `post.name` on one commit, and answers the check now there.
+Posting the same name again leaves one check, and a post without a summary leaves none. It does not read first and does not retry. `NoSuchCommit` means the host could tell the
 repository does not hold the commit.

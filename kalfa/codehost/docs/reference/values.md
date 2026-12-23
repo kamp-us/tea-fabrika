@@ -122,17 +122,20 @@ The rule every host follows is in [writes](Write.md#the-host-commit-rule).
 
 ## `Check`
 
-| Export       | Is                                                                  |
-| ------------ | ------------------------------------------------------------------- |
-| `CheckName`  | A branded string, exact text.                                       |
-| `CheckState` | `"Pending" \| "Passed" \| "Failed" \| "None"`.                      |
-| `CheckPost`  | `{ name, state }`: what to put on a commit.                         |
-| `Check`      | `{ name, state }`: a check on the commit asked about.               |
-| `CheckSet`   | `{ checks }`: one check for each exact name, sorted by name.        |
-| `Tally`      | `{ passed, failed, pending, none, missing }`, each a list of names. |
-| `postCheck`  | See [writes](Write.md#checkpostcheck).                              |
+| Export         | Is                                                                  |
+| -------------- | ------------------------------------------------------------------- |
+| `CheckName`    | A branded string, exact text.                                       |
+| `CheckState`   | `"Pending" \| "Passed" \| "Failed" \| "None"`.                      |
+| `CheckSummary` | A branded string of 1 to 60,000 UTF-8 bytes: the text to post.      |
+| `CheckPost`    | `{ name, state, summary? }`: what to put on a commit.               |
+| `Check`        | `{ name, state, summary? }`: a check on the commit asked about.     |
+| `CheckSet`     | `{ checks }`: one check for each exact name, sorted by name.        |
+| `Tally`        | `{ passed, failed, pending, none, missing }`, each a list of names. |
+| `postCheck`    | See [writes](Write.md#checkpostcheck).                              |
 
 - Waiting on a person is `Pending`. A check the host gave up on is `None`, not a missing name.
+- A check's `summary` is any text with something in it, whole, since other programs write them too. Only a post has the
+  limit, so a `Check` is no `CheckPost`.
 - `CheckSet.from(checks)` takes candidates oldest first and keeps the last of each name.
 - `checkSet.tally(names)` sorts only the asked names into the five buckets, each keeping the ask's order and repeats.
   `missing` holds the names with no check at all.
