@@ -261,6 +261,14 @@ The jobs of `ci` run in a process of their own, the build host. It starts and st
 4. Bring the code with the `git push` that `serve` prints.
 5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. Either may start first. A check that is asked for with no build host waits, and runs once when the host is there.
 
+6. Ask for a check at a prompt in a room where you may start jobs, with the full id of a commit that the project's Git repository has. The room shows the result once.
+
+   ```text
+   from /packs/fabrika use ci
+   ci as mine
+   @mine check --commit COMMIT
+   ```
+
 The build host says why a job waits, in a line with state `waiting`, and tries again by itself. State `unknown` is a job whose container stopped before its result was read, or that a signal ended. It is never run again and never counts as passed. The project prints the same words after `CI answer waits`.
 
 Type `stop` to stop it. Its jobs go on in their containers, and the line says how many. The next start reads their results.

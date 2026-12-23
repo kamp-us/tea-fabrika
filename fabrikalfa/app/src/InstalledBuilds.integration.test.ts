@@ -3,7 +3,6 @@
 // nothing about Apple's command.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import dns from "node:dns";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -26,10 +25,8 @@ import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
-import { afterAll, beforeAll, expect, it, vi } from "@effect/vitest";
+import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
-import { connectProject } from "@kalfa/os/node";
-import { Process, Program } from "@kalfa/program";
 import { Effect, Schema } from "effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -224,9 +221,6 @@ const query = (home: string, sql: string, ...values: string[]) => {
     db.close();
   }
 };
-const Outcome = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ outcome: Schema.Json })),
-);
 const Evidence = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.StructWithRest(
@@ -499,7 +493,7 @@ const Listed = Schema.decodeUnknownSync(
 // Plants: start the host in the project; start each unfinished job again; take the folder's path as it was
 // typed; open another file in the project; count no job at a stop.
 it.runIf(able)(
-  "C1 C2 C3 C5 the installed project and its build host outlive each other's kills, and a member's check of the installed `ci` runs once in a container and is answered once",
+  "C1 C2 C3 C5 the installed project and its build host outlive each other's kills, and a check typed in a room runs once in a container and shows one result there",
   async () => {
     // The project computer with its two laptops, as the README says.
     const [home, a, b] = ["project", "a", "b"].map((name) => join(temp, "whole", name)) as [
@@ -603,50 +597,56 @@ it.runIf(able)(
     };
     try {
       let serving = await project("project serve invitation.json answer.json members.json");
-      // The other member asks the project's `ci` over its laptop's own connection, since a line at a prompt finds only a room's own jobs.
-      const text = readFileSync(join(home, "connection.json"), "utf8");
-      const real = dns.lookup;
-      vi.spyOn(dns, "lookup").mockImplementation((_, ...rest) =>
-        Reflect.apply(real, dns, ["127.0.0.1", ...rest]),
+      await move(home, b, "connection");
+      // The project computer's name is this machine. The installed command has no such control.
+      const lookup = join(temp, "whole", "lookup.mjs");
+      await writeFile(
+        lookup,
+        'import dns from "node:dns"; const real = dns.lookup; dns.lookup = (_, ...rest) => real("127.0.0.1", ...rest);',
       );
-      const started = serving
-        .text()
-        .split("\n")
-        .find((line) => line.includes('"status":"started"'))!;
-      const ci = {
-        name: Process.Name.make("ci"),
-        id: Process.Id.make(String(decode(started)["id"])),
-        computer: Process.Place.make("mini"),
-        // The id that every installation of the pack gives its room.
-        room:
-          "pack-" +
-          createHash("sha256").update("kalfa/os/pack-room/1\0packs/fabrika").digest("hex"),
-      };
-      const check = async (commit: string) => {
-        const answer = await Effect.runPromise(
-          connectProject(text, join(a, ".kalfa-mini")).pipe(
-            Effect.flatMap(({ submit }) =>
-              submit({
-                to: ci,
-                local: Program.DeliveryId.make("check-" + commit),
-                message: { _tag: "check", data: { commit } },
-              }),
-            ),
-            Effect.scoped,
-          ),
+      const laptop = run(b, "up connection.json", { NODE_OPTIONS: "--import " + lookup });
+      await laptop.sees("ready");
+      /** A prompt of the other member in the shared room. It types, stays until `done`, and answers with all it showed. */
+      const prompt = async (lines: readonly string[], done: () => boolean = () => true) => {
+        const child = spawn(
+          process.execPath,
+          [join(kalfa, "kalfa"), "program", "fabsh", "--room", "/public"],
+          { cwd: b, env: { HOME: b, NODE_COMPILE_CACHE: join(temp, "cache") } },
         );
-        expect(answer).toMatchObject({ _tag: "accepted" });
-        const found = await until("the ask", () =>
-          evidence(home).find(({ request }) => request.commit === commit),
-        ).catch((cause) => {
-          throw new Error(serving.text(), { cause });
+        children.add(child);
+        const closed = once(child, "close");
+        let text = "";
+        for (const stream of [child.stdout, child.stderr])
+          stream.on("data", (data) => {
+            text += data;
+          });
+        for (const line of lines) child.stdin.write(line + "\n");
+        await until("what was typed", done).catch((cause) => {
+          throw new Error(JSON.stringify([text, serving.text()]), { cause });
         });
-        return found.request.build;
+        child.stdin.end();
+        await closed;
+        children.delete(child);
+        return text;
+      };
+      /** Waits until a prompt that is opened now shows this, and answers with the whole room. */
+      const shows = async (part: string) => {
+        let text = "";
+        await until(part, async () => (text = await prompt([])).includes(part)).catch((cause) => {
+          throw new Error(JSON.stringify([text, serving.text()]), { cause });
+        });
+        return text;
+      };
+      const asked = (commit: string) =>
+        evidence(home).find(({ request }) => request.commit === commit);
+      const check = async (commit: string, ...before: string[]) => {
+        await prompt([...before, "@mine check --commit " + commit], () => !!asked(commit));
+        return asked(commit)!.request.build;
       };
       // C5: the installed project has opened the file already, so it is there.
       expect(existsSync(builds(home))).toBe(true);
       // C3: no host runs. The check is asked for and waits.
-      const build = await check(one);
+      const build = await check(one, "from /packs/fabrika use ci", "ci as mine");
       await setTimeout(1_000);
       expect([evidence(home).length, stateOf(home, build), made()]).toEqual([1, "HostRunning", 0]);
 
@@ -682,7 +682,8 @@ it.runIf(able)(
       const third = await serve(link);
       expect(await containers()).toEqual([container]);
       await by("exec", "--user", "1000", container!, "/usr/bin/touch", "/session/go");
-      await until("the end", () => stateOf(home, build) === "HostEnded");
+      const passed = "passed " + one.slice(0, 7);
+      await shows(passed);
       const [done, ...more] = evidence(home);
       expect(more).toEqual([]);
       expect(done).toMatchObject({
@@ -719,47 +720,14 @@ it.runIf(able)(
       await until("the project's own line", () => serving.text().includes(words));
       const command = words.split("run: kalfa ")[1]!;
       expect((await run(home, command).only(0)).state).toBe("canceling");
-      await until("the cancel", () => stateOf(home, lost) === "HostCanceled");
+      const all = await shows("canceled. The code host does not say who did it.");
+      expect(stateOf(home, lost)).toBe("HostCanceled");
+      expect(all.split(passed).length - 1, "results of the first check in the room").toBe(1);
       expect(made(), "containers of both checks").toBe(2);
       await until("the last container to go", async () => (await containers()).length === 0);
       expect(await third.stop()).toEqual({ state: "stopped" });
       await serving.kill();
-      // Each check got one result, which the project's own `ci` took once, whatever was killed meanwhile.
-      const taken = () => {
-        const db = new DatabaseSync(join(home, ".kalfa-mini", "history.db"), { readOnly: true });
-        try {
-          const results = db
-            .prepare(
-              "SELECT body FROM ledger_entries WHERE stream='ci-results/sample/one' ORDER BY position",
-            )
-            .all();
-          const answers = db
-            .prepare(
-              `SELECT id FROM ledger_entries WHERE stream='inbox/ci' AND body LIKE '%"@checked"%'`,
-            )
-            .all();
-          return [results.map((row) => Outcome(row["body"]).outcome), answers.length];
-        } finally {
-          db.close();
-        }
-      };
-      // Nothing outside shows when the project has the last one, so it gets more turns until it has.
-      await until("the last result", async () => {
-        if (taken()[1] === 2) return true;
-        serving = await project("project serve");
-        await setTimeout(1_000);
-        await serving.kill();
-        return false;
-      });
-      expect(taken()).toEqual([
-        [
-          { _tag: "passed", commit: one },
-          { _tag: "canceled", account: null },
-        ],
-        2,
-      ]);
     } finally {
-      vi.restoreAllMocks();
       await containers().catch(() => undefined);
       for (const id of names)
         for (const args of [
