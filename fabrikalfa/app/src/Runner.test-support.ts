@@ -193,6 +193,14 @@ export function handsOn({
     },
     Effect.provideService(SendDoor, door),
   );
+  /** Types one line in a room as this runner's sender does, and gives what the prompt answers. */
+  const type = Effect.fnUntraced(
+    function* (text: string, room = "/public") {
+      const prompt = yield* runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt(room);
+      return yield* prompt.line(text);
+    },
+    Effect.provideService(SendDoor, door),
+  );
   const submit = (to: Parameters<typeof runner.submit>[0], id: string, message: Schema.Json) =>
     runner
       .submit(to, Program.DeliveryId.make(id), message)
@@ -252,5 +260,5 @@ export function handsOn({
     yield* members.submit(yield* Signed.make(change, device));
   });
   const { close, fall, rise } = livesOn(ledger, senders);
-  return { door, events, start, submit, control, close, fall, rise, team, revoke };
+  return { door, events, start, type, submit, control, close, fall, rise, team, revoke };
 }

@@ -41,6 +41,9 @@ export const args: Args = {
   target: "main",
 };
 
+/** A change from a branch to itself. */
+export const itself: Args = { ...args, target: args.branch };
+
 /** The commit the target branch is at: the base of a first `propose`. */
 export const BASE = "m0";
 /** The change request's number at the host. */
@@ -75,7 +78,7 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => {
 };
 
 /** `count` commits of an accepted edit, by id. */
-export const goodCommits = (count: number, tag: string): Proposal["commits"] =>
+export const goodCommits = (count: number, tag: string): ReadonlyArray<string> =>
   Array.from({ length: count }, (_, n) => `${tag}.${n + 1}`);
 
 interface Asker {
@@ -86,10 +89,11 @@ interface Asker {
 export const propose = (
   asker: Asker,
   base: string,
-  commits: Proposal["commits"],
+  /** Left out, the request holds no such key, as a typed line that names none. */
+  commits?: Proposal["commits"],
 ): Extract<Message, { _tag: "propose" }> => ({
   _tag: "propose",
-  data: { ...asker, base, title: "Brew tea", description: "", commits },
+  data: { ...asker, base, title: "Brew tea", description: "", ...(commits && { commits }) },
 });
 
 const push = (
@@ -138,23 +142,26 @@ export const writerOf = ({ opened, heads, patchSets, waiting, moved }: Model): W
   moved,
 });
 
-/** Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. */
-export const faultsOf = (model: Model, message: Message): ReadonlyArray<Why> => {
+/**
+ * Every reason the model has to refuse a request, whatever order they are checked in. None means it must be published. A writer that knows no
+ * commit of its own cannot say what the branch holds, so it judges no commit a request builds on, and no request that names none.
+ */
+export const faultsOf = (model: Model, message: Message, on = args): ReadonlyArray<Why> => {
   const faults: Array<Why> = [];
   const head = model.heads.at(-1);
   if (message._tag === "propose" && model.opened) faults.push("exists");
   else if (message._tag === "push" && !model.opened) faults.push("none");
-  else if (head === undefined ? message.data.commits.length === 0 : parentOf(message) !== head)
-    faults.push(head === undefined ? "empty" : "stale");
+  else if (head !== undefined && parentOf(message) !== head) faults.push("stale");
+  if (message._tag === "propose" && on.branch === on.target) faults.push("target");
   if (model.waiting !== undefined) faults.push("busy");
   if (model.moved !== null) faults.push("moved");
   return faults;
 };
 
 /** The model after a message. */
-const after = (model: Model, msg: Msg): Model => {
+const after = (model: Model, msg: Msg, on: Args): Model => {
   if (msg._tag === "Asked")
-    return faultsOf(model, msg.message).length > 0
+    return faultsOf(model, msg.message, on).length > 0
       ? model
       : { ...model, waiting: { request: msg.request, message: msg.message } };
   const { waiting } = model;
@@ -182,7 +189,8 @@ const after = (model: Model, msg: Msg): Model => {
       ],
     };
   const heads = answer.head === null ? model.heads : [...model.heads, answer.head];
-  return answer._tag === "refused"
+  // A move on a branch where this writer has no commit took nothing of its own, so it stops nobody.
+  return answer._tag === "refused" || heads.length === 0
     ? { ...settled, heads }
     : { ...settled, heads, moved: { ...asker, expected: answer.expected, found: answer.found } };
 };
@@ -258,10 +266,11 @@ const parentFor = (model: Model, parent: Move["parent"], unknown: string): strin
 
 /** An answer a host could give to the waiting request, as the plan's contract allows. */
 const answerFor = (model: Model, at: number, { reply, why, skipped, account }: Move): Answer => {
-  const commits = model.waiting?.message.data.commits ?? [];
+  const asked = model.waiting?.message;
   const head = model.heads.at(-1) ?? null;
-  // A `propose` with no commits opens the change on the commit the branch is at.
-  const landed = commits.length === 0 && head !== null ? head : `c${at}`;
+  // A `propose` with no commits opens the change on the commit the branch is at: the one it names.
+  const on = asked && !asked.data.commits?.length ? parentOf(asked) : undefined;
+  const landed = on ?? `c${at}`;
   switch (reply) {
     case "pushed":
       return {
@@ -278,7 +287,7 @@ const answerFor = (model: Model, at: number, { reply, why, skipped, account }: M
     case "moved":
       return {
         _tag: "moved",
-        expected: head,
+        expected: head ?? on ?? null,
         found: skipped === 0 ? null : `x${at}`,
         head: skipped === 1 ? landed : null,
       };
@@ -307,7 +316,7 @@ const messageOf = (model: Model, at: number, past: ReadonlyArray<DeliveryId>, on
     request: id(`d${at}`),
     message: pushing
       ? push(one.asker, parent, nonEmpty(commits.length === 0 ? goodCommits(1, `d${at}`) : commits))
-      : propose(one.asker, parent, commits),
+      : propose(one.asker, parent, commits.length === 0 && one.skipped > 0 ? undefined : commits),
   };
 };
 
@@ -327,7 +336,7 @@ export const counts = ({ msg, model }: Played): boolean =>
   msg._tag === "Answered" && msg.request === model.waiting?.request;
 
 /** A writer on recording ports, beside its model. */
-export const started = () => {
+export const started = (on: Args = args) => {
   const { ports, take } = recording();
   let model = fresh;
   let writer = empty;
@@ -336,8 +345,8 @@ export const started = () => {
     Effect.gen(function* () {
       const before = writer;
       const held = model;
-      writer = yield* step(ports, args, writer, msg);
-      model = after(model, msg);
+      writer = yield* step(ports, on, writer, msg);
+      model = after(model, msg, on);
       if (msg._tag === "Asked") past.push(msg.request);
       return { msg, model: held, next: model, before, after: writer, ...take() };
     });
@@ -360,7 +369,7 @@ export const Standing = ["fresh", "halfway", "opened"] as const;
 export const requestOn = (
   { change, head }: Writer,
   from: Asker,
-  commits: Proposal["commits"],
+  commits: ReadonlyArray<string>,
 ): Message =>
   change === null
     ? propose(from, head ?? BASE, commits)

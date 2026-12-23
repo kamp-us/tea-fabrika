@@ -39,7 +39,8 @@ import { digest } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
 const from = { job: Schema.NonEmptyString, turn: Schema.NonEmptyString, target: Ref.BranchName };
-/** One accepted request of the change writer. It names the commits of an accepted edit, and never holds a file. A propose with no commits only opens the change. */
+/** One accepted request of the change writer. It names the commits of an accepted edit, and never holds a file. A propose with no commits only opens the change, on
+ * the commit the branch is at: one an earlier try left there, or one a person pushed, whose branch this process then takes over. */
 const Ask = Schema.TaggedUnion({
   propose: {
     ...from,
@@ -291,13 +292,19 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   let steps: readonly Step[];
   let title: string | null = null;
   if (Ask.guards.propose(ask)) {
+    // Such a change holds nothing, and its writer would claim a branch that others merge into.
+    if (ask.target === b.branch) return yield* refuse("denied", head);
     const at = yield* asking(headOf(b));
     // Our own branch from a publish that stopped halfway is the place to go on, never a branch to make.
     const goesOn = claimed && (Option.isSome(at) || last !== null);
-    if (goesOn && !Option.contains(at, start)) return yield* movedTo(Option.some(start), at, last);
+    // A branch a person pushed, with no writer yet. It is taken over at the exact commit they name, and at no other.
+    const takesOver = !claimed && !name && Option.isSome(at);
+    if ((goesOn || takesOver) && !Option.contains(at, start))
+      return yield* movedTo(Option.some(start), at, last);
     if (goesOn) head = start;
-    if (!name && head === null) return yield* refuse("empty", head);
+    if (!name && head === null && !takesOver) return yield* refuse("empty", head);
     const changes = yield* asking(changesOf(b));
+    // Only a writer that claimed the branch before may find its own change on it.
     if (changes.length && !goesOn) return yield* refuse("exists", head);
     steps = yield* reading;
     title = ask.title ?? titleOf(steps[0]?.message ?? "") ?? b.branch;
@@ -306,6 +313,8 @@ const accept = Effect.fnUntraced(function* (run: Run) {
       return yield* refuse("exists", head);
     // The title is compared after a read, so it must come back as it was asked.
     if (!isKept(title)) return yield* refuse("host", head, { _tag: "BadTitle" });
+    // Until now a refusal named no commit, since this process had none on the branch. From here it goes on from theirs.
+    if (takesOver) head = start;
   } else {
     const change = yield* asking(readChange(b, ask.change));
     if (!isLive(yield* ourChange(b, ask.change, change, start)))

@@ -29,6 +29,12 @@ _Avoid_: assignee, pid, helper
 The one lasting process that may move one change request's branch. Every job asks it to publish.
 _Avoid_: branch owner, commit writer (codehost's service), pusher
 
+**Take over**:
+A **Change writer** claims a branch that a person pushed. It does so only when no process has claimed the branch, it is
+at the exact commit the request names, and it has no change request. From then on this process is the branch's one
+writer, and a later push by hand is found as a move.
+_Avoid_: adopt, import
+
 **Publish**:
 One accepted request carried to its last commit and, the first time, to an open change request.
 _Avoid_: push (one of the requests), deploy, release

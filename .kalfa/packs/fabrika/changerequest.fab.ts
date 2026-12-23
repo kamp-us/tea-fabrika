@@ -21,7 +21,10 @@ const from = { job: Words, turn: Words };
  */
 const named = Schema.Array(Commit);
 
-/** Opens the change request. With no commits it only opens it, on the commit an earlier try left the branch at. */
+/**
+ * Opens the change request. With no commits it only opens it, on the commit the branch is at: one an earlier try left there, or one a person
+ * pushed. `base` names that commit, and a pushed branch that no process has claimed is then taken over: this process is its one writer.
+ */
 const Propose = Schema.Struct({
   ...from,
   base: Commit,
@@ -29,7 +32,8 @@ const Propose = Schema.Struct({
   title: Schema.optionalKey(Words),
   /** Left out, it is empty. */
   description: Schema.optionalKey(Schema.String),
-  commits: named,
+  /** Left out, there are none. A prompt has no way to write a list, so a typed request leaves it out. */
+  commits: Schema.optionalKey(named),
 });
 
 /** Adds commits to the open change request, on top of `parent`. */
@@ -48,7 +52,7 @@ export type Message = typeof Message.Type;
 const Why = Schema.Literals([
   /** A commit of the edit needs an executable bit or a symlink. */
   "mode",
-  /** A `propose` on a change request that is there already. */
+  /** A `propose` on a branch that has a change request already, one that ended too. */
   "exists",
   /** A `push` before there is a change request. */
   "none",
@@ -60,12 +64,14 @@ const Why = Schema.Literals([
   "edit",
   /** The accepted edit is not in the repository any more. */
   "gone",
-  /** The branch moved, and nobody has answered that yet. */
+  /** The branch moved off this writer's own commit, and nobody has answered that yet. */
   "moved",
   /** Nothing to publish. */
   "empty",
   "path",
   "denied",
+  /** A change from a branch to itself. */
+  "target",
   "host",
 ]);
 export type Why = typeof Why.Type;
@@ -92,7 +98,7 @@ const short = (commit: string) => commit.slice(0, 7);
 /** Each reason as a room shows it. */
 const reasons = {
   mode: "an edit needs an executable file or a symlink",
-  exists: "the change request is already open",
+  exists: "the branch already has a change request",
   none: "there is no change request yet",
   busy: "another publish is still running",
   stale: "it builds on an older commit of the branch",
@@ -102,6 +108,7 @@ const reasons = {
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
+  target: "a change cannot go from a branch to itself",
   host: "the code host refused it",
 } satisfies Record<Why, string>;
 const failed = (reason: string) =>
@@ -114,14 +121,20 @@ const events = {
       text: "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change,
     }),
   ),
-  /** `head` is the last commit this writer knows it put on the branch. After a move the branch is at another one. */
+  /** `head` is the last commit this writer knows of its own on the branch: one it put there, or the one it took the branch over at. After a move
+   * the branch is at another one. */
   refused: Program.say(
     Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Commit) }),
     ({ why }) => failed(reasons[why]),
   ),
-  moved: Program.say(Moved, ({ found }) =>
+  // The commit a request names may never have been on the branch, so the words say where it is and blame nobody.
+  moved: Program.say(Moved, ({ expected, found }) =>
     failed(
-      found === null ? "the branch is gone" : "someone else moved the branch to " + short(found),
+      found === null
+        ? "the branch is gone"
+        : expected === null
+          ? "the branch is there already, at " + short(found)
+          : "the branch is at " + short(found) + ", not at " + short(expected),
     ),
   ),
 };
@@ -138,14 +151,14 @@ export const isReceiptFor: (event: typeof events.pushed.Type, want: PushReceipt)
 
 const Writer = Schema.Struct({
   change: Schema.NullOr(Positive),
-  /** The commit the next write must build on: the last one this writer knows it put on the branch. */
+  /** The commit the next write must build on: the last one this writer knows of its own on the branch. */
   head: Schema.NullOr(Commit),
   patchSets: Schema.Array(
     Schema.Struct({ patchSet: Positive, commit: Commit, parent: Commit, ...asker }),
   ),
   /** The publish in flight. It stays until its own answer comes, or until the next request learns from the host how it ended. */
   unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: Commit })),
-  /** The move that stopped this writer, with the exact commit found. */
+  /** The move that took this writer's own commit off the branch and so stopped it, with the exact commit found. */
   moved: Schema.NullOr(Moved),
 });
 export type Writer = typeof Writer.Type;
@@ -202,14 +215,15 @@ const parentOf = (message: Message) =>
   Message.match(message, { propose: ({ data }) => data.base, push: ({ data }) => data.parent });
 
 /** Why this writer refuses a request by itself, or nothing when the host may have it. */
-const refusal = (writer: Writer, message: Message): Why | undefined => {
+const refusal = ({ branch, target }: Args, writer: Writer, message: Message): Why | undefined => {
   const proposing = Message.guards.propose(message);
+  if (proposing && branch === target) return "target";
   if (proposing && writer.change !== null) return "exists";
   if (!proposing && writer.change === null) return "none";
   if (writer.unsettled !== null) return "busy";
   if (writer.moved !== null) return "moved";
-  if (writer.head === null) return message.data.commits.length === 0 ? "empty" : undefined;
-  return parentOf(message) === writer.head ? undefined : "stale";
+  // With no commit of its own there, only the host can see what the branch holds.
+  return writer.head === null || parentOf(message) === writer.head ? undefined : "stale";
 };
 
 const asked = <R>(
@@ -220,7 +234,7 @@ const asked = <R>(
 ) =>
   Program.gen(function* () {
     const { job, turn } = message.data;
-    const why = refusal(writer, message);
+    const why = refusal(args, writer, message);
     if (why !== undefined) {
       yield* ports.emit({ _tag: "refused", job, turn, request, why, head: writer.head });
       return writer;
@@ -259,8 +273,10 @@ const settle = (
     },
     moved: ({ expected, found, head: confirmed }) => {
       const moved = { ...asker, expected, found };
+      const head = confirmed ?? writer.head;
       return {
-        writer: { ...settled, head: confirmed ?? writer.head, moved },
+        // Where this writer has no commit the move took none of its own, so the asker may name the right one and ask again.
+        writer: { ...settled, head, moved: head === null ? null : moved },
         event: { _tag: "moved", ...moved } as const,
       };
     },
@@ -355,7 +371,7 @@ export const publish = {
   role: "codehost",
   path: [],
   operation: "publish",
-  version: "2",
+  version: "3",
   input: Schema.Struct({ ...Ask.fields, token: published.token }),
   answer: Schema.Void,
   events: {},

@@ -81,7 +81,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       const { target } = args;
       const ask =
         message._tag === "propose"
-          ? { _tag: "propose", target, description: "", ...message.data }
+          ? { _tag: "propose", target, description: "", commits: [], ...message.data }
           : { _tag: "push", target, change, ...message.data };
       return yield* host.publish(request, binding, ask).pipe(
         Effect.provideContext(hosts),
