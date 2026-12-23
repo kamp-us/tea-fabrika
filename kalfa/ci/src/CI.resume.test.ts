@@ -1,8 +1,9 @@
-// C32 to C40, the laws of work that a copy of CI left on record: a waiting build with a free slot, or a seat whose build nobody starts. The copy that stays
+// C32 to C43, the laws of work that a copy of CI left on record: a waiting build with a free slot, or a seat whose build nobody starts. The copy that stays
 // open finishes it by itself, with no request, ending or reopen. A worker is a build the host's own changes say began, counted apart from calls to `start`,
 // which may be more. Real CI layers over one memory ledger and one memory host, on a host with `lookup` and on one without, on the test's own clock.
 import { expect, it } from "@effect/vitest";
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Array as Arr,
@@ -35,7 +36,7 @@ import {
 } from "./CI.seat-recovery.test-support.ts";
 import { follow } from "./CI.test-support.ts";
 import type * as CI from "./CI.ts";
-import { RUNS } from "./CI.world.test-support.ts";
+import { RUNS, said } from "./CI.world.test-support.ts";
 import { Seated } from "./Fact.ts";
 
 const leftTexture = Arbitrary.all({
@@ -45,6 +46,8 @@ const leftTexture = Arbitrary.all({
   others: between(0, 3),
   /** How long until a caller gives up or a copy closes, in milliseconds. */
   after: between(0, 10_000),
+  /** How long the answer to a save takes, in milliseconds. */
+  reply: between(1, 10_000),
   /** How long a slow start takes to reach the host, in milliseconds. */
   slow: between(0, 60_000),
   follows: pick(["Unreachable", "StorageFailed", "BadRow", "a row CI cannot read"]),
@@ -137,7 +140,7 @@ for (const lost of ["the start", "the answer to the save"] as const) {
           yield* quiet();
 
           if (lost === "the start") {
-            startsMeet(test, fit, { reaches: "never", answers: false });
+            startsMeet(test, fit, { reaches: "never", answers: "never" });
           } else {
             holdSaves(test, true);
           }
@@ -234,7 +237,7 @@ for (const way of ["lost", "accepted"] as const) {
           const world = yield* leaves(left, lookup);
           const { test, parts, all, fit } = world;
           const ci = yield* test.open;
-          startsMeet(test, fit, { reaches: way === "lost" ? "never" : 0, answers: false });
+          startsMeet(test, fit, { reaches: way === "lost" ? "never" : 0, answers: "never" });
           const callers = yield* askAll(test, parts, ci);
           expect(test.starts.toSorted()).toEqual(fit.toSorted());
           yield* oneWorkerEach(world, way === "lost" ? [] : fit);
@@ -318,7 +321,7 @@ for (const by of ["the caller asks", "the other copy asks"] as const) {
             test.plan.lostStart = Arr.getUnsafe(fit, 0);
             yield* askAll(test, parts, ci);
           } else {
-            startsMeet(test, fit, { reaches: 0, answers: false });
+            startsMeet(test, fit, { reaches: 0, answers: "never" });
             yield* askAll(test, parts, ci);
             yield* TestClock.adjust(left.after);
             yield* close;
@@ -347,7 +350,7 @@ it.effect.prop(
         const ci = yield* test.open;
         yield* test.open;
         yield* quiet();
-        startsMeet(test, fit, { reaches: left.slow, answers: true });
+        startsMeet(test, fit, { reaches: left.slow, answers: "comes" });
         yield* askAll(test, parts, ci);
         yield* minutes(2);
         yield* oneWorkerEach(world, fit);
@@ -397,9 +400,9 @@ it.effect.prop(
   RUNS,
 );
 
-// C40. Plant: follow the record once, with no retry: red.
+// C40. Plant: (1) follow the record once, with no retry: red. (2) start over and say nothing: the count of warnings red.
 it.effect.prop(
-  "C40 the follow of the record fails, or reads a row CI cannot: it starts over, and the work left meanwhile is done once",
+  "C40 the follow of the record fails, or reads a row CI cannot: it says so each time and starts over, and the work left meanwhile is done once",
   { left: leftTexture },
   ({ left }) =>
     onBothHosts((lookup) =>
@@ -428,8 +431,209 @@ it.effect.prop(
         yield* minutes(2);
         yield* oneWorkerEach(world, fit);
         expect(test.plan.follows.failures, "every planned failure happened").toBe(0);
+        expect(test.warnings(), "a warning for each failed follow").toBe(failures);
         yield* runsOut(world, all, left.slots);
       }),
     ),
   RUNS,
+);
+
+// C41. Plant: pass over a build while a round of this copy saves its seat, and owe nothing when that save fails: red.
+for (const answer of ["a conflict", "a refusal"] as const) {
+  it.effect.prop(
+    `C41 a copy waits for the answer to its save, ${answer}, while the other seats the build, loses its start and closes: the first starts it once`,
+    { left: leftTexture },
+    ({ left }) =>
+      onBothHosts((lookup) =>
+        Effect.gen(function* () {
+          const world = yield* leaves(left, lookup);
+          const { test } = world;
+          const { ci: other, close } = yield* closing(test);
+          const ci = yield* test.open;
+          yield* quiet();
+          const all = ["first", "rival", ...world.parts].map(test.build);
+          const fit = all.slice(0, left.slots);
+          const read = yield* Deferred.make<void>();
+          test.plan.hold = Deferred.await(read);
+          yield* askAll(test, ["first"], ci);
+          // Its save is on the way. Another entry lands first, so the Ledger answers with a conflict.
+          yield* test.keep(test.waiting("rival"));
+          Object.assign(test.plan, {
+            replies: [left.reply],
+            refuse: answer === "a refusal",
+            failures: answer === "a refusal" ? 1 : 0,
+          });
+          yield* Deferred.succeed(read, undefined);
+          yield* quiet();
+          expect(yield* test.seats).toEqual([]);
+          // Each caller of the other copy seats one build and waits for its start.
+          startsMeet(test, world.fit, { reaches: "never", answers: "never" });
+          yield* askAll(test, world.parts, other);
+          expect(yield* test.seats).toEqual(all.slice(0, world.fit.length).map(seatOf));
+          yield* TestClock.adjust(left.after);
+          yield* close;
+          yield* pass("2 seconds");
+          yield* oneWorkerEach(world, fit);
+          yield* runsOut(world, all, left.slots);
+        }),
+      ),
+    RUNS,
+  );
+}
+
+// C42. Plant: no follow of the record: red.
+it.effect.prop(
+  "C42 the save of a request fails, the owed round runs, and only then the save lands: the build starts once, and asking again calls no host",
+  { left: leftTexture },
+  ({ left }) =>
+    onBothHosts((lookup) =>
+      Effect.gen(function* () {
+        const world = yield* leaves(left, lookup);
+        const { test, parts, all, fit } = world;
+        const ci = yield* test.open;
+        const late = 2000 + left.after;
+        Object.assign(test.plan, { type: "Requested", failures: parts.length, late });
+        const callers = yield* askAll(test, parts, ci);
+
+        for (const caller of callers) {
+          expect(said(yield* Fiber.join(caller))).toBe(`CiUnavailable ${left.drawn.fault}`);
+        }
+
+        yield* TestClock.adjust(late - 1);
+        yield* quiet();
+        expect(yield* test.asked, "nothing is on record yet").toEqual([]);
+        yield* pass("1 milli");
+        expect(yield* test.asked).toEqual(all);
+
+        if (left.drawn.again) {
+          const before = yield* test.hostCalls;
+
+          for (const part of parts) {
+            expect(yield* Effect.provide(test.ask(part), ci)).toBe(test.build(part));
+          }
+
+          expect(yield* test.hostCalls, "a repeat calls no host").toBe(before);
+        }
+
+        yield* pass("2 seconds");
+        yield* oneWorkerEach(world, fit);
+        yield* runsOut(world, all, left.slots);
+      }),
+    ),
+  RUNS,
+);
+
+const lags = pick([0, 0, 0, 30, 600, 3000]);
+const step = Arbitrary.all({
+  does: pick([
+    "the first is asked",
+    "the first is asked",
+    "the other is asked",
+    "the other is asked",
+    "a request is left",
+    "the next save lands late",
+    "a caller gives up",
+    "a build ends",
+    "time passes",
+  ]),
+  which: between(0, 9),
+  wait: pick([0, 0, 0, 10, 100, 900, 1100, 3000]),
+});
+const orders = Arbitrary.all({
+  drawn: texture,
+  slots: between(1, 2),
+  /** The steps before the other copy closes. */
+  before: Arbitrary.array(step, { minLength: 1, maxLength: 6 }),
+  /** The steps after it. Few, since each new entry gives the open copy one more look at the record. */
+  after: Arbitrary.array(step, { minLength: 0, maxLength: 2 }),
+  lag: Arbitrary.array(lags, { minLength: 1, maxLength: 12 }),
+  replies: Arbitrary.array(pick([0, 600, 3000, 6000]), { minLength: 0, maxLength: 8 }),
+  starts: Arbitrary.array(
+    Arbitrary.all({
+      reaches: pick(["never", "never", 0, 700, 8000]),
+      answers: pick(["fails", "fails", "comes"]),
+    }),
+    { minLength: 0, maxLength: 5 },
+  ),
+});
+
+// C43. Plant: (1) no follow of the record: red. (2) C41's: red in thousands of runs, which is why C41 plays that order by itself.
+it.effect.prop(
+  "C43 two copies in any order of asks, endings, late saves and callers that give up, over a slow Ledger and lost starts, and one closes: each build on record has one worker",
+  { order: orders },
+  ({ order }) =>
+    onBothHosts((lookup) =>
+      Effect.gen(function* () {
+        const test = yield* scene(order.drawn, order.slots, lookup);
+        const changes: Changes = yield* follow(test.changes);
+        const { ci: other, close } = yield* closing(test);
+        const ci = yield* test.open;
+        yield* quiet();
+        const callers: Array<Fiber.Fiber<unknown>> = [];
+        let open = true;
+        Object.assign(test.plan, {
+          lag: order.lag,
+          replies: [...order.replies],
+          // A start that never reaches the host has no answer to give.
+          nextStarts: order.starts.map(({ reaches, answers }) => ({
+            reaches,
+            answers: reaches === "never" ? "fails" : answers,
+          })),
+        });
+
+        const steps = [...order.before, ...order.after];
+
+        for (const [index, { does, which, wait }] of steps.entries()) {
+          const part = `n${index}`;
+
+          if (index === order.before.length) {
+            open = false;
+            yield* close;
+          }
+
+          if (does === "the first is asked") {
+            callers.push(...(yield* askAll(test, [part], ci)));
+          } else if (does === "the other is asked" && open) {
+            callers.push(...(yield* askAll(test, [part], other)));
+          } else if (does === "a request is left") {
+            yield* test.keep(test.waiting(part));
+          } else if (does === "the next save lands late") {
+            const type = which % 2 === 0 ? "Requested" : "Seated";
+            Object.assign(test.plan, { type, failures: 1, late: 1 + 800 * which });
+          } else if (does === "a caller gives up" && callers.length > 0) {
+            yield* Fiber.interrupt(Arr.getUnsafe(callers, which % callers.length));
+          } else if (does === "a build ends") {
+            const [running] = yield* test.running;
+            yield* running === undefined ? Effect.void : test.end(running);
+          }
+
+          yield* TestClock.adjust(wait);
+          yield* quiet();
+        }
+
+        yield* close;
+        Object.assign(test.plan, { lag: [], replies: [], nextStarts: [], failures: 0 });
+        yield* minutes(2);
+
+        for (let turn = 0; turn < steps.length; turn += 1) {
+          for (const running of yield* test.running) {
+            yield* test.end(running);
+          }
+
+          yield* pass("2 seconds");
+          yield* pass("2 seconds");
+        }
+
+        const asked = yield* test.asked;
+        const { ran, most } = ranIn(changes.items);
+        expect(ran.toSorted(), "workers").toEqual(asked.toSorted());
+        expect(most).toBeLessThanOrEqual(order.slots);
+        expect((yield* test.seats).toSorted()).toEqual(asked.map(seatOf).toSorted());
+        expect(yield* test.endings).toBe(asked.length);
+      }),
+    ),
+  {
+    arbitrary: { runs: runsFor({ fast: 60, full: 600 }) },
+    timeout: 60_000,
+  },
 );

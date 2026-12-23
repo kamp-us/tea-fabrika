@@ -25,7 +25,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import type { BuildId } from "./Build.ts";
+import { type BuildId, buildFor, RequestId } from "./Build.ts";
 import {
   HEX,
   ID_CHARS,
@@ -64,10 +64,10 @@ export const passed = { job: "passed" } as const;
 
 const isRunning = HostBuild.guards.HostRunning;
 
-/** What becomes of one start: the milliseconds until it reaches the host, and whether the host's answer comes back. */
+/** What becomes of one start: the milliseconds until it reaches the host, and whether its answer comes back, or an error after 5 seconds, or nothing. */
 export interface StartFate {
   readonly reaches: number | "never";
-  readonly answers: boolean;
+  readonly answers: "comes" | "fails" | "never";
 }
 
 /** A row of one of CI's own types that does not decode. */
@@ -138,6 +138,8 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
       looks: { work: 1, fail: 0 },
       /** How long each Ledger call takes, in turn, in milliseconds. */
       lag: [] as ReadonlyArray<number>,
+      /** How long the answer to each of the next saves of a seat takes to come back, a failure too, in milliseconds. */
+      replies: [] as Array<number>,
     };
     let call = 0;
     const slow = Effect.suspend(() => {
@@ -157,7 +159,7 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
       return false;
     };
 
-    const append: RemoteLedger["Service"]["append"] = (...args) =>
+    const save: RemoteLedger["Service"]["append"] = (...args) =>
       Effect.gen(function* () {
         yield* slow;
 
@@ -203,6 +205,13 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
           : (plan.error ?? fault);
       });
 
+    const append: typeof save = (...args) =>
+      Effect.flatMap(Effect.exit(save(...args)), (answer) => {
+        const late = args[2].type === "Seated" ? (plan.replies.shift() ?? 0) : 0;
+
+        return late === 0 ? answer : Effect.delay(answer, late);
+      });
+
     const world = shared.pipe(
       Context.add(
         RemoteLedger,
@@ -239,7 +248,15 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
                   fate.reaches === "never"
                     ? Effect.never
                     : Effect.delay(host.start(...args), fate.reaches),
-                ).pipe(Effect.flatMap((sent) => (fate.answers ? Fiber.join(sent) : Effect.never)));
+                ).pipe(
+                  Effect.flatMap((sent) =>
+                    fate.answers === "comes"
+                      ? Fiber.join(sent)
+                      : fate.answers === "fails"
+                        ? Effect.delay(Effect.fail(new HostError({})), "5 seconds")
+                        : Effect.never,
+                  ),
+                );
               }
 
               if (args[0] === plan.lostStart) {
@@ -312,6 +329,12 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
       restoreStarts: controls.fail("start", Option.none()),
       running: Effect.map(host.list(DateTime.makeUnsafe(0)), (all) =>
         all.filter(isRunning).map((each) => each.build),
+      ),
+      /** Every build on record. */
+      asked: Effect.map(entriesIn(watched.inner, STREAM), (all) =>
+        all
+          .filter(({ type }) => type === "Requested")
+          .map((entry) => buildFor(RequestId.make(entry.id))),
       ),
       seats: Effect.map(entriesIn(watched.inner, STREAM), (all) =>
         all.filter(({ type }) => type === "Seated").map((entry) => entry.id),
