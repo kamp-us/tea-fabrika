@@ -21,14 +21,14 @@ const reasons = {
   newer: "a newer commit is on this change",
   closed: "this commit is not on an open change of this ticket",
   build: "this commit has no passing build",
-  large: "the change is too large to review",
+  large: "the change is too large, or has a file that cannot be read as text",
   asker: "the person who asked may not use this agent here. Ask someone who may",
   payer:
     "nobody pays for this agent here. Its owner is not in this project, or may not use this room",
   start: "the agent could not start. Look at its computer, then run review again",
   cut: "the reviewer's turn was cut off",
   stopped: "the reviewer stopped before it was done",
-  unclear: "the reviewer gave no clear verdict",
+  unclear: "the reviewer's answer was not in the asked form, so nothing was judged",
   changed: "the ticket, plan or required jobs changed during the review",
   unpublished: "the verdict could not be published",
 };
