@@ -1,5 +1,6 @@
 // A program gets what it declared, whichever way it starts. One project in memory, with its real rooms, guard and start file: programs of a
 // pack, a program of the host with a declaration, and one with none.
+import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
@@ -12,11 +13,13 @@ import {
   Exit,
   Layer,
   Option,
+  Redacted,
   Result,
   Schedule,
   Schema,
   SchemaGetter,
   SchemaTransformation,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -24,9 +27,13 @@ import { KnownPrograms } from "./Bindings.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
 import { bin } from "./InspectHost.ts";
-import { build, native, script, version } from "./Pack.test-support.ts";
+import { delivery, disk, fileOf, seed } from "./node.test-support.ts";
+import { openWith } from "./node.ts";
+import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { FlowSteps } from "./programs/Flow.ts";
 import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
+import { setup } from "./RoomFlow.test-support.ts";
+import { packOf, send } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
@@ -830,5 +837,83 @@ it.effect.prop(
     );
     check("a script's end");
   }, Effect.scoped),
+  depth,
+);
+
+// Plant: leave the look at the installer's answer out.
+it.effect.prop(
+  "C8 property: a project with a script opens only when its installer gave the tree that a script reads, and saves no start when it does not",
+  { ...draws, last: Arbitrary.schema(Schema.Boolean) },
+  ({ last, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { pack } = yield* packOf([send]);
+      for (const change of pack.changes) yield* f.change(change);
+      const { tree, sendDoor } = yield* f.bind(f.chain);
+      const plan = yield* Script.prepare(pack, root, "task").pipe(
+        Effect.provideService(Tree, tree),
+      );
+      const file = yield* fileOf;
+      // A list like this one keeps no word of what its programs need, so the types let every open below through.
+      const steps = plan.programs.filter((program) => program !== plan.program);
+      const all = last ? [...steps, plan.program] : [plan.program, ...steps];
+      const open = (programs: readonly Program.Any[], given: Context.Context<never>) =>
+        openWith({ ...f.installed, file, programs, versions: plan.versions }, () =>
+          Effect.succeed(given),
+        );
+      const withTree = Context.make(Tree, tree);
+      const saved = Effect.gen(function* () {
+        const ledger = yield* disk(file);
+        const rows: string[] = [];
+        for (const name of yield* Stream.runCollect(ledger.streams("")))
+          if (!name.startsWith("os/"))
+            for (const { type } of yield* read(ledger, name)) rows.push(name + " " + type);
+        return rows;
+      }).pipe(Effect.scoped);
+      const refused = Effect.gen(function* () {
+        const before = yield* saved;
+        const error = yield* open(all, installer).pipe(
+          Effect.as("opened"),
+          Effect.scoped,
+          Effect.flip,
+        );
+        expect(error).toMatchObject({ _tag: "OpenFailed", reason: "program" });
+        expect(Redacted.value(error.cause!)).toMatchObject({
+          reason: "service",
+          path: [root + "/task", Tree.key],
+        });
+        expect(yield* saved).toEqual(before);
+      });
+
+      // The first open of a file makes it. It holds no script, so it needs no tree.
+      yield* Effect.scoped(open(steps, installer));
+      yield* seed(file, f.ledger);
+      yield* refused;
+      const id = yield* Effect.gen(function* () {
+        const p = yield* open(all, withTree);
+        const prompt = yield* p
+          .fabsh({
+            packs: new Map([["sample", pack]]),
+            script: () => Effect.succeed(plan.declaration),
+          })
+          .prompt(f.path);
+        yield* prompt.line("from /packs/sample use task");
+        yield* prompt.line("task as after", delivery("task"));
+        const [request] = yield* p.find();
+        const step = yield* Effect.repeat(p.step(request!.send), { until: (value) => !!value });
+        if (step?.result._tag !== "started") return yield* Effect.die("not started");
+        return step.result.to;
+      }).pipe(
+        Effect.provideService(SendDoor, sendDoor),
+        Effect.provideService(Tree, tree),
+        Effect.scoped,
+      );
+      // With a job of the script to take back, nothing of it runs again.
+      yield* refused;
+      const again = yield* Effect.scoped(
+        Effect.flatMap(open(all, withTree), (p) => p.whereis(id.name)),
+      );
+      expect(Option.getOrUndefined(again)?.id).toBe(id.id);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
