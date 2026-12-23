@@ -569,8 +569,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     const receipt = yield* receiptOf(reference, may);
     if (!receipt || receipt.reference !== reference) return yield* new NoSession();
     const b = yield* log.binding(receipt.start, reference);
-    // Malformed, stuck and refused carry no answer. The live step alone may hear them.
-    const bare = b.request._tag === "prompt" && receipt.outcome !== "ended";
+    // Malformed, stuck and refused carry no answer, a refused change of the settings too. The live step alone may hear them.
+    const bare = receipt.outcome !== "ended" && receipt.outcome !== "set";
     if (!bare) yield* checked(b, undefined, may);
     if (
       (receipt.outcome === "set" && b.request._tag !== "config") ||
@@ -1096,9 +1096,16 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
         Effect.onError(renew(state, b, live)),
         Effect.catchCause((cause) => {
           const error = Cause.findErrorOption(cause);
-          // The request itself failed, which uses the session up. Any other failure costs the job nothing, as after a failed check.
-          if (away(cause) || (Option.isSome(error) && !passing(error.value)))
-            return Effect.failCause(cause);
+          // The request itself failed, which uses the session up. Any other failure costs the job nothing, as after a failed check:
+          // lost access, or a harness that never ran.
+          const used = Option.exists(
+            error,
+            (e) =>
+              !passing(e) &&
+              e._tag !== "NoSession" &&
+              !(e._tag === "HarnessFailed" && e.operation === "start"),
+          );
+          if (away(cause) || used) return Effect.failCause(cause);
           return Effect.as(report(cause), undefined);
         }),
       ));
@@ -1147,8 +1154,15 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       return live;
     });
     if (b.request._tag === "config") {
-      yield* checked(b, "setting");
-      if (yield* log.dispatched(b.reference)) {
+      const claimed = yield* log.dispatched(b.reference);
+      const access = yield* Effect.result(checked(b, "setting"));
+      if (Result.isFailure(access)) {
+        // As for a prompt: lost access is final for a change that was not claimed. The harness never heard of it.
+        if (claimed || access.failure._tag !== "NoSession") return yield* access.failure;
+        yield* host.failure(Cause.fail(access.failure));
+        return yield* conclude(state, b, { how: "denied" });
+      }
+      if (claimed) {
         yield* configured(b);
         return yield* conclude(state, b, { how: "set" });
       }
