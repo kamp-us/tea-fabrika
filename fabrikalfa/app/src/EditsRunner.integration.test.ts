@@ -5,6 +5,7 @@ import { Digest } from "effect/crypto";
 
 import { really } from "./EditsReal.test-support.ts";
 import { scene } from "./EditsRunner.test-support.ts";
+import { texts, versionOf } from "./RoleBriefs.test-support.ts";
 
 // Plants: read a write's request under the name of `verify`; write the form of a commit as a pattern in both program files.
 it.live(
@@ -32,7 +33,7 @@ it.live(
         expect(on.paid).toHaveLength(1);
         expect(yield* next.asked).toBe(1);
         expect(yield* next.rows).toMatchObject([
-          { _tag: "asked" },
+          { _tag: "asked", roleBrief: versionOf(texts.builder) },
           { _tag: "taken" },
           { _tag: "accepted" },
           { _tag: "verified" },

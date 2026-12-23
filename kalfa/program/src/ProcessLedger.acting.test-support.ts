@@ -5,6 +5,7 @@ import * as Memory from "@kalfa/ledger/memory";
 import { Effect, Exit, Fiber, Option, Schema, Scope } from "effect";
 
 import { Process, Program, State, Tool } from "./index.ts";
+import type { Guard } from "./internal/guard.ts";
 import { SEED } from "./laws/support.test-support.ts";
 import { InboxLedger, ProcessLedger } from "./ledger.ts";
 import { on, place } from "./ProcessLedger.recover.test-support.ts";
@@ -23,6 +24,7 @@ const hosting = (
   admits: (delivery: string) => boolean,
   again: (sender: Program.Metadata) => boolean,
   consumed: (finish: Finish) => void,
+  unsaved: Guard["unsaved"],
 ): ProcessLedger.InstallationGuard => ({
   consume: (finish) =>
     Effect.andThen(
@@ -33,7 +35,7 @@ const hosting = (
     owner,
     parked,
     begin: () => Effect.succeed(true),
-    unsaved: () => Effect.succeed("failed"),
+    unsaved,
     timer: (origin) =>
       Effect.map(origin, (from) => (from === "init" ? starter : (from ?? { sender: "nobody" }))),
     input: () => Effect.succeed(true),
@@ -70,6 +72,7 @@ export const world = Effect.fnUntraced(function* <const P extends readonly Progr
   admits: (delivery: string) => boolean = () => true,
   again: (sender: Program.Metadata) => boolean = () => true,
   versions: ReadonlyMap<Program.Any, string> = new Map(),
+  unsaved: Guard["unsaved"] = () => Effect.succeed("failed"),
 ) {
   const ledger = yield* RemoteLedger;
   let finish: Finish | undefined;
@@ -80,7 +83,9 @@ export const world = Effect.fnUntraced(function* <const P extends readonly Progr
       place,
       programs,
       versions,
-      ...(guarded && { guard: hosting(ledger, admits, again, (found) => (finish = found)) }),
+      ...(guarded && {
+        guard: hosting(ledger, admits, again, (found) => (finish = found), unsaved),
+      }),
     }).pipe(Scope.provide(scope));
     return { p, close: Effect.asVoid(Scope.close(scope, Exit.void)) };
   });

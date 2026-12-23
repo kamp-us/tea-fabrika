@@ -134,7 +134,11 @@ it.effect.prop(
                       yield* TestClock.adjust("1 millis");
                     }
                     yield* test.waitRunning(test.queued);
-                    expect(order, second).toEqual([target.id, target.id, later.id, "seat"]);
+                    // The slot is free on record, so as the deadline ends the owed round may seat before the reader saves the later ending.
+                    const saves = () => (held ? order.slice(2).toSorted() : order.slice(2));
+                    const last = held ? [later.id, "seat"].toSorted() : [later.id, "seat"];
+                    expect(order.slice(0, 2), second).toEqual([target.id, target.id]);
+                    expect(saves(), second).toEqual(last);
                     expect((yield* get(test.queued))._tag).toBe("Running");
                     expect((yield* get(test.later))._tag).toBe("Passed");
                     expect(interrupted).toBe(held);
@@ -144,7 +148,7 @@ it.effect.prop(
                       lateReply?.();
                       yield* quiet();
                       expect(reads, "no round runs for a late reply").toBe(beforeLateReply);
-                      expect(order).toEqual([target.id, target.id, later.id, "seat"]);
+                      expect(saves()).toEqual(last);
                     }
                     const first =
                       second === "rival report" || second === "rival cancel" ? rival : target;

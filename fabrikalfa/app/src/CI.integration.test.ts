@@ -511,7 +511,9 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
     depth,
   );
 
-for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
+// "signal" is a job that a signal ends after a cancel was asked for, and "unasked" one that nobody asked to cancel. Plants: confirm a cancel at a signal
+// nobody asked for; publish the cancel when it is asked for.
+for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal", "unasked"])
   it.effect.prop(
     "L6 only confirmed cancellation wins over a recorded exit and observe never starts work (" +
       mode +
@@ -533,7 +535,9 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
                   : {
                       status: Effect.as(
                         Deferred.await(gate),
-                        mode === "signal" ? Trial.signal : Trial.exited(mode === "fail" ? code : 0),
+                        mode === "signal" || mode === "unasked"
+                          ? Trial.signal
+                          : Trial.exited(mode === "fail" ? code : 0),
                       ),
                       kill: () => Effect.asVoid(Deferred.succeed(killed, undefined)),
                     },
@@ -552,18 +556,36 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
             if (mode === "before") yield* cancel;
             yield* machine.serve(f.db, jobs);
             yield* tick;
-            if (mode !== "before") yield* cancel;
+            if (mode !== "before" && mode !== "unasked") yield* cancel;
             if (mode === "prefix" || mode === "stop") yield* tick;
             expect(yield* Deferred.isDone(killed)).toBe(mode === "prefix" || mode === "stop");
+            // A cancel that was only asked for is not one yet.
+            if (mode !== "before") expect((yield* saved).state._tag).toBe("HostRunning");
+            const first = yield* app
+              .published(a.target, 1)
+              .pipe(Effect.andThen(saved), Effect.forkScoped({ startImmediately: true }));
             yield* Deferred.succeed(gate, undefined);
             yield* tick;
             expect(f.starts).toHaveLength(1);
-            if (mode === "signal") {
+            if (mode === "unasked") {
+              yield* tick;
+              expect(yield* saved).toMatchObject({
+                outcomes: { [jobs[1]]: Trial.signal },
+                state: { _tag: "HostRunning" },
+              });
+              expect(yield* app.results).toEqual([]);
               expect(yield* app.events(a.target)).toEqual([]);
-              return;
+              // An event of the signal alone would stand before these cancels.
+              yield* cancel;
+              yield* tick;
             }
             const events = yield* app.published(a.target, 2);
             expect(events).toHaveLength(2);
+            const askers = (yield* app.inputsAt(2)).map((row) => result(row.body).token);
+            expect(events.map((row) => row.turn).toSorted()).toEqual(askers.toSorted());
+            expect((yield* Fiber.join(first)).state._tag, "at the first event").toBe(
+              mode === "pass" || mode === "fail" ? "HostEnded" : "HostCanceled",
+            );
             const expected =
               mode === "fail"
                 ? { name: "failed", data: { why: "tests exit " + code } }
