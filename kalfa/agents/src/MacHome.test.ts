@@ -3,12 +3,13 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { Refused } from "@kalfa/container";
+import { Refused, Spec } from "@kalfa/container";
 import { AgentId } from "@kalfa/identity";
-import { Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 
-import { NoSession } from "./index.ts";
+import { image } from "./Containers.test-support.ts";
+import { type Agents, NoSession, type SessionId } from "./index.ts";
 import { makeHistory } from "./ledger.ts";
 import { fixture, homeOf, type Point, points, put, said } from "./Mac.test-support.ts";
 import { guard } from "./mac/guard.ts";
@@ -394,6 +395,14 @@ const cancel = Effect.fnUntraced(function* (f: World, reference: string) {
   );
   yield* reach("the cancel", () => f.calls.some((c) => c.reference === sent.reference));
 });
+/** Sends a change of the settings. */
+const set = Effect.fnUntraced(function* (f: World, model: string) {
+  const { reference } = yield* f.host.issue(f.origin, { _tag: "config", model });
+  f.origins.set(reference, f.origin);
+  yield* f.process.send(f.address, { _tag: "config", data: { reference } }, { id: reference });
+  yield* answered(f, reference);
+  return reference;
+});
 
 /** Makes one part of a start fail, until the answer is called. */
 const parts = ["make", "open", "fill", "the sign-in"] as const;
@@ -420,67 +429,78 @@ const fail = (
   };
 };
 
-for (const act of ["mend", "cancel", "stop", "lost access"] as const)
-  it.effect.prop(
+const acts = ["mend", "cancel", "stop", "lost access"] as const;
+/** Each reason at each part, 40 in all, and each act at each part. The other 120 mixes of the three are left out. */
+const table = parts.flatMap((part, i) =>
+  reasons.map((reason, n) => ({ part, reason, act: acts[(i + n) % acts.length]!, n })),
+);
+for (const act of acts)
+  it.effect(
     "session home S10 a refused start holds its turn and no other, and is told once in words: " +
       act,
-    { ...inputs, reason: Schema.Literals(reasons), part: Schema.Literals(parts) },
-    (draw) =>
-      Effect.gen(function* () {
-        const f = yield* fixture(draw);
-        const line = LINES[draw.reason];
-        const mend = fail(
-          f,
-          draw.part,
-          Effect.fail(new Refused({ reason: draw.reason, detail: "private-detail" })),
-        );
-        const reference = yield* f.send();
-        yield* reach("a refusal", () => f.refusals.length > 0);
-        expect(f.box.running(f.job.home.name)).toBe(false);
-        // Another job of the same agent goes on meanwhile.
-        const other = f.jobs[1]!;
-        yield* ended(f, other.work, "other");
-        yield* minute;
-        yield* minute;
-        expect(outcomes(f, reference)).toEqual([]);
-        expect(f.p.started).toEqual([]);
-        expect(f.refusals).toEqual([line]);
-        expect(inspect(f.errors, { depth: null })).toContain(
-          draw.part === "the sign-in" ? "at the sign-in" : "private-detail",
-        );
-        if (act === "mend") {
-          mend();
-          yield* minute;
-          expect(outcomes(f, reference)).toEqual(["ended"]);
-          expect(prompts(f)).toEqual([f.prompt.text]);
-          expect(f.refusals).toEqual([line]);
-          kept({ ...f, box: only(f) });
-          return;
-        }
-        const calls = f.box.calls.length;
-        if (act === "cancel") {
-          yield* cancel(f, reference);
-          yield* rest;
-          // The cancel itself started nothing.
-          expect(f.box.calls).toHaveLength(calls);
-        }
-        if (act === "stop")
-          yield* f.stop(draw.id).pipe(Effect.provideService(Turns, f.provider), Effect.orDie);
-        if (act === "lost access") f.change.current = (o) => ({ ...f.current(o), payer: f.other });
-        yield* minute;
-        // A stopped agent has no step left to hear it.
-        const over = act === "stop" ? [] : ["refused"];
-        expect(outcomes(f, reference)).toEqual(over);
-        const last = f.box.calls.length;
-        mend();
-        f.change.current = f.current;
-        yield* minute;
-        expect(outcomes(f, reference)).toEqual(over);
-        expect(f.box.calls).toHaveLength(last);
-        expect(f.p.started).toEqual([]);
-        expect(f.refusals).toEqual(act === "lost access" ? [line, "access"] : [line]);
-      }).pipe(Effect.provide(services)),
-    { arbitrary: { runs: 8 } },
+    () =>
+      Effect.forEach(
+        table.filter((mix) => mix.act === act),
+        ({ part, reason, n }) =>
+          Effect.gen(function* () {
+            const what = `${reason} at ${part}`;
+            const id = AgentId.make("agent-" + n);
+            const f = yield* fixture({ human: "h", name: "n", id, n, text: '"' + n });
+            const line = LINES[reason];
+            const mend = fail(
+              f,
+              part,
+              Effect.fail(new Refused({ reason, detail: "private-detail" })),
+            );
+            const reference = yield* f.send();
+            yield* reach("a refusal: " + what, () => f.refusals.length > 0);
+            expect(f.box.running(f.job.home.name), what).toBe(false);
+            // Another job of the same agent goes on meanwhile.
+            const other = f.jobs[1]!;
+            yield* ended(f, other.work, "other");
+            yield* minute;
+            yield* minute;
+            expect(outcomes(f, reference), what).toEqual([]);
+            expect(f.p.started, what).toEqual([]);
+            expect(f.refusals, what).toEqual([line]);
+            expect(inspect(f.errors, { depth: null }), what).toContain(
+              part === "the sign-in" ? "at the sign-in" : "private-detail",
+            );
+            if (act === "mend") {
+              mend();
+              yield* minute;
+              expect(outcomes(f, reference), what).toEqual(["ended"]);
+              expect(prompts(f), what).toEqual([f.prompt.text]);
+              expect(f.refusals, what).toEqual([line]);
+              kept({ ...f, box: only(f) });
+              return;
+            }
+            const calls = f.box.calls.length;
+            if (act === "cancel") {
+              yield* cancel(f, reference);
+              yield* rest;
+              // The cancel itself started nothing.
+              expect(f.box.calls, what).toHaveLength(calls);
+            }
+            if (act === "stop")
+              yield* f.stop(id).pipe(Effect.provideService(Turns, f.provider), Effect.orDie);
+            if (act === "lost access")
+              f.change.current = (o) => ({ ...f.current(o), payer: f.other });
+            yield* minute;
+            // A stopped agent has no step left to hear it.
+            const over = act === "stop" ? [] : ["refused"];
+            expect(outcomes(f, reference), what).toEqual(over);
+            const last = f.box.calls.length;
+            mend();
+            f.change.current = f.current;
+            yield* minute;
+            expect(outcomes(f, reference), what).toEqual(over);
+            expect(f.box.calls, what).toHaveLength(last);
+            expect(f.p.started, what).toEqual([]);
+            expect(f.refusals, what).toEqual(act === "lost access" ? [line, "access"] : [line]);
+          }).pipe(Effect.scoped, Effect.provide(services)),
+        { discard: true },
+      ),
   );
 /** The first job's part of the computer. */
 const only = (f: World): World["box"] => {
@@ -615,6 +635,167 @@ for (const at of ["fill", "the sign-in"] as const)
     few,
   );
 
+const refused = (reason: Refused["reason"]) =>
+  Effect.fail(new Refused({ reason, detail: "private-detail" }));
+const fault = Effect.die(new Error("our own fault"));
+/** Each way a first opening can fail before its harness runs. `told` is what the person hears. */
+const failures: ReadonlyArray<{
+  readonly at: string;
+  readonly told: readonly string[];
+  readonly break: (f: World) => () => void;
+}> = [
+  ...parts.map((part, i) => ({
+    at: part + ", refused",
+    told: [LINES[reasons[i * 2]!]],
+    break: (f: World) => fail(f, part, refused(reasons[i * 2]!)),
+  })),
+  ...parts.map((part) => ({
+    at: part + ", our own fault",
+    told: [],
+    break: (f: World) => fail(f, part, fault),
+  })),
+  ...(["fill", "the sign-in"] as const).map((part) => ({
+    at: part + ", no session",
+    told: ["access"],
+    break: (f: World) => fail(f, part, Effect.fail(new NoSession())),
+  })),
+  ...(["set", "open"] as const).map((when) => ({
+    at: "who may at the " + when + ", our own fault",
+    told: [],
+    break: (f: World) => {
+      f.change.before = (action) => (action === when ? fault : Effect.void);
+      return () => {
+        f.change.before = () => Effect.void;
+      };
+    },
+  })),
+  {
+    at: "the harness, our own fault",
+    told: [],
+    break: (f) => {
+      f.parts.harness = fault;
+      return () => {
+        f.parts.harness = Effect.void;
+      };
+    },
+  },
+];
+for (const { at, told, break: make } of failures)
+  it.effect.prop(
+    "session home S10 a change of the settings that cannot open is refused, and the next prompt opens: " +
+      at,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const mend = make(f);
+        const change = yield* set(f, "any");
+        expect(outcomes(f, change)).toEqual(["refused"]);
+        expect(f.refusals).toEqual(told);
+        expect(f.errors).toHaveLength(1);
+        expect(f.p.started).toEqual([]);
+        expect(f.box.running(f.job.home.name)).toBe(false);
+        mend();
+        const reference = yield* f.send();
+        yield* rest;
+        yield* minute;
+        expect(outcomes(f, reference)).toEqual(["ended"]);
+        expect(prompts(f)).toEqual([f.prompt.text]);
+        expect(f.refusals).toEqual(told);
+        kept({ ...f, box: only(f) });
+      }).pipe(Effect.provide(services)),
+    few,
+  );
+
+it.effect.prop(
+  "session home S10 a change of the settings that fails leaves the open session as it is",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      yield* ended(f);
+      // From here no container would open again.
+      fail(f, "open", refused("rules"));
+      const opens = f.box.count("open");
+      const failing: Record<string, () => void> = {
+        "not offered": () => {},
+        "our own fault": () => {
+          f.change.before = (action) => (action === "set" ? fault : Effect.void);
+        },
+        "no access": () => {
+          f.change.before = (action) =>
+            Effect.sync(() => {
+              f.change.current = (o) => ({
+                ...f.current(o),
+                payer: action === "set" ? f.other : f.human,
+              });
+            });
+        },
+      };
+      for (const [why, start] of Object.entries(failing)) {
+        start();
+        expect(outcomes(f, yield* set(f, "none")), why).toEqual(["refused"]);
+        f.change.before = () => Effect.void;
+        f.change.current = f.current;
+        yield* ended(f, f.work, why);
+        expect(f.box.running(f.job.home.name), why).toBe(true);
+      }
+      expect(prompts(f)).toEqual([f.prompt.text, ...Object.keys(failing)]);
+      expect(f.entered).toHaveLength(1);
+      expect(f.box.count("open")).toBe(opens);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+for (const by of ["a reopen", "a change of the settings"] as const)
+  it.effect(
+    "session home S10 why " + by + " was refused goes to the private log once, and nowhere else",
+    () =>
+      Effect.forEach(
+        // A home that ran before is made and filled already.
+        parts.flatMap((part, i) =>
+          by === "a reopen" && (part === "make" || part === "fill")
+            ? []
+            : reasons.map((reason, n) => ({ part, reason, n: i * 10 + n })),
+        ),
+        ({ part, reason, n }) =>
+          Effect.gen(function* () {
+            const what = `${reason} at ${part}`;
+            const id = AgentId.make("agent-" + n);
+            const f = yield* fixture({ human: "h", name: "n", id, n, text: "" });
+            let answer: unknown;
+            if (by === "a reopen") {
+              const first = yield* f.finish();
+              yield* f.host.provider.retire(f.origin.start, "kill");
+              yield* reach("the container stops", () => !f.box.running(f.job.home.name));
+              const cold = yield* f.connect();
+              fail(f, part, refused(reason));
+              answer = yield* Effect.exit(cold.reopen(f.origin, first!.reference));
+              expect(answer, what).toMatchObject({ _tag: "Failure" });
+            } else {
+              fail(f, part, refused(reason));
+              answer = outcomes(f, yield* set(f, "any"));
+              expect(answer, what).toEqual(["refused"]);
+            }
+            yield* rest;
+            expect(f.refusals, what).toEqual([LINES[reason]]);
+            const detail = part === "the sign-in" ? "at the sign-in" : "private-detail";
+            const said = f.errors
+              .flatMap((cause) => cause.reasons)
+              .map((one) => (one._tag === "Die" ? one.defect : one._tag === "Fail" && one.error));
+            expect(said.filter(Schema.is(Refused)), what).toMatchObject([{ reason, detail }]);
+            const shown = inspect(
+              [answer, f.replies, f.inbox, yield* all(f.local), yield* all(f.book)],
+              { depth: null, maxArrayLength: null, maxStringLength: null },
+            );
+            expect(shown, what).not.toContain(detail);
+            if (part === "the sign-in")
+              expect(inspect(f.errors, { depth: null }), what).not.toContain("private-detail");
+          }).pipe(Effect.scoped, Effect.provide(services)),
+        { discard: true },
+      ),
+  );
+
 it.effect.prop(
   "session home S11 a cut turn is unknown until its container was stopped, and only then stuck",
   { ...inputs, reason: Schema.Literals(reasons) },
@@ -656,22 +837,160 @@ it.effect.prop(
 );
 
 /** One session of the first job, straight through the guard. */
-const session = Effect.fnUntraced(function* (draw: Draw) {
+const session = Effect.fnUntraced(function* (
+  draw: Draw,
+  spec: Partial<World["sessions"]["spec"]> = {},
+) {
   const f = yield* fixture(draw);
   yield* f.issue();
-  const guarded = yield* guard(f.local, f.callbacks, f.sessions);
+  const guarded = yield* guard(f.local, f.callbacks, {
+    ...f.sessions,
+    spec: { ...f.sessions.spec, ...spec },
+  });
   const { exited } = guarded.callbacks;
   const history = makeHistory(
     f.local,
     checkWork((r) => guarded.callbacks.authorize(f.origin, r.operation)),
   );
-  const scope = yield* Scope.make();
-  const agents = yield* Layer.buildWithScope(layer(guarded.rows), scope);
-  const { id } = yield* Effect.gen(function* () {
+  const open = Effect.gen(function* () {
     return yield* (yield* history).open({ ...options(draw.n), folder: f.job.home.folder });
-  }).pipe(Effect.provide(agents), Scope.provide(scope));
-  return { ...f, id, guarded, exited: exited!, close: Scope.close(scope, Exit.void) };
+  });
+  const reopen = (id: SessionId) =>
+    Effect.gen(function* () {
+      return yield* (yield* history).reopen(id, { servers: options(draw.n).servers });
+    });
+  /** One connection of its own, until its `close`. */
+  const connected = Effect.fnUntraced(function* <A, E>(
+    use: Effect.Effect<A, E, Agents | Scope.Scope>,
+  ) {
+    const scope = yield* Scope.make();
+    yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+    const agents = yield* Layer.buildWithScope(layer(guarded.rows), scope);
+    const value = yield* use.pipe(Effect.provide(agents), Scope.provide(scope));
+    return { value, close: Scope.close(scope, Exit.void) };
+  });
+  const { value, close } = yield* connected(open);
+  const { id } = value;
+  return {
+    ...f,
+    id,
+    guarded,
+    exited: exited!,
+    close,
+    open: connected(open),
+    reopen: connected(reopen(id)),
+  };
 });
+
+it.effect.prop(
+  "session home S11 a session that is just starting has not exited, and the look waits for the start",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* session(draw);
+      yield* f.close;
+      const [reached, go] = [Deferred.makeUnsafe<void>(), Deferred.makeUnsafe<void>()];
+      f.parts.signIn = () =>
+        Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(go));
+      const start = yield* Effect.forkChild(f.reopen, { startImmediately: true });
+      yield* Effect.raceFirst(
+        Deferred.await(reached),
+        Effect.andThen(Fiber.join(start), Effect.die("early")),
+      );
+      const opens = f.box.count("open");
+      const looked = yield* Effect.forkChild(f.exited(f.id), { startImmediately: true });
+      yield* rest;
+      expect(looked.pollUnsafe()).toBeUndefined();
+      yield* Deferred.succeed(go, undefined);
+      yield* Fiber.join(start);
+      yield* rest;
+      expect(looked.pollUnsafe()).toEqual(Exit.succeed(false));
+      expect(f.box.count("open")).toBe(opens);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "session home S11 a refused look for the end of a session is not tried again for a minute",
+  { ...inputs, reason: Schema.Literals(reasons) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* session(draw);
+      yield* f.close;
+      const mend = fail(f, "open", refused(draw.reason));
+      const opens = f.box.count("open");
+      expect(Exit.isFailure(yield* Effect.exit(f.exited(f.id)))).toBe(true);
+      expect(f.box.count("open")).toBe(opens + 1);
+      mend();
+      yield* TestClock.adjust("59 seconds");
+      expect(Exit.isFailure(yield* Effect.exit(f.exited(f.id)))).toBe(true);
+      expect(f.box.count("open")).toBe(opens + 1);
+      yield* TestClock.adjust("1 second");
+      expect(yield* f.exited(f.id)).toBe(true);
+      expect(f.box.count("open")).toBe(opens + 2);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "session home S9 a second start in an open home fails at once, and the first goes on",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* session(draw);
+      const opens = f.box.count("open");
+      const second = yield* Effect.forkChild(f.open, { startImmediately: true });
+      yield* rest;
+      expect(second.pollUnsafe()).toMatchObject({ _tag: "Failure" });
+      expect(f.box.count("open")).toBe(opens);
+      expect(f.box.running(f.job.home.name)).toBe(true);
+      expect(yield* f.exited(f.id)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "session home: how large a session may be reaches its container, and nothing is said of what was not given",
+  { ...inputs, cpus: Schema.Literals([1, 3, 8]), memory: Schema.Literals(["512M", "3G"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { cpus, memory } = draw;
+      const seen = Effect.map(session(draw), (f) => f.box.specOf(f.job.home.name)!);
+      const usual = Spec.make({
+        name: "kalfa-a",
+        labels: { "kalfa.session": "a".repeat(64), "kalfa.project": "p" },
+        image,
+      });
+      expect(yield* seen).toMatchObject({ cpus: usual.cpus, memory: usual.memory });
+      const f = yield* session(draw, { cpus, memory, size: "7G" });
+      expect(f.box.specOf(f.job.home.name)).toMatchObject({ cpus, memory, size: "7G" });
+      yield* f.close;
+      yield* f.exited(f.id);
+      expect(f.box.specOf(f.job.home.name)).toMatchObject({ cpus, memory, size: "7G" });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "session home: a home is nobody's to read until the project's files are in it",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const mend = fail(f, "fill", refused("failed"));
+      const reference = yield* f.send();
+      yield* reach("a refusal", () => f.refusals.length > 0);
+      // Its container ran, and a part of the files is there.
+      expect(f.box.files(f.job.home.name)!.size).toBe(1);
+      expect(yield* Effect.flip(f.host.home(f.origin))).toMatchObject({ _tag: "NoSession" });
+      mend();
+      yield* minute;
+      expect(outcomes(f, reference)).toEqual(["ended"]);
+      const home = yield* f.host.home(f.origin);
+      expect(yield* said(home, "get", home.folder + "/second")).toBe("more files of " + f.work.job);
+    }).pipe(Effect.provide(services)),
+  few,
+);
 
 it.effect.prop(
   "session home S11 a session that is open has not exited, and nobody opens its container to see",

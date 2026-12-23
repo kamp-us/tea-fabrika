@@ -89,8 +89,11 @@ const prompts = (now: Pick<Side, "home">, session: Session) =>
   Effect.flatMap(now.home(session), (home) => bash(home, "cat /session/conversations/*"));
 const word = () => "word" + crypto.randomUUID().replaceAll("-", "");
 
-/** The project's side as a process of its own. It is told what to do over its standard input. */
-const program = (dir: string, at?: Point) => {
+/**
+ * The project's side as a process of its own. It is told what to do over its standard input. It ends with the law that
+ * started it, however that one goes.
+ */
+const program = Effect.fnUntraced(function* (dir: string, at?: Point) {
   const child = spawn(
     process.execPath,
     [
@@ -103,6 +106,21 @@ const program = (dir: string, at?: Point) => {
     { stdio: ["pipe", "pipe", "inherit"] },
   );
   const over = new Promise<number | null>((resolve) => child.once("exit", resolve));
+  const running = () => child.exitCode === null && child.signalCode === null;
+  /** Its end in the middle of whatever it does. The signal goes to this one child. */
+  const cut = Effect.promise(() => {
+    if (kills) child.kill("SIGKILL");
+    else child.stdin.end();
+    return over;
+  });
+  yield* Effect.addFinalizer(() =>
+    Effect.suspend(() => (running() ? cut : Effect.void)).pipe(
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () => Effect.sync(() => console.log(`process ${child.pid} did not stop`)),
+      }),
+    ),
+  );
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const next = Effect.promise(() => lines.next()).pipe(
     Effect.map(({ value, done }) => {
@@ -117,6 +135,7 @@ const program = (dir: string, at?: Point) => {
   const tell = (session: Session, text: string) =>
     Effect.sync(() => child.stdin.write(Schema.encodeSync(Order)({ ...session, text }) + "\n"));
   return {
+    running,
     next,
     ask: (session: Session, text: string) => Effect.andThen(tell(session, text), next),
     /** It gets one prompt, and ends by itself at its point. */
@@ -125,19 +144,14 @@ const program = (dir: string, at?: Point) => {
         yield* tell(session, text);
         expect(yield* Effect.promise(() => over), at).toBe(CUT);
       }),
-    /** Its end in the middle of whatever it does. The signal goes to this one child. */
-    cut: Effect.promise(() => {
-      if (kills) child.kill("SIGKILL");
-      else child.stdin.end();
-      return over;
-    }),
+    cut,
     /** Its end once it has nothing more to do. */
     stop: Effect.promise(() => {
       child.stdin.end();
       return over;
     }),
   };
-};
+});
 /** The homes of these sessions in this folder. */
 const named = (dir: string, sessions: readonly Session[]) =>
   Effect.scoped(Effect.map(side(dir, { image, tool }), ({ homeName }) => sessions.map(homeName)));
@@ -177,7 +191,7 @@ const desk = Effect.gen(function* () {
   const cut = Effect.fnUntraced(function* (at: Point, session: Session) {
     const [home] = yield* named(dir, [session]);
     homes.set(home!.name, home!);
-    yield* program(dir, at).ended(session, "first");
+    yield* (yield* program(dir, at)).ended(session, "first");
     return home!;
   });
   return { dir, start, cut };
@@ -396,7 +410,7 @@ law(
         expect(
           yield* now.prompt(
             session,
-            `run ${left}; git add -A && ${GIT} commit -qm first && ${locks}; mkdir -p /session/scratch/a && chmod 0 /session/scratch/a`,
+            `run ${left}; git add -A && ${GIT} commit -qm first && ${locks}; mkdir -p /session/scratch/a && echo x >/session/scratch/a/x && chmod 0 /session/scratch/a`,
           ),
         ).toBe("ended");
         expect(yield* now.prompt(plain, "run echo x >index.lock")).toBe("ended");
@@ -525,6 +539,25 @@ const roles = ["planner", "builder", "reviewer"];
 const jobs = ["first job", "second job"];
 
 law(
+  "session home: the project's process ends with the law that started it, also when that law fails",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { dir } = yield* desk;
+        let child: Effect.Success<ReturnType<typeof program>> | undefined;
+        const failing = Effect.gen(function* () {
+          child = yield* program(dir);
+          expect(child.running()).toBe(true);
+          return yield* Effect.fail("half way");
+        });
+        expect(yield* Effect.flip(Effect.scoped(failing))).toBe("half way");
+        expect(child!.running()).toBe(false);
+      }),
+    ),
+  60_000,
+);
+
+law(
   "session home S9 S11 two jobs in a row, killed in the middle of the second",
   () =>
     run(
@@ -534,6 +567,8 @@ law(
           : yield* Effect.promise(() => mkdtemp(join(tmpdir(), "kalfa-jobs-")));
         const sessions = jobs.flatMap((job) => roles.map((role) => ({ role, job })));
         const homes = yield* named(dir, sessions);
+        // Said at once, so a run that fails on the way says where its homes are.
+        if (keep === "1") console.log("KALFA_KEEP: the jobs are kept in " + dir);
         if (keep !== "1")
           yield* Effect.addFinalizer(() =>
             Effect.gen(function* () {
@@ -545,7 +580,7 @@ law(
         if (going) {
           // The same computer after a restart: each session goes on in its own conversation.
           const before = JSON.parse(yield* Effect.promise(() => readFile(seenFile, "utf8")));
-          const now = program(dir);
+          const now = yield* program(dir);
           for (const _ of sessions) expect((yield* now.next).outcome).toMatch(/^again /);
           for (const session of sessions)
             expect(yield* now.ask(session, "after a restart")).toEqual({
@@ -557,10 +592,13 @@ law(
           console.log("KALFA_KEEP: went on with the jobs in " + dir + " and removed them");
           return;
         }
-        const first = program(dir);
+        const first = yield* program(dir);
         const [planner, builder, reviewer] = roles.map((role) => ({ role, job: jobs[1]! }));
         const known: Record<string, string> = {};
-        const done = Effect.fnUntraced(function* (at: typeof first, session: Session) {
+        const done = Effect.fnUntraced(function* (
+          at: Effect.Success<ReturnType<typeof program>>,
+          session: Session,
+        ) {
           const line = yield* at.ask(session, "work");
           expect(line).toMatchObject({ ...session, outcome: "ended" });
           known[session.job + session.role] ??= line.conversations!;
@@ -580,7 +618,7 @@ law(
         );
         // A killed process stops nothing: its container still runs the agent.
         if (kills) expect((yield* by("exec", name, "/usr/bin/test", "-e", BUSY)).ok).toBe(true);
-        const second = program(dir);
+        const second = yield* program(dir);
         const again: Record<string, string> = {};
         for (let i = 0; i < 5; i++) {
           const { role, job, outcome } = yield* second.next;
@@ -615,10 +653,7 @@ law(
         expect(look).toEqual(sessions.map(({ job }) => `${job}xfills\nmine\n`));
         for (const { name, digest } of homes)
           expect(yield* labeled(name)).toEqual({ session: digest, project: "p1" });
-        if (keep === "1") {
-          yield* Effect.promise(() => writeFile(seenFile, JSON.stringify(known)));
-          console.log("KALFA_KEEP: the jobs are kept in " + dir);
-        }
+        if (keep === "1") yield* Effect.promise(() => writeFile(seenFile, JSON.stringify(known)));
       }),
     ),
   300_000,
