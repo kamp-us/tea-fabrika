@@ -9,6 +9,7 @@ import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
+import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -220,7 +221,12 @@ export const lab = Effect.fnUntraced(function* (
     script: ({ name }: { readonly name: string }) => Effect.succeed(plans.get(name)!.declaration),
     top: (name: string) => actors[name],
   });
-  const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
+  const host = (actors: Actors, by = live.p) =>
+    run(
+      Effect.flatMap(reader(ledger, f.project, f.computer, [f.guest]).open("/public"), ({ read }) =>
+        by.prepare(options(actors), "/public", read),
+      ),
+    );
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });

@@ -7,9 +7,10 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema, Struct } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { resources } from "./Continuity.ts";
 import type { Gap, Source } from "./FollowLedger.ts";
 import { deliveries, observations } from "./FollowSteps.ts";
-import { resources, scopeOf } from "./MentionAccess.ts";
+import { scopeOf } from "./MentionAccess.ts";
 import { mentionRows } from "./MentionRows.ts";
 import { projectMentions } from "./Mentions.ts";
 import { type projectRoom, type Records, unavailable } from "./PostLedger.ts";

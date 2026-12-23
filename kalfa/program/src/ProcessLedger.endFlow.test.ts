@@ -310,6 +310,10 @@ it.effect.each([
           },
           {
             busy,
+            // The host's trouble, so the script saves no end: a death of its own would end it.
+            ...(state === "died" && {
+              dying: ProcessLedger.hostWork(Effect.die(new Error("host"))),
+            }),
             ...(held && { restart: Schedule.recurs(0) }),
             role: state === "finished" || held ? "root" : "flow",
           },
