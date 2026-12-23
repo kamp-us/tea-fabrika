@@ -17,6 +17,8 @@ export const GATEWAY = "10.1.0.1";
 /** A public address, as a computer on a university or company network may have. */
 export const PUBLIC = "21.2.3.4";
 export const DIGEST = `sha256:${"ab".repeat(32)}`;
+/** The file in the image that closes vsock. */
+export const FILTER = "/usr/lib/kalfa/vsock-filter.bpf";
 const HOST_PUBLIC_V6 = "2600::7";
 
 /** The steps of an open, in order, by what the tool is asked to do. */
@@ -46,6 +48,7 @@ export type Step =
   | "delete container"
   | "delete volume"
   | "delete network"
+  | "filter"
   | "program"
   | "other";
 
@@ -230,6 +233,7 @@ export const world = () => {
     if (has("-f")) return "load";
     if (args.some((arg) => /\bdelete\b/.test(arg))) return agent ? "unload" : "other";
     if (has("/usr/sbin/nft") && !agent) return "count";
+    if (has(FILTER) && !agent) return "filter";
     return "program";
   };
   /** The table a gated start names, which must come before the change of user. */
@@ -359,6 +363,9 @@ export const world = () => {
               out: `ip daddr { 10.0.0.0/8,\n 0.0.0.0/8 } counter packets ${one.table?.packets} bytes 9 reject`,
             }
           : { code: 1 };
+      // The file is there.
+      case "filter":
+        return { code: 0 };
       case "program":
         return { code: 0, out: input };
       default:
