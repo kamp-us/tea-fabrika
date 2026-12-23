@@ -289,6 +289,8 @@ it.effect.prop(
       }
       old.end();
       yield* f.life();
+      // It has gone through the removals that were cut, of which there are none.
+      yield* rest;
       let left: number = draw.times;
       f.parts.at = (moment, name) => {
         if (moment !== draw.at || name !== bad.name || left === 0) return Effect.void;
@@ -384,3 +386,44 @@ for (const has of ["nothing", "an open session", "a session that opens"] as cons
       }).pipe(Effect.provide(services)),
     few,
   );
+
+it.effect.prop(
+  "R6 a living agent's container that cannot be stopped yet is tried again, and nobody hears that a stopped agent left it",
+  {
+    ...inputs,
+    reason: Refused.fields.reason,
+    times: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })),
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const old = yield* f.life();
+      const m = f.mates[0]!;
+      yield* f.ended(m);
+      old.end();
+      yield* f.life();
+      // It has gone through the removals that were cut, of which there are none.
+      yield* rest;
+      let left: number = draw.times;
+      f.parts.at = (moment) =>
+        moment === "before stop" && left-- > 0 ? refused(draw.reason) : Effect.void;
+      const before = f.there(m.name);
+      for (let nth = 1; nth <= draw.times; nth++) {
+        yield* f.look();
+        expect(f.box.running(m.name), "look " + nth).toBe(true);
+        yield* minute;
+      }
+      yield* f.look();
+      expect(f.box.running(m.name)).toBe(false);
+      expect(f.there(m.name)).toEqual(before);
+      expect(f.said).toEqual([]);
+      // The private log hears why, and once.
+      expect(f.errors.flatMap((cause) => cause.reasons)).toMatchObject([
+        { _tag: "Fail", error: { reason: draw.reason, detail: "private-detail" } },
+      ]);
+      const asked = f.box.calls.length;
+      yield* f.look();
+      expect(f.box.calls).toHaveLength(asked);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
