@@ -31,6 +31,7 @@ import {
   after,
   allowed,
   approve,
+  askForChanges,
   askOf,
   breaks,
   BREAKS,
@@ -978,6 +979,7 @@ describe("the local host's queue: its rows", () => {
           held.db.exec("DROP INDEX reviews_by_change");
           held.db.exec("DROP TABLE ref_rules");
           held.db.exec("DROP TABLE queue_entries");
+          held.db.exec("DROP TABLE IF EXISTS review_requests");
 
           for (const statement of [...OLD, "CREATE TABLE rules(text TEXT)"]) {
             held.db.exec(statement);
@@ -992,7 +994,13 @@ describe("the local host's queue: its rows", () => {
             const after = yield* snapshot;
             expect(after, "every old row is there, and no rule and no entry").toEqual({
               refs: before.refs,
-              rows: { ...before.rows, rules: [], entries: [] },
+              rows: {
+                ...before.rows,
+                ref_rules: [],
+                queue_entries: [],
+                review_requests: [],
+                rules: [],
+              },
             });
             expect(wordOf(yield* queue(askOf(at))), "a branch with no rule").toEqual(
               notReady({ _tag: "rule", paths: [] }),
@@ -1021,7 +1029,8 @@ describe("the local host's queue: its rows", () => {
             const held = yield* World;
             expect(Result.isSuccess(yield* opened), "a host's file").toBe(true);
 
-            for (const statement of statements) {
+            // These files are from before a review's request was saved.
+            for (const statement of ["DROP TABLE IF EXISTS review_requests", ...statements]) {
               held.db.exec(statement);
             }
 
@@ -1103,6 +1112,8 @@ describe("the local host's queue: its rows", () => {
           const before = yield* snapshot;
           expect(yield* back(at.id, at.bo), "no answer of theirs").toBe("HostRefused");
           expect(yield* snapshot).toEqual(before);
+          // Ada's third answer: the same one twice in a row would be one.
+          yield* askForChanges(at.id, at.ada, at.c1);
           yield* approve(at.id, at.ada, at.c1);
           expect(yield* back(at.id)).toBe("answered");
           expect(wordOf(yield* queue(askOf(at))), "every answer of theirs is gone").toEqual(

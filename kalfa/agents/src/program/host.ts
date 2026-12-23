@@ -242,8 +242,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       retired.add(id);
       const state = starts.get(id);
       starts.delete(id);
-      // This life starts nothing more even if the row is late. The row holds a later life back too.
-      yield* own.stop(id).pipe(Effect.catchCause(host.failure));
+      // This life starts nothing more even if the row is late. The row holds a later life back too, so it is tried until it is saved.
+      const save = own.stop(id);
+      yield* save.pipe(
+        Effect.catchCause((cause) =>
+          Effect.andThen(
+            host.failure(cause),
+            persist(save).pipe(Effect.catchCause(host.failure), Effect.forkIn(owner)),
+          ),
+        ),
+      );
       if (state) {
         yield* Scope.close(state.scope, Exit.void);
         for (const live of state.workers.values()) {
@@ -440,6 +448,31 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const { reason } = yield* ended(yield* log.binding(receipt.start, reference), may);
     return { ...receipt, reason };
   });
+  /** What `issue` was given for this reference. */
+  const origin = Effect.fnUntraced(function* (reference: string) {
+    const { start, work, caller } = yield* log.issued(reference);
+    return { start, work, caller } satisfies Origin;
+  }, hidden);
+  /** How a private turn ended, from this computer's own book, whoever has access by now. Nothing while it waits or runs, or
+   * while its end is not known. The project cannot say it: it hears nothing of a turn refused before its first attempt. */
+  const settled = Effect.fnUntraced(function* (
+    reference: string,
+  ): Effect.fn.Return<Reports.Fate | undefined, NoSession | AgentsUnavailable | AgentsRefused> {
+    const { start, request } = yield* log.issued(reference);
+    if (request._tag !== "prompt") return yield* new NoSession();
+    const receipt = yield* log.receipt(reference);
+    if (receipt?.outcome === "ended" && receipt.reason)
+      return { how: "ended", reason: receipt.reason };
+    if (receipt && receipt.outcome !== "ended" && receipt.outcome !== "set")
+      return { how: receipt.outcome };
+    // No step of a stopped start is told how its turn went, so none of its turns gets a reply after the stop.
+    if (!receipt && !retired.has(start) && !(yield* own.stopped(start))) return undefined;
+    if (!(yield* log.dispatched(reference))) return { how: "refused" };
+    const b = yield* log.binding(start, reference);
+    const session = yield* log.session(b);
+    // An older row can stand alone. Then the turn stopped before its prompt.
+    return session ? yield* Reports.fateOf(book, session, b.turn) : { how: "refused" };
+  }, hidden);
   const configured = Effect.fnUntraced(function* (b: Binding) {
     const session = yield* log.session(b);
     if (!session || b.request._tag !== "config") return yield* new UnknownTurn();
@@ -1076,6 +1109,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (passing(error)) return yield* error;
     yield* host.failure(Cause.fail(error));
   });
+  /** Whether a request that is over used its session. A prompt refused before it had one leaves the session for the next. */
+  const spentOn = Effect.fnUntraced(function* (
+    b: Binding,
+    how: typeof Reply.Type.outcome | "denied",
+  ) {
+    if (how === "denied") return false;
+    return (
+      how !== "refused" || b.request._tag !== "prompt" || (yield* log.session(b)) !== undefined
+    );
+  });
   // One turn at a time per start, in the order its requests came in. A request that waits, or whose
   // turn is unknown, holds its own job and no other.
   const drain = Effect.fnUntraced(function* (
@@ -1102,7 +1145,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
           const { _tag, ...to } = b.request;
           selection = { ...selection, ...to };
         }
-        prior.add(name);
+        if (yield* spentOn(b, receipt.outcome)) prior.add(name);
         if (again?.has("retry") && owed.has(reference)) {
           const saved = yield* receiptOf(reference).pipe(Effect.option);
           if (Option.isSome(saved) && saved.value) yield* send(state, saved.value, false);
@@ -1150,7 +1193,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         const { _tag, ...to } = b.request;
         selection = { ...selection, ...to };
       }
-      if (done?.outcome !== "denied") prior.add(name);
+      if (!done || (yield* spentOn(b, done.outcome))) prior.add(name);
     }
   });
   /** Look again at what was held for these reasons, once however often it is asked. */
@@ -1367,6 +1410,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     reopen,
     deliver,
     issue: log.issue,
+    origin,
+    outcome: settled,
     bindPickup,
     pending,
   };

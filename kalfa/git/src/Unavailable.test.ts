@@ -59,7 +59,7 @@ it.effect.prop(
         { id: "r", reason: new Repository.Exited({ code, stderr }), under: undefined },
         {
           id: "s",
-          reason: new Repository.GitTooOld({ found: `${major}.${minor}`, needs: "2.38" }),
+          reason: new Repository.GitTooOld({ found: `${major}.${minor}`, needs: "2.39" }),
           under: undefined,
         },
       ];

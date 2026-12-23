@@ -80,6 +80,18 @@ export {
   reachedReadClasses,
 } from "./History.reads.test-support.ts";
 export {
+  MANY_HOLDS,
+  MANY_FAILURES,
+  MANY_COUNTS,
+  MANY_ORDERS,
+  type ManyModel,
+  manyModel,
+  oneModel,
+  manyCarrier,
+  STATES,
+  commitCarrier,
+} from "./History.read-many.test-support.ts";
+export {
   type PathChange,
   type ChangeList,
   type EditModel,

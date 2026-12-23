@@ -15,6 +15,7 @@ import {
   type World,
   world,
 } from "./BorrowedLines.test-support.ts";
+import { id } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
@@ -504,3 +505,35 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   times,
 );
+
+// B10. Plant: ask for the right to start jobs in the provider's room.
+for (const [whose, takes] of [
+  ["that the start file started", true],
+  ["that nobody can say who started", false],
+] as const)
+  it.effect.prop(
+    `B10 property: a member's script does with a process ${whose} in /etc or /packs what the member's own message does: it is ${takes ? "taken, and the answer is heard" : "set aside"}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw);
+        const room = draw.order ? "etc" : "packs";
+        const above = takes ? [] : ([id()] as const);
+        const board = yield* f.serve("board", "provider", room, ...above);
+        const ends = yield* f.tracker(board);
+        // Both words come out as `synced`: one the member asks for, one that the script passes on.
+        const [own, passed] = [30, 60];
+        yield* f.tell(board.to, "apply", own);
+        yield* f.tell(ends.updates, "look", passed);
+        yield* f.still;
+        const words = takes ? [own, passed] : [];
+        const got = f.made.heard.flatMap(({ id, update }) => (id === board.to.id ? [update] : []));
+        expect(got.toSorted()).toEqual(words);
+        expect(yield* f.inbox(board.to, ends.job)).toEqual([["apply", passed]]);
+        expect((yield* f.inbox(ends.log, ends.job)).toSorted()).toEqual(
+          words.map((update) => ["confirm", update]),
+        );
+        expect(yield* f.over(ends.job)).toBe(false);
+      }).pipe(Effect.scoped),
+    times,
+  );

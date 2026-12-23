@@ -26,7 +26,15 @@ import { TestClock } from "effect/testing";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
 import * as Check from "../Check.ts";
-import { between, failureWord, finished, SEED, turns, withMost } from "../CodeHost.test-support.ts";
+import {
+  accountId,
+  between,
+  failureWord,
+  finished,
+  SEED,
+  turns,
+  withMost,
+} from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import {
   COMMIT_LAWS,
@@ -61,6 +69,7 @@ import {
   commitIn,
   host,
   localSettings,
+  newRequest,
   hostAndWorld,
   pointBranch,
   setRawRef,
@@ -829,7 +838,7 @@ describe("local host: change requests", () => {
         const id = opened.id;
         const one = first ?? world.base;
         const add = (review: Review.Review, to = id) =>
-          Effect.result(Local.Reviews.use((reviews) => reviews.add(to, review)));
+          Effect.result(Local.Reviews.use((reviews) => reviews.add(to, review, newRequest())));
         const approve = (commit: CommitId) =>
           new Review.Approve({ reviewer: world.reviewer, commit });
         const changes = (commit: CommitId) =>
@@ -959,7 +968,11 @@ describe("local host: change requests", () => {
             [second.id, other ?? world.base],
           ] as const) {
             yield* Local.Reviews.use((reviews) =>
-              reviews.add(id, new Review.Approve({ reviewer: world.reviewer, commit })),
+              reviews.add(
+                id,
+                new Review.Approve({ reviewer: world.reviewer, commit }),
+                newRequest(),
+              ),
             );
           }
 
@@ -1272,7 +1285,7 @@ describe("local host: change requests", () => {
         const { id, newest } = opened;
         const { reviewer } = world;
         const add = (review: Review.Review) =>
-          Local.Reviews.use((reviews) => reviews.add(id, review));
+          Local.Reviews.use((reviews) => reviews.add(id, review, newRequest()));
         const reviewText = (account: Record<string, unknown>) =>
           JSON.stringify({
             id: { repository: id.repository, number: id.number },
@@ -1287,6 +1300,8 @@ describe("local host: change requests", () => {
           ),
         );
         const old = { id: reviewer.id, name: reviewer.name };
+        // The same account's same answer again adds nothing, so the one added now is another's.
+        const other = { id: accountId(reviewer.id + 1), name: reviewer.name };
 
         yield* sql(
           "INSERT INTO reviews(repository, number, row) VALUES(?, ?, ?)",
@@ -1312,7 +1327,7 @@ describe("local host: change requests", () => {
           Option.some(opened),
         );
 
-        yield* add(new Review.Approve({ reviewer, commit: newest }));
+        yield* add(new Review.Approve({ reviewer: new HostAccount(other), commit: newest }));
         yield* add(
           new Review.Approve({
             reviewer: new HostAccount({ ...old, kind: "person" }),
@@ -1321,7 +1336,7 @@ describe("local host: change requests", () => {
         );
         expect(yield* stored, "the text each account is stored as").toEqual([
           reviewText(old),
-          reviewText(old),
+          reviewText(other),
           reviewText({ ...old, kind: "person" }),
         ]);
         expect(
@@ -1435,7 +1450,11 @@ it.effect.prop(
         Read.reviews(id),
         (list) => list.reviews.length,
         Local.Reviews.use((reviews) =>
-          reviews.add(id, new Review.Approve({ reviewer: world.reviewer, commit: newest })),
+          reviews.add(
+            id,
+            new Review.Approve({ reviewer: world.reviewer, commit: newest }),
+            newRequest(),
+          ),
         ),
         "an added review",
       );
