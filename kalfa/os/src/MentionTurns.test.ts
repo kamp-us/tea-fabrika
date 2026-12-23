@@ -610,11 +610,14 @@ const close = (s: Tab) => Effect.andThen(s.end, Fiber.join(s.fiber));
 /** How often a prompt printed these words. The look-back is a screen of its own, painted again at each change, and shows them once at most. */
 const count = (s: Tab, words: string) => {
   const times = (text: string) => text.split(words).length - 1;
-  const lookBack = /\u001b\[\?1049h[\s\S]*?\u001b\[\?1049l/gu;
-  const all = s.output.join("");
-  for (const screen of all.match(lookBack) ?? [])
+  const [first = "", ...opened] = s.output.join("").split("\u001b[?1049h");
+  let printed = first;
+  for (const part of opened) {
+    const [screen = "", ...after] = part.split("\u001b[?1049l");
     for (const frame of screen.split("\u001b[H\u001b[J")) expect(times(frame)).toBeLessThan(2);
-  return times(all.replaceAll(lookBack, ""));
+    printed += after.join("");
+  }
+  return times(printed);
 };
 
 // Plants: today's pull, which asks for no answers; keep today's filter, where an answer waits for a join.
