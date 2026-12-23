@@ -30,17 +30,9 @@ import {
 } from "./Bindings.ts";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
-import {
-  answered,
-  cross,
-  each,
-  every,
-  scene,
-  still,
-  times,
-  until,
-} from "./ProviderCalls.test-support.ts";
+import { answered, cross, each, every, scene, times, until } from "./ProviderCalls.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { ProgramVersion } from "./version.ts";
 

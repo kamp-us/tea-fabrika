@@ -1,5 +1,3 @@
-import { performance } from "node:perf_hooks";
-
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -20,6 +18,7 @@ import { TestClock } from "effect/testing";
 import { blank, endedAs, served, type Way, world } from "./Bindings.test-support.ts";
 import { type Borrowed, childName } from "./Bindings.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
 type Options = NonNullable<Parameters<typeof world>[1]>;
@@ -87,17 +86,6 @@ export const fragile = (waits: readonly number[]) => {
 /** What a client says when the process it sends to is not up. */
 export const away = Effect.die({ _tag: "SendFailed", reason: "unavailable" });
 
-/**
- * Let everything that can run at this time run. The clock stands still. It ends once the event loop had nothing to do for six turns, so a
- * busy machine only makes it longer. The bound is for a test that keeps the loop busy itself.
- */
-export const still = Effect.promise(async () => {
-  for (let i = 0, quiet = 0; i < 300 && quiet < 6; i++) {
-    const before = performance.eventLoopUtilization();
-    await new Promise<void>((done) => setTimeout(done, 3));
-    quiet = performance.eventLoopUtilization(before).active < 0.5 ? quiet + 1 : 0;
-  }
-});
 /** Real time, for something that should have happened and did not. A passing run never waits for it. */
 const never = <A>(answer: A, millis = 10_000) =>
   Effect.promise(() => new Promise<A>((done) => setTimeout(() => done(answer), millis)));
