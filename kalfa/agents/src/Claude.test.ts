@@ -54,6 +54,10 @@ it("C5 the row starts what the image ships, and the image is made of exact versi
   ]);
   expect(steps).toContain(`COPY --from=${name} ${FOLDER} ${FOLDER}`);
 
+  // The page that says how to build it names this version and no other.
+  const versions = read("README.md").match(/\b\d+\.\d+\.\d+\b/g);
+  expect([...new Set(versions)]).toStrictEqual([VERSION]);
+
   const { dependencies } = JSON.parse(read("package.json"));
   expect(dependencies).toStrictEqual({ "@agentclientprotocol/claude-agent-acp": VERSION });
   const { packages } = JSON.parse(read("package-lock.json"));

@@ -184,16 +184,21 @@ const adapter = (n: number, faults: Faults = {}) => {
   };
 };
 
-/** What goes wrong with the container tool, and what it then says. */
+/** What goes wrong with the container tool. */
 interface Box {
   readonly stays?: boolean | "from the start";
-  readonly refuses?: string;
-  readonly words?: string;
+  /** Why it cannot be removed. */
+  readonly trouble?: Refused;
+  /** Why it cannot be made. */
+  readonly refuses?: Refused | undefined;
 }
+const failure = (detail: string) => new Refused({ reason: "failed", detail });
 /** One name on a computer, where an earlier run left its container. */
-const computer = (row: Harness, { stays = false, refuses = "", words = "no" }: Box = {}) => {
+const computer = (
+  row: Harness,
+  { stays = false, trouble = failure("volume ended with 1: no"), refuses }: Box = {},
+) => {
   const { spawner, commands } = scripted(undefined, () => row);
-  const failed = (detail: string) => new Refused({ reason: "failed", detail });
   let there = true;
   let removals = 0;
   let open = 0;
@@ -204,7 +209,7 @@ const computer = (row: Harness, { stays = false, refuses = "", words = "no" }: B
       Effect.suspend(() => {
         expect(name).toBe(NAME);
         expect(there, "what an earlier run left is still there").toBe(false);
-        if (refuses) return failed("create ended with 1: " + refuses);
+        if (refuses) return refuses;
         there = true;
         return Effect.void;
       }),
@@ -228,8 +233,7 @@ const computer = (row: Harness, { stays = false, refuses = "", words = "no" }: B
     remove: () =>
       Effect.suspend(() => {
         expect(open, "removed while it is open").toBe(0);
-        if (stays === "from the start" || (stays && removals > 0))
-          return failed("volume ended with 1: " + words);
+        if (stays === "from the start" || (stays && removals > 0)) return trouble;
         removals++;
         there = false;
         return Effect.void;
@@ -245,8 +249,8 @@ const computer = (row: Harness, { stays = false, refuses = "", words = "no" }: B
 const LOGIN = '{"claudeAiOauth":{"some":"login"}}';
 const start = (n: number, faults: Faults = {}, more: Partial<Given> & Box = {}) => {
   const harness = adapter(n, faults);
-  const { stays = false, refuses = "", words = "no", ...given } = more;
-  const box = computer(harness.row, { stays, refuses, words });
+  const { stays = false, trouble = failure("volume ended with 1: no"), refuses, ...given } = more;
+  const box = computer(harness.row, { stays, trouble, refuses });
   const lines: string[] = [];
   const run = check({
     containers: box.containers,
@@ -462,6 +466,8 @@ it.effect.prop(
         Effect.fail(
           new Test.LawFailed({ harness, law: "H2", message: secret, cause: new Error(secret) }),
         );
+      const foreign: typeof Test.suite = ({ open: { harness } }) =>
+        Effect.fail(new Test.LawFailed({ harness, law: secret, message: secret }));
       let subject: Test.Subject | undefined;
       const reads: typeof Test.suite = (given) => {
         subject = given;
@@ -481,9 +487,7 @@ it.effect.prop(
         start(n, {}, { login: JSON.stringify({ claudeAiOauth: { [secret]: 1, expiresAt: n } }) }),
         start(n, {}, { login, suite: throws }),
         start(n, {}, { login, suite: fails }),
-        start(n, {}, { login, refuses: secret }),
-        start(n, {}, { login, stays: true, words: secret }),
-        start(n, {}, { login, stays: "from the start", words: secret }),
+        start(n, {}, { login, suite: foreign }),
       ]) {
         expect(yield* run.run).toBe(false);
         expect(run.said()).not.toContain(secret);
@@ -492,6 +496,68 @@ it.effect.prop(
           expect(run.said()).not.toContain(text);
         // A run that was refused before it began has touched nothing.
         if (run.box.removals() === 0) expect(run.box.left()).toBe(true);
+      }
+    }),
+);
+
+/** Each way a refusal can hold words that are not the check's own, and what may be said of it. */
+const refusals = (word: string): ReadonlyArray<readonly [Refused["reason"], string, string]> => [
+  ["failed", `create ended with 1: ${word}`, "create ended with 1"],
+  ["failed", `container list ended with 64: ${word}`, "container list ended with 64"],
+  ["failed", "stop: took too long", "stop: took too long"],
+  ["failed", "did not start", "did not start"],
+  ["failed", word, ""],
+  ["failed", `${word} ended with 1`, ""],
+  ["failed", `${word}: took too long`, ""],
+  ["failed", `its service is ${word}`, ""],
+  ["failed", `ps: ${word}`, ""],
+  ["missing", `/home/${word}/container: NotFound`, "did not start"],
+  ["service", `the start ended with 1: ${word}`, "Run: container system start"],
+  ["image", `${word}:1@sha256:${"a".repeat(64)}`, "image is not on this computer"],
+  ["rules", `not loaded: ${word}`, "rules are not in place"],
+  ["rights", `the agent's user may write to /${word}`, "rights in the container"],
+  ["unproven", `listen EACCES: ${word}`, "would prove nothing"],
+];
+it.effect.prop(
+  "R3 a refusal of the container is said in our own words alone, whatever it holds",
+  { ...inputs, word: Schema.Literals(["leaked", "leaked by ada", "leaked ümit"]) },
+  ({ n, word }) =>
+    Effect.gen(function* () {
+      for (const [reason, detail, said] of refusals(word)) {
+        const error = new Refused({ reason, detail });
+        for (const run of [
+          start(n, {}, { refuses: error }),
+          start(n, {}, { stays: true, trouble: error }),
+          start(n, {}, { stays: "from the start", trouble: error }),
+        ]) {
+          expect(yield* run.run).toBe(false);
+          expect(run.last()).toMatch(/^FAILED: .* turns were taken$/);
+          expect(run.said()).not.toContain("leaked");
+          expect(run.said()).toContain(said);
+          expect(run.said()).not.toContain("..");
+        }
+      }
+    }),
+);
+it.effect.prop(
+  "R2 where nobody knows what an earlier run left, the check says so and names no way to remove it",
+  { ...inputs, word: Schema.String },
+  ({ n, word }) =>
+    Effect.gen(function* () {
+      for (const [reason, detail] of [
+        ["missing", "container: NotFound"],
+        ["service", "its data folder is not there"],
+        ["failed", `container list ended with 1: ${word}`],
+        ["failed", `its service is ${word}`],
+        // Something else has the name, and nobody may be told to remove that.
+        ["foreign", "a volume without our labels"],
+      ] as const) {
+        const trouble = new Refused({ reason, detail });
+        const run = start(n, {}, { stays: "from the start", trouble });
+        expect(yield* run.run).toBe(false);
+        expect(run.last()).toMatch(/^FAILED/);
+        expect(run.said()).toContain("not known whether an earlier run left something");
+        expect(run.said()).not.toContain("delete");
       }
     }),
 );

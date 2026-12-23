@@ -14,6 +14,8 @@ import { createInterface } from "node:readline";
 export interface Script {
   readonly dies?: number;
   readonly hangs?: number;
+  /** Text that it puts at every turn where it does not belong: on its error output, and into frames nobody asked for. */
+  readonly leaks?: string;
 }
 
 const end = (why: string): never => {
@@ -82,6 +84,12 @@ const prompt = (id: unknown, text: string) => {
   appendFileSync(PROMPTS, "x");
   const count = statSync(PROMPTS).size;
   turn = { id, text };
+  if (script.leaks !== undefined) {
+    process.stderr.write(script.leaks + "\n");
+    send({ id: script.leaks, result: { [script.leaks]: script.leaks } });
+    send({ method: script.leaks, params: { [script.leaks]: script.leaks } });
+    send({ method: "session/update", params: { [script.leaks]: script.leaks } });
+  }
   const _meta = { "_claude/model": "claude-haiku-5-5" };
   send({
     method: "session/update",
