@@ -26,6 +26,7 @@ import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
+import { interpreter } from "./InstalledBindings.ts";
 import {
   credential,
   file,
@@ -148,15 +149,27 @@ const prepared = Effect.fnUntraced(function* (
   if (!programs?.packs.length) return yield* new ProjectRefused({ reason: lines.noPrograms });
   const loaded = yield* prepareProject(programs, {
     restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+    scripts: {
+      interpreter: yield* interpreter,
+      project: computer.project,
+      computer: computer.place,
+    },
   });
+  for (const [program, why] of loaded.installation.unloaded)
+    yield* say("unloaded", { program, reason: words.unloaded(why) });
   const place = { ...saved, project: computer.project, computer: computer.place };
   // Before the rooms: a fault in these settings changes nothing.
   const answers = yield* loaded.answers(place);
   // A prompt lists `help` and `deps` only when the project tree has them.
   const installed = [...loaded.changes, ...bin.changes];
-  const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
-    Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
-  );
+  const access = yield* setUp({
+    file,
+    computer,
+    sender,
+    approved,
+    installed,
+    faulty: loaded.faulty,
+  }).pipe(Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))));
   for (const room of access.changed) yield* say("room", { ...room });
   if (access.waiting.length) yield* say("waiting", { people: access.waiting });
   for (const row of access.idle) yield* say("idle", { ...row });
