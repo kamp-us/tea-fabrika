@@ -41,7 +41,10 @@ export const CheckPost = Schema.Struct({
 
 export type CheckPost = typeof CheckPost.Type;
 
-/** A named check on the commit asked about. Its summary is whole, whoever wrote it, and has no key when the check carries no text. */
+/**
+ * A named check on the commit asked about. Its summary is never cut, whoever wrote it, and has no key when the check carries no text. A GitHub
+ * read takes one U+200B out at each `@` and each reference to one, also when another program wrote it.
+ */
 export class Check extends Schema.Class<Check, { readonly brand: unique symbol }>(
   "@kalfa/codehost/Check",
 )({

@@ -134,8 +134,9 @@ The rule every host follows is in [writes](Write.md#the-host-commit-rule).
 | `postCheck`    | See [writes](Write.md#checkpostcheck).                              |
 
 - Waiting on a person is `Pending`. A check the host gave up on is `None`, not a missing name.
-- A check's `summary` is any text with something in it, whole, since other programs write them too. Only a post has the
-  limit, so a `Check` is no `CheckPost`.
+- A check's `summary` is any text with something in it, never cut, since other programs write them too. Only a post has
+  the limit, so a `Check` is no `CheckPost`. GitHub's side
+  [takes out one invisible character](github.md#open-close-and-post-checks) at each mention.
 - `CheckSet.from(checks)` takes candidates oldest first and keeps the last of each name.
 - `checkSet.tally(names)` sorts only the asked names into the five buckets, each keeping the ask's order and repeats.
   `missing` holds the names with no check at all.
