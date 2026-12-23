@@ -54,9 +54,12 @@ export const lines = {
     "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
   noRead:
     "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.",
-  /** The push that makes a target branch, filled in. It never moves a branch that is there. */
+  /**
+   * The push that makes a target branch, filled in. It never moves a branch that is there. `^0` makes Git read the
+   * commit id as an id: a tag or a branch of that name would else be pushed in its place.
+   */
   noBranch: (branch: string, repository: string, commit: string, git: string) => {
-    const push = [`--force-with-lease=${branch}:`, git, `${commit}:refs/heads/${branch}`]
+    const push = [`--force-with-lease=${branch}:`, git, `${commit}^0:refs/heads/${branch}`]
       .map(quoted)
       .join(" ");
     return `The project has no branch ${branch} yet, so no job can start from it or merge into it. In a full clone of ${repository} on this computer, run: git push --no-verify ${push}`;

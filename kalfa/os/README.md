@@ -197,12 +197,22 @@ lint = { counts = true }
 1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.
 2. Bring the code. Run `kalfa project serve`. While the project has no code yet, it prints a line with state `missing` and a `git push`. Paste that push in a full clone on this computer.
 
-   It prints that line for each branch under `[codehost.rules]` that the project does not have yet. The push copies the approved commit and its history, and makes the branch. Work you have not committed stays in your clone. Run it again at any time: `Everything up-to-date` means it is done. `stale info` means the project already has that branch at another commit, and nothing changed. A push that was cut is finished by running it again. After a crash Git may name a `.lock` file that is in the way: with no other `git` or `kalfa` running, delete that file and run it again. If the clone is shallow, run `git fetch --unshallow` first.
+   It prints that line, for each branch the project does not have yet, only when `kalfa.toml` has a `[codehost.rules]` table for the branch, as in this smallest one, where `qualified` holds the account id of who reviews a change to CI:
+
+   ```toml
+   [codehost.rules.main]
+   qualified = [1]
+   needs = []
+   ```
+
+   The line is JSON, so if the push holds a backslash or a `"`, read it as JSON before you paste it: `\\` is `\` and `\"` is `"`.
+
+   The push copies the approved commit and its history, and makes the branch. Work you have not committed stays in your clone. Run it again at any time: `Everything up-to-date` means it is done. `stale info` means the project already has that branch at another commit, and nothing changed. A push that was cut is finished by running it again. After a crash Git may name a `.lock` file that is in the way: with no other `git` or `kalfa` running, delete that file and run it again. If the clone is shallow, run `git fetch --unshallow` first.
 
    For a script, this is the same push, with the same `COMMIT` and your target branch, here `main`:
 
    ```sh
-   git push --no-verify --force-with-lease=main: ~/.kalfa-mini/.kalfa/repository.git COMMIT:refs/heads/main
+   git push --no-verify --force-with-lease=main: ~/.kalfa-mini/.kalfa/repository.git 'COMMIT^0:refs/heads/main'
    ```
 
 3. `serve` applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
