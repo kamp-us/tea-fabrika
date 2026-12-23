@@ -27,3 +27,13 @@ it("F14 type: a job answer is bound and still needs the installed door", () => {
     Effect.Effect<ControlOutcome, ControlFailed, ControlDoor>
   >();
 });
+
+it("Type an answer names its job, and no control door takes one", () => {
+  type Ask = import("./Control.ts").AnswerRequest;
+  type Id = import("./Control.ts").JobRequest["to"]["id"];
+  expectTypeOf<Ask["to"]["id"]>().toEqualTypeOf<Id>();
+  expectTypeOf<Omit<Ask, "to">>().not.toExtend<Ask>();
+  expectTypeOf<Omit<Ask, "input">>().not.toExtend<Ask>();
+  expectTypeOf<Omit<Ask, "question">>().toExtend<Ask>();
+  expectTypeOf<Ask>().not.toExtend<Parameters<typeof control>[0]>();
+});

@@ -15,6 +15,7 @@
  * transaction with the rows it judges by, under its own rule and under the terms the ask came with.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
+import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import { type Array as Arr, Context, Effect, Layer, type Option, Schema } from "effect";
@@ -200,6 +201,14 @@ export class Queue extends Context.Service<
       change: ChangeRequest.ChangeRequestId,
     ) => Effect.Effect<ReadonlyArray<Withdrawn>, ReadError>;
     /**
+     * Whether a merge of this very commit has begun that landed or can still land. An entry that only waits has not begun. Asked after a newer
+     * commit was seen on the change request, a no is for good.
+     */
+    readonly begun: (
+      change: ChangeRequest.ChangeRequestId,
+      commit: CommitId,
+    ) => Effect.Effect<boolean, ReadError>;
+    /**
      * Merges the oldest entry that may merge now and answers its change request, or none when none may. An entry that may not stays, and
      * keeps no later one waiting. One that was to be taken out as its merge was on its way is settled here: merged, out, or still on its way.
      */
@@ -262,6 +271,7 @@ export const layer = (
             read: queued.read,
             merged: queued.merged,
             withdrawn: queued.withdrawn,
+            begun: queued.begun,
             merge: queued.merge,
           }),
         ),

@@ -28,9 +28,34 @@ const use = "from /packs/fabrika/tickets use file_ticket";
 const file = (title: string, alias: string) =>
   `file_ticket --title "${title}" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as ${alias}`;
 
+const about = "--ticket 1 --criterion 1 --opening 1";
+/** One line for each other ticket program, all started by hand, with the path it is installed under. */
+const others = [
+  ["tickets", "assign_ticket", "assign_ticket as given"],
+  ["tickets", "verify_landing", `verify_landing ${about} as v1`],
+  ["tickets", "record_evidence", `record_evidence ${about} as proof`],
+  ["work", "reserve", "reserve --work land as held"],
+  ["work", "check_plan", "check_plan as planned"],
+] as const;
+/** The pack's scripts that this kalfa loads and has no host for: a line for each, and what it lacks. `@ci` is a name that is there. */
+const lacking = [
+  ["/packs/fabrika", "plan --ticket 1 --by @ci as p1", 'plan needs "plan"'],
+  ["/packs/fabrika/work", "plan --ticket 1 --by @ci as p2", 'plan needs "plan"'],
+  [
+    "/packs/fabrika/work",
+    "prepare_change --ticket 1 --by @ci as p3",
+    'prepare_change needs "work"',
+  ],
+  [
+    "/packs/fabrika/work",
+    "finish_change --by @ci --reviewMaxAge 5min as p4",
+    'finish_change needs "work"',
+  ],
+] as const;
+
 // Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts. S5 (ticket 4561): leave the scripts out of
 // `prepare` in kalfa/os.
-it("N8 S5 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks, with every script of the pack loaded", async () => {
+it("N8 S5 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks, with every script of the pack loaded or named", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "tickets-")));
   const install = join(temp, "install");
   const [mini, a, b] = [join(temp, "mini"), join(temp, "a"), join(temp, "b")];
@@ -59,11 +84,18 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
     await give("kalfa.toml", access);
     const digest = createHash("sha256").update(access).digest("hex");
     await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The first words are about the start file, since every program of the pack loads. Then the project is ready.
+    // The one script that names a role comes first. Every other program of the pack loads, so the next words are about the start file.
     const open = async (args: string) => {
-      const project = await service(mini, args, "program");
-      expect([await project.ask(""), await project.ask("")]).toEqual(["program", "ready"]);
-      expect(project.said[1]).toMatchObject({
+      const project = await service(mini, args, "unloaded");
+      const next = [await project.ask(""), await project.ask(""), await project.ask("")];
+      expect(next).toEqual(["program", "program", "ready"]);
+      expect(project.said[0]).toEqual({
+        state: "unloaded",
+        program: "/packs/fabrika/land",
+        reason:
+          'It names a role with "use @config". This kalfa cannot start such a script. It needs a later kalfa.',
+      });
+      expect(project.said[2]).toMatchObject({
         name: "settling",
         status: "refused",
         reason:
@@ -103,15 +135,38 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
     await mine.see(
       'deliver needs "codehost", and this project does not supply it. Nothing was started.',
     );
-    // The pack's script is there, and says which service it lacks.
-    mine.type("from /packs/fabrika/work use settle");
-    mine.type("settle --ticket 1 --criterion 1 --opening 1 as settled");
-    await mine.see(
-      'settle needs "tracker", and this project does not supply it. Nothing was started.',
-    );
     mine.type(file("Third link", "third"));
     await mine.see("filed ticket 3");
-    await mine.close();
+
+    // 4. E8 of ticket 4320: every other ticket program starts, and a commit nobody merged is no evidence. Plant: leave one of their hosts out.
+    for (const [folder, name, line] of others) {
+      mine.type(`from /packs/fabrika/${folder} use ${name}`);
+      mine.type(line);
+    }
+    mine.type("@v1 verify --commit " + "d".repeat(40));
+    await mine.see("failed to accept the merge as evidence: this commit is not a verified merge");
+    // Only `deliver` of step 3 was told so.
+    expect(new Set((await mine.close()).match(/\w+ needs "\w+"/gu))).toEqual(
+      new Set(['deliver needs "codehost"']),
+    );
+
+    // 5. The pack's scripts. Two run to their end with no agent. Meanwhile each other one says what it lacks.
+    const scripts = prompt(b);
+    scripts.type("from /packs/fabrika/work use pickup, settle");
+    scripts.type("pickup --ticket 1 as picked");
+    scripts.type("settle --ticket 1 --criterion 1 --opening 1 as settled");
+    scripts.type("@settled landed --commit " + "d".repeat(40));
+    for (const [folder, line, lacks] of lacking) {
+      const one = prompt(b);
+      one.type(`from ${folder} use ${line.split(" ")[0]}`);
+      one.type(line);
+      await one.see(lacks + ", and this project does not supply it. Nothing was started.");
+      await one.close();
+    }
+    await scripts.see("slot: reserved the work on ticket 1");
+    await scripts.see("picked   ·  held");
+    await scripts.see("settled  ·  rejected");
+    await scripts.close();
     await reader.close();
     const all = await prompt(b).close();
     for (const n of [1, 2, 3]) expect(all.split("filed ticket " + n), all).toHaveLength(2);
@@ -125,7 +180,17 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
         .prepare("SELECT count(*) AS n FROM ledger_entries WHERE stream GLOB ? AND type GLOB ?")
         .get(glob, type)!["n"];
     // One start for each job, also the one that was cut, and one ticket from each.
-    expect(count("processes/steps/*", "starting")).toBe(3);
+    const started = saved
+      .prepare(
+        "SELECT body ->> 'program' AS program FROM ledger_entries WHERE stream GLOB 'processes/steps/*' AND type = 'starting' ORDER BY position",
+      )
+      .all();
+    expect(started.map(({ program }) => program)).toEqual([
+      ...Array.from({ length: 3 }, () => "/packs/fabrika/tickets/file_ticket"),
+      ...others.map(([folder, name]) => `/packs/fabrika/${folder}/${name}`),
+      "/packs/fabrika/work/pickup",
+      "/packs/fabrika/work/settle",
+    ]);
     expect(count("tracker/*", "*")).toBe(3);
     saved.close();
   } finally {

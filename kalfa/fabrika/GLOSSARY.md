@@ -40,6 +40,11 @@ at the exact commit the request names, and it has no change request. From then o
 writer, and a later push by hand is found as a move.
 _Avoid_: adopt, import
 
+**Outside patch set**:
+A patch set that no request of the change's writer made. While the change is open the project looks for them, and wakes
+the writer, which tells each one once.
+_Avoid_: foreign push, manual push, unknown push
+
 **Publish**:
 One accepted request carried to its last commit and, the first time, to an open change request.
 _Avoid_: push (one of the requests), deploy, release
@@ -53,6 +58,10 @@ _Avoid_: failed push, pending review
 **Push receipt**:
 The `pushed` event read as proof for one job, request and turn.
 _Avoid_: receipt alone (Program's word for an accepted message)
+
+**Checked push**:
+A push that the project's own records tie to one accepted edit of the job.
+_Avoid_: confirmed push, valid receipt
 
 **Confirmed absence**:
 Every place a ticket's work could be was read whole, and none has any. Only this lets a job open a new change request.

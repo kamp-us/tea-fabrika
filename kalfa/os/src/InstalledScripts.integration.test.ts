@@ -73,8 +73,8 @@ const Change = Schema.Struct({
   /** Which file of the pack the next build has otherwise. The last script, a step, and a program that no job uses are among them. */
   file: Schema.Literals(["script0", "script1", "script2", "say", "pass", "spare", "nothing"]),
   fault: Schema.Literals(["changed", "broken", "unread", "gone"]),
-  /** How many asks get an answer while this build is open. The one that the last cut left is asked again at once. */
-  answers: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+  /** How many asks get an answer while this build is open. The one that the last cut left is asked again at once, and the open does not wait. */
+  answers: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
 });
 
 // S2. Plants: save a job with no list of what it uses; let a read of the installed rooms change with any program in

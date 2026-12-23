@@ -29,11 +29,13 @@ import { rowsOf, type Session, waitingLab, words } from "./Waiting.test-support.
 const waits = (text: string) => ({ _tag: "pending", request: { text } });
 const refused = (explanation: string) => ({ _tag: "refused", fault: { explanation } });
 const waitUntil = (done: () => boolean) => Effect.repeat(Effect.yieldNow, { until: done });
-/** The private lines a prompt shows now. */
+/** The private lines a prompt shows now. It has printed them, so an ending among them is told. */
 const shownIn = (session: Session, prompt: Effect.Success<ReturnType<Session["prompt"]>>) =>
   Effect.gen(function* () {
     const { waiting } = yield* prompt.display;
-    return (yield* session.run(waiting!)).map(({ text }) => text);
+    const lines = yield* session.run(waiting!);
+    for (const { told } of lines) if (told) yield* told;
+    return lines.map(({ text }) => text);
   });
 const endings = (session: Session) =>
   Effect.map(session.remote.requests.list, (items) => items.map(({ ending }) => ending?._tag));

@@ -148,7 +148,7 @@ export const standing = (
 ) => continuity(tx, { senders, project, room: flow.room }, since, flow);
 
 /** The connections that are neither removed nor ended, oldest first. `settled` is false while access cannot be read. */
-export function liveOf(tx: Transaction, room: Room, flow: To) {
+export function liveOf(tx: Transaction, room: Pick<Room, "project">, flow: To) {
   const { decided, removed } = recordOf(tx, flow.id);
   return [...decided].flatMap(([number, { result, contributors, since }]) => {
     if (result._tag !== "connected" || removed.has(number)) return [];
@@ -159,6 +159,19 @@ export function liveOf(tx: Transaction, room: Room, flow: To) {
   });
 }
 export type Live = ReturnType<typeof liveOf>[number];
+
+/**
+ * Whether a step takes nothing any more. One between two lives, or whose first has not begun, is not gone: it takes what waits for it. One that is
+ * being stopped, or that no life follows, is, and nothing starts it again under this id.
+ */
+export const isGone = (
+  { holder, life }: Pick<ReturnType<typeof registration>, "holder" | "life">,
+  id: Id,
+) =>
+  holder?.id !== id ||
+  !!life.closing ||
+  !!life.stopping ||
+  (!!life.started && life.fate._tag === "gone");
 
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
@@ -181,12 +194,7 @@ export function endOf(
   return {
     to: { ...flow, name, id },
     start: original,
-    // A step between two lives is not gone. One that is being stopped, or that no life follows, is.
-    gone:
-      holder?.id !== id ||
-      !!life.closing ||
-      !!life.stopping ||
-      (!!life.started && life.fate._tag === "gone"),
+    gone: isGone({ holder, life }, id),
     ...(program && declaration && original.version
       ? { found: { program, declaration, version: original.version } }
       : {}),

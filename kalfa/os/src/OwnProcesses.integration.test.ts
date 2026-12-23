@@ -582,19 +582,20 @@ it.live.prop(
   slow,
 );
 
-it.live.prop(
-  "P3 property: nobody pauses, resumes, stops or kills a process in /etc or /packs, whatever the approved file allows, and it goes on answering",
-  { ...draws, given: controls },
-  ({ given, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* project(draw, all, { everywhere: true });
-      // Jobs that a person started there too: they get no control, whoever started them.
-      const { found } = yield* f.occupy;
-      const running = yield* f.own();
-      // A file that allows every control, and then the drawn one.
-      for (const [round, file] of [all, given].entries()) {
-        yield* f.approveControls(file);
-        for (const who of f.who)
+// One law for each person, so that a slow machine finishes each inside its limit.
+for (const who of people)
+  it.live.prop(
+    `P3 property: ${who} pauses, resumes, stops or kills no process in /etc or /packs, whatever the approved file allows, and it goes on answering`,
+    { ...draws, given: controls },
+    ({ given, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* project(draw, all, { everywhere: true });
+        // Jobs that a person started there too: they get no control, whoever started them.
+        const { found } = yield* f.occupy;
+        const running = yield* f.own();
+        // A file that allows every control, and then the drawn one.
+        for (const [round, file] of [all, given].entries()) {
+          yield* f.approveControls(file);
           yield* Effect.gen(function* () {
             const opened = yield* f.open(f.chains[who]);
             const targets = [
@@ -633,10 +634,10 @@ it.live.prop(
               );
             }
           }).pipe(Effect.scoped);
-      }
-    }).pipe(provided),
-  { ...depth, timeout: 120_000 },
-);
+        }
+      }).pipe(provided),
+    { ...depth, timeout: 120_000 },
+  );
 
 it.live.prop(
   "P4 property: nobody starts a job, makes a connection or removes one in /etc or /packs, at a prompt or through the start door, and the same start in /public runs",

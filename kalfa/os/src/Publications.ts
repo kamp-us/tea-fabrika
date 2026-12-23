@@ -5,7 +5,7 @@ import * as Ref from "@kalfa/git/Ref";
 import type { Edit } from "@kalfa/git/Repository";
 import type { TreeId } from "@kalfa/git/Tree";
 import type { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
+import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import { Array, Effect, Equal, Match, Option, Redacted, Result, Schema } from "effect";
 
 import { type AcceptedEdit, AcceptedEdits, startIn } from "./AcceptedEdits.ts";
@@ -25,12 +25,19 @@ import {
   Answer,
   append,
   type Asked,
+  attemptOf,
   Cause,
+  commitsOf,
   confirmed,
   get,
   issuerOf,
   keyOf,
+  madeBy,
+  nextCommit,
+  nextTry,
   ownerOf,
+  publishesOf,
+  ownerOfRequest,
   pushedTo,
   requestsOf,
   type Row,
@@ -378,7 +385,8 @@ const find = Effect.fnUntraced(function* ({ b }: Run, want: Expected) {
   const elsewhere = movedTo(want.at, found, Option.getOrNull(want.at));
   if (Option.isNone(found)) return yield* elsewhere;
   const made = yield* ChangeHosts.use((hosts) => hosts.commit(b.repository, found.value)).pipe(
-    Effect.mapError(wait),
+    // Nobody can ever read it, so to wait for it would be to wait for good.
+    Effect.mapError((error) => (error._tag === "NoText" ? elsewhere : wait(error))),
   );
   return made.parents.length === 1 &&
     made.parents[0] === want.parent &&
@@ -387,15 +395,6 @@ const find = Effect.fnUntraced(function* ({ b }: Run, want: Expected) {
     ? found
     : yield* elsewhere;
 });
-
-const attemptOf = ({ owner }: Run, step: number, count: number) =>
-  child(EntryName.make(["commit", step, count].join("-")), owner);
-/** Tries are numbered from 1 with no gap. */
-const nextTry = (tx: Transaction, stream: string, key: (count: number) => EntryId) => {
-  let count = 1;
-  while (Option.isSome(tx.get(stream, key(count)))) count++;
-  return count;
-};
 
 /** `files` is run only when the look at the branch shows that the commit must be made, so one that landed needs no file any more. */
 const land = Effect.fnUntraced(function* (
@@ -409,9 +408,7 @@ const land = Effect.fnUntraced(function* (
   if (Option.isSome(saved)) return saved.value.commit;
   const settle = (id: CommitId, recovered: boolean) =>
     Effect.as(save(run, { _tag: "settled", ...rowOf(run), step, commit: id, recovered }, step), id);
-  const count = yield* commit((tx) =>
-    Result.succeed(nextTry(tx, "os/branch-writes", (n) => attemptOf(run, step, n))),
-  );
+  const count = yield* commit((tx) => Result.succeed(nextCommit(tx, run.owner, step)));
   if (count > 1) {
     const ours = yield* find(run, want);
     if (Option.isSome(ours)) return yield* settle(ours.value, true);
@@ -425,7 +422,7 @@ const land = Effect.fnUntraced(function* (
     onSome: () => new HostCommit.OnBranch({ branch: b.branch, parent }),
   });
   const wrote = yield* Effect.result(
-    BranchWrites.bind({ ...b, attempt: attemptOf(run, step, count) }).commit({
+    BranchWrites.bind({ ...b, attempt: attemptOf(run.owner, step, count) }).commit({
       repository: b.repository,
       on,
       message: want.message,
@@ -587,7 +584,7 @@ const publish = Effect.fnUntraced(function* (b: Binding, ask: Ask) {
     ask,
     content: yield* digest(ask),
     claim: keyOf("claimed", EntryId.make(yield* digest([repository, branch]))),
-    owner: EntryId.make(yield* digest([project, name, id, request])),
+    owner: yield* ownerOfRequest({ project, name, id, request }),
   };
   const saved = yield* commit((tx) =>
     Result.all({
@@ -648,6 +645,9 @@ export const Publications = {
   bind,
   owned,
   pushed: pushedTo,
+  madeBy,
   requests: requestsOf,
+  publishes: publishesOf,
+  commits: commitsOf,
   dates: commitDates,
 };

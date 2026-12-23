@@ -3,12 +3,13 @@
 import { NodeServices } from "@effect/platform-node";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Script, SendDoor, Tree } from "@kalfa/os";
+import { type Answers, type ControlAuthority, Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
-import { ProgramVersion } from "@kalfa/os/version";
+import type { prepareStartup } from "@kalfa/os/startup";
+import type { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Context, Duration, Effect, Layer, Schema, type Scope } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Result, Schema, type Scope } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -23,7 +24,8 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
-import { nameScribe, type Scribe } from "./Published.test-support.ts";
+import { nameScribe, questionOn, type Scribe } from "./Published.test-support.ts";
+import { versionsFrom } from "./Tickets.test-support.ts";
 
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
 
@@ -66,14 +68,71 @@ export const until = Effect.fnUntraced(function* <A, E, R>(
   return yield* Effect.die(what + " never came");
 });
 
+/**
+ * A program with the arguments, inputs and events of the real one, so a script cannot tell them apart. It passes on every request it gets, with
+ * the request's own id and the program's arguments, and says an event when a law sends it `say_` and the event's name.
+ */
+export const standIn = (
+  { name, args, inputs, events }: Program.Declaration,
+  asked: (id: Program.DeliveryId, input: string, body: unknown, args: unknown) => void,
+) => {
+  const asks = Object.entries(inputs).filter(([input]) => !input.startsWith("@"));
+  const says = Object.entries(events).map(([event, data]) => ({
+    event,
+    input: "say_" + event,
+    data: data.annotate({ actions: [] }),
+  }));
+  const declaration: Program.Declaration = Program.make(name, {
+    args,
+    inputs: {
+      ...Object.fromEntries(asks),
+      ...Object.fromEntries(says.map(({ input, data }) => [input, data])),
+    },
+    events,
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      ...Object.fromEntries(
+        asks.map(([input]) => [
+          input,
+          (body: unknown, given: { readonly args?: unknown }) =>
+            Effect.map(Program.Step, ({ id }) => asked(id, input, body, given.args)),
+        ]),
+      ),
+      ...Object.fromEntries(
+        says.map(({ event, input }) => [
+          input,
+          (data: unknown) => Program.emit(declaration, event, data),
+        ]),
+      ),
+    },
+    outputs: () => Effect.succeed({}),
+  });
+  return { declaration, implementation };
+};
+
 /** What a law's hosts bring to a stage: more programs than the scripts name, and the services of all of them. */
 export interface Installed {
   readonly programs: ReadonlyMap<Program.Any, string>;
   readonly admissions?: Parameters<typeof Node.openWith>[0]["admissions"];
+  /** Who pays for a turn, and how much. Without it, nobody can answer a question that leads to a paid turn. */
+  readonly cost?: ControlAuthority["cost"];
   readonly services: (
     host: Node.PayingHost,
     versionOf: (name: string) => ProgramVersion,
   ) => Effect.Effect<Context.Context<never>, never, Scope.Scope>;
+}
+
+/** A start file as `kalfa up` hands it over: what is installed for it, its text and the answers it is accepted with. */
+export interface StartFile {
+  readonly installation: Effect.Success<ReturnType<typeof prepareStartup>>;
+  readonly source: string;
+  readonly answers: Answers;
+  /** The project's own programs that a script may borrow, by role. */
+  readonly actors: NonNullable<Parameters<typeof Script.prepare>[3]>;
 }
 
 /** One project file with these scripts of the pack ready to start. A person types the first one. */
@@ -84,6 +143,8 @@ export const stage = Effect.fnUntraced(function* <E, R>(
   install: (by: Effect.Success<ReturnType<typeof mounted>>) => Effect.Effect<Installed, E, R>,
   /** Who stands behind the name `@scribe`. */
   scribe?: Scribe,
+  /** The project's own start file, for a script that borrows a process of it. */
+  startFile?: StartFile,
 ) {
   const [typed] = scripts;
   const by = yield* mounted(file, pack, true);
@@ -106,7 +167,10 @@ export const stage = Effect.fnUntraced(function* <E, R>(
     const prepared = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
     for (const path of scripts) {
       const at = path.lastIndexOf("/");
-      prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
+      prepared.set(
+        path,
+        yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1), startFile?.actors),
+      );
     }
     return { installed: yield* install(by), prepared };
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
@@ -116,7 +180,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
       const { name } = Program.binding(program);
       if (!known.has(name)) known.set(name, [program, version]);
     }
-  const versionOf = (name: string) => ProgramVersion.make(known.get(name)![1]);
+  const versionOf = versionsFrom(known.values());
 
   let isNamed = false;
   /** One life of the project, from here to the end of the scope. */
@@ -130,6 +194,18 @@ export const stage = Effect.fnUntraced(function* <E, R>(
         versions: new Map(known.values()),
         senders,
         ...(installed.admissions ? { admissions: installed.admissions } : {}),
+        ...(installed.cost
+          ? {
+              authority: {
+                verify: () => Result.fail("denied"),
+                policy: () => ({}),
+                cost: installed.cost,
+              },
+            }
+          : {}),
+        ...(startFile
+          ? { startup: { installation: startFile.installation, grants: () => true } }
+          : {}),
       },
       (host) => {
         trusted = host;
@@ -155,10 +231,26 @@ export const stage = Effect.fnUntraced(function* <E, R>(
         })
         .prompt("/public"),
     );
-    const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
+    /** Types one line, as the answer to a waiting question when it is given. */
+    const type = (line: string, id: string, question?: string) =>
+      live(
+        prompt.submit({ source: line, ...(question && { question }) }, Program.DeliveryId.make(id)),
+      );
+    /** What a person reads of the question that waits for this line, before they answer it. */
+    const asks = questionOn((line) => live(prompt.submit({ source: line, look: true })));
+    /** Every private line this person can read now, about what they sent before. */
+    const notices = live(
+      Effect.flatMap(prompt.display, ({ notices }) =>
+        Effect.map(notices, (all) => all.map(({ text }) => text)),
+      ),
+    );
     // Before anything else starts, since the helper waits for the first process there is.
     if (!isNamed) yield* nameScribe(type, ledger, scribe);
     isNamed = true;
+    if (startFile) {
+      const reports = yield* runner.startup!.deploySource(startFile.source, startFile.answers);
+      if (reports.some(({ actual }) => !actual)) return yield* Effect.die(reports);
+    }
     /** Types the one line that starts a program, and gives the process it started. */
     const start = Effect.fnUntraced(function* (path: string, line: string, id: string) {
       const at = path.lastIndexOf("/");
@@ -192,21 +284,19 @@ export const stage = Effect.fnUntraced(function* <E, R>(
       const name = Script.childName(owner.id, slot);
       return until(
         "step " + slot,
-        Effect.map(rowsOf(ledger, ProcessLedger.streamOf(name)), ([first]) =>
-          first
-            ? Target.make({
-                name,
-                id: Schema.decodeUnknownSync(ProcessLedger.Starting)(first.body).id,
-                owner: owner.id,
-              })
-            : undefined,
-        ),
+        Effect.map(rowsOf(ledger, ProcessLedger.streamOf(name)), (rows) => {
+          // A process that is still starting takes no message, so its `starting` row is not enough.
+          const id = rows.map(({ body }) => body).find(Schema.is(ProcessLedger.Started))?.id;
+          return id && Target.make({ name, id, owner: owner.id });
+        }),
       );
     };
     return {
       host,
       ledger,
       type,
+      asks,
+      notices,
       start,
       send,
       stepOf,

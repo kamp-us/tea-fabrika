@@ -15,7 +15,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
 
@@ -251,9 +250,13 @@ it("S4 scenario: a script job held after an update goes on by itself to its end 
       await p.put(await build(p.temp, update));
       project = await p.open("project serve");
       await right.until("sync", "synced");
-      // A job that is not held asks again before the project is ready, so this wait is long enough to see it.
-      await setTimeout(2_000);
-      expect((await p.asked()).length, update).toBe(before);
+      // A job that is not held asks again as the project opens. A job typed after that gets its answer, and still the first one has not asked.
+      const later = p.prompt(p.b);
+      later.type("from /packs/story use say");
+      later.type(`say --words after${n} as after${n}`);
+      await later.see("says after" + n);
+      await later.close();
+      expect((await p.asked()).slice(before), update).toEqual(["after" + n]);
       await project.kill();
 
       await p.put(one);
@@ -265,12 +268,16 @@ it("S4 scenario: a script job held after an update goes on by itself to its end 
       const text = await again.close();
       for (const said of [`says ${words}\n`, `passes ${words}-passed\n`])
         expect(text.split(said), update + " " + said + " in " + text).toHaveLength(2);
-      expect((await p.asked()).slice(before), update).toEqual([words, words + "-passed"]);
+      expect((await p.asked()).slice(before), update).toEqual([
+        "after" + n,
+        words,
+        words + "-passed",
+      ]);
     }
     await right.stop();
     await project.stop();
     expect(p.starts().map(({ program }) => program)).toEqual(
-      updates.flatMap(() => ["outer", "relay", "say", "pass"]),
+      updates.flatMap(() => ["outer", "relay", "say", "pass", "say"]),
     );
   });
 }, 240_000);

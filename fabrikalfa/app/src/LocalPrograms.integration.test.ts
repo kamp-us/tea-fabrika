@@ -84,6 +84,7 @@ it.live(
             ci.Observe,
             changerequest.Publish,
             changerequest.Outcome,
+            changerequest.Outside,
             deliver.Follow,
             reader.Follow,
           ]
@@ -108,6 +109,29 @@ it.live(
         expect(told.events).toHaveLength(1);
         expect(told.shown).toMatchObject({ look: { _tag: "landed", commit: merged } });
         expect(bare("rev-parse", "main")).toBe(merged);
+      }),
+    ),
+);
+
+// Plant: read only the rows this process saved.
+it.live(
+  "N12 scenario: an edit that was checked before its project was killed is published by the project's next process",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { base, project, wrote, seen, bare } = yield* whole;
+        const first = yield* project("checked");
+        const { commits } = JSON.parse(yield* wrote("ready"));
+        yield* first.kill({ killSignal: "SIGKILL" });
+        expect(bare("for-each-ref", "refs/heads/" + BRANCH)).toBe("");
+        yield* project("publish");
+        const { events } = yield* seen("publish");
+        const commit = bare("rev-parse", BRANCH);
+        expect(events).toMatchObject([{ _tag: "event", name: "pushed", data: { commit } }]);
+        expect(bare("rev-list", base + ".." + BRANCH)).toBe(commit);
+        expect(bare("rev-parse", BRANCH + "^{tree}")).toBe(
+          bare("rev-parse", commits[0] + "^{tree}"),
+        );
       }),
     ),
 );

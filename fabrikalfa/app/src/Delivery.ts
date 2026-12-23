@@ -7,6 +7,7 @@ import { Context, type Duration, Effect, Schedule, Schema } from "effect";
 
 import { powers } from "./LocalSettings.ts";
 import type { buildPacks } from "./Packs.ts";
+import { isWithin } from "./Reservations.ts";
 
 type Input = typeof deliver.follow.input.Type;
 
@@ -37,7 +38,13 @@ export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
   const hosts = yield* QueueHosts;
-  const binding = { entry: loaded, repository, relationships, ci: [...powers, ...ci] };
+  const binding = {
+    entry: loaded,
+    repository,
+    relationships,
+    ci: [...powers, ...ci],
+    within: isWithin,
+  };
   const services = Effect.fnUntraced(function* (host: QueueingHost) {
     const scope = yield* Effect.scope;
     const waiting = new Set<string>();

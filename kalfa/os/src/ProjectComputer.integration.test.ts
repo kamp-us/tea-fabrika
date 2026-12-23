@@ -104,6 +104,9 @@ const runWith = (variables: Record<string, string>, home: string, ...args: strin
       child.kill("SIGKILL");
       expect((await ended).signal).toBe("SIGKILL");
     },
+    type: (line: string) => child.stdin.write(line + "\n"),
+    signal: (name: NodeJS.Signals) => child.kill(name),
+    ended,
   };
 };
 /** One command whose lines are for a person: what it printed, once it ended well. */
@@ -457,6 +460,109 @@ it("L3 serve prints the push for a missing branch, that push as printed makes it
   const again = await second.upTo("ready");
   await second.stop();
   expect(again.map(({ state }) => state)).toEqual(["program", "ready"]);
+}, 120_000);
+
+// The fixture's own process rings a bell. Files that a law puts in the project's folder break it.
+const bells = [computer, "serve", "bells"];
+const ways = "Use: kalfa project serve bells, or kalfa project cancel bell BELL";
+const gone = "1 bell goes on.";
+
+// Plants: open it in the project; end it with the project; take the history first; say `stopped` before it ended; call its fault a clean stop.
+it("C1 an app's own process runs beside the project: either starts without the other and outlives a kill of it, and only a stop is a stop", async () => {
+  const home = await paired("beside");
+  await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  const folder = join(home, ".kalfa-mini");
+  const rings = [
+    { state: "ready", role: "bell" },
+    {
+      state: "ringing",
+      say: `sample/one ${folder} ${join(folder, ".kalfa", "repository.git")}`,
+    },
+  ];
+  const works = async (one: ReturnType<typeof run>) => {
+    one.type("what");
+    expect(await one.upTo("refused")).toEqual([{ state: "refused" }]);
+  };
+
+  const bell = run(home, ...bells);
+  expect(await bell.upTo("ringing")).toEqual(rings);
+  const project = run(home, ...serve);
+  await project.upTo("ready");
+  await project.kill();
+  await works(bell);
+  const next = run(home, ...serve);
+  await next.upTo("ready");
+  await bell.kill();
+  await works(next);
+
+  const second = run(home, ...bells);
+  expect(await second.upTo("ringing")).toEqual(rings);
+  second.type("stop");
+  expect(await second.upTo()).toEqual([{ state: "stopped", say: gone }]);
+  expect(await second.ended).toEqual({ code: 0, signal: null });
+
+  const third = run(home, ...bells);
+  await third.upTo("ringing");
+  third.signal("SIGTERM");
+  expect(await third.upTo()).toEqual([{ state: "stopped", say: gone }]);
+
+  const fourth = run(home, ...bells);
+  await fourth.upTo("ringing");
+  await writeFile(join(folder, "crack"), "");
+  expect(await fourth.upTo()).toEqual([{ state: "refused", reason: "The bell cracked." }]);
+  expect((await fourth.ended).code).toBe(1);
+  await next.stop();
+}, 120_000);
+
+// Plants: open the process before the look at the files; look once; say the process's own words only for a word it knows.
+it("C4 an app's own process, and what a person cancels of it, start on the approved files alone, and wrong words say the right ones", async () => {
+  const refused = async (home: string, args: readonly string[], reason: string) =>
+    expect(await run(home, ...args).all(1), args.join(" ")).toEqual([{ state: "refused", reason }]);
+  const cancel = (id: string) => [computer, "cancel", "bell", id];
+  const empty = join(temp, "no-computer");
+  await mkdir(empty, { mode: 0o700 });
+  await refused(empty, bells, lines.noComputer);
+  await refused(empty, cancel("one"), lines.noComputer);
+
+  const home = await paired("approved");
+  await refused(home, bells, lines.unfinished);
+  await refused(home, cancel("one"), lines.unfinished);
+  await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  const folder = join(home, ".kalfa-mini");
+  const mark = (name: string) => writeFile(join(folder, name), "");
+
+  for (const words of [
+    [...bells, "now"],
+    [computer, "serve", "bell"],
+    [computer, "cancel"],
+    [computer, "cancel", "bell"],
+    [computer, "cancel", "bells", "one"],
+    [...cancel("one"), "now"],
+  ])
+    await refused(home, words, ways);
+  // The words of the project itself say what they said.
+  expect(await run(home, ...serve, "invitation.json").all(1)).toEqual([{ state: "refused" }]);
+
+  expect(await run(home, ...cancel("one")).all(0)).toEqual([
+    { state: "canceled", say: "Bell one is silent in sample/one." },
+  ]);
+  await refused(home, cancel("two"), "There is no bell two.");
+
+  await mark("no-bell");
+  await refused(home, bells, "There is no bell.");
+  await rm(join(folder, "no-bell"));
+  // While the process opens, another setup may put a file in place that it did not finish.
+  await mark("swap");
+  await refused(home, bells, lines.otherCopy(commit));
+  expect(existsSync(join(folder, "swap"))).toBe(false);
+  await refused(home, bells, lines.otherCopy(commit));
+  await refused(home, cancel("one"), lines.otherCopy(commit));
+  await run(home, ...configure(home)).all(0);
+  const bell = run(home, ...bells);
+  await bell.upTo("ready");
+  await bell.stop();
 }, 120_000);
 
 it("the kalfa of a checkout sets a project up, and says that it holds no programs", async () => {

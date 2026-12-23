@@ -369,6 +369,16 @@ While another process holds the file, `serve` waits and tries again, at its star
 trouble once. A running job goes on, and its result is saved once the file is free. A full disk or an I/O fault is
 waited for the same way. The wait reads the errors of a `node:sqlite` connection. Wrong settings, a file that is not a build host's and SQLite's other errors end it.
 
+Give `serve` a `tell` to show a person what it does. `tell.ready` runs once, when the file is the host's own. `tell.note`
+runs with a build and its [note](#when-something-goes-wrong) each time the note changes, and not at each try.
+
+Two calls need no project and no host that runs:
+
+| Call                      | What it does                                                                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `running({ database })`   | names the jobs that go on in their containers, as far as the host that has just stopped knew                                                                                                        |
+| `cancel({ database }, b)` | ends the build `b` for a person, and names no account. `Done`: nobody had taken it, so it is over. `Asked`: its host ends it, now or at its next start. `Refused` says why, and then wrote nothing. |
+
 A file has one host. When a second `serve` opens it, the first one ends with `HostError` at its next step and writes
 nothing more.
 
@@ -377,7 +387,8 @@ nothing more.
 `serve` needs a `JobRunner` and gives none. `containerRunner(options)` is the one to use. It gives each job a
 [container](../container/README.md) of its own with the files of the build's commit in `/session/work`, and nothing else
 of this computer. The commit in the evidence is what the container says it has, read before any program of the job runs.
-A job gets no environment of its own, so a command that needs one starts with `/usr/bin/env`.
+A job gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. A
+command that needs more starts with `/usr/bin/env`.
 
 ```ts
 const runner = containerRunner({
@@ -387,6 +398,7 @@ const runner = containerRunner({
   size: "20G",
   cpus: 2,
   memory: "2G",
+  processes: 1024,
   tmp: "256M",
   stopWait: Duration.seconds(5),
 });
@@ -444,12 +456,18 @@ cannot read.
 | `ci.local.size`           | `20G`        | how large one job's volume may grow                                                |
 | `ci.local.cpus`           | `2`          | how many processors one job gets                                                   |
 | `ci.local.memory`         | `2G`         | how much memory one job gets                                                       |
+| `ci.local.processes`      | `1024`       | how many processes and threads one job may have at once                            |
 | `ci.local.tmp`            | `256M`       | how much `/tmp` may hold, which is part of the memory and has to be below it       |
 | `ci.local.poll-interval`  | `1 second`   | how often the host looks for new builds and at each running job                    |
 | `ci.local.log-bytes`      | `8192`       | how much of the end of a job's output is kept                                      |
 | `ci.local.log-wait`       | `1 second`   | how long the host waits for the rest of the output, once the job exited            |
 | `ci.local.stop-wait`      | `5 seconds`  | how long a canceled job has to end by itself                                       |
 | `ci.local.retry-interval` | `30 seconds` | how long the host waits before it tries again to start a job or remove a container |
+
+Raise `ci.local.processes` when you raise `ci.local.cpus`, or when a job's log says that it could start no more programs:
+[these are the words](../container/README.md#how-many-programs-may-run). With a number above what the container's
+machine allows, no job starts: each waits with the reason `failed`. Set a lower one and start the host again. With the
+installed `kalfa`, run `kalfa project configure` in between: its host reads only the approved file.
 
 A project's own file, `.kalfa/kalfa.toml`, names what each job runs:
 

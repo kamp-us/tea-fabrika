@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { checkPaths } from "@kalfa/fabsh";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Result, Schema } from "effect";
@@ -575,7 +576,9 @@ const program = (name: string, inputs: string, ordinary: string, final = "") => 
 const landing: Library = new Map([
   program("edit", "write fix", "edited stuck"),
   program("verify", "check", "verified failed"),
-  program("push", "submit", "pushed stuck"),
+  program("push", "submit", "propose push stuck"),
+  program("changerequest", "propose push", "pushed refused moved"),
+  program("check_push", "pushed refused moved", "pushed stuck"),
   program("pickup", "", "", "held blocked"),
   program("check_plan", "check", "", "ready blocked"),
   program("assign_ticket", "if_empty", "", "assigned kept failed"),
@@ -588,7 +591,7 @@ const landing: Library = new Map([
 // The scripts of the guide and the adopted program list, without their arguments. `check_after_land` calls its input `repair`.
 type Name = keyof typeof scripts;
 const scripts = {
-  build_change: `from . use edit, verify, push
+  build_change: `from . use edit, verify, push, check_push, changerequest
 
 inputs write editor.write
        fix editor.fix
@@ -596,13 +599,21 @@ inputs write editor.write
 edit as editor
 verify as verifier
 push as publisher
+changerequest as writer
+check_push as receipts
 
 @editor: edited     -> @verifier.check
 @editor: stuck      -> stuck
 @verifier: verified -> @publisher.submit
 @verifier: failed   -> stuck
-@publisher: pushed  -> pushed
-@publisher: stuck   -> stuck`,
+@publisher: propose -> @writer.propose
+@publisher: push    -> @writer.push
+@publisher: stuck   -> stuck
+@writer: pushed     -> @receipts.pushed
+@writer: refused    -> @receipts.refused
+@writer: moved      -> @receipts.moved
+@receipts: pushed   -> pushed
+@receipts: stuck    -> stuck`,
   build: `from . use pickup, check_plan, build_change
 
 inputs fix builder.fix
@@ -729,7 +740,13 @@ it("F1 every landing script of the guide keeps its fix, through each caller and 
       const step = jobOf(name, uses, (_, source) =>
         cap ? source.replace(/max \d+/g, "max " + cap) : source,
       );
-      expect(Result.isSuccess(step) || step.failure.explanation, name + " " + cap).toBe(true);
+      expect.soft(Result.isSuccess(step) || step.failure.explanation, name + " " + cap).toBe(true);
+      // A start works with what the check of the file left, and for `check_after_land` that is still too little.
+      if (Result.isFailure(step) || name === "check_after_land") continue;
+      const start = checkPaths(step.success.contract!.paths, { bindings: new Map() });
+      expect
+        .soft(Result.isSuccess(start) || start.failure.explanation, name + " " + cap + " start")
+        .toBe(true);
     }
 });
 

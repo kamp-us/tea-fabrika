@@ -211,21 +211,26 @@ export function jobRows(
         JobQuery,
         strict,
       )(input).pipe(Effect.mapError((cause) => failure("invalid", cause)));
-      const { read, history } = query;
+      const { read, history, open } = query;
+      const waits = new Set(open);
       const places = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
       // One read of the jobs and of what the room says, so no line names a job that is not here.
-      const { flows, started, said } = yield* room.proven(read, (tx, prefix) =>
+      const { flows, started, refused, said } = yield* room.proven(read, (tx, prefix) =>
         Result.try({
           try: () => {
             const flows = new Map<Id, To>();
+            const refused: NonNullable<JobReply["refused"]>[number][] = [];
             const started = Result.getOrThrow(rows(tx, "os/steps")).flatMap((row) => {
               const { to, result, senders } = stepDecision(row);
               if (to.room !== read.room || to.computer !== read.computer) return [];
               flows.set(to.id, to);
-              if (result._tag !== "started") return [];
               const starter = readersOf([senders[0]])[0];
               const mine = Equal.equals(starter, read.readers[0]);
               const { id: key, position } = row;
+              if (result._tag !== "started") {
+                if (mine && waits.has(key)) refused.push({ send: key, reason: result.reason });
+                return [];
+              }
               return [{ to: result.to, key, sender: senders[0], starter, mine, position }];
             });
             // Records that cannot be read now say nothing, and are asked again from the same place.
@@ -234,7 +239,7 @@ export function jobRows(
               const lines = Result.try(() => roomLines(tx, computer, flow, after, prefix));
               return { target, lines: Result.getOrUndefined(lines) };
             });
-            return { flows, started, said };
+            return { flows, started, refused, said };
           },
           catch: unavailable,
         }),
@@ -249,6 +254,7 @@ export function jobRows(
       let through = query.after?.through ?? Position.make(0);
       let told = 0;
       let asked = 0;
+      const silent: EntryId[] = [];
       const found: { row: JobRow; mine: boolean }[] = [];
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
@@ -276,11 +282,22 @@ export function jobRows(
         if (!step || (isNew && step.position <= through)) continue;
         const { name } = step.to;
         const { position } = step;
-        const { starter, mine } = step;
+        const { starter, mine, key: send } = step;
+        const nothing = () => {
+          if (mine && waits.has(send)) silent.push(send);
+        };
         const show = (label: string, lines: readonly Line[]) => {
           for (const line of lines)
             found.push({
-              row: { ...line, job: { id: target, name: label, starter: starter.id } },
+              row: {
+                ...line,
+                job: {
+                  id: target,
+                  name: label,
+                  starter: starter.id,
+                  ...(open && mine ? { send } : {}),
+                },
+              },
               mine,
             });
         };
@@ -313,6 +330,7 @@ export function jobRows(
         if (isNew) through = position;
         if (seen._tag !== "seen") {
           asked++;
+          if (seen._tag === "quiet") nothing();
           jobs.push({ target, ...(after ? { after } : {}) });
           continue;
         }
@@ -341,6 +359,7 @@ export function jobRows(
           if (reply._tag !== "finished") jobs.push({ target, after: reply.through });
         }
         show(label, lines);
+        if (!lines.length) nothing();
       }
       // Only another person's live rows wait for a join. It is read after them, so no line said since a join is lost.
       const joined =
@@ -355,6 +374,7 @@ export function jobRows(
         after: { through, jobs: [...waiting, ...jobs] },
         // Only shown jobs count. What is left could be hidden.
         more: told === jobsPerReply,
+        ...(open ? { refused, started: silent } : {}),
       };
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),

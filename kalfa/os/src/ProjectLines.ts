@@ -61,6 +61,15 @@ export const unloaded = (why: Unloaded): string => {
   }
 };
 
+const say = (words: readonly string[]) =>
+  words.length > 1 ? `${words.slice(0, -1).join(", ")}, or ${words.at(-1)}` : words.join("");
+/** What a person can type about the processes an app runs beside the project, by the app's own words for them. */
+export const besideUsage = (serves: readonly string[], cancels: readonly string[]) =>
+  `Use: ${say([
+    ...serves.map((key) => `kalfa ${computer} serve ${key}`),
+    ...cancels.map((key) => `kalfa ${computer} cancel ${key} ${key.toUpperCase()}`),
+  ])}`;
+
 export const lines = {
   usage: `Use: ${usage}`,
   noComputer: `Set up the project computer first: kalfa ${computer} init HOST BIND PORT`,

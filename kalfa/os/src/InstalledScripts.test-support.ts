@@ -144,9 +144,7 @@ export const lab = Effect.fnUntraced(function* (
     return words;
   });
   let revision = 0;
-  /**
-   * Opens the project with this build, as `serve` does. An open waits for a step that was cut to run again, so let one ask through before it.
-   */
+  /** Opens the project with this build, as `serve` does. */
   const open = Effect.fnUntraced(function* (
     build: Build = {},
     { use = true, startLines = false, member = false }: Options = {},
