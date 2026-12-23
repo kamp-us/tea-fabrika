@@ -137,8 +137,10 @@ export interface Runner<P extends Programs> extends Omit<
   ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
   readonly startup: Effect.Success<ReturnType<typeof startProject>> | undefined;
-  /** The jobs that wait because their own saved record cannot be read. */
-  readonly unreadable: ReturnType<ReturnType<typeof roomHost>["installed"]["unreadable"]>;
+  /** The jobs and rooms that wait because something saved cannot be read, and what it is. */
+  readonly unreadable: readonly ReturnType<
+    ReturnType<typeof roomHost>["installed"]["unreadable" | "unproven"]
+  >[number][];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
     child: ProcessLedger.ChildSpec<A>,
@@ -764,7 +766,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
     startup: started,
-    unreadable: rooms.installed.unreadable(),
+    unreadable: [...rooms.installed.unreadable(), ...rooms.installed.unproven()],
   };
 });
 

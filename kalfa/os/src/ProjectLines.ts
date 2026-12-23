@@ -23,6 +23,8 @@ export const unreadable = {
   job: "This job's record cannot be read, so it does not run. Everything else does. Start it again under a new name.",
   room: `This room's record cannot be read. ${roomWaits}`,
   message: `This room has a message that this kalfa cannot read. ${roomWaits} Start the project with the kalfa it had when that message was sent.`,
+  history:
+    "This room waits. One of its messages needs a program, or a version of one, that this kalfa does not have, and the record of earlier programs cannot be read. New messages here are not taken until then, and the jobs started from here wait too. Everything else runs. To go on, start the project with the kalfa it had when that message was sent.",
 } as const;
 const again = ', or give the line a new name after "as"';
 /** Why a start file's program is down, and what to do, for the person who reads the start report. */

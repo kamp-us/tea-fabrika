@@ -16,6 +16,8 @@ import { ProgramVersion } from "./version.ts";
 type Start = ProcessLedger.Starting;
 /** A saved job that this open holds, and what of it does not read: its own record, or a message its room has not answered. */
 type Unread = Start & { readonly what: "job" | "room" | "message" };
+/** A room that waits for a version, while the history that would say whether it was ever here does not read. */
+type Unproven = Start & { readonly what: "history" };
 const Required = Schema.Struct({
   ...Selection.fields,
   process: Process.Name,
@@ -74,6 +76,7 @@ export function installation(
   const builds = new Map<object, typeof Build.Type>();
   const waiting = new Set<typeof Process.Id.Type>();
   let broken: readonly Unread[] = [];
+  let unknown: readonly Unproven[] = [];
   const where = deployment === undefined ? {} : { deployment };
   const candidates = (name: string, version?: string) => byName.get(key(name, version)) ?? [];
   for (const item of entries) {
@@ -149,24 +152,26 @@ export function installation(
       const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
-      /** Whether a version may have been here at any open. A row that does not read could name any version. */
-      const mayHaveLoaded = yield* Effect.cached(
+      /** The versions that were here at any open. One row that does not read could name any other. */
+      const loaded = yield* Effect.cached(
         Stream.runCollect(
           ledger.read("os/code", Revision.make(0), { types: ["code.loaded"] }),
         ).pipe(
           Effect.map((rows) => {
             const builds = rows.map(({ body }) => loadedOf(body));
-            const unsure = builds.some(Option.isNone);
-            const loaded = new Set(
-              builds.flatMap(Option.toArray).map((build) => key(build.registration, build.version)),
-            );
-            return ({ registration, version }: typeof Selection.Type) =>
-              unsure || loaded.has(key(registration, version));
+            const known = builds.flatMap(Option.toArray);
+            return {
+              known: new Set(known.map((build) => key(build.registration, build.version))),
+              whole: known.length === builds.length,
+            };
           }),
-          Effect.catchTag("BadRow", () => Effect.succeed(() => true)),
+          Effect.catchTag("BadRow", () =>
+            Effect.succeed({ known: new Set<string>(), whole: false }),
+          ),
         ),
       );
       const unreadable: Unread[] = [];
+      const unproven = new Map<typeof Process.Id.Type, Unproven>();
       /** The rooms whose messages are being read. */
       const mail = new Set<typeof Process.Id.Type>();
       /** The unreadable jobs and what is under them. */
@@ -325,9 +330,16 @@ export function installation(
             const gone = unmet.filter(
               ({ item }) => candidates(item.registration, item.version).length === 0,
             );
-            const may = gone.length ? yield* mayHaveLoaded : undefined;
             // With every version here and the start still not possible, nothing that comes back would help.
-            if (!unmet.length || (may && gone.every(({ item }) => may(item)))) require(needs);
+            if (unmet.length && !gone.length) continue;
+            if (gone.length) {
+              const { known, whole } = yield* loaded;
+              if (!gone.every(({ item }) => known.has(key(item.registration, item.version)))) {
+                if (whole) continue;
+                unproven.set(id, { ...start, what: "history" });
+              }
+            }
+            require(needs);
           }
           mail.delete(id);
         }
@@ -355,7 +367,11 @@ export function installation(
           ),
         );
       }
-      for (const id of lost) blocked.add(id);
+      for (const id of lost) {
+        blocked.add(id);
+        // The old version alone would not free it.
+        unproven.delete(id);
+      }
       const report =
         missing.length === 0
           ? Availability.cases.ready.make({ required })
@@ -363,7 +379,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked, changed, unreadable };
+      return { report, blocked, changed, unreadable, unproven: [...unproven.values()] };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -412,9 +428,10 @@ export function installation(
     held?: ReadonlySet<typeof Process.Id.Type>,
   ) {
     yield* announce(ledger);
-    const { report, blocked, changed, unreadable } = yield* inspect(ledger, held);
+    const { report, blocked, changed, unreadable, unproven } = yield* inspect(ledger, held);
     for (const id of blocked) waiting.add(id);
     broken = unreadable;
+    unknown = unproven;
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });
@@ -447,5 +464,7 @@ export function installation(
     inspect,
     /** The jobs this open holds because their own record cannot be read. */
     unreadable: () => broken,
+    /** The rooms this open holds because nobody can say whether a version they need was ever here. */
+    unproven: () => unknown,
   };
 }
