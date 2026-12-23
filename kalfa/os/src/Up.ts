@@ -1,7 +1,7 @@
 import { X509Certificate } from "node:crypto";
 
-import type { KeyId } from "@kalfa/identity";
-import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { type KeyId, Sender } from "@kalfa/identity";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Context, Effect, Equal, Schema, Stream, Duration, Result, type Scope } from "effect";
 import type { Socket } from "effect/socket";
@@ -19,6 +19,7 @@ import {
   trust,
 } from "./ProjectFile.ts";
 import { routing } from "./Routing.ts";
+import { stamped } from "./Writers.ts";
 
 const Saved = Schema.Struct({ file: ProjectFile, binding: Schema.optionalKey(Binding) });
 const Evidence = Schema.Struct({
@@ -81,8 +82,11 @@ export const once = Effect.fnUntraced(function* (
     )
       return yield* trust();
   }
+  // This computer's own writer. It keeps what the computer trusts, before and after a project knows it.
+  const self = Sender.cases.computer.make({ key: p.key, actsFor: p.human });
+  const { runner } = yield* stamped(Context.make(Ledger, home.ledger), [self]);
   const save = (next: typeof Saved.Type) =>
-    home.ledger
+    runner
       .transaction((tx) => {
         if (tx.head(stream).revision !== revision) return Result.fail(storage());
         if (Equal.equals(next, saved)) return Result.void;

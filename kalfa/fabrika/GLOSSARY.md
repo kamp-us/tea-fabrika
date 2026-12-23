@@ -9,6 +9,14 @@ The proposed change and tests for one **change request**, written in one or more
 The builder and reviewer read the same plan, which can be prepared on its own.
 _Avoid_: quest (the ticket's whole way through the steps), spec (a ruling not built yet)
 
+**Part**:
+One numbered piece of a **Plan**, saved on its ticket. All parts in order are the plan.
+_Avoid_: chunk, page, section
+
+**Correction**:
+Text added after a plan's last **Part**. The later one counts.
+_Avoid_: edit, amendment, patch
+
 **Reservation**:
 The exclusive right of one job to hold a kind of work on a ticket until that job ends.
 _Avoid_: assignment, lease

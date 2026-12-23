@@ -11,13 +11,7 @@ import * as listener from "@kalfa/fabrika/listener";
 import type { GitHub } from "@kalfa/github";
 import { Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import {
-  EntryId,
-  LedgerMiddleware,
-  RemoteLedger,
-  Revision,
-  type StorageFailed,
-} from "@kalfa/ledger";
+import { RemoteLedger, Revision, type StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
@@ -39,6 +33,7 @@ import {
 import { gated, LARGEST, localHost, REPO } from "./Listener.test-support.ts";
 import { installListener } from "./Listener.ts";
 import type { buildPacks } from "./Packs.ts";
+import { livesOn } from "./Runner.test-support.ts";
 
 type Asked = typeof listener.read.input.Type;
 type JointAsked = typeof listener.readAll.input.Type;
@@ -343,7 +338,7 @@ export const scene = Effect.fnUntraced(function* (
 
     /** Starts the listener for the host's repository, by the line a person types. */
     const start = Effect.fnUntraced(
-      function* (catchUp: "1sec" | "2sec" | "10min") {
+      function* (catchUp: "1sec" | "2sec" | "10min", alias = "changes") {
         const typed: typeof pack =
           supervised === undefined
             ? pack
@@ -367,7 +362,8 @@ export const scene = Effect.fnUntraced(function* (
             REPO +
             " --min-watch-interval 0sec --catch-up-every " +
             catchUp +
-            " as changes",
+            " as " +
+            alias,
         );
         if (line._tag !== "accepted") return yield* Effect.die(line);
         const accepted = (yield* runner.find()).find(
@@ -446,6 +442,12 @@ export const scene = Effect.fnUntraced(function* (
     /** Waits until a watch shows when it is next read, which it does once its read has ended. */
     const due = (app: Started, watch: string) =>
       waiting(app, ({ shown }) => (shown?.[watch]?.due === undefined ? undefined : shown[watch]));
+    /** The same for many watches, seen in one look: each look replays the journal, so one wait per watch costs a replay per watch. */
+    const allDue = (app: Started, watches: ReadonlyArray<string>) =>
+      waiting(
+        app,
+        ({ shown }) => watches.every((watch) => shown?.[watch]?.due !== undefined) || undefined,
+      );
     /** Waits until an event of this name came. */
     const event = (app: Started, name: string) =>
       waiting(app, (now) => now.events.find((one) => one.name === name));
@@ -523,22 +525,7 @@ export const scene = Effect.fnUntraced(function* (
       return { sender: Sender.cases.command.make({ key: command.key, actsFor: human }), revoke };
     });
 
-    /** Closes the listener for good, by the fact the project host's own runner writes when it stops a process. */
-    const close = Effect.fnUntraced(function* ({ target: { name, id } }: Started) {
-      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-        Effect.provide(Identity.stamp),
-        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
-      );
-      yield* ledger.append(
-        ProcessLedger.streamOf(name),
-        EntryId.make("closing:" + id),
-        stamp({
-          type: "closing",
-          body: { _tag: "closing", process: name, id },
-          metadata: { writer: { _tag: "runner" } },
-        }),
-      );
-    });
+    const { close, fall, rise } = livesOn(ledger, senders);
 
     return {
       offers,
@@ -559,11 +546,17 @@ export const scene = Effect.fnUntraced(function* (
       answered,
       told,
       due,
+      allDue,
       event,
       journal,
       hand,
       handAll,
-      close,
+      /** Closes the listener for good, by the fact the project host's own runner writes when it stops a process. */
+      close: ({ target }: Started) => close(target),
+      /** Its last restart went wrong: no life of it runs, and it keeps its name. */
+      fall: ({ target }: Started) => fall(target),
+      /** The same process under a new pid, as an approved restart starts it. */
+      rise: ({ target }: Started) => rise(target),
     };
   });
   return { open, local, reads: host.reads, gate: host.gate, door, senders, device, file };

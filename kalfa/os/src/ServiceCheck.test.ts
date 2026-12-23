@@ -12,7 +12,7 @@ import { delivery, waitFor } from "./node.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { lab, line } from "./PromptBinding.test-support.ts";
 import { decisions, facts } from "./RoomFlow.test-support.ts";
-import { place, wire } from "./Routing.test-support.ts";
+import { pinOf, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { id, read } from "./Send.test-support.ts";
 import { activate, words } from "./ServiceCheck.test-support.ts";
@@ -217,9 +217,11 @@ it.effect.prop(
         source,
         choices: [{ room: "/packs/sample", name: "task", origin: { start: 0, end: 4 } }],
       };
-      const typed = calls.remote(link).prepare(id(), "/public", ask);
+      const pin = yield* pinOf(host, binding, "/public");
+      const typed = calls.remote(link).prepare(id(), "/public", ask, pin);
       const older = link.exchange({
         _tag: "prepare",
+        pin,
         keep: true,
         prompt: id(),
         path: "/public",

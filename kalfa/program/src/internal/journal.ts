@@ -93,6 +93,19 @@ export const openOn = (
       ),
   );
 
+/** Whether this open still owns its journal: read now, and false when the journal cannot be read. */
+export const isNewest = (opened: Opened): Effect.Effect<boolean> => {
+  const { journal, key, name, open, guard } = logOf(opened);
+  return Effect.tryPromise(() =>
+    guard(async () => {
+      const life = owned(journal, key, name, open);
+      const answer = await life.read(logKey(key), 0);
+      if (answer._tag !== "read") return refuse(answer);
+      life.check();
+    }),
+  ).pipe(Effect.isSuccess);
+};
+
 /** The text journal and the key an opened place holds. A place made by anything else is a defect. */
 export const logOf = (opened: Opened): Log => {
   if (opened instanceof Log) {

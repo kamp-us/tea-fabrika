@@ -9,6 +9,7 @@ import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
+import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -146,7 +147,7 @@ export const lab = Effect.fnUntraced(function* (
   const held = { room: false };
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
-    const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
+    const rooms = roomHost({ build: undefined, computer, programs, versions }, runner, top, raw);
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
     /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
@@ -169,7 +170,8 @@ export const lab = Effect.fnUntraced(function* (
     /** The same commands on a host that lacks the step of the script. */
     const lacking = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
-      canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
+      canStart: roomHost({ build: undefined, computer, programs: some, versions }, runner, top, raw)
+        .canStart,
     });
     const registry = yield* rooms
       .recover(p.sendFrom, p.scripts)
@@ -219,7 +221,12 @@ export const lab = Effect.fnUntraced(function* (
     script: ({ name }: { readonly name: string }) => Effect.succeed(plans.get(name)!.declaration),
     top: (name: string) => actors[name],
   });
-  const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
+  const host = (actors: Actors, by = live.p) =>
+    run(
+      Effect.flatMap(reader(ledger, f.project, f.computer, [f.guest]).open("/public"), ({ read }) =>
+        by.prepare(options(actors), "/public", read),
+      ),
+    );
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });

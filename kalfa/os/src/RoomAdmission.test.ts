@@ -14,7 +14,7 @@ import { laptop } from "./Project.test-support.ts";
 import { lab, line } from "./PromptBinding.test-support.ts";
 import { decisions, setupOwner } from "./RoomFlow.test-support.ts";
 import { roomHost } from "./RoomFlow.ts";
-import { wire } from "./Routing.test-support.ts";
+import { pinOf, wire } from "./Routing.test-support.ts";
 import { fingerprint } from "./RoutingLedger.ts";
 import { id, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -197,7 +197,11 @@ it.effect.prop(
       const f = yield* setupOwner(draw);
       const { rooms, runner } = yield* f.memory();
       const updated = roomHost(
-        { ...f.installed, versions: new Map([[f.program, version(900 + draw.word)]]) },
+        {
+          ...f.installed,
+          build: undefined,
+          versions: new Map([[f.program, version(900 + draw.word)]]),
+        },
         runner,
         f.root,
         Context.make(Ledger, f.ledger),
@@ -221,12 +225,18 @@ it.effect.prop(
         };
       });
       const before = yield* open(rooms);
-      yield* before.host.register(prepared);
+      const pin = yield* pinOf(before.host, yield* before.host.register(prepared), f.path);
       const link = yield* before.link();
       const choices = [{ room: "/bin", name: "ci", origin: { start: 0, end: 2 } }];
       const ask = Effect.fnUntraced(function* (source: string, key: string) {
         const line = { id: delivery(key), entry: "prompt" as const, source, choices };
-        const answer = yield* link.exchange({ _tag: "prepare", prompt: id(), path: f.path, line });
+        const answer = yield* link.exchange({
+          _tag: "prepare",
+          pin,
+          prompt: id(),
+          path: f.path,
+          line,
+        });
         return answer._tag === "prepared" ? answer.call : expect.fail(answer._tag);
       });
       const commit = (call: Effect.Success<ReturnType<typeof ask>>) =>

@@ -4,7 +4,7 @@ import { Equal, Result, Schema, SchemaAST } from "effect";
 import { checkCall, inspectCall, type Selected, unresolved } from "./Check.ts";
 import { type Field, type Step } from "./internal/fields.ts";
 import { fault, locate } from "./internal/location.ts";
-import { inspectPaths, type Paths } from "./internal/paths.ts";
+import { inspectPaths, type Options, type Paths } from "./internal/paths.ts";
 import { argsOf, described, sizeOf, weightOf } from "./internal/programs.ts";
 import { read } from "./internal/read.ts";
 import {
@@ -164,15 +164,19 @@ const asOwn = (need: Need): Need => {
   return age?._tag === "argument" ? { ...need, contract } : need;
 };
 
-/** Inspect the entire original file without starting any step or needing concrete argument values. */
-export const inspectScript = (file: ScriptFile) => inspectWithin(file, allWork());
+/**
+ * Inspect the entire original file without starting any step or needing concrete argument values. `options` name the processes its roles
+ * already have, and what is left of its caps.
+ */
+export const inspectScript = (file: ScriptFile, options?: Options) =>
+  inspectWithin(file, allWork(), options);
 
 /** The same, drawing on the work it is given. */
-export function inspectWithin(file: ScriptFile, work: Work) {
+export function inspectWithin(file: ScriptFile, work: Work, options?: Options) {
   const range = locate(file.handle)(0, file.source.length);
   return within(
     work,
-    () => inspectFile(file, range, work),
+    () => inspectFile(file, range, work, options),
     () => tooLarge(range),
   );
 }
@@ -180,7 +184,7 @@ export function inspectWithin(file: ScriptFile, work: Work) {
 // Reading one character takes about as long as three steps, and each line as many as these on top.
 const READ = 3;
 const LINE = 14;
-function inspectFile(file: ScriptFile, range: Range, work: Work) {
+function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Options) {
   return Result.gen(function* () {
     spend(work, READ * file.source.length);
     spend(work, LINE * file.source.split("\n").length);
@@ -355,6 +359,7 @@ function inspectFile(file: ScriptFile, range: Range, work: Work) {
         slots: slots.map(({ start }) => ({ ...programs.get(start.program.text)!, start })),
       },
       work,
+      options,
     );
     return {
       declaration,

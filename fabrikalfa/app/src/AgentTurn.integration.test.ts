@@ -14,7 +14,7 @@ import { AgentId, AgentName, Membership, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type ControlAuthority, PaidTurns, Tree, type TurnHosts } from "@kalfa/os";
+import { type ControlAuthority, Tree, type TurnHosts } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -51,7 +51,6 @@ const place = Process.Place.make("payer");
 const authority: ControlAuthority = {
   verify: () => Result.fail("denied"),
   policy: () => ({ project: "allow" }),
-  outside: PaidTurns.outside,
 };
 const Row = Schema.Struct({ _tag: Schema.String, reference: Schema.optional(Schema.String) });
 const Saved = Schema.Struct({ cost: Schema.Struct({ amount: Schema.Literal(0.5) }) });
@@ -120,6 +119,9 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     string,
     { worker: number; version: number; reference?: string; raise?: (id: string) => object }
   >();
+  type Request = Parameters<ReturnType<Node.PayingHost["turns"]>["ask"]>[0];
+  /** The saved request each turn was asked with, and its step. */
+  const requests = new Map<string, { request: Request; step: typeof Process.Id.Type }>();
   const origins = new Map<string, Parameters<Mac.Sessions["current"]>[0]>();
   const refused: unknown[] = [];
   const soon = <A>(what: string, look: Effect.Effect<A | undefined, unknown>) =>
@@ -164,7 +166,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
                 call: ({ commit, id }) =>
                   Effect.gen(function* () {
                     const order = orders.get(commit)!;
-                    const request: Parameters<ReturnType<Node.PayingHost["turns"]>["ask"]>[0] = [
+                    const request: Request = [
                       named,
                       version,
                       id,
@@ -174,6 +176,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
                     const { issue, send } = yield* Deferred.await(up);
                     const job = yield* ProcessLedger.Recipient;
                     order.reference ??= yield* issue(order.worker, String(job));
+                    if (job) requests.set(order.reference, { request, step: job });
                     yield* turns.ask(request, {
                       reference: order.reference,
                       agent: workers[order.worker]!.agent,
@@ -427,9 +430,14 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   const wait = (at: Life, reference: string, why: string) =>
     soon(
       "waits because " + why,
-      Effect.map(at.turns.status(reference), (now) =>
-        now?._tag === "wait" && now.why === why ? now : undefined,
-      ),
+      Effect.suspend(() => {
+        const { request, step } = requests.get(reference)!;
+        return Effect.provideService(
+          at.turns.status(request, reference),
+          ProcessLedger.Recipient,
+          step,
+        );
+      }).pipe(Effect.map((now) => (now?._tag === "wait" && now.why === why ? now : undefined))),
     );
   /** The harness has the prompt. */
   const prompted = (worker = 0) =>
@@ -493,6 +501,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     lose,
     refused,
     heldYes: () => heldYes,
+    caller,
   };
 });
 
@@ -563,7 +572,7 @@ it.live(
   60_000,
 );
 
-// Plants: leave `outside` out of the authority; start with the spent budget; let the raise change nothing.
+// Plants: leave `outside` out of what a project gets in node.ts; start with the spent budget; let the raise change nothing.
 it.live(
   "C2 a spent budget holds the next turn until its person raises it, and a stop shows the open turn",
   () =>
@@ -582,7 +591,10 @@ it.live(
           "$1.50 of $1 is spent. No further turn starts until member raises the budget, or someone stops the job.",
         );
         expect(w.sent()).toEqual([1]);
-        const { budget, mixed, missing, unpriced } = yield* at.turns.facts(job.target.id);
+        const { budget, mixed, missing, unpriced } = (yield* at.turns.facts(
+          [w.caller],
+          job.target.id,
+        ))!;
         yield* w.put(at, job, {
           worker: 0,
           version: 1,

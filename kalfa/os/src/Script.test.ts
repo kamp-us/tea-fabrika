@@ -3,6 +3,7 @@ import { Ledger, Position, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
 
 import { approvals, evidence } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
@@ -70,6 +71,7 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const dropped = yield* Queue.unbounded<Program.DeliveryId>();
   let cut = mode === "cut";
+  const ending = { trouble: mode === "trouble", met: 0 };
   const seen: string[] = [];
   const fixes = yield* Queue.unbounded<string>();
   const commits = yield* Queue.unbounded<string>();
@@ -91,6 +93,7 @@ const setup = Effect.fnUntraced(function* (
       inputs: {
         fix: ({ notes }) =>
           Effect.gen(function* () {
+            if (notes === "dies") return yield* Effect.die(new TypeError("boom"));
             seen.push(notes);
             yield* Queue.offer(fixes, notes);
             yield* Program.emit(edit, "pushed", { head: notes });
@@ -227,6 +230,13 @@ task --ticket $ticket as job
         cut = false;
         return Effect.asVoid(Queue.offer(dropped, action.local));
       },
+      verify: (metadata, room) =>
+        ending.trouble
+          ? Effect.andThen(
+              Effect.sync(() => void (ending.met += 1)),
+              Effect.die(new Error("trouble")),
+            )
+          : p.scripts.verify(metadata, room),
     }),
     Effect.provideService(Review, {
       contract: mode === "provider" ? { ...lookup } : lookup,
@@ -323,6 +333,8 @@ task --ticket $ticket as job
   return {
     ...f,
     resume,
+    ending,
+    fixes,
     kill,
     observe,
     dropped,
@@ -846,3 +858,73 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// S11. Plant: save no end for a step that dies, and neither script hears of it.
+for (const mode of ["active", "handled", "nested"])
+  it.effect.prop(
+    "S11 a step whose own code dies ends its script, one with a line for it and the scripts around it, " +
+      mode,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, mode);
+        const first = yield* f.child(f.writer);
+        const step = mode === "nested" ? Script.childName(first.id!, 0) : f.writer;
+        yield* f.child(step);
+        yield* f.child(mode === "nested" ? Script.childName(first.id!, 1) : f.checks);
+        yield* f.submit("go", { _tag: "repair", data: { notes: "dies" } });
+        const reason = { _tag: "defect", class: "TypeError" };
+        const names = mode === "nested" ? [step, f.writer, f.to.name] : [step, f.to.name];
+        for (const name of names)
+          yield* Effect.raceFirst(
+            f.released(name),
+            Effect.andThen(
+              Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), Effect.yieldNow), {
+                times: 300,
+              }),
+              Effect.die(new Error(name + " never ended")),
+            ),
+          );
+        const ends = yield* f.released(step);
+        expect(ends.map((row) => row.type)).toEqual(["starting", "started", "exited", "released"]);
+        expect(ends[2]!.body).toMatchObject({ reason });
+        const notices = yield* f.result(f.to.name, f.to.id);
+        expect(notices.events.at(-1)?.event).toEqual(
+          mode === "handled"
+            ? { _tag: "ending", name: "interrupted", data: { reason } }
+            : { _tag: "ended", reason },
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// S12. Plant: take the mark off the script runner, and the script ends for good.
+for (const at of ["first", "later", "wake"])
+  it.effect.prop(
+    "S12 trouble of the host in the script runner saves no end, and the script goes on at the next open, " +
+      at,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, at === "first" ? "trouble" : "active");
+        const input = { _tag: "repair", data: { notes: "c" + draw.word } };
+        if (at !== "first") {
+          yield* f.child(f.checks);
+          f.ending.trouble = true;
+          yield* f.submit("go", at === "later" ? input : wake);
+        }
+        while (f.ending.met === 0) yield* Effect.yieldNow;
+        yield* Effect.repeat(Effect.yieldNow, { times: 200 });
+        const stream = ProcessLedger.streamOf(f.to.name);
+        const ended = Effect.map(read(f.ledger, stream), (rows) =>
+          rows.filter((row) => row.type === "exited" || row.type === "released"),
+        );
+        expect(yield* ended).toEqual([]);
+        f.ending.trouble = false;
+        const again = yield* f.resume;
+        yield* f.observe(ProcessLedger.streamOf(f.writer), again.whereis(f.writer), Option.isSome);
+        if (at === "later") yield* Queue.take(f.fixes);
+        expect(yield* ended).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
