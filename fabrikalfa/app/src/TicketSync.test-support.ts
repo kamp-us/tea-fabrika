@@ -9,7 +9,18 @@ import * as Memory from "@kalfa/ledger/memory";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Duration, Effect, Exit, Fiber, Layer, Result, Schema, Scope, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { connectCriteria, proof, verified } from "./Criteria.test-support.ts";
@@ -230,6 +241,7 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
     readonly local?: Local;
   } = {}) {
     const scope = yield* Scope.fork(yield* Effect.scope);
+    const boardStarted = yield* Deferred.make<typeof Process.Id.Type>();
     const guard: ProcessLedger.InstallationGuard = {
       claim: () => Effect.die("unexpected child"),
       forJob: (owner, parked) => ({
@@ -252,7 +264,10 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
         const process = yield* ProcessLedger.Recipient;
         if (!process) return yield* Effect.die("no process");
         const name = others.get(process) ?? names[which];
-        const provider = provided ? board! : by;
+        // An open step runs again before this life starts its first `local`, so it waits for that one, and the project opens meanwhile.
+        const provider = provided
+          ? (board ?? (yield* Effect.andThen(ProcessLedger.parked, Deferred.await(boardStarted))))
+          : by;
         return yield* use({ project, computer, process, name, delivery, writer, provider });
       }).pipe(Effect.provideService(Ledger, wrap(store.ledger, which)), Effect.orDie);
     const registry = yield* ProcessLedger.recoverOn(store.ledger, {
@@ -302,7 +317,10 @@ export const bench = Effect.fnUntraced(function* (given?: Store) {
       if (name !== names[which]) others.set(started.id, name);
       return started.id;
     }, Effect.orDie);
-    if (provided) board = yield* start("board");
+    if (provided) {
+      board = yield* start("board");
+      yield* Deferred.succeed(boardStarted, board);
+    }
     yield* start("updates");
     yield* start("log");
     return {

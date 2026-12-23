@@ -136,11 +136,12 @@ const types = (b: Bench) => Effect.map(b.facts, (all) => all.map(({ _tag }) => _
 /** Where a life of the project ends, each time an update gets there for the first time. */
 const points = {
   "before the board's commit": "before",
+  "between the ticket and its receipt": "between",
   "after the board's commit": "commit",
   "after the saved answer": "answer",
   "before the event arrives": "event",
 } as const;
-// Plants: write the receipt in a second transaction; put the newest content on the board; save no receipt.
+// Plants: write without a transaction; write the receipt in a second transaction; put the newest content on the board; save no receipt.
 for (const [where, point] of Object.entries(points))
   it.effect.prop(
     `L1 a stop ${where} leaves one board ticket for each create, and one receipt for each update that is confirmed once`,
@@ -155,26 +156,47 @@ for (const [where, point] of Object.entries(points))
           const { id, ticket } = yield* b.change(move);
           contents.set(id, yield* b.api.brief(ticket));
         }
+        /** The updates whose planned stop happened. */
+        const stopped = new Set<string>();
+        const stops = (id: string) => !stopped.has(id) && !!stopped.add(id);
         let dead = false;
+        let applying = "";
+        const die = () => {
+          dead = true;
+          throw new Error("stopped");
+        };
         const writes = () => file.store.run("SELECT total_changes() AS n", [])[0]!["n"];
         const table = yield* file.open({
-          run: file.file.run,
+          run: (query, values) => {
+            if (point === "between" && query.startsWith("INSERT INTO receipts") && stops(applying))
+              die();
+            return file.file.run(query, values);
+          },
           transaction: (body) => {
-            if (dead) throw new Error("stopped");
+            if (dead) die();
             const before = writes();
             const answer = file.file.transaction(body);
-            dead = point === "commit" && writes() !== before;
-            if (dead) throw new Error("stopped");
+            if (point === "commit" && writes() !== before && stops(applying)) die();
             return answer;
           },
         });
-        const begun = new Set<string>();
-        const first = (id: string) => !begun.has(id) && !!begun.add(id);
+        /** What a stop between the two writes left on the board, beside what was there before. */
+        const left: (typeof empty | Effect.Success<typeof file.holds>)[][] = [];
         const board: Local["board"] = {
-          apply: (provider, update, ...rest) =>
-            point === "before" && first(update.id)
-              ? Effect.never
-              : table.apply(provider, update, ...rest),
+          apply: Effect.fnUntraced(function* (provider, update, ...rest) {
+            if (point === "before" && stops(update.id)) return yield* Effect.never;
+            applying = update.id;
+            const before = yield* file.holds;
+            return yield* table
+              .apply(provider, update, ...rest)
+              .pipe(
+                Effect.tapError(() =>
+                  Effect.map(file.holds, (after) =>
+                    point === "between" ? left.push([after, before]) : 0,
+                  ),
+                ),
+              );
+          }),
         };
         const open = Effect.suspend(() => {
           dead = false;
@@ -187,7 +209,14 @@ for (const [where, point] of Object.entries(points))
         while ((yield* types(b)).filter((tag) => tag === "confirmed").length < b.owed.length) {
           expect(idle, "a change was never confirmed").toBeLessThan(4);
           yield* tick;
-          if (yield* carry(app, ({ id }) => point === "event" && first(id))) {
+          for (const [after, before] of left) expect(after, "a stop left a part").toEqual(before);
+          if (point === "answer") {
+            const told = (yield* b.events("board")).map(({ data }) => Synced(data).update.id);
+            for (const { _tag, update } of yield* b.facts)
+              if (_tag === "answered" && !told.includes(String(update)))
+                stopped.add(String(update));
+          }
+          if (yield* carry(app, ({ id }) => point === "event" && stops(id))) {
             idle = 0;
             continue;
           }
@@ -196,6 +225,9 @@ for (const [where, point] of Object.entries(points))
           app = yield* open;
           if (idle++) yield* TestClock.adjust("70 seconds");
         }
+        expect([...stopped].toSorted(), "a planned stop never happened").toEqual(
+          b.owed.map(({ id }) => id).toSorted(),
+        );
         const { tickets, receipts } = yield* file.holds;
         const provider = app.board;
         const creates = b.owed.filter(({ kind }) => kind === "create");
@@ -304,6 +336,32 @@ it.effect(
       expect(yield* failures(b)).toEqual([{ update, why: denied }]);
       expect(yield* file.holds).toEqual(empty);
       expect(yield* b.facts).toEqual(facts);
+    }).pipe(Effect.scoped),
+);
+
+// Plants: put the project's ticket number in the address; leave the bench's `pending_updates` without a provider.
+it.effect(
+  "L1 scenario: the first ticket of this board is `board/1`, also when an earlier provider holds the project's first ticket",
+  () =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      const file = yield* boardFile;
+      const first = yield* b.open({ by: replacement });
+      yield* b.file();
+      yield* tick;
+      const [update] = yield* b.sent;
+      yield* b.apply(first, update!, replacement);
+      yield* tick;
+      yield* first.close;
+      const app = yield* b.open({ local: { board: yield* file.open(), mayPublish: always } });
+      const owed = yield* b.file();
+      expect(owed.ticket).toBe(2);
+      const carry = arrows(b);
+      // The first pending event went to the earlier provider.
+      yield* carry(app, () => true);
+      yield* settle(app, carry);
+      const link = { provider: app.board, id: owed.id, address: "board/1" };
+      expect(yield* b.standing(owed.id)).toMatchObject({ _tag: "confirmed", receipt: { link } });
     }).pipe(Effect.scoped),
 );
 
