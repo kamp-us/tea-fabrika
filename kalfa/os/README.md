@@ -257,7 +257,7 @@ A laptop on an older `kalfa` reads the second line for a missing host too. Updat
 The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
 
 1. On a Mac where the container service never ran, run `container system start` once and answer its question. For a data folder of your own, add `--app-root '<your folder>'` and name that folder as "The data folder" below says. Then build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md). Keep that image: a second build of the same file gives another digest, and then `kalfa.toml` needs the new one. For the same reason each project computer has a digest of its own.
-2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which every process of the project checks at its start. If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
+2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which the build host and the queue process check at their start. The project will too, once it can put a change in the queue ([4307](https://github.com/kamp-us/tea-fabrika/issues/4307)). If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
 
    ```toml
    [ci.local]
@@ -284,7 +284,7 @@ The jobs of `ci` run in a process of their own, the build host. It starts and st
 
 3. Run `kalfa project configure` again with the new file, as above. A setup from before this version has no record of its approval that the build host can read, so it needs this once too, also when nothing changed.
 4. Bring the code with the `git push` that `serve` prints.
-5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. Either may start first. A check that is asked for with no build host waits, and runs once when the host is there.
+5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. The project also starts without the build host: a check that is asked for then waits, and runs once when the host is there. To merge here too, start the queue process between the two, as [Merge the queue](#merge-the-queue) says.
 
 6. Ask for a check at a prompt in a room where you may start jobs, with the full id of a commit that the project's Git repository has. The room shows the result once.
 
@@ -338,13 +338,13 @@ Start the three in this order, each once the one before says `ready`:
 2. `kalfa project serve queue`
 3. `kalfa project serve`
 
-| Line of the queue process                            | What it means                                                                                                                                          |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `waiting`, the queue waits for the build host        | The build host has never run for this project. Start it. The queue process then goes on by itself                                                      |
-| `waiting`, the queue hit an error and will try again | Another process holds a file, or Git did not answer. It says each new error once and goes on by itself                                                 |
-| `waiting`, a commit is not in the repository         | A build ran for a commit that the project's Git repository does not have, so it gets no checks. Nothing else waits for it                              |
-| `ready`, role `queue process`                        | The file's merge rules are in place, and it copies and merges                                                                                          |
-| `refused`                                            | It ended, and the reason says what to do: a row is missing or wrong, the build host runs an older file, or another queue process runs for this project |
+| Line of the queue process                            | What it means                                                                                                                                                                |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`, the queue waits for the build host        | The build host has never run for this project. Start it. The queue process then goes on by itself                                                                            |
+| `waiting`, the queue hit an error and will try again | Another process holds a file, or Git did not answer. It says each new error once and goes on by itself. If it does not go on, a file is damaged, or a newer `kalfa` saved it |
+| `waiting`, a commit is not in the repository         | A build ran for a commit that the project's Git repository does not have, so it gets no checks. Nothing else waits for it                                                    |
+| `ready`, role `queue process`                        | The file's merge rules are in place, and it copies and merges                                                                                                                |
+| `refused`                                            | It ended, and the reason says what to do: a row is missing or wrong, the build host runs an older file, or another queue process runs for this project                       |
 
 Type `stop` to stop it. Nothing is lost: the next start copies what it missed, and a merge that was cut is finished once.
 

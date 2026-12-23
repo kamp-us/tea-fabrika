@@ -201,7 +201,7 @@ export const checkCommands = Effect.fnUntraced(function* (
   );
   if (names.length > 0)
     return yield* refuse(
-      `The build host does not run the commands in ${file}: ${names.join(", ")} ${names.length > 1 ? "differ" : "differs"}. Restart the build host.`,
+      `The build host does not run the commands in the project's kalfa.toml: ${names.join(", ")} ${names.length > 1 ? "differ" : "differs"}. Restart the build host.`,
     );
 });
 
