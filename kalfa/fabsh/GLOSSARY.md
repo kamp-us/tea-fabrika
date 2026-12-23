@@ -122,8 +122,9 @@ _Avoid_: member, which is who joined a room (Rooms); subject, which holds a rela
 
 **Name**:
 A label people type for an **actor** in a **flow** or at the top. A **room** scopes no actor names. A **step** may
-leave out `as`, starting an unnamed **process** that `@` cannot reach. A direct send or **edge** looks up the name
-once, when the **line** is read, and keeps the process's **id**.
+leave out `as`, starting an unnamed **process** that `@` cannot reach. A name means a step of the flow first, then the
+asker's own agent, then a name at the top. A direct send, an **edge** or an argument looks up the name once, when the
+**line** is read, and keeps the process's **id**.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:

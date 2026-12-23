@@ -60,6 +60,7 @@ const Recorded = Schema.Struct({
 const brief = Schema.Struct({
   ticket: Positive,
   revision: Positive,
+  author: Person,
   title: Id,
   titleVersion: Positive,
   body: Schema.String,

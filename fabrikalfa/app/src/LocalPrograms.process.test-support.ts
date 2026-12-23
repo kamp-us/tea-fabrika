@@ -6,6 +6,7 @@ import { NodeServices } from "@effect/platform-node";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import * as reader from "@kalfa/fabrika/work/read_change_request";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -61,6 +62,11 @@ const reviewed = assemble("fabrika", [
   { path: "changerequest.fab.ts", version, load: Effect.succeed({ ...changerequest, version }) },
   { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
   { path: "deliver.fab.ts", version, load: Effect.succeed({ ...deliver, version }) },
+  {
+    path: "work/read_change_request.fab.ts",
+    version,
+    load: Effect.succeed({ ...reader, version }),
+  },
 ]);
 const saved = Schema.fromJsonString(Target);
 

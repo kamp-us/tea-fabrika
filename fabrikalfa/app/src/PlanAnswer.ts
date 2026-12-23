@@ -4,7 +4,7 @@ import { Schema } from "effect";
 
 /** The longest plan in bytes, the longest part in characters, and the most choices and files of one answer. */
 const usual = { bytes: 80_000, part: 60_000, choices: 5, files: 100 };
-type Limits = typeof usual;
+export type Limits = typeof usual;
 // Both are shown in the room, on one line each.
 const QUESTION = 300;
 const MEANING = 100;
@@ -190,4 +190,49 @@ export function readAnswer(answer: string, limits: Limits = usual): Answer {
   return bytes(text) + longest > limits.bytes
     ? { _tag: "long" }
     : { _tag: "question", ...asked, text, files };
+}
+
+/** Goes into what a plan was made with. Raise it when `answerRules` asks for something else, so that older plans are made again. */
+export const answerVersion = "1";
+/** The rules of the answer, for the planner's prompt. They are printed from what `readAnswer` checks. */
+export function answerRules(limits: Limits = usual) {
+  const n = (value: number) => value.toLocaleString("en-US");
+  const files = `${FILES}\n\n- src/help.ts\n- ${NEW} src/support.ts\n`;
+  return `Your last message is the plan itself, in Markdown. Do not put the message in a code block.
+
+~~~markdown
+${PLAN}
+
+The plan, in any Markdown.
+
+${files}~~~
+
+If one choice belongs to a person, and only then, put one question before the plan:
+
+~~~markdown
+${ASK}
+Where does Help go?
+
+${CHOICE} support
+Our own page at /support.
+
+${THEN}
+What the plan does for this pick.
+
+${CHOICE} outside
+The chat provider's page.
+
+${PLAN}
+
+The rest, the same for each pick.
+
+${files}~~~
+
+- Write \`${PLAN}\` once, and \`${ASK}\` at most once.
+- The question is one line of at most ${n(QUESTION)} characters. A choice says what it means in one line of at most ${n(MEANING)}.
+- Give 2 to ${n(limits.choices)} choices. A name is one short word of letters, digits, \`-\` and \`_\`, and starts with a letter.
+- \`${THEN}\` holds what the plan does for that pick. A pick without it needs another paid turn.
+- End with \`${FILES}\`: every file whose content the plan depends on, at most ${n(limits.files)}. One path a line, from the root of the repository, each once. Write \`${NEW}\` before a file that the plan creates. Put nothing else after this heading.
+- The plan, its list and the longest \`${THEN}\` have at most ${n(limits.bytes)} bytes together.
+`;
 }

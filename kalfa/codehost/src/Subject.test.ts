@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Result, Schema } from "effect";
 
-import { failureWord, hostErrors, SEED, withMost } from "./CodeHost.test-support.ts";
+import { between, failureWord, hostErrors, SEED, withMost } from "./CodeHost.test-support.ts";
 import type { ReadError } from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { ChangeRequest, ChangeRequests, Check, CodeHost, Read, Review, Subject } from "./index.ts";
@@ -404,5 +404,35 @@ it.effect.prop(
       ).toEqual(Option.some([check(name, state)]));
     }).pipe(Effect.provide(hostAndWorld(world.seed, localSettings(withMost(1000)))));
   },
+  run,
+);
+
+// SJ3 (V1 of ticket 3842). A listener gives an answer of at most 198,000 bytes and never cuts one, and other programs write summaries of up to
+// 65,535 characters. Plant: encode the check set as the read gave it.
+it.effect.prop(
+  "SJ3 the summaries on a commit's checks, whoever wrote them, are in the read and never in a subject's answer, so no summary makes a watch's answer too large",
+  { scene: reviewCheckScene, count: between(1, 6), size: between(1, 65_535) },
+  ({ scene, count, size }) =>
+    Effect.gen(function* () {
+      const plain = Array.from({ length: count }, (_, n) => ({
+        name: `${n} ${scene.marker}`,
+        state: STATES[n % STATES.length]!,
+      }));
+      const summary = "\n".repeat(size);
+      for (const each of plain)
+        yield* update((host) =>
+          MemoryHost.setCheck(
+            host,
+            scene.repository,
+            scene.head,
+            Schema.decodeUnknownSync(Check.Check)({ ...each, summary }),
+          ),
+        );
+      const { checks } = yield* get(Read.Read.checks(scene.repository, scene.head));
+      expect(checks.map((each) => each.summary === summary)).toEqual(plain.map(() => true));
+      expect(
+        yield* Subject.read({ _tag: "checks", repository: scene.repository, commit: scene.head }),
+      ).toEqual({ checks: plain });
+    }).pipe(Effect.provide(MemoryHost.layer(holdReviewCheckSeed(scene.seed), withMost(10)))),
   run,
 );

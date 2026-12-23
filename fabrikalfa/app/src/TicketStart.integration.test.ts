@@ -2,8 +2,8 @@
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer } from "effect";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
+import { Effect, FileSystem } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -11,14 +11,12 @@ import type * as Start from "./TicketStart.test-support.ts";
 
 const load = createRequire(import.meta.url);
 const { scene }: typeof Start = load("./TicketStart.test-support.ts");
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 

@@ -352,6 +352,19 @@ const reads = (raw: Repository.Raw, commit: CommitId, path: Path, text: string) 
       never
     >
   >();
+  expectTypeOf<Repository.Repository["Service"]["readFiles"]>().toEqualTypeOf<
+    (
+      commit: CommitId,
+      paths: ReadonlyArray<Path>,
+    ) => Effect.Effect<
+      ReadonlyMap<Path, Uint8Array>,
+      Repository.NoSuchCommit | Repository.NotAFile | Repository.FileTooLarge | Fails,
+      never
+    >
+  >();
+  expectTypeOf<Repository.Raw["readFiles"]>().toEqualTypeOf<
+    Repository.Repository["Service"]["readFiles"]
+  >();
   expectTypeOf<Repository.Raw["readFile"]>().toEqualTypeOf<
     Repository.Repository["Service"]["readFile"]
   >();
@@ -429,6 +442,28 @@ const commitEdits = () => {
       | Repository.NulInMessage
       | Repository.TooLargeToWrite
       | Repository.NoSuchTree
+      | Fails,
+      Repository.Repository
+    >
+  >();
+};
+
+// Plant (T10, ticket 4446): leave `NeedsMode` out of `readEdit`'s errors; let `readEdit` not need `Repository`; swap the two commits for a pair.
+const commitReads = () => {
+  expectTypeOf<Parameters<typeof CommitEdit.readEdit>[0]>().toEqualTypeOf<{
+    readonly before: CommitId;
+    readonly commit: CommitId;
+  }>();
+  expectTypeOf<ReturnType<typeof CommitEdit.readEdit>>().toEqualTypeOf<
+    Effect.Effect<
+      Repository.Edit,
+      | CommitEdit.NeedsMode
+      | Repository.NoSuchCommit
+      | Repository.NotUtf8
+      | Repository.NotAFile
+      | Repository.TooMany
+      | Repository.DiffTooLarge
+      | Repository.FileTooLarge
       | Fails,
       Repository.Repository
     >
@@ -561,6 +596,7 @@ it("type: each call has the answer and errors the plan gives, and each layer the
   expectTypeOf(reads).toBeFunction();
   expectTypeOf(edits).toBeFunction();
   expectTypeOf(commitEdits).toBeFunction();
+  expectTypeOf(commitReads).toBeFunction();
   expectTypeOf(layers).toBeFunction();
   expectTypeOf(layersWithDigest).toBeFunction();
   expectTypeOf(writes).toBeFunction();

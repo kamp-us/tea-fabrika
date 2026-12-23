@@ -19,7 +19,8 @@ export const ControlRequest = Schema.Struct({
 export type ControlRequest = typeof ControlRequest.Type;
 
 export const PauseTarget = Schema.Struct({
-  name: Process.Name,
+  /** What a person typed: the name of a step in its room, or of a process. A step can have a name that no process can. */
+  name: Schema.NonEmptyString,
   to: Schema.Struct({ name: Process.Name, id: Process.Id, room: RoomId, computer: Process.Place }),
 });
 const pauseFields = { ...PauseTarget.fields, local: Program.DeliveryId };

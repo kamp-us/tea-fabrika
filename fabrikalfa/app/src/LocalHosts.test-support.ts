@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { Build } from "@kalfa/ci";
-import { HostAccount, RepositoryPath } from "@kalfa/codehost";
+import { RepositoryPath } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, FileSystem, Layer, Schedule, Schema, type Scope } from "effect";
@@ -30,7 +30,36 @@ poll-interval = "20 millis"
 [codehost.rules.main]
 qualified = [12]
 needs = []
+[codehost.accounts]
+project = { id = 9, name = "robot" }
+people = [
+  { id = 12, name = "ada", member = "human:ada" },
+  { id = 13, name = "bea", member = "human:bea" },
+]
 `;
+
+/**
+ * Puts a `git` first on this process's `PATH`, which each process it starts gets too. It says it is `version`, refuses `--merge-base` as a Git before
+ * 2.40 does, and is the real one for all else. The `PATH` is put back when the scope ends.
+ */
+export const olderGit = Effect.fnUntraced(function* (version: string) {
+  const bin = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const script = `#!/bin/sh
+for word in "$@"; do
+  case "$word" in --merge-base*) echo "error: unknown option" >&2; exit 129 ;; esac
+  last=$word
+done
+if [ "$last" = version ]; then echo "git version ${version}"; exit 0; fi
+exec "${real}" "$@"
+`;
+  writeFileSync(bin + "/git", script, { mode: 0o755 });
+  const path = process.env["PATH"];
+  yield* Effect.acquireRelease(
+    Effect.sync(() => void (process.env["PATH"] = bin + ":" + path)),
+    () => Effect.sync(() => void (process.env["PATH"] = path)),
+  );
+});
 
 /** A bare repository whose `main` holds one commit, and the project's file. */
 export const scene = Effect.gen(function* () {
@@ -61,7 +90,6 @@ export const scene = Effect.gen(function* () {
     builds: root + "/builds.db",
     changes: root + "/changes.db",
     repository,
-    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), name: "bot" }),
   });
   /** Another project, whose files lie in the same folder as this one's. */
   const beside = (text: string) => {

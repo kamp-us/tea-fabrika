@@ -582,7 +582,7 @@ export const Write = Object.freeze({
  *
  * The adapter is held only here, so a writer taken from one layer writes only to that layer's host, wherever it runs. No entry point exports this, so a program writes only through the writers its context holds. The writer is frozen when made, so no program re-points its `write` for the code after it.
  *
- * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text, check name or file content is ever an attribute.
+ * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text, check name, check summary or file content is ever an attribute.
  *
  * @category constructors
  */

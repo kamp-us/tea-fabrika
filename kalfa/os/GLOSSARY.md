@@ -79,6 +79,10 @@ _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person'
 The packs and the hosts they need, given to a project as one value.
 _Avoid_: registry, plugin list, catalog
 
+**Project hosts**:
+The hosts that answer some of a project's programs, with the admissions on what those hosts save.
+_Avoid_: plugin, provider (Tracker's), installer
+
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
@@ -241,6 +245,7 @@ _Avoid_: edit, post, manage
 
 **Use**:
 The **access** to send an input to a process that carries the **room**, or to the agent whose settings room it is.
+Every member has it in `/etc` and `/packs`, where it reaches what the start file runs and brings no start of a job and no control of one.
 _Avoid_: execute, run, invoke
 
 **Owner**:

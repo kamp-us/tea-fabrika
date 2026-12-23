@@ -23,8 +23,9 @@ it.effect.prop(
           if (Result.isFailure(result)) expect(result.failure.reason).toBe("denied");
         }
       });
-      for (const system of ["bin", "packs", "private", "proc", "etc", "users"])
-        yield* matrix(system, 1);
+      for (const system of ["bin", "private", "proc", "users"]) yield* matrix(system, 1);
+      // The project's own rooms: every member reads and uses them, and writes neither.
+      for (const own of ["packs", "etc"]) yield* matrix(own, 5);
       yield* matrix("public", 7);
       yield* add("public", room, name, "own");
       yield* setup(room);
