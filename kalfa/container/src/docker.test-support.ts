@@ -121,6 +121,10 @@ switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : 
       // What Apple's machine of 256M allows, about. Docker's own number is another on each computer, and may be none.
       "--ulimit",
       "nproc=1500:1500",
+      // Docker lets a container use as much swap again, where the computer has any. Then a memory is never full.
+      ...args.flatMap((arg, at) =>
+        arg === "--memory" ? ["--memory-swap", args[at + 1] ?? ""] : [],
+      ),
       ...args
         .slice(1)
         .map((arg, at) =>
