@@ -12,7 +12,7 @@ import * as esbuild from "esbuild";
 
 import * as config from "./fixtures/config.fab.ts";
 import * as worker from "./fixtures/sample/worker.fab.ts";
-import type { ProjectHost } from "./node.ts";
+import type { PayingHost, ProjectHost } from "./node.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import type { PackRefused } from "./Pack.ts";
 import type { TurnHosts } from "./PaidTurns.ts";
@@ -22,6 +22,7 @@ import {
   prepare,
   type ProjectHosts,
   type ProjectPrograms,
+  ProjectRefused,
 } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
 
@@ -84,10 +85,12 @@ it("L11 H1 type: a project's packs, their hosts and the rules on what those save
   expect([bare, lone, named, loose]).toHaveLength(4);
 });
 
-it("type: an installer reaches the paid turns of its project, and one that asks for less still fits", () => {
+it("T0 type: a host in the list has the project's paid turns and cannot name a budget, and one that asks for less still fits", () => {
   type Install = ProjectHosts<string>["install"];
   const paying: Install = (_place, host) => {
-    expectTypeOf(host.turns).toBeCallableWith({} as TurnHosts);
+    expectTypeOf(host.turns).not.toBeFunction();
+    expectTypeOf(host.turns).toExtend<ReturnType<PayingHost["turns"]>>();
+    expectTypeOf(host.turns.own.admit).toBeFunction();
     return Effect.succeed(Context.empty());
   };
   const plain: Install = (_place: string, _host: ProjectHost) => Effect.succeed(Context.empty());
@@ -243,6 +246,73 @@ it.effect.prop(
   depth,
 );
 
+/** The project's host, as far as the list reads it. It makes a new value each time it is asked for turns. */
+const payingHost = (key = true) => {
+  const made: TurnHosts[] = [];
+  const turns = (hosts: TurnHosts) => {
+    made.push(hosts);
+    return { own: key ? { admit: () => Effect.void } : undefined };
+  };
+  // SAFETY: the list reads nothing else of it.
+  return { made, host: { turns } as unknown as PayingHost };
+};
+
+// Plants: make the turns for each host; ask the project after the first host; go on without a key.
+it.effect.prop(
+  "T0 property: the project is asked once about its turns, before any host, and every host gets the same ones",
+  {
+    count: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 }))),
+    how: Arbitrary.schema(Schema.Literals(["answers", "is silent", "refuses", "has no key"])),
+    reason: Arbitrary.schema(Schema.NonEmptyString),
+  },
+  ({ count, how, reason }) =>
+    Effect.gen(function* () {
+      const said: TurnHosts = {
+        budget: () => Result.succeed(1),
+        current: () => Result.fail("unread"),
+      };
+      const order: unknown[] = [];
+      const given: unknown[] = [];
+      const hosts = Array.from({ length: count }, (_, at): ProjectHosts<string> => ({
+        admissions: [],
+        install: (_place, host) =>
+          Effect.sync(() => {
+            order.push(at);
+            given.push(host.turns);
+            return Context.empty();
+          }),
+      }));
+      const turns = (place: string) =>
+        Effect.suspend(() => {
+          order.push(place);
+          return how === "refuses"
+            ? Effect.fail(new ProjectRefused({ reason }))
+            : Effect.succeed(said);
+        });
+      const { made, host } = payingHost(how !== "has no key");
+      const { install } = yield* prepare(
+        { packs: [], hosts, ...(how === "is silent" ? {} : { turns }) },
+        limits,
+      );
+      const answer = yield* Effect.result(install("here", host));
+      const asked = how === "is silent" ? [] : ["here"];
+      if (how === "refuses" || how === "has no key") {
+        expect(answer).toMatchObject({
+          failure: { _tag: "ProjectRefused", reason: how === "refuses" ? reason : lines.noKey },
+        });
+        expect(order).toEqual(asked);
+        return;
+      }
+      expect(Result.isSuccess(answer)).toBe(true);
+      expect(order).toEqual([...asked, ...hosts.keys()]);
+      expect(made).toHaveLength(1);
+      if (how === "answers") expect(made[0]).toBe(said);
+      expect(given).toHaveLength(count);
+      expect(new Set(given).size).toBe(Math.min(count, 1));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // The value of a service is its host's own number, so a lost or a replaced one shows.
 it.effect.prop(
   "H2 property: the project has the services of all its hosts, and two hosts with the same one are refused",
@@ -266,7 +336,7 @@ it.effect.prop(
           }),
       }));
       const { install } = yield* prepare({ packs: [], hosts }, limits);
-      const answer = yield* Effect.result(install("here", {} as Parameters<typeof install>[1]));
+      const answer = yield* Effect.result(install("here", payingHost().host));
       const all = services.flat();
       if (new Set(all).size < all.length)
         expect(answer).toMatchObject({

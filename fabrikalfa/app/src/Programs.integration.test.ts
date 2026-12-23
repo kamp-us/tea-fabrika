@@ -1,4 +1,4 @@
-// Ticket 4204: this project's own kalfa, built with the Fabrika pack and copied away, starts the pack's real `ci` over a
+// Tickets 4204 and 4349: this project's own kalfa, built with the Fabrika pack and copied away, starts the pack's real `ci` over a
 // real Git folder and the project's own config, and finds the same processes again after a kill. Fixed: it is one path through one installation. The
 // refusals and a second project are in kalfa/os, ProjectComputer.integration.test.ts.
 import { spawn, spawnSync } from "node:child_process";
@@ -128,7 +128,16 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
     const stopped = await early.next();
     expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
     expect(await early.ended).toBe(1);
-    const jobs = access + "[ci.jobs]\nlint = { counts = true }\n";
+    const turns = access + "[ci.jobs]\nlint = { counts = true }\n[turns]\nbudget = ";
+    // What a job may spend on paid turns comes from the project's own file too.
+    await configure(turns + '"much"\n');
+    const unpaid = open(home, "project serve invitation.json answer.json members.json");
+    expect(await unpaid.next()).toEqual({
+      state: "refused",
+      reason: expect.stringMatching(/turns\.budget is not a valid value/u),
+    });
+    expect(await unpaid.ended).toBe(1);
+    const jobs = turns + "20\n";
     // C5 of 4371 with this project's own settings: a broken one stops the open, and says where it is.
     const broken = jobs + '[delivery]\nreview-max-age = "soon"\n';
     await configure(broken);
