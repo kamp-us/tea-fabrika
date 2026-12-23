@@ -131,7 +131,8 @@ it("W3: a pull request that reaches @kalfa/os runs its integration tests and the
 it("W4: @kalfa/os's two test tasks prepare the installed versions, then run the same command, and every plain test file name is in exactly one of them", () => {
   // A file's part must follow from its name alone. Turbo's hash leaves out the base a run compares with, so the two
   // parts can come from runs that selected different files. Vitest's `--shard` cuts the selected list: a file could
-  // be in part two of one run and part one of the other, and never run. Plant: change A-N in one of the two patterns;
+  // be in part two of one run and part one of the other, and never run. The letter is the one
+  // that made the two halves even by the file times of 23 December (ticket 4722). Plant: change it in one of the two patterns;
   // or drop what comes before `vitest`, which works out the installed versions outside every law's own time (ticket
   // 4476); or drop `transit` from one half in kalfa/os/turbo.json, so its hash leaves out the packages it uses.
   const { scripts }: { scripts: Record<string, string> } = JSON.parse(
