@@ -70,6 +70,8 @@ const turnRows = {
     ticket: Positive,
     job: Process.Id,
     outcome: Schema.TaggedUnion({
+      /** The ticket's plan already fit, so no turn was bought. The program can send the request again, and that buys none either. */
+      ready: {},
       plan: { text: Words, files: Files },
       question: {
         question: Question.fields.question,

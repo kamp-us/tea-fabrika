@@ -144,6 +144,8 @@ class Ended extends Schema.TaggedError<Ended>()("Ended", {
   why: work.prepared.success.fields.outcome.cases.blocked.fields.why,
 }) {}
 const end = (why: Why) => new Ended({ why });
+/** What a person is told of a failure that will not pass. */
+const finalOf = (reason: "invalid" | "denied") => (reason === "denied" ? "denied" : "unverified");
 /** Nobody can say yet. The host looks again. */
 const later = (cause: string) => Effect.fail(unavailable(cause));
 /** What `savePlan` answers when it wrote nothing more, in the words a person reads. */
@@ -243,6 +245,18 @@ export const plannerHost = Effect.fnUntraced(function* (
       if (!read || !today || !sameBrief(read, today)) return yield* Result.fail(end("changed"));
       return today;
     });
+  /** Fails unless this sender may use and write both the ticket's room and the job's own. */
+  const mayWrite = (tx: Transaction, from: From, ticket: number) =>
+    Result.gen(function* () {
+      const door = yield* SendDoor.bound(from.project, from.computer, from.senders)(tx);
+      const room = (yield* todayOf(tx, from, ticket))?.room ?? from.room;
+      for (const one of new Set([room, from.room]))
+        for (const action of ["use", "write"] as const) yield* door.gate.check(one, action);
+    }).pipe(
+      Result.mapError((cause) =>
+        cause.reason === "unavailable" ? unavailable(cause) : end("denied"),
+      ),
+    );
 
   /** What the project's planner reads today for this ticket, in this job. */
   const readsFor = Effect.fnUntraced(function* (from: From, job: Job, ticket: number) {
@@ -314,9 +328,12 @@ export const plannerHost = Effect.fnUntraced(function* (
         Effect.catchTags({
           NotAFile: ({ holds }) => Effect.succeed({ _tag: "other", holds } as const),
           FileTooLarge: () => Effect.succeed({ _tag: "other", holds: "large" } as const),
+          // Git answered that the repository lost the commit. Another look cannot help, and the turn is paid.
+          NoSuchCommit: () => Effect.succeed({ _tag: "gone" } as const),
         }),
         Effect.mapError(unavailable),
       );
+      if (held._tag === "gone") return { _tag: "unknown", why: "unreadable" };
       if ((held._tag === "nothing") !== isNew) return { _tag: "unknown", why: "mismatch" };
       files.push({ path, held });
     }
@@ -352,18 +369,7 @@ export const plannerHost = Effect.fnUntraced(function* (
     if (found._tag === "ready")
       return { _tag: "ready", brief: found.brief, plan: found.plan } as const;
     // The plan is recorded with the asker's own rights, so nobody pays for one that they may not record.
-    yield* step((tx) =>
-      Result.gen(function* () {
-        const door = yield* SendDoor.bound(project, from.computer, from.senders)(tx);
-        const room = (yield* todayOf(tx, from, ticket))?.room ?? from.room;
-        for (const action of ["use", "write"] as const) yield* door.gate.check(room, action);
-        yield* door.gate.check(from.room, "write");
-      }).pipe(
-        Result.mapError((cause) =>
-          cause.reason === "unavailable" ? unavailable(cause) : end("denied"),
-        ),
-      ),
-    );
+    yield* step((tx) => mayWrite(tx, from, ticket));
     const { agent, origin } = yield* planners.find(args.by, job);
     const session = {
       start: origin.start,
@@ -464,6 +470,18 @@ export const plannerHost = Effect.fnUntraced(function* (
     return { ...answer, files };
   });
 
+  /** The ticket's plan as it is recorded now, for what these reads say. */
+  const recorded = Effect.fnUntraced(function* (from: From, ticket: number, reads: Reads) {
+    const today = yield* step((tx) => todayOf(tx, from, ticket));
+    if (!today) return yield* end("denied");
+    const found = yield* compare(from, today.brief, reads);
+    if (found._tag === "ready")
+      return { _tag: "ready", brief: found.brief, plan: found.plan } as const;
+    if (found._tag === "unavailable") return yield* later("the plan check");
+    return yield* end(
+      found._tag === "stale" ? "changed" : found._tag === "wait" ? found.reason : "unverified",
+    );
+  });
   /** Saves the plan, with this asker's rights, for as long as the job holds the ticket. It is ready only once it is read back whole. */
   const publish = Effect.fnUntraced(function* (
     asked: Asked,
@@ -503,15 +521,7 @@ export const plannerHost = Effect.fnUntraced(function* (
       Effect.mapError((error) => stopped ?? error),
     );
     if (saved._tag === "rejected") return yield* end(unsaved.get(saved.why) ?? "unverified");
-    const today = yield* step((tx) => todayOf(tx, from, ticket));
-    if (!today) return yield* end("denied");
-    const found = yield* compare(from, today.brief, reads);
-    if (found._tag === "ready")
-      return { _tag: "ready", brief: found.brief, plan: found.plan } as const;
-    if (found._tag === "unavailable") return yield* later("the plan check");
-    return yield* end(
-      found._tag === "stale" ? "changed" : found._tag === "wait" ? found.reason : "unverified",
-    );
+    return yield* recorded(from, ticket, reads);
   });
   /** A refused write says only `denied`. Whoever lost access is told once they may hear it, and the plan is saved then. */
   const checked = <A, E, R>(id: Program.DeliveryId, use: Effect.Effect<A, E, R>) =>
@@ -520,7 +530,7 @@ export const plannerHost = Effect.fnUntraced(function* (
         if (!Schema.is(TicketFailure)(error) || error.reason === "unavailable")
           return yield* Effect.fail(error);
         if ((yield* desk.asker(id))._tag !== "Live") return yield* later("access");
-        return yield* end(error.reason === "denied" ? "denied" : "unverified");
+        return yield* end(finalOf(error.reason));
       }),
     );
 
@@ -567,9 +577,8 @@ export const plannerHost = Effect.fnUntraced(function* (
         }),
         Effect.catchTag("Ended", ({ why }) => Effect.succeed({ _tag: "ended", why } as const)),
       );
-      if (bought._tag === "ready") return bought;
-      if (bought._tag === "ended") answered = yield* keep(bought);
-      else asked = bought;
+      if (bought._tag === "asked") asked = bought;
+      else answered = yield* keep(bought._tag === "ready" ? { _tag: "ready" } : bought);
     }
     if (!answered && asked) {
       const { reference, agent, session } = asked;
@@ -602,10 +611,19 @@ export const plannerHost = Effect.fnUntraced(function* (
     const { outcome } = answered;
     if (outcome._tag === "ended") return { _tag: "blocked", why: outcome.why } as const;
     if (outcome._tag === "question") return shown(outcome);
-    if (!asked) return yield* later("a plan without its turn");
     if (!isLive) return undefined;
-    return yield* checked(id, publish(asked, from, outcome)).pipe(
-      Effect.catchTag("Ended", ({ why }) => Effect.succeed({ _tag: "blocked", why } as const)),
+    const { ticket, job } = answered;
+    const plan =
+      outcome._tag === "ready"
+        ? Effect.flatMap(readsFor(from, job, ticket), ({ reads }) => recorded(from, ticket, reads))
+        : asked
+          ? publish(asked, from, outcome)
+          : later("a plan without its turn");
+    return yield* checked(id, plan).pipe(
+      Effect.catchTags({
+        NoBrief: () => Effect.succeed({ _tag: "blocked", why: "start" } as const),
+        Ended: ({ why }) => Effect.succeed({ _tag: "blocked", why } as const),
+      }),
     );
   });
 
@@ -676,9 +694,13 @@ export const plannerHost = Effect.fnUntraced(function* (
       const { reads } = yield* readsFor(from, yield* jobOf(id, message), brief.ticket);
       return yield* compare(from, brief, reads);
     }).pipe(
-      Effect.catchTag("NoBrief", () =>
-        Effect.succeed({ _tag: "wait", reason: "unverified" } as const),
-      ),
+      Effect.catchTags({
+        NoBrief: () => Effect.succeed({ _tag: "wait", reason: "unverified" } as const),
+        TicketFailure: (error) =>
+          error.reason === "unavailable"
+            ? Effect.fail(error)
+            : Effect.succeed({ _tag: "wait", reason: finalOf(error.reason) } as const),
+      }),
       patient,
     );
 
@@ -687,8 +709,7 @@ export const plannerHost = Effect.fnUntraced(function* (
       const asker = yield* desk.asker(id);
       if (asker._tag === "Gone") return again;
       const { from, message } = asker;
-      if (asker._tag === "Lost" || !isAnswer(message) || message.data.choice !== choice)
-        return yield* end("denied");
+      if (!isAnswer(message) || message.data.choice !== choice) return yield* end("denied");
       const { project } = from;
       const job = yield* jobOf(id, message);
       const rows = yield* step((tx) => turns.all(tx, project));
@@ -701,6 +722,8 @@ export const plannerHost = Effect.fnUntraced(function* (
       const offered = outcome.choices.some((one) => one.name === choice);
       const saved = yield* step((tx) =>
         Result.gen(function* () {
+          // Someone may have lost the room, or may only read it. Then nothing of theirs is kept.
+          yield* mayWrite(tx, from, asked.ticket);
           yield* same(tx, from, asked.ticket, asked.revision);
           yield* holds(tx, from, job, asked.ticket, asked.reservation.version);
           const first = (yield* turns.all(tx, project)).chosen.get(original);
