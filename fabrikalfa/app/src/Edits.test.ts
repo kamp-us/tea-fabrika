@@ -717,6 +717,152 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const settle = TestClock.adjust("1 second").pipe(Effect.repeat({ times: 15 }));
+/** The same laws, and other words in the file they are for. */
+const iced: Left = { commits: [laws, { ...build, changes: { "src/tea.ts": "iced" } }] };
+const tagsOf = (rows: readonly { readonly _tag: string; readonly request?: string }[]) =>
+  rows.map(({ _tag, request }) => `${_tag} ${request}`);
+// Plants: start a write beside one that has no end; look for an earlier one only before the turn is asked for.
+it.effect(
+  "E7 two writes of one job take turns in its worktree, and each edit holds its own turn's commits",
+  () =>
+    Effect.gen(function* () {
+      for (const how of ["one after the other", "at once"] as const) {
+        const world = yield* building;
+        const { step: by } = yield* world.job(20);
+        const ask = yield* world.open();
+        const write = (id: string) =>
+          Effect.flatMap(ask({ kind: "write", id, by, data: world.data }), Effect.forkChild);
+        world.script.outcome = "running";
+        const one = yield* write("w1");
+        if (how === "one after the other") yield* settle;
+        const two = yield* write("w2");
+        yield* settle;
+        expect(world.paid, how).toHaveLength(1);
+        const [first, ...none] = tagsOf(yield* world.rows);
+        expect(none, how).toEqual([]);
+        world.script.left = iced;
+        const [turn] = [...world.turns.values()].filter(({ sent }) => sent);
+        turn!.outcome = { how: "ended", reason: "end_turn" };
+        world.script.outcome = { how: "ended", reason: "end_turn" };
+        const edits = yield* Effect.map(
+          inTime(Effect.all([Fiber.join(one), Fiber.join(two)])),
+          (all) => all as unknown as readonly { readonly edit: Edit }[],
+        );
+        const order = first === "asked w1" ? ["w1", "w2"] : ["w2", "w1"];
+        expect(tagsOf(yield* world.rows).slice(1), how).toEqual([
+          `accepted ${order[0]}`,
+          `asked ${order[1]}`,
+          `accepted ${order[1]}`,
+        ]);
+        expect(world.paid, how).toHaveLength(2);
+        expect(world.together(), how).toBe(0);
+        expect(new Set(edits.map(({ edit }) => edit.tree)).size, how).toBe(2);
+        expect((yield* world.refs).map(({ commit }) => commit).toSorted(), how).toEqual(
+          edits.map(({ edit }) => edit.commits.at(-1)!.commit).toSorted(),
+        );
+      }
+    }).pipe(Effect.scoped),
+);
+
+/** Where an earlier write of the job stood when its process ended for good, how it ends then, and the turns that are paid for in all. */
+const LEFT_AT = {
+  "before the ask": ["stuck", 1],
+  "before the send": ["stuck", 1],
+  "while its turn runs": ["accepted", 2],
+  "after its turn ended": ["accepted", 2],
+} as const;
+// Plants: wait for a write whose process is gone; ask to pay for its turn again; end it as refused without a look at its turn.
+for (const [when, [end, turns]] of Object.entries(LEFT_AT))
+  it.effect(
+    "E7 a later write ends an earlier one whose process is gone, and then takes its own turn: " +
+      when,
+    () =>
+      Effect.gen(function* () {
+        const world = yield* building;
+        const { step: by } = yield* world.job(20);
+        const write = Effect.fnUntraced(function* (id: string) {
+          const ask = yield* world.open();
+          return yield* yield* ask({ kind: "write", id, by, data: world.data });
+        }, Effect.scoped);
+        world.script.outcome = "running";
+        if (end === "stuck") {
+          const whole = yield* building;
+          const { step } = yield* whole.job(20);
+          whole.goOn();
+          const ask = yield* whole.open();
+          yield* yield* ask({ kind: "write", id: "w1", by: step, data: whole.data });
+          const port = when === "before the ask" ? "ask" : "send";
+          const hit = yield* world.stopAt(whole.calls.indexOf(port) + 1, "before");
+          yield* Effect.raceFirst(Effect.asVoid(write("w1")), hit);
+          world.goOn();
+        } else {
+          const first = yield* Effect.forkChild(write("w1"));
+          yield* settle;
+          yield* Fiber.interrupt(first);
+          expect(world.paid).toHaveLength(1);
+        }
+        const over = () => {
+          for (const turn of world.turns.values())
+            if (turn.sent) turn.outcome ??= { how: "ended", reason: "end_turn" };
+        };
+        if (when === "after its turn ended") over();
+        world.script.ended.add("w1");
+        world.script.left = iced;
+        const second = yield* Effect.forkChild(write("w2"));
+        yield* settle;
+        if (when === "while its turn runs") {
+          expect(tagsOf(yield* world.rows)).toEqual(["asked w1"]);
+          expect(world.paid).toHaveLength(1);
+        }
+        world.script.outcome = { how: "ended", reason: "end_turn" };
+        over();
+        expect(yield* inTime(Fiber.join(second))).toMatchObject({ _tag: "edited" });
+        expect(tagsOf(yield* world.rows)).toEqual([
+          "asked w1",
+          `${end} w1`,
+          "asked w2",
+          "accepted w2",
+        ]);
+        expect(world.paid).toHaveLength(turns);
+        expect(world.together()).toBe(0);
+        expect(world.answers.map(({ id }) => id)).toEqual(["w2"]);
+        expect(yield* world.refs).toHaveLength(turns);
+      }).pipe(Effect.scoped),
+  );
+
+// Plant: let two of them end one write.
+it.effect(
+  "E7 a write whose process ends while its turn runs is ended once, though a later one asks for its end too",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const { step: by } = yield* world.job(20);
+      const ask = yield* world.open();
+      world.script.outcome = "running";
+      void (yield* ask({ kind: "write", id: "w1", by, data: world.data }));
+      yield* settle;
+      world.script.ended.add("w1");
+      const second = yield* Effect.forkChild(
+        yield* ask({ kind: "write", id: "w2", by, data: world.data }),
+      );
+      yield* settle;
+      expect(world.paid).toHaveLength(1);
+      world.script.left = iced;
+      world.script.outcome = { how: "ended", reason: "end_turn" };
+      for (const turn of world.turns.values()) turn.outcome = { how: "ended", reason: "end_turn" };
+      expect(yield* inTime(Fiber.join(second))).toMatchObject({ _tag: "edited" });
+      expect(tagsOf(yield* world.rows)).toEqual([
+        "asked w1",
+        "accepted w1",
+        "asked w2",
+        "accepted w2",
+      ]);
+      expect(world.calls.filter((name) => name === "ref")).toHaveLength(2);
+      expect(world.calls.filter((name) => name === "home")).toHaveLength(2);
+    }).pipe(Effect.scoped),
+);
+
 // Plant: accept the second edit without a look at the whole line.
 it.effect(
   "E7 a second write of a job stands on the same commit as its first and leaves the first one's commits kept",

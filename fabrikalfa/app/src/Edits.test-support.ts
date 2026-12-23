@@ -235,6 +235,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** What each request was answered, once it is. */
   const told = new Map<string, Deferred.Deferred<Schema.Json>>();
   const paid: string[] = [];
+  /** How many turns were sent while another one of the same job had no end. The two would work in one worktree. */
+  let together = 0;
   /** Each private request, with the session and the commit that were saved for it by then. */
   const issued: { readonly kind: string; readonly job?: string; readonly commit?: string }[] = [];
   /** The outermost job, which the project alone knows. The job that holds the ticket is a part of it. */
@@ -255,6 +257,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     /** What the project's branch host says next, when it is not where the branch is. */
     head: undefined as "down" | "gone" | CommitId | undefined,
     asker: "Live" as "Live" | "Lost" | "Held",
+    /** The requests whose own process has ended for good. */
+    ended: new Set<string>(),
   };
   const write = Effect.fnUntraced(function* (
     parents: readonly CommitId[],
@@ -344,7 +348,9 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
               reason: new StorageFailed({ cause: Redacted.make(MARK) }),
             });
           }
-          if (!turn.asked) {
+          // The project says no to a turn it was never asked for, and to one whose asker has ended.
+          const asked = turn.asked as { readonly request: readonly string[] } | undefined;
+          if (!asked || script.ended.has(asked.request[2]!)) {
             turn.sent = true;
             turn.outcome = { how: "refused" };
             return;
@@ -352,6 +358,14 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
           if (real) yield* loud(real.open(turn.origin, files, db.ledger, port));
           turn.sent = true;
           paid.push(reference);
+          for (const other of turns.values())
+            if (
+              other !== turn &&
+              other.sent &&
+              !other.outcome &&
+              other.origin.work.job === turn.origin.work.job
+            )
+              together++;
           yield* loud(
             real ? real.work(turn.origin) : Effect.orDie(leave(turn.origin, script.left)),
           );
@@ -507,6 +521,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     transaction: (step) => port("ledger", db.ledger.transaction(step)),
   };
   const messages = new Map<string, Schema.Json>();
+  /** The step that took each message in. */
+  const steps = new Map<string, typeof Process.Id.Type>();
   const answers: { readonly id: string; readonly answer: Schema.Json }[] = [];
   const uses: string[] = [];
   /** The id of a request's one use of its tool. A new life is handed the same one. */
@@ -554,8 +570,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       },
       jobOf: () => Effect.succeed(outer),
       asker: () => (id) =>
-        Effect.sync(() => {
-          const message = messages.get(id)!;
+        Effect.gen(function* () {
+          const message = messages.get(id);
+          // A process is only told of the messages it took itself.
+          const by = yield* ProcessLedger.Recipient;
+          if (!message || by !== steps.get(id) || script.ended.has(id)) return Asker.Gone();
           return script.asker === "Held" ? Asker.Held() : Asker[script.asker]({ message });
         }),
       bind: (_name, _version, id) =>
@@ -596,6 +615,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       const delivery = Program.DeliveryId.make(id);
       const token = { tool: kind === "write" ? "edit.write" : "verify.check", id: useOf(id) };
       messages.set(id, (toJson[kind] as (input: unknown) => Schema.Json)({ _tag: kind, data }));
+      steps.set(id, by.id);
       if (!told.has(id)) told.set(id, yield* Deferred.make<Schema.Json>());
       yield* (
         kind === "write"
@@ -682,6 +702,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     answers,
     calls,
     rows,
+    together: () => together,
     refs: git.readRefs(Ref.RefName.make("refs/kalfa")),
     showParent: (to: string) => void (parentShown = to),
     /** Ends the next life at its `at`th call. */
