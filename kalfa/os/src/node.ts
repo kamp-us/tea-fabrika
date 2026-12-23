@@ -38,6 +38,7 @@ import { command, project } from "./InstalledBindings.ts";
 import { ownerOf } from "./JobOwner.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
+import { mentionRules, type MentionStates, mentionTurns, type Place } from "./MentionTurns.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { mismatch } from "./Pack.ts";
@@ -221,6 +222,30 @@ export interface AgentHost {
   };
   readonly services: Context.Context<Process | Journal | Supervisor>;
 }
+type On = <A, E>(run: Effect.Effect<A, E, Ledger>) => Effect.Effect<A, E>;
+const ownTurns = (
+  scope: Parameters<typeof mentionTurns>[0],
+  { sender, place }: { readonly sender: typeof Sender.cases.command.Type; readonly place: Place },
+  {
+    admit,
+    changed,
+    record,
+  }: Pick<ReturnType<typeof PaidTurns.make>, "admit" | "changed" | "record">,
+  on: On,
+) => {
+  const { ask, words, answer } = mentionTurns(scope, sender, place);
+  return {
+    admit: (ask: unknown) => on(admit(sender, ask)),
+    changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
+    record: (report: unknown) => on(record(sender, report)),
+    /** The turns that mentions ask for, as `mentionTurns` says. */
+    mentions: {
+      ask: (mention: unknown) => on(ask(mention)),
+      words: (ask: unknown) => on(words(ask)),
+      answer: (reference: string, said: unknown) => on(answer(reference, said)),
+    },
+  };
+};
 /** Paid turns on the runner's Ledger. `ask`, `raise` and `status` name a saved request, and its people are looked up here.
  * `sender` is the one command key a project was opened with. */
 const payments =
@@ -228,18 +253,20 @@ const payments =
     runner: Ledger["Service"],
     computer: typeof Computer.Type,
     root: typeof Process.Id.Type,
-    sender: typeof Sender.cases.command.Type | undefined,
+    /** The project's own computer and its posts. */
+    home: { readonly sender: typeof Sender.cases.command.Type; readonly place: Place } | undefined,
+    opened: (turns: ReturnType<typeof PaidTurns.make>) => void,
   ) =>
   (hosts: TurnHosts) => {
-    const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
-      {
-        project: computer.project,
-        computer: computer.place,
-        root,
-        ...(sender ? { own: sender.key } : {}),
-      },
-      hosts,
-    );
+    const scope = {
+      project: computer.project,
+      computer: computer.place,
+      root,
+      ...(home ? { own: home.sender.key } : {}),
+    };
+    const turns = PaidTurns.make(scope, hosts, home && mentionRules(home.place));
+    opened(turns);
+    const { ask, raise, admit, status, record, changed, facts } = turns;
     const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
       Effect.provideService(run, Ledger, runner);
     const asked =
@@ -268,11 +295,7 @@ const payments =
       facts: (...args: Parameters<typeof facts>) => on(facts(...args)),
       /** The project's own computer, for the agents summoned on it. Nothing when the project was not opened with one command
        * key. The installer never says who asks. */
-      own: sender && {
-        admit: (ask: unknown) => on(admit(sender, ask)),
-        changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
-        record: (report: unknown) => on(record(sender, report)),
-      },
+      own: home && ownTurns(scope, home, { admit, changed, record }, on),
     };
   };
 
@@ -562,6 +585,9 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const content = Computer.guards.project(computer)
     ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
     : undefined;
+  // The installer says what a turn may cost only once it is there, and a room is read before that too.
+  let paid: ReturnType<typeof PaidTurns.make> | undefined;
+  const states: MentionStates = (...step) => paid?.states(...step) ?? (() => undefined);
   const posts = content
     ? (shell: Fabsh) =>
         projectPosts(
@@ -573,6 +599,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           shell,
           rooms,
           limited.messageBytes,
+          undefined,
+          states,
         ).client
     : undefined;
   const {
@@ -614,6 +642,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           host: build,
           ...(authority ? { authority } : {}),
           options: shell(options.shell),
+          states,
         },
         content,
       )
@@ -630,7 +659,22 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       runner,
       computer,
       root,
-      Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
+      content && isAlone(senders)
+        ? {
+            sender: senders[0],
+            place: {
+              project: computer.project,
+              root,
+              content,
+              limit: limited.messageBytes,
+              as: (agent) =>
+                Effect.map(Effect.scoped(stamped(raw, [agent], build)), ({ runner }) => runner),
+            },
+          }
+        : undefined,
+      (turns) => {
+        paid = turns;
+      },
     ),
     opened,
     jobOf: jobs(runner, computer, root),

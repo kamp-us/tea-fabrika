@@ -65,7 +65,11 @@ export const agentTurns = <E>(
   {
     opened,
     turns: { own },
-  }: Pick<ListedHost, "opened"> & { readonly turns: Pick<ListedHost["turns"], "own"> },
+  }: Pick<ListedHost, "opened"> & {
+    readonly turns: {
+      readonly own: Pick<ListedHost["turns"]["own"], "admit" | "changed" | "record">;
+    };
+  },
   failed: (cause: TurnRefused) => E,
 ) => ({
   admit: (ask: unknown) => Effect.andThen(opened, Effect.mapError(own.admit(ask), failed)),

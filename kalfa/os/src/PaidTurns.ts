@@ -2,7 +2,7 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { type KeyId, type ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, type Revision, type Transaction } from "@kalfa/ledger";
+import { EntryId, Ledger, type Prefix, type Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -10,11 +10,13 @@ import { type Array, Clock, Effect, Equal, Option, Redacted, Result, Schema } fr
 
 import { barred, standing } from "./BranchWrites.ts";
 import { ownerOf } from "./JobOwner.ts";
+import type { MentionRules, MentionStates } from "./MentionTurns.ts";
 import { pauses, waiting } from "./Pause.ts";
+import type { MentionTurn } from "./RoutingLedger.ts";
 import { strict, stream as tree } from "./TreeLedger.ts";
 import {
   Ask,
-  Asked,
+  type Asked,
   type Book,
   book,
   Budget,
@@ -23,6 +25,9 @@ import {
   type Evidence,
   facts,
   gateOf,
+  JobAsked,
+  jobOf,
+  type MentionAsked,
   micros,
   open,
   outside,
@@ -41,16 +46,16 @@ export class TurnRefused extends Schema.TaggedError<TurnRefused>()("TurnRefused"
   reason: Schema.Literals(["invalid", "denied", "changed", "ended", "unavailable"]),
   cause: Schema.optional(Hidden.Cause),
 }) {}
-const refused = (reason: TurnRefused["reason"], cause?: unknown) =>
+export const refused = (reason: TurnRefused["reason"], cause?: unknown) =>
   new TurnRefused({ reason, ...(cause === undefined ? {} : { cause: Redacted.make(cause) }) });
-const unavailable = (cause: unknown) =>
+export const unavailable = (cause: unknown) =>
   Schema.is(TurnRefused)(cause) ? cause : refused("unavailable", cause);
 
 /** What only the app can read, on the same draft as the decision. */
 export interface TurnHosts {
   readonly current: (
     tx: Transaction,
-    asked: Asked,
+    asked: JobAsked,
   ) => Result.Result<
     {
       /** Who holds the work now. Null when it is free. */
@@ -123,7 +128,7 @@ const dollars = (amount: number) =>
 const digits = (amount: number) => (String(amount).split(".")[1] ?? "").length;
 function lineOf(
   why: Held,
-  asked: Asked,
+  asked: JobAsked,
   { known, missing }: Pick<Evidence["spend"], "known" | "missing">,
   amount: number | undefined,
   /** How many of the missing nobody looked at yet. */
@@ -164,28 +169,106 @@ function lineOf(
   }
 }
 
+/** Who says what a turn is for, what it may cost, and what its post is. */
+interface Sources {
+  readonly hosts: TurnHosts;
+  readonly rules: MentionRules | undefined;
+}
+/** What a waiting mention says to its agent's step. The line under the post says it in words of its own. */
+const mentionLine = (why: Held) => {
+  switch (why) {
+    case "restarting":
+      return "The agent is restarting. This message waits and costs nothing.";
+    case "paused":
+      return "The agent is paused. This message waits until someone resumes it.";
+    case "person":
+    case "running":
+    case "unknown":
+      return "It answers your earlier message first.";
+    case "currency":
+    case "unset":
+    case "spent":
+    case "missing":
+      return "This room's budget for it is used up.";
+  }
+};
+/** What the work of a turn is now, and why it may not go on. */
+interface Subject {
+  readonly evidence: Pick<Evidence, "reservation" | "about" | "posts">;
+  readonly why: typeof Why.Type | undefined;
+}
+const jobSubject = (tx: Transaction, hosts: TurnHosts, asked: JobAsked) =>
+  Result.gen(function* () {
+    const { reservation, about, same } = yield* hosts.current(tx, asked);
+    const { holder, version } = reservation ?? {};
+    let why: Subject["why"];
+    if (holder !== asked.job || version !== asked.reservation) why = "lost";
+    else if (!same) why = "changed";
+    else {
+      const stopped = yield* barred(tx, { ...asked, senders: [asked.agent, ...asked.senders] });
+      if (Option.isSome(stopped)) why = "access";
+    }
+    return { evidence: { reservation, about }, why };
+  });
+const mentionSubject = (
+  tx: Transaction,
+  prefix: Prefix | undefined,
+  rules: MentionRules | undefined,
+  asked: MentionAsked,
+) =>
+  Result.gen(function* () {
+    if (!rules) return yield* Result.fail(new Error("this project keeps no posts"));
+    const why = yield* rules.barred(tx, prefix, asked);
+    const posts = tx.head("os/rooms/" + asked.room).revision;
+    return { evidence: { reservation: null, about: null, posts }, why };
+  });
+/** Whether an unfinished turn holds this one. A mention waits for its own session alone, so no one turn stops a whole room. */
+const holds = (other: Asked, asked: Asked) =>
+  asked._tag === "mention"
+    ? other._tag === "mention" && other.session === asked.session
+    : other._tag === "job" && (other.budget.key === asked.budget.key || other.work === asked.work);
+
+/** Where the step that asked works: a mentioned agent does in its own room, wherever the post is. */
+const homeOf = (asked: Asked) => (asked._tag === "job" ? asked.room : asked.step.room);
+const lifeOf = (tx: Transaction, asked: Asked) => {
+  const { step, computer } = asked;
+  const { name, id, program, version } = step;
+  return standing(tx, {
+    name,
+    id,
+    entry: { name: program, version },
+    room: homeOf(asked),
+    computer,
+  });
+};
+
 /** Every fact is read before any is judged, so a no keeps the same evidence as a yes. */
-function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"], turn: Turn) {
+function look(
+  tx: Transaction,
+  prefix: Prefix | undefined,
+  scope: Scope,
+  { hosts, rules }: Sources,
+  all: Book["all"],
+  turn: Turn,
+) {
   const { asked } = turn;
   const { step, budget } = asked;
   return Result.gen(function* () {
-    const facts = yield* hosts.current(tx, asked);
+    const subject: Subject = yield* asked._tag === "job"
+      ? jobSubject(tx, hosts, asked)
+      : mentionSubject(tx, prefix, rules, asked);
     const saved = yield* budgetOf(tx, budget.key);
     const first = saved ? undefined : yield* hosts.budget(tx, asked.project, asked.room);
     const amount = saved?.amount ?? (first || undefined);
     const looked = saved?.row.position ?? 0;
     const { mixed, unpriced, ...spent } = spend(all.values(), budget.key, looked);
     const running = [...all.values()].filter(
-      (other) =>
-        other !== turn &&
-        open(other) &&
-        (other.asked.budget.key === budget.key || other.asked.work === asked.work),
+      (other) => other !== turn && open(other) && holds(other.asked, asked),
     );
     const head = (name: string) => tx.head(name).revision;
     const evidence: Evidence = {
       registration: head(ProcessLedger.streamOf(step.name)),
-      reservation: facts.reservation,
-      about: facts.about,
+      ...subject.evidence,
       members: head(Identity.STREAM),
       tree: head(tree),
       grants: head(Permissions.STREAM),
@@ -199,27 +282,17 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
     // A final no stays. New work needs a new request.
     if (turn.no) return no(turn.no);
     if (turn.end || turn.unknown || turn.costs > 0) return no("over");
-    const life = yield* standing(tx, {
-      name: step.name,
-      id: step.id,
-      entry: { name: step.program, version: step.version },
-      room: asked.room,
-      computer: asked.computer,
-    });
+    const life = yield* lifeOf(tx, asked);
     if (life === "gone") return no("ended");
     const pause = waiting(tx, step, asked, scope.root);
     if (pause === false) return no("ended");
-    if (facts.reservation?.holder !== asked.job || facts.reservation.version !== asked.reservation)
-      return no("lost");
-    if (!facts.same) return no("changed");
-    const stopped = yield* barred(tx, { ...asked, senders: [asked.agent, ...asked.senders] });
-    if (stopped._tag === "Some") return no("access");
+    if (subject.why) return no(subject.why);
     const why: Held | undefined =
       life === "held"
         ? "restarting"
         : pause !== undefined
           ? "paused"
-          : asked.senders.some((sender) => sender.actsFor !== asked.person)
+          : asked._tag === "job" && asked.senders.some((sender) => sender.actsFor !== asked.person)
             ? "person"
             : running.length
               ? running.some((other) => other.unknown && !other.end)
@@ -241,14 +314,19 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
         _tag: "wait",
         after: { pauses: evidence.pauses, turns: evidence.turns, budgets: head(budgets) },
         why,
-        line: lineOf(
-          why,
-          asked,
-          spent,
-          amount,
-          unpriced.count,
-          !running.some((other) => other.unknown && !other.end && other.asked.job === asked.job),
-        ),
+        line:
+          asked._tag === "mention"
+            ? mentionLine(why)
+            : lineOf(
+                why,
+                asked,
+                spent,
+                amount,
+                unpriced.count,
+                !running.some(
+                  (other) => other.unknown && !other.end && jobOf(other.asked) === asked.job,
+                ),
+              ),
       } as const,
     };
   });
@@ -256,39 +334,44 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
 
 /** A turn is asked for and reported by a computer of its payer, or by the project's own for an agent without a key: such an
  * agent was summoned there and runs there. An agent never asks. */
-const runs = (
+export const runs = (
   { own }: Scope,
   owner: Sender,
   { payer, agent }: Asked,
 ): owner is Exclude<Sender, { readonly _tag: "agent" }> =>
   !Sender.guards.agent(owner) &&
   (owner.actsFor === payer || (owner.key === own && agent.key === undefined));
-const tiedTo = ({ tied }: Book, turn: Turn, id: string) =>
+export const tiedTo = ({ tied }: Book, turn: Turn, id: string) =>
   (turn.turn ?? id) === id && (tied.get(id) ?? turn.asked.reference) === turn.asked.reference;
 
-const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, input: unknown) =>
+export const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, input: unknown) =>
   Result.mapError(Schema.decodeUnknownResult(schema)(structuredClone(input), strict), (cause) =>
     refused("invalid", cause),
   );
 
-function make(scope: Scope, hosts: TurnHosts) {
-  /** A step that throws keeps none of its rows, and answers nothing. */
-  const step = <A>(run: (tx: Transaction, at: number) => Result.Result<A, unknown>) =>
-    Effect.gen(function* () {
-      const at = yield* Clock.currentTimeMillis;
-      const ledger = yield* Ledger;
-      const { value } = yield* ledger.transaction((tx) => ({
-        value: Result.getOrThrow(run(tx, at)),
-      }));
-      return value;
-    }).pipe(
-      Effect.mapError(unavailable),
-      Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
-      // A turn's ids and people belong in the project's rows, not in a trace.
-      Effect.withTracerEnabled(false),
-    );
-  const put = (tx: Transaction, name: string, id: EntryId, body: Schema.JsonObject) =>
-    Result.map(tx.append(name, id, { type: String(body._tag ?? "budget"), body }), () => undefined);
+/** A step that throws keeps none of its rows, and answers nothing. */
+export const step = <A>(
+  run: (tx: Transaction, at: number, prefix: Prefix | undefined) => Result.Result<A, unknown>,
+) =>
+  Effect.gen(function* () {
+    const at = yield* Clock.currentTimeMillis;
+    const ledger = yield* Ledger;
+    const { value } = yield* ledger.transaction((tx, prefix) => ({
+      value: Result.getOrThrow(run(tx, at, prefix)),
+    }));
+    return value;
+  }).pipe(
+    Effect.mapError(unavailable),
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+    // A turn's ids and people belong in the project's rows, not in a trace.
+    Effect.withTracerEnabled(false),
+  );
+export const put = (tx: Transaction, name: string, id: EntryId, body: Schema.JsonObject) =>
+  Result.map(tx.append(name, id, { type: String(body._tag ?? "budget"), body }), () => undefined);
+
+/** `rules` reads the posts that name an agent. Without it no mention gets a turn. */
+function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
+  const sources: Sources = { hosts, rules };
   const known = (tx: Transaction, reference: string) =>
     Result.gen(function* () {
       const read = yield* book(tx);
@@ -306,7 +389,7 @@ function make(scope: Scope, hosts: TurnHosts) {
           return yield* Result.fail(refused("denied"));
         const { job, person } = ownerOf(tx, scope, binding);
         const payer = request.agent.actsFor;
-        const asked = Asked.make({
+        const asked = JobAsked.make({
           _tag: "job",
           ...request,
           project: scope.project,
@@ -325,7 +408,7 @@ function make(scope: Scope, hosts: TurnHosts) {
           return Equal.equals(prior.asked, asked)
             ? undefined
             : yield* Result.fail(refused("changed"));
-        yield* put(tx, turns, EntryId.make(request.reference), Schema.encodeSync(Asked)(asked));
+        yield* put(tx, turns, EntryId.make(request.reference), Schema.encodeSync(JobAsked)(asked));
         return undefined;
       }),
     );
@@ -334,7 +417,7 @@ function make(scope: Scope, hosts: TurnHosts) {
   /** May this attempt start? The same attempt always gets the same final answer. */
   const admit = Effect.fnUntraced(function* (owner: Sender, input: unknown) {
     const asking = yield* Effect.fromResult(decode(Ask, input));
-    return yield* step((tx, at): Result.Result<Decision, unknown> =>
+    return yield* step((tx, at, prefix): Result.Result<Decision, unknown> =>
       Result.gen(function* () {
         const { reference, turn: id, attempt } = asking;
         const found = yield* known(tx, reference);
@@ -355,7 +438,7 @@ function make(scope: Scope, hosts: TurnHosts) {
           return prior._tag === "yes" ? { _tag: "yes" } : { _tag: "no", why: prior.why };
         }
         if (!tiedTo(read, turn, id)) return other;
-        const { evidence, answer } = yield* look(tx, scope, hosts, read.all, turn);
+        const { evidence, answer } = yield* look(tx, prefix, scope, sources, read.all, turn);
         if (answer._tag === "wait") return answer;
         const by = answer._tag === "yes" ? { computer: owner.key } : {};
         yield* put(tx, turns, EntryId.make(attempt), { ...asking, ...answer, ...by, evidence, at });
@@ -372,13 +455,16 @@ function make(scope: Scope, hosts: TurnHosts) {
    * lost or running, and the project cannot tell which. So it also says what the turn would hear if it was asked for again.
    * Someone who may not read the room hears nothing, as for a turn that does not exist. */
   const status = ({ room, senders }: Pick<Binding, "room" | "senders">, reference: string) =>
-    step((tx): Result.Result<Status | undefined, unknown> =>
+    step((tx, _at, prefix): Result.Result<Status | undefined, unknown> =>
       Result.gen(function* () {
         const gate = yield* gateOf(tx, scope.project, senders);
         const found = yield* known(tx, reference);
-        if (!found || found.turn.asked.room !== room) return undefined;
-        if (!gate || Result.isFailure(gate.check(room, "read"))) return undefined;
-        const { answer } = yield* look(tx, scope, hosts, found.read.all, found.turn);
+        if (!found) return undefined;
+        const { asked } = found.turn;
+        // The step of a mentioned agent is in the agent's own room, and the turn belongs to the room of the post.
+        if (homeOf(asked) !== room) return undefined;
+        if (!gate || Result.isFailure(gate.check(asked.room, "read"))) return undefined;
+        const { answer } = yield* look(tx, prefix, scope, sources, found.read.all, found.turn);
         return found.turn.computer !== undefined && !found.turn.no
           ? ({ _tag: "started", again: answer } as const)
           : answer._tag === "yes"
@@ -471,8 +557,54 @@ function make(scope: Scope, hosts: TurnHosts) {
         Effect.timeoutOption(recheck),
       );
     });
+  /** How the turns of mentions stand, for the lines under their posts. The rows are read once for one use of it, and only when a mention
+   * is asked about. What nobody can tell now is nothing, since a line never keeps a person from their room. */
+  const states: MentionStates = (tx, prefix) => {
+    let read: Result.Result<Book, unknown> | undefined;
+    const stateOf = (
+      turn: Turn,
+      asked: MentionAsked,
+      all: Book["all"],
+    ): Result.Result<MentionTurn | undefined, unknown> =>
+      Result.gen(function* () {
+        const answered = yield* rules?.answered(tx, prefix, asked) ?? Result.succeed(undefined);
+        if (answered) return answered._tag === "posted" ? "answered" : "cut";
+        if (turn.no) return turn.no === "removed" ? "removed" : "unstarted";
+        if (turn.end === "refused") return "unstarted";
+        // Only the agent's own step posts the answer, so one that was stopped before that never will.
+        if (turn.end === "ended") return (yield* lifeOf(tx, asked)) === "gone" ? "cut" : "working";
+        if (turn.end || turn.unknown) return "cut";
+        if (turn.computer !== undefined) return "working";
+        const { answer } = yield* look(tx, prefix, scope, sources, all, turn);
+        if (answer._tag === "yes") return undefined;
+        if (answer._tag === "no") return answer.why === "removed" ? "removed" : "unstarted";
+        switch (answer.why) {
+          case "running":
+          case "unknown":
+            return "queued";
+          case "unset":
+          case "spent":
+          case "currency":
+          case "missing":
+            return "held";
+          default:
+            return undefined;
+        }
+      });
+    return ({ local }) => {
+      const state = Result.try(() =>
+        Result.gen(function* () {
+          const { all } = yield* (read ??= book(tx));
+          const turn = all.get(local);
+          return turn?.asked._tag === "mention" ? yield* stateOf(turn, turn.asked, all) : undefined;
+        }),
+      );
+      return Result.getOrUndefined(Result.flatMap(state, (known) => known));
+    };
+  };
   return {
     ask,
+    states,
     admit,
     status,
     record,
@@ -495,5 +627,11 @@ const Raise = Schema.Struct({
 });
 /** What a turn was asked for with, by its reference: who is behind it and who pays come from here, and never from whoever asks. */
 const asked = (tx: Pick<Transaction, "read" | "head">, reference: string) =>
-  Result.map(book(tx), ({ all }) => Option.fromUndefinedOr(all.get(reference)?.asked));
+  Result.map(book(tx), ({ all }) =>
+    Option.map(Option.fromUndefinedOr(all.get(reference)?.asked), (asked) => ({
+      ...asked,
+      /** The process it is counted for. For a mention that is the agent's own, as `jobOf` says of the same request. */
+      job: jobOf(asked),
+    })),
+  );
 export const PaidTurns = { make, outside, facts, asked };
