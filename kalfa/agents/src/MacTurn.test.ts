@@ -264,14 +264,39 @@ for (const [name, lose] of Object.entries(lost))
     (draw) =>
       Effect.gen(function* () {
         const f = yield* waiting(draw);
+        expect(yield* f.host.said(f.reference)).toBeUndefined();
         yield* lose(f);
         f.says(true);
         if (draw.news) yield* f.news;
         yield* looks;
         expect(f.outcomes()).toEqual(["refused"]);
+        // Nobody has the access any more, and the asker still learns that it was refused.
+        expect(yield* f.host.said(f.reference)).toEqual({ how: "refused" });
         expect(f.refusals).toEqual(["access"]);
         expect(f.prompts()).toBe(0);
         expect(f.paid.asks).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "C5 the last message needs the access its turn had: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* waiting(draw);
+        f.says(true);
+        yield* f.news;
+        yield* looks;
+        expect(yield* f.host.said(f.reference)).toEqual({
+          how: "ended",
+          reason: "end_turn",
+          text: "",
+          whole: true,
+        });
+        yield* lose(f);
+        expect(yield* Effect.flip(f.host.said(f.reference))).toEqual(new NoSession());
       }).pipe(Effect.provide(services)),
     runs,
   );
