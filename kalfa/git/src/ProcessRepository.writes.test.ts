@@ -3,7 +3,7 @@
 // on each version of git.
 // The adapter's stand-in laws run in six files by part, so each runs in its own worker (ticket 2856).
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Fiber, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as Commit from "./Commit.ts";
@@ -772,4 +772,162 @@ it.effect.prop(
       ).not.toContain("merge-tree");
     }),
   { arbitrary: { runs: 200, seed: 119120 } },
+);
+
+// What git 2.38 and 2.39 print on each merge that is given a graft file, whatever `advice.graftFileDeprecated` says, before anything else.
+const GRAFT_HINT = `hint: Support for <GIT_DIR>/info/grafts is deprecated
+hint: and will be removed in a future Git version.
+hint: 
+hint: Please use "git replace --convert-graft-file"
+hint: to convert the grafts into replace refs.
+hint: 
+hint: Turn this message off by running
+hint: "git config advice.graftFileDeprecated false"
+`;
+
+const FATAL = "fatal: unable to read blob object 01e79c32a8c99c557f0757da7cb6d65b3414466d\n";
+
+// The most whole characters of `text` that fit in `most` bytes: what an error keeps of a reason that stands alone.
+const firstWhole = (text: string, most: number): string => {
+  let kept = "";
+
+  for (const character of text) {
+    if (Buffer.byteLength(kept + character) > most) {
+      break;
+    }
+
+    kept += character;
+  }
+
+  return kept;
+};
+
+// One repository on a git 2.39.3 whose merge fails with the stderr it is given, and the text the adapter's error keeps of it.
+const failingMerge = (bytes: number) =>
+  Effect.gen(function* () {
+    const commits = ["a", "b", "c"].map((letter) => letter.repeat(40));
+    let stderr: ReadonlyArray<string | Uint8Array> = [];
+    const { repo } = yield* open(
+      (call) =>
+        call.verb === "version"
+          ? { code: 0, stdout: "git version 2.39.3\n" }
+          : call.verb === "rev-parse"
+            ? { code: 0, stdout: `${GIT_DIR}\n` }
+            : call.verb === "merge-tree"
+              ? { code: 128, stderr }
+              : script(commits, 1)(call),
+      { bytes },
+      undefined,
+      undefined,
+      heldDisk().layer,
+    );
+    const [mergeBase, ours, theirs] = ["a", "b", "c"].map((letter) =>
+      commitIdFrom(letter.repeat(40)),
+    ) as [CommitId.CommitId, CommitId.CommitId, CommitId.CommitId];
+
+    return (chunks: ReadonlyArray<string | Uint8Array>, wanted: string, place: string) =>
+      Effect.gen(function* () {
+        stderr = chunks;
+        unavailable(
+          yield* mustFail(repo.mergeTrees({ mergeBase, ours, theirs }), place),
+          Repository.Exited,
+          { code: 128, stderr: wanted },
+          place,
+        );
+      });
+  });
+
+// Plant (P29): cut to the limit first and drop the hint after; drop every `hint:` line; put `advice.graftFileDeprecated=false` back in place of the drop;
+// read only some bytes past the limit for the hint; forget what a chunk's end holds of a line's start.
+it.effect(
+  "P29 a merge git fails below 2.40 keeps git's own reason: the hint about graft files before it never takes a byte of the limit, wherever git's output is cut in two, and a line of the reason that says hint: stays",
+  () =>
+    Effect.gen(function* () {
+      const reasons: ReadonlyArray<readonly [string, string]> = [
+        ["a reason", FATAL],
+        ["no reason", ""],
+        ["a later line that starts with hint:", `error: no\nhint: try again\n${FATAL}`],
+        ["hint: inside the first line", "fatal: hint: no\n"],
+        ["a reason that starts as a hint does", "hint without a colon\n"],
+        ["the start of a hint alone", "hin"],
+        ["characters of two, three and four bytes", "\u00e9\u20ac\u{1F600} no\n"],
+        ["an empty line first", `\n${GRAFT_HINT}`],
+      ];
+      const hintSize = Buffer.byteLength(GRAFT_HINT);
+
+      for (const bytes of [1, 7, 60, hintSize - 1, 100_000]) {
+        const fails = yield* failingMerge(bytes);
+
+        for (const [label, reason] of reasons) {
+          const wanted = firstWhole(reason, bytes);
+
+          for (const hint of ["", GRAFT_HINT]) {
+            const said = Buffer.from(hint + reason);
+            const place = `${label}, ${hint === "" ? "no hint" : "after the hint"}, ${bytes} bytes kept`;
+            yield* fails([said], wanted, `${place}, in one piece`);
+            yield* fails(
+              Array.from(said, (byte) => Uint8Array.of(byte)),
+              wanted,
+              `${place}, a byte at a time`,
+            );
+
+            // Every cut, at the two limits that a reason and the hint are on two sides of.
+            for (let at = 1; (bytes === 7 || bytes === 60) && at < said.length; at++) {
+              yield* fails(
+                [said.subarray(0, at), said.subarray(at)],
+                wanted,
+                `${place}, cut at ${at}`,
+              );
+            }
+          }
+        }
+
+        yield* fails(
+          [...Array.from({ length: 1_000 }, () => GRAFT_HINT), FATAL],
+          firstWhole(FATAL, bytes),
+          `a thousand hints, ${bytes} bytes kept`,
+        );
+        yield* fails([GRAFT_HINT.trimEnd()], "", `a hint with no line end, ${bytes} bytes kept`);
+      }
+    }),
+);
+
+it.effect.prop(
+  "P29 property: whatever git says after the hint, and wherever its output is cut, the kept text is what the same words alone give",
+  {
+    lines: Arbitrary.array(
+      Arbitrary.schema(
+        Schema.Literals(["", "hint: x", "hint:", "hint", " hint: x", "fatal: \u20ac", "\u{1F600}"]),
+      ),
+      { minLength: 0, maxLength: 6 },
+    ),
+    ended: Arbitrary.schema(Schema.Boolean),
+    hints: int(0, 2),
+    bytes: int(1, 40),
+    cuts: Arbitrary.array(int(1, 60), { minLength: 0, maxLength: 12 }),
+  },
+  ({ lines, ended, hints, bytes, cuts }) =>
+    Effect.gen(function* () {
+      // Leading `hint:` lines are the hint's own, so the reason starts at the first line that is none.
+      const from = lines.findIndex((line) => !line.startsWith("hint:"));
+      const reason = from === -1 ? "" : lines.slice(from).join("\n") + (ended ? "\n" : "");
+      const said = Buffer.from(
+        GRAFT_HINT.repeat(hints) + lines.join("\n") + (ended && lines.length > 0 ? "\n" : ""),
+      );
+      const chunks: Array<Uint8Array> = [];
+      let at = 0;
+
+      for (const cut of cuts) {
+        chunks.push(said.subarray(at, at + cut));
+        at += cut;
+      }
+
+      const fails = yield* failingMerge(bytes);
+      yield* fails(
+        [...chunks, said.subarray(at)],
+        firstWhole(reason, bytes),
+        JSON.stringify(reason),
+      );
+    }),
+  { arbitrary: { runs: 300, seed: 119120 } },
 );

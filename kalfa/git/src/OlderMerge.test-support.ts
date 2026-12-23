@@ -555,7 +555,11 @@ const watched = (
  * The first is the git on `KALFA_REFERENCE_PATH`, or else on `PATH`, and it must be 2.40 or newer, so a run on a real old git never compares the older way with
  * itself. The second is the git on `PATH` when that is older, and else the same git, that says it is 2.39.3 and refuses the flag.
  */
-export const onTwoGits = (dir: string, start?: string) =>
+export const onTwoGits = (
+  dir: string,
+  start?: string,
+  limits: Parameters<typeof settings>[0] = {},
+) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Config.String("PATH");
@@ -571,7 +575,7 @@ export const onTwoGits = (dir: string, start?: string) =>
     const ran: Array<Ran> = [];
 
     const openOn = (on: string, seen: Array<Ran>) =>
-      underPath(on)(openRepository(dir, settings())).pipe(
+      underPath(on)(openRepository(dir, settings(limits))).pipe(
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           watched(spawner, seen, start),

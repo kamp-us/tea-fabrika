@@ -459,6 +459,9 @@ it.effect.prop(
 /** The line a person reads on a Git that is too old, by the plan of ticket 4496. */
 const tooOld = (found: string) =>
   `This computer has Git ${found}. The project needs Git 2.38 or newer. Install a newer Git, then run this again. To see which one is used, run: git version`;
+/** The line for a Git that cannot be run, by amendment 1 to that plan. */
+const noGitRuns =
+  "Git could not be run on this computer. The project needs Git 2.38 or newer. Install it, then run this again. To see if it runs, use: git version";
 const Version = Schema.Struct({
   major: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
   minor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 })),
@@ -552,7 +555,7 @@ it.effect.prop(
             expect(told, place).toEqual([]);
             expect(yield* f.held, place).toEqual(old);
           }
-          expect(reasonOf(yield* git.none(setUp)), "with no git").toBe(lines.noGit);
+          expect(reasonOf(yield* git.none(setUp)), "with no git").toBe(noGitRuns);
           expect(told, "with no git").toEqual([]);
           expect(yield* f.held, "with no git").toEqual(old);
           for (const version of versions.filter((one) => !isOld(one))) {
@@ -623,6 +626,7 @@ it.effect("the version in the words is the one that Git's own check needs", () =
     expect(error).toMatchObject({ _tag: "GitTooOld", found: "2.37.1" });
     const { needs } = Schema.decodeUnknownSync(Schema.Struct({ needs: Schema.String }))(error);
     expect(lines.noGit).toContain(`Install Git ${needs} or newer`);
+    expect(lines.gitNotRun).toContain(`needs Git ${needs} or newer`);
     expect(tooOld("2.37.1")).toBe(lines.oldGit("2.37.1", needs));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -685,6 +689,8 @@ it("the words a person types and reads about a setup", () => {
       "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
     oldGit:
       "This computer has Git 2.37.1. The project needs Git 2.38 or newer. Install a newer Git, then run this again. To see which one is used, run: git version",
+    gitNotRun:
+      "Git could not be run on this computer. The project needs Git 2.38 or newer. Install it, then run this again. To see if it runs, use: git version",
     notSaved: "The project's setup could not be saved. Run it again: " + run,
     unfinished: "The project's setup is not finished. Run: " + run,
     otherCopy:

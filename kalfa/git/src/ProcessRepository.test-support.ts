@@ -204,14 +204,7 @@ export const mergeArgs = (
 ): ReadonlyArray<string> =>
   flagged
     ? [...START, ...MERGE_TREE, `--merge-base=${merge.mergeBase}`, merge.ours, merge.theirs]
-    : [
-        ...startAt(GIT_DIR),
-        "-c",
-        "advice.graftFileDeprecated=false",
-        ...MERGE_TREE,
-        merge.ours,
-        merge.theirs,
-      ];
+    : [...startAt(GIT_DIR), ...MERGE_TREE, merge.ours, merge.theirs];
 
 export const ZEROS = "0".repeat(40);
 

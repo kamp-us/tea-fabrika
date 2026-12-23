@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-// The git-binary adapter on the real git binary (I1 to I19). Real git runs in temp folders, so this file runs
+// The git-binary adapter on the real git binary (I1 to I20). Real git runs in temp folders, so this file runs
 // only in CI's full run and in a cloud box, never on the laptop (the host's test config refuses it by name).
 // A stand-in cannot do this job: these laws are the proof that `/process` answers what `/memory` answers and
 // that the parser reads what real git writes.
@@ -2002,6 +2002,63 @@ it.effect(
             { label, ...clash },
           ]);
           expect(answers.get(label), label).toEqual({ paths: [f] });
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  MERGES_TIMEOUT,
+);
+
+// Plant (I20): put `advice.graftFileDeprecated=false` back in place of leaving the hint out. Red on a real git 2.38 or 2.39 alone: a newer one heeds the setting.
+it.effect(
+  "I20 a merge that git fails says why: with a file of the base missing, the error's text starts with git's own reason and names the file's id, even when the limit is shorter than git's hint about graft files",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* bareRepository;
+      const fs = yield* FileSystem.FileSystem;
+      const [mergeBase] = yield* commitTrees(dir, "base", [BASE]);
+      const [ours, theirs] = yield* commitTrees(
+        dir,
+        "sides",
+        CHANGES.filter(([label]) => label.startsWith("edit the first line")).map(([, change]) =>
+          changed(BASE, change),
+        ),
+      );
+      const [path] = [...BASE.keys()];
+      const merge = {
+        mergeBase: commitIdFrom(mergeBase ?? ""),
+        ours: commitIdFrom(ours ?? ""),
+        theirs: commitIdFrom(theirs ?? ""),
+      };
+      const blob = (yield* git(dir, ["rev-parse", `${mergeBase}:${path}`])).trim();
+      // The seed is a pack: its objects are put apart, so one can be taken out.
+      const packs = (yield* fs.readDirectory(`${dir}/objects/pack`)).filter((name) =>
+        name.endsWith(".pack"),
+      );
+      const apart = yield* fs.makeTempDirectoryScoped();
+
+      for (const name of packs) {
+        yield* fs.rename(`${dir}/objects/pack/${name}`, `${apart}/${name}`);
+        yield* fs.remove(`${dir}/objects/pack/${name.replace(/\.pack$/, ".idx")}`);
+        yield* git(dir, ["unpack-objects", "-q"], yield* fs.readFile(`${apart}/${name}`));
+      }
+
+      yield* fs.remove(`${dir}/objects/${blob.slice(0, 2)}/${blob.slice(2)}`);
+
+      for (const bytes of [300, 1_000_000]) {
+        const { flagged, older } = yield* onTwoGits(dir, undefined, { bytes });
+
+        for (const [name, repo] of [
+          ["with --merge-base", flagged],
+          ["the older way", older],
+        ] as const) {
+          const error = yield* Effect.flip(repo.mergeTrees(merge));
+          const text =
+            Schema.is(Repository.GitUnavailable)(error) &&
+            Schema.is(Repository.Exited)(error.reason)
+              ? error.reason.stderr
+              : String(error);
+          expect(text, `${name}, ${bytes} bytes kept`).toMatch(/^(fatal|error): /);
+          expect(text, `${name}, ${bytes} bytes kept`).toContain(blob);
         }
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
