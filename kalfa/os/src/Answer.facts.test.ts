@@ -928,3 +928,92 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+/** A step that says the same event for two heads in one turn, and two inputs that do the same thing. */
+const twins = (() => {
+  const head = Schema.Struct({ head: Schema.String });
+  const tell = Schema.Struct({ commit: Schema.String }).annotate({
+    actions: ["note"],
+    description: "Tell the pull request.",
+  });
+  const declaration = Program.make("twins", {
+    ...blank,
+    inputs: { say: head.annotate({ actions: [] }), one: tell, two: tell },
+    events: { failed: head },
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      say: Effect.fnUntraced(function* ({ head }) {
+        yield* Program.emit(declaration, "failed", { head: head + "1" });
+        yield* Program.emit(declaration, "failed", { head: head + "2" });
+      }),
+      one: () => Effect.void,
+      two: () => Effect.void,
+    },
+  });
+  return native("twins", { declaration, implementation }, version(8));
+})();
+
+it.effect.prop(
+  "Q2 each event of one turn and each line it reaches asks a question of its own, about its own head, and says once what two inputs do alike",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const land =
+        asks
+          .replace("use build, verify, deliver", "use build, verify, deliver, twins")
+          .replace("inputs fix builder.fix", "inputs fix builder.fix\n       tell twins.one")
+          .replace("deliver as deliver", "deliver as deliver\ntwins as twins")
+          .replace(
+            "@checks: changes -> changed",
+            "@checks: changes -> @builder.fix { notes: notes }",
+          ) +
+        "\n@twins: failed -> ? -> @builder.fix\n@twins: failed -> ? -> @twins.one" +
+        "\n@builder: pushed -> @twins.one\n@builder: pushed -> @twins.two";
+      const f = yield* answers(draw, { files: { land }, extra: [twins] });
+      const { ada, noor, to } = f;
+      const step = yield* f.child(to, 3);
+      yield* ada.submit(step, "say", { _tag: "say", data: { head: "h" } });
+      const both = yield* f.settle(
+        ada.ask(fix),
+        (reply) => reply._tag === "refused",
+        "the two questions",
+      );
+      const { questions } = both as Several;
+      const about = (n: number) => questions[n]!.details[0];
+      expect(questions).toHaveLength(2);
+      expect(new Set(questions.map(({ id }) => id.split(".")[0])).size).toBe(2);
+      expect([about(0), about(1)]).toEqual(
+        ["h1", "h2"].map((head) => `Answer @t7 fix · ${head} · started by ${f.owner}`),
+      );
+      expect(questions[0]!.details.slice(3)).toEqual([
+        "builder may push a commit.",
+        "deliver may queue this commit for merge.",
+        "twins may tell the pull request.",
+      ]);
+      yield* f.report(to, 1, "changes", "c4", "late", noor);
+      yield* f.quiet;
+      const more = (yield* ada.ask(fix)) as Several;
+      const waits = "1 held message stays: another question about @t7 fix is still open.";
+      for (const { details } of more.questions) expect(details.at(-1)).toBe(waits);
+      const [first, second] = draw.order ? [0, 1] : [1, 0];
+      const { id } = more.questions[first]!;
+      expect((yield* ada.answer(fix, id))._tag).toBe("accepted");
+      expect(yield* noor.answer(fix, id)).toMatchObject({
+        fault: {
+          explanation: `${f.owner} answered @t7 fix for h${first + 1}. Your notes weren't sent.`,
+        },
+      });
+      yield* f.quiet;
+      const last = yield* ada.question(fix);
+      expect(last.details[0]).toBe(about(second));
+      // The same event also asked for the other input, and nobody answered that.
+      const other = (yield* ada.ask("@t7 tell --commit c4")) as Several;
+      expect(other.questions.map(({ id }) => id.split(".")[0])).toHaveLength(2);
+      expect(last.details.at(-1)).toBe("Then builder also gets 1 held message: checks changes.");
+    }).pipe(Effect.scoped),
+  depth,
+);
+type Several = {
+  readonly questions: readonly { readonly id: string; readonly details: readonly string[] }[];
+};
