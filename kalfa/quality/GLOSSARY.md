@@ -45,8 +45,8 @@ _Avoid_: shared config, preset, defaults
 
 **Integration config**:
 A package's `vitest.integration.config.ts`: its own test settings with only its integration laws (`*.integration.test.*`)
-included. Only its `test:integration` script, CI's scheduled integration leg, a pull request's or the merge queue's test
-job where `check.yaml` plans that script, and a hand run on CI or a cloud box use it.
+included. Only its `test:integration` script, CI's scheduled integration leg, a pull request's test job where `check.yaml`
+plans that script, and a hand run on CI or a cloud box use it.
 _Avoid_: integration project, e2e config
 
 **Mutation config**:
