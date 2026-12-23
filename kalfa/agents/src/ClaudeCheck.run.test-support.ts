@@ -514,6 +514,15 @@ const byHand = (["delete --force", "volume delete", "network delete"] as const).
   (kind) => line`  container ${kind} ${NAME}`,
 );
 
+/**
+ * What is said where the tool found nothing of ours and not the image either. The service may then run over another data
+ * folder, and a container with a login may still be in the right one.
+ */
+const unsure = [
+  line`container: it is not known whether one is left, and it may hold a login`,
+  line`  See that the container service runs over its usual data folder, and run the check again`,
+];
+
 /** One run. It answers whether all of it passed, and has said why where it did not. It leaves no container. */
 export const check = ({ containers, image, login: given, say, suite = Test.suite }: Given) => {
   const watched = watch(Claude.row(), say);
@@ -591,26 +600,32 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
     say(line`image: ${named(name)}@sha256:${named(digest)}`);
     say(line`login: ${login === undefined ? "none" : "given, without its refresh token"}`);
     let why: Own | undefined = line`it was interrupted`;
-    let stays = false;
+    /** What is left of the container, if it is not known to be gone. */
+    let left: Own | undefined;
     /** Its container, its volume with the login, and its network. */
     const remove = containers.remove(spec).pipe(
       Effect.retry({ times: 2 }),
-      Effect.andThen(containers.find(spec.labels)),
+      Effect.flatMap((answer) =>
+        Effect.map(containers.find(spec.labels), (found) => ({ answer, found })),
+      ),
       Effect.mapError(troubleOf),
-      Effect.flatMap((left) =>
-        left.length === 0 ? Effect.void : Effect.fail(line`it is still there`),
+      Effect.flatMap(({ answer, found }) =>
+        found.length === 0 ? Effect.succeed(answer) : Effect.fail(line`it is still there`),
       ),
     );
     const last = Effect.sync(() => {
-      if (why === undefined && !stays) return say(line`PASSED: ${count()}, all on ${MODEL}`);
-      const reasons = [
-        ...(why === undefined ? [] : [why]),
-        ...(stays ? [line`the container stays`] : []),
-      ];
+      if (why === undefined && left === undefined)
+        return say(line`PASSED: ${count()}, all on ${MODEL}`);
+      const reasons = [...(why === undefined ? [] : [why]), ...(left === undefined ? [] : [left])];
       say(line`FAILED: ${list(reasons, ", and ")}. ${count()}`);
     });
     yield* Effect.acquireUseRelease(
-      containers.remove(spec),
+      // Without the image nothing can be made here, so the run ends with that as the reason.
+      Effect.filterOrFail(
+        containers.remove(spec),
+        (answer) => answer === "gone",
+        () => new Refused({ reason: "image", detail: "" }),
+      ),
       () =>
         containers.make(spec).pipe(
           Effect.andThen(
@@ -632,9 +647,14 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
       () =>
         remove.pipe(
           Effect.match({
-            onSuccess: () => say(line`container: removed, with its volume and its network`),
+            onSuccess: (answer) => {
+              if (answer === "gone")
+                return say(line`container: removed, with its volume and its network`);
+              left = line`nobody knows whether the container is gone`;
+              unsure.forEach(say);
+            },
             onFailure: (trouble) => {
-              stays = true;
+              left = line`the container stays`;
               say(line`container: NOT removed: ${trouble}`);
               say(line`  its volume may hold a login. Run the check again, or remove it by hand:`);
               byHand.forEach(say);
@@ -654,13 +674,14 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
             say(line`container: what an earlier run left is NOT removed, and it may hold a login`);
             say(line`  Run the check again, or remove it by hand:`);
             byHand.forEach(say);
-          } else say(line`container: it is not known whether an earlier run left something`);
+          } else if (error.reason === "image") unsure.forEach(say);
+          else say(line`container: it is not known whether an earlier run left something`);
           say(line`FAILED: nothing was started: ${troubleOf(error)}. ${count()}`);
         }),
       ),
       Effect.catchDefect(() => Effect.void),
     );
-    return why === undefined && !stays;
+    return why === undefined && left === undefined;
   });
 };
 
