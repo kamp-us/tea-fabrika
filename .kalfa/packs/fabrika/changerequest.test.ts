@@ -1,4 +1,4 @@
-// C1 to C11: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
+// C1 to C11, without C10: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
 // second law run the real program, bound as its host binds it, on one memory journal.
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
@@ -17,16 +17,13 @@ import {
   faultsOf,
   goodCommits,
   id,
-  malformed,
   moves,
-  notBase64,
   pick,
   type Played,
   propose,
   recording,
   SEED,
   requestOn,
-  spoiled,
   standing,
   Standing,
   started,
@@ -202,70 +199,36 @@ const refusedWith = ({ asks, events, before, after }: Played) => {
   return event?._tag === "refused" ? event.why : undefined;
 };
 
-// C3. Plant: check only the first commit.
-it.effect.prop(
-  "C3 property: an edit that needs an executable bit or a symlink, at any place in any commit, is refused with no publish and nothing saved; the same request without it is published",
-  {
-    from: pick(Standing),
-    count: between(1, 4),
-    at: between(0, 3),
-    last: Arbitrary.schema(Schema.Boolean),
-    needs: pick(["executable", "symlink"] as const),
-    inside: pick(["first", "last"] as const),
-  },
-  ({ from, count, at, last, needs, inside }) =>
-    Effect.gen(function* () {
-      const { send, writer: saved } = yield* standing(from);
-      const good = goodCommits(count, "e");
-      const bad = spoiled(good, last ? count - 1 : at % count, needs, inside);
-      const refused = yield* send({
-        _tag: "Asked",
-        request: id("bad"),
-        message: requestOn(saved(), J1, bad),
-      });
-      expect(refusedWith(refused)).toBe("mode");
-      const taken = yield* send({
-        _tag: "Asked",
-        request: id("good"),
-        message: requestOn(saved(), J1, good),
-      });
-      expect(taken.asks.length, "the same request without the bad edit").toBe(1);
-    }),
-  check(80, 400),
-);
-
-// C3, the declared inputs. Plants: let `push` carry an empty list of commits; let an edit name no path; drop the base64
-// check; check a path by the key schema alone, which drops a blank one. Each turns it red.
+// C3, the declared inputs. Plants: let `push` carry an empty list of commits; let a commit be a message and an edit again, beside an id; let a
+// commit be any text.
 it.prop(
-  "C3 property: the declared inputs refuse a `push` with no commits, and, at any place in a `push` or a `propose`, an edit with no path, a blank path, bytes that are not base64, or a need of another kind; the same request without the fault is taken",
+  "C3 property: the declared inputs take commits by id alone, and refuse a `push` with no commits and, at any place in a `push` or a `propose`, a commit that brings files, an empty one or one that is no text",
   {
     kind: pick(["propose", "push"] as const),
     count: between(1, 4),
     at: between(0, 3),
-    base64: notBase64,
+    text: Arbitrary.schema(Schema.String),
   },
-  ({ kind, count, at, base64 }) => {
+  ({ kind, count, at, text }) => {
     const takes = (commits: ReadonlyArray<Schema.Json>) =>
       kind === "push"
-        ? Schema.is(writer.declaration.inputs.push)({
-            ...J1,
-            parent: BASE,
-            commits,
-          })
-        : Schema.is(writer.declaration.inputs.propose)({
-            ...J1,
-            base: BASE,
-            title: "Brew tea",
-            description: "",
-            commits,
-          });
-    const good = goodCommits(count, "e");
-    expect(takes(malformed(good, -1, "none")), "no fault").toBe(true);
+        ? Schema.is(writer.declaration.inputs.push)({ ...J1, parent: BASE, commits })
+        : Schema.is(writer.declaration.inputs.propose)({ ...J1, base: BASE, commits });
+    const good: ReadonlyArray<Schema.Json> = goodCommits(count, "e");
+    expect(takes(good), "no fault").toBe(true);
     // A `propose` with no commits only opens the change request, so the schema takes it and C4 holds when it may.
     expect(takes([]), "no commits").toBe(kind === "propose");
-    expect(takes(malformed(good, at % count, "none")), "no path").toBe(false);
-    for (const wrong of [{ odd: base64 }, { "": "" }, { " ": "" }, { odd: { needs: "both" } }])
-      expect(takes(malformed(good, at % count, wrong)), JSON.stringify(wrong)).toBe(false);
+    const edit = { "src/tea.ts": Buffer.from(text).toString("base64") };
+    for (const wrong of [
+      { message: "Swap the leaves", edit },
+      { message: "Swap the leaves", edit: { "old.ts": "absent" } },
+      { commit: "e.1", edit },
+      edit,
+      "",
+      1,
+      null,
+    ])
+      expect(takes(good.with(at % count, wrong)), JSON.stringify(wrong)).toBe(false);
   },
   check(80, 400),
 );
@@ -425,11 +388,10 @@ it.effect.prop(
 );
 
 // C9. https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737 gives the shape in prose, not as code:
-// `propose(base, commits)`, each commit "a message and an edit (path to new bytes, or `"absent"`)". Bytes travel as base64 text, since the
-// message is JSON. https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149 adds `push { commits }`.
+// `propose(base, commits)`. https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149 adds `push { commits }`, and
+// https://github.com/kamp-us/tea-fabrika/issues/4446#issuecomment-7975542938 makes each commit the id of an accepted one.
 // Neither names a title or a description, so both may be left out. No list here is given a type, since no caller needs one.
-// Plants: the `{ path, content }[]` edit; an edit of base64 text alone, which knows no `"absent"`; a push that wants a non-empty list by
-// its type; a title, and a description, that must be there.
+// Plants: a push that wants a non-empty list by its type; a title, and a description, that must be there.
 it.effect(
   "C9 scenario: the request the decision describes, written inline, from lists made first or from lists a function returned, with a title and a description or without, is taken and reaches `Publish` as it was sent",
   () =>
@@ -444,10 +406,7 @@ it.effect(
               base: BASE,
               title: "Brew tea",
               description: "",
-              commits: [
-                { message: "Swap the leaves", edit: { "src/tea.ts": "dGVh", "old.ts": "absent" } },
-                { message: "Pour", edit: { "src/pour.ts": "cG91cg==" } },
-              ],
+              commits: ["a1", "a2"],
             },
           },
           { id: id("d1") },
@@ -455,15 +414,12 @@ it.effect(
       ]);
 
       const apart = yield* lab;
-      const edit = { "src/tea.ts": "dGVh", "old.ts": "absent" };
-      const first = { message: "Swap the leaves", edit };
-      const second = { message: "Pour", edit: { "src/pour.ts": "cG91cg==" } };
-      const commits = [first, second];
+      const commits = ["a1", "a2"];
       const data = { ...J1, base: BASE, title: "Brew tea", description: "", commits };
       yield* apart.life([Program.deliver({ _tag: "propose", data }, { id: id("d1") })]);
 
       const returned = yield* lab;
-      const chosen = () => [first, second];
+      const chosen = () => ["a1", "a2"];
       const decided = { ...J1, base: BASE, commits: chosen() };
       yield* returned.life([Program.deliver({ _tag: "propose", data: decided }, { id: id("d1") })]);
 
@@ -500,10 +456,7 @@ it.effect(
             data: {
               ...J1,
               parent: "c1",
-              commits: [
-                { message: "Swap the leaves", edit: { "src/tea.ts": "dGVh", "old.ts": "absent" } },
-                { message: "Pour", edit: { "src/pour.ts": "cG91cg==" } },
-              ],
+              commits: ["a1", "a2"],
             },
           },
           { id: id("d2") },
@@ -521,25 +474,6 @@ it.effect(
           { _tag: "push", data: { ...more, commits } },
         ]);
     }).pipe(Effect.scoped),
-);
-
-// C10. Plant: rebuild the edit with a plain assignment, which drops `__proto__`.
-it.effect.prop(
-  "C10 property: every path of an edit reaches `Publish` with its own value, a path that is a special object key too",
-  {
-    path: pick(["__proto__", "constructor", "toString", "hasOwnProperty", "absent"]),
-    file: pick(["dGVh", "", "absent"]),
-  },
-  ({ path, file }) =>
-    Effect.gen(function* () {
-      const { calls, life } = yield* lab;
-      const edit = { "a.ts": "dGVh", [path]: file };
-      const message = propose(J1, BASE, [{ message: "Swap", edit }]);
-      yield* life([Program.deliver(message, { id: id("d1") })]);
-      const sent = calls.flatMap((call) => call.message.data.commits);
-      expect(sent.map((commit) => Object.entries(commit.edit))).toEqual([Object.entries(edit)]);
-    }).pipe(Effect.scoped),
-  check(20, 60),
 );
 
 // C11. https://github.com/kamp-us/tea-fabrika/issues/4057: an asker that lost access cannot be given its answer, and the next one goes on.
