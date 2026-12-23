@@ -592,7 +592,9 @@ export const scene = Effect.gen(function* () {
     Effect.provide(
       Logger.layer([
         Logger.make(({ message, logLevel }) => {
-          if (logLevel === "Warn") logs.push(JSON.stringify(message));
+          const said = JSON.stringify(message);
+          // On a slow machine the test clock warns that nobody moved it for a second. That is not a line of the product.
+          if (logLevel === "Warn" && !said.includes("A test is using time")) logs.push(said);
         }),
       ]),
     ),
