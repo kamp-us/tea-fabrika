@@ -320,6 +320,9 @@ export type Verdict =
 const refused = (why: string) => ({ _tag: "refused", reason: "question", why }) as const;
 /** What a sender reads who may not know more. */
 export const plain = "The accepting computer refused this request.";
+const settled = (line: string) => `${line} is not waiting for an answer now.`;
+/** A prompt that showed a question only looks at its input from then on, so another line there needs a new prompt. */
+const reopen = "Open the prompt again to send to it.";
 interface Asked {
   readonly facts: string;
   /** What the person who answers had read. Undefined when nobody answers yet. */
@@ -370,7 +373,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const open = at
       ? waitingAt(at.level.state, at).filter((question) => !won(questionId(question)))
       : [];
-    if (!open.length && !given) return look ? refused(plain) : undefined;
+    if (!open.length && !given) return look ? refused(settled(line) + " " + reopen) : undefined;
     if (!mayAnswer(host.senders)) {
       const agent = host.senders.find(Sender.guards.agent)!;
       const waits = `${line} waits for an answer. Nothing was sent.`;

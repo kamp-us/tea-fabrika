@@ -13,14 +13,17 @@ import { depth, draws } from "./Tree.test-support.ts";
 const Draw = Schema.Struct({
   id: Process.Id,
   failed: Process.Pid,
+  /** An id too long for the Ledger is kept as its hash. */
+  long: Schema.Boolean,
   moves: Schema.Array(Schema.Literals(["restart", "answer", "crossed", "other", "none"])).check(
     Schema.isMinLength(2),
     Schema.isMaxLength(6),
   ),
 });
 const waits = Arbitrary.schema(Draw);
-const restarts = Effect.fnUntraced(function* ({ id, failed }: typeof Draw.Type) {
+const restarts = Effect.fnUntraced(function* ({ id, failed: life, long }: typeof Draw.Type) {
   const name = Process.Name.make("t7");
+  const failed = long ? Process.Pid.make(life.padEnd(240, "x")) : life;
   const offer = Offer.make({
     project: ProjectId.make("p"),
     computer: Process.Place.make("c"),

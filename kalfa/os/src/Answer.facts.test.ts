@@ -627,7 +627,8 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* answers(draw);
+      const f = yield* answers(draw, { home: true });
+      for (const relation of ["reader", "user"]) yield* f.grant("person", relation);
       const { ada, noor, to } = f;
       const look = Effect.fnUntraced(function* (who: typeof ada, line = fix) {
         return yield* (yield* who.prompt).submit({ source: line, look: true });
@@ -647,12 +648,13 @@ it.effect.prop(
       expect((yield* noor.answer(fix, shown.id))._tag).toBe("accepted");
       if (draw.order) yield* f.quiet;
       expect(yield* look(ada)).toMatchObject(over("@t7 fix"));
-      const leaver = yield* f.as([f.guest]);
-      const open = yield* leaver.prompt;
-      yield* f.evict;
-      const reply = yield* open.submit({ source: fix, look: true });
-      expect(reply._tag).toBe("refused");
-      expect(JSON.stringify(reply)).not.toContain("waiting for");
+      // Her answer goes in, and then she may still read the room and use nothing there.
+      yield* f.quiet;
+      yield* f.grant("person", "user", f.them, "Delete");
+      expect(yield* look(noor)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: "The accepting computer refused this request." },
+      });
       yield* f.quiet;
       expect(f.calls).toEqual(["rename the flag"]);
       expect(yield* f.rows).toHaveLength(1);

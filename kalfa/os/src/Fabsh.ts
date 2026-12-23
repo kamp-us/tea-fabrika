@@ -16,7 +16,7 @@ import {
   type ControlFailed,
   TreeRefused,
 } from "@kalfa/kernel";
-import { EntryId, type Transaction } from "@kalfa/ledger";
+import type { EntryId, Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -28,6 +28,7 @@ import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
+import { answered, chosen } from "./QuestionId.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -86,6 +87,8 @@ export interface Fabsh {
     /** The restarts that wait for a member, and the answer to one: its own line, which the row above the prompt gives. */
     readonly restarts?: {
       readonly waiting: Effect.Effect<readonly WaitingRestart[], SendFailed>;
+      /** The one line that answers this offer, or none when this prompt was never shown it. */
+      readonly lineOf: (offer: EntryId) => string | undefined;
       readonly answer: (offer: EntryId) => Effect.Effect<Reply>;
     };
     readonly requests?: Requests;
@@ -155,9 +158,6 @@ const faultOf = (
     ? "No such job in this room. Check the name and try again."
     : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
-/** One line outside a prompt has no Tab to choose with. There the last word of a typed input can be the id of a question it answers. */
-const chosen = (line: string) =>
-  line.startsWith("@") ? line.split(/ --answer (?=[\da-f]{32}\.[\da-f]{16}$)/u) : [line];
 /** Each question a reply shows, with the line that answers it. */
 const asked = (reply: Reply, source: string) =>
   (
@@ -569,9 +569,17 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
-        // The line answers the question it was shown with, so it is never a message to that service.
-        if (line.question !== undefined && node?._tag === "input" && options.remote?.restarts)
-          return yield* options.remote.restarts.answer(EntryId.make(line.question));
+        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
+        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
+        if (line.question !== undefined && node?._tag === "input") {
+          // The line answers the question it was shown with, so it is never an ordinary message.
+          const question = answered(line.question);
+          const restarts = options.remote?.restarts;
+          if (question._tag === "restart" && restarts?.lineOf(question.id) === line.source)
+            return yield* restarts.answer(question.id);
+          // The project takes no answer from a joined computer yet.
+          if (question._tag !== "script" || joined) return refuse("invalid", node.range);
+        }
         const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
         if (large) return large;
         // A host that answers controls itself keeps doing so.
@@ -591,8 +599,6 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (!("line" in prepared)) return prepared;
           line = prepared.line;
         }
-        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
-        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
         if (joined && options.remote && (node?._tag === "input" || node?._tag === "edge")) {
           // A connection names no program, and where this prompt's imports came from stays on this laptop.
           const sent = node._tag === "edge" ? { ...line, choices: [] } : line;
