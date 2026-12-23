@@ -256,6 +256,19 @@ export const programs = () => {
     },
     events: {},
   });
+  /** A step that takes an age, as one that asks for a default does. */
+  const agedStep = Program.make("aged", {
+    ...blank,
+    args: { age: Schema.Duration },
+    inputs: { pass: input },
+    events: { passed: word },
+  });
+  const aged = {
+    declaration: agedStep,
+    implementation: Program.implement(agedStep, {
+      inputs: { pass: (data) => Program.emit(agedStep, "passed", data) },
+    }),
+  };
   const noting = {
     declaration: noteLog,
     implementation: Program.implement(noteLog, {
@@ -280,6 +293,7 @@ export const programs = () => {
     says,
     steps,
     noting,
+    aged,
     ticking,
     asked,
     noted: { declaration: noted, implementation: notes },
@@ -320,6 +334,12 @@ const byProject = (body: Schema.Json, project: string): Schema.Json =>
     key === "identity" && value?._tag === "stamped"
       ? { _tag: "project", project, program: "root" }
       : value,
+  );
+
+/** The same row, with a field that no kalfa knows in every state of a script that it holds. */
+const garble = (body: Schema.Json): Schema.Json =>
+  JSON.parse(JSON.stringify(body), (key, value) =>
+    key === "script" && value?.progress ? { ...value, garbled: true } : value,
   );
 
 /** Whether a look of the watcher runs, and not a turn of the script. */
@@ -409,6 +429,8 @@ export const world = Effect.fnUntraced(function* (
   const unsigned = new Set<number>();
   /** Updates whose timer names nobody who asked for it, as an older build saved it. */
   const nameless = new Set<number>();
+  /** The jobs whose saved record this host cannot read. */
+  const garbled = new Set<string>();
   /** What each answer to a typed line read. */
   const surveyed: string[][] = [];
   /** While this is set, no room saves anything more, so none takes a word. */
@@ -425,6 +447,7 @@ export const world = Effect.fnUntraced(function* (
       "tickets/own_provider": { declaration: made.owned, implementation: made.ownedProvides },
       "tickets/relay": made.says("relay", "pass", "passed"),
       "tickets/note_log": made.noting,
+      "tickets/aged": made.aged,
       "tickets/ticker": made.ticking,
     },
     services: {
@@ -500,7 +523,15 @@ export const world = Effect.fnUntraced(function* (
                 ...tx,
                 read: (name, ...rest) => {
                   names.push(name);
-                  return tx.read(name, ...rest);
+                  const page = tx.read(name, ...rest);
+                  if (
+                    ![...garbled].some(
+                      (id) => name.startsWith("journal/") && name.endsWith("#" + id),
+                    )
+                  )
+                    return page;
+                  const entries = page.entries.map((row) => ({ ...row, body: garble(row.body) }));
+                  return { ...page, entries };
                 },
                 get: (name, key) => {
                   names.push(name);
@@ -699,6 +730,7 @@ export const world = Effect.fnUntraced(function* (
     made,
     unsigned,
     nameless,
+    garbled,
     surveyed,
     /** Who the inputs of `tell` come from. */
     asker: { id: f.root },

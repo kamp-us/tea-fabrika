@@ -18,6 +18,7 @@ import {
   type World,
   world,
 } from "./BorrowedLines.test-support.ts";
+import { accepting, answer } from "./Defaults.test-support.ts";
 import { root } from "./Pack.test-support.ts";
 import { lab } from "./PromptBinding.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
@@ -98,13 +99,13 @@ const lines = (f: World, job: To) =>
     return rows.flatMap((row) => (row.job.id === job.id ? [row.text] : []));
   });
 /** The job is held: it is there and says why, no time ends it, and the wait has no deadline of its own. */
-const staysHeld = Effect.fnUntraced(function* (f: World, job: To) {
+const staysHeld = Effect.fnUntraced(function* (f: World, job: To, says = why) {
   const saved = yield* f.deadlines(job);
   yield* looks;
   yield* TestClock.adjust(minutes(16));
   yield* looks;
   expect(yield* f.over(job)).toBe(false);
-  expect(yield* lines(f, job)).toEqual([why]);
+  expect(yield* lines(f, job)).toEqual([says]);
   expect(yield* f.deadlines(job)).toEqual(saved);
 });
 
@@ -769,6 +770,47 @@ for (const [over, how] of [
         }).pipe(Effect.scoped),
       times,
     );
+
+/** Borrows a process only for the age it leaves out, so an open reads its record to learn whether it still needs that process. */
+const timed = `from ./tickets use aged
+use @clock
+args --age = @clock.maxAge
+aged --age $age as r
+@r: passed -> heard`;
+
+// Plant: say of every held job that a version is missing.
+it.effect.prop(
+  "C10 property: a job that waits for a process whose saved record cannot be read here says that the process is held, and speaks of no version",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { timed, top });
+      const clock = yield* f.serve("clock", "urgent");
+      yield* (yield* accepting(f))("clock", [
+        { ...answer(30), program: "urgent", version: clock.version },
+      ]);
+      const mid = yield* f.start("timed with { clock: @clock } as mid", { clock });
+      yield* f.child(mid.id, 0);
+      const job = yield* f.start("top with { source: @mid } as job", {});
+      yield* f.child(job.id, 0);
+      yield* f.still;
+      // An open reads those records only when a version is missing, here that of a process neither job has.
+      yield* f.serve("board", "noted");
+      f.absent.add("noted");
+      f.garbled.add(mid.id);
+      yield* f.revive;
+      yield* staysHeld(
+        f,
+        job,
+        "This job waits: a process it was given is held. It goes on when that process does, or stop it.",
+      );
+      f.garbled.clear();
+      yield* f.revive;
+      yield* f.still;
+      expect(yield* f.over(job)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
 
 // Plant: read a running script in a typed line's check with the lines it was loaded with.
 it.effect.prop(
