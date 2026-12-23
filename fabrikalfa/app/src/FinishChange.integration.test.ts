@@ -35,7 +35,11 @@ const merged = ending("landed", { commit: commits.m1 });
 const event = (name: string, data: object) => [{ _tag: "event", name, data }];
 const failure = { why: "tests exit 1" };
 const conflict = { why: "conflict" };
-const notes = { commit: commits.c1, notes: "1 note\n\n## Note\n\nName the test." };
+const notesOn = (commit: Commit) => ({
+  commit: commits[commit],
+  notes: "1 note\n\n## Note\n\nName the test.",
+});
+const notes = notesOn("c1");
 
 /** What happens, and the one request that must come of it. The last thing of a row brings no request: it brings the end. */
 type Beat = readonly [happens: Happens, call?: string];
@@ -162,10 +166,47 @@ const rows: readonly Row[] = [
     ],
     told: merged,
   },
+  {
+    what: "two failed builds, two reviews that ask for changes and two failed deliveries are each told, and a new check goes on",
+    beats: [
+      [check("c1"), "ci.check c1"],
+      [["ci", "failed", failure]],
+      [check("c2"), "ci.check c2"],
+      [["ci", "failed", failure]],
+      [check("c3"), "ci.check c3"],
+      [passed("c3"), "review.check c3"],
+      [["review", "changes", notesOn("c3")]],
+      [check("c4"), "ci.check c4"],
+      [passed("c4"), "review.check c4"],
+      [["review", "changes", notesOn("c4")]],
+      [check("c5"), "ci.check c5"],
+      [passed("c5"), "review.check c5"],
+      [approved("c5"), "deliver.ready c5"],
+      [["deliver", "failed", conflict]],
+      [check("c6"), "ci.check c6"],
+      [passed("c6"), "review.check c6"],
+      [approved("c6"), "deliver.ready c6"],
+      [["deliver", "failed", conflict]],
+      [check("c7"), "ci.check c7"],
+      [passed("c7"), "review.check c7"],
+      [approved("c7"), "deliver.ready c7"],
+      [landed("m1")],
+    ],
+    told: [
+      ...event("failed", failure),
+      ...event("failed", failure),
+      ...event("changes", notesOn("c3")),
+      ...event("changes", notesOn("c4")),
+      ...event("merge_failed", conflict),
+      ...event("merge_failed", conflict),
+      ...merged,
+    ],
+  },
 ];
 
 // Plants, all of which the checker takes: `unchecked` to `stopped!`; `passed` to `@merger.ready`; `replaced` to `@reviewer.check` or
-// `@merger.ready`; `max 4`; no `per @merger: replaced`; `follow merger.ready`; `check ci.observe`; `canceled` to `failed`.
+// `@merger.ready`; `max 4`; no `per @merger: replaced`; `follow merger.ready`; `check ci.observe`; `canceled` to `failed`;
+// `max 1 then -> stopped!` on the `failed` of `ci`, on `changes` or on the `failed` of `deliver`.
 for (const { what, beats, told, reopens } of rows)
   it.effect(`F1 scenario: ${what}`, () =>
     run(
@@ -180,13 +221,14 @@ for (const { what, beats, told, reopens } of rows)
           const started = job;
           for (const [[who, happens, data], call] of some) {
             const before = f.calls().length;
+            const heard = (yield* life.told(started)).length;
             if (who === "asked") yield* f.ask(life, started, happens, data);
             else yield* f.say(life, started, who, happens, data);
             yield* until(
               "an answer to " + happens,
               Effect.map(
                 life.told(started),
-                (all) => all.length > 0 || f.calls().length > before || undefined,
+                (all) => all.length > heard || f.calls().length > before || undefined,
               ),
             );
             if (call) expected.push(call);
