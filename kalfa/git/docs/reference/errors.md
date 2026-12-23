@@ -29,7 +29,7 @@ Every failure is a tagged error, a Schema `TaggedError` class with `_tag` set to
 | `TimedOut`         | `after`             | A call took longer than its limit, `after`: `limits.remote` for `fetch`, `limits.time` for every other call.                                                   |
 | `GitUnavailable`   | `reason`            | git could not answer. `reason` is one of the four below, and is also the error's JavaScript `cause`.                                                           |
 | `NoRepository`     | `path`              | The path holds no git repository. Only building a `/process` layer fails with it.                                                                              |
-| `GitTooOld`        | `found`, `needs`    | git is older than the calls are held to. Building a `/process` layer fails with it, and so does `check`, each with `needs: "2.38"`. No call on the layer does. |
+| `GitTooOld`        | `found`, `needs`    | git is older than the calls are held to. Building a `/process` layer fails with it, and so does `check`, each with `needs: "2.39"`. No call on the layer does. |
 
 The reasons of `GitUnavailable`:
 

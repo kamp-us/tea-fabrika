@@ -45,8 +45,8 @@ for the tree it writes, sorts as git does, keeps each name's bytes, and checks t
 
 ## Merging
 
-On git 2.40 or newer, `mergeTrees` runs `git merge-tree --write-tree --merge-base`. Git 2.38 and 2.39 have no
-`--merge-base`: they find the base in the history of the two sides. So there the call writes a small file that says what
+On git 2.40 or newer, `mergeTrees` runs `git merge-tree --write-tree --merge-base`. Git 2.39, the oldest a layer opens on, has no
+`--merge-base`: it finds the base in the history of the two sides. So there the call writes a small file that says what
 the parents of the three commits are, and git reads it in place of their own. Git calls it a graft file
 (`GIT_GRAFT_FILE`). It says that the base has no parent and that each side has the base as its only one, so git finds that
 base alone, whatever the real history is. The answer is the same as with `--merge-base`, and laws compare the two over
@@ -58,11 +58,11 @@ every kind of change, history and file name they list.
 - `GIT_SHALLOW_FILE` is set to nothing, so a shallow repository's own cuts never replace the parents the file gives.
 - The command starts in `/`. Git before 2.41 ignores `GIT_ATTR_SOURCE`, and in a repository that does not say it is bare
   it reads the `.gitattributes` of the folder it starts in.
-- These gits print a hint about graft files before anything else, and no setting stops it. The adapter leaves the lines
+- Git 2.39 prints a hint about graft files before anything else, and no setting stops it. The adapter leaves the lines
   that begin with `hint:` at the start out of the error text it keeps, so the text is git's own reason.
 - The file is in a `kalfa-fetch-*` folder of the git directory, removed after every ending like a fetch's.
 
-Git means to drop graft files in 3.0. Only 2.38 and 2.39 use one here, and those do not change.
+Git means to drop graft files in 3.0. Only 2.39 uses one here, and it does not change.
 
 Each command starts with
 `-c merge.renames=true -c merge.directoryRenames=conflict -c merge.renormalize=false -c merge.renameLimit=7000`, git's
@@ -98,7 +98,7 @@ the merge path, and so does `squash` on every git. The span's `kalfa.git.replaye
 key of the repository's config (`url.<base>.insteadOf`, `remote.<url>.uploadpack`, `credential.helper`, `http.*`) acts on
 it. Its object folder borrows the repository's through `objects/info/alternates`, so git asks the remote only for what
 is missing. It runs `git fetch --no-tags --no-write-fetch-head --update-shallow` with `transfer.unpackLimit=1`,
-`pack.writeReverseIndex=true` (so every git from 2.38 on writes a `.rev` beside each pack, as 2.41 and later do by
+`pack.writeReverseIndex=true` (so every git from 2.39 on writes a `.rev` beside each pack, as 2.41 and later do by
 default) and `protocol.allow=never`, so only a local path, a `file://` URL, `https` and loopback `http` are reached. Its
 refspec writes the remote's refs under `refs/fetched/` in that directory only.
 

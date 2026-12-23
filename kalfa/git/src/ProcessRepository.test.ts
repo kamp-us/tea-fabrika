@@ -527,16 +527,16 @@ it.effect(
     }),
 );
 
-// Plant: compare the version as text: `2.100.0` reads as older than `2.38.0`.
+// Plant: compare the version as text: `2.100.0` reads as older than `2.39.0`.
 it.effect.prop(
-  "P4 git's version: 2.38 and newer opens, older fails with GitTooOld, versions compare as numbers, no version is GitUnavailable",
+  "P4 git's version: 2.39 and newer opens, older fails with GitTooOld, versions compare as numbers, no version is GitUnavailable",
   { major: int(0, 12), minor: int(0, 150), patch: int(0, 20), junk: wordArb },
   ({ major, minor, patch, junk }) =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<readonly [number, number, number]> = [
         [major, minor, patch],
-        [2, 38, 0],
-        [2, 37, 9],
+        [2, 39, 0],
+        [2, 38, 9],
         [2, 100, 0],
         [2, 9, 0],
         [10, 0, 0],
@@ -552,7 +552,7 @@ it.effect.prop(
 
           const result = yield* Effect.result(layer);
           const found = `${label} ${ma}.${mi}.${pa}`;
-          expect(Result.isSuccess(result), `${found} opens exactly when it is 2.38 or newer`).toBe(
+          expect(Result.isSuccess(result), `${found} opens exactly when it is 2.39 or newer`).toBe(
             isNewEnough(ma, mi),
           );
 
@@ -560,7 +560,7 @@ it.effect.prop(
             expectFailure(
               result.failure,
               Repository.GitTooOld,
-              { needs: "2.38" },
+              { needs: "2.39" },
               `${found} is too old`,
             );
             expect(JSON.stringify(result.failure), `${found}: names what it found`).toContain(
@@ -581,7 +581,7 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: 119120 } },
 );
 
-// Plant: a second oldest version in `check`, 2.40 or 2.37; ask `rev-parse` too; give `check` no time limit.
+// Plant: a second oldest version in `check`, 2.40 or 2.38; ask `rev-parse` too; give `check` no time limit.
 it.effect.prop(
   "P28 check and the open give the same answer for every version, and check runs git version and nothing else",
   { major: int(0, 12), minor: int(0, 150), patch: int(0, 20), junk: wordArb },
@@ -589,8 +589,8 @@ it.effect.prop(
     Effect.gen(function* () {
       const versions: ReadonlyArray<readonly [number, number, number]> = [
         [major, minor, patch],
-        [2, 37, 9],
-        [2, 38, 0],
+        [2, 38, 9],
+        [2, 39, 0],
         [2, 39, 3],
         [2, 40, 0],
         [2, 100, 0],

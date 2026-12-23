@@ -12,9 +12,9 @@ ProcessRepository.layer({ path, settings });
 Runs the git binary on the bare repository at `path`. The program provides Effect's `ChildProcessSpawner` and
 `FileSystem`, such as `@effect/platform-node`'s `NodeServices.layer`.
 
-- Building it runs `git version` and fails `GitTooOld` below 2.38, then `git rev-parse --absolute-git-dir` and fails
+- Building it runs `git version` and fails `GitTooOld` below 2.39, then `git rev-parse --absolute-git-dir` and fails
   `NoRepository` when `path` holds no repository. Its span is `git.open`, with `kalfa.git.version`.
-- Every call works on 2.38. Below 2.40 a merge runs another command and answers the same. `rebase` asks `git replay` on
+- Every call works on 2.39. That is the oldest because `patchId` asks `git patch-id --verbatim`, which came in it. Below 2.40 a merge runs another command and answers the same. `rebase` asks `git replay` on
   git 2.44 or newer; `squash` always takes the merge path.
 - Below 2.40 a merge needs three things that a newer git does not. It starts in `/`, so each entry of `PATH` must be a
   full path. The repository's full path must be text with no line break. And the process must be able to write in the git

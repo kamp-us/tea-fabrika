@@ -358,7 +358,7 @@ export class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand:
  *
  * **Details**
  *
- * Building the git adapter's layer fails with it, and so does the adapter's `check`, both with `needs` of `"2.38"`. No call on a layer that opened fails with it.
+ * Building the git adapter's layer fails with it, and so does the adapter's `check`, both with `needs` of `"2.39"`. No call on a layer that opened fails with it.
  *
  * @category errors
  */

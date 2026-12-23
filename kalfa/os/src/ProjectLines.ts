@@ -47,10 +47,10 @@ export const lines = {
   noKey:
     "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
   noGit:
-    "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
+    "The project's Git folder could not be made. Install Git 2.39 or newer and run this again.",
   /** This and `oldGit`: before anything is read, written or started. */
   gitNotRun:
-    "Git could not be run on this computer. The project needs Git 2.38 or newer. Install it, then run this again. To see if it runs, use: git version",
+    "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version",
   oldGit: (found: string, needs: string) =>
     `This computer has Git ${found}. The project needs Git ${needs} or newer. Install a newer Git, then run this again. To see which one is used, run: git version`,
   notSaved: `The project's setup could not be saved. Run it again: ${usage}`,

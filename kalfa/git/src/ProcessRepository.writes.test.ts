@@ -621,11 +621,11 @@ const endingReply = (ending: (typeof ENDINGS)[number], tree: string): Reply => {
   }
 };
 
-// Plant: compare the version as text, so 2.100 and 10.0 read as older; take the older way below 2.39 or below 2.41; keep the graft file
+// Plant: compare the version as text, so 2.100 and 10.0 read as older; take the older way on no git or below 2.41; open on 2.38; keep the graft file
 // after a failure, or after an interrupt; leave out the base's own line, a side's line, or `GIT_SHALLOW_FILE`; start the older way in the caller's folder;
 // give it theirs and then ours.
 it.effect.prop(
-  "P13 the version for merges: every git a layer opens on merges; 2.38 and 2.39 run merge-tree without --merge-base, from /, with a graft file that names the base as the only parent of each side, and git 2.40 and newer runs merge-tree --merge-base as before",
+  "P13 the version for merges: every git a layer opens on merges, and 2.38 is the newest it does not open on; 2.39 runs merge-tree without --merge-base, from /, with a graft file that names the base as the only parent of each side, and git 2.40 and newer runs merge-tree --merge-base as before",
   { major: int(2, 12), minor: int(0, 150), patch: int(0, 20) },
   ({ major, minor, patch }) =>
     Effect.gen(function* () {
@@ -636,7 +636,8 @@ it.effect.prop(
 
       const cases: ReadonlyArray<readonly [number, number, number]> = [
         [major, minor, patch],
-        [2, 38, 0],
+        [2, 38, 9],
+        [2, 39, 0],
         [2, 39, 3],
         [2, 40, 0],
         [2, 40, 1],
@@ -645,8 +646,24 @@ it.effect.prop(
         [10, 0, 0],
       ];
 
-      for (const [ma, mi, pa] of cases.filter(([x, y]) => isNewEnough(x, y))) {
+      for (const [ma, mi, pa] of cases) {
         for (const label of LABELS) {
+          if (!isNewEnough(ma, mi)) {
+            const place = `${label} ${ma}.${mi}.${pa} does not open`;
+            const opening = open((call) =>
+              call.verb === "version"
+                ? { code: 0, stdout: versionText(label, ma, mi, pa) }
+                : script(commits, 200)(call),
+            );
+            expectFailure(
+              yield* Effect.flip(opening),
+              Repository.GitTooOld,
+              { needs: "2.39" },
+              place,
+            );
+            continue;
+          }
+
           const flagged = takesMergeBase(ma, mi);
           const disk = heldDisk();
           let ending: (typeof ENDINGS)[number] = "tree";
@@ -674,7 +691,7 @@ it.effect.prop(
           );
 
           // Every shape and every ending on one opened layer; the drawn version and the two other forms of a version take the plain merge alone.
-          const every = label === "plain" && ma === 2 && (mi === 38 || mi === 39 || mi === 40);
+          const every = label === "plain" && ma === 2 && (mi === 39 || mi === 40);
 
           for (const shape of every ? shapes : shapes.slice(0, 1)) {
             for (const each of every ? ENDINGS : ENDINGS.slice(0, 1)) {
@@ -774,7 +791,7 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: 119120 } },
 );
 
-// What git 2.38 and 2.39 print on each merge that is given a graft file, whatever `advice.graftFileDeprecated` says, before anything else.
+// What git 2.39 prints on each merge that is given a graft file, whatever `advice.graftFileDeprecated` says, before anything else.
 const GRAFT_HINT = `hint: Support for <GIT_DIR>/info/grafts is deprecated
 hint: and will be removed in a future Git version.
 hint: 

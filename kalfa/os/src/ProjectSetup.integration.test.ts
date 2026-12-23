@@ -458,10 +458,10 @@ it.effect.prop(
 
 /** The line a person reads on a Git that is too old, by the plan of ticket 4496. */
 const tooOld = (found: string) =>
-  `This computer has Git ${found}. The project needs Git 2.38 or newer. Install a newer Git, then run this again. To see which one is used, run: git version`;
+  `This computer has Git ${found}. The project needs Git 2.39 or newer. Install a newer Git, then run this again. To see which one is used, run: git version`;
 /** The line for a Git that cannot be run, by amendment 1 to that plan. */
 const noGitRuns =
-  "Git could not be run on this computer. The project needs Git 2.38 or newer. Install it, then run this again. To see if it runs, use: git version";
+  "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version";
 const Version = Schema.Struct({
   major: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
   minor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 })),
@@ -470,12 +470,12 @@ const Version = Schema.Struct({
 });
 type Version = typeof Version.Type;
 const numbers = ({ major, minor, patch }: Version) => [major, minor, patch].join(".");
-const isOld = ({ major, minor }: Version) => major < 2 || (major === 2 && minor < 38);
-/** The drawn version, and the ones on both sides of 2.38. */
+const isOld = ({ major, minor }: Version) => major < 2 || (major === 2 && minor < 39);
+/** The drawn version, and the ones on both sides of 2.39. */
 const around = (drawn: Version): readonly Version[] => [
   drawn,
-  { ...drawn, major: 2, minor: 37 },
   { ...drawn, major: 2, minor: 38 },
+  { ...drawn, major: 2, minor: 39 },
   { ...drawn, major: 2, minor: 100 },
   { ...drawn, major: 10, minor: 0 },
 ];
@@ -517,7 +517,7 @@ const onlyTheVersion = [expect.stringMatching(/ version$/u)];
 
 // Plants: ask after the rooms are told; ask after `git init`; say the line for a new Git too.
 it.effect.prop(
-  "L29 property: on a Git older than 2.38 configure says which one it found and needs, asks nothing else, tells no room and changes nothing, whatever was set up before, and on a newer one it works as ever",
+  "L29 property: on a Git older than 2.39 configure says which one it found and needs, asks nothing else, tells no room and changes nothing, whatever was set up before, and on a newer one it works as ever",
   { files: Arbitrary.schema(Files), drawn: Arbitrary.schema(Version) },
   Effect.fnUntraced(function* ({ files, drawn }) {
     const first = { ...files, more: "rows" } as const;
@@ -580,7 +580,7 @@ it.effect.prop(
 
 // Plants: do not ask in `configured`; ask before it knows of a setup; refuse there when Git cannot be run.
 it.effect.prop(
-  "L30 property: a finished setup does not open on a Git older than 2.38 and says so, opens on a good one again, and with no setup Git is not asked",
+  "L30 property: a finished setup does not open on a Git older than 2.39 and says so, opens on a good one again, and with no setup Git is not asked",
   { files: Arbitrary.schema(Files), drawn: Arbitrary.schema(Version) },
   Effect.fnUntraced(
     function* ({ files, drawn }) {
@@ -619,15 +619,15 @@ it.effect("the version in the words is the one that Git's own check needs", () =
     const f = yield* lab;
     const git = yield* fakeGit(f.home);
     const { result } = yield* git.as(
-      { major: 2, minor: 37, patch: 1, form: "" },
+      { major: 2, minor: 38, patch: 1, form: "" },
       Git.check({ limits: { bytes: 1_000, time: "10 seconds", kill: "5 seconds" } }),
     );
     const error = Result.isFailure(result) ? result.failure : undefined;
-    expect(error).toMatchObject({ _tag: "GitTooOld", found: "2.37.1" });
+    expect(error).toMatchObject({ _tag: "GitTooOld", found: "2.38.1" });
     const { needs } = Schema.decodeUnknownSync(Schema.Struct({ needs: Schema.String }))(error);
     expect(lines.noGit).toContain(`Install Git ${needs} or newer`);
     expect(lines.gitNotRun).toContain(`needs Git ${needs} or newer`);
-    expect(tooOld("2.37.1")).toBe(lines.oldGit("2.37.1", needs));
+    expect(tooOld("2.38.1")).toBe(lines.oldGit("2.38.1", needs));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -655,7 +655,7 @@ it("the words a person types and reads about a setup", () => {
     notNamed: lines.notNamed("/bin"),
     noPlace: lines.noPlace("/packs/a/b"),
     otherCopy: lines.otherCopy("1f"),
-    oldGit: lines.oldGit("2.37.1", "2.38"),
+    oldGit: lines.oldGit("2.38.1", "2.39"),
   }).toEqual({
     usage: "Use: " + run,
     noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
@@ -686,11 +686,11 @@ it("the words a person types and reads about a setup", () => {
     noKey:
       "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
     noGit:
-      "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
+      "The project's Git folder could not be made. Install Git 2.39 or newer and run this again.",
     oldGit:
-      "This computer has Git 2.37.1. The project needs Git 2.38 or newer. Install a newer Git, then run this again. To see which one is used, run: git version",
+      "This computer has Git 2.38.1. The project needs Git 2.39 or newer. Install a newer Git, then run this again. To see which one is used, run: git version",
     gitNotRun:
-      "Git could not be run on this computer. The project needs Git 2.38 or newer. Install it, then run this again. To see if it runs, use: git version",
+      "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version",
     notSaved: "The project's setup could not be saved. Run it again: " + run,
     unfinished: "The project's setup is not finished. Run: " + run,
     otherCopy:

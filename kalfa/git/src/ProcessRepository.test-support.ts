@@ -149,7 +149,7 @@ export const versionText = (
 };
 
 export const isNewEnough = (major: number, minor: number): boolean =>
-  major > 2 || (major === 2 && minor >= 38);
+  major > 2 || (major === 2 && minor >= 39);
 
 /** Whether git takes the merge base from `merge-tree --merge-base`, which came in git 2.40. */
 export const takesMergeBase = (major: number, minor: number): boolean =>

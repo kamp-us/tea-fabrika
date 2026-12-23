@@ -443,12 +443,12 @@ const calls = (
       (dir) => Effect.ignore(Effect.timeout(disk.fs.remove(dir, { recursive: true }), disk.kill)),
     );
 
-  // The older way, for git 2.38 and 2.39, which have no `--merge-base` and find the base in the two sides' history. A graft file made for the call says what
+  // The older way, for git 2.39, which has no `--merge-base` and finds the base in the two sides' history. A graft file made for the call says what
   // the parents of the three commits are, and git reads that in place of their own: the base has none, so nothing of its past is walked, and each side has the
   // base alone. Git is given the asked ids, so a file it moves aside is named by them, and nothing is written but the merged tree.
   // `GIT_SHALLOW_FILE` set to nothing keeps a shallow repository's own cuts from replacing these parents. It starts in `/`, since git before 2.41 ignores
   // `GIT_ATTR_SOURCE` and, in a repository that does not say it is bare, reads the `.gitattributes` of the folder it starts in.
-  // These two print a hint about graft files before anything else, read before any setting that would stop it, so the runner drops it.
+  // Git 2.39 prints a hint about graft files before anything else, and reads no setting before it that would stop it, so the runner drops it.
   const mergeByGraft = Effect.fnUntraced(function* (
     mergeBase: CommitId,
     ours: CommitId,
@@ -1238,11 +1238,11 @@ const printedDirectory = (output: Output): Option.Option<string> =>
     return line === "" || line.includes("\n") ? Option.none() : Option.some(line);
   });
 
-// git 2.38 is the oldest the calls are held to, merges included, and the oldest a layer opens on.
-const OPEN_NEEDS = "2.38";
+// git 2.39 is the oldest the calls are held to, and the oldest a layer opens on: `patchId` asks `git patch-id --verbatim`, which came in it.
+const OPEN_NEEDS = "2.39";
 
 const isNewEnough = ({ major, minor }: Parse.Version): boolean =>
-  major > 2 || (major === 2 && minor >= 38);
+  major > 2 || (major === 2 && minor >= 39);
 
 // `merge-tree --merge-base` came in git 2.40. Before it, a merge goes the older way.
 const takesMergeBase = ({ major, minor }: Parse.Version): boolean =>
@@ -1306,7 +1306,7 @@ export const check: (options: {
  *
  * **Details**
  *
- * Building it runs `git version` (2.38 or newer, else `GitTooOld`; a merge runs another command below 2.40 and answers the same; `rebase` asks `git replay` for every new commit at once on git 2.44 or newer, and makes them one by one on older git or when replay's commits are not exactly what the merge path writes) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch, and a merge below 2.40, makes its folder with the second.
+ * Building it runs `git version` (2.39 or newer, else `GitTooOld`; a merge runs another command below 2.40 and answers the same; `rebase` asks `git replay` for every new commit at once on git 2.44 or newer, and makes them one by one on older git or when replay's commits are not exactly what the merge path writes) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch, and a merge below 2.40, makes its folder with the second.
  *
  * @category layers
  */

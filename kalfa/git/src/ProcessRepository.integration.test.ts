@@ -1718,6 +1718,7 @@ const againstGit = (reference: RebaseReference) =>
     return { replayed, minor: yield* gitMinor(seeded.hidden[0] ?? "") };
   });
 
+// It needs a real git of 2.40 or newer: the older candidate says it is 2.40.1, so its merges ask for `--merge-base`.
 it.effect.prop(
   "I14 against git rebase: for each case, the call's commit ids equal those of git rebase --force-rebase --empty=keep --reapply-cherry-picks, and against git rebase --force-rebase alone they differ only where git drops a commit that becomes empty or a patch the upstream holds, and where git strips a message's leading blank lines; this holds twice, with git as it is and with a git that says it is 2.40.1, so only the merge path runs, and replay made some of the commits only the first time, on git 2.44 and newer",
   { texture: textureArb },
@@ -1843,7 +1844,7 @@ it.effect.prop(
 );
 
 // ---------------------------------------------------------------------------------------------------------
-// Ticket 4496: a merge on git 2.38 and 2.39, which have no `merge-tree --merge-base`. What is right is what that flag answers on a newer git, asked through the
+// Ticket 4496: a merge on git 2.39, which has no `merge-tree --merge-base`. What is right is what that flag answers on a newer git, asked through the
 // same adapter for the same three commits, and the whole answer is compared: the tree's id, or every path. `KALFA_REFERENCE_PATH` names the newer git for a run
 // whose `PATH` holds an old one. With one new git, as in CI, the older side is that git under another version, which refuses the flag.
 // Each set of merges is small and closed, so every pair runs and none is drawn, and one layer is opened for all of them.
@@ -2008,7 +2009,7 @@ it.effect(
   MERGES_TIMEOUT,
 );
 
-// Plant (I20): put `advice.graftFileDeprecated=false` back in place of leaving the hint out. Red on a real git 2.38 or 2.39 alone: a newer one heeds the setting.
+// Plant (I20): put `advice.graftFileDeprecated=false` back in place of leaving the hint out. Red on a real git 2.39, which reads no setting before the file: 2.43 heeds it.
 it.effect(
   "I20 a merge that git fails says why: with a file of the base missing, the error's text starts with git's own reason and names the file's id, even when the limit is shorter than git's hint about graft files",
   () =>

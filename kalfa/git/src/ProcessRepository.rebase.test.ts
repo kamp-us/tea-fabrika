@@ -459,28 +459,27 @@ const expectPinned = (
 };
 
 // Plant: drop the rename limit pin: red; set `GIT_ATTR_SOURCE` only on `merge-tree`, so another command lacks it: red; run
-// `merge-tree --merge-base` on 2.38 and 2.39: red; merge over the new tip's own parent and not the old commit's parent: red; hash the commit before its
+// `merge-tree --merge-base` on 2.39: red; open on 2.38: red; merge over the new tip's own parent and not the old commit's parent: red; hash the commit before its
 // tree is merged: red. Plant (slice 2): run the merge path before replay, so on 2.44 and newer the commands are not walk, create, replay,
 // release and then the merges: red; run replay on 2.43 or older, (a) red.
 it.effect.prop(
-  "P24 the merge path on the stand-in: after the walk's commands, cat-file --batch-check, merge-tree --merge-base=<parent> <tip> <commit>, cat-file --batch-check and hash-object for each own commit, oldest first, a conflict ends the call after its merge, every command carries the rename limit and the empty tree as the attributes' source, git 2.38 and 2.39 run the same commands with the older way's merge-tree, git 2.40 to 2.43 runs these commands and nothing else, and git 2.44 and newer runs them after a replay that answers none",
+  "P24 the merge path on the stand-in: after the walk's commands, cat-file --batch-check, merge-tree --merge-base=<parent> <tip> <commit>, cat-file --batch-check and hash-object for each own commit, oldest first, a conflict ends the call after its merge, every command carries the rename limit and the empty tree as the attributes' source, git 2.38 does not open and runs none of them, git 2.39 runs the same commands with the older way's merge-tree, git 2.40 to 2.43 runs these commands and nothing else, and git 2.44 and newer runs them after a replay that answers none",
   {
     a: commitIdArb,
     own: int(1, 4),
     conflictAt: int(0, 5),
     minor: int(40, 43),
     modern: int(44, 80),
-    older: int(38, 39),
     person: flatSignatureArb,
     author: flatSignatureArb,
     word: wordArb,
     seconds: int(0, 4_000_000_000),
   },
-  ({ a, own, conflictAt, minor, modern, older, person, author, word, seconds }) =>
+  ({ a, own, conflictAt, minor, modern, person, author, word, seconds }) =>
     Effect.gen(function* () {
       const scene = rebaseScene({ a, own, word, person, author });
 
-      // The merge path, as it runs on git 2.38 to 2.43 and, on 2.44 and newer, after replay answered none: `before` is what ran between the walk and the merges.
+      // The merge path, as it runs on git 2.39 to 2.43 and, on 2.44 and newer, after replay answered none: `before` is what ran between the walk and the merges.
       const expectMerged = (
         ran: Effect.Success<ReturnType<typeof ranRebase>>,
         before: ReadonlyArray<ReadonlyArray<string>>,
@@ -557,10 +556,18 @@ it.effect.prop(
 
       // Git older than 2.40 takes no `--merge-base`: the same commands run, and the merges go the older way.
       expectMerged(
-        yield* ranRebase(scene, seconds, { minor: older, conflict: conflictAt }),
+        yield* ranRebase(scene, seconds, { minor: 39, conflict: conflictAt }),
         [],
-        `git 2.${older}`,
+        "git 2.39",
         false,
+      );
+
+      // The newest git that does not open.
+      expectFailure(
+        yield* Effect.flip(ranRebase(scene, seconds, { minor: 38, conflict: conflictAt })),
+        Repository.GitTooOld,
+        { needs: "2.39" },
+        "git 2.38",
       );
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
