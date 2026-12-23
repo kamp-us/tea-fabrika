@@ -56,18 +56,21 @@ const check = (fast: number, full: number) => ({
   arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
 });
 
-// LW1. Plant: compare answers with `JSON.stringify(a) === JSON.stringify(b)`, and a reordered equal answer emits again.
+// LW1. Plant: compare answers with `JSON.stringify(a) === JSON.stringify(b)`, and a reordered equal answer emits again; or forget the answer
+// once its age has passed (law M4 of ticket 3831), and the same answer is told a second time.
 it.effect.prop(
-  "LW1 property: a watch's first counted success emits one `answered`; a later success emits only when its answer differs by JSON equivalence, so a fresh equal answer with its keys in another order, or a change reverted between two reads, emits nothing, and the watch is renewed either way",
+  "LW1 property: a watch's first counted success emits one `answered`; a later success emits only when its answer differs by JSON equivalence, so a fresh equal answer with its keys in another order, or a change reverted between two reads, emits nothing, and the watch is renewed either way. Once an age has passed the last answer is not fresh and is still the last answer, also after a failed read or a new life, and nothing is told before the next one",
   {
     bounds: limits,
     subject: subjectIn(REPO),
     first: answers,
     second: answers,
     kind: pick(["reordered", "reverted", "changed"] as const),
+    by: pick(["catch-up", "catch-up after a failed read", "new life"] as const),
     gap: between(1, 10 * MINUTE),
+    age: between(1, 10 * MINUTE),
   },
-  ({ bounds, subject, first, second, kind, gap }) =>
+  ({ bounds, subject, first, second, kind, by, gap, age }) =>
     Effect.gen(function* () {
       const listener = yield* started(bounds);
       const w = id("w");
@@ -81,7 +84,25 @@ it.effect.prop(
           : kind === "reverted"
             ? structuredClone(first)
             : second;
-      yield* listener.send(catchUp("c1", gap), answer(readOf("c1", w), later));
+      if (by === "catch-up after a failed read")
+        yield* listener.send(catchUp("c0", gap), failure(readOf("c0", w), gap));
+      const kept = listener.model();
+      expect(fresh(kept, w, Duration.millis(age), at(age + 1)), "not fresh past its age").toBe(
+        false,
+      );
+      expect(kept.watches[w]?.seen, "still the last answer").toEqual({
+        _tag: "seen",
+        answer: first,
+        checked: at(0),
+        hash: hashOf(first),
+      });
+      expect(emitted(listener.take()), "nothing told").toEqual([]);
+      yield* listener.send(by === "new life" ? newLife("c1", gap) : catchUp("c1", gap));
+      expect(
+        only(listener.take(), "read").map((call) => call.read),
+        "one new read",
+      ).toEqual([readOf("c1", w)]);
+      yield* listener.send(answer(readOf("c1", w), later));
       const differs = canonical(later) !== canonical(first);
       expect(emitted(listener.take()), "a later answer emits only when it differs").toEqual(
         differs ? [{ _tag: "answered", watch: w, answer: later, checked: at(gap) }] : [],

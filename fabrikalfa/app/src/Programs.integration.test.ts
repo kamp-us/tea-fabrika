@@ -1,5 +1,5 @@
 // Ticket 4204: this project's own kalfa, built with the Fabrika pack and copied away, starts the pack's real `ci` over a
-// real Git folder, and finds the same process again after a kill. Fixed: it is one path through one installation. The
+// real Git folder and the project's own config, and finds the same processes again after a kill. Fixed: it is one path through one installation. The
 // refusals and a second project are in kalfa/os, ProjectComputer.integration.test.ts.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
@@ -25,8 +26,18 @@ const Report = Schema.fromJsonString(
   }),
 );
 const decode = Schema.decodeUnknownSync(Report);
+/** What a start file was accepted with. */
+const Activated = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      record: Schema.Struct({
+        answers: Schema.Array(Schema.Struct({ answer: Schema.Json, source: Schema.String })),
+      }),
+    }),
+  ),
+);
 
-it("the built kalfa starts the pack's ci once, and finds it again after a kill", async () => {
+it("the built kalfa starts the pack's ci and the project's config once, and finds them again after a kill", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "programs-")));
   const children = new Set<ReturnType<typeof spawn>>();
   try {
@@ -82,7 +93,10 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     await move(a, home, "members");
 
     const give = (name: string, text: string) => writeFile(join(home, name), text, { mode: 0o600 });
-    await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
+    await give(
+      "start.fab",
+      "from . use config\nsummon config as config\nfrom /packs/fabrika use ci\nsummon ci as ci\n",
+    );
     // L9 with the setting the pack's host really reads: which jobs a commit must pass has no default.
     const access = [
       "[access]",
@@ -104,7 +118,25 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     const stopped = await early.next();
     expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
     expect(await early.ended).toBe(1);
-    await configure(access + "[ci.jobs]\nlint = { counts = true }\n");
+    const jobs = access + "[ci.jobs]\nlint = { counts = true }\n";
+    // C5 of 4371 with this project's own settings: a broken one stops the open, and says where it is.
+    const broken = jobs + '[delivery]\nreview-max-age = "soon"\n';
+    await configure(broken);
+    const wrong = open(home, "project serve invitation.json answer.json members.json");
+    const row = broken.split("\n").findIndex((line) => line.startsWith("review-max-age")) + 1;
+    expect(await wrong.next()).toEqual({
+      state: "refused",
+      reason: expect.stringMatching(
+        new RegExp(`kalfa\\.toml, line ${row}: delivery\\.review-max-age `, "u"),
+      ),
+    });
+    expect(await wrong.ended).toBe(1);
+    await configure(broken.replace("soon", "40 seconds"));
+    // A person's own file says nothing about this project's setting: first another value, then the same fault.
+    await mkdir(join(home, ".kalfa"), { mode: 0o700 });
+    const person = (age: string) =>
+      give(".kalfa/kalfa.toml", `[delivery]\nreview-max-age = "${age}"\n`);
+    await person("7 seconds");
     // The builds file is where the program's host keeps its work. A folder in its place cannot open, and text is no database.
     const builds = join(home, ".kalfa-mini", "builds.db");
     for (const [spoil, reason] of [
@@ -124,23 +156,42 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
       await rm(builds, { recursive: true });
     }
     const first = open(home, "project serve invitation.json answer.json members.json");
-    const started = await first.next();
-    expect(started).toEqual({
-      state: "program",
-      status: "started",
-      name: "ci",
-      program: "/packs/fabrika/ci",
-      id: expect.any(String),
-    });
+    const started = [await first.next(), await first.next()];
+    expect(started).toEqual(
+      [
+        ["config", "/etc/config"],
+        ["ci", "/packs/fabrika/ci"],
+      ].map(([name, program]) => ({
+        state: "program",
+        status: "started",
+        name,
+        program,
+        id: expect.any(String),
+      })),
+    );
     expect((await first.next()).state).toBe("ready");
     first.child.kill("SIGKILL");
     expect(await first.ended).toBe("SIGKILL");
+    await person("soon");
     const second = open(home, "project serve");
-    expect(await second.next()).toEqual({ ...started, status: "running" });
+    for (const one of started) expect(await second.next()).toEqual({ ...one, status: "running" });
     expect((await second.next()).state).toBe("ready");
     second.child.stdin.end("stop\n");
     expect((await second.next()).state).toBe("stopped");
     expect(await second.ended).toBe(0);
+    const history = new DatabaseSync(join(home, ".kalfa-mini", "history.db"), { readOnly: true });
+    try {
+      const accepted = history
+        .prepare(
+          "SELECT body FROM ledger_entries WHERE stream = 'os/startup' AND type = 'activated'",
+        )
+        .all();
+      expect(accepted.map(({ body }) => Activated(body).record.answers)).toEqual(
+        Array(2).fill([{ answer: { _tag: "Millis", value: 40_000 }, source: "project file" }]),
+      );
+    } finally {
+      history.close();
+    }
   } finally {
     for (const child of children) child.kill("SIGKILL");
     await rm(temp, { recursive: true, force: true });

@@ -31,6 +31,7 @@ const duration = Schema.decodeSync(Schema.DurationFromString);
 /**
  * Installs the four programs for a runner to hold. The build host and the queue process must work by the project's file already, or this
  * fails and says which one to start. `relationships` are the reviewed rows that say which program may push and queue.
+ * Its caller also gives the `AcceptedEdits` that says which edit a sender may publish.
  */
 export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,

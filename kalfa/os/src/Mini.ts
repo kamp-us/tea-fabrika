@@ -133,7 +133,7 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
 }, Effect.scoped);
 /** Loads the project's programs, then makes its rooms and rights what the approved file says. Nothing has started yet. */
 const prepared = Effect.fnUntraced(function* (
-  { approved, place }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
+  { approved, place: saved, source }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
   sender: Effect.Success<ReturnType<typeof bootstrap>>["sender"],
   computer: typeof Computer.cases.project.Type,
   programs?: ProjectPrograms<ProjectPlace>,
@@ -142,6 +142,9 @@ const prepared = Effect.fnUntraced(function* (
   const loaded = yield* prepareProject(programs, {
     restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
   });
+  const place = { ...saved, project: computer.project, computer: computer.place };
+  // Before the rooms: a fault in these settings changes nothing.
+  const answers = yield* loaded.answers(place);
   // A prompt lists `help` and `deps` only when the project tree has them.
   const installed = [...loaded.changes, ...bin.changes];
   const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
@@ -157,11 +160,7 @@ const prepared = Effect.fnUntraced(function* (
       branch,
       say: lines.noBranch(branch, place.repository, approved.revision, place.git),
     });
-  return {
-    place: { ...place, project: computer.project, computer: computer.place },
-    prepared: loaded,
-    access,
-  };
+  return { place, prepared: loaded, access, source, answers };
 });
 const serve = Effect.fnUntraced(function* (
   importing: boolean,
@@ -170,8 +169,11 @@ const serve = Effect.fnUntraced(function* (
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
   const { gateway, records: ledger, startup } = yield* host(computer, sender, folder, start);
-  if (setup && startup)
-    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
+  if (start && startup)
+    for (const { actual, name, ...report } of yield* startup.deploySource(
+      start.source,
+      start.answers,
+    ))
       yield* say("program", {
         ...(name ? { name } : {}),
         ...report,

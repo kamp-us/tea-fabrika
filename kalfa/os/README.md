@@ -213,6 +213,8 @@ use = ["human:b"]
 lint = { counts = true }
 ```
 
+This app's `kalfa` also holds the project's own config. The lines `from . use config` and `summon config as config` start it. Each `serve` reads the project's settings, such as `review-max-age` under `[delivery]` in `kalfa.toml`, before anything starts. A person's own `~/.kalfa/kalfa.toml` does not change them.
+
 `kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
 1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.

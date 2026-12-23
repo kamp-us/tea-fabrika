@@ -29,6 +29,10 @@ const path = (text: string): Tree.Path => Schema.decodeUnknownSync(Tree.Path)(te
 
 type Repo = Repository.Repository["Service"];
 
+/** What a failure says: its name, and how Git could not answer. */
+const nameOf = (error: Effect.Error<ReturnType<Repo["readFiles"]>>) =>
+  error._tag === "GitUnavailable" ? `${error._tag}, ${error.reason._tag}` : error._tag;
+
 /** What `readFile` says of each path by itself. */
 const alone = (repo: Repo, commit: string, paths: ReadonlyArray<string>) =>
   Effect.forEach(paths, (each) =>
@@ -145,7 +149,7 @@ const HARMS = ["gone", "cut in the middle", "cut to nothing", "filled with rubbi
 
 const STORES = ["loose", "packed"] as const;
 
-// Plant (I21): take an object git calls missing as a path that holds nothing; list every folder of the commit, asked for or not.
+// Plant (I21): take an object git calls missing as a path that holds nothing; say that git exited where it answered that an object is missing; list every folder of the commit, asked for or not.
 it.effect.prop(
   "I21 damage: with a folder or a file of the commit gone, cut short or filled with rubbish, loose or packed, a call that asks for no path through it reads every file, a call that asks for one fails as readFile does, and it answers exactly when readFile answers for each path, never with other bytes",
   { parts: Arbitrary.array(partArb, { minLength: 3, maxLength: 3 }), body: bytesArb },
@@ -294,10 +298,12 @@ it.effect.prop(
                       const read = one.get(each);
 
                       return read !== undefined && Result.isFailure(read)
-                        ? [read.failure._tag]
+                        ? [nameOf(read.failure)]
                         : [];
                     });
-                    expect(said, `${label}: fails as readFile does`).toContain(read.failure._tag);
+                    expect(said, `${label}: fails as readFile does`).toContain(
+                      nameOf(read.failure),
+                    );
                     expect(["GitUnavailable", "NoSuchCommit"], label).toContain(read.failure._tag);
                   }
                 }
