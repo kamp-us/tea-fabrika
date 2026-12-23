@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { Build } from "@kalfa/ci";
-import { HostAccount, RepositoryPath } from "@kalfa/codehost";
+import { RepositoryPath } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, FileSystem, Layer, Schedule, Schema, type Scope } from "effect";
@@ -30,6 +30,12 @@ poll-interval = "20 millis"
 [codehost.rules.main]
 qualified = [12]
 needs = []
+[codehost.accounts]
+project = { id = 9, name = "robot" }
+people = [
+  { id = 12, name = "ada", member = "human:ada" },
+  { id = 13, name = "bea", member = "human:bea" },
+]
 `;
 
 /** A bare repository whose `main` holds one commit, and the project's file. */
@@ -61,7 +67,6 @@ export const scene = Effect.gen(function* () {
     builds: root + "/builds.db",
     changes: root + "/changes.db",
     repository,
-    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), name: "bot" }),
   });
   /** Another project, whose files lie in the same folder as this one's. */
   const beside = (text: string) => {

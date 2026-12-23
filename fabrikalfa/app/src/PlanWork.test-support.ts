@@ -12,7 +12,7 @@ import { Context, Effect, Schema } from "effect";
 
 import { computer, database, mounted, place, project } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
-import { publishedOn } from "./Published.test-support.ts";
+import { nameScribe, publishedOn } from "./Published.test-support.ts";
 
 const brief = Schema.decodeUnknownSync(work.declaration.events.ready.fields.brief)({
   ticket: 7,
@@ -138,6 +138,8 @@ export const scene = Effect.fnUntraced(function* (
   );
   const type = (line: string, id?: string) =>
     live(prompt.line(line, id === undefined ? undefined : Program.DeliveryId.make(id)));
-  const published = publishedOn(trusted!.ledger);
+  const { ledger } = trusted!;
+  yield* nameScribe(type, ledger);
+  const published = publishedOn(ledger);
   return { type, asked, chosen, published, plan };
 });

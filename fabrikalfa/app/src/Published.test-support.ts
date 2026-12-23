@@ -1,4 +1,4 @@
-// What the processes of a typed script published, read from their journals.
+// What the laws of a typed `plan` share: a name for its planner, and what its processes published, read from their journals.
 import { type Ledger, Revision } from "@kalfa/ledger";
 import { Effect, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -36,3 +36,19 @@ export const publishedOn = (ledger: Ledger["Service"]) =>
     }
     return yield* Effect.die("no " + event);
   });
+
+/** `--by @scribe` must name somebody in the room. Which program it runs is for the provider to judge, and this one only waits. */
+export const nameScribe = Effect.fnUntraced(function* <E, R>(
+  type: (line: string, id: string) => Effect.Effect<unknown, E, R>,
+  ledger: Ledger["Service"],
+) {
+  yield* type("from /packs/fabrika/work use reserve", "reserve");
+  yield* type("reserve --work land as scribe", "scribe");
+  // A name counts once its process has started.
+  const started = ledger.streams("processes/steps/").pipe(
+    Stream.flatMap((stream) => ledger.read(stream, Revision.make(0))),
+    Stream.runCollect,
+    Effect.map((rows) => rows.some(({ type }) => type === "started")),
+  );
+  while (!(yield* started)) yield* TestClock.withLive(Effect.sleep("20 millis"));
+});

@@ -30,7 +30,7 @@ import { turnHosts } from "./AgentTurns.ts";
 import { computer, database, mounted, place, project } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
 import { installPlanning, NoPlanner, type Planners } from "./Planning.ts";
-import { publishedOn } from "./Published.test-support.ts";
+import { nameScribe, publishedOn } from "./Published.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 import { tracker } from "./Tracker.ts";
 
@@ -305,6 +305,7 @@ export const scene = Effect.fnUntraced(function* (
       .prompt("/public"),
   );
   const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
+  yield* nameScribe(type, ledger);
   const rows = (stream: string) => rowsOf(ledger, stream);
   return { type, published: publishedOn(ledger), rows, issued, caller };
 });
