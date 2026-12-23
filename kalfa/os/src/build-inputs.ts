@@ -1,19 +1,31 @@
 import { Effect, Option, Path, Redacted, Result, Schema } from "effect";
 import type { Metafile, Plugin, ResolveResult } from "esbuild";
 
-import { compile, type CompilerOptions, failure } from "./build-compiler.ts";
+import { type BuildError, compile, type CompilerOptions, failure } from "./build-compiler.ts";
 
 export type Resolutions = Map<string, ResolveResult>;
 
 const binding = "program-binding";
 const initialization = "program-initialization";
+/** What a binding probe says about one entry, by absolute path. */
+export interface Answer {
+  /** The files whose bindings the entry's output uses. */
+  readonly kept: ReadonlySet<string>;
+  /** The files that may do something when they are only imported. */
+  readonly sides: ReadonlySet<string>;
+}
 const emitted = (output: Metafile["outputs"][string]) =>
   Object.entries(output.inputs).filter(([, input]) => input.bytesInOutput > 0);
 const keyOf = (namespace: string, key: string) =>
   key.startsWith(`${namespace}:`) ? key.slice(namespace.length + 1) : undefined;
 
-type Candidate = { readonly id: string; readonly key: string; readonly path: string };
-type Probe = Candidate & { readonly names: ReadonlyArray<string> };
+type Input = Metafile["inputs"][string];
+type Directory = CompilerOptions & { absWorkingDir: string };
+type Source = { readonly id: string; readonly path: string };
+type Candidate = Source & { readonly key: string };
+type Probe = Source & { readonly names: ReadonlyArray<string> };
+/** The entry that a wrapper module names, and the words it uses. */
+type Root = { readonly file: string; readonly specifier: string };
 type Joins = Map<string, Map<number, Set<string>>>;
 
 const Location = Schema.NullOr(Schema.Struct({ file: Schema.String, line: Schema.Int }));
@@ -122,31 +134,31 @@ const bindingSource = ({ id, names }: Probe, joins: Joins, representative: Repre
 const bindings = (
   resolutions: Resolutions,
   byId: ReadonlyMap<string, Probe>,
-  byPath: ReadonlyMap<string, Candidate>,
-  inputsByPath: ReadonlyMap<string, Metafile["inputs"][string]>,
+  sources: ReadonlyMap<string, Source>,
+  files: ReadonlyMap<string, Input>,
   absolute: (key: string) => string,
   sides: Set<string>,
   joins: Joins,
   representative: Representative,
-  entry: { readonly id: string; readonly specifier: string } | undefined,
+  roots: ReadonlyMap<string, Root>,
 ): Plugin => ({
   name: binding,
   setup(plugin) {
     const resolving = {};
-    if (entry !== undefined) {
-      plugin.onResolve({ filter: /.*/ }, (args) => {
-        if (args.importer === "<stdin>" && args.path === entry.specifier)
-          return { path: entry.id, namespace: binding };
-      });
-    }
+    plugin.onResolve({ filter: /.*/ }, (args) => {
+      const root = roots.get(args.importer);
+      if (root?.specifier !== args.path) return;
+      const id = sources.get(root.file)?.id;
+      if (id !== undefined && byId.has(id)) return { path: id, namespace: binding };
+    });
     plugin.onResolve({ filter: /.*/, namespace: "file" }, async (args) => {
       if (args.pluginData === resolving) return;
-      const edge = inputsByPath
+      const edge = files
         .get(args.importer)
         ?.imports.find(
           (edge) => !edge.external && edge.kind === args.kind && edge.original === args.path,
         );
-      const candidate = edge === undefined ? undefined : byPath.get(absolute(edge.path));
+      const candidate = edge === undefined ? undefined : sources.get(absolute(edge.path));
       if (candidate === undefined) return;
       const request = {
         importer: args.importer,
@@ -164,7 +176,7 @@ const bindings = (
         throw new Error("Analysis resolution differs from the original build");
       }
       resolutions.set(key, resolved);
-      if (resolved.sideEffects) sides.add(candidate.key);
+      if (resolved.sideEffects) sides.add(candidate.path);
       if (!byId.has(candidate.id)) return resolved;
       return { ...resolved, path: candidate.id, namespace: binding };
     });
@@ -217,83 +229,155 @@ const bareImports = (candidates: ReadonlyMap<string, Candidate>, directory: stri
   },
 });
 
+const filesOf = (graph: Metafile, absolute: (key: string) => string) => {
+  const files = new Map<string, Input>();
+  for (const [key, input] of Object.entries(graph.inputs)) {
+    if (key !== "<stdin>" && key !== "<runtime>") files.set(absolute(key), input);
+  }
+  return files;
+};
+
+/** The files one entry reaches, and the open ones: its own output does not settle whether they matter. */
+export const survey = (
+  graph: Metafile,
+  selected: ReadonlySet<string>,
+  absolute: (key: string) => string,
+) => {
+  const candidates = new Map<string, Candidate>();
+  for (const [key, input] of Object.entries(graph.inputs)) {
+    if (key === "<stdin>" || key === "<runtime>" || input.format !== "esm") continue;
+    candidates.set(absolute(key), { id: String(candidates.size), key, path: absolute(key) });
+  }
+  const open = new Map([...candidates].filter(([, { key }]) => !selected.has(key)));
+  if (open.size > 0) {
+    // An emitting barrel can discard an ambiguous name from its namespace without a
+    // diagnostic. Probe possible merge points before accepting the compiler's selections.
+    for (const [file, candidate] of candidates) {
+      if (!selected.has(candidate.key)) continue;
+      const targets = new Set<string>();
+      for (const edge of graph.inputs[candidate.key]?.imports ?? []) {
+        if (
+          !edge.external &&
+          edge.kind === "import-statement" &&
+          candidates.has(absolute(edge.path))
+        )
+          targets.add(edge.path);
+      }
+      if (targets.size > 1) open.set(file, candidate);
+    }
+  }
+  return { files: filesOf(graph, absolute), candidates, open };
+};
+
+/** The names each source exports. A source with none needs no probe. */
+const exportTable = Effect.fnUntraced(function* (
+  options: Directory,
+  sources: ReadonlyMap<string, Source>,
+) {
+  const path = yield* Path.Path;
+  const table = yield* compile({
+    ...options,
+    entryPoints: Object.fromEntries([...sources.values()].map(({ id, path }) => [id, path])),
+    outdir: "program-version-exports",
+    splitting: true,
+  });
+  const byId = new Map<string, Probe>();
+  const seen = new Set<string>();
+  for (const { entryPoint, exports: names } of Object.values(table.metafile.outputs)) {
+    if (entryPoint === undefined) continue;
+    const source = sources.get(path.resolve(options.absWorkingDir, entryPoint));
+    if (source === undefined) return yield* failure("build", new Error("Unexpected export probe"));
+    seen.add(source.id);
+    if (names.length > 0) byId.set(source.id, { ...source, names });
+  }
+  if (seen.size !== sources.size) return yield* failure("build", new Error("Missing export probe"));
+  return byId;
+});
+
+const keptIn = Effect.fnUntraced(function* (
+  outputs: ReadonlyArray<Metafile["outputs"][string]>,
+  byId: ReadonlyMap<string, Probe>,
+) {
+  const kept = new Set<string>();
+  for (const [key] of outputs.flatMap(emitted)) {
+    const id = keyOf(binding, key);
+    if (id === undefined) continue;
+    const probe = byId.get(id);
+    if (probe === undefined) return yield* failure("build", new Error("Unexpected binding probe"));
+    kept.add(probe.path);
+  }
+  return kept;
+});
+
+/**
+ * Probe several entries of one graph in one run. They must agree: a file that is open for one entry is open for each
+ * entry that reaches it. A star export that needs a join fails the whole run. `outputs` names each entry's output.
+ */
+export const probeTogether = Effect.fnUntraced(function* (
+  graph: Metafile,
+  options: Directory,
+  entryOptions: CompilerOptions,
+  open: ReadonlySet<string>,
+  roots: ReadonlyMap<string, Root>,
+  outputs: ReadonlyArray<string>,
+  resolutions: Resolutions,
+) {
+  const path = yield* Path.Path;
+  const absolute = (key: string) => path.resolve(options.absWorkingDir, key);
+  const sources = new Map(
+    [...open].map((file, index) => [file, { id: String(index), path: file }]),
+  );
+  const byId = yield* exportTable(options, sources);
+  const files = filesOf(graph, absolute);
+  const sides = new Set<string>();
+  const plugin = bindings(
+    resolutions,
+    byId,
+    sources,
+    files,
+    absolute,
+    sides,
+    new Map(),
+    sameBinding,
+    roots,
+  );
+  const probe = yield* compile({
+    ...entryOptions,
+    plugins: [plugin, ...(entryOptions.plugins ?? [])],
+  });
+  return yield* Effect.forEach(outputs, (name): Effect.Effect<Answer, BuildError> => {
+    const output = probe.metafile.outputs[name];
+    if (output === undefined) return failure("build", new Error("Missing binding output"));
+    return Effect.map(keptIn([output], byId), (kept) => ({ kept, sides }));
+  });
+});
+
 export const selectInputs = Effect.fnUntraced(function* (
   graph: Metafile,
   entry: string,
-  options: CompilerOptions & { absWorkingDir: string },
+  options: Directory,
   entryOptions: CompilerOptions,
   selected: Set<string>,
   resolutions: Resolutions,
+  known?: Answer,
 ) {
   const path = yield* Path.Path;
   const directory = options.absWorkingDir;
   const absolute = (key: string) => path.resolve(directory, key);
-  const inputsByPath = new Map<string, Metafile["inputs"][string]>();
-  const candidates = new Map<string, Candidate>();
-  for (const [key, input] of Object.entries(graph.inputs)) {
-    if (key === "<stdin>" || key === "<runtime>") continue;
-    const file = absolute(key);
-    inputsByPath.set(file, input);
-    if (input.format === "esm") {
-      candidates.set(file, { id: String(candidates.size), key, path: file });
-    }
-  }
-  const byPath = new Map([...candidates].filter(([, candidate]) => !selected.has(candidate.key)));
-  if (byPath.size === 0) return selected;
-
-  // An emitting barrel can discard an ambiguous name from its namespace without a
-  // diagnostic. Probe possible merge points before accepting the compiler's selections.
-  for (const [file, candidate] of candidates) {
-    if (!selected.has(candidate.key)) continue;
-    const targets = new Set<string>();
-    for (const edge of graph.inputs[candidate.key]?.imports ?? []) {
-      if (!edge.external && edge.kind === "import-statement" && candidates.has(absolute(edge.path)))
-        targets.add(edge.path);
-    }
-    if (targets.size > 1) byPath.set(file, candidate);
-  }
+  const { files, candidates, open } = survey(graph, selected, absolute);
+  if (open.size === 0) return selected;
 
   const analyze = Effect.fnUntraced(function* (sources: ReadonlyMap<string, Candidate>) {
-    const table = yield* compile({
-      ...options,
-      entryPoints: Object.fromEntries([...sources.values()].map(({ id, path }) => [id, path])),
-      outdir: "program-version-exports",
-      splitting: true,
-    });
-    const byId = new Map<string, Probe>();
-    const seen = new Set<string>();
-    for (const { entryPoint, exports: names } of Object.values(table.metafile.outputs)) {
-      if (entryPoint === undefined) continue;
-      const candidate = sources.get(absolute(entryPoint));
-      if (candidate === undefined)
-        return yield* failure("build", new Error("Unexpected export probe"));
-      seen.add(candidate.id);
-      if (names.length > 0) byId.set(candidate.id, { ...candidate, names });
-    }
-    if (seen.size !== sources.size)
-      return yield* failure("build", new Error("Missing export probe"));
-
+    const byId = yield* exportTable(options, sources);
     const sides = new Set<string>();
-    const root = sources.get(absolute(entry));
     const specifier = graph.inputs["<stdin>"]?.imports[0]?.original;
-    const wrapper =
-      root !== undefined && byId.has(root.id) && specifier !== undefined
-        ? { id: root.id, specifier }
-        : undefined;
+    const roots = new Map(
+      specifier === undefined ? [] : [["<stdin>", { file: absolute(entry), specifier }]],
+    );
     const probeOptions = (joins: Joins, representative: Representative) => ({
       ...entryOptions,
       plugins: [
-        bindings(
-          resolutions,
-          byId,
-          sources,
-          inputsByPath,
-          absolute,
-          sides,
-          joins,
-          representative,
-          wrapper,
-        ),
+        bindings(resolutions, byId, sources, files, absolute, sides, joins, representative, roots),
         ...(entryOptions.plugins ?? []),
       ],
     });
@@ -315,43 +399,39 @@ export const selectInputs = Effect.fnUntraced(function* (
         ? shared
         : yield* Effect.result(compile(probeOptions(joins, sameBinding)));
     }
-    return { probe: checked.success, byId, sides, sources };
+    const kept = yield* keptIn(Object.values(checked.success.metafile.outputs), byId);
+    return { kept, sides, sources };
   });
 
-  const initial = yield* Effect.result(analyze(byPath));
-  let analysis;
-  if (Result.isSuccess(initial)) {
-    analysis = initial.success;
-  } else {
+  const probed = Effect.gen(function* () {
+    const initial = yield* Effect.result(analyze(open));
+    if (Result.isSuccess(initial)) return initial.success;
     const cause = initial.failure.cause;
     if (
       cause === undefined ||
-      byPath.size === candidates.size ||
+      open.size === candidates.size ||
       !includesOriginalConflict(Redacted.value(cause))
     )
       return yield* initial.failure;
     // An emitting barrel can resolve the same binding through several probes. Give the
     // original files probes too so the compiler identifies the barrel and all its routes.
-    analysis = yield* analyze(candidates);
-  }
-  const { probe, byId, sides, sources } = analysis;
-  for (const output of Object.values(probe.metafile.outputs)) {
-    for (const [key] of emitted(output)) {
-      const id = keyOf(binding, key);
-      if (id === undefined) continue;
-      const candidate = byId.get(id);
-      if (candidate === undefined)
-        return yield* failure("build", new Error("Unexpected binding probe"));
-      selected.add(candidate.key);
-    }
+    return yield* analyze(candidates);
+  });
+  const { kept, sides, sources } =
+    known === undefined ? yield* probed : { ...known, sources: open };
+  for (const file of kept) {
+    const candidate = sources.get(file);
+    if (candidate === undefined)
+      return yield* failure("build", new Error("Unexpected binding probe"));
+    selected.add(candidate.key);
   }
 
   const bare = new Map(
     [...sources.values()]
       .filter(
-        ({ key }) =>
+        ({ key, path }) =>
           !selected.has(key) &&
-          sides.has(key) &&
+          sides.has(path) &&
           graph.inputs[key]?.imports.some(
             (edge) => !edge.external && edge.kind === "import-statement",
           ),

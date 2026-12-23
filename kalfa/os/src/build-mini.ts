@@ -3,14 +3,13 @@ import { parseArgs } from "node:util";
 import { Effect, Equal, FileSystem, Path } from "effect";
 import type { Plugin } from "esbuild";
 
+import { batch, entriesIn, type Look } from "./build-batch.ts";
 import { binding } from "./build-binding.ts";
 import { compile, failure } from "./build-compiler.ts";
-import type { Resolutions } from "./build-inputs.ts";
 import { copyPackage, writeOutput } from "./build-output.ts";
 import { readFiles } from "./build-pack.ts";
 import { input, services } from "./build-proof.ts";
 import { capture } from "./build-snapshot.ts";
-import { versioned } from "./build.ts";
 
 // `build-mini.ts [output] [--entry file] [--config file] [--pack folder]...`: an app names its own entry, the program that answers for
 // its settings, and the packs it holds.
@@ -27,14 +26,10 @@ const { positionals, values } = parseArgs({
 const loading = (entry: string) =>
   `Effect.promise(()=>import(${JSON.stringify(entry)}).then(({declaration,implementation})=>({declaration,implementation,version})))`;
 /** The packs' programs and scripts as one module, with each program's version and no path of this checkout. */
-const packed = Effect.fnUntraced(function* (folder: string) {
-  const path = yield* Path.Path;
-  const url = yield* path.toFileUrl(path.resolve(folder) + path.sep).pipe(Effect.mapError(input));
+const packed = Effect.fnUntraced(function* (url: URL, look: Look) {
   const sources: string[] = [];
-  // As in `buildPack`: the programs share most of their imports. The second look at the pack starts a map of its own.
-  const resolutions: Resolutions = new Map();
   const { name, files } = yield* readFiles(url, (entry) =>
-    versioned({ entry, target: "node26" }, resolutions).pipe(
+    look(entry).pipe(
       Effect.map(({ program: { version }, inputs }) => {
         sources.push(entry);
         return { version, inputs };
@@ -50,10 +45,9 @@ const packed = Effect.fnUntraced(function* (folder: string) {
 });
 
 /** The project's own config program, in the same words, or none. */
-const configured = Effect.fnUntraced(function* (file: string | undefined) {
-  if (file === undefined) return "undefined";
-  const entry = (yield* Path.Path).resolve(file);
-  const { program } = yield* versioned({ entry, target: "node26" });
+const configured = Effect.fnUntraced(function* (entry: string | undefined, look: Look) {
+  if (entry === undefined) return "undefined";
+  const { program } = yield* look(entry);
   return `((version)=>({version,load:${loading(entry)}}))(${JSON.stringify(program.version)})`;
 });
 
@@ -65,9 +59,18 @@ const build = Effect.gen(function* () {
   const { plugin } = yield* binding("mini");
   const destination = path.resolve(positionals[0] ?? "dist/mini");
   const outfile = path.join(destination, "kalfa");
-  const sources = Effect.all({
-    packs: Effect.forEach(values.pack, packed),
-    config: configured(values.config),
+  // The packs and the config share one batch. Each look at the sources makes a batch of its own.
+  const sources = Effect.gen(function* () {
+    const urls = yield* Effect.forEach(values.pack, (folder) =>
+      path.toFileUrl(path.resolve(folder) + path.sep).pipe(Effect.mapError(input)),
+    );
+    const config = values.config === undefined ? undefined : path.resolve(values.config);
+    const programs = (yield* Effect.forEach(urls, entriesIn)).flat();
+    const look = yield* batch(config === undefined ? programs : [...programs, config], "node26");
+    return {
+      packs: yield* Effect.forEach(urls, (url) => packed(url, look)),
+      config: yield* configured(config, look),
+    };
   });
   const held = yield* sources;
   const holding: Plugin = {

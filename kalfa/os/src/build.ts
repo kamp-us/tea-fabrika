@@ -13,7 +13,7 @@ import {
   type CompilerOptions,
   failure,
 } from "./build-compiler.ts";
-import { type Resolutions, selectInputs } from "./build-inputs.ts";
+import { type Answer, type Resolutions, selectInputs } from "./build-inputs.ts";
 import { ProgramVersion } from "./version.ts";
 
 export { BuildError };
@@ -33,10 +33,10 @@ const usesPackageType = new Set([".js", ".jsx", ".ts", ".tsx"]);
 const encoder = new TextEncoder();
 const format = "kalfa/os/program-version/1";
 const wrapper = "<stdin>";
-const settingsFor = (target: string) =>
+export const settingsFor = (target: string) =>
   ["neutral", "esm", true, true, target, "{}", ["module", "main"], []] as const;
 
-const optionsFor = (directory: string, settings: ReturnType<typeof settingsFor>) => {
+export const optionsFor = (directory: string, settings: ReturnType<typeof settingsFor>) => {
   const [platform, format, bundle, treeShaking, target, tsconfigRaw, mainFields, conditions] =
     settings;
   return {
@@ -66,7 +66,8 @@ type Edge = readonly [kind: Esbuild.ImportKind, target: number];
 type ModuleFormat = Esbuild.Metafile["inputs"][string]["format"];
 type Module = readonly [file: string, format: ModuleFormat, edges: ReadonlyArray<Edge>];
 
-const warningIds = new Set([
+/** The warnings that say an entry could load code its build does not show. */
+export const warningIds = new Set([
   "unsupported-dynamic-import",
   "unsupported-require-call",
   "indirect-require",
@@ -77,7 +78,17 @@ const warningIds = new Set([
 const utf16Column = (line: string, byteOffset: number) =>
   Buffer.from(line).subarray(0, byteOffset).toString().length;
 
-const validateWarnings = Effect.fnUntraced(function* (build: Build) {
+/** Report these at any log level, as the emitted code decides which of them count. */
+export const logOverride = {
+  "unsupported-dynamic-import": "warning",
+  "unsupported-require-call": "warning",
+  "indirect-require": "warning",
+  "empty-glob": "warning",
+} satisfies CompilerOptions["logOverride"];
+
+type Run = Pick<Build, "metafile" | "warnings" | "outputFiles">;
+
+const validateWarnings = Effect.fnUntraced(function* (build: Run) {
   const path = yield* Path.Path;
   const warnings = build.warnings.filter(({ id }) => warningIds.has(id));
   if (warnings.length === 0) return;
@@ -125,18 +136,16 @@ const validateWarnings = Effect.fnUntraced(function* (build: Build) {
   if (incomplete.size > 0) return yield* failure("build", [...incomplete]);
 });
 
-const graph = Effect.fnUntraced(function* (
-  build: Build,
-  options: CompilerOptions & { absWorkingDir: string },
-  entryOptions: CompilerOptions,
-  resolutions: Resolutions,
-) {
-  const { inputs, outputs } = build.metafile;
+/** The entry a run's wrapper names, and the files whose code its output holds. */
+export const emission = Effect.fnUntraced(function* ({
+  metafile: { inputs, outputs },
+  warnings,
+}: Pick<Run, "metafile" | "warnings">) {
   const entry = inputs[wrapper]?.imports[0]?.path;
   if (entry === undefined || inputs[entry]?.format !== "esm") {
     return yield* failure(
       "build",
-      build.warnings.length ? build.warnings : new Error("Expected an ES module entry"),
+      warnings.length ? warnings : new Error("Expected an ES module entry"),
     );
   }
 
@@ -147,6 +156,18 @@ const graph = Effect.fnUntraced(function* (
       if (file !== wrapper && file !== "<runtime>" && bytesInOutput > 0) emitted.add(file);
     }
   }
+  return { entry, emitted };
+});
+
+const graph = Effect.fnUntraced(function* (
+  build: Run,
+  options: CompilerOptions & { absWorkingDir: string },
+  entryOptions: CompilerOptions,
+  resolutions: Resolutions,
+  answer: Answer | undefined,
+) {
+  const { inputs } = build.metafile;
+  const { entry, emitted } = yield* emission(build);
   yield* validateWarnings(build);
   const retained = yield* selectInputs(
     build.metafile,
@@ -155,6 +176,7 @@ const graph = Effect.fnUntraced(function* (
     entryOptions,
     emitted,
     resolutions,
+    answer,
   );
 
   // File keys locate inputs for this build. Ordered module numbers cross the hash boundary.
@@ -256,7 +278,19 @@ interface Options {
   readonly target: string;
 }
 
-export const versioned = Effect.fnUntraced(function* (options: Options, resolutions?: Resolutions) {
+/** What shared runs already said about one entry, in the words of a run of its own. */
+export interface Known {
+  /** The entry's part of the shared graph. No warning reaches it, so it needs no source map. */
+  readonly metafile: Esbuild.Metafile;
+  /** Without an answer the entry's bindings are probed alone. */
+  readonly answer: Answer | undefined;
+}
+
+export const versioned = Effect.fnUntraced(function* (
+  options: Options,
+  resolutions?: Resolutions,
+  known?: Known,
+) {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const fs = yield* FileSystem.FileSystem;
@@ -276,18 +310,12 @@ export const versioned = Effect.fnUntraced(function* (options: Options, resoluti
     stdin: { contents: hostEntry, resolveDir: directory, loader: "js" },
     outfile: "program-version.js",
   } satisfies CompilerOptions;
-  const build = yield* compile({
-    ...selected,
-    // Check warnings against emitted code. The map and its filename stay out of the version.
-    sourcemap: "external",
-    logOverride: {
-      "unsupported-dynamic-import": "warning",
-      "unsupported-require-call": "warning",
-      "indirect-require": "warning",
-      "empty-glob": "warning",
-    },
-  });
-  const modules = yield* graph(build, compiler, selected, resolutions ?? new Map());
+  const build: Run =
+    known === undefined
+      ? // Check warnings against emitted code. The map and its filename stay out of the version.
+        yield* compile({ ...selected, sourcemap: "external", logOverride })
+      : { metafile: known.metafile, warnings: [], outputFiles: [] };
+  const modules = yield* graph(build, compiler, selected, resolutions ?? new Map(), known?.answer);
   const rows = yield* moduleRows(directory, modules);
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
   const hex = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(tuple)));
