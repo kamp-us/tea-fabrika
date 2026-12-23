@@ -40,9 +40,21 @@ const spent = (w: World) =>
     posted: w.posted.length,
     asked: rows.filter((tag) => tag === "asked").length,
   }));
-/** The same delivery with its end told. */
-const over = <E, R>(delivery: Effect.Effect<{ readonly over: Effect.Effect<unknown, E> }, E, R>) =>
-  Effect.flatMap(delivery, (each) => each.over);
+/** Another program or a person put a commit in the place of the followed one, as this patch set of the only change here. */
+const replaced = (commit: CommitId, patchSet: number) => ({
+  _tag: "replaced",
+  commit,
+  change: 1,
+  patchSet,
+});
+const failed = { _tag: "failed", why: "conflict" };
+/** The job asks its `deliver` about a commit, which ends in this way. */
+const ended = (
+  w: World,
+  commit: CommitId,
+  end: Schema.JsonObject,
+  how?: Parameters<World["follow"]>[1],
+) => Effect.flatMap(w.follow(commit, how), ({ ends }) => ends(end));
 /** Asks in a life of its own, and gives the answer when there is one after a while. */
 const answered = Effect.fnUntraced(function* (
   w: World,
@@ -674,24 +686,61 @@ const asks: readonly (readonly [
   ask: (w: World, c1: CommitId, c2: CommitId) => Effect.Effect<unknown, unknown>,
   comes: "told" | "left" | "waits",
 ])[] = [
-  ["its job's `deliver`, to follow it", (w, c1) => over(w.follow(c1)), "left"],
-  ["its job's `deliver`, to land it", (w, c1) => over(w.follow(c1, { input: "ready" })), "left"],
+  [
+    "its job's `deliver`, to follow it, which told of c2",
+    (w, c1, c2) => ended(w, c1, replaced(c2, 2)),
+    "left",
+  ],
+  [
+    "its job's `deliver`, to land it, which told of c2",
+    (w, c1, c2) => ended(w, c1, replaced(c2, 2), { input: "ready" }),
+    "left",
+  ],
+  [
+    "its job's `deliver`, and the job pushed c2 itself",
+    (w, c1, c2) => ended(w, c1, { _tag: "own", commit: c2 }),
+    "left",
+  ],
+  [
+    "its job's `deliver`, to land it, which failed before c2 came",
+    (w, c1) => ended(w, c1, failed, { input: "ready" }),
+    "told",
+  ],
+  [
+    "its job's `deliver`, to land it, which failed, and to follow it, which has no end yet",
+    (w, c1) => Effect.andThen(w.follow(c1), ended(w, c1, failed, { input: "ready" })),
+    "waits",
+  ],
+  [
+    "its job's `deliver`, which was taken out of the queue",
+    (w, c1) => ended(w, c1, { _tag: "withdrawn", account: null }, { input: "ready" }),
+    "told",
+  ],
+  [
+    "its job's `deliver`, which told of a commit on another change",
+    (w, c1, c2) => ended(w, c1, { ...replaced(c2, 2), change: 2 }),
+    "told",
+  ],
   ["its job's `deliver`, which has no end yet", (w, c1) => w.follow(c1), "waits"],
   [
     "its job's `deliver`, twice, and the second has no end yet",
-    (w, c1) => Effect.andThen(over(w.follow(c1)), w.follow(c1)),
+    (w, c1) => Effect.andThen(ended(w, c1, failed), w.follow(c1)),
     "waits",
   ],
   ["nobody", () => Effect.void, "told"],
-  ["its job's `deliver`, about the newer one alone", (w, _c1, c2) => over(w.follow(c2)), "told"],
+  [
+    "its job's `deliver`, about the newer one alone",
+    (w, _c1, c2) => ended(w, c2, replaced(c2, 2)),
+    "told",
+  ],
   [
     "the `deliver` of another job",
-    (w, c1) => Effect.flatMap(w.job(), (by) => over(w.follow(c1, { by }))),
+    (w, c1, c2) => Effect.flatMap(w.job(), (by) => ended(w, c1, replaced(c2, 2), { by })),
     "told",
   ],
   [
     "another program of its job",
-    (w, c1) => over(w.follow(c1, { program: "/packs/fabrika/ci" })),
+    (w, c1, c2) => ended(w, c1, replaced(c2, 2), { program: "/packs/fabrika/ci" }),
     "told",
   ],
   [
@@ -700,20 +749,44 @@ const asks: readonly (readonly [
     "told",
   ],
 ];
-// Plants: leave every covered commit to `deliver`; leave none; leave one before `deliver` has ended, or go by its first message; take the
+// Plants: leave every covered commit to `deliver`; leave none; leave one before `deliver` has ended, or by any end that it has; take the
 // sends of any job, of any program or about any commit; count a message that was turned away.
 it.effect.each(asks)(
-  "V17 a commit that a newer one covers buys no turn, and only a job that follows it hears nothing from here. Asked before: %s",
+  "V17 a commit that a newer one covers buys no turn, and only a job that heard of the newer one hears nothing from here. Asked before: %s",
   ([, ask, comes]) =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
         const c1 = yield* w.build();
+        yield* w.numbered;
         const c2 = yield* w.build();
+        yield* w.numbered;
         yield* ask(w, c1, c2);
         expect(yield* answered(w, "r1", c1)).toEqual(comes === "told" ? stuck("newer") : undefined);
         expect(yield* kindsOf(w)).toEqual(comes === "left" ? ["left"] : []);
         expect(yield* spent(w)).toEqual({ paid: 0, turns: 0, posted: 0, asked: 0 });
+      }),
+    ),
+);
+
+// A script that follows nothing before a review, as main's was, hears each push from the `deliver` it asked to land c1, and never again from
+// that one. Plant: count an end from before c1 was put back.
+it.effect.each(["replaced", "own"] as const)(
+  "V17 vector: `deliver` ended c1 as %s, c1 was put back, and a third commit covers it: the job hears that from here",
+  (how) =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        yield* w.numbered;
+        const c2 = yield* w.build();
+        yield* w.numbered;
+        const end = how === "own" ? { _tag: "own", commit: c2 } : replaced(c2, 2);
+        yield* ended(w, c1, end, { input: "ready" });
+        yield* w.putBack(c2, c1);
+        yield* w.numbered;
+        yield* w.build();
+        expect(yield* answered(w, "r1", c1)).toEqual(stuck("newer"));
       }),
     ),
 );
@@ -757,8 +830,9 @@ it.effect.each(["the ticket changes", "the newer one is merged", "the change is 
       Effect.gen(function* () {
         const w = yield* world;
         const c1 = yield* w.build();
-        yield* w.build();
-        yield* over(w.follow(c1));
+        yield* w.numbered;
+        const c2 = yield* w.build();
+        yield* ended(w, c1, replaced(c2, 2));
         expect(yield* answered(w, "r1", c1)).toBeUndefined();
         if (what === "the ticket changes") yield* w.move("words");
         else if (what === "the change is closed") yield* w.close(w.change());
@@ -769,6 +843,9 @@ it.effect.each(["the ticket changes", "the newer one is merged", "the change is 
     ),
 );
 
+/** Its `deliver` verified the merge of this one, which the project saves as that row alone. */
+const landed = (w: World, commit: CommitId) =>
+  Effect.flatMap(w.follow(commit, { input: "ready" }), ({ lands }) => lands(commit, w.root));
 /** By hand: whether the job hears of a merge of c2 from its own `deliver`, by what it asked there before. */
 const merges: readonly (readonly [
   what: string,
@@ -776,7 +853,10 @@ const merges: readonly (readonly [
   leaves: boolean,
 ])[] = [
   ["follows that one", (w, _c1, c2) => w.follow(c2, { input: "ready" }), true],
-  ["was told of that one", (w, c1) => over(w.follow(c1)), true],
+  ["was told of that one", (w, c1, c2) => ended(w, c1, replaced(c2, 2)), true],
+  ["was told that the older one failed", (w, c1) => ended(w, c1, failed), false],
+  ["was told that this one failed", (w, _c1, c2) => ended(w, c2, failed), false],
+  ["was told that this one landed", (w, _c1, c2) => landed(w, c2), true],
   ["follows the older one alone, and was told nothing", (w, c1) => w.follow(c1), false],
   ["follows nothing", () => Effect.void, false],
 ];
@@ -788,8 +868,10 @@ it.effect.each(merges)(
       Effect.gen(function* () {
         const w = yield* world;
         const c1 = yield* w.build();
+        yield* w.numbered;
         const c2 = yield* w.build();
         yield* ask(w, c1, c2);
+        yield* w.numbered;
         yield* w.mergeByHand(w.change(), w.root);
         expect(yield* answered(w, "r1", c1)).toEqual(leaves ? undefined : stuck("closed"));
         expect(w.paid).toEqual([]);
@@ -797,7 +879,7 @@ it.effect.each(merges)(
     ),
 );
 
-// Plants: keep the turn open; answer with the end of the turn.
+// Plants: keep the turn open; save its end alone.
 it.effect(
   "V17 vector: a push between the save of a turn and its prompt ends that turn unpaid once `deliver` tells of it, and the request stays without an answer, also after a stop in between",
   () =>
@@ -807,10 +889,11 @@ it.effect(
         const c1 = yield* w.build();
         const delivery = yield* w.follow(c1);
         yield* lifeUntil(w, ["take", "before"], "r1", c1);
-        yield* w.build();
+        yield* w.numbered;
+        const c2 = yield* w.build();
         expect(yield* answered(w, "r1", c1)).toBeUndefined();
         expect(yield* kindsOf(w)).toEqual(["asked"]);
-        yield* delivery.over;
+        yield* delivery.ends(replaced(c2, 2));
         for (const _life of [1, 2]) {
           expect(yield* answered(w, "r1", c1)).toBeUndefined();
           expect(yield* kindsOf(w)).toEqual(["asked", "failed", "left"]);

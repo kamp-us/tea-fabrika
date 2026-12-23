@@ -1,6 +1,6 @@
 // F2 of ticket 3847: the same script with the real programs on the real hosts. The build host, the queue process and the project are three
 // processes over one bare Git repository. Around the script stands a job that does what `land` will do. Only the reviewer's agent is a stand-in.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
@@ -156,14 +156,16 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
       comes("push " + n, () => sees("pushed" + n)),
       (text) => CommitId.make(JSON.parse(text)),
     );
-  /** Somebody pushes one more commit to the job's branch by hand. */
-  const outside = () => {
-    s.git("fetch", "--quiet", "origin", BRANCH);
+  /** Somebody pushes one more commit to a branch by hand, the job's own unless a law names another. */
+  const outside = (branch = BRANCH, file = "more", text: string | null = "more\n") => {
+    s.git("fetch", "--quiet", "origin", branch);
     s.git("switch", "--quiet", "--detach", "FETCH_HEAD");
-    writeFileSync(s.root + "/work/more", "more\n");
+    const at = s.root + "/work/" + file;
+    if (text === null) rmSync(at);
+    else writeFileSync(at, text);
     s.git("add", ".");
     s.git("-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "--quiet", "-m", "More");
-    s.git("push", "--quiet", "origin", "HEAD:" + BRANCH);
+    s.git("push", "--quiet", "origin", "HEAD:" + branch);
     return CommitId.make(s.git("rev-parse", "HEAD"));
   };
   /** The reviewer's answer to its turn of this number: yes. */
@@ -206,6 +208,7 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
     comes,
     lines,
     listed,
+    told,
     calls,
     ending,
     pushed,
@@ -281,6 +284,52 @@ it.live(
   240_000,
 );
 
+// The first look at c1 is still open when its own request comes out of the queue. Plant: tell that look of a withdrawal.
+it.live(
+  "F2 a queued commit that conflicts with main is told as a failed merge, the job stays, and the job's next push lands",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* whole();
+        s.put("release");
+        yield* s.life({});
+        const c1 = yield* s.pushed(1);
+        yield* s.checked(c1);
+        // Nobody merges while the queue process is stopped.
+        yield* s.queue.kill();
+        s.approves(1);
+        yield* s.comes("c1 in the queue", () => s.entries()[0]);
+        // Long enough for the first look to see that entry.
+        yield* Effect.sleep("3 seconds");
+        s.outside("main", "tea", "Coffee.\n");
+        yield* s.comes("the failed merge", () =>
+          s.told().find(({ name }) => name === "merge_failed"),
+        );
+        expect(s.queued()).toEqual([["Withdrawn", c1]]);
+        // Longer than the script takes to hear of its steps.
+        yield* Effect.sleep("15 seconds");
+        expect(s.told().filter(({ _tag }) => _tag === "ending")).toEqual([]);
+
+        s.outside("main", "tea", null);
+        s.approves(2);
+        yield* s.child("queue");
+        s.put("next");
+        const c2 = yield* s.pushed(2);
+        const { name, data } = yield* s.ending;
+        const main = s.bare("rev-parse", "main");
+        expect([name, data]).toEqual(["landed", { commit: main }]);
+        expect(s.queued()).toEqual([
+          ["Withdrawn", c1],
+          ["Merged", c2],
+        ]);
+        expect(s.told().map((each) => each.name)).toContain("merge_failed");
+        expect(s.lines("paid")).toEqual([c1, c2]);
+        s.put("stop");
+      }),
+    ),
+  240_000,
+);
+
 // Plant: count the agent's verdict as a review, in the rule that `deliver` and the queue judge by.
 it.live(
   "F2 an agent's yes queues nothing where a person has to agree, the job list says so, and the person's review lands the commit once, also when it comes while the project is dead",
@@ -292,9 +341,11 @@ it.live(
         const project = yield* s.life({});
         s.approves(1);
         const c1 = yield* s.pushed(1);
-        const waits = yield* s.comes("the wait", () => {
+        // The commit is followed before its review, so the list says this early. Here the agent's yes has reached `deliver`.
+        const waits = yield* s.comes("the wait after the agent's yes", () => {
           const { waits = [] } = s.listed() ?? {};
-          return waits.join().includes("review") ? waits : undefined;
+          const isAsked = s.calls({ [c1]: "c1" }).includes("merger.ready c1");
+          return isAsked && waits.join().includes("review") ? waits : undefined;
         });
         expect(waits).toEqual(["a review by a person the merge rule names"]);
         // The agent's verdict is on the commit, and the queue is still empty.

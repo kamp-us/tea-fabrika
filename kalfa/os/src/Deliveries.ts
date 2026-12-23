@@ -8,7 +8,15 @@ import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 import { model, permissions, readersOf } from "./Access.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
-import { append, type End, isOver, landedAs, type Row, saved } from "./DeliveryLedger.ts";
+import {
+  append,
+  type End,
+  endOf as savedEnd,
+  isOwnAsk,
+  landedAs,
+  type Row,
+  saved,
+} from "./DeliveryLedger.ts";
 import { waiting as paused } from "./Pause.ts";
 import { madeBy } from "./PublicationLedger.ts";
 import { Pending } from "./Publications.ts";
@@ -302,6 +310,8 @@ const ending = Effect.fnUntraced(function* (
   for (const request of followedOnes) {
     const out = gone.find(({ entry }) => entry.request === request);
     if (!out) continue;
+    // The delivery of this process that asked for it says what became of it: it can have failed, and that is no withdrawal.
+    if (ask.kind === "observe" && (yield* step((tx) => isOwnAsk(tx, run.b, request)))) continue;
     // A host account may have no name, and that says no more than no account.
     const account = Option.getOrUndefined(out.account)?.name || null;
     return { end: { _tag: "withdrawn", account } } satisfies Ending;
@@ -584,6 +594,6 @@ export const Deliveries = {
   bind,
   /** The change a commit is the verified merge of, from what earlier looks saved. It asks no host. */
   landed: landedAs,
-  /** Whether the delivery that one message began has ended, from what earlier looks saved. It asks no host. */
-  over: isOver,
+  /** How the delivery that one message began has ended, or none, from what earlier looks saved. It asks no host. */
+  end: savedEnd,
 };

@@ -268,30 +268,21 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       return { id, change, target: target.value };
     });
 
-    /** How the last `deliver` stands that this job itself asked about this commit. Undefined: it asked none. */
+    /** What this job itself asked `deliver` about this commit: how each has ended, or none for one that has not. */
     const followed = (tx: Transaction, job: Id, commit: CommitId) =>
       Result.gen(function* () {
-        for (const { to, id, refused } of sentTo(tx, follower).sent.toReversed()) {
+        const ends = [];
+        for (const { to, id, refused } of sentTo(tx, follower).sent) {
           const mail = tx.get(InboxLedger.streamOf(to.name), EntryId.make(id));
           const isAbout = Option.exists(mail, ({ body }) =>
             Option.exists(readFollowed(body), ({ message }) => message.data.commit === commit),
           );
           if (refused || !isAbout || !(yield* isWithin(tx, job, to.id))) continue;
           const at = { project, name: to.name, id: to.id, request: EntryId.make(id) };
-          return (yield* Deliveries.over(tx, at)) ? "over" : "open";
+          ends.push(yield* Deliveries.end(tx, at));
         }
-        return undefined;
+        return ends;
       });
-    /** The end of a commit that another one covers. A job that follows nothing hears why, since nobody else tells it. */
-    const covered = Effect.fnUntraced(function* (
-      job: Id,
-      about: CommitId,
-      why: "newer" | "closed",
-    ) {
-      if (yield* on((tx) => followed(tx, job, about))) return yield* new Covered();
-      return yield* stuck(why);
-    });
-
     /** The ticket's one open change, when this commit is the newest on it. */
     const changeOf = Effect.fnUntraced(function* (
       { ticket, job }: { readonly ticket: number; readonly job: Id },
@@ -310,27 +301,42 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
         return yield* stuck(found.reason === "denied" ? "ticket" : "unknown");
       if (found._tag === "absent" || found._tag === "closed") return yield* stuck("closed");
       const { id, change, target } = yield* changeAt(ChangeRequest.ChangeNumber.make(found.change));
-      // The job can hear of a merge from its `deliver` later than this look sees it.
-      if (found._tag === "merged")
-        return yield* (yield* on((tx) => followed(tx, job, commit))) === "over"
-          ? new Covered()
-          : covered(job, change.newest, "closed");
-      if (change.newest !== commit) {
-        // The host numbers no commit that a later one covered before it looked, and none in the middle of a push.
-        const isOlder =
-          Option.isSome(yield* Context.get(context, ChangeHosts).patchSet(id, commit)) ||
-          (yield* git
-            .walk({ include: [change.newest], exclude: [target] })
-            .pipe(Effect.catchTag("TooMany", () => stuck("large")))).some(
-            (one) => one.id === commit,
-          );
-        if (!isOlder) return yield* stuck("closed");
-        // Until `deliver` has ended, the push can still be undone, and then `deliver` says nothing. So this looks again.
-        if ((yield* on((tx) => followed(tx, job, commit))) === "open")
-          return yield* unknown("a newer commit");
-        return yield* covered(job, commit, "newer");
+      if (change.newest === commit && found._tag !== "merged")
+        return { number: id.number, branch: change.source.name, target };
+      const sets = Option.getOrElse(
+        yield* Context.get(context, ChangeHosts).patchSets(id),
+        () => [],
+      );
+      /** The last time a commit was put on this change. The host numbers none that a later one covered before it looked. */
+      const lastOf = (one: CommitId) => sets.findLast((set) => set.commit === one)?.patchSet ?? 0;
+      const asks = yield* on((tx) => followed(tx, job, commit));
+      // A job that heard from its own `deliver` what took the place of this commit goes on from there. An end from before the commit was put
+      // back, or one that names no other commit, told it nothing of that.
+      const isTold = asks.some(
+        Option.exists((end) =>
+          end._tag === "replaced"
+            ? end.change === id.number && end.patchSet > lastOf(commit)
+            : end._tag === "own" && lastOf(end.commit) > lastOf(commit),
+        ),
+      );
+      if (found._tag === "merged") {
+        // The job can hear of the merge from its `deliver` later than this look sees it.
+        const merging = yield* on((tx) => followed(tx, job, change.newest));
+        const isFollowed = merging.some(
+          Option.match({ onNone: () => true, onSome: ({ _tag }) => _tag === "landed" }),
+        );
+        return yield* isTold || isFollowed ? new Covered() : stuck("closed");
       }
-      return { number: id.number, branch: change.source.name, target };
+      // The host has no number for a commit in the middle of a push either.
+      const isOlder =
+        lastOf(commit) > 0 ||
+        (yield* git
+          .walk({ include: [change.newest], exclude: [target] })
+          .pipe(Effect.catchTag("TooMany", () => stuck("large")))).some((one) => one.id === commit);
+      if (!isOlder) return yield* stuck("closed");
+      // Until `deliver` has ended, the push can still be undone, and then `deliver` says nothing. So this looks again.
+      if (asks.some(Option.isNone)) return yield* unknown("a newer commit");
+      return yield* isTold ? new Covered() : stuck("newer");
     });
 
     /** Nobody reviews code that it wrote. */
@@ -450,8 +456,14 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
             const end = unsent(turn, why);
             return Effect.as(save(end), end);
           }),
-          // Whoever joined this turn waits for no answer of it.
-          Effect.tapErrorTag("Covered", () => save(unsent(turn, "newer"))),
+          // Whoever joined this turn waits for no answer of it. Both rows are saved together, so no later life answers with the word of this end.
+          Effect.tapErrorTag("Covered", () =>
+            on((tx) =>
+              Result.andThen(rows.save(tx, project, unsent(turn, "newer")), () =>
+                rows.save(tx, project, Left.make({ request: turn.request })),
+              ),
+            ),
+          ),
         ),
     );
     /** Takes a saved turn to its end. One with a `sent` row may be paid for, so nothing is held against it any more. */
@@ -587,10 +599,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
         yield* publish(turn, args.reviewMaxAge).pipe(
           Effect.catchTag("Stuck", ({ why }) => (why === "unpublished" ? Effect.void : stuck(why))),
         );
-        // The life that saved this end may have ended before it left the request.
-        return yield* end.why === "newer"
-          ? covered(turn.job, turn.basis.commit, end.why)
-          : stuck(end.why);
+        return yield* stuck(end.why);
       }
       yield* publish(turn, args.reviewMaxAge);
       const { ticket } = turn.basis.ticket;

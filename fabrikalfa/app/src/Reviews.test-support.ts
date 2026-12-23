@@ -158,8 +158,20 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     const delivery = { project, repository, name: step.name, id: step.id, request: send.id };
     return {
       ...send,
-      /** It has told its end, or has none to tell: the last row that a delivery saves. */
-      over: s.append("os/deliveries", "left" + send.id, "left", { _tag: "left", ...delivery }),
+      /** The last rows that a delivery saves, once nothing of it can merge any more. Its program tells this end, or keeps quiet of `own`. */
+      ends: Effect.fnUntraced(function* (end: Schema.JsonObject) {
+        const save = (tag: string, more: Schema.JsonObject) =>
+          s.append("os/deliveries", tag + send.id, tag, { _tag: tag, ...delivery, ...more });
+        yield* save("leaving", { end, out: [] });
+        yield* save("left", {});
+      }),
+      lands: (commit: CommitId, merged: CommitId) =>
+        s.append("os/deliveries", "landed" + send.id, "landed", {
+          _tag: "landed",
+          ...delivery,
+          commit,
+          merged,
+        }),
     };
   });
 
@@ -479,6 +491,8 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     /** Merged by hand. The host looks at the branch first, as it does before each merge. */
     mergeByHand: (...at: Parameters<typeof s.mergeByHand>) =>
       Effect.andThen(codeHost.get(Read.Read.changeRequest(at[0])), s.mergeByHand(...at)),
+    /** The host looks at the branch, and gives its newest commit a number when it has none. */
+    numbered: Effect.suspend(() => codeHost.get(Read.Read.changeRequest(opened!))),
     /** Somebody puts the branch back on an older commit. */
     putBack: Effect.fnUntraced(function* (from: CommitId, to: CommitId) {
       const ref = Ref.toRef(Ref.BranchName.make(BRANCH));

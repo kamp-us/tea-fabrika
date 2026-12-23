@@ -116,23 +116,33 @@ export const saved = (tx: Transaction, owner: EntryId) =>
     };
   });
 
-const isEnd = Schema.is(Schema.Literals(["landed", "left"]));
-/** Whether one delivery has its end on record. Before that it can still say another one than what the host shows now. */
-export const isOver = (
-  view: Pick<Transaction, "read" | "head">,
-  at: Pick<Row, "project" | "name" | "id" | "request">,
-) =>
+type Owner = Pick<Row, "project" | "name" | "id">;
+const isBy = (row: Owner, { project, name, id }: Owner) =>
+  row.project === project && row.name === name && row.id === id;
+const readRow = Schema.decodeUnknownResult(Row, strict);
+/** How the delivery that one message began has ended, or none while it can still end in another way. */
+export const endOf = (view: Pick<Transaction, "read" | "head">, at: Owner & Pick<Row, "request">) =>
+  Result.gen(function* () {
+    type Ended = End | { readonly _tag: "landed"; readonly commit: CommitId };
+    let leaving = Option.none<Ended>();
+    for (const { type, body } of yield* rows(view, stream)) {
+      if (type !== "leaving" && type !== "left" && type !== "landed") continue;
+      const row = yield* readRow(body);
+      if (!isBy(row, at) || row.request !== at.request) continue;
+      if (Row.guards.leaving(row)) leaving = Option.some(row.end);
+      else if (Row.guards.landed(row))
+        return Option.some<Ended>({ _tag: "landed", commit: row.merged });
+      else if (Row.guards.left(row)) return leaving;
+    }
+    return Option.none<Ended>();
+  });
+/** Whether this very process sent the request to queue that has this id on the host, for whichever of its deliveries. */
+export const isOwnAsk = (view: Pick<Transaction, "read" | "head">, at: Owner, ask: string) =>
   Result.gen(function* () {
     for (const { type, body } of yield* rows(view, stream)) {
-      if (!isEnd(type)) continue;
-      const row = yield* Schema.decodeUnknownResult(Row, strict)(body);
-      if (
-        row.project === at.project &&
-        row.name === at.name &&
-        row.id === at.id &&
-        row.request === at.request
-      )
-        return true;
+      if (type !== "asked") continue;
+      const row = yield* readRow(body);
+      if (Row.guards.asked(row) && row.ask === ask && isBy(row, at)) return true;
     }
     return false;
   });
