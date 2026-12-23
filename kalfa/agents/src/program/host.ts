@@ -174,8 +174,8 @@ interface Group {
   readonly gate: Semaphore.Semaphore;
   readonly admission: Semaphore.Semaphore;
   readonly held: Map<string, Hold>;
-  /** Answers their step could not take yet. */
-  readonly owed: Set<string>;
+  /** Answers their step could not take yet: when each is tried again, and how long it waited for that. In milliseconds. */
+  readonly owed: Map<string, { readonly due: number; readonly wait: number }>;
   sweep?: Set<Hold> | undefined;
 }
 const same = Schema.toEquivalence(Work);
@@ -200,6 +200,10 @@ const away = (cause: Cause.Cause<unknown>) =>
   !Cause.hasInterruptsOnly(cause) && Schema.is(AgentsUnavailable)(Cause.squash(cause));
 /** How often the Mac tries again what nothing will wake it for. */
 const recheck = Duration.seconds(5);
+/** The longest time between two tries of one answer. */
+const longest = Duration.minutes(5);
+/** An answer to try at the next look. */
+const soon = { due: 0, wait: 0 };
 /** A paid turn's rows wait out a storage outage instead of being lost to it. */
 const persist = <A>(save: Effect.Effect<A, AgentsUnavailable | AgentsRefused>) =>
   save.pipe(
@@ -267,7 +271,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       gate: yield* Semaphore.make(1),
       admission: yield* Semaphore.make(1),
       held: new Map(),
-      owed: new Set(),
+      owed: new Map(),
     } satisfies Group;
   });
   const starts = new Map<Origin["start"], Group>();
@@ -625,6 +629,18 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
   );
   const report = (cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : host.failure(cause);
+  /** Try an answer again later. After a project that was away that is soon. After a no it is later each time, since access may
+   * never come back. A step that asks for its answer again gets it at once. */
+  const postpone = Effect.fnUntraced(function* (
+    { owed }: Group,
+    reference: string,
+    cause: Cause.Cause<unknown>,
+  ) {
+    const least = Duration.toMillis(recheck);
+    const before = away(cause) ? 0 : (owed.get(reference)?.wait ?? 0);
+    const wait = Math.min(Math.max(2 * before, least), Duration.toMillis(longest));
+    owed.set(reference, { due: (yield* Clock.currentTimeMillis) + wait, wait });
+  });
   const send = Effect.fnUntraced(function* (state: Group, receipt: Reply, loud = true) {
     const { reference } = receipt;
     yield* deliver(receipt).pipe(
@@ -636,7 +652,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
           if (Option.exists(Cause.findErrorOption(cause), (e) => e._tag === "UnknownTurn"))
             state.owed.delete(reference);
           else {
-            state.owed.add(reference);
+            yield* postpone(state, reference, cause);
             yield* wake;
           }
           if (loud) yield* host.failure(cause);
@@ -1259,10 +1275,12 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
         }
         // A denied change is none here: it leaves the job as it was.
         if (yield* spentOn(b, receipt.outcome)) prior.add(name);
-        if (again?.has("retry") && owed.has(reference)) {
+        const { due } = owed.get(reference) ?? { due: Infinity };
+        if (again?.has("retry") && due <= (yield* Clock.currentTimeMillis)) {
           // One that cannot be read now, or whose check died, holds up no other.
           const saved = yield* Effect.exit(receiptOf(reference));
-          if (Exit.isSuccess(saved) && saved.value) yield* send(state, saved.value, false);
+          if (Exit.isFailure(saved)) yield* postpone(state, reference, saved.cause);
+          else if (saved.value) yield* send(state, saved.value, false);
         }
         continue;
       }
@@ -1399,7 +1417,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       const b = yield* log.binding(start, reference);
       if (b.delivery !== delivery) return;
       const state = yield* group(start);
-      if (yield* log.receipt(reference)) state.owed.add(reference);
+      if (yield* log.receipt(reference)) state.owed.set(reference, soon);
       else if (!state.held.has(reference)) state.held.set(reference, "retry");
       yield* wake;
     },
@@ -1533,7 +1551,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     Effect.fnUntraced(function* (start) {
       const state = yield* group(start);
       for (const { binding } of yield* persist(log.admissions(start)))
-        if (yield* persist(log.savedReply(binding.reference))) state.owed.add(binding.reference);
+        if (yield* persist(log.savedReply(binding.reference)))
+          state.owed.set(binding.reference, soon);
       yield* sweep(state, start, ["retry"]);
     }),
   );
