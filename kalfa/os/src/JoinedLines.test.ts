@@ -2,7 +2,8 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
-import { Deferred, Effect, Fiber, Schedule, type Scope, Stream } from "effect";
+import { EntryId, Ledger } from "@kalfa/ledger";
+import { Context, Deferred, Effect, Fiber, Schedule, Schema, type Scope, Stream } from "effect";
 
 import { released } from "./Confirmation.test-support.ts";
 import { connect, type Link } from "./Connection.ts";
@@ -18,6 +19,7 @@ import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stream as tree } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
 
 // Fixed: each case opens a laptop's own files on disk. Every kind of line and every step it can be lost at is listed instead.
 const draw = { id: 5, word: 7, order: false };
@@ -343,6 +345,52 @@ law(
           _tag: "refused",
           fault: { explanation: "The project could not accept this line." },
         });
+    }),
+);
+
+// Plants: say `pending` while the room is down; choose the connection when the line is tried again.
+law(
+  "J10 a disconnect typed on a laptop while the room is down is refused, and never removes a connection typed after it",
+  (r) =>
+    Effect.gen(function* () {
+      const { f } = r;
+      yield* r.prompt.line(lines.edge).pipe(r.ask);
+      yield* r.wired;
+      const [name] = yield* Stream.runCollect(f.ledger.streams("processes/rooms/"));
+      const life = (yield* read(f.ledger, name!)).findLast(({ type }) => type === "started")!;
+      const { pid } = Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.String }))(life.body);
+      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.host]);
+      yield* runner.append(name!, EntryId.make("down"), {
+        type: "exited",
+        body: { _tag: "exited", pid, reason: { _tag: "defect", class: "Error" }, down: true },
+      });
+      const key = delivery("early");
+      const early = r.prompt.line(lines.disconnect, key).pipe(r.ask);
+      const refused = {
+        _tag: "refused",
+        fault: {
+          explanation: "not disconnected · the room is not ready. Type this again in a moment.",
+        },
+      };
+      const first = yield* early;
+      yield* runner.append(name!, EntryId.make("up"), {
+        type: "started",
+        body: { ...Schema.decodeUnknownSync(Schema.JsonObject)(life.body), pid: "again" },
+      });
+      const [connections] = yield* Stream.runCollect(f.ledger.streams("os/connections/"));
+      const rows = (count: number) =>
+        Effect.repeat(read(f.ledger, connections!), {
+          until: (all) => all.length >= count,
+          schedule: Schedule.spaced("10 millis"),
+        });
+      for (const [i, line] of [lines.disconnect, lines.edge].entries()) {
+        expect(yield* r.prompt.line(line).pipe(r.ask)).toMatchObject({ _tag: "accepted" });
+        yield* rows(i + 2);
+      }
+      const again = yield* early;
+      if (again._tag === "accepted") yield* rows(4);
+      expect((yield* rows(3)).map(({ type }) => type)).toEqual(["decision", "removed", "decision"]);
+      expect([first, again]).toMatchObject([refused, refused]);
     }),
 );
 

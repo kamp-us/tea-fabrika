@@ -497,14 +497,24 @@ export const world = Effect.fnUntraced(function* (
   /** One reader of the room's own lines, as a prompt follows them. Each run gives what is new since the last. */
   const follow = Effect.fnUntraced(function* (who: Who, history = true) {
     const { runner, sendDoor } = yield* connect(rooms, people[who]);
-    const touched = new Set<string>();
-    const ledger = wrap(runner, (tx) => ({
-      ...tx,
-      read: (stream, ...rest) => {
-        touched.add(stream);
-        return tx.read(stream, ...rest);
-      },
-    }));
+    const touched: string[] = [];
+    // It changes no row, so what the host holds in memory for this Ledger stays true.
+    const ledger = Ledger.of({
+      ...runner,
+      transaction: (step) =>
+        runner.transaction((tx, prefix) =>
+          step(
+            {
+              ...tx,
+              read: (stream, ...rest) => {
+                touched.push(stream);
+                return tx.read(stream, ...rest);
+              },
+            },
+            prefix,
+          ),
+        ),
+    });
     const origin = { _tag: "project", project: f.project, root } as const;
     const { client } = projectPosts(
       ledger,
@@ -526,7 +536,7 @@ export const world = Effect.fnUntraced(function* (
         yield* client.change({ _tag, read: pin, expected: state.revision, local, sentAt: 0 });
       }).pipe(run);
     const next = Effect.gen(function* () {
-      touched.clear();
+      touched.length = 0;
       const lines = [];
       for (;;) {
         const reply = yield* client.followJobs({
@@ -541,7 +551,9 @@ export const world = Effect.fnUntraced(function* (
         if (!reply.more) return lines;
       }
     }).pipe(run);
-    return { next, join: change("join"), touched: () => [...touched] };
+    /** How often the last run read one stream. */
+    const reads = (name: string) => touched.filter((stream) => stream === name).length;
+    return { next, join: change("join"), touched: () => [...new Set(touched)], reads };
   });
   let serial = 0;
   /** Put one message in the room's inbox as a host does, past every check of a prompt. */

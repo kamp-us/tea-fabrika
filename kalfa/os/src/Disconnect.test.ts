@@ -1,10 +1,12 @@
 import { expect, it } from "@effect/vitest";
+import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { InboxLedger } from "@kalfa/program/ledger";
 import { Effect } from "effect";
 
 import { flowSaves, reach, type Step, track, world } from "./Connections.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { keyOf } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
@@ -18,6 +20,7 @@ const opening = "Connected here. Type a line to remove its connection:";
 const unknown = "not disconnected · no such connection here. To see them all, type disconnect";
 const early =
   "not disconnected · the room has not answered that line yet. Type this again in a moment.";
+const down = "not disconnected · the room is not ready. Type this again in a moment.";
 const why = (reply: Effect.Success<ReturnType<World["type"]>>) =>
   reply._tag === "refused" ? reply.fault.explanation : JSON.stringify(reply);
 /** A line the project took, by its place. */
@@ -233,16 +236,18 @@ it.effect.prop(
       yield* t.say(who, a);
       expect((yield* t.drain()).sent).toBe(1);
       yield* t.remove(again);
-      // The room is between two lives, so the line waits. What it named when it was typed is what it removes, whatever was done since.
+      // The room is busy, so the line waits. What it named when it was typed is what it removes, whatever was done since.
       const newer = [yield* f.renew("box", "b"), "b"] as const;
       const last = yield* t.wire(who, a, newer);
-      const flow = yield* f.flow;
-      yield* f.away(flow);
+      const busy = yield* f.pause(flowTurns);
       const key = delivery("waits");
-      expect(yield* f.type(who, "disconnect " + line, key)).toEqual({ _tag: "pending" });
+      yield* place(yield* f.type(who, "disconnect " + line, key));
+      yield* busy.reached;
       yield* t.remove(last);
-      yield* f.back(flow);
-      const after = yield* t.wire(who, a, newer);
+      const { at } = yield* place(yield* f.type(who, line));
+      yield* busy.release;
+      const after = yield* f.answered((yield* f.mail(at)).send);
+      t.line(who, a[0], "said", newer[0], "check", at);
       expect((yield* f.off(who, line, key)).connection).toBe(last.number);
       yield* t.say(who, a);
       expect((yield* t.drain()).sent).toBe(2);
@@ -550,6 +555,143 @@ it.effect.prop(
       yield* slow.release;
       const again = yield* f.answered((yield* f.mail(last.at)).send);
       expect((yield* f.off("noor", line)).connection).toBe(again.number);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: count every `disconnect` in the inbox; ask only for a saved refusal.
+it.effect.prop(
+  "R14 a disconnect the room set aside takes nothing off the list, also when its turn broke off after its take",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, t, steps } = yield* boxes(draw);
+      const [a, b] = steps;
+      const line = "@a: said -> @b.check";
+      const wired = yield* t.wire("noor", a, b);
+      const listed = (text: string) => ({ _tag: "canceled", text });
+      const show = listed([opening, "disconnect " + line].join("\n"));
+      let sent = 0;
+      for (const broken of draw.order ? [false, true] : [true, false]) {
+        // A turn that broke off had taken this line already. Else the room is busy with something before it.
+        const busy = yield* f.pause(broken ? (_, type) => type === "taken" : flowTurns);
+        if (!broken) yield* f.post({ _tag: "look" });
+        const { at } = yield* place(yield* f.type("ada", "disconnect " + line));
+        yield* busy.reached;
+        expect(yield* f.type("noor", "disconnect")).toMatchObject(listed(none));
+        yield* t.lose;
+        if (broken) yield* f.reopen;
+        else yield* busy.release;
+        yield* f.look();
+        const key = keyOf((yield* f.mail(at)).send);
+        const named = (stream: string) =>
+          Effect.map(read(f.ledger, stream), (rows) => rows.some(({ id }) => id === key));
+        expect(yield* named("os/takes")).toBe(broken);
+        expect(yield* named("os/refusals")).toBe(!broken);
+        expect(yield* f.removals).toEqual([]);
+        expect(yield* f.type("noor", "disconnect")).toMatchObject(show);
+        expect(why(yield* f.type("noor", `disconnect ${line} { commit: commit }`))).toBe(
+          `not disconnected · the live one has no field map, and yours has { commit: commit }. To remove it: disconnect ${line}`,
+        );
+        yield* t.say("noor", a);
+        expect((yield* t.drain()).sent).toBe(++sent);
+        yield* f.regain;
+      }
+      expect((yield* f.off("ada", line)).connection).toBe(wired.number);
+      expect(yield* f.type("noor", "disconnect")).toMatchObject(listed(none));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: leave the question of the look that chose nothing open, so the same work is never asked about again.
+it.effect.prop(
+  "R15 an event that a look left out for a disconnect the room then refused is sent with nobody asking again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, undefined, 1);
+      const a = yield* f.step("box", "a");
+      const b = yield* f.step("box", "b");
+      const line = "@a: said -> @b.check";
+      yield* f.wire("noor", line);
+      yield* f.rest(3);
+      const looks = Effect.map(f.asked, (rows) => rows.length);
+      const before = yield* looks;
+      // The host asks for this word by itself. The room has that question in hand, and has not chosen yet.
+      const busy = yield* f.pause(flowTurns);
+      yield* f.type("noor", "@a say --commit kept");
+      yield* f.events(a, 1);
+      yield* busy.reached;
+      expect(yield* looks).toBe(before + 1);
+      yield* place(yield* f.type("ada", "disconnect " + line));
+      yield* f.lose;
+      yield* busy.release;
+      yield* f.until(
+        "the word at its step",
+        Effect.sync(() => f.heard.find(({ commit }) => commit === "kept")),
+      );
+      expect(yield* read(f.ledger, "os/refusals")).not.toEqual([]);
+      expect(yield* f.removals).toEqual([]);
+      // The look that was in hand chose nothing: the word went out for a later one.
+      expect(yield* looks).toBeGreaterThan(before + 1);
+      yield* f.rest(5);
+      expect((yield* f.sends).map(({ to }) => to.id)).toEqual([b.id]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: wait with no number; choose again when the same line is tried again.
+it.effect.prop(
+  "R16 a line typed while the room is down is refused, and never removes a connection typed after it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, t, steps } = yield* boxes(draw);
+      const [a, b] = steps;
+      const who = draw.order ? "ada" : "noor";
+      const line = "@a: said -> @b.check";
+      const first = yield* t.wire(who, a, b);
+      const flow = yield* f.flow;
+      yield* f.away(flow);
+      const key = delivery("early");
+      for (const text of [line, line + " { commit: commit }", "@b: said -> @a.check"])
+        expect(why(yield* f.type(who, "disconnect " + text)), text).toBe(down);
+      expect(why(yield* f.type(who, "disconnect " + line, key))).toBe(down);
+      yield* f.back(flow);
+      yield* f.off(who, line);
+      const next = yield* t.wire(who, a, b);
+      expect(next.number).toBe(first.number + 2);
+      expect(why(yield* f.type(who, "disconnect " + line, key))).toBe(down);
+      yield* f.look();
+      expect((yield* f.removals).map(({ connection }) => connection)).toEqual([first.number]);
+      expect((yield* f.off(who, line)).connection).toBe(next.number);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: work an ending out again each time somebody's access changes.
+it.effect.prop(
+  "R17 a new grant costs a reader no more when many connections have ended than when one has",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f } = yield* boxes(draw);
+      const reader = yield* f.follow("noor");
+      const cost = Effect.gen(function* () {
+        yield* f.lose;
+        yield* f.regain;
+        const told = yield* reader.next;
+        yield* f.regain;
+        expect(yield* reader.next).toEqual([]);
+        return { told: told.length, reads: reader.reads(grants) };
+      });
+      yield* f.wire("ada", "@a: said -> @b.check");
+      const one = yield* cost;
+      const more = ["@a: said -> @c.check", "@a: failed -> @b.check", "@a: failed -> @c.check"];
+      for (const line of draw.order ? more : more.toReversed()) yield* f.wire("ada", line);
+      const many = yield* cost;
+      expect([one.told, many.told]).toEqual([2, 6]);
+      expect(many.reads).toBe(one.reads);
     }).pipe(Effect.scoped),
   depth,
 );
