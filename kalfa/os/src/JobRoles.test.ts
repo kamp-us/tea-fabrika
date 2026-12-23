@@ -225,48 +225,49 @@ const withChosen = (value: unknown, chosen: readonly string[]): unknown =>
         }
       : value;
 // Plant: leave the old field out of the launch's schema.
-it.effect.prop(
-  "R4 property: a launch an earlier kalfa saved with the roles its `with` chose opens again and runs with the programs it saved, whatever roles are listed",
-  { ...draws, listed: Arbitrary.schema(Schema.Literals(["none", "one", "both"])) },
-  ({ id, listed }) =>
-    Effect.gen(function* () {
-      const f = yield* lab(id, 0, "default");
-      const d = yield* drive(f);
-      const answers = [answer("/etc/config", 1, 10 + id), answer(urgent, 3, 200 + id)];
-      const text =
-        imports +
-        "summon config as config\nsummon urgent as quota\nsummon split with { config: @quota } as mine";
-      const chosen = { none: [], one: ["config"], both: ["config", "quota"] }[listed];
-      const { change } = f.state;
-      f.state.change = (tx: Transaction) => ({
-        ...tx,
-        append: (stream, key, row, ...rest) => {
-          const old = JSON.stringify(row.body).includes('"borrowed"');
-          if (stream !== "os/startup" || row.type !== "requested" || !old)
-            return tx.append(stream, key, row, ...rest);
-          f.state.change = change;
-          // The host stops here, so the next one goes on with the saved row.
-          f.state.ack = Effect.suspend(() => {
-            f.state.ack = Effect.void;
-            return Effect.die("stopped");
-          });
-          const body = withChosen(row.body, chosen) as Entry["body"];
-          return tx.append(stream, key, { ...row, body }, ...rest);
-        },
-      });
-      expect(Exit.isFailure(yield* Effect.exit(d.deploy(text, answers)))).toBe(true);
-      yield* d.reopen;
-      const mine = (yield* d.deploy(text, answers)).find((report) => report.name === "mine")!;
-      expect(mine).toMatchObject({ status: "running" });
-      const [start] = yield* read(f.ledger, ProcessLedger.streamOf(name("mine")));
-      expect(start!.body).toMatchObject({ args: { chosen } });
-      yield* d.reopen;
-      expect(yield* d.woken(mine.actual!)).toBe("started");
-      for (const slot of [0, 1])
-        expect(yield* givenTo(f, mine.actual!, slot)).toEqual(age(200 + id));
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const listed of ["none", "one", "both"] as const)
+  it.effect.prop(
+    `R4 property: a launch an earlier kalfa saved with the roles its \`with\` chose opens again and runs with the programs it saved, whatever roles are listed (${listed})`,
+    draws,
+    ({ id }) =>
+      Effect.gen(function* () {
+        const f = yield* lab(id, 0, "default");
+        const d = yield* drive(f);
+        const answers = [answer("/etc/config", 1, 10 + id), answer(urgent, 3, 200 + id)];
+        const text =
+          imports +
+          "summon config as config\nsummon urgent as quota\nsummon split with { config: @quota } as mine";
+        const chosen = { none: [], one: ["config"], both: ["config", "quota"] }[listed];
+        const { change } = f.state;
+        f.state.change = (tx: Transaction) => ({
+          ...tx,
+          append: (stream, key, row, ...rest) => {
+            const old = JSON.stringify(row.body).includes('"borrowed"');
+            if (stream !== "os/startup" || row.type !== "requested" || !old)
+              return tx.append(stream, key, row, ...rest);
+            f.state.change = change;
+            // The host stops here, so the next one goes on with the saved row.
+            f.state.ack = Effect.suspend(() => {
+              f.state.ack = Effect.void;
+              return Effect.die("stopped");
+            });
+            const body = withChosen(row.body, chosen) as Entry["body"];
+            return tx.append(stream, key, { ...row, body }, ...rest);
+          },
+        });
+        expect(Exit.isFailure(yield* Effect.exit(d.deploy(text, answers)))).toBe(true);
+        yield* d.reopen;
+        const mine = (yield* d.deploy(text, answers)).find((report) => report.name === "mine")!;
+        expect(mine).toMatchObject({ status: "running" });
+        const [start] = yield* read(f.ledger, ProcessLedger.streamOf(name("mine")));
+        expect(start!.body).toMatchObject({ args: { chosen } });
+        yield* d.reopen;
+        expect(yield* d.woken(mine.actual!)).toBe("started");
+        for (const slot of [0, 1])
+          expect(yield* givenTo(f, mine.actual!, slot)).toEqual(age(200 + id));
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 const back = 'Go back to the earlier kalfa, or give the line a new name after "as".';
 const other = (name: string) =>
@@ -467,105 +468,113 @@ const damaged = (value: unknown, here: boolean): unknown =>
 const unread = "A job's saved record cannot be read";
 // Plants: let one record that cannot be read end the open; go on with its job; hold only the runner whose record it is; take a storage
 // failure for a damaged record; hold the job without a word in the log.
-it.effect.prop(
-  "R6 property: after an update a job whose saved record cannot be read waits and says so on its line and in the log, the other jobs and the project go on, and a storage failure at that read still ends the open",
-  {
-    ...draws,
-    /** The job, and which of its runners: its own, or the one of the script it calls. */
-    broken: Arbitrary.schema(Schema.Literals(["begun", "both", "deep", "deep inside"])),
-    // Each is a helper of other jobs, and none of these still needs it.
-    updated: Arbitrary.schema(Schema.Literals(["config", "urgent", "listener"])),
-  },
-  ({ id, broken, updated }) => {
-    const told: {
-      readonly message: unknown;
-      readonly annotations: object;
-      readonly cause: unknown;
-    }[] = [];
-    const logger = Logger.map(Logger.formatStructured, (line) => void told.push(line));
-    return Effect.gen(function* () {
-      const f = yield* lab(id, 0, "default");
-      const d = yield* drive(f);
-      const answers = [answer("/etc/config", 1, 10 + id), answer(urgent, 3, 200 + id)];
-      const jobs = ["asleep", "begun", "both", "deep", "asks"];
-      const text = [
-        imports + "summon config as config",
-        "summon urgent as spare",
-        'summon listener --repo "r" --min-watch-interval 10sec --catch-up-every 5min as changes',
-        ...jobs.map((job) => `summon ${held[job]!.line} as ${job}`),
-      ].join("\n");
-      const first = yield* d.deploy(text, answers);
-      const starts = new Map(first.map((report) => [String(report.name), report.actual!]));
-      for (const job of ["begun", "both", "deep"])
-        expect(yield* d.woken(starts.get(job)!), job).toBe("started");
-      const inner = Script.childName(starts.get("deep")!.id, 0);
-      yield* until(Effect.map(d.project().registry.whereis(inner), Option.isSome));
-      const called = yield* f.ledger.transaction((tx) => ProcessLedger.registration(tx, inner));
-      const within = { name: inner, id: Result.getOrThrow(called).holder!.id };
-      expect(yield* d.woken(within)).toBe("started");
+// The job, and which of its runners: its own, or the one of the script it calls.
+for (const broken of ["begun", "both", "deep", "deep inside"] as const)
+  it.effect.prop(
+    `R6 property: after an update a job whose saved record cannot be read waits and says so on its line and in the log, the other jobs and the project go on, and a storage failure at that read still ends the open (${broken})`,
+    {
+      ...draws,
+      // Each is a helper of other jobs, and none of these still needs it.
+      updated: Arbitrary.schema(Schema.Literals(["config", "urgent", "listener"])),
+    },
+    ({ id, updated }) => {
+      const told: {
+        readonly message: unknown;
+        readonly annotations: object;
+        readonly cause: unknown;
+      }[] = [];
+      const logger = Logger.map(Logger.formatStructured, (line) => void told.push(line));
+      return Effect.gen(function* () {
+        const f = yield* lab(id, 0, "default");
+        const d = yield* drive(f);
+        const answers = [answer("/etc/config", 1, 10 + id), answer(urgent, 3, 200 + id)];
+        const jobs = ["asleep", "begun", "both", "deep", "asks"];
+        const text = [
+          imports + "summon config as config",
+          "summon urgent as spare",
+          'summon listener --repo "r" --min-watch-interval 10sec --catch-up-every 5min as changes',
+          ...jobs.map((job) => `summon ${held[job]!.line} as ${job}`),
+        ].join("\n");
+        const first = yield* d.deploy(text, answers);
+        const starts = new Map(first.map((report) => [String(report.name), report.actual!]));
+        for (const job of ["begun", "both", "deep"])
+          expect(yield* d.woken(starts.get(job)!), job).toBe("started");
+        const inner = Script.childName(starts.get("deep")!.id, 0);
+        yield* until(Effect.map(d.project().registry.whereis(inner), Option.isSome));
+        const called = yield* f.ledger.transaction((tx) => ProcessLedger.registration(tx, inner));
+        const within = { name: inner, id: Result.getOrThrow(called).holder!.id };
+        expect(yield* d.woken(within)).toBe("started");
 
-      const [victim] = broken.split(" ") as [string];
-      const { name, id: runner } = broken.endsWith("inside") ? within : starts.get(victim)!;
-      const journal = "journal/" + name + "#" + runner;
-      const later = yield* lab(id, 0, "default", false, { updated: [updated] });
-      // The storage fails at that very read.
-      let met = 0;
-      f.state.change = (tx) => ({
-        ...tx,
-        read: (stream, ...rest) => {
-          if (stream === journal) {
-            met++;
-            f.state.ack = Effect.fail(new StorageFailed({ cause: Redacted.make("down") })) as never;
-          }
-          return tx.read(stream, ...rest);
-        },
-      });
-      const failed = yield* Effect.flip(d.renamed(later));
-      expect(met).toBeGreaterThan(0);
-      if (!Schema.is(StartupFailed)(failed) || !failed.cause) throw failed;
-      expect(Redacted.value(failed.cause)).toMatchObject({ _tag: "OpenFailed", reason: "storage" });
-
-      // Nothing runs now, so nothing writes.
-      const before = yield* read(f.ledger, journal);
-      f.state.ack = Effect.void;
-      // With only the states that a step wrote damaged, they do not fit those the next step began with. With all, only the state cannot be read.
-      for (const states of ["written", "all"]) {
+        const [victim] = broken.split(" ") as [string];
+        const { name, id: runner } = broken.endsWith("inside") ? within : starts.get(victim)!;
+        const journal = "journal/" + name + "#" + runner;
+        const later = yield* lab(id, 0, "default", false, { updated: [updated] });
+        // The storage fails at that very read.
+        let met = 0;
         f.state.change = (tx) => ({
           ...tx,
           read: (stream, ...rest) => {
-            const page = tx.read(stream, ...rest);
-            if (stream !== journal) return page;
-            const entries = page.entries.map((row) => ({
-              ...row,
-              body: damaged(row.body, states === "all") as Entry["body"],
-            }));
-            return { ...page, entries };
+            if (stream === journal) {
+              met++;
+              f.state.ack = Effect.fail(
+                new StorageFailed({ cause: Redacted.make("down") }),
+              ) as never;
+            }
+            return tx.read(stream, ...rest);
           },
         });
-        told.length = 0;
-        yield* d.renamed(later);
-        // It names the record and says nothing of what is in it.
-        const lines = told.filter(({ message }) => message === unread);
-        expect(lines.map(({ annotations, cause }) => ({ annotations, cause }))).toEqual([
-          { annotations: { process: name, id: runner }, cause: undefined },
-        ]);
-        const reports = yield* d.deploy(text, answers);
-        const of = (job: string) => {
-          const { status, reason } = reports.find((report) => report.name === job)!;
-          return { status, reason };
-        };
-        for (const job of jobs) {
-          const reason =
-            job === victim
-              ? `${job} is not running: this kalfa cannot read its saved state. ${back}`
-              : reasonOf(job, [updated]);
-          expect(of(job), job + states).toEqual({ status: reason ? "waiting" : "running", reason });
-          const process = yield* d.project().registry.whereis(starts.get(job)!.name);
-          expect(Option.isNone(process), job + states).toBe(reason !== undefined);
+        const failed = yield* Effect.flip(d.renamed(later));
+        expect(met).toBeGreaterThan(0);
+        if (!Schema.is(StartupFailed)(failed) || !failed.cause) throw failed;
+        expect(Redacted.value(failed.cause)).toMatchObject({
+          _tag: "OpenFailed",
+          reason: "storage",
+        });
+
+        // Nothing runs now, so nothing writes.
+        const before = yield* read(f.ledger, journal);
+        f.state.ack = Effect.void;
+        // With only the states that a step wrote damaged, they do not fit those the next step began with. With all, only the state cannot be read.
+        for (const states of ["written", "all"]) {
+          f.state.change = (tx) => ({
+            ...tx,
+            read: (stream, ...rest) => {
+              const page = tx.read(stream, ...rest);
+              if (stream !== journal) return page;
+              const entries = page.entries.map((row) => ({
+                ...row,
+                body: damaged(row.body, states === "all") as Entry["body"],
+              }));
+              return { ...page, entries };
+            },
+          });
+          told.length = 0;
+          yield* d.renamed(later);
+          // It names the record and says nothing of what is in it.
+          const lines = told.filter(({ message }) => message === unread);
+          expect(lines.map(({ annotations, cause }) => ({ annotations, cause }))).toEqual([
+            { annotations: { process: name, id: runner }, cause: undefined },
+          ]);
+          const reports = yield* d.deploy(text, answers);
+          const of = (job: string) => {
+            const { status, reason } = reports.find((report) => report.name === job)!;
+            return { status, reason };
+          };
+          for (const job of jobs) {
+            const reason =
+              job === victim
+                ? `${job} is not running: this kalfa cannot read its saved state. ${back}`
+                : reasonOf(job, [updated]);
+            expect(of(job), job + states).toEqual({
+              status: reason ? "waiting" : "running",
+              reason,
+            });
+            const process = yield* d.project().registry.whereis(starts.get(job)!.name);
+            expect(Option.isNone(process), job + states).toBe(reason !== undefined);
+          }
         }
-      }
-      expect(yield* read(f.ledger, journal)).toEqual(before);
-    }).pipe(Effect.scoped, Effect.provide(Logger.layer([logger])));
-  },
-  depth,
-);
+        expect(yield* read(f.ledger, journal)).toEqual(before);
+      }).pipe(Effect.scoped, Effect.provide(Logger.layer([logger])));
+    },
+    depth,
+  );

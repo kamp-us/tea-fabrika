@@ -29,6 +29,11 @@ type Lab = Effect.Success<ReturnType<typeof lab>>;
 const one = <const A extends readonly [string | boolean, ...Array<string | boolean>]>(
   ...values: A
 ) => Arbitrary.schema(Schema.Literals(values));
+/** Each of these with each of those, so a law can name every pair: a draw may leave a kind out, and the seed is fixed. */
+const pairs = <const A, const B>(these: readonly A[], those: readonly B[]) =>
+  these.flatMap((a) => those.map((b) => [a, b] as const));
+/** Whose `use` line has the role: the started script's, or one's that it calls. */
+const scripts = ["its own use", "a called script's use"] as const;
 const fault = (explanation: string) => ({ _tag: "refused", fault: { explanation } });
 const refused = (code: string) => ({ _tag: "refused", fault: { code } });
 /** A script whose own `use @own` its step needs. */
@@ -103,11 +108,14 @@ const launchOf = Effect.fnUntraced(function* (f: Lab, n: number) {
 });
 
 // Plants: drop the binding (main); give both roles the first process; look the role up through the room's names; mark the role as chosen.
-for (const shape of ["for a script's own use", "through a called script", "for two roles"] as const)
+for (const [shape, decoy] of pairs(
+  ["for a script's own use", "through a called script", "for two roles"],
+  ["none", "before", "after"],
+))
   it.effect.prop(
-    `R1 property: each role nobody chose is the start file's process of that name, by its id, beside a room step with the role's name, and the job's first step starts, ${shape}`,
-    { ...draws, decoy: one("none", "before", "after") },
-    ({ decoy, ...draw }) =>
+    `R1 property: each role nobody chose is the start file's process of that name, by its id, beside a room step with the role's name, and the job's first step starts, ${shape} (room step: ${decoy})`,
+    draws,
+    (draw) =>
       Effect.gen(function* () {
         const names = shape === "for two roles" ? ["own", "second"] : ["own"];
         const f = yield* lab(
@@ -261,13 +269,18 @@ const listens = (seconds: number) => ({
 const asks = "use @own\nfrom . use pull\nargs --age = @own.maxAge\npull --age $age as p";
 
 // Plants: refuse another program, version or room; save the version of the start file's line and not the one that runs.
-for (const differs of ["program", "version", "version since its start", "room"] as const)
+for (const [differs, use] of pairs(
+  ["program", "version", "version since its start", "room"],
+  scripts,
+))
   it.effect.prop(
-    `R3 property: a start file's process with another ${differs} that fits is accepted, and the job saves its id and the version it was checked with, also through a called script`,
-    { ...draws, called: one(true, false) },
-    ({ called, ...draw }) =>
+    `R3 property: a start file's process with another ${differs} that fits is accepted, and the job saves its id and the version it was checked with, for ${use}`,
+    draws,
+    (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, called ? calls : { source: direct }, { switches: true });
+        const f = yield* lab(draw, use === scripts[1] ? calls : { source: direct }, {
+          switches: true,
+        });
         const room = yield* vaultWith(f, draw.id, "both");
         const kinds = { program: ["rival"], version: ["newer"], room: ["listener", room] } as const;
         const { own: first } = yield* summon(f, "first", {
@@ -298,18 +311,22 @@ for (const differs of ["program", "version", "version since its start", "room"] 
   );
 
 // Plants: skip what the steps need; compare the operation's name alone; ask nothing of a left-out argument.
-for (const [lacks, kind, more] of [
-  ["the operation", "other", {}],
-  ["the input of its operation", "input", {}],
-  ["the answer of its operation", "answer", {}],
-  ["updates that go on", "events", { wants: "updates" }],
-  ["the answer to an argument the line leaves out", "other", { ages: true }],
-] as const)
+for (const [[lacks, kind, more], use] of pairs(
+  [
+    ["the operation", "other", {}],
+    ["the input of its operation", "input", {}],
+    ["the answer of its operation", "answer", {}],
+    ["updates that go on", "events", { wants: "updates" }],
+    ["the answer to an argument the line leaves out", "other", { ages: true }],
+  ],
+  scripts,
+))
   it.effect.prop(
-    `R3 property: a start file's process without ${lacks} is refused with that reason and saves nothing, and the same line starts with one that has it, also through a called script`,
-    { ...draws, called: one(true, false) },
-    ({ called, ...draw }) =>
+    `R3 property: a start file's process without ${lacks} is refused with that reason and saves nothing, and the same line starts with one that has it, for ${use}`,
+    draws,
+    (draw) =>
       Effect.gen(function* () {
+        const called = use === scripts[1];
         const source = "ages" in more ? asks : direct;
         const f = yield* lab(
           draw,
@@ -360,30 +377,30 @@ it.effect.prop(
 
 // Plants: hold a job once the start file names another program for its role; hold it once its process ended, whatever has the name now; let
 // only the same program take over; let a program that does not serve the step take over.
-for (const [was, title] of [
+const taking = {
+  "still runs":
+    "a job typed at the prompt goes on with the process it saved while that runs, when the start file later names",
+  "has ended":
+    "once the process a typed job saved has ended, the job's next call goes to the one that took its name and fits,",
+  "gave way to a misfit":
+    "once the process a typed job saved has ended and one that does not fit took its name, the job calls neither, goes on waiting and keeps its input for one that fits, after",
+} as const;
+for (const [[was, kind, name], when] of pairs(
   [
-    "still runs",
-    "a job typed at the prompt goes on with the process it saved while that runs, when the start file later names another program for the role",
+    ["still runs", "rival", "another program for the role"],
+    ["has ended", "listener", "of the same program"],
+    ["has ended", "newer", "of a newer version"],
+    ["has ended", "rival", "of another program"],
+    ["gave way to a misfit", "other", "one without the operation"],
+    ["gave way to a misfit", "input", "one whose operation takes something else"],
+    ["gave way to a misfit", "answer", "one whose operation answers something else"],
   ],
-  [
-    "has ended",
-    "once the process a typed job saved has ended, the job's next call goes to the one that took its name and fits, whichever program that is",
-  ],
-  [
-    "gave way to a misfit",
-    "once the process a typed job saved has ended and one that does not fit took its name, the job calls neither, goes on waiting and keeps its input for one that fits",
-  ],
-] as const)
+  ["with no reopen", "also after a reopen"],
+))
   it.effect.prop(
-    `R3 property: ${title}, also after a reopen`,
-    {
-      ...draws,
-      reopened: one(true, false),
-      next: one("listener", "newer", "rival"),
-      // The operation is missing, takes something else or answers something else.
-      misfit: one("other", "input", "answer"),
-    },
-    ({ reopened, next, misfit, ...draw }) =>
+    `R3 property: ${taking[was]} ${name}, ${when}`,
+    draws,
+    (draw) =>
       Effect.gen(function* () {
         const bound: string[] = [];
         const f = yield* lab(draw, { source: direct }, { switches: true, bound });
@@ -403,14 +420,13 @@ for (const [was, title] of [
         let to = own!.to.id;
         if (was === "still runs") {
           const at = { project: f.project, root: f.root, place: f.computer };
-          yield* activate(f.ledger, at, "second", "from . use rival\nsummon rival as own");
+          yield* activate(f.ledger, at, "second", `from . use ${kind}\nsummon ${kind} as own`);
         } else {
           yield* f.stop(own!.to.name);
-          const kind = was === "has ended" ? next : misfit;
           to = (yield* summon(f, "second", { own: [kind] })).own!.to.id;
           expect(to).not.toBe(own!.to.id);
         }
-        if (reopened) yield* f.reopen();
+        if (when === "also after a reopen") yield* f.reopen();
         status(yield* (yield* f.prompt({})).line("@job go"), "accepted");
         // The call leaves, or the job saves until when it waits.
         const waits = Effect.map(f.deadlines(job), ({ size }) => size > 0);
@@ -431,7 +447,7 @@ for (const [was, title] of [
           yield* TestClock.adjust("1 minute");
           expect(bound, "called").toEqual([]);
           yield* f.stop(own!.to.name);
-          to = (yield* summon(f, "third", { own: [next] })).own!.to.id;
+          to = (yield* summon(f, "third", { own: ["rival"] })).own!.to.id;
           yield* TestClock.adjust("1 minute");
           const called = Effect.repeat(
             Effect.andThen(
@@ -445,7 +461,7 @@ for (const [was, title] of [
             ({ type }) => type === "released",
           );
           // Real time, for a call that should have come and did not. A passing run never waits for it.
-          const late = Effect.promise(() => new Promise((done) => setTimeout(done, 5000)));
+          const late = Effect.promise(() => new Promise((done) => setTimeout(done, 10_000)));
           const kept = yield* Effect.raceFirst(
             Effect.as(called, "called"),
             Effect.raceFirst(Effect.as(ended, "ended"), Effect.as(late, "nothing")),
@@ -624,34 +640,38 @@ it.effect.prop(
 );
 
 // Plant: count only a process that is live now.
-it.effect.prop(
-  "R5 property: a process that is down and will start again counts, by the same id",
-  { ...draws, typed: one(true, false) },
-  ({ typed, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* lab(draw, { source: direct }, { switches: true });
-      const { own } = yield* summon(f, "first", { own: ["frail"] });
-      const p = yield* f.prompt({});
-      status(yield* p.line("@own go"), "accepted");
-      const stream = ProcessLedger.streamOf(own!.to.name);
-      const life = Effect.map(read(f.ledger, stream), (rows) => rows.map(({ type }) => type));
-      yield* Effect.repeat(life, { until: (rows) => rows.includes("exited") });
-      status(yield* p.line(`named${typed ? " with { own: @own }" : ""} as job`), "accepted");
-      expect((yield* launchOf(f, 1)).borrowed).toEqual([{ ...own!.to, role: "own" }]);
-      // Nothing moved the clock, so it was down all the time.
-      expect((yield* life).filter((type) => type === "started")).toHaveLength(1);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const how of ["typed", "filled"] as const)
+  it.effect.prop(
+    `R5 property: a process that is down and will start again counts, by the same id, for a ${how} name`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw, { source: direct }, { switches: true });
+        const { own } = yield* summon(f, "first", { own: ["frail"] });
+        const p = yield* f.prompt({});
+        status(yield* p.line("@own go"), "accepted");
+        const stream = ProcessLedger.streamOf(own!.to.name);
+        const life = Effect.map(read(f.ledger, stream), (rows) => rows.map(({ type }) => type));
+        yield* Effect.repeat(life, { until: (rows) => rows.includes("exited") });
+        status(
+          yield* p.line(`named${how === "typed" ? " with { own: @own }" : ""} as job`),
+          "accepted",
+        );
+        expect((yield* launchOf(f, 1)).borrowed).toEqual([{ ...own!.to, role: "own" }]);
+        // Nothing moved the clock, so it was down all the time.
+        expect((yield* life).filter((type) => type === "started")).toHaveLength(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // Plant: treat the line as enough.
-for (const was of ["never started", "was stopped"] as const)
+for (const [was, use] of pairs(["never started", "was stopped"], scripts))
   it.effect.prop(
-    `R6 property: a line whose process ${was} is refused in its own words and saves nothing, and the script starts once the process runs`,
-    { ...draws, called: one(true, false) },
-    ({ called, ...draw }) =>
+    `R6 property: a line whose process ${was} is refused in its own words and saves nothing, and the script starts once the process runs, for ${use}`,
+    draws,
+    (draw) =>
       Effect.gen(function* () {
-        const f = yield* lab(draw, called ? calls : { source: direct }, {
+        const f = yield* lab(draw, use === scripts[1] ? calls : { source: direct }, {
           switches: true,
         });
         const at = { project: f.project, root: f.root, place: f.computer };
@@ -756,18 +776,22 @@ it.effect.prop(
 );
 
 // Plants: answer the step with the project's own service; skip a role that no script names (main); skip what the step asks of it; fill it although the project's own service answers the step.
-for (const which of [
-  "serves it",
-  "does not serve it",
-  "does not run",
-  "has no line",
-  "is not asked, as the project itself answers",
-] as const)
+for (const [which, step] of pairs(
+  [
+    "serves it",
+    "does not serve it",
+    "does not run",
+    "has no line",
+    "is not asked, as the project itself answers",
+  ],
+  ["its own step", "a called script's step"],
+))
   it.effect.prop(
-    `R9 property: a role that only a step's operation needs, and nobody chose, where the start file's process ${which}`,
-    { ...draws, called: one(true, false) },
-    ({ called, ...draw }) =>
+    `R9 property: a role that only a step's operation needs, and nobody chose, where the start file's process ${which}, for ${step}`,
+    draws,
+    (draw) =>
       Effect.gen(function* () {
+        const called = step === "a called script's step";
         const inner = "from . use pull\ninputs go p.go\npull as p";
         const outer = calls.source + "\ninputs go i.go";
         const bound: string[] = [];
@@ -1064,41 +1088,42 @@ it.effect.prop(
 );
 
 // Plants: make a process name of whatever is typed; answer in the words that name nobody.
-it.effect.prop(
-  "R14 property: a name that no process can have is refused like any other unknown name, one that a room's step has is that step, and a role with one can be supplied by a binding",
-  { ...draws, name: one("Own", "_own", "OWN_1") },
-  ({ name, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* lab(
-        draw,
-        { source: (draw.order ? holds : direct).replaceAll("@own", "@" + name) },
-        { role: "own", switches: true },
-      );
-      yield* summon(f, "first", { own: [], x: [] });
-      const p = yield* f.prompt({});
-      const says = `No @${name} here. Check the name and try again.`;
-      expect(yield* nothing(f, p.line("named as job"))).toMatchObject({
-        _tag: "refused",
-        fault: { code: "unknown-actor", explanation: says },
-      });
-      status(yield* p.line(`named with { ${name}: @x } as job`), "accepted");
-      status(yield* p.line("push as step"), "accepted");
-      yield* f.job(2);
-      for (const line of [
-        (of: string) => `task with { own: @${of} } as job`,
-        (of: string) => `@${of} go`,
-        (of: string) => `@step: ended -> @${of}.go`,
-      ]) {
-        const typed = said(yield* nothing(f, p.line(line(name))), name);
-        expect(typed).toMatchObject({ code: "unknown-actor" });
-        expect(typed).toEqual(said(yield* p.line(line("ghost"))));
-      }
-      status(yield* p.line("push as " + name), "accepted");
-      yield* f.job(3);
-      status(yield* p.line(`@${name} go`), "accepted");
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const name of ["Own", "_own", "OWN_1"] as const)
+  it.effect.prop(
+    `R14 property: a name that no process can have (${name}) is refused like any other unknown name, one that a room's step has is that step, and a role with one can be supplied by a binding`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* lab(
+          draw,
+          { source: (draw.order ? holds : direct).replaceAll("@own", "@" + name) },
+          { role: "own", switches: true },
+        );
+        yield* summon(f, "first", { own: [], x: [] });
+        const p = yield* f.prompt({});
+        const says = `No @${name} here. Check the name and try again.`;
+        expect(yield* nothing(f, p.line("named as job"))).toMatchObject({
+          _tag: "refused",
+          fault: { code: "unknown-actor", explanation: says },
+        });
+        status(yield* p.line(`named with { ${name}: @x } as job`), "accepted");
+        status(yield* p.line("push as step"), "accepted");
+        yield* f.job(2);
+        for (const line of [
+          (of: string) => `task with { own: @${of} } as job`,
+          (of: string) => `@${of} go`,
+          (of: string) => `@step: ended -> @${of}.go`,
+        ]) {
+          const typed = said(yield* nothing(f, p.line(line(name))), name);
+          expect(typed).toMatchObject({ code: "unknown-actor" });
+          expect(typed).toEqual(said(yield* p.line(line("ghost"))));
+        }
+        status(yield* p.line("push as " + name), "accepted");
+        yield* f.job(3);
+        status(yield* p.line(`@${name} go`), "accepted");
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // Plants: look only in the room (main); send to a process whose room the sender may not use.
 for (const form of ["an input", "a connection"] as const)

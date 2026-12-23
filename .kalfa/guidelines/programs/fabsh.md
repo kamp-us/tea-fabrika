@@ -303,8 +303,8 @@ watch_request --request 42 as normal
   different ones.
 - A job saves the id of each process its start chose and the version it was checked with. A changed start file does not
   move the job while that process runs. Once the process has ended, new calls go to
-  the one that takes its name, if that one serves the operations the job needs. One that does not serve them gets no
-  call, and the job waits.
+  the one that takes its name, if that one is in the same room, on the same computer, and serves the operations the job
+  needs. Any other gets no call, and the job waits.
 - A script loads before any job has named a program for its roles. A line that names such a role is an
   [open line](../../../kalfa/fabsh/GLOSSARY.md#language): what it says of the script's own steps is checked at load, and
   the rest is not. While a script has an open line, or calls one that has, its start is refused.
