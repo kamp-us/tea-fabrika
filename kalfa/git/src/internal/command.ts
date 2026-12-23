@@ -147,6 +147,58 @@ export const firstText =
       firstBytes(most + PAST_THE_CUT),
     ).pipe(Effect.map((firsts) => fit(readText(joined(firsts.chunks)), most)));
 
+// What each line of git's advice starts with.
+const HINT = new TextEncoder().encode("hint:");
+
+const LINE_END = 0x0a;
+
+// Where a read of stderr is, at its start: `matched` bytes of a line's `hint:` have come, a hint's line is passed over to its end, or a line that is no hint has
+// begun and all from there on is kept. It holds no text, so a git that never stops its hints costs no memory.
+type Leading =
+  | { readonly _tag: "LineStart"; readonly matched: number }
+  | { readonly _tag: "InHint" }
+  | { readonly _tag: "Past" };
+
+const past = (so: Leading, chunk: Uint8Array): readonly [Leading, ReadonlyArray<Uint8Array>] => {
+  let at = 0;
+  let now = so;
+
+  while (now._tag !== "Past" && at < chunk.length) {
+    if (now._tag === "InHint") {
+      const end = chunk.indexOf(LINE_END, at);
+      at = end === -1 ? chunk.length : end + 1;
+      now = end === -1 ? now : { _tag: "LineStart", matched: 0 };
+    } else if (chunk[at] === HINT[now.matched]) {
+      at += 1;
+      now =
+        now.matched + 1 === HINT.length
+          ? { _tag: "InHint" }
+          : { _tag: "LineStart", matched: now.matched + 1 };
+    } else {
+      // The bytes matched so far are no hint: they may have come in an earlier chunk, so they are given from `HINT`, whose bytes they are.
+      return [{ _tag: "Past" }, [HINT.subarray(0, now.matched), chunk.subarray(at)]];
+    }
+  }
+
+  return [now, now._tag === "Past" ? [chunk] : []];
+};
+
+/**
+ * What a stream says after git's hints at its very start, as `firstText` keeps it: each line there that begins with `hint:` is left out and takes no byte of
+ * `most`, and a line further on stays, whatever it begins with.
+ *
+ * @internal
+ */
+export const firstTextPastHints =
+  (most: number): Keep =>
+  (stream) =>
+    stream.pipe(
+      Stream.mapAccum((): Leading => ({ _tag: "LineStart", matched: 0 }), past, {
+        onHalt: (so) => (so._tag === "LineStart" ? [HINT.subarray(0, so.matched)] : []),
+      }),
+      firstText(most),
+    );
+
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -211,7 +263,7 @@ export const exec =
     });
 
 /**
- * One command, as `exec` runs it, with the most stderr the settings keep.
+ * One command, as `exec` runs it, with the most stderr the settings keep, the way `keep` says.
  *
  * @internal
  */
@@ -222,7 +274,8 @@ export const runner = (
   settings: { readonly limits: Pick<Settings.Settings["limits"], "bytes"> },
   kill: Duration.Duration,
   cwd: string | undefined = undefined,
-): Run => exec(spawner, path, env, kill, cwd)(firstText(settings.limits.bytes));
+  keep: (most: number) => Keep = firstText,
+): Run => exec(spawner, path, env, kill, cwd)(keep(settings.limits.bytes));
 
 /**
  * What `diff-tree -z` has read so far: its chunks, kept as given and never copied until the one join, and how many NUL bytes they hold.

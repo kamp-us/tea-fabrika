@@ -116,7 +116,9 @@ export const configure = Effect.fn("os.project.configure")(
     approval: Approval,
     tell: (room: string) => Effect.Effect<void> = () => Effect.void,
   ) {
-    yield* newEnoughGit.pipe(Effect.catchTag(["GitUnavailable", "TimedOut"], refuse(lines.noGit)));
+    yield* newEnoughGit.pipe(
+      Effect.catchTag(["GitUnavailable", "TimedOut"], refuse(lines.gitNotRun)),
+    );
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const text = (file: string) =>

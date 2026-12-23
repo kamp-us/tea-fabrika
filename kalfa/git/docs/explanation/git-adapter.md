@@ -58,6 +58,8 @@ every kind of change, history and file name they list.
 - `GIT_SHALLOW_FILE` is set to nothing, so a shallow repository's own cuts never replace the parents the file gives.
 - The command starts in `/`. Git before 2.41 ignores `GIT_ATTR_SOURCE`, and in a repository that does not say it is bare
   it reads the `.gitattributes` of the folder it starts in.
+- These gits print a hint about graft files before anything else, and no setting stops it. The adapter leaves the lines
+  that begin with `hint:` at the start out of the error text it keeps, so the text is git's own reason.
 - The file is in a `kalfa-fetch-*` folder of the git directory, removed after every ending like a fetch's.
 
 Git means to drop graft files in 3.0. Only 2.38 and 2.39 use one here, and those do not change.

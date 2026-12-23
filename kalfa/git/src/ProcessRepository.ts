@@ -27,6 +27,7 @@ import { joined } from "./internal/bytes.ts";
 import {
   exec,
   firstText,
+  firstTextPastHints,
   lister,
   PINNED,
   runner,
@@ -207,11 +208,13 @@ const printedId = (output: Output): Effect.Effect<string, Repository.GitUnavaila
 // The name that the folder of a fetch, or of a merge on git before 2.40, starts with. The sweep removes only folders with this name.
 const FETCH_FOLDER = "kalfa-fetch-";
 
-// What a fetch, and a merge on git before 2.40, need beside the repository's own runner: the file system for the folder they make, a runner for a git
-// directory they name and the folder it starts in, and how long the folder's removal may take.
+// What a fetch, and a merge on git before 2.40, need beside the repository's own runner: the file system for the folder they make, their runners for a git
+// directory they name, and how long the folder's removal may take.
 interface Disk {
   readonly fs: FileSystem.FileSystem;
-  readonly runIn: (path: string, extra?: Record<string, string>, cwd?: string) => Run;
+  readonly runIn: (path: string, extra?: Record<string, string>) => Run;
+  // The older merge's runner: it starts in `/`, and leaves git's hint about graft files out of the stderr it keeps.
+  readonly graft: (path: string, extra: Record<string, string>) => Run;
   // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and its stderr kept as `keep` says.
   readonly transfer: (
     path: string,
@@ -445,6 +448,7 @@ const calls = (
   // base alone. Git is given the asked ids, so a file it moves aside is named by them, and nothing is written but the merged tree.
   // `GIT_SHALLOW_FILE` set to nothing keeps a shallow repository's own cuts from replacing these parents. It starts in `/`, since git before 2.41 ignores
   // `GIT_ATTR_SOURCE` and, in a repository that does not say it is bare, reads the `.gitattributes` of the folder it starts in.
+  // These two print a hint about graft files before anything else, read before any setting that would stop it, so the runner drops it.
   const mergeByGraft = Effect.fnUntraced(function* (
     mergeBase: CommitId,
     ours: CommitId,
@@ -467,11 +471,11 @@ const calls = (
       unreadable,
     );
 
-    return yield* disk.runIn(
-      gitDir.value,
-      { GIT_GRAFT_FILE: grafts, GIT_SHALLOW_FILE: "" },
-      "/",
-    )(["-c", "advice.graftFileDeprecated=false", ...MERGE, ours, theirs]);
+    return yield* disk.graft(gitDir.value, { GIT_GRAFT_FILE: grafts, GIT_SHALLOW_FILE: "" })([
+      ...MERGE,
+      ours,
+      theirs,
+    ]);
   }, Effect.scoped);
 
   // The objects of commits whose sizes are within `limits.bytes`, read with one `cat-file --batch`.
@@ -1341,14 +1345,25 @@ export const layer = (options: {
       // After the open, outside its time limit: it never turns into `TimedOut`, and no path is listed that git did not accept.
       yield* sweep(fs, opened.gitDir, Settings.staleAge(options.settings), kill);
 
-      const runIn = (path: string, extra: Record<string, string> = {}, cwd?: string): Run =>
-        runner(spawner, path, { ...env, ...extra }, options.settings, kill, cwd);
+      const runIn = (path: string, extra: Record<string, string> = {}): Run =>
+        runner(spawner, path, { ...env, ...extra }, options.settings, kill);
+
+      const graft: Disk["graft"] = (path, extra) =>
+        runner(
+          spawner,
+          path,
+          { ...env, ...extra },
+          options.settings,
+          kill,
+          "/",
+          firstTextPastHints,
+        );
 
       const transfer: Disk["transfer"] = (path, fd3, keep, extra) =>
         exec(spawner, path, { ...env, GIT_ASKPASS: "", ...extra }, kill)(keep, fd3);
 
       return Repository.make(
-        calls(run, list, options.settings, opened, { fs, runIn, transfer, kill }, (extra) =>
+        calls(run, list, options.settings, opened, { fs, runIn, graft, transfer, kill }, (extra) =>
           runIn(options.path, extra),
         ),
         options.settings,
