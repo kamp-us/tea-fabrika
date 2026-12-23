@@ -19,7 +19,7 @@ A key the schema does not know is refused when decoded with `{ onExcessProperty:
 ## `Subject.read(subject)`
 
 `Effect<Schema.Json, ReadError, CodeHost>`. Asks the subject's read once with [`CodeHost`](CodeHost.md)'s `get` and
-encodes the answer with that read's own answer schema, as JSON:
+encodes the answer with that read's own answer schema, as JSON. A check set goes without its summaries:
 
 | Case            | Answer, encoded by                                               |
 | --------------- | ---------------------------------------------------------------- |
@@ -30,7 +30,10 @@ encodes the answer with that read's own answer schema, as JSON:
 - It fails exactly as the read fails, with the same error ([errors](errors.md)): `TooMany` included.
 - It keeps nothing: each call reads the host again, so a change made with plain Git on the local host shows at the next
   call.
+- A check in the answer has its name and state only. A listener gives an answer up to a size and never cuts one, and
+  any app may write a long summary. So a check whose summary alone changed is no new answer. Read the summary with
+  `Read.checks`.
 - Two equal answers give equivalent JSON by `Schema.toEquivalence(Schema.Json)`, so a caller can compare answers
   without knowing their kind.
 
-Laws SJ1 and SJ2 in `src/Subject.test.ts` hold these on the memory host and the local host.
+Laws SJ1 to SJ3 in `src/Subject.test.ts` hold these on the memory host and the local host.

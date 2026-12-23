@@ -8,6 +8,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Agents, SessionId } from "@kalfa/agents";
 import { Build, BuildHost, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
+import { processRunner } from "@kalfa/ci/test/local";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
@@ -75,9 +76,9 @@ const project = Effect.gen(function* () {
     };
     return yield* Local.serve({
       ...options,
-      gitDirectory,
       logBytes: 1024,
       logWait: Duration.seconds(1),
+      retry: Duration.seconds(30),
       commands: new Map(
         jobs.map((name) => [
           name,
@@ -85,6 +86,7 @@ const project = Effect.gen(function* () {
         ]),
       ),
     }).pipe(
+      Effect.provide(processRunner(gitDirectory)),
       Effect.provideService(Clock.Clock, behind),
       Effect.raceFirst(Effect.promise(() => wait("stop"))),
     );
