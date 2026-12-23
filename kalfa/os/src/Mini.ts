@@ -21,7 +21,8 @@ import {
 } from "effect";
 
 import { Approval } from "./AccessFile.ts";
-import { terminal } from "./ApprovalWords.ts";
+import { restart, terminal, trust } from "./ApprovalWords.ts";
+import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
@@ -50,8 +51,9 @@ import {
   signed,
   submit,
 } from "./MiniMember.ts";
-import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
+import { passkeyCommand, passkeyLines, trustCommand } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
+import { restartCommand, restartLines } from "./MiniRestart.ts";
 import { bin, setUp } from "./node.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
@@ -65,9 +67,16 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
-import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
+import {
+  configure,
+  configured,
+  missingBranches,
+  type ProjectPlace,
+  settingsRefused,
+} from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
+import { restartLine } from "./RestartPrompt.ts";
 import { runRoom } from "./RoomCommand.ts";
 import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
@@ -142,6 +151,11 @@ const prepared = Effect.fnUntraced(function* (
   for (const row of access.idle) yield* say("idle", { ...row });
   if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
   for (const program of access.outdated) yield* say("outdated", { program });
+  for (const branch of yield* missingBranches(place).pipe(Effect.provide(NodeServices.layer)))
+    yield* say("missing", {
+      branch,
+      say: lines.noBranch(branch, place.repository, approved.revision, place.git),
+    });
   return {
     place: { ...place, project: computer.project, computer: computer.place },
     prepared: loaded,
@@ -154,7 +168,7 @@ const serve = Effect.fnUntraced(function* (
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
-  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  const { gateway, records: ledger, startup } = yield* host(computer, sender, folder, start);
   if (setup && startup)
     for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {
@@ -185,6 +199,8 @@ const serve = Effect.fnUntraced(function* (
   yield* pin(ledger, "published", connection);
   yield* publish("connection", connection);
   yield* say("ready", { role: words.computer });
+  if (limit(connection.ca, { ...connection, hostname: options.hostname }) === "none")
+    yield* Console.log(trust.oldHome);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "pair a.json b.json") {
@@ -358,9 +374,11 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
   const name = (yield* history(ledger)).saved?.file.name;
   if (!name) return yield* storage();
+  const restarts = yield* restartLines(ledger, p);
   yield* listen(
     folder,
     prompts({
+      restarts: restarts.rooms,
       line: () => project,
       wakes,
       scope: yield* Effect.scope,
@@ -376,6 +394,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const passkey = yield* passkeyLines(ledger, p);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
+      // An open question about trust takes the next line, whatever that would do otherwise.
+      if (passkey.asking()) return yield* Effect.asVoid(passkey.take(line));
       if (line === "offline" && worker) {
         yield* Fiber.interrupt(worker);
         yield* Scope.close(scope, Exit.void);
@@ -420,6 +440,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         prepared: p,
       });
       if (removal) return yield* say(removal.state, { say: removal.say });
+      if (yield* restarts.take(line)) return;
       // A page's code is one word too, so every other line of one word comes first.
       if (yield* passkey.take(line)) return;
       const [op, id, name, ...extra] = line.split(" ");
@@ -480,9 +501,15 @@ const readApproval = Schema.decodeUnknownOption(Approval);
 export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
   const personal = !existsSync(folder) && existsSync(localHome());
   if (args[0] === "up" && personal) return connect(args.slice(1));
-  if (args[0] === "passkey" && args.length === 1 && personal) {
+  const page = args[0] === "trust" ? trust : terminal;
+  if (((args[0] === "passkey" && args.length === 1) || page === trust) && personal) {
     // This home holds only its computer's own key. The person's key is on the laptop they set up first.
-    console.log(terminal.noDevice);
+    console.log(page.noDevice);
+    process.exitCode = 1;
+    return;
+  }
+  if (args[0] === "program" && args[1] === "restart" && personal) {
+    console.log(restart.notHere);
     process.exitCode = 1;
     return;
   }
@@ -508,7 +535,10 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
       line === "project serve invitation.json answer.json members.json"
     )
       return yield* serve(!!host, programs);
+    const service = restartLine(line);
+    if (service) return yield* restartCommand(service);
     if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);
+    if (line === "trust" || line === "trust stop") return yield* trustCommand(!!action);
     if (command === "project" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
     else if (line === "project invite project.json candidate.json") yield* prepare("invite");

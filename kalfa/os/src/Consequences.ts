@@ -1,4 +1,4 @@
-import { type Entry, Revision, type Transaction } from "@kalfa/ledger";
+import { type Entry, type Prefix, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Result, Schema } from "effect";
@@ -6,6 +6,7 @@ import { Equal, Option, Result, Schema } from "effect";
 import { readersOf, permits } from "./Access.ts";
 import { type Host } from "./ControlAdmission.ts";
 import { Choice, type JobClaim, Outside, ConfirmationPolicy, member, descendants } from "./Job.ts";
+import { kept } from "./Kept.ts";
 import { publicName, roomName, stepName, Rules } from "./Pause.ts";
 import { access, proof } from "./Read.ts";
 import { roomStarter } from "./RoomFlow.ts";
@@ -57,18 +58,32 @@ const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
 const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project: string) =>
   start.role === "root" && Equal.equals(identity, { _tag: "project", project, program: "root" });
 
-export function risks(tx: Reads, jobs: readonly Member[], host: Host) {
-  const facts: Outside[] = [];
-  for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
-    const work = handoff(row.body);
-    const job = jobs.find((j) => j.id === work.job.id);
-    if (job?.room && !inside.has(work.tool))
-      facts.push({ _tag: "handoff", id: row.id, room: job.room, revision: String(row.revision) });
-  }
+type Handoff = { readonly id: string; readonly revision: Revision };
+const handoffs = kept(() => new Map<Id, Handoff[]>());
+
+/** What jobs left running outside, or could. The saved handoffs are read once for every job asked about. */
+export function risksOf(tx: Reads, host: Host, prefix?: Prefix) {
+  const saved = handoffs(tx, prefix, "", ["os/handoffs"], (state, next) => {
+    for (const { id, revision, body } of next("os/handoffs")) {
+      const { job, tool } = handoff(body);
+      if (inside.has(tool)) continue;
+      const known = state.get(job.id) ?? [];
+      known.push({ id, revision });
+      state.set(job.id, known);
+    }
+  });
   const { get, read, head } = tx;
-  for (const job of jobs)
-    facts.push(...outside(host.authority?.outside?.(job.id, { get, read, head }) ?? []));
-  return facts;
+  return (jobs: readonly Member[]) => {
+    const facts: Outside[] = [];
+    const theirs = [...new Map(jobs.map((job) => [job.id, job])).values()].flatMap(({ id, room }) =>
+      room ? (saved.get(id) ?? []).map((h) => ({ ...h, room })) : [],
+    );
+    for (const { id, room, revision } of theirs.sort((a, b) => a.revision - b.revision))
+      facts.push({ _tag: "handoff", id, room, revision: String(revision) });
+    for (const job of jobs)
+      facts.push(...outside(host.authority?.outside?.(job.id, { get, read, head }) ?? []));
+    return facts;
+  };
 }
 
 export function inspect(
@@ -194,7 +209,7 @@ export function inspect(
         worked(row, wakeUps.get(j.id)!),
       )?.revision ?? Revision.make(0),
   );
-  const effects = risks(tx, jobs, host);
+  const effects = risksOf(tx, host)(jobs);
   const visible = Array.from(
     new Set(
       [...jobs.map((j) => j.room), ...effects.map((f) => f.room)].filter(

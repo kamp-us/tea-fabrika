@@ -10,7 +10,7 @@ import { TurnId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { handshake, hold, peer } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { all, fixture, settle, until } from "./ProgramTurn.test-support.ts";
+import { all, fixture, idle, until } from "./ProgramTurn.test-support.ts";
 
 it.effect.prop(
   "T3 an uncertain claim blocks the queue and a durable end survives a lost receipt",
@@ -35,7 +35,7 @@ it.effect.prop(
       );
       const interrupted = yield* Effect.forkChild(f.wake(broken.provider, send));
       yield* until(() => f.errors.length > 0);
-      yield* settle;
+      yield* idle;
       yield* Fiber.interrupt(interrupted);
       expect(f.errors.some((c) => Object(Cause.squash(c)).reason === outage)).toBe(true);
       expect(p.started).toHaveLength(0);
@@ -123,13 +123,13 @@ it.effect.prop(
       delete f.access.caller;
       const first = f.calls[0]!;
       yield* f.host.provider.call({ ...first, delivery });
-      yield* settle;
+      yield* idle;
       expect(f.replies).toHaveLength(1);
       expect(f.calls.filter((c) => c._tag === "consume")).toHaveLength(0);
       yield* f.host.deliver(original);
       yield* f.host.deliver(original);
       yield* until(() => f.calls.some((c) => c._tag === "consume"));
-      yield* settle;
+      yield* idle;
       expect(f.calls.filter((c) => c._tag === "consume")).toMatchObject([{ reference: ref }]);
       expect(JSON.stringify(yield* f.history)).toContain("ended");
       yield* f.end("kill");
@@ -175,7 +175,7 @@ it.effect.prop(
         yield* corrupt.provider.call(first);
       }
       yield* f.host.provider.call({ ...first, reference: SecureRandom.uuidV4Unsafe() });
-      yield* settle;
+      yield* idle;
       expect(f.errors.length).toBeGreaterThanOrEqual(4);
       expect(f.replies).toHaveLength(1);
       expect(f.prompts()).toHaveLength(1);
@@ -233,7 +233,7 @@ it.effect.prop(
       f.cut.consume = true;
       const reference = yield* f.send();
       yield* until(() => f.errors.length > 0);
-      yield* settle;
+      yield* idle;
       yield* TestClock.adjust("1 second");
       // A replay runs before Program publishes the next pid. Redeliver only
       // after that life can take mail again.
@@ -242,7 +242,7 @@ it.effect.prop(
       expect(attempts).toHaveLength(2);
       expect(attempts[1]).toEqual(attempts[0]);
       yield* f.host.deliver(f.replies[0]!);
-      yield* settle;
+      yield* idle;
       expect(f.calls.filter((c) => c._tag === "consume")).toHaveLength(2);
       expect(f.prompts()).toHaveLength(1);
       expect(JSON.stringify(yield* f.history)).toContain(
@@ -266,7 +266,7 @@ for (const cut of ["admitted", "lookup"] as const) {
         yield* until(() => f.errors.length > 0);
         const next = { ...f.prompt, text: "second-" + draw.text };
         const second = yield* f.send(next);
-        yield* settle;
+        yield* idle;
         yield* TestClock.adjust("1 second");
         yield* until(() => f.prompts().length > 0);
         expect(f.prompts()[0]?.params).toMatchObject({ prompt: [{ text: f.prompt.text }] });

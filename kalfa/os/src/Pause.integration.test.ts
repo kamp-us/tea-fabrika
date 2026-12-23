@@ -170,3 +170,39 @@ it.effect.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+// Plants: ask only the room's own list of names; find a name in every room.
+it.effect(
+  "P9 a prompt pauses a job that the host started in its room, and no job of another room",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ id: 3, word: 4, order: false });
+      const computer = Computer.cases.project.make({ project: f.project, place: f.computer });
+      const file = yield* fileOf;
+      yield* f.add("public", "other", "other", "inherited");
+      const job = Program.make("job").pipe(Program.inputs(Schema.String, () => Effect.void));
+      const options = { computer, file, programs: [job], senders: [f.host] } as const;
+      yield* Effect.scoped(open(options));
+      yield* seed(file, f.ledger);
+      const { door, sendDoor } = yield* f.bind(options.senders);
+      yield* Effect.gen(function* () {
+        const r = yield* open(options);
+        for (const [text, room] of [
+          ["here", "public"],
+          ["there", "other"],
+        ] as const) {
+          const name = nameOf(text);
+          started(yield* r.start({ name, id: delivery(text), room }, { name, program: job }));
+        }
+        const prompt = yield* r.fabsh({}).prompt("/public");
+        for (const action of ["pause", "resume"]) {
+          expect(yield* prompt.line(action + " @here")).toMatchObject({ _tag: "accepted" });
+          for (const name of ["there", "nobody"])
+            expect(yield* prompt.line(action + " @" + name)).toMatchObject({
+              _tag: "refused",
+              fault: { code: "unknown-actor" },
+            });
+        }
+      }).pipe(Effect.provideService(Door, door), Effect.provideService(SendDoor, sendDoor));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

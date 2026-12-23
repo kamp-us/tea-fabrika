@@ -61,7 +61,8 @@ _Avoid_: quoted step, command string, closure, command substitution
 **Edge**:
 A **line** linking an **event** to an **input**, such as `@ci: passed -> @reviewer.check`, with an optional
 field mapping, **cap** and route once the cap runs out.
-It catches up on matching events saved after it took effect, while acting on earlier events takes an explicit request.
+It catches up on matching events saved from the moment the project saves the line, while acting on earlier events takes
+an explicit request. A removed edge never returns.
 _Avoid_: pipe, wire, rule, handler
 
 **Cap**:
@@ -93,7 +94,8 @@ _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Ag
 **Question**:
 What a **flow** asks a person or a permitted agent to answer through a public **input**, such as what to fix
 after review. In a **script**, `-> ? -> @step.input` names the step input that sets the fields the answer needs,
-even after `then`.
+even after `then`. A **restart offer** is one too: its line `@tracker restart` answers the question, and is an ordinary
+message when none waits.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:

@@ -396,7 +396,7 @@ it.effect.prop(
           if (!restore) {
             const hidden = yield* exportBoth(f);
             for (const file of hidden) {
-              expect(file.body).toContain("Mention 1 refused");
+              expect(file.body).toContain("@scoped refused. No recipient. Check the name.");
               expect(file.body).not.toContain("Use denied");
             }
             yield* grant("Write");
@@ -965,7 +965,7 @@ it.effect.prop(
       const f = yield* withJob(draw);
       const { reader } = f;
       const { runner } = reader;
-      // Another folder takes the old path, so only the recorded folder names the source.
+      // Another folder takes the old path. Only the folder that held it counts.
       yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "old" });
       yield* f.add("public", "vault2", "vault", "own");
       yield* f.setup("vault2");
@@ -975,9 +975,13 @@ it.effect.prop(
       expect(rowsOf(without[0]!).map((row) => row.text)).toEqual(["first", "second", "third"]);
       const drop = (room: string) => f.grant(room, "reader", f.them, "Delete");
       yield* f.grant("vault", "reader");
-      expect(rowsOf((yield* reader.files(updated))[0]!)[1]).toMatchObject({ _tag: "gap" });
+      const full = (yield* reader.files(updated)).map(rowsOf);
+      expect(full[0]![1]).toMatchObject({ _tag: "gap" });
       const released: string[] = [];
+      // Only the folder the path named when the job was asked for decides.
+      const allowed: string[] = [];
       for (const [i] of formats.entries()) {
+        allowed.push("vault2 lost", "vault2 restored");
         for (const room of ["vault", "vault2"])
           for (const restored of [false, true]) {
             const change = Effect.andThen(
@@ -994,6 +998,7 @@ it.effect.prop(
             });
             const file = yield* one(reader, f.path, updated, ledger, i);
             if (Result.isSuccess(file)) released.push(room + (restored ? " restored" : " lost"));
+            if (room === "vault2") expect(rowsOf(file)).toEqual(full[i]);
             if (!restored) yield* f.grant(room, "reader");
           }
         for (const [from, to] of [
@@ -1032,12 +1037,12 @@ it.effect.prop(
         const file = yield* one(reader, f.path, updated, altered, i);
         if (Result.isSuccess(file)) released.push("altered record");
       }
-      expect(released.join("; ")).toBe("");
+      expect(released.join("; ")).toBe(allowed.join("; "));
     }).pipe(Effect.scoped),
   depth,
 );
 it.effect.prop(
-  "E25 a job's rows need the program's recorded folder and the folder now at its path",
+  "E25 a job's rows need the folder its program's path named when the job was asked for, and no other",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -1056,12 +1061,16 @@ it.effect.prop(
       const same = (rows: readonly string[]) => [rows, rows];
       const posts = ["first", "second", "third"];
       const without = [same(posts), same(posts)];
-      const whole = [
-        same(["first", "second", "running", "failed job-words", "third"]),
+      const told = ["first", "second", "running", "failed job-words", "third"];
+      const wholeOf = (state: string) => [
+        same(state === "finished" ? [...told, "ended (normal)"] : told),
         same(["first", lost, ...posts.slice(1)]),
       ];
       const kept: string[] = [];
+      const allowed: string[] = [];
       for (const state of ["running", "finished"]) {
+        const whole = wholeOf(state);
+        for (const format of formats) allowed.push([state, "vault2", format].join(" "));
         if (state === "finished") {
           expect((yield* member.exec("@after finish"))._tag).toBe("accepted");
           yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
@@ -1071,14 +1080,13 @@ it.effect.prop(
         expect(yield* files(), state + ", neither").toEqual(without);
         for (const room of ["vault", "vault2"]) {
           yield* f.grant(room, "reader");
-          expect(yield* files(), state + ", only " + room).toEqual(without);
+          expect(yield* files(), state + ", only " + room).toEqual(
+            room === "vault" ? whole : without,
+          );
           yield* drop(room);
         }
         for (const room of ["vault", "vault2"]) yield* f.grant(room, "reader");
-        const ended = state === "finished" ? [same(["ended (normal)"]), same([])] : [];
-        expect(yield* files(), state + ", both").toEqual(
-          whole.map((pair, i) => pair.map((rows, k) => [...rows, ...(ended[i]?.[k] ?? [])])),
-        );
+        expect(yield* files(), state + ", both").toEqual(whole);
         for (const [i] of formats.entries())
           for (const room of ["vault", "vault2"]) {
             let checks = 0;
@@ -1092,10 +1100,12 @@ it.effect.prop(
             });
             const file = yield* one(reader, f.path, f.memory.rooms, ledger, i);
             if (Result.isSuccess(file)) kept.push([state, room, formats[i]].join(" "));
+            if (room === "vault2")
+              expect(rowsOf(file).map((row) => row.text)).toEqual(whole[0]![i]);
           }
         for (const room of ["vault", "vault2"]) yield* drop(room);
       }
-      expect(kept).toEqual([]);
+      expect(kept).toEqual(allowed);
     }).pipe(Effect.scoped),
   depth,
 );

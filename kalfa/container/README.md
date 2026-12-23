@@ -1,7 +1,7 @@
 # @kalfa/container
 
 Run a program in an Apple container of its own, and only after a test shows that it cannot reach this computer over
-the network. Words: [GLOSSARY.md](./GLOSSARY.md).
+the network or open a vsock channel to it. Words: [GLOSSARY.md](./GLOSSARY.md).
 
 It is private. It imports no other kalfa package and needs Effect's `ChildProcessSpawner`, such as `NodeServices.layer`
 gives. It was written for Apple's `container` 1.8.0 on macOS 26 or newer.
@@ -67,6 +67,10 @@ container build --tag example/agent:1 --file Containerfile .
 container image inspect example/agent:1
 ```
 
+The build also writes the filter that closes vsock, from [`vsock-filter.pl`](./vsock-filter.pl). An image built without
+it is refused with `failed`, and the refusal carries `rebuild: true`: build it again. The mark comes from a look for the
+file as root, never from what a program printed. It is only for a missing file: a broken one gives `failed` without it.
+
 ## What a refusal means
 
 A refused open started no program of yours. If it had started the container, it stopped it again. The error's `detail`
@@ -74,18 +78,18 @@ says what was seen. The files stay on the volume through every refusal but `lost
 past another one. The one exception: someone else deletes the volume while a container is being made. The tool then makes
 an empty one in its place, and the refusal is `foreign`.
 
-| Reason      | What to do                                                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `missing`   | Install the `container` tool, or give its path as the `tool` setting.                                                       |
-| `image`     | Build the image again, or give the digest it has now.                                                                       |
-| `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                |
-| `lost`      | The volume is gone, and the files with it. To start empty, `remove` and then `make`.                                        |
-| `mounted`   | The container has a mount or a network that is not its own. Do not use this version of the tool.                            |
-| `rights`    | The agent's user has rights it must not have. Do not use this image or this version of the tool.                            |
-| `unproven`  | The container did not reach this computer before the rules, so there was nothing to test. Look at this computer's firewall. |
-| `rules`     | The rules did not load, or are gone since the container was restarted by someone else. Open again.                          |
-| `reachable` | The rules do not hold, or a stranger called during the test. Open again. If it stays, do not use it.                        |
-| `failed`    | The tool or a guest's program failed, took too long or printed too much, or the spec is wrong.                              |
+| Reason      | What to do                                                                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing`   | Install the `container` tool, or give its path as the `tool` setting.                                                                                                                                |
+| `image`     | Build the image again, or give the digest it has now.                                                                                                                                                |
+| `foreign`   | Something without your labels has the name. Look at it, then remove it or pick another name.                                                                                                         |
+| `lost`      | The volume is gone, and the files with it. To start empty, `remove` and then `make`.                                                                                                                 |
+| `mounted`   | The container has a mount or a network that is not its own. Do not use this version of the tool.                                                                                                     |
+| `rights`    | The agent's user has rights it must not have. Do not use this image or this version of the tool.                                                                                                     |
+| `unproven`  | The container did not reach this computer before the rules, so there was nothing to test. Look at this computer's firewall.                                                                          |
+| `rules`     | The rules did not load, or are gone since the container was restarted by someone else. Open again.                                                                                                   |
+| `reachable` | The rules do not hold, or a stranger called during the test. Open again. If it stays, do not use it.                                                                                                 |
+| `failed`    | The tool or a guest's program failed, took too long or printed too much, or the spec is wrong. With `rebuild`, or if the detail names `seccomp-filter` or `vsock-filter.bpf`, build the image again. |
 
 **A network that Apple's service could not start.** The service then leaves it out of its lists, and says that the name is
 taken. Every `open` of that name is refused with `failed`, and the files stay. The service has to
@@ -94,9 +98,10 @@ source and was not tried. A `remove` in that state says nothing and leaves the n
 
 ## What holds, and what does not
 
-On every open the package restarts the container, reads the agent's user's rights, lets that user reach a listener on
-this computer, loads the rules, and has the same call refused by them. The listener is open to the local network for
-that time, says one random word and reads nothing. An open takes a few seconds, one of them for the refused call alone.
+On every open the package restarts the container, reads the agent's user's rights, sees that user refused a vsock
+channel, lets it reach a listener on this computer, loads the rules, and has the same call refused by them. The listener
+is open to the local network for that time, says one random word and reads nothing. An open takes a few seconds, one of
+them for the refused call alone.
 
 - **Open on purpose:** the public internet, and DNS on the container network's gateway. A guest can send out whatever
   it can read.
@@ -105,11 +110,13 @@ that time, says one random word and reads nothing. An open takes a few seconds, 
   not closed to the guest until the next open, which reads the addresses and tests again. Private addresses may change
   freely.
 - **The rules are inside the container.** A guest that becomes root through a fault in its own Linux kernel could
-  remove them and reach the local network. It would still be in its own virtual machine, with no folder of this
-  computer.
-- **vsock is not covered.** It is a direct channel from a virtual machine to the computer under it, and no firewall rule
-  sees it. A guest can open one. What answers there is up to the `container` service, and the start test does not try
-  it.
+  remove them and reach the local network, or open a vsock channel. It would still be in its own virtual machine, with
+  no folder of this computer.
+- **vsock is closed by a filter, not by the rules.** It is a direct channel from a virtual machine to the computer under
+  it, and no firewall rule sees it. Every program of the agent's user starts behind a filter that refuses to open one.
+  The filter also refuses io_uring, which could open one another way, and ends a program made for another processor
+  mode, such as a 32-bit one. Each open tries both, and only the filter's own error counts: a kernel without vsock says
+  no too, and that proves nothing.
 - **The account that runs the `container` service can enter every container.** Containers keep guests apart from each
   other and from this computer's files. They hide nothing from that account.
 - **Where a program can write:** `/session`, `/tmp` and `/dev/shm`, and Linux's message queues in `/dev/mqueue`. Only
@@ -130,7 +137,7 @@ that time, says one random word and reads nothing. An open takes a few seconds, 
 
 The plain tests run a scripted command. They prove order, refusals and arguments. The integration file runs the
 package's own code in a real Linux container, through a stand-in that turns the tool's arguments into Docker's. That says
-nothing about Apple's tool. On a Mac, run the same file with the real one. 11 laws pass there and 1 is skipped, whose
+nothing about Apple's tool. On a Mac, run the same file with the real one. 12 laws pass there and 1 is skipped, whose
 title says that it is for the stand-in alone:
 
 ```sh
@@ -141,3 +148,7 @@ KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.
   it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
   made anew.
 - **For Apple's tool alone:** a full volume. Docker's volumes have no size.
+- **On a Mac, one check of law C2 leaves out some addresses.** Apple's tool lets no container reach this computer's
+  address on another container network, such as the one its image builder runs on. So the law does not ask that these
+  are open before the rules. It still asks that they are closed after them.
+- **The stand-in turns Docker's own filter off,** so that only the package's filter can close vsock there.

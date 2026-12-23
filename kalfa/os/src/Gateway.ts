@@ -38,6 +38,7 @@ import { commands, Decision, type SendFailed, failure, keyOf } from "./Send.ts";
 import { Operation as Share } from "./Share.ts";
 import { submitSigned } from "./SignedChange.ts";
 import { SendDoor } from "./Tree.ts";
+import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 export { Binding, type Submission } from "./RoutingLedger.ts";
@@ -47,7 +48,12 @@ const told = ({ reason }: SendFailed) => (reason === "too-large" ? "invalid" : r
 
 export const projectHost = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
-  computer: { project: ProjectId; place: typeof Process.Place.Type; messageBytes?: number },
+  computer: {
+    project: ProjectId;
+    place: typeof Process.Place.Type;
+    messageBytes?: number;
+    pageRows?: number;
+  },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
   installed?: {
@@ -119,7 +125,20 @@ export const projectHost = Effect.fnUntraced(function* (
       p.issuer === root
     )
       return yield* access();
-    const existing = yield* history(registry);
+    // A computer's issuer names nothing else on the project: no process that runs or ran, a step and a room's flow among them.
+    const processes = yield* Stream.runCollect(ledger.streams("processes/")).pipe(
+      Effect.mapError(storage),
+    );
+    const start = EntryId.make("starting:" + p.issuer);
+    // One read of the computers and of the starts. A later process draws a new id of its own, so it cannot take this one.
+    const { existing, started } = yield* ledger
+      .transaction((tx) =>
+        Result.map(rows(tx, registry), (saved) => ({
+          existing: saved,
+          started: processes.some((stream) => Option.isSome(tx.get(stream, start))),
+        })),
+      )
+      .pipe(Effect.flatMap(Effect.fromResult), Effect.mapError(storage));
     for (const row of existing) {
       const saved = yield* read(row.body).pipe(Effect.mapError(storage));
       if (saved.key === p.key || saved.issuer === p.issuer) {
@@ -127,6 +146,7 @@ export const projectHost = Effect.fnUntraced(function* (
         return yield* binding(p);
       }
     }
+    if (started) return yield* access();
     yield* members.submit(grant).pipe(Effect.mapError(access));
     const ready = yield* binding(p);
     const { runner } = yield* stamped(
@@ -385,6 +405,7 @@ export const projectHost = Effect.fnUntraced(function* (
           installed?.options,
           installed?.rooms,
           computer.messageBytes,
+          computer.pageRows,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));
@@ -407,6 +428,10 @@ export const projectHost = Effect.fnUntraced(function* (
           issuer,
           chain,
           op,
+          (read, name) =>
+            command(root)
+              .named(installed?.options ?? {}, read, name)
+              .pipe(Effect.provideService(SendDoor, door)),
           installed?.authority,
         );
       if (op._tag === "readNotices" || op._tag === "readResult") {
@@ -451,43 +476,77 @@ export const projectHost = Effect.fnUntraced(function* (
       }
       if (op._tag === "prepare") {
         if (!installed) return yield* failure("denied");
-        const { line, path, prompt } = op;
+        const { line, path, pin, prompt } = op;
         const { nodes, faults } = parse(line.source, line.entry);
         const node = nodes[0];
         if (
           faults.length ||
           nodes.length !== 1 ||
           !node ||
-          (node._tag !== "imports" && node._tag !== "start")
+          (node._tag !== "imports" &&
+            node._tag !== "start" &&
+            node._tag !== "input" &&
+            node._tag !== "edge")
         )
           return yield* failure("invalid");
-        const names = node._tag === "imports" ? node.names.map((n) => n.text) : [node.program.text];
+        // An import and a start name a program. An input and a connection name jobs, which only this project looks up.
+        const jobs = node._tag === "input" || node._tag === "edge";
+        const names =
+          node._tag === "imports"
+            ? node.names.map((n) => n.text)
+            : node._tag === "start"
+              ? [node.program.text]
+              : [];
         if (
+          !line.choices.every((c) => !jobs || c.room.startsWith("/")) ||
           !names.every((name) =>
             line.choices.some((c) => c.name === name && c.room.startsWith("/")),
           )
         )
           return yield* failure("invalid");
         const manager = yield* command(issuer)
-          .prepare(installed.options, path)
+          .prepare(installed.options, path, pin)
           .pipe(Effect.provideService(SendDoor, door));
         const result = yield* manager.prepare(line, node);
         if (result._tag === "refused") {
+          const { code, explanation, hint, range } = result.fault;
+          // The path no longer leads to the room the prompt opened, so nothing else about the line is said.
+          if (code === "ended")
+            return op.waits ? { _tag: "launchRefused", reason: "ended" } : yield* failure("denied");
+          const { start, end } = range;
+          const why = { code, explanation, range: { start, end }, ...(hint ? { hint } : {}) };
+          if (jobs) return { _tag: "lineRefused", ...why };
           const lacking = lackingOf(result.fault);
           if (op.reasons && Option.isSome(lacking))
             return { _tag: "launchRefused", lacking: lacking.value };
+          if (op.waits)
+            return {
+              _tag: "launchRefused",
+              reason: ["denied", "unauthenticated"].includes(result.fault.code)
+                ? "denied"
+                : "invalid",
+            };
           return yield* failure("invalid");
         }
+        if (op.waits) {
+          const selections = manager.picked(line.id);
+          if (selections && (result._tag === "local" || result._tag === "pending"))
+            return { _tag: result._tag, selections };
+          // The room's flow is not the one this launch was prepared for.
+          if (result._tag === "confirmationRequired")
+            return { _tag: "launchRefused", reason: "changed" };
+        }
         if (result._tag !== "dispatch") {
-          if (result._tag === "accepted" || result._tag === "ending" || result._tag === "ended")
-            return yield* failure("invalid");
-          return result;
+          if (result._tag === "local" || result._tag === "confirmationRequired") return result;
+          return result._tag === "pending" ? { _tag: "pending" } : yield* failure("invalid");
         }
         const { source, ...checked } = yield* Schema.decodeUnknownEffect(
           Request,
           strict,
         )(result.request).pipe(Effect.mapError(storageFailure));
-        if (source !== line.source || !checked.shared) return yield* failure("denied");
+        // An input goes to the one job it names. Every other line goes to the room.
+        if (source !== line.source || (node._tag === "input" ? !checked.actor : !checked.shared))
+          return yield* failure("denied");
         const send = {
           issuer: Process.Id.make(crypto.randomUUID()),
           local: line.id,
@@ -579,6 +638,11 @@ export const projectHost = Effect.fnUntraced(function* (
     watchShares: shares.watch,
     root,
     project,
+    place: computer.place,
+    // Asked for only when a member approves: the page of a project whose root is down asks its rooms for nothing else.
+    executable:
+      installed &&
+      ((start: Parameters<Rooms["executable"]>[0]) => installed.rooms.executable(start)),
     ledger,
     build: installed?.host,
     register,

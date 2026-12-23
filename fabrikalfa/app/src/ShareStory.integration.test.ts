@@ -249,6 +249,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
         return o ? Effect.succeed({ ...input, ...o }) : new NoSession();
       },
       authorize: (o) => Effect.succeed(o.work),
+      look: (o) => Effect.succeed(o.work),
       open: (o) => ({
         folder: workers.find((w) => w.agent.id === o.work.agent)!.place.folder.path,
         permissions: { _tag: "reject" },

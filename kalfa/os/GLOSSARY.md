@@ -79,6 +79,10 @@ _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person'
 The packs and the hosts they need, given to a project as one value.
 _Avoid_: registry, plugin list, catalog
 
+**Project hosts**:
+The hosts that answer some of a project's programs, with the admissions on what those hosts save.
+_Avoid_: plugin, provider (Tracker's), installer
+
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
@@ -92,10 +96,11 @@ prompt's own look every ten seconds, or at once when the computer's connection c
 _Avoid_: notification, push, event, ping
 
 **Watch**:
-What a computer keeps in memory for a script job that waits: it looks every ten seconds whether a step said something the
-job has not handled. A look only reads, so it saves nothing. When there is news, the computer sends the job one more
-**start message**, its wake-up, in the name of the person behind the job. A pause holds the wake-up back, and the job's
-end ends the watch.
+What a computer keeps in memory for a script job that waits, and for each room's flow: it looks every ten seconds
+whether a step said something the job or the room has not handled. A look only reads, so it saves nothing. When there is
+news, the computer sends the job one more **start message**, its wake-up, in the name of the person behind the job. A
+room's flow gets a message that asks it to look, in the name of somebody behind that work who may still use the room.
+A pause holds the message back, and the end of the job or the flow ends the watch.
 _Avoid_: poll, monitor, heartbeat; wake (the hint about a post)
 
 **Deployment program**:
@@ -112,6 +117,16 @@ The point when the project makes an approved **program version** its choice for 
 into effect for new reads. Restoring the same settings by an approved rollback is a new activation, and saved
 answers stay as they were.
 _Avoid_: approval, installation
+
+**Pinned default**:
+The project's answer a job took for an argument its start left out, saved once with what it asked and the
+**activation** the answer came from. The job keeps it for life, whatever the project accepts later.
+_Avoid_: cached default, resolved config, snapshot
+
+**Refused age**:
+How a job ends, before any step, when a step asks for fresher answers than the **shortest interval** of the **process** that
+runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way.
+_Avoid_: stale start, timeout, expired
 
 **External installer**:
 The one tool outside the project **computer** for all host changes, including ordinary deployments the project
@@ -273,14 +288,24 @@ What happened to a previously accepted input.
 _Avoid_: receipt, exit reason
 
 **Recovery deadline**:
-The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
-the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
+The one time, saved at a job's first blocked use or **provider call**, by which a serving replacement must be back. A
+later block anywhere in the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
 when its sender lost access or storage failed during the wait. A job paused past its deadline ends the same way when it is
 resumed, before it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait`
 setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is
 still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
+
+**Provider call**:
+A step's request to the process its script chose for that role. The process that gets it is saved before it leaves, with
+the request's input, and no other process ever gets it. While nobody can take it, it waits to the **recovery deadline**.
+_Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
+
+**Lost recipient**:
+The process a **provider call** was sent to, once it has ended for good. The job then ends with `BindingLost`, because a
+replacement cannot know what the first one did. A process that restarts is not lost: it gets the call again.
+_Avoid_: replacement, timeout, expired
 
 **Paid start**:
 The project's yes to one agent turn that costs money. It is saved before the prompt is sent, and it is the only thing
@@ -289,7 +314,8 @@ _Avoid_: admission (the check behind every write), approval, grant
 
 **Payer**:
 The human whose computer runs a paid turn and whose account pays for it. Only the payer's own computer asks for that
-turn's **paid start** and reports its cost.
+turn's **paid start** and reports its cost. For an agent summoned on the project's computer, the project's computer asks,
+and the payer is still the agent's owner.
 _Avoid_: owner, starter, asker
 
 **Turn cost**:
@@ -300,7 +326,7 @@ _Avoid_: price, estimate, usage
 **Turn budget**:
 The dollars one job, with every script it calls, may spend on paid turns before its person is asked. It starts at the
 project's `turns.budget`, 30 dollars unless the project sets another amount, and only the person who started the job
-raises it.
+raises it. That person is also asked after ten turns with no cost in dollars that they have not looked at yet.
 _Avoid_: limit, quota, allowance
 
 **Ask wait**:
@@ -309,8 +335,8 @@ How long a step asks a service that is not reachable again before the step is re
 _Avoid_: timeout, recovery deadline (that one is the job's, and is saved)
 
 **Approval page**:
-The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
-works once, for one person.
+The page where a person reads one request, such as a passkey check or a **manual restart**, and answers it with a passkey.
+The project computer serves it, and a link to it works once, for one person.
 _Avoid_: consent screen, login page
 
 **Request code**:

@@ -58,6 +58,12 @@ export interface InstallationGuard {
     operation: string,
     start: import("./facts.ts").Starting,
   ) => "stop" | "kill" | undefined;
+  /** Called once each time a job becomes held: out of restarts, here or before this open. It may wait for what allows
+   * one more life, save that as an approval, and then ask for the life. False: there was none to give. */
+  readonly exhausted?: (
+    start: import("./facts.ts").Starting,
+    revive: Effect.Effect<boolean, ProgramUnavailable>,
+  ) => Effect.Effect<void>;
   readonly forJob: GuardFor;
   readonly claim: (
     owner: Guard["owner"],
@@ -154,6 +160,10 @@ export const registrations = (
       answer.id === id
     );
   }),
+  life: ({ process, id }) =>
+    Effect.map(readFacts(ledger, process), ({ life }) =>
+      life.holder?.id === id ? life : undefined,
+    ),
   close: ({ process, id }) => confirm(ledger, { _tag: "closing", process, id }).pipe(Effect.asVoid),
   finish: Effect.fnUntraced(function* (start, failed) {
     const { process, id, request } = start;

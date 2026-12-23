@@ -81,6 +81,11 @@ export const whereis = Effect.fn("agents.program.whereis")(function* (
   );
 });
 
+/** Whose session a piece of work runs in, and which job in it. */
+export const seat = ({ starter, room, agent, role, job }: typeof Work.Type) => ({
+  caller: JSON.stringify([starter, room, agent, role]),
+  job,
+});
 /** The owning host verifies the exact private work on every access. */
 export const Work = Schema.Struct({
   starter: HumanId,
@@ -95,6 +100,5 @@ export const checkWork = (
   Effect.fnUntraced(function* (request) {
     const work = yield* verify(request);
     if (!Schema.is(Work)(work)) return yield* new NoSession();
-    const { starter, room, agent, role, job } = work;
-    return { caller: JSON.stringify([starter, room, agent, role]), job };
+    return seat(work);
   });

@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { Position, Revision } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -845,7 +845,7 @@ it.effect.prop(
             ? tx.read(name, after, { limit: 1 })
             : tx.read(name, after, options),
       }));
-      const reader = yield* f.install([f.guest], source);
+      const reader = yield* f.install([f.guest], source, undefined, undefined, false, 1);
       const author = yield* f.install([f.host]);
       const shell = reader.p.fabsh({});
       const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
@@ -1040,6 +1040,10 @@ const readers = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0], sh
               ? tx.read(name, after, { limit: 1 })
               : tx.read(name, after, options),
         })),
+        undefined,
+        undefined,
+        false,
+        1,
       )
     : f;
   const shell = reader.p.fabsh({});
@@ -1494,7 +1498,7 @@ it.effect.prop(
       const f = yield* setupShell(draw);
       yield* f.installEntry("/bin", "bin", "land", {
         ticket: Schema.Int,
-        builder: ActorName,
+        builder: Program.ActorName,
         note: Schema.String,
       });
       const visible = ["scout", "forge", "t7", "t8", "t9"];

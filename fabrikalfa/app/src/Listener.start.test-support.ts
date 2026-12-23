@@ -1,10 +1,11 @@
 // The real listener as a project's start file starts it: the pack installed as the app installs it, the app's own provider, one project file,
-// and the project's start-up. The project host opens the file with no program of its own beside it, since it cannot start a start file's
-// programs yet (https://github.com/kamp-us/tea-fabrika/issues/4204). It saves the messages and answers the reads, as in every project.
+// and the project's start-up. The project host saves the messages and answers the reads, as in every project. Its own recovery starts the start
+// file's programs too when a law asks for that, as `kalfa up` does. Else a second one starts them, over a host with no start file.
 import { realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import { CodeHost } from "@kalfa/codehost";
+import type { Setting } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
@@ -28,9 +29,10 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import { until, values } from "./Listener.project.test-support.ts";
-import { localHost, REPO } from "./Listener.test-support.ts";
+import { gated, localHost, REPO } from "./Listener.test-support.ts";
 import { installListener } from "./Listener.ts";
 import type { buildPacks } from "./Packs.ts";
+import { livesOn } from "./Runner.test-support.ts";
 
 const version = ProgramVersion.make("1".padStart(64, "0"));
 const nothing = {
@@ -54,10 +56,20 @@ const Answered = Schema.Struct({
   data: Schema.Struct({ watch: Schema.String, account: Schema.optionalKey(Schema.Json) }),
 });
 
+/** What a law puts into the project. */
+interface Given {
+  /** The project host joins the start file's programs to its own recovery, as `kalfa up` has it, so it also starts an approved life. */
+  readonly joined?: boolean;
+  readonly readTimeout?: typeof Setting.DurationText.Type;
+  /** Stands around the listener's check of each delivery. */
+  readonly checking?: (check: Effect.Effect<boolean>) => Effect.Effect<boolean>;
+}
+
 /** One project file whose start file started the listener, and what the listener asked of its host. */
 export const started = Effect.fnUntraced(function* (
   file: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  given: Given = {},
 ) {
   const { caller } = yield* mounted(file, pack, true);
   const senders = [caller] as const;
@@ -81,9 +93,13 @@ export const started = Effect.fnUntraced(function* (
     );
   }).pipe(Effect.scoped);
   const local = yield* localHost;
+  const { service, reads, gate } = gated(local.host);
   const selected = yield* Effect.gen(function* () {
     const db = Sqlite.fromNodeSqlite(yield* database(file));
-    return yield* installListener(pack, values).pipe(
+    return yield* installListener(pack, {
+      ...values,
+      readTimeout: given.readTimeout ?? values.readTimeout,
+    }).pipe(
       Effect.provide(
         Tree.layer({ project, computer: place, senders }).pipe(Layer.provide(Sqlite.layer(db))),
       ),
@@ -102,15 +118,40 @@ export const started = Effect.fnUntraced(function* (
 
   const joints: Array<typeof listener.readAll.input.Type> = [];
   const asked = { alone: 0, redeliveries: 0 };
-  let given:
+  /** Each read the listener asked of one watch, by the read's token, alone or with others. */
+  const tokens: Array<{ readonly watch: string; readonly token: string }> = [];
+  /** Each answer the project host took, by the watch it went through and its key. */
+  const taken: Array<{ readonly watch: string; readonly key: string }> = [];
+  let opened:
     | { readonly host: Node.RootedHost; readonly reader: listener.Reader["Service"] }
     | undefined;
+  const start = {
+    installation,
+    contracts: new Map([[listener.Reader.key, listener.read]]),
+    optional: new Map([
+      [
+        listener.Reader.key,
+        {
+          readAll: listener.readAll,
+          origin: listener.origin,
+          fromAsker: listener.fromAsker,
+          redeliver: listener.redeliver,
+        },
+      ],
+    ]),
+    available: () => true,
+    authorize: () => true,
+    grants: () => true,
+    supply: (_choice, contract) =>
+      ({ ...opened?.reader, contract }) as Program.Provider<Program.Operation>,
+  } satisfies Partial<StartupHost["Service"]>;
   const runner = yield* Node.openWith(
     {
       file,
       computer,
       programs: [program],
       versions: new Map([[program, selected.version]]),
+      ...(given.joined ? { startup: start } : {}),
       senders,
       authorityHome: join(
         yield* Effect.promise(() => realpath(dirname(file))),
@@ -118,22 +159,49 @@ export const started = Effect.fnUntraced(function* (
       ),
     },
     (host) =>
-      selected.services(host).pipe(
-        Effect.provideService(CodeHost.CodeHost, local.host),
-        Effect.tap((services) =>
-          Effect.sync(() => {
+      selected
+        .services({
+          ...host,
+          bind: (name, at, watch, message) =>
+            Effect.map(host.bind(name, at, watch, message), (original) => ({
+              ...original,
+              answer: (key, body) =>
+                Effect.tap(original.answer(key, body), (took) =>
+                  Effect.sync(() => void (took && taken.push({ watch, key }))),
+                ),
+            })),
+        })
+        .pipe(
+          Effect.provideService(CodeHost.CodeHost, service),
+          Effect.map((services) => {
             const real = Context.get(services, listener.Reader);
-            const { readAll } = real;
-            given = {
+            const { readAll, origin } = real;
+            opened = {
               host,
               reader: {
                 ...real,
-                call: (input) => Effect.suspend(() => ((asked.alone += 1), real.call(input))),
+                call: (input) =>
+                  Effect.suspend(() => {
+                    asked.alone += 1;
+                    tokens.push({ watch: input.read.watch, token: input.token.id });
+                    return real.call(input);
+                  }),
                 ...(readAll && {
                   readAll: {
                     ...readAll,
                     call: (input) =>
-                      Effect.suspend(() => (joints.push(input), readAll.call(input))),
+                      Effect.suspend(() => {
+                        joints.push(input);
+                        for (const { watch } of input.watches)
+                          tokens.push({ watch, token: input.token.id });
+                        return readAll.call(input);
+                      }),
+                  },
+                }),
+                ...(origin && {
+                  origin: {
+                    ...origin,
+                    call: (input) => (given.checking ?? ((check) => check))(origin.call(input)),
                   },
                 }),
                 // A stand-in: nothing here asks GitHub for anything.
@@ -143,36 +211,20 @@ export const started = Effect.fnUntraced(function* (
                 },
               },
             };
+            return Context.add(services, listener.Reader, opened.reader);
           }),
         ),
-      ),
   );
-  if (!given) return yield* Effect.die("the project host gave nothing");
-  const { host, reader } = given;
-  const startup = yield* openStartup.pipe(
+  if (!opened) return yield* Effect.die("the project host gave nothing");
+  const { host } = opened;
+  const alone = openStartup.pipe(
     Effect.provideService(
       StartupHost,
       StartupHost.of({
         computer,
         root: host.root,
         ledger: host.ledger,
-        installation,
-        contracts: new Map([[listener.Reader.key, listener.read]]),
-        optional: new Map([
-          [
-            listener.Reader.key,
-            {
-              readAll: listener.readAll,
-              origin: listener.origin,
-              redeliver: listener.redeliver,
-            },
-          ],
-        ]),
-        available: () => true,
-        authorize: () => true,
-        grants: () => true,
-        supply: (_choice, contract) =>
-          ({ ...reader, contract }) as Program.Provider<Program.Operation>,
+        ...start,
         registry: Effect.fnUntraced(function* ({ runner, programs, versions, services, guard }) {
           const saved = yield* Layer.build(
             Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
@@ -194,6 +246,8 @@ export const started = Effect.fnUntraced(function* (
       }),
     ),
   );
+  const startup = given.joined ? runner.startup : yield* alone;
+  if (!startup) return yield* Effect.die("the project host joined no start file");
   const reports = yield* startup.deploy({
     request: EntryId.make("first"),
     deploy: "first",
@@ -224,6 +278,12 @@ export const started = Effect.fnUntraced(function* (
       "100 millis",
     );
   return {
+    ...livesOn(host.ledger, senders),
+    target,
+    reads,
+    gate,
+    tokens,
+    taken,
     runner,
     ledger: host.ledger,
     door,

@@ -13,7 +13,7 @@ import { type Fabsh, Script, Tree } from "./index.ts";
 import { native, root, script, version } from "./Pack.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
-import { observeOn } from "./ScriptOrder.test-support.ts";
+import { comes, observeOn } from "./ScriptOrder.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
@@ -211,6 +211,7 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
   const computer = { project: f.project, place: f.computer };
   const rooms = roomHost(
     {
+      build: undefined,
       programs: [...plan.programs, program],
       versions: new Map([...plan.versions, [program, release]]),
       computer,
@@ -263,22 +264,40 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
       );
   // A script reads its children's events on the recheck clock.
   const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
-  const settle = Effect.fnUntraced(function* (done: Effect.Effect<boolean>) {
-    for (let turn = 0; turn < 50; turn++) {
-      if (yield* done) return;
-      yield* TestClock.adjust(recheck);
-      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
-    }
-    return yield* Effect.die("the work never settled");
-  });
-  const retried = (count: number) => settle(Effect.sync(() => sample.calls.length >= count));
-  const released = ({ name }: { readonly name: typeof Process.Name.Type }) =>
-    settle(
-      read(f.ledger, ProcessLedger.streamOf(name)).pipe(
-        Effect.map((rows) => rows.some((row) => row.type === "released")),
-        Effect.orDie,
-      ),
+  const retried = (count: number) =>
+    comes(
+      "call " + count,
+      Effect.sync(() => Option.liftPredicate(sample.calls, (calls) => calls.length >= count)),
+      TestClock.adjust(recheck),
     );
+  type Named = { readonly name: typeof Process.Name.Type };
+  /** What a stop that never ends a job left behind: the screen, its question, its answer and the job's last facts. */
+  const left = ({ name }: Named, screen: Effect.Effect<string>) =>
+    Effect.gen(function* () {
+      const from = ["os/confirmations", "os/controls", "os/endings", ProcessLedger.streamOf(name)];
+      const facts = yield* Effect.forEach(from, (stream) =>
+        Effect.map(
+          read(f.ledger, stream),
+          (rows) => `\n${stream}, the last of ${rows.length}: ${JSON.stringify(rows.slice(-2))}`,
+        ),
+      );
+      return `\nthe screen: ${yield* screen}${facts.join("")}`;
+    }).pipe(Effect.orDie);
+  const released = (
+    { name }: Named,
+    screen: Effect.Effect<string> = Effect.succeed("not looked at"),
+  ) => {
+    const stream = ProcessLedger.streamOf(name);
+    return comes(
+      "the release of " + name,
+      Effect.map(
+        read(f.ledger, stream),
+        Option.liftPredicate((rows) => rows.some((row) => row.type === "released")),
+      ),
+      TestClock.adjust(recheck),
+      left({ name }, screen),
+    );
+  };
   return {
     ...f,
     ...sample,
@@ -293,6 +312,7 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
     job,
     retried,
     released,
+    left,
     reopen: Effect.andThen(Scope.close(scope, Exit.void), open),
   };
 });

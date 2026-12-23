@@ -1,5 +1,5 @@
 // Ticket 4190 on an opened project: real SQLite, `setUp` and then `openWith`, as `kalfa project serve` joins them. F2, F6,
-// F7 and F8. F6 opens the project with the host that `serve` itself uses. The expected access comes from the model in the test support.
+// F7 and F8, and H3 of ticket 4206. F6 and H3 open the project with the host that `serve` itself uses. The expected access comes from the model in the test support.
 import { dirname, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
@@ -7,7 +7,14 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Door } from "@kalfa/kernel";
-import { EntryId, Ledger, LedgerMiddleware, type NewEntry, Revision } from "@kalfa/ledger";
+import {
+  EntryId,
+  Ledger,
+  type LedgerAdmission,
+  LedgerMiddleware,
+  type NewEntry,
+  Revision,
+} from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -46,7 +53,7 @@ import { delivery, disk, fileOf, loopback, scratch, seed, started } from "./node
 import { Computer, openWith, prepare as personal, type ProjectHost, setUp } from "./node.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { openPersonal } from "./Personal.ts";
-import { prepare, withoutActions } from "./Project.ts";
+import { prepare, type ProjectPrograms, withoutActions } from "./Project.ts";
 import type { ProjectPlace } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { ScriptHost } from "./Send.ts";
@@ -96,16 +103,26 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
   yield* Effect.scoped(open([f.host]));
   yield* seed(file, f.ledger);
   /** The project as `kalfa project serve` opens it, with a pack and a start file. */
-  const serve = Effect.fnUntraced(function* (access: Applied, sender: Sender = f.host) {
+  const serve = Effect.fnUntraced(function* (
+    access: Applied,
+    sender: Sender = f.host,
+    beside: ProjectPrograms<ProjectPlace>["hosts"] = [],
+  ) {
     let opened: ProjectHost | undefined;
     const files = [native("worker", source("worker", "v1", []), version(1))];
     const prepared = yield* prepare<ProjectPlace>(
       {
         packs: [{ name: "sample", files }],
-        install: (_place, host) => {
-          opened = host;
-          return Effect.succeed(Context.empty());
-        },
+        hosts: [
+          {
+            admissions: [],
+            install: (_place, host) => {
+              opened = host;
+              return Effect.succeed(Context.empty());
+            },
+          },
+          ...beside,
+        ],
       },
       { restart: ProcessLedger.restartAfter([10]) },
     );
@@ -355,8 +372,62 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
-/** The controls that a laptop cannot ask for yet: 4188 brings them. */
-const notFromLaptops: readonly (typeof actions)[number][] = ["pause", "resume"];
+// Expected: the rows of the file, read again once the project is closed.
+it.effect.prop(
+  "H3 property: the project that serve opens keeps every rule of its hosts, and its own ones stay",
+  {
+    world: worlds,
+    ...draw,
+    refused: Arbitrary.schema(
+      Schema.Array(Schema.Array(Schema.Literals(["x", "y", "z"]))).check(Schema.isMaxLength(3)),
+    ),
+  },
+  ({ world, refused, ...drawn }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(drawn);
+      const access = yield* f.set(textOf(rowsOf(planOf(world), f.people)));
+      const before = yield* f.held;
+      const hosts = refused.map((streams, at) => ({
+        admissions: [
+          {
+            tag: Context.Service<"rule", LedgerAdmission.LedgerAdmission>("rule-" + at),
+            admission: {
+              admit: ({ stream }: LedgerAdmission.Incoming) =>
+                streams.some((name) => stream === "own/" + name)
+                  ? Result.fail("not mine")
+                  : Result.void,
+            },
+          },
+        ],
+        install: () => Effect.succeed(Context.empty()),
+      }));
+      const streams = ["own/x", "own/y", "own/z"];
+      const row = { type: "said", body: drawn.id };
+      yield* Effect.gen(function* () {
+        const { ledger, agentLedger } = yield* f.serve(access, f.host, hosts);
+        for (const stream of streams)
+          for (const through of [ledger, agentLedger])
+            yield* Effect.exit(through.append(stream, EntryId.make(crypto.randomUUID()), row));
+        const own = yield* Effect.result(ledger.append(Tree.stream, EntryId.make("own"), row));
+        expect(Result.isFailure(own) && own.failure._tag).toBe("AdmissionRefused");
+      }).pipe(Effect.scoped);
+      const counts = yield* Effect.flatMap(disk(f.file), (ledger) =>
+        Effect.forEach(streams, (stream) =>
+          Effect.map(
+            Stream.runCollect(ledger.read(stream, Revision.make(0))),
+            (rows) => rows.length,
+          ),
+        ),
+      ).pipe(Effect.scoped);
+      const no = new Set(refused.flat().map((name) => "own/" + name));
+      expect(counts).toEqual(streams.map((stream) => (no.has(stream) ? 0 : 2)));
+      expect(yield* f.held).toEqual(before);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
+/** What a control that is allowed answers. A pause and a resume end nothing, so they take no `--yes`. */
+const allowed = { pause: "accepted", resume: "accepted", stop: "ending", kill: "ending" } as const;
 // F2 draws the same four controls on the host itself.
 it.live.prop(
   "F9 property: a member at a laptop may control a job only where the file lets them",
@@ -421,24 +492,20 @@ it.live.prop(
             path,
             prompt: Process.Id.make(crypto.randomUUID()),
             local: delivery("c-" + name),
-            source: `${action} @${name}${notFromLaptops.includes(action) ? "" : " --yes"}`,
+            source: `${action} @${name}${allowed[action] === "ending" ? " --yes" : ""}`,
             entry: "prompt",
           });
           const last =
             reply._tag === "controlPrepared"
               ? yield* link.exchange({ _tag: "decideControl", reference: reply.reference })
               : reply;
-          expect(last, `${path} ${action}`).toMatchObject(
-            notFromLaptops.includes(action)
-              ? { _tag: "failed" }
-              : {
-                  _tag: "controlReply",
-                  reply:
-                    given[action] === turned
-                      ? { _tag: "refused", reason: "denied" }
-                      : { _tag: "ending" },
-                },
-          );
+          expect(last, `${path} ${action}`).toMatchObject({
+            _tag: "controlReply",
+            reply:
+              given[action] === turned
+                ? { _tag: "refused", reason: "denied" }
+                : { _tag: allowed[action] },
+          });
         }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },
@@ -452,7 +519,7 @@ it.effect.prop(
       const f = yield* lab(drawn);
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const { changes } = yield* prepare(
-        { packs: [{ name: "sample", files }], install: () => Effect.succeed(Context.empty()) },
+        { packs: [{ name: "sample", files }], hosts: [] },
         { restart: ProcessLedger.restartAfter([10]) },
       );
       const set = (text: string, n: number) => f.set(text, n, changes);
@@ -535,7 +602,7 @@ it.effect.prop(
       const build = Effect.fnUntraced(function* (n: number) {
         const files = [native("worker", source("worker", "v" + n, calls), version(n))];
         const ready = yield* prepare(
-          { packs: [{ name: "sample", files }], install: () => Effect.succeed(Context.empty()) },
+          { packs: [{ name: "sample", files }], hosts: [] },
           { restart: ProcessLedger.restartAfter([10]) },
         );
         const access = yield* f.set(text, 1, ready.changes);
@@ -654,7 +721,7 @@ it.live(
       const { changes, installation } = yield* prepare(
         {
           packs: [{ name: "sample", files: [native("worker", pair, version(1))] }],
-          install: () => Effect.succeed(Context.empty()),
+          hosts: [],
         },
         { restart: ProcessLedger.restartAfter([10]) },
       );

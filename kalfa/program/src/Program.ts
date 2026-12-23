@@ -39,6 +39,7 @@ import {
   type Options,
 } from "./internal/declaration.ts";
 import type { RetryServices } from "./internal/deferred.ts";
+import { deny, isDenied } from "./internal/guard.ts";
 import {
   type ArgsOf,
   type Implementation,
@@ -85,6 +86,11 @@ export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 /** Text containing a non-whitespace character. Preserves the text as supplied. */
 export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
 
+/** An actor's name, as a line gives it with `@`: `--by @scribe` is `{ name: "scribe" }`. Plain text does not fit. */
+export const ActorName = Schema.declare(Schema.is(Schema.Struct({ name: Schema.NonEmptyString })), {
+  identifier: "ActorName",
+});
+
 const retryDelay = Schedule.min([
   Schedule.exponential("100 millis", 1.5),
   Schedule.spaced("5 seconds"),
@@ -108,6 +114,8 @@ export const retryWhile = <A, B extends A>(
       first = false;
       return Effect.andThen(check, request);
     }).pipe(
+      // A tool that may not run fails at once, not after the next delay.
+      Effect.catchIf(isDenied, () => deny),
       Effect.filterOrFail((answer): answer is Exclude<A, B> => !pending(answer)),
       Effect.retry(retryDelay),
       Effect.orDie,

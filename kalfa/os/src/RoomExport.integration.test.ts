@@ -7,6 +7,7 @@ import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, Position, type Entry } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Context,
   Deferred,
@@ -188,9 +189,9 @@ const scripted = Effect.fnUntraced(function* (
         let seen = 0;
         yield* Effect.repeat(
           Effect.suspend(() =>
-            // A script hears of its step's events a moment later, by the clock.
+            // A script looks for its step's events every ten seconds, so a smaller move of the clock only asks more often.
             Effect.andThen(
-              TestClock.adjust("1 second"),
+              TestClock.adjust("10 seconds"),
               posts.followJobs({
                 read: pin,
                 follow: delivery("wait-" + name + seen++),
@@ -256,7 +257,7 @@ it.effect.prop(
         held: typeof programs,
       ) {
         const rooms = roomHost(
-          { ...options, programs: held },
+          { build: undefined, ...options, programs: held },
           ledger,
           id,
           Context.make(Ledger, ledger),
@@ -340,91 +341,99 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "E23 after a restart only the step without its version leaves a row, and the live script stays",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const { f, options, shell, without } = yield* scripted(draw, ["worker", "helper"]);
-      const reopened = Effect.fnUntraced(function* (
-        sender: typeof f.host | typeof f.guest,
-        programs: typeof options.programs,
-        line?: string,
-      ) {
-        const { tree, sendDoor } = yield* f.bind([sender]);
-        return yield* Effect.scoped(
-          Effect.gen(function* () {
-            const p = yield* open({ ...options, programs, senders: [sender] });
-            const rows = yield* rowsIn(p.posts!, f.path);
-            if (sender !== f.host) return rows;
-            // Everything but the export still waits for the missing version.
-            const [saved] = yield* p.find();
-            const step = yield* p.step(saved!.send);
-            if (step?.result._tag !== "started") return yield* Effect.die("missing job");
-            const { name, id: target } = step.result.to;
-            const id = delivery("follow");
-            const followed = yield* Effect.result(p.follow({ _tag: "open", id, name, target }));
-            if (programs === options.programs) expect(followed._tag).toBe("Success");
-            else expect(Result.isFailure(followed) && followed.failure.reason).toBe("unavailable");
-            if (!line) return rows;
-            const prompt = yield* p.fabsh(shell).prompt(f.path);
-            expect(yield* prompt.line(line)).toMatchObject({ _tag: "pending" });
-            return rows;
-          }),
-        ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
-      });
-      const ran = (name: keyof typeof words) => ({ author: jobOf[name], text: "running" });
-      const row = (name: keyof typeof words) => ({ author: jobOf[name], text: words[name] });
-      const own = (text: string) => ({ author: "after", text });
-      const gap = (name: keyof typeof words) => ({ _tag: "gap", author: jobOf[name], text: lost });
-      const [first, last] = [{ text: "first" }, { text: "last" }];
-      const tools = (name: string) => root + "/tools/" + name;
-      // The start reaches the room's flow and the script. Each input reaches the script and its step.
-      const receipts = (yield* reopened(f.host, options.programs)).filter(receipt);
-      expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(6);
-      expect(receipts.every((row) => String(row.text).endsWith(" was answered."))).toBe(true);
-      const mine = Effect.fnUntraced(function* (programs: typeof options.programs) {
-        const whole = yield* reopened(f.host, programs);
-        expect(whole.filter(receipt)).toEqual(receipts);
-        return whole.filter((row) => !receipt(row));
-      });
-      for (const [programs, held] of [
-        [without(tools("worker")), { worker: false, helper: true }],
-        [without(tools("helper")), { worker: true, helper: false }],
-        [without(tools("worker"), tools("helper")), { worker: false, helper: false }],
-        [options.programs, { worker: true, helper: true }],
-      ] as const) {
-        // The script itself stays. A gap stands where its step started, before any work.
-        const begun = own("running");
-        const names = ["worker", "helper"] as const;
-        const seen = names.map((name) => own("seen-" + name));
-        expect(yield* reopened(f.guest, programs)).toEqual(
-          [first, begun, ...seen, last].map((row) => expect.objectContaining(row)),
-        );
-        const gaps = names.filter((name) => !held[name]).map(gap);
-        const told = names.flatMap((name) => [
-          ...(held[name] ? [ran(name), row(name)] : []),
-          own("seen-" + name),
-        ]);
-        expect(yield* mine(programs)).toEqual(
-          [first, ...gaps, begun, ...told, last].map((row) => expect.objectContaining(row)),
-        );
-      }
-      const alone = without(root + "/task");
-      expect(yield* reopened(f.guest, alone)).toMatchObject([first, last]);
-      const whole = [first, { ...gap("worker"), author: "after" }, last];
-      expect(yield* mine(alone)).toMatchObject(whole);
-      yield* reopened(f.host, without(tools("worker")), "@after help");
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  depth,
-);
+// Half of the cases each, since every case opens the project a dozen times.
+for (const order of [false, true])
+  it.effect.prop(
+    `E23 after a restart only the step without its version leaves a row, and the live script stays, order ${order}`,
+    { id: inputs.id, word: inputs.word, text: inputs.text },
+    (drawn) =>
+      Effect.gen(function* () {
+        const draw = { ...drawn, order };
+        const { f, options, shell, without } = yield* scripted(draw, ["worker", "helper"]);
+        const reopened = Effect.fnUntraced(function* (
+          sender: typeof f.host | typeof f.guest,
+          programs: typeof options.programs,
+          line?: string,
+        ) {
+          const { tree, sendDoor } = yield* f.bind([sender]);
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              const p = yield* open({ ...options, programs, senders: [sender] });
+              const rows = yield* rowsIn(p.posts!, f.path);
+              if (sender !== f.host) return rows;
+              // Everything but the export still waits for the missing version.
+              const [saved] = yield* p.find();
+              const step = yield* p.step(saved!.send);
+              if (step?.result._tag !== "started") return yield* Effect.die("missing job");
+              const { name, id: target } = step.result.to;
+              const id = delivery("follow");
+              const followed = yield* Effect.result(p.follow({ _tag: "open", id, name, target }));
+              if (programs === options.programs) expect(followed._tag).toBe("Success");
+              else
+                expect(Result.isFailure(followed) && followed.failure.reason).toBe("unavailable");
+              if (!line) return rows;
+              const prompt = yield* p.fabsh(shell).prompt(f.path);
+              expect(yield* prompt.line(line)).toMatchObject({ _tag: "pending" });
+              return rows;
+            }),
+          ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
+        });
+        const ran = (name: keyof typeof words) => ({ author: jobOf[name], text: "running" });
+        const row = (name: keyof typeof words) => ({ author: jobOf[name], text: words[name] });
+        const own = (text: string) => ({ author: "after", text });
+        const gap = (name: keyof typeof words) => ({
+          _tag: "gap",
+          author: jobOf[name],
+          text: lost,
+        });
+        const [first, last] = [{ text: "first" }, { text: "last" }];
+        const tools = (name: string) => root + "/tools/" + name;
+        // The start reaches the room's flow and the script. Each input reaches the script and its step.
+        const receipts = (yield* reopened(f.host, options.programs)).filter(receipt);
+        expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(6);
+        expect(receipts.every((row) => String(row.text).endsWith(" was answered."))).toBe(true);
+        const mine = Effect.fnUntraced(function* (programs: typeof options.programs) {
+          const whole = yield* reopened(f.host, programs);
+          expect(whole.filter(receipt)).toEqual(receipts);
+          return whole.filter((row) => !receipt(row));
+        });
+        for (const [programs, held] of [
+          [without(tools("worker")), { worker: false, helper: true }],
+          [without(tools("helper")), { worker: true, helper: false }],
+          [without(tools("worker"), tools("helper")), { worker: false, helper: false }],
+          [options.programs, { worker: true, helper: true }],
+        ] as const) {
+          // The script itself stays. A gap stands where its step started, before any work.
+          const begun = own("running");
+          const names = ["worker", "helper"] as const;
+          const seen = names.map((name) => own("seen-" + name));
+          expect(yield* reopened(f.guest, programs)).toEqual(
+            [first, begun, ...seen, last].map((row) => expect.objectContaining(row)),
+          );
+          const gaps = names.filter((name) => !held[name]).map(gap);
+          const told = names.flatMap((name) => [
+            ...(held[name] ? [ran(name), row(name)] : []),
+            own("seen-" + name),
+          ]);
+          expect(yield* mine(programs)).toEqual(
+            [first, ...gaps, begun, ...told, last].map((row) => expect.objectContaining(row)),
+          );
+        }
+        const alone = without(root + "/task");
+        expect(yield* reopened(f.guest, alone)).toMatchObject([first, last]);
+        const whole = [first, { ...gap("worker"), author: "after" }, last];
+        expect(yield* mine(alone)).toMatchObject(whole);
+        yield* reopened(f.host, without(tools("worker")), "@after help");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { arbitrary: { runs: runsFor({ fast: 3, full: 3 }) } },
+  );
 
-it.effect.prop(
-  "E26 a nested script without its version needs every folder it chose from",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const readable of [true, false]) {
+for (const readable of [true, false])
+  it.effect.prop(
+    `E26 a nested script without its version needs every folder it chose from, the step's folder ${readable ? "open" : "closed"} to the reader`,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
         const { f, options, without } = yield* scripted(draw, ["worker"], {
           inner: true,
           open: readable,
@@ -478,10 +487,9 @@ it.effect.prop(
             expect(mine.length).toBeGreaterThan(0);
             expect(receipts).toEqual(sender === f.host ? mine : []);
           }
-      }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  depth,
-);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    depth,
+  );
 
 const object = Schema.decodeUnknownSync(Schema.JsonObject);
 const published = Schema.Struct({
@@ -748,7 +756,12 @@ for (const [way, name] of [
         const remote = yield* Effect.scoped(
           Effect.gen(function* () {
             const { db, ledger, root } = yield* rootOf();
-            const rooms = roomHost(options, ledger, root, Context.make(Ledger, ledger));
+            const rooms = roomHost(
+              { ...options, build: undefined },
+              ledger,
+              root,
+              Context.make(Ledger, ledger),
+            );
             const paged = wrap(ledger, (tx) => ({
               ...tx,
               read: (name, after) => tx.read(name, after, { limit: draw.order ? 1 : 2 }),

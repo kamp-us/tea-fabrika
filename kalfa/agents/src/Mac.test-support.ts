@@ -28,7 +28,8 @@ import {
   Work as MacWork,
 } from "./program.ts";
 import type { Origin } from "./program/work.ts";
-import { client, until } from "./ProgramTurn.test-support.ts";
+import { until } from "./ProgramTurn.test-support.ts";
+import { client } from "./Share.test-support.ts";
 
 type Draw = { [K in keyof typeof inputs]: (typeof inputs)[K]["Type"] };
 const spawner = ChildProcessSpawner.make(() => Effect.die("unexpected spawn"));
@@ -188,6 +189,7 @@ export const fixture = Effect.fnUntraced(function* (
       }),
     authorize: (o, a) =>
       a === "start" && !grants.start ? new NoSession() : Effect.succeed(o.work),
+    look: (o) => Effect.succeed(o.work),
     open: (o) => ({
       folder: locate(o).place.folder.path,
       permissions: grants.permissions,

@@ -271,8 +271,12 @@ export const Operation = Schema.TaggedUnion({
     keep: Schema.optionalKey(Schema.Literal(true)),
     /** The computer knows `launchRefused`. Any other gets the plain refusal it knows. */
     reasons: Schema.optionalKey(Schema.Literal(true)),
+    /** The computer keeps a launch that has to wait. It knows `selections`, and a `launchRefused` with a reason. */
+    waits: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
+    /** The room the prompt opened. The project refuses the line once the path leads anywhere else. */
+    pin: Read,
     path: Schema.NonEmptyString,
     line: Schema.Struct({
       id: Program.DeliveryId,
@@ -291,13 +295,31 @@ export const Operation = Schema.TaggedUnion({
   },
 });
 export type Operation = typeof Operation.Type;
+/** The exact program a name stood for when the project looked. */
+export const Picked = Schema.Struct({
+  registration: Schema.NonEmptyString,
+  room: RoomId,
+  version: Schema.NonEmptyString,
+});
+export type Picked = typeof Picked.Type;
+const picked = { selections: Schema.Array(Picked) };
+/** The answers that tell a computer which programs its line stood for. */
+export const Chosen = Schema.TaggedUnion({ local: picked, pending: picked });
 export const Outcome = Schema.Union([
+  Chosen,
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
   StartsReply,
   ShareReply,
   ApprovalReply,
   RemovalReply,
   RoomOutcome,
+  // Why the project refused a typed input or connection. Only a laptop that sends those lines hears it.
+  Schema.TaggedStruct("lineRefused", {
+    code: Schema.String,
+    explanation: Schema.String,
+    range: Range,
+    hint: Schema.optionalKey(Schema.String),
+  }),
   Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
   Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
   Schema.TaggedStruct("notices", { items: Schema.Array(Notice) }),
@@ -306,6 +328,9 @@ export const Outcome = Schema.Union([
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
   Schema.TaggedStruct("prepared", { call: Call }),
   Schema.TaggedStruct("launchRefused", { lacking: Lacking }),
+  Schema.TaggedStruct("launchRefused", {
+    reason: Schema.Literals(["denied", "ended", "changed", "invalid"]),
+  }),
   Schema.TaggedStruct("local", {}),
   Schema.TaggedStruct("confirmationRequired", {}),
 ]);
@@ -372,6 +397,8 @@ function history(tx: Transaction, stream: Stream) {
 
 /** What must still hold in the very transaction that saves. */
 type Check = (tx: Transaction, call: Call) => Result.Result<void, SendFailed>;
+/** What the same transaction saves beside it. */
+type Beside = (tx: Transaction, call: Call) => void;
 
 /**
  * Both the project and a laptop keep mail. Only the project's writes for a computer give `put` a check: a laptop's own
@@ -384,7 +411,7 @@ export function mail(ledger: Ledger["Service"]) {
       Effect.catchDefect((cause) => Effect.fail(failure("unavailable", cause))),
     );
   const all = (stream: Stream) => transaction((tx) => history(tx, stream));
-  const put = (stream: Stream, proposed: Item, check?: Check) =>
+  const put = (stream: Stream, proposed: Item, check?: Check, beside?: Beside) =>
     transaction((tx) => {
       const checked = check?.(tx, proposed.call);
       if (checked && Result.isFailure(checked)) return Result.fail(checked.failure);
@@ -424,6 +451,7 @@ export function mail(ledger: Ledger["Service"]) {
       }
       append(stream);
       if (stream === "outgoing") append("dispatched");
+      beside?.(tx, item.call);
       return Result.succeed(item.call);
     }).pipe(Effect.flatMap(Effect.fromResult));
   const pending = (where: "forward" | "outgoing") =>

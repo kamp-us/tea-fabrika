@@ -1,20 +1,31 @@
 export { check, checkStart, type Checked, type Choices, type Selected } from "./Check.ts";
 export type { Entry, Fault, Hint, Line, Range, Reading, SourceHandle } from "./Syntax.ts";
-export { ActorName, ProgramSelection, Step } from "./internal/fields.ts";
+export { ProgramSelection, Step, typeText, valueText } from "./internal/fields.ts";
 export { hint, read } from "./internal/read.ts";
 export { afterResult } from "./internal/result.ts";
 export { isName, mentions } from "./internal/cursor.ts";
 export { LineHost, openPrompt, type Reply } from "./Prompt.ts";
-export { checkArgs, checkScript, inspectScript, importPath, type ScriptFile } from "./Script.ts";
+export {
+  checkArgs,
+  checkGiven,
+  checkScript,
+  inspectScript,
+  importPath,
+  type ScriptFile,
+} from "./Script.ts";
 export { checkPaths } from "./internal/paths.ts";
 export {
   actorOf,
+  cannotAnswer,
+  type Default,
   needsOf,
   rowOf,
   Segment,
   serves,
   Use,
+  tooRare,
   type Aspect,
+  type OperationUse,
   type Provider,
   type Traced,
   unserved,

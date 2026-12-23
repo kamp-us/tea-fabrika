@@ -869,3 +869,37 @@ it("W15 two steps that need one service list the same optional members, in eithe
     }
   }
 });
+
+// M2, a step's age. Plant: give the script the step's need as it is, and only the script whose argument has the same name loads.
+it("M2 a script may give a step's age by a value or by an argument of any name, and its uses keep where the step's age comes from", () => {
+  const aged = { ...watch, age: { _tag: "argument", name: "every" } } as const;
+  class Aged extends Context.Service<Aged, Program.Provider<typeof aged>>()("uses/aged") {}
+  const verify = Program.make("verify", {
+    ...blank,
+    args: { every: Schema.Duration },
+    needs: [{ service: Aged, contract: aged }] as const,
+  });
+  const programs = new Map([["verify", select("verify", verify)]]);
+  for (const lines of [
+    "verify --every 30sec",
+    "args --every\nverify --every $every",
+    "args --limit\nverify --every $limit",
+  ]) {
+    const inner = file("inner", "from . use verify\n" + lines, programs);
+    const { declaration } = success(inspectScript(inner));
+    const given = Object.hasOwn(declaration.args, "every")
+      ? " --every 5min"
+      : Object.hasOwn(declaration.args, "limit")
+        ? " --limit 5min"
+        : "";
+    const outer = file(
+      "outer",
+      "from . use inner\ninner" + given,
+      new Map([["inner", nested(inner)]]),
+    );
+    for (const script of [inner, outer])
+      expect(rows(script), lines).toMatchObject([
+        { requirement: { contract: { operation: "watch_reviews", age: aged.age } } },
+      ]);
+  }
+});

@@ -18,7 +18,7 @@ How it works:
 
 ## Consequences
 
-- Each guarded act costs a hop to a browser. Where the command runs does not matter: over SSH or in a box, the human opens the link on their own device, and a phone can approve.
+- Each guarded act costs a hop to a browser. Where the command runs does not matter: over SSH or in a box, the human opens the link on their own device, and a phone can approve, once its browser trusts the page ([decision 4398](./4398-a-laptop-trusts-the-projects-page-for-one-name.md)).
 - A direct entry (1853) never carries a passkey proof. An act whose rule asks for one cannot be done while the app is down.
 - The second mark, verified, is the passkey holder's word. The signed mark alone cannot show whether the holder asked for a fresh touch. Which holders count is a setting, open by default, and the advice is the system's own or a hardware key.
 - No prompt from a browser or a system shows the message, only the app's name. The page showing the message and the matching code is what ties the touch to the act; a touch shows the human was there, not that they read it.

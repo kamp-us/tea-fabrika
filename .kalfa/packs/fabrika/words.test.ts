@@ -12,12 +12,16 @@ import * as listener from "./listener.fab.ts";
 import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
+import * as pending from "./tickets/pending_updates.fab.ts";
+import * as local from "./tickets/providers/local.fab.ts";
 import * as read from "./tickets/read_ticket.fab.ts";
 import * as evidence from "./tickets/record_evidence.fab.ts";
 import * as reopen from "./tickets/reopen_criterion.fab.ts";
+import * as sync from "./tickets/sync_log.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
+import * as work from "./work/plan_work.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
@@ -105,12 +109,41 @@ const publish = {
   denied: "this program may not write that branch",
   host: "the code host refused it",
 } as const;
+/** The words for each way a provider can leave a change owed. */
+const owed = {
+  refused: {
+    denied: "the provider refused it",
+    invalid: "the provider refused it",
+    unavailable: "the provider can't be reached",
+  },
+  different:
+    "the provider has something else. The ticket stays as it is here, and its later changes are not sent",
+  unknown: "nobody can say whether it was applied",
+} as const;
 const sentences = [
   "There is no recorded plan.",
   "The plan no longer fits the work.",
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
   "Choose which plan to check.",
+];
+/** Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment last. */
+const unplanned = [
+  "The plan check was refused.",
+  "Verify the plan and its inputs before continuing.",
+  "Choose which plan to check.",
+  "The planner's turn was cut off.",
+  "The planner stopped before it was done.",
+  "The planner's answer could not be read. Run plan again to pay for a new one.",
+  "The plan is too long. Split the ticket or raise plan.bytes.",
+  "The ticket changed while the plan was written. Run plan again for the new words.",
+  "This answer needs another planning turn. Run plan again to pay for it.",
+  "This job already had its planning turn. Run plan again to pay for another.",
+  "The person who asked may not use this agent here. Ask someone who may.",
+  "Nobody pays for this agent here. Its owner is not in this project, or may not use this room.",
+  "The agent could not start. Look at its computer, then run plan again.",
+  "This job no longer holds the ticket. Run plan again.",
+  "This name is not an agent that can plan. Choose another with --by.",
 ];
 const by = (account: string | null) =>
   canceled(
@@ -212,6 +245,29 @@ const tables: Readonly<Record<string, Table>> = {
     rejected: ({ why }) =>
       failed("failed to reopen the criterion: " + because("reopen_criterion", why)),
   }),
+  "tickets/pending_updates": table(pending.declaration, {
+    pending: () => "quiet",
+    held: ({ ticket }) =>
+      notice("ticket " + ticket + " waits for the provider it was first sent to"),
+  }),
+  // Quiet, since `sync_log` tells the room what became of a ticket.
+  "tickets/providers/local": table(local.declaration, {
+    synced: () => "quiet",
+    failed: () => "quiet",
+    answer: () => "quiet",
+  }),
+  "tickets/sync_log": table(sync.declaration, {
+    confirmed: ({ ticket }) => notice("synced ticket " + ticket),
+    outstanding: ({ ticket, why }) =>
+      failed(
+        "failed to sync ticket " +
+          ticket +
+          ": " +
+          (why._tag === "refused" ? owed.refused[why.reason] : owed[why._tag]),
+      ),
+    rejected: () =>
+      failed("failed to record the sync: the provider answered for a different change"),
+  }),
   "work/reserve": table(reserve.declaration, {
     held: ({ brief }) => notice("reserved the work on ticket " + brief.ticket),
     busy: () => failed("failed to reserve the work: another job already has this work"),
@@ -221,6 +277,23 @@ const tables: Readonly<Record<string, Table>> = {
     ready: ({ brief }) => notice("the plan for ticket " + brief.ticket + " fits"),
     blocked: ({ why }) =>
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
+  }),
+  "work/plan_work": table(work.declaration, {
+    needs_plan: ({ brief }) => notice("ticket " + brief.ticket + " needs a plan"),
+    asks: ({ id, question, choices }) => ({
+      _tag: "question",
+      question: id,
+      text: question + choices.map(({ name, means }) => " " + name + ": " + means).join(""),
+    }),
+    ready: ({ brief: { ticket }, answered }) =>
+      answered
+        ? {
+            _tag: "answer",
+            question: answered.question,
+            text: "chose " + answered.choice + ". The plan for ticket " + ticket + " is ready",
+          }
+        : notice("the plan for ticket " + ticket + " is ready"),
+    blocked: ({ why }) => failed("failed to plan: " + (unplanned.includes(why) ? why : hidden)),
   }),
 };
 const events = Object.entries(tables).flatMap(([path, { declaration, lines }]) =>
@@ -356,10 +429,58 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     { ...watch, reason: "full" },
     failed("failed to watch: this listener already has 30 watches, the most it keeps"),
   ],
+  ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
+  ...(
+    [
+      [{ _tag: "refused", reason: "denied" }, owed.refused.denied],
+      [{ _tag: "refused", reason: "invalid" }, owed.refused.invalid],
+      [{ _tag: "refused", reason: "unavailable" }, owed.refused.unavailable],
+      [{ _tag: "different" }, owed.different],
+      [{ _tag: "unknown" }, owed.unknown],
+    ] as const
+  ).map(
+    ([why, words]) =>
+      [
+        "tickets/sync_log",
+        "outstanding",
+        { ticket: 7, revision: 2, why },
+        failed("failed to sync ticket 7: " + words),
+      ] as const,
+  ),
   ...sentences.map(
     (why) =>
       ["work/check_plan", "blocked", { why }, failed("failed to check the plan: " + why)] as const,
   ),
+  ...unplanned.map(
+    (why) => ["work/plan_work", "blocked", { why }, failed("failed to plan: " + why)] as const,
+  ),
+  // The first is a question of a later ticket, and the second was dropped for sentences that name a cause.
+  ...["You chose to stop.", "The turn was not allowed.", "constructor", "someone's own words"].map(
+    (why) =>
+      [
+        "work/plan_work",
+        "blocked",
+        { why },
+        failed("failed to plan: the reason is not shown here"),
+      ] as const,
+  ),
+  [
+    "work/plan_work",
+    "asks",
+    {
+      id: "q1",
+      question: "Where does Help go?",
+      choices: [
+        { name: "support", means: "Our own page at /support." },
+        { name: "outside", means: "The chat provider's page." },
+      ],
+    },
+    {
+      _tag: "question",
+      question: "q1",
+      text: "Where does Help go? support: Our own page at /support. outside: The chat provider's page.",
+    },
+  ],
   ...(
     [
       ["tickets/file_ticket", "rejected", "file_ticket", "file the ticket"],
@@ -457,11 +578,24 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/verify_landing": ["project", "kind", "source", "reference", "why"],
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
+  "tickets/pending_updates": ["id", "provider", "address"],
+  "tickets/providers/local": ["id", "provider", "address", "value", "account"],
+  "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
+  "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
-/** The one free text that may show: the account of whoever canceled. */
-const shown = new Set(["ci canceled account", "deliver withdrawn account"]);
+/** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */
+const shown = new Set([
+  "ci canceled account",
+  "deliver withdrawn account",
+  "work/plan_work asks id",
+  "work/plan_work asks question",
+  "work/plan_work asks name",
+  "work/plan_work asks means",
+  "work/plan_work ready question",
+  "work/plan_work ready choice",
+]);
 
 // Plant: pass a `why` through; show the ticket's title.
 for (const [path, { declaration }] of Object.entries(tables))
@@ -550,6 +684,104 @@ it.prop(
       secret,
     ])
       for (const rest of ["", logs]) expect(failure(start + rest), start).toEqual(none);
+  },
+  depth,
+);
+
+/** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
+const unseen = [
+  ..."\u0000\u0007\t\n\r\u001b\u007f\u0085\u009b",
+  ..."\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+  ..."\u00ad\u200b\u200c\u200d\u2060\ufeff\u2028\u2029",
+  "\u{e0041}",
+  "\ud800",
+];
+const letters = Schema.String.check(Schema.isPattern(/^[a-zé鉇😀]+$/u));
+const Asked = Schema.Struct({
+  id: Program.DeliveryId,
+  question: letters.check(Schema.isMaxLength(300)),
+  choices: Schema.Array(
+    Schema.Struct({
+      name: letters.check(Schema.isMaxLength(99)),
+      means: letters.check(Schema.isMaxLength(100)),
+    }),
+  ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+  at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300 })),
+});
+
+// Plants: leave out the direction characters; take a line end; take one choice; let a name repeat; raise a limit by one.
+it.prop(
+  "W7 a planner's question and its choices show as one line each within their limits, and in no other form",
+  { asked: Arbitrary.schema(Asked), ready: Arbitrary.schema(work.declaration.events.ready) },
+  ({ asked: { at, ...drawn }, ready }) => {
+    const said = (name: string, data: Schema.Json) =>
+      Program.wordsFrom(work.declaration, { name, data });
+    // A number in front of each name keeps them apart.
+    const choices = drawn.choices.map(({ name, means }, n) => ({
+      name: n + name,
+      means,
+    }));
+    const good = { ...drawn, choices };
+    const [first, ...rest] = choices;
+    const { name, means } = first!;
+    const { brief, plan } = work.declaration.events.ready.fields;
+    const chose = (choice: string) => ({
+      brief: saved(brief, ready.brief),
+      plan: saved(plan, ready.plan),
+      answered: { question: good.id, choice },
+    });
+    const withFirst = (change: Partial<typeof first>) => ({
+      ...good,
+      choices: [{ name, means, ...change }, ...rest],
+    });
+    expect(said("asks", good)).toEqual({
+      _tag: "question",
+      question: good.id,
+      text: [good.question, ...choices.map((c) => c.name + ": " + c.means)].join(" "),
+    });
+    expect(said("ready", chose(name))).toEqual({
+      _tag: "answer",
+      question: good.id,
+      text: "chose " + name + ". The plan for ticket " + ready.brief.ticket + " is ready",
+    });
+    for (const [text, most] of [
+      ["q", 300],
+      ["n", 100],
+      ["m", 100],
+    ] as const) {
+      const of = (length: number) => {
+        const long = text.repeat(length);
+        return text === "q"
+          ? { ...good, question: long }
+          : withFirst(text === "n" ? { name: long } : { means: long });
+      };
+      expect(said("asks", of(most)), text).toMatchObject({ _tag: "question" });
+      expect(said("asks", of(most + 1)), text).toBe("broken");
+    }
+    for (const bad of [
+      { ...good, question: " " },
+      withFirst({ name: "" }),
+      withFirst({ name: name.slice(0, 50) + " b" }),
+      withFirst({ means: "" }),
+      { ...good, choices: [] },
+      { ...good, choices: [first!] },
+      { ...good, choices: [...choices, first!] },
+    ])
+      expect(said("asks", bad), JSON.stringify(bad)).toBe("broken");
+    for (const character of unseen) {
+      const put = (text: string) => {
+        const all = [...text].slice(0, 40);
+        const place = at % (all.length + 1);
+        return [...all.slice(0, place), character, ...all.slice(place)].join("");
+      };
+      for (const bad of [
+        { ...good, question: put(good.question) },
+        withFirst({ name: put(name) }),
+        withFirst({ means: put(means) }),
+      ])
+        expect(said("asks", bad), JSON.stringify(bad)).toBe("broken");
+      expect(said("ready", chose(put(name))), JSON.stringify(character)).toBe("broken");
+    }
   },
   depth,
 );

@@ -12,14 +12,24 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
 import {
+  EntryId,
+  Failure,
+  type Ledger,
+  RemoteLedger,
+  RevisionConflict,
+  TooBig,
+} from "@kalfa/ledger";
+import {
+  Cause,
   Context,
   Duration,
   Exit,
   Effect,
+  ErrorReporter,
   Layer,
   Option,
+  Queue,
   Result,
   Schema,
   Scope,
@@ -28,7 +38,7 @@ import {
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
-import { Guard } from "./internal/guard.ts";
+import { abandon, Guard } from "./internal/guard.ts";
 import {
   appendFact,
   inboxOf,
@@ -37,7 +47,7 @@ import {
   unavailable,
 } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
-import { localRestarts } from "./internal/ledgerLocalRestart.ts";
+import { localRestarts, settlements } from "./internal/ledgerLocalRestart.ts";
 import { recoverable } from "./internal/ledgerRecovery.ts";
 import {
   registrations,
@@ -48,9 +58,18 @@ import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
-import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
-import { InTool, SelfKey, selfIn, Writer } from "./internal/self.ts";
+import {
+  type Defect,
+  Id,
+  Name,
+  NoProcess,
+  Pid,
+  Place,
+  type SendError,
+} from "./internal/schemas.ts";
+import { EndOwner, InTool, Recipient, SelfKey, selfIn, UseKey, Writer } from "./internal/self.ts";
 import type { Change } from "./internal/serviceChange.ts";
+import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
@@ -263,6 +282,7 @@ export const readRegistry: Effect.Effect<
 
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
+export { hostWork } from "./internal/hostWork.ts";
 
 const ofStep = [SelfKey, Guard, InTool, Tracer.ParentSpan] as const;
 /**
@@ -289,8 +309,47 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
   );
 });
 
+/**
+ * Who the running body acts for, for a host that answers its calls: its registration, its delivery, and the sender whose access counts. A
+ * step acts for the sender of its delivery. An init has no delivery, so under an installed guard it acts for the sender whose message
+ * started it, read from the exact saved start. `call` says which of the body's equal requests one is, the same again when the body runs
+ * again: the key of the tool use it is made in, or its number among them. None outside a body, or in an init with no guard.
+ */
+export const acting = Effect.contextWith((context: Context.Context<never>) =>
+  Effect.gen(function* () {
+    const guard = yield* Guard;
+    const id = yield* Recipient;
+    const use = yield* UseKey;
+    const self = selfIn(context);
+    const buffer = timerBufferIn(context);
+    const call = (request: string) => use ?? String(buffer?.count(request) ?? 1);
+    if (self?.source && self.delivery && id)
+      return {
+        job: { name: Name.make(self.name), id },
+        delivery: self.delivery as string,
+        init: false,
+        metadata: structuredClone(self.source),
+        call,
+      };
+    if (!guard || buffer?.body !== "init") return undefined;
+    const metadata = yield* guard.timer(Effect.succeed("init"));
+    return { job: guard.owner, delivery: "init", init: true, metadata, call };
+  }),
+);
+export { deny } from "./internal/guard.ts";
+/**
+ * End the process that started the running one, for this reason, as a defect of it: a script, from inside a call of its step. A stop, a kill
+ * or an end that came first keeps its own reason. With no reason, only wait for the end that is already coming. The caller never goes on.
+ */
+export const endFlow = (reason?: Defect): Effect.Effect<never> =>
+  Effect.flatMap(EndOwner, (end) => abandon(end?.(reason) ?? Effect.void));
+
 export { foreignStarts, registrationsOn } from "./internal/ledgerRecovery.ts";
-export { isShared, Starting } from "./internal/facts.ts";
+export { canBeHeld, isHeld, isShared, Starting } from "./internal/facts.ts";
+/** The Ledger position of a job's last step that ended, well or with a typed error: 0 when none did. */
+export const settled = (ledger: RemoteLedger["Service"], start: Pick<Starting, "journal">) =>
+  Effect.map(settlements(ledger, start), (answers) => answers.at(-1) ?? 0);
+type Starting = facts.Starting;
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
@@ -361,7 +420,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       answer: yield* setting("answer", defaults.answer),
     };
     const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
-    const { saved, installed, finishMissing, joinChildren } = yield* recoverable(
+    const { saved, installed, finishMissing, joinChildren, approvedJob } = yield* recoverable(
       ledger,
       claims,
       options.place,
@@ -371,6 +430,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.holdOnExhaustion,
       options.installation,
       options.guard?.endedBy,
+      options.guard !== undefined,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -392,6 +452,11 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      {
+        tooLarge: Schema.is(TooBig),
+        // A save that lost its race too often is in doubt as well.
+        failed: Schema.is(Schema.Union([Failure, RevisionConflict])),
+      },
       options.installation?.waiting.size
         ? (owner, join) => Effect.orDie(joinChildren(owner, join))
         : undefined,
@@ -448,6 +513,26 @@ export const recoverOn = <const P extends readonly Any[]>(
       yield* Effect.forkIn(consume, scope);
     }
     const runtime = Context.add(yield* Effect.context(), Process, service);
+    const exhausted = options.guard?.exhausted;
+    if (exhausted)
+      yield* Queue.take(registry.held).pipe(
+        Effect.flatMap((start) =>
+          exhausted(
+            start,
+            registry.revive(start, approvedJob(start)).pipe(
+              Effect.provideContext(runtime),
+              Effect.catchDefect((cause) =>
+                cause instanceof ProgramUnavailable ? Effect.fail(cause) : Effect.die(cause),
+              ),
+            ),
+          ).pipe(
+            Effect.catchDefect((cause) => ErrorReporter.report(Cause.die(cause))),
+            Effect.forkIn(scope),
+          ),
+        ),
+        Effect.forever,
+        Effect.forkIn(scope),
+      );
     const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
       registry
         .start(child, {
@@ -491,6 +576,8 @@ export const deliver = (
 export {
   childOrigin,
   deliveryResult,
+  finishing,
+  deliveryResults,
   hostedPublications,
   observation,
   publications,
