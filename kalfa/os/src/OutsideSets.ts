@@ -4,7 +4,7 @@ import type * as Ref from "@kalfa/git/Ref";
 import type { ProjectId } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import type { Process } from "@kalfa/program";
-import { Effect, Equal, Option, Result } from "effect";
+import { Effect, Equal, Option } from "effect";
 
 import { ChangeHosts, type PatchSet } from "./ChangeHosts.ts";
 import { Answer, requestsOn } from "./PublicationLedger.ts";

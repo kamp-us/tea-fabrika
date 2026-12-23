@@ -1703,7 +1703,7 @@ it.effect.prop(
       const good = { _tag: "propose", data: { ...data, base: f.root } };
       expect((yield* app.submit(to, "d2", good))._tag).toBe("accepted");
       expect((yield* app.events(target, 1)).map(({ event }) => event)).toMatchObject([
-        { name: "pushed", data: { ...asker, request: "d2" } },
+        { name: "pushed", data: { asker: { ...asker, request: "d2" } } },
       ]);
     }).pipe(
       Effect.scoped,

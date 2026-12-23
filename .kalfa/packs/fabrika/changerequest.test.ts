@@ -501,7 +501,7 @@ it.prop(
     expect(writer.isReceiptFor(outside, receipt)).toBe(false);
     for (const other of Object.values(changed(receipt)))
       expect(writer.isReceiptFor(outside, { ...receipt, ...other })).toBe(false);
-    const { turn, ...half } = own.asker;
+    const { turn: _turn, ...half } = own.asker;
     expect(Schema.is(pushed)({ ...own, asker: half })).toBe(false);
   },
   check(50, 300),
