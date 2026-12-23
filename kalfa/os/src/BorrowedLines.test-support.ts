@@ -317,6 +317,7 @@ export const world = Effect.fnUntraced(function* (
   waits: readonly number[] = [],
   roles: Readonly<Record<string, string>> = { provider: "provider" },
   switches = false,
+  roleRoom = "public",
 ) {
   const made = programs();
   let stop:
@@ -370,6 +371,7 @@ export const world = Effect.fnUntraced(function* (
       showing: service(23, made.showing),
     },
     roles,
+    roleRoom,
     scriptHost: (host) => ({
       ...host,
       ledger: {
@@ -516,8 +518,8 @@ export const world = Effect.fnUntraced(function* (
     if (line.startsWith("own_provider"))
       yield* prompt.line("from /packs/sample/tickets use own_provider");
     const reply = yield* prompt.line(line);
-    // A line between two steps starts no job.
-    if (reply._tag === "accepted" && !line.startsWith("@")) jobs++;
+    // A line between two steps starts no job, and neither does taking one out.
+    if (reply._tag === "accepted" && !/^(?:@|disconnect )/u.test(line)) jobs++;
     return reply;
   });
   /** The process the room started for the last accepted line. */
@@ -814,6 +816,17 @@ export const world = Effect.fnUntraced(function* (
   };
 });
 export type World = Effect.Success<ReturnType<typeof world>>;
+/** A room that these people may read, write and use. The project's owner may do nothing in it before they are named here. */
+export const roomFor = Effect.fnUntraced(function* (
+  f: World,
+  id: string,
+  ...people: readonly string[]
+) {
+  yield* f.add("public", id, id, "own");
+  for (const who of people)
+    for (const relation of ["reader", "writer", "user"]) yield* f.grant(id, relation, who);
+  return { room: id, path: "/public/" + id };
+});
 export type Ends = Effect.Success<ReturnType<World["endsOf"]>>;
 
 /**

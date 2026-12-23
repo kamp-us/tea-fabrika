@@ -9,6 +9,7 @@ import {
   type Ends,
   minutes,
   owed,
+  roomFor,
   round,
   sizes,
   type To,
@@ -20,13 +21,6 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const times = { ...depth, timeout: 240_000 };
 const provider = (f: World, room?: string) => f.serve("board", "provider", room);
-/** A room that these people may read, write and use. The project's owner may do nothing in it before they are named here. */
-const roomFor = Effect.fnUntraced(function* (f: World, id: string, ...people: readonly string[]) {
-  yield* f.add("public", id, id, "own");
-  for (const who of people)
-    for (const relation of ["reader", "writer", "user"]) yield* f.grant(id, relation, who);
-  return { room: id, path: "/public/" + id };
-});
 
 // B10. Plant: read it with the services of the script that reads.
 it.effect.prop(

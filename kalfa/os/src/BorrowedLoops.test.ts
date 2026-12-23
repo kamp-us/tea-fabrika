@@ -24,6 +24,7 @@ relay as r
 const capped = " max 2 then -> @log.confirm";
 const roles = { x: "provider", y: "provider", provider: "provider" };
 const loops = "An automatic loop can run without a limit.";
+const advice = " A line typed in a room is part of it. There, disconnect takes a line out.";
 const listening = "os/borrowed-lines";
 
 // B13. Plants: check a script alone, without the ones that run; or count one that has ended.
@@ -208,6 +209,8 @@ const ring = Effect.fnUntraced(function* (draw: Draw, size: number) {
       ? `${limit ? "passes" : "pass"} with { x: @${from}, y: @${to} } as from_${from}`
       : `${limit ? "tells" : "tell"} with { x: @${from} } as ${to}`;
   };
+  /** Type the words that take this line out. */
+  const cut = (arc: Arc, by: Chain) => f.type("disconnect " + spell(arc, false), {}, { by, path });
   /** Type one line. */
   const put = (arc: Arc, { limit = false, by = f.owner }: { limit?: boolean; by?: Chain } = {}) =>
     f.type(spell(arc, limit), {}, { by, path });
@@ -225,7 +228,7 @@ const ring = Effect.fnUntraced(function* (draw: Draw, size: number) {
     const { explanation } = reply.fault;
     if (arc.kind === "typed") expect(explanation).toBe(typedLoop);
     // A typed line is no job that somebody could stop.
-    else if (others.every(({ kind }) => kind === "typed")) expect(explanation).toBe(loops);
+    else if (others.every(({ kind }) => kind === "typed")) expect(explanation).toBe(loops + advice);
     else {
       expect(explanation).toContain(loops + " Another running job");
       expect(explanation).toMatch(/: @\w+ in \/public\/ring\d+\.$/u);
@@ -249,7 +252,7 @@ const ring = Effect.fnUntraced(function* (draw: Draw, size: number) {
     for (const [name, step] of Object.entries(steps))
       if (name !== "sink") expect((yield* f.said(step)).length, name).toBeGreaterThan(0);
   });
-  return { f, room, path, wires, steps, put, refuses, stands, carries };
+  return { f, room, path, wires, steps, cut, put, refuses, stands, carries };
 });
 const links = (size: number) =>
   Arbitrary.schema(
@@ -325,6 +328,34 @@ it.effect.prop(
       yield* f.unwire((yield* wires).at(-1)!.number, room);
       yield* stands(script, yield* put(script));
       yield* carries("p0");
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B13. Plant: count a line that was taken out, in a check or after the host opens again.
+it.effect.prop(
+  "B13 property: a typed line that a person takes out with disconnect stands in no script's way any more, and nothing brings it back, also after the host opens again",
+  { ...draws, revived: Arbitrary.schema(Schema.Literals(["before", "after"])) },
+  ({ revived, ...draw }) =>
+    Effect.gen(function* () {
+      const { f, steps, cut, put, refuses, stands, carries } = yield* ring(draw, 2);
+      const typed = { kind: "typed", from: "p1", to: "p0" } as const;
+      const script = { kind: "pass", from: "p0", to: "p1" } as const;
+      yield* stands(typed, yield* put(typed));
+      yield* refuses(script, [typed]);
+      // Whoever connected it, anybody who may use the room takes it out.
+      expect(yield* cut(typed, f.guest)).toMatchObject({ _tag: "accepted" });
+      yield* f.still;
+      if (revived === "before") yield* f.revive;
+      yield* stands(script, yield* put(script));
+      if (revived === "after") yield* f.revive;
+      yield* carries("p0");
+      yield* f.tell(steps.p1!, "synced", 8, f.owner);
+      yield* f.still;
+      const said = (name: string) =>
+        Effect.map(f.said(steps[name]!), (all) => all.map(({ update }) => update));
+      expect(yield* said("p0")).toEqual([7]);
+      expect(yield* said("p1")).toEqual([7, 8]);
     }).pipe(Effect.scoped),
   times,
 );

@@ -84,6 +84,8 @@ export interface More {
   readonly services: Readonly<Record<string, Kind>>;
   /** The kind the project names for each role. */
   readonly roles: Readonly<Record<string, string>>;
+  /** The room that those kinds run in, when it is not the public one. */
+  readonly roleRoom?: string;
   /** What stands between the jobs and their host, for a law that stops the host at a point. */
   readonly scriptHost?: (scripts: Rooming) => Rooming;
   /** The same for what the registry says of a process. */
@@ -185,7 +187,7 @@ export const lab = Effect.fnUntraced(function* (
     [...listening, ...Object.entries(more?.roles ?? {})].map(([role, kind]) => {
       const { declaration, program, version } = kinds[kind]!;
       const { name: registration } = Program.binding(program);
-      return [role, { declaration, registration, version, room: "public" }];
+      return [role, { declaration, registration, version, room: more?.roleRoom ?? "public" }];
     }),
   );
   const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
