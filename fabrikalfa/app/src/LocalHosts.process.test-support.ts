@@ -60,18 +60,18 @@ if (import.meta.main) {
     process.setgid!(Number(account));
     process.setuid!(Number(account));
   }
+  /** Says why a process ends by itself. */
+  const saying = <E extends { readonly message: string }, R>(run: Effect.Effect<never, E, R>) =>
+    Effect.catch(run, ({ message }) =>
+      Effect.sync(() => {
+        process.stderr.write(message + "\n");
+        process.exit(3);
+      }),
+    );
   await Effect.runPromise(
     (mode === "builds"
-      ? buildHost(place).pipe(Effect.provide(processRunner(place.git)))
-      : queueProcess(place)
-    ).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          process.stderr.write(error.message + "\n");
-          process.exit(3);
-        }),
-      ),
-      Effect.provide(killing(kill)),
-    ),
+      ? saying(buildHost(place).pipe(Effect.provide(processRunner(place.git))))
+      : saying(Effect.scoped(Effect.flatMap(queueProcess(place), (serve) => serve(Effect.void))))
+    ).pipe(Effect.provide(killing(kill))),
   );
 }

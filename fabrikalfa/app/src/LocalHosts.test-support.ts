@@ -5,16 +5,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { Build } from "@kalfa/ci";
-import { RepositoryPath } from "@kalfa/codehost";
+import { ChangeRequest, RepositoryPath, Write } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Effect, FileSystem, Layer, Schedule, Schema, type Scope } from "effect";
+import { ChangeHosts, QueueHosts } from "@kalfa/os";
+import { Effect, FileSystem, Layer, Option, Schedule, Schema, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { Place, projectHosts } from "./LocalHosts.ts";
 
 export const repository = RepositoryPath.RepositoryPath.make("local/try");
-export const main = Ref.BranchName.make("main");
+const main = Ref.BranchName.make("main");
 export const jobs = [Build.JobName.make("lint"), Build.JobName.make("tests")] as const;
 export const FILE = `
 [ci.jobs]
@@ -153,6 +154,37 @@ export const until = <A, E, R>(
     }
     return yield* Effect.die(what + " never came");
   });
+/** Opens a branch as a change and asks to queue it, as `changerequest` and `deliver` do. */
+export const queued = Effect.fnUntraced(function* (
+  branch: string,
+  commit: CommitId,
+  path = repository,
+) {
+  const change = yield* (yield* (yield* ChangeHosts).opener(path)).write(
+    Write.Write.open(
+      path,
+      new ChangeRequest.OpenAsk({
+        source: { repository: path, name: Ref.BranchName.make(branch) },
+        target: main,
+        title: branch,
+        description: "",
+        draft: false,
+      }),
+    ),
+  );
+  const hosts = yield* QueueHosts;
+  const rule = Option.getOrThrow(yield* hosts.rule(path, main));
+  yield* (yield* hosts.writer(path)).write(
+    Write.Write.queue({
+      request: "ask " + branch,
+      change: change.id,
+      expected: commit,
+      terms: { rule, ci: [".github/**", ".kalfa/kalfa.toml"] },
+    }),
+  );
+  return change.id;
+});
+
 export const law = <A, E>(
   body: Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Scope.Scope>,
 ) => body.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
