@@ -52,7 +52,7 @@ import { scriptStart } from "./Script.ts";
 import { packOf, send } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
-import { draws, fixture } from "./Tree.test-support.ts";
+import { depth as few, draws, fixture } from "./Tree.test-support.ts";
 
 const roles = ["a", "b", "c"] as const;
 type Role = (typeof roles)[number];
@@ -1257,7 +1257,8 @@ it.effect.prop(
     });
     check("a line of a script with paths", "told", "sent");
   }, Effect.scoped),
-  depth,
+  // A draw changes only names here, and each one starts a project and its jobs.
+  few,
 );
 
 // Plant: run the registry in the scope of whoever opens the project.
