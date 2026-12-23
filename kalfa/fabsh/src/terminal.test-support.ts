@@ -107,7 +107,15 @@ export const open = Effect.fnUntraced(function* (
     canColor = false,
     size = small,
     /** What each frame waits for before its bytes reach the screen. */
-    write = Effect.void as Effect.Effect<void>,
+    write = Effect.void,
+  }: {
+    label?: string;
+    destination?: string;
+    reader?: string;
+    canPrompt?: boolean;
+    canColor?: boolean;
+    size?: Terminal.Size;
+    write?: Effect.Effect<void>;
   } = {},
   options: Parameters<typeof runWithCompletion>[0]["preferences"] | Submit = {},
   offers?:

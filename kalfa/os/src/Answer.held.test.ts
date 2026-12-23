@@ -250,7 +250,9 @@ it.effect.prop(
       yield* f.close;
       const prompt = yield* ada.prompt;
       for (const { id } of order)
-        expect((yield* prompt.submit({ source: line, question: id, kind: "script" }))._tag).toBe("accepted");
+        expect((yield* prompt.submit({ source: line, question: id, kind: "script" }))._tag).toBe(
+          "accepted",
+        );
       yield* f.reopen;
       yield* f.quiet;
       const open = (yield* f.states(to)).map(({ state }) =>

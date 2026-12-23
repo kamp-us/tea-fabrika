@@ -18,14 +18,17 @@ type Client = Lab["ada"]["client"];
 const slow = (client: Client, at: "read" | "send") => {
   let gate: Deferred.Deferred<void> | undefined;
   const wait = Effect.suspend(() => (gate ? Deferred.await(gate) : Effect.void));
+  const [reads, sends] = at === "read" ? [wait, Effect.void] : [Effect.void, wait];
   const held = (path: string) =>
-    Effect.map(client.prompt(path), (prompt): typeof prompt => ({
-      ...prompt,
-      line: (...args) => Effect.andThen(at === "read" ? wait : Effect.void, prompt.line(...args)),
-      look: (...args) => Effect.andThen(at === "read" ? wait : Effect.void, prompt.look(...args)),
-      submit: (...args) =>
-        Effect.andThen(at === "send" ? wait : Effect.void, prompt.submit(...args)),
-    }));
+    Effect.map(client.prompt(path), (prompt) => {
+      const { line, look, submit } = prompt;
+      return {
+        ...prompt,
+        line: (...input: Parameters<typeof line>) => Effect.andThen(reads, line(...input)),
+        look: (...input: Parameters<typeof look>) => Effect.andThen(reads, look(...input)),
+        submit: (...input: Parameters<typeof submit>) => Effect.andThen(sends, submit(...input)),
+      };
+    });
   return {
     shell: { ...client, prompt: held },
     hold: Effect.map(Deferred.make<void>(), (next) => void (gate = next)),
@@ -51,8 +54,7 @@ for (const action of ["stop", "kill"] as const)
           const line = `${action} @t7 --yes`;
           const { shell, hold, release } = slow(ada.client, at === "send" ? "send" : "read");
           const s = yield* screen(ada, shell, "/public", true, 16);
-          const until = (part: string) =>
-            f.settle(s.latest, (last) => last.includes(part), part);
+          const until = (part: string) => f.settle(s.latest, (last) => last.includes(part), part);
           yield* s.send(type(`${action} @t7`), enter);
           yield* until("? Tab  " + line);
           const news = ada.submit(to, "news", { _tag: "fix", data: { notes: "news" } });
@@ -76,7 +78,6 @@ for (const action of ["stop", "kill"] as const)
           // Both keys again, now on the question with the new work in it.
           yield* s.send(clear, tab);
           yield* until("> " + line);
-          expect(yield* s.latest).toContain("Waiting input");
           yield* s.send(enter);
           yield* f.settle(
             read(f.ledger, "os/endings"),

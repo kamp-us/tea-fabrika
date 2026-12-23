@@ -3,9 +3,10 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Effect, Fiber, Schema } from "effect";
 
 import { clear, enter, escape, key, open, pane, strip, type } from "./terminal.test-support.ts";
-import type { Look, Question, Submit } from "./terminal.ts";
+import type { Look, Submit } from "./terminal.ts";
 
 type Reply = Effect.Success<ReturnType<Submit>>;
+type Question = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
 const tab = key("tab");
 const back = { ...tab, key: { ...tab.key, shift: true } };
 
@@ -14,11 +15,12 @@ const Move = Schema.Struct({
   name: Schema.Literals([
     ...(["enter", "enter", "enter", "enter", "burst", "tab", "tab", "back"] as const),
     ...(["paste", "paste", "type", "erase", "escape", "quick"] as const),
-    ...(["won", "cost", "payer", "held", "second", "opens", "opens", "raced", "down"] as const),
+    ...(["won", "cost", "payer", "held", "second", "opens", "opens", "down"] as const),
+    ...(["raced", "raced", "raced"] as const),
     ...(["stop", "stop", "grows", "over", "stuck", "stuck", "unstuck"] as const),
     ...(["narrow", "short", "wide", "wide", "squeeze", "wake", "close"] as const),
     ...(["holdRead", "holdSend", "holdReply", "holdWrite", "drop"] as const),
-    ...(["release", "release", "release"] as const),
+    ...(["release", "release", "release", "one", "one"] as const),
   ]),
   n: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 39 })),
 });
@@ -133,7 +135,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
     const line = lineOf(source);
     const at = pressed.findIndex((frame) =>
       question === undefined
-        ? !line || !frame.includes(`? Tab ${line}`)
+        ? !line || !new RegExp(`\\? Tab ${line}(?!\\w)`, "u").test(frame)
         : words?.every((word) => frame.includes(word)),
     );
     expect(at, JSON.stringify([source, question, pressed])).toBeGreaterThanOrEqual(0);
@@ -192,7 +194,9 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
   };
   const submit: Submit = (source, _id, question, kind) =>
     Effect.gen(function* () {
-      leaves(source, question, kind);
+      // The host refuses a line with an open quote before it leaves this computer.
+      if (question !== undefined || source.split('"').length % 2) leaves(source, question, kind);
+      else sent.push({ source, question, kind });
       yield* wait("send");
       const lost = drop;
       drop = false;
@@ -218,9 +222,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
       const line = lineOf(source)!;
       if (!up) return { _tag: "away", why: `${line} is restarting. Nothing was sent.` };
       const n = question && Number(/^q(\d+)/u.exec(question)?.[1]);
-      const [first, ...others] = asked
-        .filter((q) => (n ? q.n === n : q.line === line))
-        .map(shape);
+      const [first, ...others] = asked.filter((q) => (n ? q.n === n : q.line === line)).map(shape);
       if (!first)
         return {
           _tag: "over",
@@ -284,9 +286,19 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
   for (const { name, n } of [...moves, ...list("release", "wide", "enter")]) {
     know();
     const q = asked[n % Math.max(1, asked.length)];
+    if (name === "stop" || (name === "raced" && !stops.length && n % 3 === 0)) {
+      stops.push({ n: ++serial, action: n % 2 ? "stop" : "kill", version: 1 });
+      yield* s.show({ invalidate: true });
+      yield* quiet;
+      yield* s.send(clear, tab);
+    }
     const stop = stops[n % Math.max(1, stops.length)];
     if (name === "enter") yield* press();
-    else if (name === "burst") for (let i = 0; i < 7; i++) yield* press();
+    else if (name === "burst")
+      for (let i = 0; i < 7; i++) {
+        yield* press();
+        yield* quiet;
+      }
     else if (name === "tab") yield* s.send(tab);
     else if (name === "back") yield* s.send(back);
     // Both keys at once, so the Enter is pressed on the frame before the Tab.
@@ -301,21 +313,19 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
     else if (name === "held" && q) q.held++;
     else if (name === "second" && q) opens(q.line);
     else if (name === "opens") opens(n % 2 ? "@t7 fix" : "@t8 raise");
-    else if (name === "raced" && q) {
+    else if (name === "raced") {
       // The facts change, or somebody else wins, after the last look and before the project reads the answer.
+      if (stop) yield* s.send(clear, tab);
+      yield* quiet;
       yield* hold("send");
       yield* press();
       yield* quiet;
-      if (n % 2) q.version++;
-      else wins(q);
+      if (stop) stop.version++;
+      if (q && n % 2) q.version++;
+      else if (q) wins(q);
       yield* release;
     } else if (name === "down") up = !up;
-    else if (name === "stop") {
-      stops.push({ n: ++serial, action: n % 2 ? "stop" : "kill", version: 1 });
-      yield* s.show({ invalidate: true });
-      yield* quiet;
-      yield* s.send(clear, tab);
-    } else if (name === "grows" && stop) {
+    else if (name === "grows" && stop) {
       stop.version++;
       if (n % 3) yield* s.show({ invalidate: true });
     } else if (name === "over") stops = stops.slice(1);
@@ -325,7 +335,7 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
       yield* quiet;
       yield* s.send(clear, n % 2 ? tab : type("@t9 restart"));
     } else if (name === "unstuck") stuck = undefined;
-    else if (name === "narrow") yield* resize({ columns: 20 + (n % 20), rows: 16 });
+    else if (name === "narrow") yield* resize({ columns: 20 + (n % 20), rows: n % 3 ? 16 : 7 });
     else if (name === "short") yield* resize({ columns: 100, rows: 2 + (n % 4) });
     else if (name === "wide") yield* resize(wide);
     else if (name === "squeeze") {
@@ -339,7 +349,13 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
     else if (name === "drop") drop = true;
     else if (name === "wake") yield* s.show({ invalidate: true });
     else if (name === "release") yield* release;
-    else if (name === "close" && !gates.size) {
+    else if (name === "one") {
+      // Only the read or only the frame goes on. The other still waits.
+      const at = n % 2 ? "write" : "read";
+      const gate = gates.get(at);
+      gates.delete(at);
+      if (gate) yield* Deferred.succeed(gate, undefined);
+    } else if (name === "close" && !gates.size) {
       yield* Fiber.interrupt(s.fiber);
       screen = pane(size);
       drawn = 0;
@@ -347,6 +363,9 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
       s = yield* start;
     }
     yield* quiet;
+    // A broken law fails inside the prompt and ends it, so look for that here.
+    const over = s.fiber.pollUnsafe();
+    if (over) yield* over;
     seen();
     if (gates.size) continue;
     yield* quiet;
@@ -361,8 +380,9 @@ const play = Effect.fnUntraced(function* (moves: readonly Move[]) {
     returned = [];
   }
   const text = strip(s.output.join(""));
+  const last = seen();
   yield* Fiber.interrupt(s.fiber);
-  return { sent: sent.slice(1), text, last: seen() };
+  return { sent: sent.slice(1), text, last };
 }, Effect.scoped);
 
 it.effect.prop(
@@ -387,12 +407,42 @@ const cases: readonly (readonly [string, readonly Move[], readonly (string | und
   ],
   ["seed 770077, short", list(["stop", 1], "holdRead", ["narrow", 2], "enter", "enter"), []],
   ["seven Enters while the cost changes", list("holdRead", "burst", "cost", "release"), []],
+  // More keys than the streams between the keyboard and the prompt hold back on their own.
+  [
+    "a hundred Enters while the cost changes",
+    list("holdRead", ...Array.from({ length: 15 }, () => "burst" as const), "cost", "release"),
+    [],
+  ],
   ["facts that change in a slow read after both keys", list("holdRead", "quick", "cost"), []],
   ["a stop that grows in a slow read", list(["stop", 1], "holdRead", "burst", "grows"), []],
   ["a kill that grows in a slow read", list(["stop", 0], "holdRead", "burst", "grows"), []],
   ["an Enter while the pane changes", list(["stop", 1], ["squeeze", 5]), []],
+  ["an Enter in a pane too small for the wrapped rows", list(["narrow", 0], "enter"), []],
   ["an Enter before the frame is written", list("holdWrite", ["stop", 1], "enter"), []],
-  ["two questions and none chosen", list("second", "paste", "enter", "burst"), []],
+  ["an Enter before the new cost is written", list("cost", "holdWrite", "enter", "enter"), []],
+  ["an Enter on a frame that lost the question", list("holdRead", "wake", "enter"), []],
+  [
+    "an Enter after the pane changed under a slow frame",
+    list(
+      "holdRead",
+      "enter",
+      "cost",
+      "holdWrite",
+      ["one", 0],
+      "holdRead",
+      "enter",
+      ["narrow", 2],
+      ["one", 1],
+      "enter",
+    ),
+    [],
+  ],
+  // The first Enter in the new prompt only asks, and hears of both.
+  [
+    "two questions and none chosen",
+    list("close", "second", "paste", "enter", "burst"),
+    [undefined],
+  ],
   ["a question that somebody else answered", list("won", "burst", "wake", "burst"), []],
   ["another question after it", list("won", ["opens", 1], "wake", "burst"), []],
 ];
@@ -410,7 +460,8 @@ it.effect("CF3 notes stay in the log when their person typed on while the answer
     const { sent, text } = yield* play(
       list("holdSend", "enter", "paste", ["cost", 0], "release", "escape", "escape"),
     );
-    expect(sent.map(({ kind }) => kind)).toEqual(["script"]);
+    // The second draft was typed under the same question, and its Enter was pressed on the new cost.
+    expect(sent.map(({ source }) => /mine\d/u.exec(source)?.[0])).toEqual(["mine1", "mine2"]);
     const line = '@t7 fix --notes "mine1"';
     const says = "@t7 fix waits for an answer. Press Tab to answer it. Nothing was sent.";
     expect(text.indexOf(says)).toBeGreaterThan(text.lastIndexOf(line));
