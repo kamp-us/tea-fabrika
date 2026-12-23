@@ -17,7 +17,6 @@ import {
 } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Arbitrary,

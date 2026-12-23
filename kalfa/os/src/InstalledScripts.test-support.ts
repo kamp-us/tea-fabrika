@@ -25,10 +25,10 @@ import { fixture } from "./Tree.test-support.ts";
 /** How many `pass` steps each script has after its first step. The first step of a script is the next script, and `say` in the last one. */
 export type Graph = readonly [number, ...number[]];
 /** What a build does to one of its files. */
-export type Fault = "changed" | "broken" | "gone";
+type Fault = "changed" | "broken" | "gone";
 export type Build = Readonly<Record<string, Fault | undefined>>;
 export const scriptOf = (k: number) => "script" + k;
-export const root = "/packs/story/";
+const root = "/packs/story/";
 
 const textOf = (graph: Graph, k: number, fault?: Fault) => {
   const first = k + 1 < graph.length ? scriptOf(k + 1) : "say";
@@ -68,12 +68,12 @@ interface Options {
   /** Whether the member may start jobs at the desk. */
   readonly use?: boolean;
   /** Whether start lines may name scripts, as in a kalfa that begins such a script. */
-  readonly prompts?: boolean;
+  readonly startLines?: boolean;
   /** The member's prompts are open here, and not the prompts of the project's own computer. */
   readonly member?: boolean;
 }
 /** One call of the steps' service: the process that asked, the id of its step, and what it asked. */
-export interface Call {
+interface Call {
   readonly process: unknown;
   readonly step: unknown;
   readonly words: string;
@@ -148,7 +148,7 @@ export const lab = Effect.fnUntraced(function* (
    */
   const open = Effect.fnUntraced(function* (
     build: Build = {},
-    { use = true, prompts = false, member = false }: Options = {},
+    { use = true, startLines = false, member = false }: Options = {},
   ) {
     const prepared = yield* prepare<string>(
       {
@@ -198,7 +198,7 @@ export const lab = Effect.fnUntraced(function* (
         admissions: prepared.admissions,
         startup: {
           // What a kalfa that begins such a script will hold.
-          installation: prompts ? later : prepared.installation,
+          installation: startLines ? later : prepared.installation,
           grants: withoutActions,
         },
       },

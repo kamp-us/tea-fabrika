@@ -194,7 +194,35 @@ it.effect.prop(
   depth,
 );
 
-// S7. Plant: skip `host.verify` in the script's runner.
+// Fixed: one line under two builds. Plant: do not refuse a script's line.
+it.effect(
+  "S3 scenario: a refused start line for a script leaves nothing saved, so a later kalfa starts the very same line",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 1, word: 1, order: false }, [1]);
+      const source = "from /packs/story use script0\nsummon script0 --words a as one";
+      const reason =
+        'script0 is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/story use script0", then script0.';
+      for (let n = 0; n < 2; n++)
+        yield* visit(
+          Effect.gen(function* () {
+            const p = yield* f.open();
+            expect(yield* p.startup.deploySource(source)).toMatchObject([
+              { name: "one", status: "refused", reason },
+            ]);
+            expect(yield* p.jobs).toEqual([]);
+          }),
+        );
+      const p = yield* f.open({}, { startLines: true });
+      expect(yield* p.startup.deploySource(source)).toMatchObject([
+        { name: "one", status: "started" },
+      ]);
+    }).pipe(visit, Effect.provide(NodeServices.layer)),
+  60_000,
+);
+
+// S7. Plant: let every room say yes to `use` in Access.ts. The runner, the host's guard and the send each ask, so one of them that does not
+// is not enough to break this.
 it.effect.prop(
   "S7 property: a job whose starter loses the job's room, or leaves the project, starts no later step until the right is back, and without it nobody starts one",
   {
@@ -203,8 +231,11 @@ it.effect.prop(
     first: Arbitrary.schema(upTo(3)),
     way: Arbitrary.schema(Schema.Literals(["room", "project"])),
   },
-  ({ graph, first, way, ...draw }) =>
+  ({ graph: drawn, first: most, way, ...draw }) =>
     Effect.gen(function* () {
+      // Two more steps, so that some step is always still to come.
+      const graph: Graph = [drawn[0] + 2, ...drawn.slice(1)];
+      const first = Math.min(most, asksIn(graph) - 3);
       const f = yield* lab(draw, graph);
       yield* begin(f, first, graph);
       if (way === "project")
@@ -212,7 +243,7 @@ it.effect.prop(
           Effect.gen(function* () {
             f.answer(1);
             const p = yield* f.open();
-            yield* goOn(f, p, Math.min(first + 1, asksIn(graph)), graph);
+            yield* goOn(f, p, first + 1, graph);
             yield* p.revoke;
           }),
         );
@@ -225,8 +256,8 @@ it.effect.prop(
           const p = yield* f.open({}, { use: way === "project" });
           const before = names(yield* p.jobs);
           for (let n = 0; n < 40; n++) yield* round;
-          expect(names(yield* p.jobs)).toEqual(before);
           expect(words()).toBe(asked);
+          expect(names(yield* p.jobs)).toEqual(before);
         }),
       );
       if (way === "project") return;

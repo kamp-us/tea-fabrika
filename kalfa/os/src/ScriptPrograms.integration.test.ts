@@ -100,7 +100,10 @@ const world = async (temp: string, start: string) => {
   /** The pack always has a program that does not load, and those come before all else. */
   const open = async (args: string) => {
     const opened = await kit.service(mini, args, "unloaded");
-    for (let said = "unloaded"; said !== "ready";) said = await opened.ask("");
+    for (let said = "unloaded"; said !== "ready";) {
+      said = await opened.ask("");
+      if (said.startsWith("exit")) throw new Error("The project ended with " + said);
+    }
     return opened;
   };
   const begin = async () => {
@@ -114,7 +117,13 @@ const world = async (temp: string, start: string) => {
   };
   return {
     ...kit,
-    ...{ temp, mini, a, b, put, open, begin },
+    temp,
+    mini,
+    a,
+    b,
+    put,
+    open,
+    begin,
     held: join(settings, "held"),
     asked: async () =>
       (await readFile(join(settings, "asked"), "utf8").catch(() => "")).split("\n").filter(Boolean),
