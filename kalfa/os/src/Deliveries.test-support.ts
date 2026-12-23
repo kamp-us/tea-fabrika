@@ -36,6 +36,7 @@ import { branch, cases, lab } from "./BranchWrites.test-support.ts";
 import { controls } from "./Control.ts";
 import { Deliveries, QueueHosts } from "./index.ts";
 import { command, request as control } from "./Pause.test-support.ts";
+import { asksOf, withMail } from "./Publications.test-support.ts";
 import { read } from "./Send.test-support.ts";
 
 export const depth = { arbitrary: { seed: 3840, runs: runsFor({ fast: 3, full: 6 }) } };
@@ -282,7 +283,11 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
   };
   const log = Ledger.of({
     ...f.runner,
-    transaction: (run) => around("ledger", f.runner.transaction(run)),
+    transaction: (run) =>
+      around(
+        "ledger",
+        f.runner.transaction((tx) => run(withMail(tx))),
+      ),
   });
 
   const headOf = (name: Ref.BranchName) =>
@@ -381,19 +386,18 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
     const n = ++serial;
     const owner = f.issuer;
     inside.set(owner, new Set([owner, job.id]));
-    const writer = Process.Name.make("writer" + n);
-    const id = Process.Id.make("00000000-0000-4000-a000-" + String(n).padStart(12, "0"));
+    const { name: writer, id } = yield* f.start(Process.Name.make("writer" + n));
     const request = "push" + n;
     const at = { project: f.project, repository, branch: source, name: writer, id, request };
     const append = (to: string, type: string, body: Schema.JsonObject) =>
       f.runner.append(to, EntryId.make(type + n), { type, body: { _tag: type, ...at, ...body } });
-    yield* f.runner.append(InboxLedger.streamOf(writer), EntryId.make(request), {
+    yield* f.runner.append(asksOf(InboxLedger.streamOf(writer)), EntryId.make(request), {
       type: "addressed",
       body: {
         to: { name: writer, id, computer: f.computer, room: f.room },
         send: { issuer: owner, local: request },
         senders: [{ ...f.guest }],
-        message: { _tag: "push" },
+        message: { _tag: "ask" },
       },
     });
     const asked = { content: "content", program: "changerequest", version: "v", job: owner };

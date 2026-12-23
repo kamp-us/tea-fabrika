@@ -135,9 +135,11 @@ it.effect.prop(
             ...over,
             kill,
             ...(lose ? { loseOut: lose } : {}),
-            before: () => (calls++ === beside ? Effect.asVoid(w.merge) : Effect.void),
+            before: () =>
+              merge !== "none" && calls++ === beside ? Effect.asVoid(w.merge) : Effect.void,
           });
-          for (const kill of [(cut + turn * 7) % 23, (cut + turn * 3) % 11]) {
+          // The first kill always lands: no first look ends in fewer calls.
+          for (const kill of [(cut + turn * 3) % 6, (cut + turn * 7) % 23]) {
             w.meet(plan(kill));
             if (pending(yield* Effect.exit(w.look(b)))) count.killed++;
           }
@@ -216,9 +218,9 @@ it.effect.prop(
       expect(yield* w.look(b1)).toEqual(replaced(next));
 
       // The outer look is about to end it as the push is undone and the inner one asks.
-      const two = yield* allowed(w);
+      const file = ".github/two.yaml";
+      const two = { ...(yield* w.site({ [file]: "on: push\n" })), file };
       const b2 = w.bindingOf(two);
-      yield* w.dismiss(two.change);
       w.meet({});
       yield* w.look(b2);
       yield* pushOn(w, two);
@@ -351,7 +353,7 @@ it.effect.prop(
                 call === "send"
                   ? Effect.asVoid(w.enqueue(at.change, at.c1))
                   : call === "entry" && nth === 2
-                    ? out
+                    ? Effect.scoped(out)
                     : Effect.void,
             });
           } else {
