@@ -26,19 +26,25 @@ const watch = {
   answer: Schema.Int,
   events: {},
 } as const;
+const tips = { ...watch, role: "tips", path: ["tips"], operation: "read_tips" } as const;
 const feed = { ...watch, role: "feed", path: ["feed"], operation: "read_feed" } as const;
 /** Nobody on this host gives it. */
 class Feed extends Context.Service<Feed, Program.Provider<typeof feed>>()(
   "start-file-roles-test/feed",
 ) {}
+/** This host gives it with a part that the step does not list. */
+class Tips extends Context.Service<Tips, Program.Provider<typeof tips>>()(
+  "start-file-roles-test/tips",
+) {}
 class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "start-file-roles-test/watch",
 ) {}
 
-// Plants: give the prompt no way to the start file (main); fill the role with the process of the first open by a remembered id.
+// Plants: give the prompt no way to the start file (main); fill the role with the process of the first open by a remembered id;
+// take the project's own service for a step also when it has a part that the step does not list.
 // Live: the real host waits for its clock now and then, and nothing here moves a test clock.
 it.live.prop(
-  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself, all also after the file is closed and opened again",
+  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself with no part the step does not list, all also after the file is closed and opened again",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -47,20 +53,25 @@ it.live.prop(
       const needs = {
         pull: [{ service: Watch, contract: watch }],
         sip: [{ service: Feed, contract: feed }],
+        nap: [{ service: Tips, contract: tips }],
       } as const;
       const pull = Program.make("pull", { ...spec, needs: needs.pull });
       const sip = Program.make("sip", { ...spec, needs: needs.sip });
+      const nap = Program.make("nap", { ...spec, needs: needs.nap });
       const pack = yield* build([
         script("fills", "use @own\nfrom . use pull\npull with { changes: @own } as p"),
         script("picks", "use @any\nfrom . use pull\npull with { changes: @any } as p"),
         // Roles that no script names: this host answers the first one itself, and has nothing for the second.
         script("given", "from . use pull\npull as p"),
         script("needy", "from . use sip\nsip as s"),
+        // This host's own service for it has a part more, so it does not fit.
+        script("spare", "from . use nap\nnap as n"),
+        native("nap", { declaration: nap, implementation: Program.implement(nap, inputs) }),
         native("pull", { declaration: pull, implementation: Program.implement(pull, inputs) }),
         native("sip", { declaration: sip, implementation: Program.implement(sip, inputs) }),
       ]);
       const services = yield* assemble("services", [
-        native("listener", source("listener", "listener", [], [watch, feed])),
+        native("listener", source("listener", "listener", [], [watch, feed, tips])),
       ]).pipe(Effect.provide(Digest.layerWebCrypto));
       for (const change of [...pack.changes, ...services.changes]) yield* f.change(change);
       yield* f.grant("packs", "user", f.them);
@@ -72,6 +83,7 @@ it.live.prop(
         picks: yield* prepare("picks"),
         given: yield* prepare("given"),
         needy: yield* prepare("needy"),
+        spare: yield* prepare("spare"),
       };
       const all = Object.values(plans);
       const installation = yield* prepareStartup({
@@ -95,7 +107,8 @@ it.live.prop(
           ledger = active.ledger;
           // A project with scripts opens only when its installer gives them the tree.
           const own = Context.make(Watch, { contract: watch, call: Effect.succeed });
-          return Effect.succeed(Context.add(own, Tree, tree));
+          const more = { contract: tips, call: Effect.succeed, watch: Context.get(own, Watch) };
+          return Effect.succeed(own.pipe(Context.add(Tips, more), Context.add(Tree, tree)));
         },
       );
       const session = <A, E, R>(work: Effect.Effect<A, E, R>) =>
@@ -111,9 +124,10 @@ it.live.prop(
         ["picks with { any: @own } as two", ["any", "own"]],
         ["given as three"],
         ["needy as four", ["feed", "feed"]],
+        ["spare as five", ["tips", "tips"]],
       ] as const;
       const ids: Record<string, string> = {};
-      const names = ["own", "changes", "feed"];
+      const names = ["own", "changes", "feed", "tips"];
       for (const open of ["first", "again"])
         yield* session(
           Effect.gen(function* () {
