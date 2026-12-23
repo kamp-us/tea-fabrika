@@ -113,7 +113,10 @@ export class NothingCounts extends Schema.TaggedError<
  */
 export class HostError extends Schema.TaggedError<HostError, { readonly brand: unique symbol }>()(
   "HostError",
-  {},
+  {
+    /** Another local host has taken this one's file over. */
+    taken: Schema.optionalKey(Schema.Literal(true)),
+  },
 ) {}
 
 /**
