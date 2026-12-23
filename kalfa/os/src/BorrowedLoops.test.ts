@@ -332,6 +332,28 @@ it.effect.prop(
   times,
 );
 
+// B13. Plant: blame a typed line for a loop that the script's own lines make.
+it.effect.prop(
+  "B13 property: a script whose own lines make a loop is refused without a word of a typed line or another job, though both stand beside it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { put, stands } = yield* ring(draw, 2);
+      const beside = [
+        { kind: "tell", from: "p0", to: "job" },
+        { kind: "typed", from: "p0", to: "p1" },
+      ] as const;
+      for (const arc of draw.order ? beside : beside.toReversed())
+        yield* stands(arc, yield* put(arc));
+      // One process under both roles.
+      expect(yield* put({ kind: "pass", from: "p0", to: "p0" })).toMatchObject({
+        _tag: "refused",
+        fault: { code: "cycle", explanation: loops },
+      });
+    }).pipe(Effect.scoped),
+  times,
+);
+
 // B13. Plant: count a line that was taken out, in a check or after the host opens again.
 it.effect.prop(
   "B13 property: a typed line that a person takes out with disconnect stands in no script's way any more, and nothing brings it back, also after the host opens again",

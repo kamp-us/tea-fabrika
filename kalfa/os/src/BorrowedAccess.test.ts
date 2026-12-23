@@ -346,7 +346,8 @@ for (const lost of ["script", "provider"] as const)
     times,
   );
 
-// B10. Plants: do not ask for the room of a provider that is over; ask for no room of one that is away; or say that it is over first.
+// B10. Plants: do not ask for the room of a provider that is over; ask for no room of one that is away; say that it is over first; or ask only
+// for the rooms that a line of the very script names, and one that calls it says why.
 for (const [end, how] of [
   ["nothing", "lives on"],
   ["restarts", "runs out of restarts"],
@@ -354,15 +355,24 @@ for (const [end, how] of [
   ["quit", "says its last word"],
   ["version", "is stopped while it runs another version"],
 ] as const)
-  for (const first of [false, true])
+  for (const [first, called] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])
     it.effect.prop(
-      `B10 property: a script whose person may not use the provider's room ${first ? "starts no step" : "does nothing"} and does not say why when the provider ${how}, and goes on when use is back`,
+      `B10 property: a script ${called ? "that calls one with the line and " : ""}whose person may not use the provider's room ${first ? "starts no step" : "does nothing"} and does not say why when the provider ${how}, and goes on when use is back`,
       { ...draws, line: Arbitrary.schema(Schema.Boolean) },
       ({ line, ...draw }) =>
         Effect.gen(function* () {
           const f = yield* world(
             draw,
             {
+              outer: `from . use mine
+use @provider
+inputs look i.look
+mine as i${line ? "\n@i: alone -> alone" : ""}`,
               mine: ending(line ? (end === "quit" ? "closed" : "ended") : undefined).replace(
                 "use @provider\n",
                 "use @provider\ninputs look updates.look\n",
@@ -375,8 +385,10 @@ for (const [end, how] of [
           const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
           const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
           const board = yield* provider(f, there.room);
-          const typed = "mine with { provider: @board } as tracker";
+          const typed = `${called ? "outer" : "mine"} with { provider: @board } as tracker`;
           const at = { path: here.path };
+          /** The job that has the line. */
+          const inner = (job: To) => (called ? f.child(job.id, 0, here.room) : Effect.succeed(job));
           // The host's own copy of who may do what gets the two rooms.
           yield* f.use(there.room);
           let log: To | undefined;
@@ -390,7 +402,8 @@ for (const [end, how] of [
             expect((yield* f.type(typed, { board }, at))._tag).toBe("accepted");
             yield* waiting;
           } else {
-            log = yield* f.child((yield* f.start(typed, { board }, at)).id, 1, here.room);
+            const job = yield* inner(yield* f.start(typed, { board }, at));
+            log = yield* f.child(job.id, 1, here.room);
             yield* f.still;
           }
           yield* f.use(there.room, "Delete");
@@ -402,20 +415,25 @@ for (const [end, how] of [
           if (end === "restarts") yield* f.crash(board.to, f.owner);
           else if (end !== "nothing") yield* f.ended(board.to);
           if (first) yield* f.revive;
-          const job = yield* f.last;
+          const outer = yield* f.last;
           yield* f.still;
           // A provider that lives sets no limit to this wait, so one that does not sets none either.
           yield* TestClock.adjust(minutes(16));
           yield* f.still;
-          expect(yield* f.over(job)).toBe(false);
-          expect(yield* f.emitted(job)).toEqual([]);
-          expect(yield* f.reasons(job)).not.toContain("Binding");
-          if (first) expect(yield* f.children(job)).toEqual([]);
-          else expect(yield* f.inbox(log!, job)).toEqual([]);
+          for (const job of first ? [outer] : [outer, yield* inner(outer)]) {
+            expect(yield* f.over(job)).toBe(false);
+            expect(yield* f.emitted(job)).toEqual([]);
+            expect(yield* f.reasons(job)).not.toContain("Binding");
+          }
+          if (first) expect(yield* f.children(outer)).toEqual([]);
+          else expect(yield* f.inbox(log!, yield* inner(outer))).toEqual([]);
           yield* f.use(there.room);
+          // What a caller does with a provider that is over is no matter of who may use its room.
+          if (called && end !== "nothing" && end !== "restarts") return;
           // A script whose start was set aside starts with the next input.
-          if (first) yield* f.tell(job, "look", 3);
+          if (first) yield* f.tell(outer, "look", 3);
           if (end === "restarts") yield* f.restart(board.to);
+          const job = yield* inner(outer);
           // What it said last cannot be read by the version the script chose, so a line for its end does not help.
           const lost = end === "version" || (!line && (end === "stop" || end === "quit"));
           if (lost) yield* f.ended(job);
