@@ -48,12 +48,14 @@ A rule in a project's relationships that selects the branches a program may writ
 _Avoid_: branch prefix, naming convention, host protection
 
 **Delivery**:
-One request to land one commit, from the first message that asked for it to the verified merge.
+One request to land one commit, from the first message that asked for it to the verified merge, or to the end that
+came first: another commit took its place, somebody took it out of the queue, or it can no longer merge.
 _Avoid_: deployment, publish, release
 
 **Delivery attempt**:
 The saved intent to ask the host once to queue a **delivery**'s change. Every attempt of one delivery asks under the
-same name, so a host that keeps its first answer makes one entry only.
+same name, so a host that keeps its first answer makes one entry only. A delivery that ends without a merge takes that
+entry out before it says so.
 _Avoid_: retry, job
 
 **Root**:
