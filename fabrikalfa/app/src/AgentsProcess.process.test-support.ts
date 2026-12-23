@@ -16,7 +16,7 @@ import { AgentId, AgentName, HumanId, Membership, Sender } from "@kalfa/identity
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { SendDoor, Tree } from "@kalfa/os";
+import { Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { listen } from "@kalfa/os/socket";
@@ -47,6 +47,10 @@ import { serveAgents } from "./AgentsSocket.ts";
 import { computer, database, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
 
+/** The pack of the step. The first one after a change compiles the installed files, which takes half a minute. */
+export const packed = Effect.suspend(() =>
+  assemble("fabrika", [{ path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) }]),
+);
 /** What a law tells one start of a process. */
 export const Order = Schema.fromJsonString(
   Schema.Struct({
@@ -219,9 +223,7 @@ const projectSide = Effect.fnUntraced(function* (
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
-  const pack = yield* assemble("fabrika", [
-    { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
-  ]);
+  const pack = yield* packed;
   const first = !existsSync(file);
   const { caller, alternate, device } = yield* mounted(file, pack, first);
   const { program: step, name: named } = yield* Effect.scoped(
@@ -265,8 +267,11 @@ const projectSide = Effect.fnUntraced(function* (
     (given) =>
       Effect.gen(function* () {
         host = given;
-        const { turns, issue } = yield* agentsHost({ folder, project }, given, {
-          facts,
+        const paid = given.turns(facts);
+        const { own } = paid;
+        if (!own) return yield* Effect.die("more than one key");
+        const listed = { ...given, turns: { ...paid, own } };
+        const { turns, issue } = yield* agentsHost({ folder, project }, listed, {
           current: ({ origin }) =>
             Effect.suspend(() => {
               if (hold && existsSync(join(folder, "asked"))) {
@@ -287,7 +292,6 @@ const projectSide = Effect.fnUntraced(function* (
           failure,
           other: Effect.die("another build"),
         }).pipe(Effect.orDie);
-        const paid = given.turns(facts);
         /** The one step that asks for a turn. The program that will do it is not there yet. */
         const check: ci.Check["Service"]["call"] = ({ commit, id }) =>
           Effect.gen(function* () {

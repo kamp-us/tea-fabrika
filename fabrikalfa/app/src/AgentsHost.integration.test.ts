@@ -10,7 +10,7 @@ import * as Agent from "@kalfa/agents/program";
 import { AgentId, AgentName, HumanId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import type { PayingHost } from "@kalfa/os/node";
+import type { ListedHost } from "@kalfa/os/command";
 import { dial } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
 import {
@@ -50,7 +50,8 @@ const world = Effect.fnUntraced(function* (takes = true) {
     (old) => Effect.sync(() => process.umask(old)),
   );
   const ledger = yield* Ledger;
-  const opened = yield* Deferred.make<Effect.Success<NonNullable<PayingHost["agents"]>>>();
+  const opened = yield* Deferred.make<Effect.Success<NonNullable<ListedHost["agents"]>>>();
+  const whole = yield* Deferred.make<void>();
   const recorded: unknown[] = [];
   const offered: string[] = [];
   const host = {
@@ -63,20 +64,17 @@ const world = Effect.fnUntraced(function* (takes = true) {
             return takes;
           }),
       }),
-    turns: () => ({
+    turns: {
       own: {
         admit: () => Effect.die("not asked"),
         changed: () => Effect.die("not asked"),
         record: (report: unknown) => Effect.sync(() => void recorded.push(report)),
       },
-    }),
+    },
     agents: Deferred.await(opened),
-  } as unknown as PayingHost;
+    opened: Deferred.await(whole),
+  } as unknown as ListedHost;
   const { turns } = yield* agentsHost({ folder, project }, host, {
-    facts: {
-      current: () => Effect.die("not asked"),
-      budget: () => Effect.die("not asked"),
-    } as never,
     current: () => Effect.die("not asked"),
     mayUse: () => Effect.succeed(true),
     files: () => Effect.succeed(Option.none()),
@@ -88,14 +86,17 @@ const world = Effect.fnUntraced(function* (takes = true) {
   const ask = yield* askProject(Effect.void).pipe(
     Effect.provideServiceEffect(Socket.Socket, dial(folder, sockets.project)),
   );
-  /** Opens the project, with this process under every name. */
-  const open = (id?: typeof Process.Id.Type) =>
+  /** The project knows its agents, with this process under every name. It is not whole yet. */
+  const up = (id?: typeof Process.Id.Type) =>
     Deferred.succeed(opened, {
       services: Context.make(Process, {
         whereis: () => Effect.succeed(Option.fromUndefinedOr(id && { id, program: "agent" })),
       } as unknown as Process["Service"]),
     } as never);
-  return { ledger, turns, ask, open, recorded, offered };
+  /** Opens the whole project. */
+  const open = (id?: typeof Process.Id.Type) =>
+    Effect.andThen(up(id), Deferred.succeed(whole, undefined));
+  return { ledger, turns, ask, up, open, recorded, offered };
 });
 const layer = Memory.layer();
 const few = { arbitrary: { runs: 3 } };
@@ -161,6 +162,7 @@ it.live.prop(
       const sent = yield* Effect.forkChild(
         w.ask.send(send.input as Parameters<typeof w.ask.send>[0]),
       );
+      yield* w.up();
       yield* Effect.sleep("300 millis");
       expect(sent.pollUnsafe()).toBeUndefined();
       yield* w.open();

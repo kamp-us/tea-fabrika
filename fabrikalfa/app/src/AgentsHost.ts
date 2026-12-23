@@ -9,17 +9,17 @@ import * as Agent from "@kalfa/agents/program";
 import { Membership, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
-import type { TurnHosts } from "@kalfa/os";
-import { OpenFailed, type PayingHost } from "@kalfa/os/node";
+import type { ListedHost } from "@kalfa/os/command";
+import { OpenFailed } from "@kalfa/os/node";
 import { dial, listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Cause,
   Context,
-  Deferred,
   type Duration,
   Effect,
+  Fiber,
   Layer,
   Option,
   Redacted,
@@ -31,6 +31,7 @@ import { Socket, SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { askAgents, serveProject } from "./AgentsSocket.ts";
+import { agentTurns } from "./AgentTurns.ts";
 import { prefix, type sessionFiles } from "./SessionFiles.ts";
 import { strict } from "./TicketHistory.ts";
 
@@ -49,9 +50,8 @@ const later = (what: string) =>
 
 export const agentsHost = Effect.fnUntraced(function* (
   { folder, project }: { readonly folder: string; readonly project: ProjectId },
-  host: Pick<PayingHost, "ledger" | "turns" | "bind" | "agents">,
+  host: Pick<ListedHost, "ledger" | "turns" | "bind" | "agents" | "opened">,
   {
-    facts,
     current,
     mayUse,
     files,
@@ -60,8 +60,6 @@ export const agentsHost = Effect.fnUntraced(function* (
     failure,
     other,
   }: {
-    /** What only the tickets know of a paid turn. */
-    readonly facts: TurnHosts;
     /** Who asked for a request, and who pays. */
     readonly current: Parameters<typeof Mac.projectSide>[0]["current"];
     readonly mayUse: Parameters<typeof Mac.projectSide>[0]["mayUse"];
@@ -80,9 +78,8 @@ export const agentsHost = Effect.fnUntraced(function* (
   },
 ) {
   const { ledger, agents } = host;
-  const paid = host.turns(facts).own;
-  // Both are missing only for a project that more than one key opened.
-  if (!paid || !agents) return yield* new OpenFailed({ reason: "program" });
+  // Missing only for a project that more than one key opened.
+  if (!agents) return yield* new OpenFailed({ reason: "program" });
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, ledger),
@@ -96,18 +93,11 @@ export const agentsHost = Effect.fnUntraced(function* (
   // While the project opens it runs a cut step again and waits for it, and that step waits for the agents process. So whatever
   // that process asks to take a prompt is answered from the rows at once. No agent is up yet, so none of them starts.
   let side = yield* sideWith(Context.get(yield* Layer.build(Process.layerMemory()), Process));
-  const opened = yield* Deferred.make<void>();
-  yield* agents.pipe(
+  const running = yield* agents.pipe(
     Effect.flatMap(({ services }) => sideWith(Context.get(services, Process))),
-    Effect.flatMap((now) => {
-      side = now;
-      return Deferred.succeed(opened, undefined);
-    }),
+    Effect.tap((now) => Effect.sync(() => (side = now))),
     Effect.forkScoped,
   );
-  /** What starts or ends a turn waits for the open project. */
-  const open = <A, E>(answer: Effect.Effect<A, E>) =>
-    Effect.andThen(Deferred.await(opened), answer);
 
   const lookup = Effect.fnUntraced(function* (
     input: Parameters<Parameters<typeof serveProject>[0]["lookup"]>[0],
@@ -127,7 +117,9 @@ export const agentsHost = Effect.fnUntraced(function* (
     message,
   }: Parameters<Parameters<typeof serveProject>[0]["send"]>[0]) {
     const { delivery, reference, outcome, token, work } = receipt;
-    const summoned = yield* side.summoned({ agent: work.agent });
+    // An answer starts the agent's next step, so it waits until the whole project is open.
+    yield* host.opened;
+    const summoned = yield* (yield* Fiber.join(running)).summoned({ agent: work.agent });
     // Only an agent that is gone for good never takes its answer.
     if (Option.isNone(summoned) || summoned.value.life === "over") return false;
     const step = { _tag: outcome === "set" ? "config" : "prompt", data: { reference } };
@@ -151,10 +143,8 @@ export const agentsHost = Effect.fnUntraced(function* (
           Effect.provideService(Ledger, ledger),
           Effect.provide(Digest.layerWebCrypto),
         ),
-      admit: (ask) => open(paid.admit(ask)),
-      changed: (after) => open(paid.changed(after)),
-      record: (report) => open(paid.record(report)),
-      send: (reply) => open(send(reply)),
+      ...agentTurns(host, (cause) => cause),
+      send,
     },
     failure,
   ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.project)));
