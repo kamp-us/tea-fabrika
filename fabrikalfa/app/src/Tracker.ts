@@ -18,6 +18,7 @@ import { edits } from "./Criteria.ts";
 import { planRows, prefix as planPrefix, rowsFor, type Turned } from "./PlanRows.ts";
 import { comparePlan, PlanSource, sameBrief } from "./Plans.ts";
 import { ownerOf, reservations, writable } from "./Reservations.ts";
+import { prefix as sessionPrefix, sessionFiles } from "./SessionFiles.ts";
 import {
   type Checked,
   decide,
@@ -188,7 +189,7 @@ const session = Effect.gen(function* () {
 });
 
 /** The streams that only this installation may write. */
-const guarded = ["tracker/", "reservations/", planPrefix];
+const guarded = ["tracker/", "reservations/", planPrefix, sessionPrefix];
 
 /** One installation owns its admission and the local, synchronous write path together. */
 export function tracker() {
@@ -223,6 +224,7 @@ export function tracker() {
   };
   const { current, release, take } = reservations(append);
   const plans = planRows(append);
+  const files = sessionFiles(append);
 
   const change = Effect.fnUntraced(function* (
     run: Effect.Success<typeof session>,
@@ -683,5 +685,6 @@ export function tracker() {
     editCriterion,
     current,
     release,
+    files,
   };
 }
