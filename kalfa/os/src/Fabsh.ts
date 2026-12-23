@@ -735,6 +735,8 @@ export function fabsh(
         const actor = alias === undefined ? undefined : yield* lookup(alias);
         if (node._tag === "input" && !actor)
           return refuse("unknown-actor", node.actor.range, noJob);
+        // Only a person who may start a job here hears which programs are there and what the project has for them.
+        if (admission.rooms && node._tag === "start") yield* tree.run(read.room);
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
