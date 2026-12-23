@@ -1,6 +1,6 @@
 import type { RepositoryPath } from "@kalfa/codehost";
 import * as deliver from "@kalfa/fabrika/deliver";
-import { askers, type BranchSettings, Pack, PackRefused, QueueHosts } from "@kalfa/os";
+import { answering, type BranchSettings, Pack, PackRefused, QueueHosts } from "@kalfa/os";
 import type { QueueingHost } from "@kalfa/os/node";
 import { Tool } from "@kalfa/program";
 import { Context, type Duration, Effect, Schedule, Schema } from "effect";
@@ -41,7 +41,7 @@ export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function
   const services = Effect.fnUntraced(function* (host: QueueingHost) {
     const scope = yield* Effect.scope;
     const waiting = new Set<string>();
-    const read = askers(host.ledger, { project, place: computer }, { name, version });
+    const read = answering(host.ledger, { project, place: computer }, { name, version });
     /** Whether this question is over. False means look again later. */
     const run = Effect.fnUntraced(function* ({ id, message, seen, token }: Input) {
       const asker = yield* read(id);
@@ -49,7 +49,6 @@ export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function
         yield* Effect.logWarning("a delivery stops, its process has ended or changed");
         return true;
       }
-      if (asker._tag === "Held") return false;
       const request: Parameters<QueueingHost["bind"]> = [name, version, id, asker.message];
       // What became of a sent request is saved whoever may hear of it. For an asker who lost access nothing is sent.
       const look = yield* host

@@ -7,7 +7,9 @@ import { Arbitrary, Effect, Exit, Schema, Scope, Stream } from "effect";
 
 import { actions, job as jobOf, line as control } from "./Confirmation.test-support.ts";
 import { depth, lab, nameOf, needs, statuses } from "./ProjectStart.test-support.ts";
+import { fields, service, world } from "./RestartOffer.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { until as reached } from "./StartActs.test-support.ts";
 import { file, key, lab as startup, line, name } from "./Startup.test-support.ts";
 import { openStartup, StartupHost } from "./startup.ts";
 import { draws } from "./Tree.test-support.ts";
@@ -637,3 +639,193 @@ for (const cut of ["requested", "starting"])
     }, Effect.scoped),
     depth,
   );
+
+// Plants: take a service that waits for a member's restart for one that has ended; refuse the line of a saved start
+// that waits for it; keep a start for one provider though another one has ended.
+for (const { cut, ends, so } of [
+  {
+    cut: "requested",
+    ends: false,
+    so: "once a member approves the restart the next open goes on with the same start",
+  },
+  {
+    cut: "starting",
+    ends: false,
+    so: "once a member approves the restart the next open goes on with the same start",
+  },
+  {
+    cut: "requested",
+    ends: true,
+    so: "it says that a provider has ended once another one of it has",
+  },
+  { cut: "starting", ends: true, so: "it ends once another provider of it has ended" },
+])
+  it.effect.prop(
+    `SL10 property: a cut start whose provider ran out of restarts is kept as it was saved and its line waits and says so, also with another version of the provider here, and ${so}, cut at ${cut}`,
+    { ...draws, other: Arbitrary.schema(Schema.Boolean) },
+    Effect.fnUntraced(function* ({ other, ...draw }) {
+      const state = { hangs: false, stops: false };
+      const claimed = (ledger: Ledger["Service"]) =>
+        Effect.map(Effect.orDie(read(ledger, "os/startup")), (rows) =>
+          rows.filter(
+            ({ type, body }) =>
+              type === "refused" ||
+              (type === "requested" &&
+                (body as { record: { choice: { name: string } } }).record.choice.name === "main"),
+          ),
+        );
+      const f = yield* world(draw, {
+        asking: {
+          needs,
+          serving: [service, "peer"],
+          first: Effect.suspend(() => (state.hangs ? Effect.never : Effect.void)),
+        },
+        // The project's computer stops right after it saved the claim.
+        over: (ledger) => ({
+          ...ledger,
+          transaction: (run) =>
+            Effect.gen(function* () {
+              if (state.stops && (yield* claimed(ledger)).length > 0) return yield* Effect.never;
+              return yield* ledger.transaction(run);
+            }),
+        }),
+      });
+      const main = Effect.suspend(() => f.rowsOf("main", f.ledger));
+      const lines = [
+        "summon tracker as tracker",
+        "summon leaf as peer",
+        "summon board with { ci: @tracker, board: @peer } as main",
+        "summon leaf as last",
+      ];
+      // It comes to the file once its provider waits.
+      const near = "summon board with { ci: @tracker, board: @peer } as near";
+      const scope = yield* Effect.scope;
+      state.stops = cut === "requested";
+      state.hangs = cut === "starting";
+      yield* f.now.at.project.deploy(f.file("cut", lines)).pipe(Effect.forkIn(scope));
+      yield* reached(
+        Effect.map(
+          cut === "requested" ? claimed(f.ledger) : main,
+          (rows) => rows.at(-1)?.type === cut,
+        ),
+      );
+      state.stops = false;
+      if (cut === "requested") yield* f.reopen();
+      yield* f.exhaust;
+      const saved = yield* main;
+      const claim = yield* claimed(f.ledger);
+      expect(claim).toHaveLength(1);
+      expect(saved.map((row) => row.type)).toEqual(cut === "requested" ? [] : ["starting"]);
+      state.hangs = false;
+      const by = yield* f.another(["tracker", "board"], ["tracker"]);
+      const deploy = (request: string) =>
+        Effect.map(
+          Effect.suspend(() => f.now.at.project.deploy(f.file(request, [...lines, near]))),
+          (reports) => {
+            const said = statuses(reports);
+            expect(said.get(nameOf("last"))?.status).toMatch(/^(?:started|running)$/u);
+            return said;
+          },
+        );
+      for (const [n, changed] of [false, other, true, false].entries()) {
+        yield* f.reopen(changed ? by.installation : f.installation);
+        const said = yield* deploy("open" + n);
+        const reason = changed ? `tracker is not running: ${downs.version}` : provider;
+        const types = (yield* main).map((row) => row.type);
+        expect(types, "open " + n).toEqual(saved.map((row) => row.type));
+        expect(said.get(service)?.status).toBe("waiting");
+        for (const name of ["main", "near"])
+          expect(said.get(nameOf(name)), "open " + n).toMatchObject({ status: "pending", reason });
+        expect(yield* claimed(f.ledger), "open " + n).toEqual(claim);
+      }
+      if (ends) {
+        const [peer] = yield* f.rowsOf("peer", f.ledger);
+        const id = fields(peer!)["id"] as typeof f.root;
+        yield* f.now.at.project.stop({ name: nameOf("peer"), id });
+        yield* f.reopen();
+        const said = yield* deploy("ended");
+        expect(said.get(nameOf("main"))).toMatchObject({
+          status: cut === "requested" ? "refused" : "pending",
+          reason: provider,
+        });
+        if (cut === "starting") expect((yield* main).at(-1)?.type).toBe("released");
+        return;
+      }
+      f.state.broken = false;
+      const lives = yield* f.count("started");
+      expect((yield* f.approve(f.people.member, "yes"))._tag).toBe("done");
+      yield* f.reaches("started", lives + 1);
+      expect(yield* main).toEqual(saved);
+      for (const n of [0, 1]) {
+        yield* f.reopen();
+        const said = yield* deploy("back" + n);
+        const report = said.get(nameOf("main"));
+        expect(report?.status).toMatch(n ? /^running$/u : /^(?:started|running)$/u);
+        expect(report).not.toHaveProperty("reason");
+        const rows = yield* main;
+        expect(rows.slice(0, saved.length)).toEqual(saved);
+        const starts = rows.filter((row) => row.type === "starting");
+        expect(starts).toHaveLength(1);
+        expect(report?.actual?.id).toBe(fields(starts[0]!)["id"]);
+        expect(yield* claimed(f.ledger)).toEqual(claim);
+      }
+    }, Effect.scoped),
+    { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } },
+  );
+
+// Plants: close a start for its provider's wrong part though a step of the start itself is not here; hold it though its provider has ended.
+it.effect.prop(
+  "SL11 property: a script start whose step has another version here is kept when its provider also has a part that nobody knows, and the earlier kalfa goes on with it, but it ends when its provider has ended",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const f = yield* lab(draw, {
+      names: ["ci", "board"],
+      needs: [needs[0]],
+      serving: ["good"],
+      script: "check",
+    });
+    const by = yield* f.another(["ci", "board"], ["ci"]);
+    const lines = ["summon board as good", "summon check with { ci: @good } as main"];
+    yield* Effect.scoped(Effect.flatMap(f.open(), (p) => p.deploy(f.file("one", lines))));
+    const all = yield* f.history(f.ledger);
+    const last = all.find((row) => row.stream === "processes/main" && row.type === "starting")!;
+    const { id } = (yield* f.rowsOf("good"))[0]!.body as { id: typeof f.root };
+    for (const ends of [false, true]) {
+      let ledger = yield* f.cut(f.ledger, last.position);
+      const saved = yield* f.rowsOf("main", ledger);
+      f.state.more = true;
+      for (const n of [0, 1]) {
+        ledger = yield* f.cut(ledger, undefined, by.admitted);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* f.open([f.guest], ledger, false, by.installation);
+            const said = statuses(yield* p.deploy(f.file("new" + n, lines)));
+            const types = (yield* f.rowsOf("main", ledger)).map((row) => row.type);
+            expect(types, "open " + n).toEqual(saved.map((row) => row.type));
+            expect(said.get(nameOf("main"))).toMatchObject({
+              status: "waiting",
+              reason: "main is not running: " + downs.part,
+            });
+            if (ends && n === 1) yield* p.stop({ name: nameOf("good"), id });
+          }),
+        );
+      }
+      f.state.more = false;
+      if (ends) {
+        ledger = yield* f.cut(ledger, undefined, by.admitted);
+        yield* Effect.scoped(f.open([f.guest], ledger, false, by.installation));
+        expect((yield* f.rowsOf("main", ledger)).at(-1)?.type).toBe("released");
+        continue;
+      }
+      ledger = yield* f.cut(ledger);
+      const said = yield* Effect.scoped(
+        Effect.flatMap(f.open([f.guest], ledger), (p) => p.deploy(f.file("back", lines))),
+      );
+      expect(statuses(said).get(nameOf("main"))?.status).toMatch(/^(?:started|running)$/u);
+      const rows = yield* f.rowsOf("main", ledger);
+      expect(rows.map((row) => row.type)).toEqual(["starting", "started"]);
+      expect(rows.slice(0, 1)).toEqual(saved);
+    }
+  }, Effect.scoped),
+  depth,
+);

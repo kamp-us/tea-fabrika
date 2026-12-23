@@ -22,7 +22,7 @@ import {
 
 import { Approval } from "./AccessFile.ts";
 import { roomPath } from "./AccessSetup.ts";
-import { terminal, trust } from "./ApprovalWords.ts";
+import { restart, terminal, trust } from "./ApprovalWords.ts";
 import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
@@ -54,6 +54,7 @@ import {
 } from "./MiniMember.ts";
 import { passkeyCommand, passkeyLines, trustCommand } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
+import { restartCommand, restartLines } from "./MiniRestart.ts";
 import { bin, setUp } from "./node.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
@@ -70,6 +71,7 @@ import * as words from "./ProjectLines.ts";
 import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
+import { restartLine } from "./RestartPrompt.ts";
 import { runRoom } from "./RoomCommand.ts";
 import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
@@ -371,9 +373,11 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
   const name = (yield* history(ledger)).saved?.file.name;
   if (!name) return yield* storage();
+  const restarts = yield* restartLines(ledger, p);
   yield* listen(
     folder,
     prompts({
+      restarts: restarts.rooms,
       line: () => project,
       wakes,
       scope: yield* Effect.scope,
@@ -435,6 +439,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         prepared: p,
       });
       if (removal) return yield* say(removal.state, { say: removal.say });
+      if (yield* restarts.take(line)) return;
       // A page's code is one word too, so every other line of one word comes first.
       if (yield* passkey.take(line)) return;
       const [op, id, name, ...extra] = line.split(" ");
@@ -502,6 +507,11 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
     process.exitCode = 1;
     return;
   }
+  if (args[0] === "program" && args[1] === "restart" && personal) {
+    console.log(restart.notHere);
+    process.exitCode = 1;
+    return;
+  }
   if (args[0] === "program" && args[1] === "fabsh") return runRoom(args.slice(1), folder);
   process.umask(0o077);
   const program = Effect.gen(function* () {
@@ -524,6 +534,8 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
       line === "project serve invitation.json answer.json members.json"
     )
       return yield* serve(!!host, programs);
+    const service = restartLine(line);
+    if (service) return yield* restartCommand(service);
     if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);
     if (line === "trust" || line === "trust stop") return yield* trustCommand(!!action);
     if (command === "project" && action === "init" && host && bind && port && args.length === 5)

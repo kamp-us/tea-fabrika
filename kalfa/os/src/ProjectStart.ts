@@ -219,7 +219,8 @@ function downOf(
 /** The first program a saved start was given that is down here. One that has ended for good is no longer what is behind its name. */
 function downUnder(tx: Transaction, host: Host, saved: Book, file: Reviewed, choice: Choice) {
   for (const bound of choice.bindings) {
-    const found = isOver(tx, bound) ? undefined : downOf(tx, host, saved, file, bound.name);
+    const found =
+      fateOf(tx, bound) === "over" ? undefined : downOf(tx, host, saved, file, bound.name);
     if (found) return found;
   }
   return undefined;
@@ -236,11 +237,16 @@ const isEnded = (tx: Transaction, host: Host, saved: Book, name: Name) =>
   !saved.actual.has(name) &&
   !saved.pending.has(name) &&
   Array.from(saved.declined.values()).some((c) => c.name === name && endedByPerson(tx, host, c));
-/** Whether a process a start was given has ended for good. A new one under its name is another process. */
-const isOver = (tx: Transaction, { name, id }: Choice["bindings"][number]) => {
+/**
+ * What became of a process a start was given. One that has ended for good is over, and a new one under its name is another process. One
+ * that is away may come back: it waits for its next life, or for a member's restart once it ran out of them.
+ */
+function fateOf(tx: Transaction, { name, id }: Choice["bindings"][number]) {
   const { holder, life } = registration(tx, name);
-  return holder?.id !== id || life.closing || !!life.stopping || life.fate._tag === "gone";
-};
+  if (holder?.id !== id || life.closing || life.stopping) return "over";
+  if (life.fate._tag === "live") return "live";
+  return life.fate._tag === "gone" && !ProcessLedger.isHeld(life) ? "over" : "away";
+}
 /**
  * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
  * start needs. A process that keeps an older version or room than the installed one still counts. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
@@ -459,7 +465,12 @@ function choose(
       const answer = evidence(tx, host, claim.choice, claim.position);
       if (answer === "starting" || host.available(readOnly(tx)) !== true)
         return { _tag: "pending", name };
-      if (!allowed(tx, host, claim.choice)) return barred(tx, host, saved, reviewed, claim.choice);
+      if (!allowed(tx, host, claim.choice)) {
+        const fates = claim.choice.bindings.map((bound) => fateOf(tx, bound));
+        return fates.includes("away") && !fates.includes("over")
+          ? { _tag: "pending", name }
+          : barred(tx, host, saved, reviewed, claim.choice);
+      }
       return { dispatch: claim.choice };
     }
     const read = registration(tx, name);
@@ -648,13 +659,13 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       // What is missing may come back, and then the same start goes on.
       const over =
         !!entryOf(host, choice) &&
-        (choice.bindings.some((b) => isOver(tx, b)) ||
-          (permits(tx, host, choice) && !!unfit(host, choice)));
+        (choice.bindings.some((b) => fateOf(tx, b) === "over") ||
+          (!absence(host, choice) && permits(tx, host, choice) && !!unfit(host, choice)));
       if (!over) {
         held.add(id);
         continue;
       }
-      // Its provider never comes back. A close saved before the first ready life ends the request.
+      // Its provider never comes back, or does not fit. A close saved before the first ready life ends the request.
       const row = { type: "closing", body: { _tag: "closing", process, id } };
       Result.getOrThrow(
         tx.append(ProcessLedger.streamOf(process), EntryId.make("closing:" + id), row),
@@ -732,7 +743,11 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     const { name } = result;
     const actual = saved.actual.get(name);
     const claim = saved.pending.get(name)?.choice;
-    const ended = actual ? status(tx, host, actual) === "stopped" : isEnded(tx, host, saved, name);
+    // One that ran out of restarts does not come back by itself, so a line that uses it hears the same.
+    const ended = actual
+      ? status(tx, host, actual) === "stopped" ||
+        ProcessLedger.isHeld(registration(tx, name, actual.id).life)
+      : isEnded(tx, host, saved, name);
     const own = downOf(tx, host, saved, reviewed, name);
     if (own) return { reason: own.reason };
     if (claim && !allowed(tx, host, claim))

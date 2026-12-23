@@ -220,7 +220,11 @@ it.effect.prop(
       const f = yield* setupOwner(draw);
       const { rooms, runner } = yield* f.memory();
       const updated = roomHost(
-        { ...f.installed, versions: new Map([[f.program, version(900 + draw.word)]]) },
+        {
+          ...f.installed,
+          build: undefined,
+          versions: new Map([[f.program, version(900 + draw.word)]]),
+        },
         runner,
         f.root,
         Context.make(Ledger, f.ledger),
