@@ -416,7 +416,7 @@ for (const kind of ["a prompt", "a change of the settings"] as const) {
   it.effect.prop(
     "A20 what waited behind an ended turn waits on while its agent is down, and is refused only after a real no: " +
       kind,
-    { ...inputs, no: Schema.Literals(["the project", "the harness"]) },
+    { ...inputs, no: Schema.Literals(["the project", "the harness"]), late: Schema.Boolean },
     (draw) =>
       Effect.gen(function* () {
         const { f, reference, host } = yield* waited(draw, kind, (method, wire) => {
@@ -424,9 +424,16 @@ for (const kind of ["a prompt", "a change of the settings"] as const) {
           wire.reject(-32603);
           return true;
         });
-        f.door.up = false;
+        // It is down from the start, or goes down right before the project is asked about the reopen.
+        f.door.up = draw.late;
+        f.door.lost = ({ action }) => {
+          if (action === "reopen") f.door.up = false;
+          return undefined;
+        };
         yield* host.takeUp;
         yield* minute;
+        expect(f.door.up).toBe(false);
+        f.door.lost = undefined;
         expect(f.answers(reference)).toEqual([]);
         if (draw.no === "the project")
           f.door.people = (ask, usual) =>
