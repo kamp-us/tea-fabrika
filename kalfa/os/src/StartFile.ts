@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { type Inspection, installed, mount } from "./Pack.ts";
+import { type Inspection, installed, mount, type Unread } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -24,7 +24,7 @@ export type Entry = Selected & {
 export type Unloaded =
   | { readonly _tag: "role"; readonly role: string }
   | { readonly _tag: "borrows"; readonly operation: string }
-  | { readonly _tag: "fault"; readonly line: number; readonly problem: string }
+  | Unread
   | { readonly _tag: "calls" | "circle" | "missing"; readonly program: string }
   | { readonly _tag: "code" };
 /** Loads one script. By then every other program of the installation that can load is in `entries`. */
@@ -78,7 +78,9 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
       if (checked) {
         if (direct.length || checked.version !== version || checked.path !== path) return;
         if (checked.load) return yield* checked.load;
-        files.set(path, { path, version, room, reading: checked.detail.reading });
+        const { detail } = checked;
+        if (detail._tag === "unreadable") unloaded.set(path, detail.why);
+        else files.set(path, { path, version, room, reading: detail.reading });
         return;
       } else if (
         !path.startsWith("/packs/") &&
@@ -91,7 +93,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     });
     const loaded = Option.getOrUndefined(yield* Effect.option(load));
     if (!loaded || loaded.name !== path || loaded.version !== version) {
-      if (!files.has(path)) unloaded.set(path, { _tag: "code" });
+      if (!files.has(path) && !unloaded.has(path)) unloaded.set(path, { _tag: "code" });
       continue;
     }
     natives.set(path, loaded.program);

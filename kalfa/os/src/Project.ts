@@ -129,7 +129,9 @@ export const prepare = Effect.fn("os.project.prepare")(
     const admissions = programs.hosts.flatMap((host) => host.admissions);
     if (isRepeated(admissions.map(({ tag }) => tag.key)))
       return yield* new ProjectRefused({ reason: lines.notLoaded });
-    const packs = yield* Effect.forEach(programs.packs, ({ name, files }) => assemble(name, files));
+    const packs = yield* Effect.forEach(programs.packs, ({ name, files }) =>
+      assemble(name, files, "leave out"),
+    );
     const { config } = programs;
     const own = config
       ? [

@@ -6,7 +6,7 @@ import { Position } from "@kalfa/ledger";
 import type { Process } from "@kalfa/program";
 import { Array as Arr, Effect, Equal, Result, Schema } from "effect";
 
-import { installed, type mount } from "./Pack.ts";
+import { faultIn, installed, type mount } from "./Pack.ts";
 import { type Listing, Read } from "./Read.ts";
 import { prepareWithInterpreter } from "./Script.ts";
 import type { LoadScript, Plan, Script, Unloaded } from "./StartFile.ts";
@@ -110,8 +110,7 @@ export const scriptsOf = (
         Effect.mapError((cause): Unloaded => {
           // Only the check of the script's own text has words for its author.
           if (!("explanation" in cause)) return { _tag: "code" };
-          const line = reading.source.slice(0, cause.range.start).split("\n").length;
-          return { _tag: "fault", line, problem: cause.explanation };
+          return faultIn(reading.source, cause);
         }),
       );
       for (const use of plan.uses) {

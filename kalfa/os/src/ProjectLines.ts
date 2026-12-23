@@ -48,6 +48,8 @@ export const unloaded = (why: Unloaded): string => {
       return `Its step needs "${why.operation}" from another process. ${later}`;
     case "fault":
       return `Line ${why.line}: ${why.problem} ${mend}`;
+    case "text":
+      return `It is not UTF-8 text. ${mend}`;
     case "calls":
       return `It uses ${why.program}, which did not load. It loads once ${why.program} does.`;
     case "circle":
