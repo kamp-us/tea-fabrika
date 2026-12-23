@@ -4,6 +4,7 @@ import { matchesGlob } from "node:path";
 import { NoSession } from "@kalfa/agents";
 import { type AgentsRefused, type AgentsUnavailable } from "@kalfa/agents/ledger";
 import type { make as makeMac } from "@kalfa/agents/mac";
+import * as Agent from "@kalfa/agents/program";
 import { Setting } from "@kalfa/config";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
@@ -263,7 +264,7 @@ const saved = (tx: View, project: Checked["project"]) =>
   });
 /** What the rows say of one job. It has one builder at work, so its turns come one after the other. */
 const jobIn = (
-  { asked, ended }: Result.Result.Success<ReturnType<typeof saved>>,
+  { asked, taken, ended }: Result.Result.Success<ReturnType<typeof saved>>,
   job: typeof Process.Id.Type,
 ) => {
   const all = asked.filter((row) => row.job === job);
@@ -271,19 +272,17 @@ const jobIn = (
     const end = ended.get(row.request);
     return end ? [{ ...row, end }] : [];
   });
-  /** A refused turn is as if it never was: no prompt was sent, so its session is still unused. */
-  const ran = ends.filter(({ end }) => Row.guards.accepted(end) || end.why !== "refused");
   return {
     /** How many turns it asked for. */
     count: all.length,
-    /** How many of them ran. */
-    ran: ran.length,
+    /** How many of them the project took. Any other one never touched the session it asked for, so that one is still unused. */
+    taken: all.filter((row) => taken.has(row.request)).length,
     /** An earlier one that has no end. Nothing else may begin beside it. */
     open: all.find((row) => !ended.has(row.request)),
     /** The words on its ticket that it was last asked to work by. */
     revision: all.at(-1)?.revision,
-    /** Its last turn that ran. */
-    last: ran.at(-1),
+    /** Its last turn that ran. A refused one was sent no prompt. */
+    last: ends.findLast(({ end }) => Row.guards.accepted(end) || end.why !== "refused"),
     /** Its accepted edits, oldest first. */
     edits: ends.flatMap(({ end }) => (Row.guards.accepted(end) ? [end.edit] : [])),
   };
@@ -419,21 +418,23 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
     }, Effect.withTracerEnabled(false));
 
     /**
-     * The session of the job's last turn, when this one can go on in it: that turn was not cut off, the agent was not summoned again since, its
+     * The session of the job's last turn, when this one can go on in it: that turn was not cut off, it was this same start of this agent, its
      * home has the commit to stand on, and its connection is there or was opened again.
      */
     const sessionOf = Effect.fnUntraced(
       function* (now: Origin, { last, edits }: Job, parent: CommitId) {
         if (!last || (Row.guards.stuck(last.end) && last.end.why === "cut")) return undefined;
-        const { job } = (yield* builders.origin(last.reference)).work;
-        const origin = { ...now, work: { ...now.work, job } };
-        // Another start of the agent has no files under this name.
+        const before = yield* builders.origin(last.reference);
+        const origin = { ...now, work: { ...now.work, job: before.work.job } };
+        /** Two builders of one job can each have a session with the same job in its name, so a home goes by its whole name. */
+        const isHere = (other: Origin) => Agent.key(other) === Agent.key(origin);
+        if (!isHere(before)) return undefined;
         const session = Option.getOrUndefined(yield* files.of(origin));
         if (!session) return undefined;
         const edit = edits.at(-1);
         const hasIt =
           session.commit === parent ||
-          (edit && lastOf(edit) === parent && (yield* builders.origin(edit.turn)).work.job === job);
+          (edit && lastOf(edit) === parent && isHere(yield* builders.origin(edit.turn)));
         return hasIt && (yield* builders.resume(last.reference))
           ? { origin, commit: session.commit }
           : undefined;
@@ -474,9 +475,10 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         const edit = ask._tag === "fix" ? before.edits.at(-1) : undefined;
         // One commit for the outermost job, so each edit of it stands on the same one.
         const parent = edit ? lastOf(edit) : yield* files.pin(yield* desk.jobOf(bound), target);
-        // A fresh session's name holds its commit too: a write and a fix that start together ask for the same place with other files.
+        // One that the project took may have left its session closed, so its place is not given again. The name holds the
+        // commit too: a write and a fix that start together ask for the same place with other files.
         const { work } = origin;
-        const name = before.ran === 0 ? work.job : [work.job, before.ran + 1, parent].join("/");
+        const name = before.taken === 0 ? work.job : [work.job, before.taken + 1, parent].join("/");
         const session = (yield* sessionOf(origin, before, parent)) ?? {
           origin: { ...origin, work: { ...work, job: name } },
           commit: parent,
