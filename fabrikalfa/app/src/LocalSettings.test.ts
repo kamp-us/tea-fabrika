@@ -7,7 +7,17 @@ import * as Ref from "@kalfa/git/Ref";
 import { Path as File } from "@kalfa/git/Tree";
 import { HumanId } from "@kalfa/identity";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
+import {
+  Arbitrary,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
 
 import { checkHosts, readRows } from "./LocalSettings.ts";
 import {
@@ -21,10 +31,10 @@ import {
   rule,
 } from "./QueueProcess.test-support.ts";
 
-const disk = (text: string) =>
+const disk = (text: string, home = "") =>
   Layer.merge(
     FileSystem.layerNoop({
-      readFileString: (path) => Effect.succeed(path === "/p/.kalfa/kalfa.toml" ? text : ""),
+      readFileString: (path) => Effect.succeed(path === "/p/.kalfa/kalfa.toml" ? text : home),
     }),
     Path.layer,
   );
@@ -280,6 +290,52 @@ it.effect.prop(
       expect(yield* faultOf(textOf())).toBeUndefined();
     }),
   { arbitrary: { runs: runsFor({ fast: 60, full: 200 }) } },
+);
+
+// Plants: drop the files mark, then the file-only mark.
+it.effect.prop(
+  "R1: a person's own file or a variable that names the accounts stops the start, whether the project's file has them or not",
+  { has: pick([true, false]), from: pick(["home", "variable"]), id: between(1, 99) },
+  ({ has, from, id }) =>
+    Effect.gen(function* () {
+      const project = { id, name: "other" };
+      const people = [12, 14].map((each) => ({
+        id: each,
+        name: "eve",
+        member: `human:eve${each}`,
+      }));
+      const home = [
+        "[codehost.accounts]",
+        `project = { id = ${id}, name = "other" }`,
+        `people = [${people.map((each) => `{ id = ${each.id}, name = "eve", member = "${each.member}" }`).join(", ")}]`,
+      ].join("\n");
+      const env = {
+        HOME: "/home",
+        ...(from === "variable"
+          ? { KALFA_CODEHOST_ACCOUNTS: JSON.stringify({ project, people }) }
+          : {}),
+      };
+      const exit = yield* Effect.exit(
+        readRows("/p").pipe(
+          Effect.provide(
+            Layer.merge(
+              disk(textOf(has ? {} : { accounts: [] }), from === "home" ? home : ""),
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
+            ),
+          ),
+        ),
+      );
+      const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+      expect(error?._tag).toBe("SettingsError");
+      expect(error?.message).toContain("codehost.accounts");
+      // The place it was found, or a project file that lacks the table would pass for a refusal of this one.
+      expect(error?.message).toContain(
+        from === "home" ? "~/.kalfa/kalfa.toml" : "KALFA_CODEHOST_ACCOUNTS",
+      );
+      // Refused for where it is, never for how its value is written.
+      if (from === "variable") expect(error).toMatchObject({ reason: "scope" });
+    }),
+  { arbitrary: { runs: runsFor({ fast: 40, full: 200 }) } },
 );
 
 /** The people a drawn table starts from, and the ids nobody in any table has. */

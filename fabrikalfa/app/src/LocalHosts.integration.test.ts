@@ -31,6 +31,13 @@ import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.te
 import type { Place } from "./LocalHosts.ts";
 import { select } from "./Verdict.ts";
 
+/** The build host's file, opened by the law itself. */
+const fileOf = ({ builds }: Place) =>
+  Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(builds, { timeout: 5_000 })),
+    (db) => Effect.sync(() => db.close()),
+  ).pipe(Effect.map(Sqlite.fromNodeSqlite));
+
 /** Builds a commit and answers its checks once none is pending, through the project's own hosts. */
 const checked = Effect.fnUntraced(function* (commit: CommitId, id: string) {
   const builds = yield* BuildHost.BuildHost;
@@ -127,15 +134,15 @@ it.live.each(["before", "after"] as const)(
     ),
 );
 
-// Plants: a fixed account in place of the file's, for both processes and then for the project alone.
+// Plants: a fixed account in place of the file's, for both processes and then for the project alone; a fixed name for the build host.
 it.live(
-  "R1: a change is opened, and its merge commit written, by the account that the project's file lists",
+  "R1: a change is opened, its merge commit written and a build canceled by the account that the project's file lists",
   () =>
     law(
       Effect.gen(function* () {
-        const { base, push, child, ready, bare } = yield* scene;
+        const { base, push, child, ready, bare, place } = yield* scene;
         const commit = push("work/one", "one");
-        yield* child("builds");
+        const running = yield* child("builds");
         yield* child("queue");
         const hosts = yield* ready;
         yield* checked(commit, "one").pipe(Effect.provideContext(hosts));
@@ -149,6 +156,22 @@ it.live(
           (head) => head !== base,
         );
         expect(bare("log", "-1", "--format=%an", "main")).toBe("robot");
+
+        // With the build host down, the build cannot end before it is canceled.
+        yield* running.kill();
+        const builds = Context.get(hosts, BuildHost.BuildHost);
+        const work = Build.buildFor(Build.RequestId.make("stopped"));
+        yield* builds.start(work, commit, jobs);
+        const { after } = yield* history({ database: yield* fileOf(place) });
+        const state = Effect.map(
+          after(0),
+          (all) => all.findLast(({ request }) => request.build === work)?.state,
+        );
+        const waiting = yield* until("the build", state, Predicate.isNotUndefined);
+        yield* builds.cancel(waiting!);
+        yield* child("builds");
+        const canceled = yield* until("the cancel", state, Predicate.isTagged("HostCanceled"));
+        expect(canceled).toMatchObject({ account: "robot" });
       }),
     ),
 );
@@ -429,12 +452,7 @@ const once = (word: string, commits: ReadonlyArray<CommitId>) =>
 
 /** Asks a build host for builds over its file alone, with no queue process and no project. */
 const asking = Effect.fnUntraced(function* (place: Place) {
-  const database = Sqlite.fromNodeSqlite(
-    yield* Effect.acquireRelease(
-      Effect.sync(() => new DatabaseSync(place.builds, { timeout: 5_000 })),
-      (db) => Effect.sync(() => db.close()),
-    ),
-  );
+  const database = yield* fileOf(place);
   const context = yield* Layer.build(
     localBuilds({ database, poll: Duration.millis(20) }).pipe(
       Layer.provide(Layer.mock(Repository, {})),
