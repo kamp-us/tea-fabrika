@@ -82,6 +82,8 @@ export const MentionTurn = Schema.Literals([
   "working",
   /** An earlier message of the same talk is not finished. */
   "queued",
+  /** Nothing holds it but an earlier message, and nobody is there to run it. */
+  "away",
   /** The budget holds it. */
   "held",
   /** It never started, so it cost nothing. */

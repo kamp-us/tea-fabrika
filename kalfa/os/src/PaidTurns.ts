@@ -74,6 +74,8 @@ export interface TurnHosts {
     project: ProjectId,
     room: string,
   ) => Result.Result<number | undefined, unknown>;
+  /** Whether nobody is there to run a turn now. It is asked at each look and never saved. Without it nobody is said to be away. */
+  readonly away?: () => boolean;
 }
 export interface Scope {
   readonly project: ProjectId;
@@ -585,12 +587,12 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
           return "working";
         }
         const { answer: now } = yield* look(tx, prefix, scope, sources, all, turn);
-        if (now._tag === "yes") return undefined;
+        if (now._tag === "yes") return hosts.away?.() ? "away" : undefined;
         if (now._tag === "no") return now.why === "removed" ? "removed" : "unstarted";
         switch (now.why) {
           case "running":
           case "unknown":
-            return "queued";
+            return hosts.away?.() ? "away" : "queued";
           case "unset":
           case "spent":
           case "currency":
