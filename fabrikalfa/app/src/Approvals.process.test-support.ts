@@ -10,12 +10,14 @@ import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import { HumanId } from "@kalfa/identity";
+import * as Membership from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
@@ -28,6 +30,7 @@ import {
   project,
   publicationsOf,
   put,
+  read,
   type Target,
 } from "./CI.test-support.ts";
 import { Place } from "./LocalHosts.ts";
@@ -219,7 +222,13 @@ export const openProject = Effect.fnUntraced(function* (
         Effect.provideService(SendDoor, door),
       );
   });
-  return { rows, here, laptop, deliver: deliverer };
+  /** Every row of the project that says who is a member, which rooms and grants there are, and who may do what. */
+  const rights = Effect.all(
+    [Tree.stream, "os/access", Permissions.STREAM, Membership.STREAM].map((stream) =>
+      read(held, stream),
+    ),
+  );
+  return { rows, rights, here, laptop, deliver: deliverer };
 });
 
 if (import.meta.main) {

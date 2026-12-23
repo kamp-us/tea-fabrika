@@ -65,14 +65,19 @@ const setup = Effect.fnUntraced(function* (as: "ada" | "bea" | null = "ada") {
       ({ checks }) => checks.length === 2 && checks.every(({ state }) => state === "Passed"),
     );
   });
-  /** Every review the host's file holds, through a connection that can only read. */
-  const reviews = () => {
+  /** Every row of every table in the host's file, through a connection that can only read. */
+  const rows = () => {
     const file = new DatabaseSync(s.place.changes, { readOnly: true });
-    const rows = file.prepare("SELECT * FROM reviews").all();
+    const tables = file.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+    const all = tables.map(({ name }) => [
+      String(name),
+      file.prepare(`SELECT * FROM "${String(name)}"`).all(),
+    ]);
     file.close();
-    return rows;
+    return Object.fromEntries(all) as Record<string, readonly unknown[]>;
   };
-  return { ...s, commit, open, built, reviews };
+  const reviews = () => rows()["reviews"]!;
+  return { ...s, commit, open, built, rows, reviews };
 });
 type App = Effect.Success<ReturnType<typeof openProject>>;
 /** The rows that start with this, once the room shows them. */
@@ -153,6 +158,69 @@ it.live(
       }).pipe(Effect.provide(Digest.layerWebCrypto)),
     ),
   120_000,
+);
+
+// Plants: answer `approved` when no open change ends at the commit; save a review request for a refused yes; let `--commit` be left out.
+it.live(
+  "A4, A6 whole: where no change was ever opened, a listed person's lines are refused in true words, save nothing and give nobody a right",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* setup();
+        // The commit is there and pushed. Only the change is missing.
+        const commit = s.commit("work/tea", { "tea.md": "tea\n" });
+        const app = yield* openProject(s.root, s.place);
+        const type = yield* app.laptop;
+        const before = { host: s.rows(), rights: yield* app.rights };
+        // A line without its commit starts nothing. The project's own prompt says why. A laptop is told only that the project refused it.
+        for (const line of ["approve", "approve --yes"]) {
+          expect(yield* type("approve", line), line).toMatchObject({ _tag: "refused" });
+          expect(yield* app.here("approve", line), line).toMatchObject({
+            _tag: "refused",
+            fault: { explanation: "Supply the required arguments." },
+          });
+        }
+        expect(yield* app.rows).toEqual([]);
+        expect(before.host.changes).toEqual([]);
+        const none = "failed to approve: no open change has this commit as its newest";
+        for (const [i, line] of [
+          `approve --commit ${commit} --yes`,
+          `approve --commit ${commit}`,
+        ].entries()) {
+          expect(yield* type("approve", line), line).toMatchObject(accepted);
+          yield* shows(app, none, i + 1);
+        }
+        expect({ host: s.rows(), rights: yield* app.rights }).toEqual(before);
+
+        // The change comes later, and none of those lines counts for it.
+        yield* s.open("work/tea");
+        yield* type("approve", `approve --commit ${commit}`);
+        yield* shows(app, "not approved yet");
+        expect(s.reviews()).toEqual([]);
+        expect(yield* app.rights).toEqual(before.rights);
+      }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    ),
+  120_000,
+);
+
+it.live(
+  "A4 whole: a project whose local host nobody ever wrote to does not open, says what to start, and holds nothing that a later yes could rest on",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const s = yield* scene;
+        const refusal = yield* Effect.flip(Effect.scoped(openProject(s.root, s.place)));
+        expect(refusal).toMatchObject({
+          message:
+            "There is no merge rule for main yet. Start the build host, then start the queue process.",
+        });
+        const file = new DatabaseSync(s.place.changes, { readOnly: true });
+        const tables = file.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+        for (const { name } of tables)
+          expect(file.prepare(`SELECT * FROM "${String(name)}"`).all(), String(name)).toEqual([]);
+        file.close();
+      }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    ),
 );
 
 const lines = (label: string) => Array.from({ length: 30 }, (_, i) => `${label} ${i}`);

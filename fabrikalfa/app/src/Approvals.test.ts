@@ -471,6 +471,25 @@ it.live.prop(
   { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) }, timeout: 120_000 },
 );
 
+// Plant: answer `approved` when no open change ends at the commit.
+it.live(
+  "A4: on a host that was never written to, a look and a yes find no change and leave no row",
+  () =>
+    Effect.gen(function* () {
+      const s = yield* hostScene;
+      const before = yield* s.kept;
+      const { ask } = asking(reviewHost({ repository, ci: patterns }, s.git, s), () => "ada");
+      for (const commit of [s.root, s.root.slice(0, 7)])
+        expect(yield* ask(crypto.randomUUID(), { commit })).toEqual(refused("none"));
+      const id = crypto.randomUUID();
+      // The same line's job asks again as the same request, and is told the same.
+      for (const _ of [1, 2])
+        expect(yield* ask(id, { commit: s.root, yes: true })).toEqual(refused("none"));
+      expect(yield* s.reviews.saved(id)).toEqual(Option.none());
+      expect(yield* s.kept).toBe(before);
+    }).pipe(asOnce),
+);
+
 const down = new Errors.HostUnavailable({});
 const lost = new Errors.WriteMayHaveApplied({});
 /** What goes wrong at one try: nothing, before the write, after it, or in the project that must say who asks. */
