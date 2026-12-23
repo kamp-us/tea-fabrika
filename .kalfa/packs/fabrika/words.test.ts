@@ -745,7 +745,8 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
-  // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  // Their reasons are a closed list, so no `why` of theirs can hold a free text. A commit holds none either, by law P1 in `work/Edit.test.ts`.
+  // Only a secret that is itself 40 lowercase hex digits still fits there, and W4 keeps that one out of a line.
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
