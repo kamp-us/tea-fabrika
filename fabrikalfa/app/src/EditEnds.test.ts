@@ -4,10 +4,13 @@ import { NodeCrypto } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
+import { CommitId } from "@kalfa/git/CommitId";
 import type { TurnRefused } from "@kalfa/os";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { recorded } from "./Authors.ts";
+import { repository } from "./Changes.test-support.ts";
 import { args, building, good, type Hitch, type Left } from "./Edits.test-support.ts";
 import { buildersOf } from "./Edits.ts";
 import { asked, world } from "./Reviews.test-support.ts";
@@ -55,6 +58,8 @@ const refusals: Record<Exclude<TurnRefused["reason"], "unavailable">, Way> = {
 };
 /** Only after its turn was taken: what git, the turn or the rules say. */
 const late = (taken: Ways) => ({ alone: "never", asked: "never", taken }) as const;
+/** Only the program says it, and it asks the project for nothing then. */
+const unsaved = { alone: "never", asked: "never", taken: "never" } as const;
 /** Before its turn, and never after. */
 const early = (alone: Ways) => ({ alone, asked: "never", taken: "never" }) as const;
 
@@ -83,6 +88,7 @@ const STUCK: Record<typeof edit.Why.Type, Record<Place, Ways | "never">> = {
   no_planner_brief: early(unread("planner")),
   no_builder_brief: early(unread("builder")),
   no_reviewer_brief: early(unread("reviewer")),
+  nothing: unsaved,
   cut: late({ "a stuck turn": ends({ how: "stuck" }) }),
   stopped: late({
     "a turn out of words": ends({ how: "ended", reason: "max_tokens" }),
@@ -141,7 +147,7 @@ const starting = Effect.gen(function* () {
   const plain = { ...on.script };
   /** One request of a job in a life of its own. */
   const ask = Effect.fnUntraced(function* (
-    kind: "write" | "check",
+    kind: "write" | "fix" | "check",
     id: string,
     { step }: Job,
     ticket: number,
@@ -277,5 +283,91 @@ it.effect.each(
       expect(yield* tagsOf("w1")).toEqual(["asked", "taken", "accepted"]);
       expect(yield* tagsOf("c1")).toEqual(why ? [] : ["verified"]);
       yield* beside(job, ticket, [treesOf(answer)]);
+    }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
+);
+
+/** One turn of a job: whose it is, and whether it leaves a file over, so that its commits stay behind without an edit. */
+const TURNS = [
+  { by: "here", ends: "accepted" },
+  { by: "here", ends: "stuck" },
+  { by: "another", ends: "accepted" },
+  { by: "another", ends: "stuck" },
+] as const;
+const lines = TURNS.flatMap((one) =>
+  TURNS.flatMap((two) => TURNS.map((three) => [one, two, three] as const)),
+).map((turns) => ({
+  turns,
+  what: turns.map(({ by, ends }) => `${by === "here" ? "one" : "the other"} ${ends}`).join(", "),
+}));
+/** A new commit, which may be the first of a job. */
+const numbered = (n: number) => ({ message: `${n}\n`, changes: { [`src/${n}.test.ts`]: "red" } });
+// The commits of an earlier, stuck turn are in the home of its own builder. Another builder gets a home of its own, so it never takes them over.
+it.effect.each(lines)(
+  "V6 each commit of a job's line is made by whoever's turn left it, also in a change of another ticket: $what",
+  ({ turns }) =>
+    Effect.gen(function* () {
+      const { on, ask, job: jobOf, dataOf } = yield* starting;
+      const job = yield* jobOf(20, 1);
+      let n = 0;
+      /** The maker of each commit of the last accepted edit, and of those left behind in the home of the last turn. */
+      let line: readonly string[] = [];
+      let behind = { of: "", count: 0 };
+      let trees: readonly string[] = [];
+      const builders: { agent: string; ticket: number; trees: readonly string[] }[] = [];
+      for (const [at, { by, ends: how }] of turns.entries()) {
+        const id = by === "here" ? agent.id : "another";
+        const left = behind.of === id ? behind.count : 0;
+        // A first edit has two commits in all. A fix that is accepted leaves two of its own.
+        const adds = how === "stuck" ? 1 : line.length ? 2 : 2 - left;
+        Object.assign(on.script, {
+          builder: by,
+          left: {
+            from: "here",
+            commits: Array.from({ length: adds }, () => numbered(++n)),
+            files: how === "stuck" ? { "src/over.ts": "" } : {},
+          } satisfies Left,
+        });
+        const answer = yield* inTime(
+          at === 0
+            ? ask("write", "t0", job, 1, dataOf(1))
+            : ask("fix", "t" + at, job, 1, { notes: "Fix it." }),
+        );
+        if (how === "stuck") {
+          expect(answer).toMatchObject({ _tag: "stuck" });
+          behind = { of: id, count: left + 1 };
+          builders.push({ agent: id, ticket: 1, trees: [] });
+          continue;
+        }
+        trees = treesOf(answer);
+        const own = left + adds;
+        line = [...line, ...Array.from({ length: own }, () => id)];
+        expect(trees).toHaveLength(line.length);
+        behind = { of: id, count: 0 };
+        builders.push({ agent: id, ticket: 1, trees: trees.slice(-own) });
+      }
+      const read = <A, E>(rows: (tx: Parameters<typeof buildersOf>[0]) => Result.Result<A, E>) =>
+        Effect.flatMap(
+          on.ledger.transaction((tx) => ({ found: rows(tx) })),
+          ({ found }) => Effect.fromResult(found),
+        );
+      expect(yield* read((tx) => buildersOf(tx, project))).toEqual(builders);
+
+      const target = CommitId.make(on.base);
+      const about = { project, repository, branch: "work/2", ticket: 2, commit: target, target };
+      const madeBy = (held: readonly string[]) =>
+        read((tx) =>
+          recorded(
+            tx,
+            about,
+            held.map((tree) => ({ id: target, tree })),
+          ),
+        );
+      for (const [at, maker] of line.entries())
+        expect(yield* madeBy([trees[at]!])).toEqual({
+          _tag: "known",
+          agents: new Set([maker]),
+          outside: 0,
+        });
+      expect(yield* madeBy(trees)).toEqual({ _tag: "known", agents: new Set(line), outside: 0 });
     }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
 );
