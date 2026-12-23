@@ -81,6 +81,7 @@ const written = ({
     ["package.json", packageJson("programs", "1.0.0", sideEffects ? {} : { sideEffects: false })],
     ["data.json", '{"value":1}'],
     ["plain.js", "globalThis.plain = 1;"],
+    ["style.css", "a { color: red }"],
     ["common.cjs", "exports.common = () => 1;"],
   ]);
   const names: Array<ReadonlyArray<string>> = [];
@@ -114,7 +115,8 @@ const written = ({
       uses.push("data");
     } else if (extra < 9) lines.push('import * as plain from "./plain.js";');
     else if (extra < 12) lines.push('import "./plain.js";');
-    else if (extra < 18) {
+    else if (extra < 15) lines.push('import "./style.css";');
+    else if (extra < 20) {
       lines.push('import { common } from "./common.cjs";');
       uses.push("common");
     }
@@ -235,16 +237,17 @@ const neighbors: ReadonlyArray<{
     second: asks("extra", "forward.ts"),
   },
   {
-    // Alone, the export table of the first gains `lazy.ts` as an entry it did not ask about, and refuses it.
-    kind: "forwards a file that the first loads with import()",
+    // Alone, the export table of the first gains `lazy.ts` as an entry it did not ask about, and refuses it. The second
+    // does ask about that file, so a table for both would let the first through.
+    kind: "leaves open a file that the first loads with import()",
     files: {
       "common.ts": common,
       "forward.ts": 'export { load } from "./load.ts";',
       "load.ts": 'export const load = () => import("./lazy.ts");',
-      "lazy.ts": forward,
+      "lazy.ts": 'import "./common.ts";',
     },
     first: asks("load", "forward.ts"),
-    second: asks("value", "lazy.ts"),
+    second: 'import "FOLDER/lazy.ts";' + entry("1", "2"),
     refused: true,
   },
   {
@@ -252,6 +255,37 @@ const neighbors: ReadonlyArray<{
     files: { "data.json": '{"value":1}' },
     first: 'import data from "FOLDER/data.json";' + entry("1", "() => data"),
     second: 'import data from "FOLDER/data.json" with { type: "json" };' + entry("1", "() => data"),
+  },
+  {
+    kind: "imports the JSON file it discards in the other form",
+    files: {
+      "data.json": '{"value":1}',
+      "common.ts": 'import data from "./data.json"; export const spare = data;' + common,
+      "forward.ts": forward,
+    },
+    first: asks("value", "forward.ts"),
+    second: 'import data from "FOLDER/data.json" with { type: "json" };' + entry("1", "() => data"),
+  },
+  {
+    kind: "imports a style sheet, as it does",
+    files: {
+      "common.ts": 'import "./style.css";' + common,
+      "forward.ts": forward,
+      "style.css": '@import "./colors.css"; a { color: red }',
+      "colors.css": "b { color: blue }",
+    },
+    first: asks("value", "forward.ts"),
+    second: 'import "FOLDER/colors.css";' + entry("1", "2"),
+  },
+  {
+    kind: "reaches files by a pattern, as it does",
+    files: {
+      "common.ts": common + 'export const load = (name) => import("./parts/" + name + ".ts");',
+      "parts/one.ts": "export const one = 1;",
+    },
+    first: asks("value", "common.ts"),
+    second: asks("load", "common.ts"),
+    refused: true,
   },
   {
     kind: "needs a join of star exports",

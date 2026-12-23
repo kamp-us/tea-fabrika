@@ -602,10 +602,12 @@ it("scenario: a mini build looks at its packs again, and refuses one whose helpe
       '{"name":"pack","version":"1.0.0","type":"module"}',
     );
     await writeFile(join(pack, "helper.ts"), "export const spare = 1;\n");
-    await writeFile(
-      join(pack, "ci.fab.ts"),
-      'import "./helper.ts";\nexport const declaration = 1;\nexport const implementation = 2;\n',
-    );
+    // Two programs, as one alone never shares a run of the compiler.
+    for (const program of ["ci", "review"])
+      await writeFile(
+        join(pack, program + ".fab.ts"),
+        'import "./helper.ts";\nexport const declaration = 1;\nexport const implementation = 2;\n',
+      );
     const child = spawn(
       process.execPath,
       ["--import", join(temp, "grow.mjs"), "src/build-mini.ts", install, "--pack", pack],
