@@ -118,6 +118,9 @@ switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : 
       "never",
       "--security-opt",
       "seccomp=unconfined",
+      // What Apple's machine of 256M allows, about. Docker's own number is another on each computer, and may be none.
+      "--ulimit",
+      "nproc=1500:1500",
       ...args
         .slice(1)
         .map((arg, at) =>

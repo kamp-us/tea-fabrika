@@ -653,46 +653,61 @@ const FULL = `$| = 1; my ($then) = @ARGV; $SIG{TERM} = "IGNORE" if $then eq "ign
   while (defined(my $child = fork)) { if (!$child) { close STDOUT; close STDERR; sleep 1000; exit } }
   print $!{EAGAIN} ? "full\\n" : "$!\\n"; open my $file, ">", "/tmp/full"; print $file "full\\n"; close $file;
   exit $then if $then =~ /\\d/; sleep 1000 while 1`;
-law("K4 a job that used up its limit is still looked at, stopped and saved", () =>
-  Effect.gen(function* () {
-    const [drawn] = yield* draw({ code: Code, one: Few, two: Few, three: Few }, 1);
-    const { code, one, two, three } = drawn!;
-    // One after the other, since in Docker they would use up each other's limit.
-    for (const [processes, then, end] of [
-      [one, String(code), exited(code)],
-      [two, "wait", signaled("SIGTERM")],
-      [three, "ignore", signaled("SIGKILL")],
-    ] as const)
-      yield* run(
-        Effect.gen(function* () {
-          const { name, look, stop, run: begin } = yield* keep(nothing, { processes });
-          const command = ["/usr/bin/perl", "-MErrno", "-e", FULL, then] as const;
-          yield* begin(Job.make({ command, bytes: 100 }));
-          yield* Effect.gen(function* () {
-            while ((yield* as(0, name, "/usr/bin/cat", "/tmp/full")).out === "")
-              yield* Effect.sleep("50 millis");
-          }).pipe(Effect.timeout("20 seconds"));
-          if (end._tag === "Signaled") {
-            expect(told(yield* look), then).toBe("Running");
-            yield* stop;
-          }
-          expect(told(yield* settled(look)), then).toEqual({ ...end, log: "full\n" });
-        }),
-      );
-  }),
-);
+/** One law for each, since in Docker they would use up each other's limit. */
+const FULL_ENDS = {
+  "ends by itself": "exits",
+  "is stopped": "wait",
+  "is stopped and does not listen": "ignore",
+} as const;
+for (const [kind, what] of Object.entries(FULL_ENDS))
+  law(`K4 a job that used up its limit and ${kind} is looked at, and its end is saved`, () =>
+    run(
+      Effect.gen(function* () {
+        const [drawn] = yield* draw({ code: Code, processes: Few }, 1);
+        const { code, processes } = drawn!;
+        const { name, look, stop, run: begin } = yield* keep(nothing, { processes });
+        const then = what === "exits" ? String(code) : what;
+        const command = ["/usr/bin/perl", "-MErrno", "-e", FULL, then] as const;
+        yield* begin(Job.make({ command, bytes: 100 }));
+        yield* Effect.gen(function* () {
+          while ((yield* as(0, name, "/usr/bin/cat", "/tmp/full")).out === "")
+            yield* Effect.sleep("50 millis");
+        }).pipe(Effect.timeout("20 seconds"));
+        if (what !== "exits") {
+          expect(told(yield* look)).toBe("Running");
+          yield* stop;
+        }
+        const end =
+          what === "exits" ? exited(code) : signaled(what === "wait" ? "SIGTERM" : "SIGKILL");
+        expect(told(yield* settled(look))).toEqual({ ...end, log: "full\n" });
+      }),
+    ),
+  );
 
 quick(
-  "K4 vector: more processes than the machine itself allows are refused, in words that say so",
+  "K4 more processes than the machine itself allows start nothing, and the refusal says so",
   () =>
     run(
       Effect.gen(function* () {
-        const { containers, spec } = yield* place({ processes: 2 ** 22 });
-        const refused = yield* Effect.flip(containers.keep(spec, nothing));
-        expect(refused).toMatchObject({
-          reason: "failed",
-          detail: expect.stringContaining("prlimit"),
-        });
+        const TooMany = Schema.Int.check(Schema.isBetween({ minimum: 10_000, maximum: 2 ** 22 }));
+        const [drawn] = yield* draw({ code: Code, opened: TooMany, begun: TooMany }, 1);
+        const { code, opened, begun } = drawn!;
+        const says = { reason: "failed", detail: expect.stringContaining("prlimit") };
+        const { containers, spec } = yield* place();
+        const other = { ...spec, processes: opened };
+        expect(yield* Effect.flip(containers.keep(other, nothing))).toMatchObject(says);
+
+        // A job may bring a number that no `open` has seen. It never began, so that is no end of its own.
+        const { start } = yield* containers.keep(spec, nothing);
+        const job = Job.make({ command: bash(`${COUNT}; exit ${code}`), bytes: 100 });
+        const wrong = containers.kept({ ...spec, processes: begun }, start);
+        expect(yield* Effect.flip(wrong.run(job))).toMatchObject(says);
+        const right = containers.kept(spec, start);
+        expect(told(yield* right.look)).toBe("Idle");
+        // Nor did it use up the start.
+        yield* right.run(job);
+        expect(told(yield* settled(right.look))).toEqual({ ...exited(code), log: "" });
+        expect(yield* file(spec.name, "/session/count")).toBe("ran\n");
       }),
     ),
 );
