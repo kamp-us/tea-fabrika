@@ -282,13 +282,13 @@ function reach(on: Machines, start: Place) {
 
 type NoVersion = { readonly _tag: "noVersion"; readonly step: string; readonly line: string };
 /** Why nobody can give this answer yet. `hidden` says no more than that, to a program too. */
-export type Block =
+type Block =
   | NoVersion
   | { readonly _tag: "hidden" }
   | { readonly _tag: "noPayer"; readonly line: string }
   | { readonly _tag: "undescribed"; readonly step: string; readonly input: string };
 /** Why a line was not taken as an answer. A program reads the tag, and a person reads what `say` makes of it. */
-export type Refusal =
+type Refusal =
   | NoVersion
   /** The sender may not use the job, and hears no more than that. */
   | { readonly _tag: "denied" }
