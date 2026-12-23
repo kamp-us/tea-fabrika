@@ -200,6 +200,38 @@ it.effect(
   180_000,
 );
 
+// Law V8 of ticket 4730. Plant: wait for each earlier check that this life was not handed.
+it.effect(
+  "V8 a fix after the project closed and opened again is checked and pushed, though this life never heard of the check before it",
+  () =>
+    law(
+      Effect.fnUntraced(function* (f) {
+        const job = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const life = yield* f.open;
+            yield* f.files(life);
+            const job = yield* f.start(life);
+            yield* f.told(life, job, 1);
+            yield* rests;
+            return job;
+          }),
+        );
+        const life = yield* f.open;
+        yield* typed(f, life, "fix-41");
+        yield* f.told(life, job, 2);
+        const { commits } = yield* f.branch(life, job);
+        expect(commits.map(({ text }) => text)).toEqual(["one", "two", "three"]);
+        expect(yield* life.told(job)).toEqual(
+          commits.slice(-2).map(({ commit }) => pushed(commit)),
+        );
+      }),
+      pack,
+      "fits",
+      [first, again("three")],
+    ),
+  120_000,
+);
+
 const blocked: readonly {
   readonly what: string;
   readonly planned: BuildChange.Planned;

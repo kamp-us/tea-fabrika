@@ -2357,6 +2357,64 @@ it.effect.each(DEAD)(
     }).pipe(Effect.scoped),
 );
 
+/** What an edit is told that no job made. */
+const foreign = (edit: Edit): Edit => ({ ...edit, job: "another" });
+// Law V6. Plants: wait for each earlier check that this life was not handed; wait for none of them.
+it.effect.each([
+  { what: "yes", no: false },
+  { what: "no", no: true },
+])(
+  "V6 a check that was answered $what in an earlier life holds nobody back, and one that is still open does",
+  ({ no }) =>
+    Effect.gen(function* () {
+      const { world, at, edits } = yield* fixes(4);
+      const [one, two, three, four] = edits;
+      const said = no ? failed("other") : { _tag: "verified" };
+      expect(yield* at.check("c1", no ? foreign(one!) : one!)).toMatchObject(said);
+      yield* at.restart;
+      expect(yield* at.check("c2", two!)).toMatchObject({ _tag: "verified" });
+      yield* at.restart;
+      // This life gets no look, and leaves one check open.
+      world.hitches.push(...often("container", 1));
+      yield* at.startCheck("c3", three!);
+      for (let n = 0; n < 50; n++) yield* Effect.yieldNow;
+      yield* at.restart;
+      world.hitches.length = 0;
+      const before = yield* checked(world);
+      const last = yield* at.startCheck("c4", four!);
+      yield* settle;
+      expect(yield* checked(world)).toEqual(before);
+      const open = yield* at.startCheck("c3", three!);
+      expect(yield* at.end(open)).toMatchObject({ _tag: "verified" });
+      expect(yield* at.end(last)).toMatchObject({ _tag: "verified" });
+      expect(yield* checked(world)).toEqual([...before, three!.request, four!.request]);
+    }).pipe(Effect.scoped),
+);
+
+// Law V7. Plant: take a check as over once its outcome is saved or told to nobody.
+it.effect.each([
+  { what: "yes", no: false },
+  { what: "no", no: true },
+])(
+  "V7 a check that came to a $what, and stopped before it was answered, is worked out again, and the next one goes on after it",
+  ({ no }) =>
+    Effect.gen(function* () {
+      const { world, at, edits } = yield* fixes(2);
+      const first = no ? foreign(edits[0]!) : edits[0]!;
+      world.script.asker = "Lost";
+      yield* at.startCheck("c1", first);
+      yield* settle;
+      expect(world.answers.map(({ id }) => id)).not.toContain("c1");
+      yield* at.restart;
+      world.script.asker = "Live";
+      const next = yield* at.startCheck("c2", edits[1]!);
+      yield* settle;
+      const again = yield* at.startCheck("c1", first);
+      expect(yield* at.end(again)).toMatchObject(no ? failed("other") : { _tag: "verified" });
+      expect(yield* at.end(next)).toMatchObject({ _tag: "verified" });
+    }).pipe(Effect.scoped),
+);
+
 // Plants: leave out the look at the number of rows; leave the commit out of a fresh session's name; save the prompt of a fix that waits.
 it.effect(
   "F5 two fixes that start together, also with the same notes, are two turns and two edits, and the later one stands on the earlier one's commit",

@@ -703,12 +703,10 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             ? Asker.Held()
             : Asker[script.asker]({ message });
         }),
-      /** Each check with no answer that its process may still hear, in the order they were asked, in whatever order a life is handed them. */
+      /** Each check of a process that is there, answered or not, as the project lists them: in the order they were asked, in whatever order a life is handed them. */
       waiting: Effect.sync(() =>
         [...messages].flatMap(([id, message]) =>
-          (message as { readonly _tag: string })._tag === "check" &&
-          !script.ended.has(id) &&
-          !answers.some((other) => other.id === id)
+          (message as { readonly _tag: string })._tag === "check" && !script.ended.has(id)
             ? [{ id: Program.DeliveryId.make(id), recipient: steps.get(id)! }]
             : [],
         ),
