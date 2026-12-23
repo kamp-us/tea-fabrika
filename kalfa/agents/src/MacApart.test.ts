@@ -289,3 +289,34 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it.effect.prop(
+  "A18 the host's own check of a tool call is asked under the turn that runs, whatever another turn's step does meanwhile",
+  { ...inputs, again: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* apart(draw);
+      const under: string[] = [];
+      yield* f.life(undefined, {
+        open: (origin) => {
+          const input = f.callbacks.open(origin);
+          const check = () => Effect.sync(() => under.push(origin.reference!) > 0);
+          return { ...input, caller: { ...input.caller, check } };
+        },
+      });
+      const first = yield* f.send();
+      yield* minute;
+      const before = f.job.wires.length;
+      f.harness.prompt = () => {};
+      const second = yield* f.send();
+      yield* reach("the second prompt", () => f.job.wires.length > before);
+      // The first turn's step takes its answer once more, as after a restart.
+      const taken = f.calls.find((call) => call.reference === first && call._tag === "consume")!;
+      if (draw.again) yield* f.provider.call(taken);
+      yield* f.clients.at(-1)!.callTool({ name: "note", arguments: { data: { line: draw.text } } });
+      expect(under.map((one) => (one === second ? "the second" : "another"))).toEqual([
+        "the second",
+      ]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
