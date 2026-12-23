@@ -11,6 +11,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Schema,
@@ -187,6 +188,8 @@ export const lab = Effect.fnUntraced(function* (
   ]);
   const f = yield* fixture(draw, [shared.program]);
   for (const change of pack.changes) yield* f.change(change);
+  // The guest may use the pack's room, so what they send there is theirs to send.
+  yield* f.grant("packs", "user", f.them);
   const tree = yield* f.browser();
   const installation = yield* prepareStartup({
     packs: [pack],
@@ -214,10 +217,9 @@ export const lab = Effect.fnUntraced(function* (
   /** Opens the project with these rows, on a host that may die. The scope is the host's life. */
   const open = Effect.fnUntraced(function* (
     rows: readonly unknown[],
-    crash?: Crash,
+    host: Effect.Success<ReturnType<typeof mortal>>,
     opener: Arrays.NonEmptyReadonlyArray<Sender> = [f.guest],
   ) {
-    const host = yield* mortal(ledger, crash);
     const raw = Context.make(Ledger, host.ledger);
     const { runner } = yield* stamped(raw, opener);
     const place = { place: f.computer, project: f.project };
@@ -305,7 +307,7 @@ export const lab = Effect.fnUntraced(function* (
         id: "stop" + target.id,
         caller: { name: "root", pid: Process.Pid.make("caller") },
       });
-    return { ...startup, p, as, stop, host, starts: given!.starts };
+    return { ...startup, p, as, stop, starts: given!.starts };
   });
   type Open = Effect.Success<ReturnType<typeof open>>;
 
@@ -342,28 +344,27 @@ export const lab = Effect.fnUntraced(function* (
     crash?: Crash,
   ) {
     const scope = yield* Scope.make();
-    // The host is made inside `open`, so the crash is told out here too.
-    const died = yield* Deferred.make<void>();
-    const closing: Array<Deferred.Deferred<void>> = [];
+    const host = yield* mortal(ledger, crash);
     const work = Effect.gen(function* () {
-      const p = yield* open(rows, crash);
-      closing.push(p.host.closed);
-      yield* Effect.forkScoped(
-        Effect.andThen(Deferred.await(p.host.died), Deferred.succeed(died, undefined)),
-      );
+      const p = yield* open(rows, host);
       const value = yield* use(p);
-      yield* settle(Deferred.isDone(died));
+      yield* settle(Deferred.isDone(host.died));
       return value;
     });
+    // Nobody waits for a dead host: not for the work it hangs in, and not for its processes to stop in order. It can save nothing more.
+    const running = yield* Effect.forkDetach(work.pipe(Scope.provide(scope)));
     const exit = yield* Effect.exit(
-      Effect.raceFirst(Effect.asSome(work), Effect.as(Deferred.await(died), Option.none<A>())).pipe(
-        Scope.provide(scope),
+      Effect.raceFirst(
+        Effect.asSome(Fiber.join(running)),
+        Effect.as(Deferred.await(host.died), Option.none<A>()),
       ),
     );
-    for (const closed of closing) yield* Deferred.succeed(closed, undefined);
-    yield* Scope.close(scope, Exit.void);
+    yield* Deferred.succeed(host.closed, undefined);
+    const died = yield* Deferred.isDone(host.died);
+    const close = Effect.andThen(Fiber.interrupt(running), Scope.close(scope, Exit.void));
+    yield* died ? Effect.forkDetach(close) : close;
     const value = yield* exit;
-    return { died: yield* Deferred.isDone(died), value };
+    return { died, value };
   });
   const file = (request: string, lines: readonly string[]) => ({
     request: EntryId.make(request),
