@@ -226,23 +226,33 @@ it.effect.prop(
   depth,
 );
 
+/** A source and two steps that hear it. `end` says that the room is done and used each id of its inbox once. */
+const heard = Effect.fnUntraced(function* (draw: Parameters<typeof world>[0]) {
+  const f = yield* world(draw);
+  const t = track(f);
+  const a = [yield* f.step("box", "a"), "a"] as const;
+  const b = [yield* f.step("box", "b"), "b"] as const;
+  const c = [yield* f.step("box", "c"), "c"] as const;
+  const end = Effect.gen(function* () {
+    yield* t.drain();
+    const inbox = yield* read(f.ledger, InboxLedger.streamOf((yield* f.flow).name));
+    expect(new Set(inbox.map((row) => row.id)).size).toBe(inbox.length);
+  });
+  return { f, t, a, b, c, end };
+});
+
 it.effect.prop(
-  "L4 a room stopped at any place answers a line once and sends each event once",
+  "L4 a room stopped at any place of taking a line in answers it once, with its own start",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw);
-      const t = track(f);
-      const cases = reach("line", "check", "row", "choice", "send", "busy source");
-      const a = [yield* f.step("box", "a"), "a"] as const;
-      const targets = [
-        [yield* f.step("box", "b"), "b"],
-        [yield* f.step("box", "c"), "c"],
-      ] as const;
+      const { f, t, a, b, c, end } = yield* heard(draw);
+      const cases = reach("line", "check", "row");
+      const { id } = yield* f.flow;
       const spots = ["line", "check", "row"] as const;
       const turn = draw.word % 3;
       for (const spot of [...spots.slice(turn), ...spots.slice(0, turn)]) {
-        const to = targets[spot === "check" ? 1 : 0];
+        const to = spot === "check" ? c : b;
         const input = spot === "row" ? "note" : "check";
         const line = yield* f.pause(flowSaves);
         const text =
@@ -263,7 +273,23 @@ it.effect.prop(
         t.line("ada", a[0], "said", to[0], input, reply.position);
         cases.hit(spot);
       }
-      yield* t.drain();
+      yield* end;
+      expect((yield* f.flow).id).toBe(id);
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L4 a room stopped at any place of sending an event on sends it once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, t, a, b, c, end } = yield* heard(draw);
+      const cases = reach("choice", "send");
+      yield* t.wire("ada", a, b);
+      yield* t.wire("ada", a, c);
+      yield* t.wire("ada", a, b, "note");
       const { id } = yield* f.flow;
       for (const [spot, place] of [
         ["choice", "os/handoffs"],
@@ -278,10 +304,25 @@ it.effect.prop(
         yield* t.drain();
         cases.hit(spot);
       }
-      expect(id).toBe((yield* f.flow).id);
-      // The source speaks inside every read of the check, and says its last word there.
+      yield* end;
+      expect((yield* f.flow).id).toBe(id);
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L4 a source that speaks inside every read of the check, and says its last word there, is connected and heard",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, t, a, b, c, end } = yield* heard(draw);
+      yield* t.wire("ada", a, b);
+      yield* t.wire("ada", a, c);
+      // A record of three lines is read in two pages, so the check has a fourth read to speak in.
+      yield* t.wire("ada", a, b, "note");
       const line = yield* f.pause(flowSaves);
-      const reply = yield* f.type("ada", `@a: done -> @b.check`);
+      const reply = yield* f.type("ada", "@a: done -> @b.check");
       if (reply._tag !== "accepted") return yield* Effect.die(new Error("not accepted"));
       yield* line.reached;
       let gate = yield* f.pause(flowReads);
@@ -297,12 +338,8 @@ it.effect.prop(
       yield* gate.release;
       const { send } = yield* f.mail(reply.position);
       expect((yield* f.answered(send)).result).toMatchObject({ _tag: "connected" });
-      t.line("ada", a[0], "done", targets[0][0], "check", reply.position);
-      cases.hit("busy source");
-      yield* t.drain();
-      const inbox = yield* read(f.ledger, InboxLedger.streamOf((yield* f.flow).name));
-      expect(new Set(inbox.map((row) => row.id)).size).toBe(inbox.length);
-      cases.all();
+      t.line("ada", a[0], "done", b[0], "check", reply.position);
+      yield* end;
     }).pipe(Effect.scoped),
   depth,
 );

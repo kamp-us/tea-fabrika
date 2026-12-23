@@ -50,7 +50,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* world(draw);
       const t = track(f);
-      const cases = reach("earlier results", "later results", "a second review", "both at once");
+      const cases = reach("earlier results", "later results", "a second review");
       const { a, b, c } = yield* steps(f, ["a", "b", "c"]);
       yield* f.wire("ada", "@a: said -> @b.review");
       yield* f.wire("noor", "@c: said -> @b.check");
@@ -96,12 +96,25 @@ it.effect.prop(
       );
       expect(got(f, b).slice(-3)).toEqual(["check " + last, "review " + alone, "review " + twice]);
       cases.hit("a second review");
-      // One event that both reviews and informs sends the second at once.
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L11 an event that both informs and asks for a review informs at once, and its review goes out after that",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const { a, b } = yield* steps(f, ["a", "b"]);
       yield* f.wire("ada", "@a: failed -> @b.review");
       yield* f.wire("ada", "@a: failed -> @b.check");
       yield* t.say("noor", a, "fail");
-      const word = "c" + serial++;
+      const word = "c0";
       yield* f.look();
+      expect(yield* f.sends).toHaveLength(1);
       yield* f.until(
         "the word that needs no review",
         Effect.sync(() => got(f, b).includes("check " + word) || undefined),
@@ -112,8 +125,6 @@ it.effect.prop(
         "its review",
         Effect.sync(() => got(f, b).at(-1) === "review " + word || undefined),
       );
-      cases.hit("both at once");
-      cases.all();
     }).pipe(Effect.scoped),
   depth,
 );
@@ -276,22 +287,22 @@ it.effect.prop(
   { ...depth, timeout: 240_000 },
 );
 
-it.effect.prop(
-  "L13 a send that waited is refused once when somebody behind it lost use since the event, also after a new grant",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(draw);
-      const t = track(f);
-      const cases = reach("sender", "contributor", "send", "review", "nobody lost it");
-      const { a, b, d } = yield* steps(f, ["a", "b", "d"]);
-      const regain = draw.word % 2 === 0;
-      const refusals = Effect.map(f.sends, (rows) =>
-        rows.flatMap(({ to, decision }) => (decision._tag === "accepted" ? [] : [to.id])),
-      );
-      const broken = Effect.andThen(f.lose, regain ? f.regain : Effect.void);
-      const refused: string[] = [];
-      for (const kind of ["send", "review"] as const) {
+for (const kind of ["send", "review"] as const)
+  it.effect.prop(
+    `L13 a ${kind} that waited is refused once when somebody behind it lost use since the event, also after a new grant`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw);
+        const t = track(f);
+        const cases = reach("sender", "contributor", "nobody lost it");
+        const { a, b, d } = yield* steps(f, ["a", "b", "d"]);
+        const regain = draw.word % 2 === 0;
+        const refusals = Effect.map(f.sends, (rows) =>
+          rows.flatMap(({ to, decision }) => (decision._tag === "accepted" ? [] : [to.id])),
+        );
+        const broken = Effect.andThen(f.lose, regain ? f.regain : Effect.void);
+        const refused: string[] = [];
         const review = kind === "review";
         const input = review ? "review" : "check";
         const turns = draw.order ? (["ada", "noor"] as const) : (["noor", "ada"] as const);
@@ -324,7 +335,6 @@ it.effect.prop(
           expect(got(f, b)).toHaveLength(before + 1);
           cases.hit("nobody lost it");
           cases.hit(who === "ada" ? "sender" : "contributor");
-          cases.hit(kind);
           if (!regain) yield* f.regain;
           // A grant changes nothing for what was refused. The refusal is saved once.
           yield* f.look();
@@ -332,12 +342,11 @@ it.effect.prop(
           yield* f.remove(wired.number);
           yield* f.remove(safe.number);
         }
-      }
-      expect(yield* refusals).toEqual(refused);
-      cases.all();
-    }).pipe(Effect.scoped),
-  depth,
-);
+        expect(yield* refusals).toEqual(refused);
+        cases.all();
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 it.effect.prop(
   "L14 a source that cannot be read refuses the line within a bound, saves no connection, and the room goes on",
