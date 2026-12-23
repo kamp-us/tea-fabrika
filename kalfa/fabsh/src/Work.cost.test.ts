@@ -246,18 +246,21 @@ it.each<[string, Draw]>([
 
 const width = Arbitrary.map(integer(0, 4), (n) => [0, 1, 7, 60, 400][n]!);
 const kinds = Object.keys(lines) as [Kind, ...Kind[]];
-for (const by of ["native", "script"] as const) {
+// Both laws draw the same cases, and each checks those of its own kind. So together they check every case once.
+for (const kind of ["native", "script"] as const) {
   it.prop(
-    `the work of a check grows with the steps it counts, whatever its file says, with a ${by} program`,
+    `the work of a check grows with the steps it counts, whatever its file says, with a ${kind} program`,
     [
       Arbitrary.all([width, width, width, width, integer(0, 20), width]),
+      from("native", "script"),
       from("heard", "alone"),
       Arbitrary.array(Arbitrary.all([from(...kinds), integer(1, 400)]), {
         minLength: 1,
         maxLength: 4,
       }),
     ],
-    ([[args, inputs, events, fields, needs, actions], first, parts]) =>
+    ([[args, inputs, events, fields, needs, actions], by, first, parts]) => {
+      if (by !== kind) return;
       drawn({
         widths: {
           args,
@@ -270,8 +273,9 @@ for (const by of ["native", "script"] as const) {
         alone: first === "alone",
         behind: by === "script" && events > 0 && fields > 0,
         parts: parts.map(([kind, count]) => ({ kind, count })),
-      }),
-    { arbitrary: { runs: runsFor({ fast: 20, full: 125 }) } },
+      });
+    },
+    { arbitrary: { runs: runsFor({ fast: 40, full: 250 }) } },
   );
 }
 
