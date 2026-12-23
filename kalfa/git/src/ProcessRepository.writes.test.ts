@@ -794,13 +794,14 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: 119120 } },
 );
 
-// What git 2.39 prints on each merge that is given a graft file, whatever `advice.graftFileDeprecated` says, before anything else.
+// What git 2.39 prints on each merge that is given a graft file, whatever `advice.graftFileDeprecated` says, before anything else. The empty
+// `${""}` keeps a space off the end of a line, which this repository's `clean` job refuses.
 const GRAFT_HINT = `hint: Support for <GIT_DIR>/info/grafts is deprecated
 hint: and will be removed in a future Git version.
-hint: 
+hint: ${""}
 hint: Please use "git replace --convert-graft-file"
 hint: to convert the grafts into replace refs.
-hint: 
+hint: ${""}
 hint: Turn this message off by running
 hint: "git config advice.graftFileDeprecated false"
 `;
