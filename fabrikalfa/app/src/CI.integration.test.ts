@@ -1160,6 +1160,65 @@ const answersOf = (
 const about = (answers: Effect.Success<ReturnType<typeof answersOf>>, commit: string) =>
   answers.filter(({ data }) => Schema.is(Schema.Struct({ commit: Schema.Literal(commit) }))(data));
 
+// Plants: leave the note out of the line; write the line at each look; keep the last note once it is gone.
+it.effect.prop(
+  "O2 the line of a waiting answer says why its build does not go on, in the build host's words, and once for each change",
+  inputs,
+  ({ commit }) => {
+    const lines: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      if (!Array.isArray(message) || message[0] !== "CI answer waits") return;
+      const { state, say } = message[1] as Record<string, unknown>;
+      lines.push([state, say]);
+    });
+    return Effect.gen(function* () {
+      const f = yield* scene(commit, quick);
+      const app = yield* f.openProject();
+      const a = yield* app.begin();
+      expect((yield* a.send("check", commit, "check"))._tag).toBe("accepted");
+      const build = yield* f.nextStart;
+      const [job] = jobs;
+      const refused = (reason: string) => ({ _tag: "NotStarted", job, reason });
+      const pending = { _tag: "Pending" };
+      const expected: unknown[] = [];
+      for (const [note, say] of [
+        [undefined, undefined],
+        [
+          refused("missing"),
+          `${job} has not started. The container tool did not start. Check that it is installed. It is tried again by itself.`,
+        ],
+        [
+          refused("image"),
+          `${job} has not started. The image in ci.local.image is not on this computer, or it is another one. Build it as the README says. It is tried again by itself.`,
+        ],
+        [undefined, undefined],
+        [
+          { _tag: "ResultLost", job },
+          `The result of ${job} is lost: its container stopped before the result was read. It is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build ${build}`,
+        ],
+      ] as const) {
+        f.db.run(
+          "UPDATE builds SET evidence=CASE WHEN ?1 IS NULL THEN json_remove(evidence, '$.note') ELSE json_set(evidence, '$.note', json(?1)) END WHERE id=?2",
+          [note ? JSON.stringify(note) : null, build],
+        );
+        expected.push([pending, say]);
+        yield* Effect.sleep(quick).pipe(
+          Effect.repeat({ until: () => lines.length >= expected.length }),
+          Effect.timeoutOption("10 seconds"),
+        );
+        yield* Effect.sleep(Duration.times(quick, 8));
+        expect(lines).toEqual(expected);
+      }
+      expect(yield* app.events(a.target)).toEqual([]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeServices.layer, Logger.layer([logger])]),
+      TestClock.withLive,
+    );
+  },
+  depth,
+);
+
 const passing = Trial.platform({
   host: { poll: quick },
   job: () => ({ status: Effect.succeed(Trial.exited(0)) }),

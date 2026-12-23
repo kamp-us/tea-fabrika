@@ -93,8 +93,27 @@ const commandsJson = Schema.fromJsonString(Commands);
 const encodeCommands = Schema.encodeSync(commandsJson);
 const decodeCommands = Schema.decodeUnknownSync(commandsJson, { onExcessProperty: "error" });
 
-export const failure = (reason: string) =>
-  Effect.andThen(Effect.annotateCurrentSpan("error.type", reason), Effect.fail(new HostError()));
+/** What a cancel did. A refused one wrote nothing. */
+export type Canceled =
+  /** No host had taken the build, so it is over now. */
+  | { readonly _tag: "Done" }
+  /** The host that has it ends it, once nothing of its job can run. */
+  | { readonly _tag: "Asked" }
+  /** The build is not there, is over, was canceled, or was asked to end before. */
+  | {
+      readonly _tag: "Refused";
+      readonly because: "unknown" | "ended" | "canceled" | "asked";
+    };
+const no = (because: Extract<Canceled, { _tag: "Refused" }>["because"]): Canceled => ({
+  _tag: "Refused",
+  because,
+});
+
+export const failure = (reason: string, taken = false) =>
+  Effect.andThen(
+    Effect.annotateCurrentSpan("error.type", reason),
+    Effect.fail(new HostError(taken ? { taken } : {})),
+  );
 
 // SQLite's own numbers for a fault that passes: busy, locked, I/O, disk full, cannot open and protocol.
 const PASSING = new Set([5, 6, 10, 13, 14, 15]);
@@ -174,10 +193,20 @@ export const open = Effect.fn("ci.local.open")(function* (
     held
       ? `The build host waits: another process holds its file ${String(run("PRAGMA database_list", [])[0]?.["file"])}. It goes on by itself once the file is free.`
       : `The build host hit an error and will try again: ${words}.`;
+  // SQLite keeps this number for the file's user: how many times a host took the file. The last one to take it is the host.
+  const turns = () => position(run("PRAGMA user_version", [])[0]?.["user_version"]);
+  let turn: number | undefined;
+  const isTaken = () => {
+    try {
+      return turn !== undefined && turn !== turns();
+    } catch {
+      return false;
+    }
+  };
   const again = wait ? patient(wait, line) : <A>(once: Attempt<A>) => once;
   const settle = <A>(once: Attempt<A>) =>
     again(once).pipe(
-      Effect.catch(() => failure("StorageFailed")),
+      Effect.catch(() => failure("StorageFailed", isTaken())),
       Effect.withSpan("ci.local.store"),
     );
   const sql = <A>(body: () => A) => settle(attempt(body));
@@ -260,9 +289,6 @@ export const open = Effect.fn("ci.local.open")(function* (
     );
     if (notify) tell(data);
   };
-  // SQLite keeps this number for the file's user: how many times a host took the file. The last one to take it is the host.
-  const turns = () => position(run("PRAGMA user_version", [])[0]?.["user_version"]);
-  let turn: number | undefined;
   const checkTurn = () => {
     if (turn !== undefined && turn !== turns()) throw new HostError();
   };
@@ -355,17 +381,21 @@ export const open = Effect.fn("ci.local.open")(function* (
       }),
     // The first ask stands whole: a later one neither replaces its account nor fills in a missing one.
     cancel: (id: BuildId, account?: string) =>
-      write((at) => {
+      write((at): Canceled => {
         const row = find(id);
-        if (!row || row.canceling || !Predicate.isTagged(row.data.state, "HostRunning")) return;
+        if (!row) return no("unknown");
+        if (!Predicate.isTagged(row.data.state, "HostRunning"))
+          return no(Predicate.isTagged(row.data.state, "HostCanceled") ? "canceled" : "ended");
+        if (row.canceling) return no("asked");
         const data = account ? { ...row.data, cancelAccount: account } : row.data;
         if (row.claimed) {
           save(data, at, false);
           run("UPDATE builds SET canceling=1 WHERE id=?", [id]);
-        } else {
-          run("UPDATE builds SET claimed=1 WHERE id=?", [id]);
-          cancelNow(data, at);
+          return { _tag: "Asked" };
         }
+        run("UPDATE builds SET claimed=1 WHERE id=?", [id]);
+        cancelNow(data, at);
+        return { _tag: "Done" };
       }),
     canceling: (request: Request) => sql(() => active(request).canceling),
     beforeJob: (request: Request) =>
