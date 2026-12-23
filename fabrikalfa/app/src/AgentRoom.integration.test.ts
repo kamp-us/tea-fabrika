@@ -96,7 +96,8 @@ it.live(
         inputs: {
           summon: ({ name }) =>
             Effect.contextWith((context: Context.Context<never>) => {
-              bare = [...context.mapUnsafe.keys()];
+              // An agent asks inside a tool use, where the runtime adds the key of that use.
+              bare = [...context.mapUnsafe.keys(), "@kalfa/program/UseKey"];
               return inStep(name);
             }),
         },

@@ -35,6 +35,7 @@ import { withoutTree } from "./Given.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
+import { ownerOf } from "./JobOwner.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
@@ -52,7 +53,7 @@ import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { requestOf, ScriptHost } from "./Send.ts";
+import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
 import type { StartupHost } from "./Start.ts";
 import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
@@ -250,6 +251,24 @@ const payments =
     };
   };
 
+const jobs =
+  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+  (request: Request) => {
+    const scope = { project: computer.project, computer: computer.place, root };
+    const lost = (cause: unknown) =>
+      Schema.is(SendFailed)(cause)
+        ? cause
+        : new SendFailed({ reason: "unavailable", cause: Redacted.make(cause) });
+    return requesterOf(runner, computer, request).pipe(
+      Effect.flatMap((step) => runner.transaction((tx) => ownerOf(tx, scope, step))),
+      Effect.map(({ job }) => job),
+      Effect.mapError(lost),
+      Effect.catchDefect((cause) => Effect.fail(lost(cause))),
+      // A person's room and process belong in the project's rows, not in a trace.
+      Effect.withTracerEnabled(false),
+    );
+  };
+
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
   /** A summoned worker must write through the project's stamped process ledger
@@ -297,6 +316,8 @@ export interface PayingHost extends QueueingHost {
    * them checks the room first.
    */
   readonly turns: ReturnType<typeof payments>;
+  /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
+  readonly jobOf: ReturnType<typeof jobs>;
 }
 type Services<P extends Programs, R> = (
   host: PayingHost,
@@ -552,6 +573,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     publish: publisher(runner, computer),
     queue: queuer(runner, computer, limited.messageBytes),
     turns: payments(runner, computer, root),
+    jobOf: jobs(runner, computer, root),
     messageBytes: limited.messageBytes,
     ...(applied
       ? { access: { repository: applied.repository, relationships: applied.relationships } }
