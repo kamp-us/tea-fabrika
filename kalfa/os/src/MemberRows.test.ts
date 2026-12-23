@@ -200,6 +200,11 @@ it.effect.prop(
           "the other's start": [...others.slice(0, index), row, ...end],
           "the other's end": [...start, ...others.slice(index)],
         };
+        // What a row says of itself must hold, whatever `read` answers: no field it does not know, its change's own type, and its change's own id.
+        for (const what of ["type", "id", "an extra field"] as const) {
+          if (what === "type" && cases.type[index]!.type === row.type) continue;
+          expect(fold(cold, cases[what])[index]!.answer, `${row.type}, ${what}`).not.toBe("ok");
+        }
         const take = remember(1024);
         for (const good of [rows, others])
           expect(fold(take, good), "the first read").toEqual(fold(cold, good));
