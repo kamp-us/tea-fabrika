@@ -488,7 +488,8 @@ describe("R2 again, a gap that costs more than one read may spend", () => {
         limits: { ...plenty, mostPoints: 3 },
       });
       const { to } = Option.getOrThrow(snapshotOf(some.file).ahead);
-      expect(millis(to)).toBe(START + 4 * DAY - HOUR);
+      // Three days, each less the hour that is read twice.
+      expect(millis(to)).toBe(START + 4 * DAY - 3 * HOUR);
 
       // Nine days after the last whole read, and six after what was read ahead: it goes on from there.
       const on = yield* reads(of, START + 10 * DAY, { saved: Option.some(some.file), from: START });

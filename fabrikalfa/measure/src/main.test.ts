@@ -305,6 +305,8 @@ describe("C1, the command", () => {
       );
       expect(future.err).toContain("not the whole window");
       expect(future.err).not.toContain("--refresh");
+      const again = yield* ask(NOW + DAY + 60_000, "--from", "2026-12-12", "--to", "2027-01-01");
+      expect(again.err).not.toContain("--refresh");
       mine.state.answer = "no network";
       const failed = yield* ask(
         NOW + 2 * DAY,
