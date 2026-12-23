@@ -144,7 +144,7 @@ describe("local host: one review for one request", () => {
     "R1 (A3) whatever adds, retries, other requests, dismissals, pushes and ends come in whatever order, one or two at once, a change's reviews are what each saved request asked for the first time: a retry succeeds and adds nothing also after a dismissal, a push or the end; another ask under a saved request is refused; an account's same answer again saves its request alone; a new request on an ended change is ChangeRequestEnded, also when it ends as the host looks; a refused ask saves nothing; and each saved request reads what it asked",
     {
       scene: changeScene,
-      steps: Arbitrary.array(step, { minLength: 12, maxLength: 24 }),
+      steps: Arbitrary.array(step, { minLength: 32, maxLength: 48 }),
     },
     ({ scene, steps }) =>
       Effect.gen(function* () {
@@ -166,7 +166,7 @@ describe("local host: one review for one request", () => {
           );
           // The model: every request the host must have saved, by name, with the patch sets there were then.
           const asks = new Map<string, Ask & { readonly sets: number }>();
-          const takenBack = new Set<string>();
+          const takenBack = new Map<string, Review.Review>();
           let n = 0;
 
           const person = (who: number, { renamed = false, kind = true } = {}) =>
@@ -285,7 +285,7 @@ describe("local host: one review for one request", () => {
             const label = `${index + 1}, ${drawn.kind}`;
             const change = opened[drawn.change] ?? expect.fail("two changes");
             const { id } = change;
-            const reviewer = person(drawn.who, drawn);
+            const reviewer = person(drawn.who, { renamed: drawn.renamed });
             const pick = <A>(from: ReadonlyArray<A>) => from[drawn.at % from.length];
             const fresh = (review: Review.Review): Ask => ({
               request: `ask ${++n}`,
@@ -307,8 +307,9 @@ describe("local host: one review for one request", () => {
                 break;
               }
               case "add again": {
-                // Their newest answer once more, the account renamed or its kind known since.
-                const newest = newestOf(id, reviewer);
+                // Their newest answer once more, or the one they took back, the account renamed or its kind known since.
+                const newest =
+                  newestOf(id, reviewer) ?? takenBack.get(`${id.number} ${reviewer.id}`);
 
                 if (newest !== undefined) {
                   const ask = fresh(answer(newest._tag, reviewer, newest.commit));
@@ -413,7 +414,10 @@ describe("local host: one review for one request", () => {
 
                 if (change.live && theirs.length > 0) {
                   change.given = change.given.filter((each) => each.reviewer.id !== reviewer.id);
-                  takenBack.add(`${id.number} ${reviewer.id}`);
+                  takenBack.set(
+                    `${id.number} ${reviewer.id}`,
+                    theirs.at(-1) ?? expect.fail("one is there"),
+                  );
                 }
 
                 break;
@@ -436,7 +440,7 @@ describe("local host: one review for one request", () => {
               }
               case "end": {
                 // The first half of a run keeps both changes live, so the other steps have some to work on.
-                if (index * 2 >= steps.length) {
+                if (change.live && index * 2 >= steps.length) {
                   yield* end(id, drawn.at);
                 }
 

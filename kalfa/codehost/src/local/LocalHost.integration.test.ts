@@ -1057,8 +1057,16 @@ it.live(
       for (const [index, race] of races.entries()) {
         const [left, right] = [`race-${index}-one`, `race-${index}-two`];
         const both = [
-          yield* start(left, rounds.map(race.one), "no"),
-          yield* start(right, rounds.map(race.two), "no"),
+          yield* start(
+            left,
+            rounds.map((n) => race.one(n)),
+            "no",
+          ),
+          yield* start(
+            right,
+            rounds.map((n) => race.two(n)),
+            "no",
+          ),
         ];
 
         while (![left, right].every((name) => existsSync(`${at.root}/ready-${name}`))) {
