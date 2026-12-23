@@ -45,7 +45,8 @@ const check = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
 const tick = TestClock.adjust(poll);
 const RETRY = Duration.seconds(30);
 const FILE = "file:recovery?mode=memory&cache=shared";
-const status = pick([exited(0), exited(1), exited(137), signal]);
+const killed: typeof signal = { _tag: "Signaled", signal: "SIGKILL" };
+const status = pick([exited(0), exited(1), exited(137), signal, killed]);
 const NAMES = ["check", "constructor", "LiNt", "test.3"].map(toJob);
 
 const draw = {
@@ -73,6 +74,9 @@ const scene = Effect.fnUntraced(function* ({ id, pool, endings }: Drawn) {
   const saved = (of = build) =>
     Effect.map(builds.read(new Start({ build: of, commit, jobs })), Option.getOrThrow);
   const endingOf = (job: JobName) => Arr.getUnsafe(endings, jobs.indexOf(job));
+  /** What the file still knows of a job's place. It has to be nothing once the build is over. */
+  const launches = (of = build) =>
+    db.run("SELECT job FROM launches WHERE build=?", [of]).map((row) => row["job"]);
   return {
     db,
     build,
@@ -81,15 +85,16 @@ const scene = Effect.fnUntraced(function* ({ id, pool, endings }: Drawn) {
     jobs,
     saved,
     endingOf,
+    launches,
     ending: ({ job }: { readonly job: JobName }) => ended(endingOf(job), "printed by " + job),
     ask: (of: BuildId = build) => project.start(of, commit, jobs),
     cancel: Effect.flatMap(saved(), ({ state }) => project.cancel(state)),
-    serve: (runner: Local.JobRunner["Service"], database = db) =>
+    serve: (runner: Local.JobRunner["Service"], database = db, known = NAMES) =>
       killable(
         Local.serve({
           database,
           poll,
-          commands: new Map(NAMES.map((job) => [job, [job] as const])),
+          commands: new Map(known.map((job) => [job, [job] as const])),
           logBytes: 1024,
           logWait: Duration.seconds(1),
           retry: RETRY,
@@ -99,10 +104,10 @@ const scene = Effect.fnUntraced(function* ({ id, pool, endings }: Drawn) {
 });
 type World = ReturnType<typeof memoryRunner>;
 /** Long enough for four jobs, each of which ends as soon as it runs. */
-const settle = (world: World) =>
+const settle = (world: World, but?: JobName) =>
   Effect.repeat(
     Effect.andThen(
-      Effect.sync(() => world.finish()),
+      Effect.sync(() => world.finish(but)),
       tick,
     ),
     { times: 12 },
@@ -186,13 +191,23 @@ for (const { at, sees, saved: started = false, ran = false, ended: kept = false 
             );
             const state = over ? "HostEnded" : early ? "HostCanceled" : "HostRunning";
             expect(evidence.state._tag).toBe(state);
-            expect(evidence.note).toEqual(lost && !early ? { _tag: "ResultLost", job } : undefined);
+            const [stuck] = jobs.slice(last);
+            const note = lost
+              ? { _tag: "ResultLost", job }
+              : signaled < 0
+                ? undefined
+                : { ...endingOf(jobs[last] ?? job), _tag: "Killed", job: stuck };
+            expect(evidence.note).toEqual(state === "HostRunning" ? note : undefined);
 
             if (cancel === "at the end") yield* project.cancel;
             yield* settle(world);
             expect((yield* saved()).state._tag).toBe(
               state === "HostRunning" && cancel === "at the end" ? "HostCanceled" : state,
             );
+            if (state !== "HostRunning" || cancel === "at the end") {
+              expect(world.places.size, "no place is left").toBe(0);
+              expect(project.launches(), "and the file knows of none").toEqual([]);
+            }
             for (const [name, times] of world.starts) expect(times, name).toBe(1);
             expect(world.starts.has(nameOf({ build, job }))).toBe(ran || (!lost && !early));
           }).pipe(Effect.scoped),
@@ -200,6 +215,171 @@ for (const { at, sees, saved: started = false, ran = false, ended: kept = false 
       ),
     check,
   );
+
+/** Where a host is killed while it cancels a build, and whether by then the file says that it asks the job to end, and how it ended. */
+const STOPS: ReadonlyArray<{
+  readonly at: Moment;
+  readonly sees?: "Running" | "Ended";
+  readonly asks?: true;
+  readonly ended?: true;
+}> = [
+  { at: "after look", sees: "Running" },
+  { at: "before stop", asks: true },
+  { at: "after stop", asks: true },
+  { at: "after look", sees: "Ended", asks: true },
+  { at: "before remove", asks: true, ended: true },
+  { at: "after remove", asks: true, ended: true },
+];
+const BY_ITSELF = [false, true];
+
+// Plants: ask the job to end and save nothing; save it after; take each end after a cancel for a stopped one; stop at a mark and ask no more.
+for (const { at, sees, asks = false, ended: kept = false } of STOPS)
+  it.effect.prop(
+    `R1 R3 R4 a host killed ${at}${sees ? ` that says ${sees}` : ""} while it cancels a build: a job it asked to end is no verdict, however it ended`,
+    {
+      ...draw,
+      before: between(0, 2),
+      more: between(0, 1),
+      own: status,
+      stop: status,
+    },
+    ({ before, more, own, stop, ...input }) =>
+      Effect.forEach(
+        FATES.flatMap((fate) => BY_ITSELF.map((alone) => ({ fate, alone }))),
+        ({ fate, alone }) =>
+          Effect.gen(function* () {
+            const rest = Array.from({ length: before + more }, () => exited(0));
+            const project = yield* scene({ ...input, endings: rest.toSpliced(before, 0, own) });
+            const { jobs, saved, endingOf } = project;
+            const job = Arr.getUnsafe(jobs, before);
+            let armed = false;
+            const world: World = memoryRunner({
+              ending: project.ending,
+              stopping: ended(stop, "cut short"),
+              around: (now, key) =>
+                Effect.suspend(() => {
+                  if (!armed || now !== at || !key || key.job !== job) return Effect.void;
+                  if (sees && world.places.get(nameOf(key))?.state._tag !== sees)
+                    return Effect.void;
+                  armed = false;
+                  return Effect.never;
+                }),
+            });
+            yield* project.ask();
+            const first = yield* project.serve(world.runner);
+            yield* settle(world, job);
+            armed = true;
+            yield* project.cancel;
+            yield* tick;
+            yield* tick;
+            expect(armed, "the case is reached").toBe(false);
+            yield* first.kill;
+            const ran = [...world.places.values()].some(({ state }) => state._tag === "Running");
+            // The job may end by itself while no host runs.
+            if (alone) world.finish();
+            if (fate === "restarted") world.restart();
+            if (fate === "removed") world.places.clear();
+            yield* project.serve(world.runner);
+            yield* tick;
+            yield* TestClock.adjust(RETRY);
+
+            const evidence = yield* saved();
+            const known = kept || fate === "kept";
+            // Nobody had asked it to end, so this end is its own.
+            const free = !asks && alone && fate === "kept";
+            const mine = ran && alone;
+            expect(evidence.outcomes).toEqual({
+              ...Object.fromEntries(jobs.slice(0, before).map((name) => [name, endingOf(name)])),
+              ...(known && { [job]: mine ? own : stop }),
+            });
+            expect(new Map(Object.entries(evidence.logs ?? {})).get(job)).toBe(
+              known ? (mine ? "printed by " + job : "cut short") : undefined,
+            );
+            const verdict = free && own._tag === "Exited" && job === jobs.at(-1);
+            expect(evidence.state._tag).toBe(verdict ? "HostEnded" : "HostCanceled");
+            for (const [name, times] of world.starts) expect(times, name).toBe(1);
+            expect(world.places.size).toBe(0);
+            expect(project.launches()).toEqual([]);
+          }).pipe(Effect.scoped),
+        { discard: true },
+      ),
+    check,
+  );
+
+const kills = Arbitrary.array(
+  Arbitrary.all({
+    at: pick([...MOMENTS, ...STOPS].map((moment) => moment.at)),
+    /** How many such moments pass before it. */
+    after: between(0, 5),
+    fate: pick(["kept", "kept", ...FATES]),
+    /** Whether the jobs that run end by themselves before the next host. */
+    alone: pick([true, false]),
+  }),
+  { minLength: 2, maxLength: 3 },
+);
+
+// Plants: the ones above, and: forget the mark when the next host begins; begin a job again when the place of its saved start says `Idle`.
+it.effect.prop(
+  "R1 R2 R3 R4 a build whose hosts are killed two or three times starts no job twice, makes up no result, and ends",
+  { ...draw, kills, cancelAt: between(0, 4), stop: status },
+  ({ kills: drawn, cancelAt, stop, ...input }) =>
+    Effect.gen(function* () {
+      const project = yield* scene(input);
+      const { build, jobs, saved, endingOf } = project;
+      let next: { readonly at: Moment; left: number } | undefined;
+      const world: World = memoryRunner({
+        ending: project.ending,
+        stopping: ended(stop, "cut short"),
+        around: (moment, key) =>
+          Effect.suspend(() => {
+            if (!key || moment !== next?.at || next.left-- > 0) return Effect.void;
+            next = undefined;
+            return Effect.never;
+          }),
+      });
+      yield* project.ask();
+      const cancel = Effect.flatMap(saved(), ({ state }) =>
+        state._tag === "HostRunning" ? project.cancel : Effect.void,
+      );
+      for (const [i, { at, after, fate, alone }] of drawn.entries()) {
+        next = { at, left: after };
+        const host = yield* project.serve(world.runner);
+        yield* tick;
+        if (cancelAt === i) yield* cancel;
+        yield* settle(world);
+        yield* host.kill;
+        if (alone) world.finish();
+        if (fate === "restarted") world.restart();
+        if (fate === "removed") world.places.clear();
+      }
+      next = undefined;
+      yield* project.serve(world.runner);
+      yield* settle(world);
+      const left = yield* saved();
+      if (left.state._tag === "HostRunning")
+        expect(["ResultLost", "Killed"], "it says why it waits").toContain(left.note?._tag);
+      yield* cancel;
+      yield* settle(world);
+      yield* TestClock.adjust(RETRY);
+
+      const { state, outcomes, logs = {} } = yield* saved();
+      const names = Object.keys(outcomes);
+      expect(names).toEqual(jobs.slice(0, names.length));
+      const cut = jobs.filter((job) => logs[job] === "cut short");
+      for (const job of jobs.slice(0, names.length)) {
+        expect(outcomes[job]).toEqual(cut.includes(job) ? stop : endingOf(job));
+        expect(world.starts.get(nameOf({ build, job })), "it ran").toBe(1);
+      }
+      for (const [name, times] of world.starts) expect(times, name).toBe(1);
+      const done = names.length === jobs.length;
+      const verdict = done && jobs.every((job) => endingOf(job)._tag === "Exited");
+      if (state._tag === "HostEnded") expect([verdict, cut]).toEqual([true, []]);
+      else expect(state._tag).toBe("HostCanceled");
+      expect(world.places.size).toBe(0);
+      expect(project.launches()).toEqual([]);
+    }),
+  check,
+);
 
 const troubles = Arbitrary.array(
   Arbitrary.all({
@@ -295,6 +475,153 @@ it.effect.prop(
       const [job] = project.jobs;
       expect((yield* project.saved()).outcomes).toMatchObject({ [job]: project.endingOf(job) });
       expect(world.starts.get(nameOf({ build: project.build, job }))).toBe(1);
+    }),
+  check,
+);
+
+// Plants: give the note at the first refusal; never give it; keep it after an answer; call it `NotStarted`; write it at each look; take the end of a job
+// for a stopped one because a look before it was refused; wait for an answer for ever once the build is canceled.
+it.effect.prop(
+  "R3 R4 R5 a tool that says nothing of a started job for a while leaves a note, which goes with its first answer, and a cancel still ends the build",
+  {
+    ...draw,
+    own: status,
+    begun: pick([true, false]),
+    reasons: Arbitrary.array(pick(Trouble.literals), { minLength: 1, maxLength: 3 }),
+    then: pick(["runs", "ended", "is lost", "canceled", "canceled and stuck"]),
+    canceledFirst: pick([true, false]),
+  },
+  ({ own, begun, reasons, then, canceledFirst, ...input }) =>
+    Effect.gen(function* () {
+      const project = yield* scene({ ...input, endings: [own] });
+      const { build, db, jobs, saved } = project;
+      const [job] = jobs;
+      let reason: Trouble | undefined;
+      let stuck = then === "canceled and stuck";
+      const world: World = memoryRunner({
+        ending: project.ending,
+        around: (moment) =>
+          Effect.suspend(() => {
+            if (!reason) return Effect.void;
+            // The tool may still take a place away.
+            const refused = ["before run", "before look"].includes(moment);
+            return refused || (stuck && moment === "before remove") ? refusal(reason) : Effect.void;
+          }),
+      });
+      if (!begun) reason = Arr.getUnsafe(reasons, 0);
+      yield* project.ask();
+      yield* project.serve(world.runner);
+      yield* tick;
+      reason = Arr.getUnsafe(reasons, 0);
+      yield* TestClock.adjust(Duration.subtract(RETRY, Duration.times(poll, 2)));
+      expect((yield* saved()).note, "it may be over in a moment").toBeUndefined();
+      yield* TestClock.adjust(Duration.times(poll, 4));
+      for (reason of reasons) {
+        yield* tick;
+        yield* tick;
+        expect((yield* saved()).note).toEqual({ _tag: "NoAnswer", job, reason });
+        db.run("UPDATE builds SET changed=7", []);
+        yield* TestClock.adjust(RETRY);
+        expect(db.run("SELECT changed FROM builds", []), "said once").toEqual([{ changed: 7 }]);
+      }
+      expect(world.starts.size).toBe(begun ? 1 : 0);
+
+      if (then === "is lost") world.restart();
+      if (then === "ended") world.finish();
+      if (then.startsWith("canceled")) {
+        yield* project.cancel;
+        yield* tick;
+        yield* tick;
+        if (stuck) {
+          const evidence = yield* saved();
+          expect(evidence.state._tag, "it may still run").toBe("HostRunning");
+          expect(evidence.note).toEqual({ _tag: "NoAnswer", job, reason });
+          stuck = false;
+          yield* TestClock.adjust(RETRY);
+        }
+        const evidence = yield* saved();
+        expect(evidence.state._tag).toBe("HostCanceled");
+        expect(evidence.outcomes).toEqual({});
+        expect(world.places.size).toBe(0);
+        return;
+      }
+      reason = undefined;
+      yield* tick;
+      // Its place never ran the job, so the first answer is what lets it.
+      if (!begun && then !== "is lost") yield* TestClock.adjust(RETRY);
+      if (then !== "ended" || !begun) {
+        const { note, state } = yield* saved();
+        expect(state._tag).toBe("HostRunning");
+        expect(note).toEqual(then === "is lost" ? { _tag: "ResultLost", job } : undefined);
+      }
+      if (then === "is lost") return;
+      // A short silence just before a cancel does not hide that the job ended by itself.
+      reason = Arr.getUnsafe(reasons, 0);
+      yield* tick;
+      world.finish();
+      if (canceledFirst && (yield* saved()).state._tag === "HostRunning") yield* project.cancel;
+      yield* tick;
+      reason = undefined;
+      yield* settle(world);
+      if (own._tag === "Signaled" && !canceledFirst) yield* project.cancel;
+      yield* settle(world);
+      const evidence = yield* saved();
+      expect(evidence.outcomes).toEqual({ [job]: own });
+      expect(evidence.logs).toEqual({ [job]: "printed by " + job });
+      expect(evidence.state._tag).toBe(own._tag === "Exited" ? "HostEnded" : "HostCanceled");
+      expect(world.starts.get(nameOf({ build, job }))).toBe(1);
+    }),
+  check,
+);
+
+// Plants: say nothing; look for the commands of the jobs that ended too; begin the jobs before the unknown one; keep the note once a host has it.
+it.effect.prop(
+  "R5 a job the settings do not name leaves a note and starts nothing, and a host whose settings name it goes on",
+  { ...draw, at: between(0, 3), unknown: between(0, 3), again: pick([true, false]) },
+  ({ at, unknown, again, ...input }) =>
+    Effect.gen(function* () {
+      const endings = input.endings.map(() => exited(0));
+      const project = yield* scene({ ...input, endings });
+      const { build, jobs, saved } = project;
+      const current = Math.min(at, jobs.length - 1);
+      const gone = Math.min(unknown, jobs.length - 1);
+      const [begun, missing] = [Arr.getUnsafe(jobs, current), Arr.getUnsafe(jobs, gone)];
+      const known = NAMES.filter((name) => name !== missing);
+      let stops = again;
+      const world: World = memoryRunner({
+        ending: project.ending,
+        around: (moment, key) =>
+          Effect.suspend(() => {
+            if (!stops || moment !== "before run" || key?.job !== begun) return Effect.void;
+            stops = false;
+            return Effect.never;
+          }),
+      });
+      yield* project.ask();
+      if (again) {
+        // It has each command, and dies once the start of `begun` is saved.
+        const first = yield* project.serve(world.runner);
+        yield* settle(world);
+        yield* first.kill;
+      }
+      const host = yield* project.serve(world.runner, project.db, known);
+      yield* settle(world);
+      const started = [...world.starts.keys()];
+      const evidence = yield* saved();
+      // A job whose start was saved goes on, and the unknown one after it is seen next.
+      const ran = !again ? 0 : gone < current ? jobs.length : gone === current ? gone : current + 1;
+      expect(started).toEqual(jobs.slice(0, ran).map((job) => nameOf({ build, job })));
+      expect(Object.keys(evidence.outcomes)).toEqual(jobs.slice(0, ran));
+      const over = ran === jobs.length;
+      expect(evidence.state._tag).toBe(over ? "HostEnded" : "HostRunning");
+      expect(evidence.note).toEqual(over ? undefined : { _tag: "NoCommand", job: missing });
+      yield* host.kill;
+      yield* project.serve(world.runner);
+      yield* settle(world);
+      const after = yield* saved();
+      expect(after.state._tag).toBe("HostEnded");
+      expect(after.note).toBeUndefined();
+      for (const job of jobs) expect(world.starts.get(nameOf({ build, job }))).toBe(1);
     }),
   check,
 );
@@ -564,31 +891,45 @@ it.effect.prop(
   check,
 );
 
-const notes = pick(["none", "NotStarted", "ResultLost"]);
-// Plants: leave the note out of the evidence; take one on a build that is over, or of another job than the build is at.
+/** Each kind of note, on a build that can have it. */
+const NOTES = ["NotStarted", "ResultLost", "NoAnswer", "NoCommand", "Killed"] as const;
+// Plants: leave the note out of the evidence; take one on a build that is over, or of another job than the build is at, or a signal no job ended by.
 it.effect.prop(
   "R5 format: every reader takes a running build with a note and one without, and a note that cannot be is broken",
   {
     ...draw,
-    note: notes,
+    kind: pick(["none", ...NOTES]),
+    bad: pick(NOTES),
     reason: pick(Trouble.literals),
-    wrong: pick(["job", "reason", "state", "word"]),
+    wrong: pick(["job", "value", "state", "word", "outcomes"]),
   },
-  ({ note: kind, reason, wrong, ...input }) =>
+  ({ kind, bad, reason, wrong, ...input }) =>
     Effect.gen(function* () {
       const project = yield* scene({ ...input, endings: [exited(0), exited(0)] });
       const { db, build, commit, jobs } = project;
+      const [job] = jobs;
+      const other = Arr.getUnsafe(jobs, 1);
       yield* project.ask();
-      const note =
-        kind === "none"
-          ? undefined
-          : { _tag: kind, job: jobs[0], ...(kind === "NotStarted" ? { reason } : {}) };
-      const put = (value: object) =>
-        db.run("UPDATE builds SET evidence=json_set(evidence,'$.note',json(?)) WHERE id=?", [
+      const noteOf = (_tag: (typeof NOTES)[number], of = job) => ({
+        _tag,
+        job: of,
+        ...((_tag === "NotStarted" || _tag === "NoAnswer") && { reason }),
+        ...(_tag === "Killed" && { signal: killed.signal }),
+      });
+      const set = (path: string, value: unknown) =>
+        db.run("UPDATE builds SET evidence=json_set(evidence,?,json(?)) WHERE id=?", [
+          path,
           JSON.stringify(value),
           build,
         ]);
-      if (note) put(note);
+      const put = (note: object, ofKilled: boolean) => {
+        db.run("UPDATE builds SET claimed=1 WHERE id=?", [build]);
+        set("$.actual", commit);
+        set("$.outcomes", ofKilled ? { [job]: killed } : {});
+        set("$.note", note);
+      };
+      const note = kind === "none" ? undefined : noteOf(kind);
+      if (note) put(note, kind === "Killed");
       const context = yield* Layer.build(client(yield* connect(FILE), new Set([commit])));
       const builds = Context.get(context, Local.Builds);
       const host = Context.get(context, BuildHost);
@@ -603,18 +944,28 @@ it.effect.prop(
       const { after } = yield* Local.history({ database: yield* connect(FILE) });
       expect((yield* after(0)).map(({ state }) => state._tag)).toEqual(["HostRunning"]);
 
-      put({
-        _tag: "NotStarted",
-        job: wrong === "job" ? jobs.at(-1) : jobs[0],
-        reason: wrong === "reason" ? "tired" : reason,
-        ...(wrong === "word" ? { more: 1 } : {}),
-      });
+      const good = noteOf(bad);
+      put(good, bad === "Killed");
+      expect((yield* project.saved()).note).toEqual(good);
+      if (bad === "NoCommand") {
+        // The job that has no command may be a later one than the build is at.
+        put(noteOf(bad, other), false);
+        expect((yield* project.saved()).note).toEqual(noteOf(bad, other));
+      }
+      if (wrong === "job")
+        put(noteOf(bad, bad === "NoCommand" ? toJob("unasked") : other), bad === "Killed");
+      if (wrong === "value") {
+        const value = bad === "Killed" ? { signal: "SIGTERM" } : { reason: "tired" };
+        put({ ...good, ...value }, bad === "Killed");
+      }
+      if (wrong === "word") put({ ...good, more: 1 }, bad === "Killed");
+      // What a killed job left is never the note of one that goes on, nor the other way round.
+      if (wrong === "outcomes") put(noteOf(bad, bad === "Killed" ? job : other), bad !== "Killed");
       if (wrong === "state")
-        db.run("UPDATE builds SET evidence=json_set(evidence,'$.state',json(?)) WHERE id=?", [
-          JSON.stringify({ _tag: "HostCanceled", build, at: "2026-12-22T00:00:00.000Z" }),
-          build,
-        ]);
+        set("$.state", { _tag: "HostCanceled", build, at: "2026-12-22T00:00:00.000Z" });
       expect(Exit.isFailure(yield* Effect.exit(project.saved()))).toBe(true);
+      db.run("UPDATE builds SET evidence=json_remove(evidence,'$.note') WHERE id=?", [build]);
+      yield* project.saved();
     }),
   check,
 );

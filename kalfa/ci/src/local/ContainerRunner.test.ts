@@ -53,13 +53,13 @@ const options: ContainerOptions = {
 };
 
 /** This computer's own programs: each prints the pack, or fails. */
-const computer = (code = 0) => {
+const computer = (code = 0, printed = PACK) => {
   const ran: Array<ReadonlyArray<string>> = [];
   const spawner = Process.make((command) =>
     Effect.sync(() => {
       if (ChildProcess.isStandardCommand(command))
         ran.push([command.command, ...command.args.map(String)]);
-      const stdout = Stream.make(PACK);
+      const stdout = Stream.make(printed);
       return Process.makeHandle({
         pid: Process.ProcessId(1),
         exitStatus: Effect.succeed({ _tag: "Exited", code: Process.ExitCode(code) }),
@@ -307,6 +307,23 @@ it.effect.prop(
       expect(Result.isFailure(answer) && answer.failure.reason).toBe(inside ? "checkout" : reason);
     }),
   check,
+);
+
+// Plants: hold it to no limit; to a larger one.
+it.effect(
+  "R5 a commit whose pack is over 512 MiB is refused, and no container is made for it",
+  () =>
+    Effect.gen(function* () {
+      // Never written to, so it takes no memory.
+      const { layer } = computer(0, new Uint8Array(512 * 1024 * 1024 + 1));
+      const { containers, steps } = machine();
+      const runner = yield* runnerOver(containers, options).pipe(Effect.provide(layer));
+      const answer = yield* Effect.result(
+        runner.prepare(keyOf("one", "check"), firstOf("a".repeat(40))),
+      );
+      expect(Result.isFailure(answer) && answer.failure.message).toBe("checkout: printed too much");
+      expect(steps).toEqual([]);
+    }),
 );
 
 // Plant: take the options as they are.

@@ -22,7 +22,7 @@ import { expect, it } from "@effect/vitest";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
 import { CommitId } from "@kalfa/git/CommitId";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { type Array as Arr, Effect, Layer, Option, Schema } from "effect";
+import { Array as Arr, Effect, Layer, Option, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { buildFor, JobName, RequestId } from "../Build.ts";
@@ -47,6 +47,9 @@ const SEEN = "id -u; pwd; env; cat /proc/self/mountinfo /proc/self/cmdline";
 /** Ends only by what is put into its own container while it runs. */
 const SLOW =
   'cd ..; : > began; while [ ! -e go ]; do sleep 0.05; done; echo "saw $(cat mark)"; exit 3';
+/** Cleans up when it is asked to end, for as long as nobody says that it is done, and ends as if all went well. */
+const CLEAN = `cd ..; trap ': > cleaning; while [ ! -e go ]; do sleep 0.05; done; echo half done; exit 0' TERM
+: > began; while :; do sleep 0.05; done`;
 /** Answers whoever reaches it. */
 const LISTEN = `perl -MIO::Socket::INET -e '
   my $s = IO::Socket::INET->new(Listen => 5, LocalAddr => "0.0.0.0", LocalPort => 7070, ReuseAddr => 1) or die;
@@ -121,6 +124,7 @@ it.live.runIf(able)(
           [JobName.make("seen")]: script(SEEN),
           [JobName.make("slow")]: script(SLOW),
           [JobName.make("listen")]: script(LISTEN),
+          [JobName.make("clean")]: script(CLEAN),
         },
       });
       const host = ChildProcess.make(
@@ -171,17 +175,18 @@ it.live.runIf(able)(
       const project = yield* Layer.build(client(fromNodeSqlite(database), new Set([first])));
       const on = <A, E>(call: Effect.Effect<A, E, BuildHost | Local.Builds>) =>
         Effect.provideContext(call, project);
-      const work = new Start({
-        build: buildFor(RequestId.make("one")),
-        commit: first,
-        jobs: [JobName.make("files"), JobName.make("seen"), JobName.make("slow")],
-      });
-      const lost = new Start({
-        build: buildFor(RequestId.make("two")),
-        commit: first,
-        jobs: [JobName.make("listen")],
-      });
-      for (const { build, commit: of, jobs: names } of [work, lost])
+      // One build for each long job, so all of them run side by side and none waits for another.
+      const buildOf = (id: string, ...names: Arr.NonEmptyReadonlyArray<string>) =>
+        new Start({
+          build: buildFor(RequestId.make(id)),
+          commit: first,
+          jobs: Arr.map(names, (name) => JobName.make(name)),
+        });
+      const work = buildOf("one", "slow");
+      const lost = buildOf("two", "listen");
+      const canceled = buildOf("three", "clean");
+      const short = buildOf("four", "files", "seen");
+      for (const { build, commit: of, jobs: names } of [work, lost, canceled, short])
         yield* on(BuildHost.use((all) => all.start(build, of, names)));
       const read = (of: Start) =>
         on(Local.Builds.use((all) => Effect.map(all.read(of), Option.getOrThrow)));
@@ -203,9 +208,9 @@ it.live.runIf(able)(
               ),
           }),
         );
-      const containerOf = (job: string) =>
+      const containerOf = (job: string, file = "began") =>
         until(
-          `the container of ${job}`,
+          `${file} in the container of ${job}`,
           Effect.gen(function* () {
             const found = (yield* containers).find(
               ({ configuration }) => configuration.labels["kalfa.ci.job"] === job,
@@ -220,7 +225,7 @@ it.live.runIf(able)(
                   found.id,
                   "/usr/bin/test",
                   "-e",
-                  "/session/began",
+                  `/session/${file}`,
                 ]),
               ),
             );
@@ -231,6 +236,7 @@ it.live.runIf(able)(
       const one = yield* host;
       const slow = yield* containerOf("slow");
       const listen = yield* containerOf("listen");
+      const clean = yield* containerOf("clean");
 
       // As the job's own user, in the container of a job that runs.
       const attempt = (address: string, port: number) =>
@@ -290,6 +296,13 @@ it.live.runIf(able)(
         "and so does the job",
       ).toContain("got:in");
 
+      yield* on(
+        BuildHost.use((all) =>
+          Effect.flatMap(read(canceled), ({ state }) => Effect.orDie(all.cancel(state))),
+        ),
+      );
+      yield* containerOf("clean", "cleaning");
+
       // No time to do anything after.
       yield* one.kill({ killSignal: "SIGKILL" });
       expect((yield* read(work)).state._tag).toBe("HostRunning");
@@ -304,6 +317,7 @@ it.live.runIf(able)(
         'echo "$0" > /session/mark; : > /session/go',
         word,
       );
+      yield* by("exec", "--user", "1000", clean.id, "/usr/bin/touch", "/session/go");
       yield* Effect.sleep("1 second");
       yield* by("delete", "--force", listen.id);
 
@@ -312,24 +326,41 @@ it.live.runIf(able)(
         "the end of the build",
         Effect.map(Effect.orDie(read(work)), (saved) => saved.state._tag === "HostEnded" && saved),
       );
-      expect(done.outcomes).toEqual({
-        files: { _tag: "Exited", code: 0 },
-        seen: { _tag: "Exited", code: 0 },
-        slow: { _tag: "Exited", code: 3 },
-      });
-      expect(done.actual).toBe(first);
+      expect(done.outcomes).toEqual({ slow: { _tag: "Exited", code: 3 } });
       expect(done.logs?.[JobName.make("slow")], "the same container, once").toBe(`saw ${word}\n`);
       const tree = git("ls-tree", "-r", first).replace(/^(\d+) blob (\w+)\t/gm, "$1 $2 ");
       expect(tree).toContain(" hidden.txt");
-      const inside = done.logs?.[JobName.make("files")] ?? "";
+      const quick = yield* until(
+        "the end of the short jobs",
+        Effect.map(Effect.orDie(read(short)), (saved) => saved.state._tag === "HostEnded" && saved),
+      );
+      expect(quick.outcomes).toEqual({
+        files: { _tag: "Exited", code: 0 },
+        seen: { _tag: "Exited", code: 0 },
+      });
+      expect(quick.actual).toBe(first);
+      const inside = quick.logs?.[JobName.make("files")] ?? "";
       expect(inside.split("\n").toSorted()).toEqual([...tree.split("\n"), first, ""].toSorted());
-      const seen = done.logs?.[JobName.make("seen")] ?? "";
+      const seen = quick.logs?.[JobName.make("seen")] ?? "";
       expect(seen).toMatch(/^1000\n\/session\/work\n/);
       expect(seen).toContain("mountinfo");
       expect(seen).not.toContain("canary-of-the-host");
       expect(seen).not.toContain(root);
       expect(seen).not.toContain(realpathSync(import.meta.dirname));
       expect(seen).not.toContain(process.env["HOME"]);
+
+      const cut = yield* until(
+        "the end of the canceled build",
+        Effect.map(
+          Effect.orDie(read(canceled)),
+          (saved) => saved.state._tag !== "HostRunning" && saved,
+        ),
+      );
+      expect(cut, "a job that was cut short is no verdict").toMatchObject({
+        state: { _tag: "HostCanceled" },
+        outcomes: { clean: { _tag: "Exited", code: 0 } },
+        logs: { clean: expect.stringContaining("half done") },
+      });
 
       const unknown = yield* until(
         "the note of the lost job",
