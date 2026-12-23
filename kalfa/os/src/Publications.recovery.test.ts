@@ -623,6 +623,8 @@ it.effect.prop(
           const whys = opened > 0 ? ["denied", "exists"] : ["denied"];
           expect(whys, label).toContain(lost[0]?._tag === "refused" && lost[0].why);
           expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(1);
+          // The request is saved with the claim or not at all, so the one that lost it saved none.
+          expect(yield* rowsAt(w, at, "asked"), label).toHaveLength(1);
           expect(w.movesOf(at.branch), label).toEqual([]);
           yield* w.holds(at.branch, chain);
         }
