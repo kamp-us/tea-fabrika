@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { unavailable } from "./ledger/history.ts";
 import { fixture, type Install } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
+import { type Mentions, withMentions } from "./program.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
 type Draw = Parameters<typeof fixture>[0];
@@ -26,10 +27,13 @@ export interface Question {
   readonly action?: Mac.Ask["action"];
 }
 
+type Words = NonNullable<Parameters<Install>[1]["project"]["words"]>;
 /** The usual world, with the project behind a door. */
 export const apart = Effect.fnUntraced(function* (
   draw: Draw,
   script?: Parameters<typeof fixture>[1],
+  /** What the project knows of posts, when a law mentions the agent. */
+  posts?: Mentions & { readonly words: Words },
 ) {
   const door = {
     /** The questions whose answer does not arrive. */
@@ -77,8 +81,9 @@ export const apart = Effect.fnUntraced(function* (
       ...host,
       lookup: (input) => through("lookup", host.lookup(input)),
       send: (receipt, message) => through("send", host.send(receipt, message)),
+      project: { ...host.project, ...(posts ? { words: posts.words } : {}) },
     };
-    return yield* Mac.makeApart(book, asked, local, {
+    const worker = yield* Mac.makeApart(book, asked, local, {
       allowed: (ask) =>
         through(
           "allowed",
@@ -108,6 +113,7 @@ export const apart = Effect.fnUntraced(function* (
           }),
         ),
     });
+    return posts ? { ...worker, provider: withMentions(worker, posts) } : worker;
   });
   const f = yield* fixture(draw, script, 2, "window", undefined, install);
   const prompts = () => f.p.calls.filter((c) => c.method === "session/prompt").length;
