@@ -226,43 +226,42 @@ it.effect.prop(
             const guest = yield* p.as(f.guest);
             const reply = yield* guest.line("drive", "mine");
             expect(reply._tag).toBe("accepted");
+            yield* f.settle();
+            // The person's job runs the same script, and still may not send as the program.
+            const step = (yield* f.sends).find(
+              ({ to, senders }) => to.name.endsWith("/1") && same(senders, [person]),
+            );
+            const { issuer } = step!.send;
+            const to = { ...step!.to, room: "public", computer: f.computer };
+            const own = { to, local: "own", metadata: stampOf(f.project) };
+            const message = { _tag: "take", data: { n: 8 } };
+            yield* Effect.exit(
+              p.p.scripts.dispatch(issuer as Job["id"], { ...own, message } as never),
+            );
           }),
         );
         const sent = yield* f.sends;
-        const takes = sent.filter(({ to }) => to.name.startsWith("flow/"));
+        // The one it asked for as the program is refused, so it is counted at the inbox below.
+        const takes = sent.filter(
+          ({ to, send }) => to.name.startsWith("flow/") && send.local !== "own",
+        );
         const byPerson = takes.filter(({ senders }) => same(senders, [person]));
         const byProgram = takes.filter(({ senders }) => same(senders, [program("drive")]));
         // The person's job sends one start message and one event, and so does the project's where it may.
         expect(byPerson, "sent as the person").toHaveLength(2);
         expect(byProgram, "sent as the program").toHaveLength(granted ? 2 : 0);
         expect(takes, "sent at all").toHaveLength(granted ? 4 : 2);
+        const mail = yield* f.inbox(byPerson.at(-1)!.to.name);
+        expect(count(mail, '"take"'), "the event at the person's step, and nothing else").toBe(1);
         if (!granted) continue;
         const job = yield* jobOf(f);
         const b = yield* f.stepOf(job.id, 1);
         yield* f.life(rows, (p) =>
           Effect.gen(function* () {
-            // The person's job runs the same script, and still may not send as the program.
-            const [step] = byPerson;
-            const { issuer } = step!.send;
-            yield* Effect.exit(
-              p.p.scripts.dispatch(
-                issuer as Job["id"],
-                {
-                  to: { ...step!.to, room: f.room, computer: f.computer },
-                  local: "own" as never,
-                  message: { _tag: "take", data: { n: 8 } },
-                  metadata: stampOf(f.project),
-                } as never,
-              ),
-            );
             const guest = yield* p.as(f.guest);
             yield* guest.send(job, "asked", { _tag: "again", data: { n: 7 } });
           }),
         );
-        const accepted = (yield* f.history).filter(({ stream }) =>
-          stream.startsWith("inbox/flow/"),
-        );
-        expect(accepted.filter(({ body }) => JSON.stringify(body).includes('"n":8'))).toEqual([]);
         const after = (yield* f.sends).filter(({ to }) => to.name === b.name);
         expect(after.map(({ senders }) => senders)).toEqual([[program("drive")], [person]]);
       }
@@ -621,7 +620,20 @@ it.effect.each(waitsAt)(
         "its program": "nothing",
       } as const;
       const on = other[gone] && (yield* f.without(other[gone]));
-      yield* f.life(row, () => Effect.void, undefined, on);
+      const jobs = saved ? [job, yield* f.stepOf(job.id, 1)] : [job];
+      yield* f.life(
+        row,
+        ({ starts }) =>
+          Effect.gen(function* () {
+            for (const one of jobs)
+              expect(
+                yield* f.ledger.transaction((tx) => starts!.acts(tx, one)),
+                "what " + one.name + " may do",
+              ).toBe("waits");
+          }),
+        undefined,
+        on,
+      );
       expect(doings(yield* f.history)).toEqual(before);
       expect(f.taken).toEqual([]);
       f.denied.clear();

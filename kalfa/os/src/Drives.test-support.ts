@@ -211,7 +211,7 @@ const mortal = Effect.fnUntraced(function* (ledger: Ledger["Service"], crash?: C
 
 const Started = Schema.Struct({ id: Process.Id });
 const Receipt = Schema.Struct({
-  send: Schema.Struct({ issuer: Schema.String }),
+  send: Schema.Struct({ issuer: Schema.String, local: Schema.String }),
   senders: Schema.Array(Schema.Json),
   to: Schema.Struct({ name: Schema.String, id: Schema.optionalKey(Schema.String) }),
 });
