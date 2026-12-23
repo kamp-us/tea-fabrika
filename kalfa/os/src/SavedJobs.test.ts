@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import type { Entry, Ledger } from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Record, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { version } from "./Pack.test-support.ts";
@@ -22,7 +22,7 @@ const isStep = ({ stream }: Entry, script: { readonly id: string }) =>
 const faults: Readonly<
   Record<string, { of: "native" | "script" | "step"; edit: (body: Body) => Body }>
 > = {
-  "a script without its launch": { of: "script", edit: ({ args: _, ...body }) => body },
+  "a script without its launch": { of: "script", edit: Record.remove("args") },
   "a script whose launch does not read": {
     of: "script",
     edit: (body) => ({ ...body, args: { ...(body["args"] as Body), owned: [{ path: "x" }] } }),
