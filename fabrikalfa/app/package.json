@@ -44,6 +44,7 @@
     "@effect/vitest": "catalog:",
     "@kalfa/agents": "workspace:*",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/fabsh": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",
     "@types/node": "catalog:",
