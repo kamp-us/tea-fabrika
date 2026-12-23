@@ -56,6 +56,7 @@ import { localPrograms } from "./LocalPrograms.ts";
 import type { ReviewAgents } from "./Reviewer.ts";
 import { homes, LEAVE } from "./ReviewHomes.test-support.ts";
 import { agentOf } from "./ReviewRows.test-support.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { history } from "./TicketHistory.ts";
 import { plan, request } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
@@ -150,6 +151,7 @@ export const unreviewed: NonNullable<Parameters<typeof localPrograms>[3]> = {
   },
   refill: nobody,
   budget: 0,
+  briefs,
 };
 /** A turn as the agent's book has it. */
 interface Issued {
@@ -361,7 +363,7 @@ const run = Effect.fnUntraced(function* (
               ]
             : []),
         ],
-        { tracker: own, agents, refill, budget: 20 },
+        { tracker: own, agents, refill, budget: 20, briefs },
       ),
       script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
     };

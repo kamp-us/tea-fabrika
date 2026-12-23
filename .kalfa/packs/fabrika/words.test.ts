@@ -203,7 +203,11 @@ const unplanned = [
   "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
   "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle, one of its fourth, and the lines for `ticket`, `large` and `unclear` as approved later. */
+/**
+ * Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle,
+ * one of its fourth, and the lines for `ticket`, `large` and `unclear` as approved later. The last three are the ones `edit` has for a bad
+ * role brief.
+ */
 const undecided = [
   "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
@@ -222,6 +226,9 @@ const undecided = [
   "the reviewer's answer was not in the asked form, so nothing was judged",
   "the ticket, plan or required jobs changed during the review",
   "the verdict could not be published",
+  "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
 const by = (account: string | null) =>
   canceled(

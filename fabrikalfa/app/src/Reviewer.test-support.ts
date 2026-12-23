@@ -15,6 +15,7 @@ import { Digest } from "effect/crypto";
 import { type ReviewAgents, reviewerOn, type Reviewing } from "./Reviewer.ts";
 import { basis, turn } from "./ReviewRows.test-support.ts";
 import { type Asked, endOf, type Ended, Reviews, Sent, unsent } from "./ReviewRows.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { sources } from "./SessionFiles.test-support.ts";
 import { TicketFailure } from "./TicketHistory.ts";
 import { memory, project } from "./Tracker.test-support.ts";
@@ -27,6 +28,8 @@ type Find = ReviewAgents<never>["find"];
 
 const id = (n: number) => Process.Id.make("00000000-0000-4000-8000-" + String(n).padStart(12, "0"));
 export const job = id(20);
+/** The outermost job, which called the one that holds the ticket. A role brief is kept for this one. */
+const outer = id(19);
 /** Two starts of the reviewer: the first one, and the one after it was summoned again. */
 export const starts = { first: id(31), again: id(32) } as const;
 export const by = (start: typeof Process.Id.Type | null, name = "scout") =>
@@ -165,7 +168,9 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
     resumes: true as boolean | "none",
     status: undefined as Status,
     asks: undefined as TurnRefused["reason"] | undefined,
-    role: null as Reviewing<never>["role"],
+    /** The role briefs that this build has. */
+    briefs: briefs as Reviewing<never>["briefs"],
+    outer,
     room: "shared",
   };
   const stateOf = (origin: Origin) => sessions.get(Agent.key(origin));
@@ -228,7 +233,7 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
           if (!session) {
             // Its first start fills the folder, with what the project's rows say.
             const files = yield* host
-              .files({ project, jobOf: () => Effect.succeed(job) })
+              .files({ project, jobOf: () => Effect.die("a session asks for no job") })
               .of(one.origin)
               .pipe(Effect.provideService(Ledger, ledger), Effect.provide(Digest.layerWebCrypto));
             const commit = files._tag === "Some" ? files.value.commit : undefined;
@@ -343,7 +348,11 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
               },
         ),
       ),
-    jobOf: () => Effect.succeed(job),
+    // A script that another one called works for whoever typed the first one.
+    jobOf: ([, , request]) =>
+      Effect.suspend(() =>
+        steps.has(request) ? Effect.succeed(script.outer) : Effect.die("no such request"),
+      ),
     turns: {
       ask: (request, given) =>
         port(
@@ -383,7 +392,7 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
       tracker: host,
       agents,
       refill,
-      role: script.role,
+      briefs: script.briefs,
     }).pipe(Effect.provideService(Repository, git), Effect.provide(Digest.layerWebCrypto));
   type Reviewer = Effect.Success<ReturnType<typeof open>>;
   const about = (commit: CommitId, more: Partial<Asked> = {}) => ({
@@ -397,7 +406,7 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
   const patient = <A, E extends { readonly _tag: string }, R>(run: Effect.Effect<A, E, R>) =>
     run.pipe(
       Effect.catch((error) =>
-        error._tag === "Refused" || error._tag === "TooLarge" || error._tag === "NoReviewer"
+        ["Refused", "TooLarge", "NoReviewer", "NoRoleBrief"].includes(error._tag)
           ? Effect.fail(error)
           : error instanceof TicketFailure && error.reason !== "unavailable"
             ? Effect.die(error)
@@ -409,6 +418,17 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
         found === "again" ? Effect.die("it waits for ever") : Effect.succeed(found),
       ),
     );
+  /** The saved request of a step, as the runner hands it on. */
+  const boundOf = (
+    request: string,
+    commit: CommitId,
+    people: readonly [string, ...string[]] = ["ada"],
+  ): Parameters<Reviewer["take"]>[0] => [
+    "review",
+    "v",
+    Program.DeliveryId.make(request),
+    messageOf(step(request, commit, people)),
+  ];
   /**
    * What the host of `review` does with one request, in its order: the turn's row, the money's yes with the folder, the row `sent`, the
    * prompt, and the end. All that was saved before it is taken up again.
@@ -428,18 +448,15 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
   ) =>
     Effect.gen(function* () {
       const at = step(request, commit, people);
-      const bound: Parameters<Reviewer["take"]>[0] = [
-        "review",
-        "v",
-        Program.DeliveryId.make(request),
-        messageOf(at),
-      ];
+      const bound = boundOf(request, commit, people);
       const work = Effect.gen(function* () {
         let one = (yield* rows).turnOf(request);
         if (!one) {
-          const found = yield* patient(reviewer.find(by(script.start), job));
-          const { reference } = yield* patient(reviewer.issue(bound, found, about(commit)));
-          one = turn(request, { step: at.step, agent: found.agent, reference, ...about(commit) });
+          const found = yield* patient(reviewer.find(by(script.start), job, bound));
+          const asked = about(commit);
+          const known = { ...asked, basis: { ...asked.basis, brief: found.brief } };
+          const { reference } = yield* patient(reviewer.issue(bound, found, known));
+          one = turn(request, { step: at.step, agent: found.agent, reference, ...known });
           yield* save(one);
         }
         if (until === "asked") return undefined;
@@ -492,10 +509,11 @@ export const worldOn = Effect.fnUntraced(function* <C extends readonly [CommitId
     turns,
     steps,
     calls,
-    files: host.files({ project, jobOf: () => Effect.succeed(job) }),
+    files: host.files({ project, jobOf: () => Effect.die("a session asks for no job") }),
     about,
     step,
     messageOf,
+    boundOf,
     patient,
     review,
     restart,

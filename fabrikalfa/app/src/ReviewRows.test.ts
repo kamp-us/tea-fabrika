@@ -16,6 +16,7 @@ import {
   type Said,
   type Shown,
 } from "./ReviewRows.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 import { memory, project } from "./Tracker.test-support.ts";
 
 type Rows = Effect.Success<typeof memory>["host"]["reviews"];
@@ -58,7 +59,7 @@ const compared: Readonly<Record<string, Partial<Basis>>> = {
   "one job less": { jobs: [basis.jobs[0]!] },
   "one job more": { jobs: [...basis.jobs, Build.JobName.make("docs")] },
   "outside commits": { outside: 1 },
-  "the reviewer's brief": { brief: "v1" },
+  "the reviewer's brief": { brief: versionOf("You review, with care.") },
 };
 /** What is only shown, or says the same in another order. */
 const shownOnly: Readonly<Record<string, Partial<Basis>>> = {

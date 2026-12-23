@@ -1,9 +1,11 @@
 // The real reviewer between the agents' side and the project's: V11b, V12c, V21 and V22 of ticket 3842, and whom a review is for.
 import { expect, it } from "@effect/vitest";
 import * as Agent from "@kalfa/agents/program";
-import { Program } from "@kalfa/program";
+import { Ledger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Option } from "effect";
+import { Digest } from "effect/crypto";
 
 import {
   type Heard,
@@ -15,6 +17,15 @@ import {
   world,
 } from "./Reviewer.test-support.ts";
 import { endOf, isPaid, type Said } from "./ReviewRows.ts";
+import {
+  briefs,
+  broken,
+  changed,
+  later,
+  roles,
+  texts,
+  versionOf,
+} from "./RoleBriefs.test-support.ts";
 
 // ---- V11b: how a turn ends
 
@@ -374,7 +385,7 @@ it.effect(
       const w = yield* world;
       yield* w.life((reviewer) =>
         Effect.gen(function* () {
-          const found = yield* reviewer.find(by(starts.first), job);
+          const found = yield* reviewer.find(by(starts.first), job, w.boundOf("r1", w.commits[1]));
           w.script.start = starts.again;
           const at = w.step("r1", w.commits[1], ["ada"]);
           const no = yield* reviewer
@@ -399,16 +410,20 @@ it.effect("V22 `--by` means the process it named, and never whoever has that nam
     const w = yield* world;
     yield* w.life((reviewer) =>
       Effect.gen(function* () {
-        const find = (who: ReturnType<typeof by>) => Effect.exit(reviewer.find(who, job));
+        const bound = w.boundOf("r1", w.commits[0]);
+        const find = (who: ReturnType<typeof by>) => Effect.exit(reviewer.find(who, job, bound));
         const no = Exit.fail({ _tag: "NoReviewer" });
         expect(yield* find(by(starts.first))).toMatchObject({
           _tag: "Success",
-          value: { origin: { start: starts.first }, brief: null },
+          value: { origin: { start: starts.first }, brief: reviewed },
         });
         expect(yield* find(by(null))).toEqual(no);
         expect(yield* find(by(starts.again))).toEqual(no);
         // An agents' side that goes by the name.
-        const agent = yield* Effect.map(reviewer.find(by(starts.first), job), (one) => one.agent);
+        const agent = yield* Effect.map(
+          reviewer.find(by(starts.first), job, w.boundOf("r1", w.commits[1])),
+          (one) => one.agent,
+        );
         w.findBy(({ name }) =>
           name === agent.name
             ? Effect.succeed({ agent, origin: { start: starts.first, caller: "caller" } })
@@ -462,26 +477,73 @@ it.effect(
           agent: turn.agent,
           reservation: 1,
           work: JSON.stringify({ ticket: 7, kind: "land" }),
-          about: JSON.stringify({ ticket: 7, revision: 3, commit }),
+          about: JSON.stringify({ ticket: 7, revision: 3, roleBrief: reviewed, commit }),
         },
       ]);
     }),
 );
 
-// Plant: print the prompt without the role's words.
+// ---- V23: the reviewer's brief
+
+const reviewed = versionOf(texts.reviewer);
+// Plants: keep the brief under the job that holds the ticket; take the build's own; ask, or pay, without the version; leave the words out.
 it.effect(
-  "V22 the version of the role's words is what the review is saved under, and the words are in the prompt",
+  "V23 each review of a job works by the reviewer brief that the outermost job took, whatever is built since, and the next job takes the new one",
   () =>
     Effect.gen(function* () {
       const w = yield* world;
-      w.script.role = { version: "v7", text: "You review." };
-      yield* w.life((reviewer) =>
-        Effect.gen(function* () {
-          expect((yield* reviewer.find(by(starts.first), job)).brief).toBe("v7");
-          yield* w.review(reviewer, "r1", w.commits[1], { until: "asked" });
-        }),
-      );
-      expect([...w.turns.values()][0]!.text.startsWith("You review.\n\n# Your task")).toBe(true);
+      const [one, two, three, four] = w.commits;
+      const builds = [
+        ["r1", one, briefs, texts.reviewer],
+        ["r2", two, changed, texts.reviewer],
+        ["r3", three, broken("reviewer", "missing"), texts.reviewer],
+        ["r4", four, changed, later.reviewer],
+      ] as const;
+      for (const [request, commit, build, text] of builds) {
+        w.script.briefs = build;
+        if (request === "r4") {
+          w.script.outer = Process.Id.make("00000000-0000-4000-8000-000000000018");
+          // Another job's agent works in a session of its own, so the start is another too.
+          w.script.start = starts.again;
+        }
+        expect(yield* w.life((reviewer) => w.review(reviewer, request, commit))).toMatchObject({
+          _tag: "verdict",
+        });
+        const version = versionOf(text);
+        const turn = (yield* w.rows).turnOf(request)!;
+        expect(turn.basis.brief, request).toBe(version);
+        const { origin, text: prompt } = w.turns.get(turn.reference)!;
+        expect(prompt.startsWith(text + "\n\n# Your task"), request).toBe(true);
+        const [asked] = w.steps.get(request)!.asked as { about: string }[];
+        expect(JSON.parse(asked!.about), request).toMatchObject({ roleBrief: version, commit });
+        const files = yield* w.files
+          .of(origin)
+          .pipe(Effect.provideService(Ledger, w.ledger), Effect.provide(Digest.layerWebCrypto));
+        expect(Option.getOrThrow(files), request).toMatchObject({ roleBrief: version });
+      }
+      expect(w.faults).toEqual([]);
+    }),
+);
+
+// Plants: find the agent and leave the brief for later; name the reviewer for each role.
+it.effect.each(
+  roles.flatMap((role) =>
+    (["missing", "blank", "encoding"] as const).map((how) => ({ role, how })),
+  ),
+)(
+  "V23 a build whose $role brief is $how stops a review before anything is asked, and a good one goes on",
+  ({ role, how }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const [commit] = w.commits;
+      w.script.briefs = broken(role, how);
+      const no = yield* Effect.exit(w.life((reviewer) => w.review(reviewer, "r1", commit)));
+      expect(no).toMatchObject(Exit.fail({ _tag: "NoRoleBrief", role }));
+      expect([w.turns.size, w.steps.get("r1")!.asked, (yield* w.rows).all]).toEqual([0, [], []]);
+      w.script.briefs = briefs;
+      expect(yield* w.life((reviewer) => w.review(reviewer, "r1", commit))).toMatchObject({
+        _tag: "verdict",
+      });
     }),
 );
 
