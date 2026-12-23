@@ -1,7 +1,7 @@
 // A paid turn with its two sides in two real processes, over their two real sockets, each with its own file (ticket 4422). Either side
 // is killed with SIGKILL and started again. The agent and its container are stand-ins, so nothing here costs money. Every count is of
 // rows that a side saved, read after both processes are gone, or of prompts that the stand-in agent wrote down.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Effect, Schema } from "effect";
 
 import { DOLLARS } from "./AgentsProcess.agent.test-support.ts";
-import { fillBook, Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
+import { fillBook, Order, ours, savedOn, storeOf } from "./AgentsProcess.process.test-support.ts";
 import { database, put } from "./CI.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
@@ -24,6 +24,7 @@ const usual = {
   dies: null,
   restarts: [1000, 1000, 1000, 1000, 1000],
   until: null,
+  fill: null,
 } satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
@@ -114,6 +115,32 @@ const world = Effect.gen(function* () {
     until,
     prompts,
     agents,
+    /** Makes our own repository, for a law that fills homes from it. */
+    store: Effect.sync(() => {
+      const git = (...args: string[]) => execFileSync("git", args, { input: "", encoding: "utf8" });
+      git("init", "--quiet", "--bare", storeOf(folder));
+      git("-C", storeOf(folder), "hash-object", "-t", "tree", "-w", "--stdin");
+    }),
+    /** What our own Git says there of this name. */
+    commitOf: (name: string) =>
+      execFileSync("git", ["-C", storeOf(folder), "rev-parse", name], { encoding: "utf8" }).trim(),
+    /** The commit of each home that was filled. A home whose folder has none is an empty text. */
+    heads: () =>
+      (existsSync(at("boxes")) ? readdirSync(at("boxes")) : []).flatMap((box) =>
+        readdirSync(join(at("boxes"), box))
+          .filter((name) => /^[0-9a-f]{64}$/u.test(name))
+          .map((name) => {
+            const home = join(at("boxes"), box, name);
+            return existsSync(join(home, ".git", "HEAD"))
+              ? execFileSync("git", ["-C", home, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+              : "";
+          }),
+      ),
+    /** The commits that the project saved for its sessions. Nobody may have it open. */
+    sessions: () =>
+      rows("project.db", "session-files/%", '"_tag":"session"').map(
+        ({ body }) => JSON.parse(String(body)).commit,
+      ),
     /** The agent has a prompt and works on it. */
     prompted: until("a prompt", () => prompts() > 0),
     /** From now on the agent answers. */
@@ -590,4 +617,43 @@ it.live(
       yield* agents.kill;
     }).pipe(Effect.scoped),
   90_000,
+);
+
+// Plant: with no row, take the branch's newest commit.
+it.live(
+  "C2 an agent starts on the commit its own session was asked for with, and where the project has no row for it, or cannot read it, nothing starts",
+  () =>
+    Effect.gen(function* () {
+      for (const fill of ["row", "none", "fault"] as const)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const w = yield* world;
+            yield* w.store;
+            const agents = yield* w.open("agents", { fill });
+            const project = yield* w.open("project", { fill });
+            if (fill === "row") {
+              yield* w.prompted;
+              yield* w.answer;
+              yield* w.saves("the end", over);
+            }
+            // No row is a no, and final. What nobody could read says nothing, so its prompt waits.
+            if (fill === "none") yield* w.saves("the refusal", ({ answers }) => answers.length > 0);
+            if (fill !== "row") yield* looks;
+            yield* project.kill;
+            yield* agents.kill;
+            const [commit, ...more] = w.sessions();
+            expect(more).toEqual([]);
+            expect(commit).not.toBe(w.commitOf("main"));
+            expect({ fill, prompts: w.prompts(), heads: w.heads() }).toEqual({
+              fill,
+              prompts: fill === "row" ? 1 : 0,
+              heads: [fill === "row" ? commit : ""],
+            });
+            expect((yield* w.saved).answers).toEqual(
+              { row: ["ended"], none: ["refused"], fault: [] }[fill],
+            );
+          }),
+        );
+    }),
+  120_000,
 );

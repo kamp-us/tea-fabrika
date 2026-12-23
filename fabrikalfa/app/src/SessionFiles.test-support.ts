@@ -25,8 +25,7 @@ export const target = {
 /** A well-formed id of no commit. */
 export const nowhere = CommitId.make("1".repeat(40));
 
-export const sources = Effect.gen(function* () {
-  const git = Context.get(yield* Layer.build(Git.layer(Git.empty, gitSettings)), Repository);
+export const sourcesIn = Effect.fnUntraced(function* (git: Repository["Service"]) {
   const [tree] = Git.empty.trees.keys();
   const write = (seconds: number) =>
     git
@@ -57,6 +56,9 @@ export const sources = Effect.gen(function* () {
   const branches = BranchHosts.local(target.repository, git, Effect.never);
   return { git, commits, tree: CommitId.make(tree!), move, branches };
 });
+export const sources = Effect.flatMap(Layer.build(Git.layer(Git.empty, gitSettings)), (memory) =>
+  sourcesIn(Context.get(memory, Repository)),
+);
 
 export const id = (n: number) =>
   Process.Id.make("00000000-0000-4000-8000-" + String(n).padStart(12, "0"));

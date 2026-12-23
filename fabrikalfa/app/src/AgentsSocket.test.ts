@@ -34,6 +34,7 @@ import {
   until,
   wire,
 } from "./AgentsSocket.test-support.ts";
+import { askProject } from "./AgentsSocket.ts";
 
 const AGAIN = "AgentsUnavailable";
 const tagOf = <A>(got: Result.Result<A, { readonly _tag: string }>) =>
@@ -313,6 +314,49 @@ it.effect.prop(
           expect(seen.splice(0)).toEqual(differs ? [] : mine.map(({ name }) => name));
         }
         expect(told).toBe(expected);
+      }
+    }),
+  { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },
+);
+
+const Move = Schema.Literals(["cut", "stop", "another build", "same build"]);
+// Plants: say it at each try; say it for a cut that is mended at once; keep the other build as known while nobody is there.
+it.effect.prop(
+  "W4 a project that is not there: the agents process hears it once, not for a cut that is mended at once, and hears of another build again after it",
+  { moves: Arbitrary.array(Arbitrary.schema(Move), { maxLength: 6 }) },
+  ({ moves }) =>
+    Effect.gen(function* () {
+      const on = yield* wire;
+      const heard: string[] = [];
+      const hears = (what: string) => Effect.sync(() => void heard.push(what));
+      yield* askProject(hears("other"), hears("away")).pipe(on.client);
+      yield* pass(3);
+      const expected = ["away"];
+      let there = false;
+      let differs = false;
+      yield* serve("project", () => Effect.never).pipe(on.server);
+      for (const move of [...moves, "another build", "stop"] as const) {
+        const links = on.links;
+        if (move === "stop") {
+          if (there) expected.push("away");
+          there = false;
+          differs = false;
+          on.up = false;
+          on.cut();
+          yield* pass(3);
+        } else {
+          if (move !== "cut" || !there) on.up = true;
+          const another: boolean = move === "cut" ? differs : move === "another build";
+          const name = another ? "1".repeat(64) : version;
+          on.answered = (line, on) => on(line.replaceAll(version, name));
+          if (another && !differs) expected.push("other");
+          differs = another;
+          there = true;
+          on.cut();
+          for (let i = 0; i < 20 && on.links === links; i++) yield* pass(1);
+          yield* pass(2);
+        }
+        expect(heard, moves.join()).toEqual(expected);
       }
     }),
   { arbitrary: { runs: runsFor({ fast: 15, full: 150 }) } },

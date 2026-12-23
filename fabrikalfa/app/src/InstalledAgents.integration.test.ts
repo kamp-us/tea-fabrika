@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
+import { command } from "@kalfa/agents/claude";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
 
 import {
@@ -215,6 +216,7 @@ it.runIf(able)(
     const text =
       settings({}) + rows.replaceAll(/^ {3}/gmu, "").replace(/image = ".*"/u, `image = "${image}"`);
     expect(text).toContain(image);
+    expect(rows, "the program that the image ships").toContain(`claude_code = ["${command[0]}"]`);
     const home = await computer("agents-real", text);
     const before = await homes();
     const calls = join(temp, "agents-calls");
