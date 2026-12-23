@@ -79,7 +79,8 @@ interface Sent {
   readonly offers: Step[];
   readonly receipts: Receipt[];
   readonly failures: { readonly step: Step; readonly why: Why }[];
-  different: boolean;
+  /** The provider holds something else. Only its own `applied` changes that. */
+  differs: boolean;
   confirmed?: { readonly step: Step; readonly receipt: Receipt };
 }
 interface Queue {
@@ -166,7 +167,7 @@ function fold(tx: View, scope: Scope) {
             offers: [step],
             receipts: [],
             failures: [],
-            different: false,
+            differs: false,
           });
       } else {
         const found = sent.get(fact.update);
@@ -175,9 +176,10 @@ function fold(tx: View, scope: Scope) {
         if (Fact.guards.failed(fact)) failures.push(fact);
         else if (Fact.guards.answered(fact)) {
           if (fact.step.process !== providerOf(update)) return yield* Result.fail(unavailable());
-          if (Outcome.guards.applied(fact.outcome)) receipts.push(fact.outcome.receipt);
-          found.different =
-            Outcome.guards.missed(fact.outcome) && Why.guards.different(fact.outcome.why);
+          if (Outcome.guards.applied(fact.outcome)) {
+            receipts.push(fact.outcome.receipt);
+            found.differs = false;
+          } else if (Why.guards.different(fact.outcome.why)) found.differs = true;
         } else {
           const queue = queues.get(update.ticket)!;
           if (found.confirmed || !proves(found, fact.receipt))
@@ -205,11 +207,15 @@ const proves = ({ update, receipts }: Sent, receipt: Receipt) =>
     : Equal.equals(receipt.link, update.link)) &&
   receipts.some((saved) => Equal.equals(saved, receipt));
 
+/** Whether an update waits for a person. It is held only once `sync_log` saved that too, so a held ticket always has its line in the room. */
+const isHeldBack = ({ differs, failures }: Sent) =>
+  differs && failures.some(({ why }) => Why.guards.different(why));
+
 function standingOf(sent: Sent | undefined): Standing {
   if (!sent) return { _tag: "waiting" };
-  const { update, confirmed, different, failures } = sent;
+  const { update, confirmed, failures } = sent;
   if (confirmed) return { _tag: "confirmed", update, receipt: confirmed.receipt };
-  if (different) return { _tag: "different", update };
+  if (isHeldBack(sent)) return { _tag: "different", update };
   const offers = sent.offers.length;
   const why = failures.at(-1)?.why;
   return why ? { _tag: "failed", update, why, offers } : { _tag: "offered", update, offers };
@@ -247,7 +253,7 @@ function due(
     const change = queue.changes[queue.done];
     if (!change) continue;
     const known = sent.get(change.id);
-    if (known?.different) continue;
+    if (known && isHeldBack(known)) continue;
     const update = known?.update ?? updateOf(change, queue, provider);
     if (!update) continue;
     if (providerOf(update) !== provider) {
@@ -363,22 +369,17 @@ export function ticketSync(append: Append) {
             const { confirmed, failures } = known;
             if (answer._tag === "confirm") {
               const { receipt } = answer;
-              if (
-                confirmed &&
-                !isStep(confirmed.step, step) &&
-                Equal.equals(confirmed.receipt, receipt)
-              )
-                return { _tag: "again" } as const;
+              const settled = { _tag: "confirmed", ticket, revision } as const;
+              // A step that runs again says what it saved, whoever the provider is by now.
+              if (confirmed && isStep(confirmed.step, step)) return settled;
+              const again = { _tag: "again" } as const;
+              if (confirmed && Equal.equals(confirmed.receipt, receipt)) return again;
               if (providerOf(update) !== provider || !proves(known, receipt))
                 return reject("Receipt does not fit");
-              if (!confirmed)
-                yield* save(
-                  tx,
-                  project,
-                  { _tag: "confirmed", update: update.id, step, receipt },
-                  update,
-                );
-              return { _tag: "confirmed", ticket, revision } as const;
+              if (confirmed) return again;
+              const fact = { _tag: "confirmed", update: update.id, step, receipt } as const;
+              yield* save(tx, project, fact, update);
+              return settled;
             }
             const { why } = answer;
             const own = failures.findIndex((each) => isStep(each.step, step));
@@ -393,7 +394,10 @@ export function ticketSync(append: Append) {
           });
         return Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) => run(settle(now))),
-          Effect.catchTag("TicketFailure", () => Effect.succeed({ _tag: "unavailable" } as const)),
+          // The program asks again until a person mends the rows. A project that opens must not wait for that.
+          Effect.catchTag("TicketFailure", () =>
+            Effect.as(ProcessLedger.parked, { _tag: "unavailable" } as const),
+          ),
         );
       },
     });
