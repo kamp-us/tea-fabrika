@@ -185,6 +185,7 @@ export const closes = Effect.fnUntraced(function* <E>(
         expect(brief).toEqual({
           ticket: 7,
           revision,
+          author: { _tag: "human", id: "author" },
           status,
           criteria,
           title: args.title,
