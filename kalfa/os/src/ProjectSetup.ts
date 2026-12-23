@@ -92,10 +92,26 @@ const placesOf = (folder: string) => {
 };
 const hash = (text: string) =>
   Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)));
+/** Setup asks Git for its version and for one ref name. It reads no commit and writes none. */
+const look: GitSettings = {
+  limits: {
+    commits: 1_000,
+    refs: 1_000,
+    bytes: 1_000_000,
+    files: 1_000,
+    diff: 1_000_000,
+    blob: 1_000_000,
+    time: "10 seconds",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
 /** Refuses a Git that is too old for the project, with the version it is and the one it needs. */
-const newEnoughGit = Git.check({
-  limits: { bytes: 1_000_000, time: "10 seconds", kill: "5 seconds" },
-}).pipe(Effect.catchTag("GitTooOld", ({ found, needs }) => refuse(lines.oldGit(found, needs))()));
+const newEnoughGit = Git.check({ limits: look.limits }).pipe(
+  Effect.catchTag("GitTooOld", ({ found, needs }) => refuse(lines.oldGit(found, needs))()),
+);
 const newest = (ledger: Ledger["Service"]) =>
   ledger.read(stream, Revision.make(0)).pipe(
     Stream.runLast,
@@ -207,22 +223,6 @@ export const configured = Effect.fn("os.project.configured")(
 );
 
 const rules = SettingGroup.make("kalfa", RefRuleSettings.rules);
-/** A look for a branch asks Git for one ref name. It reads no commit and writes none. */
-const look: GitSettings = {
-  limits: {
-    commits: 1_000,
-    refs: 1_000,
-    bytes: 1_000_000,
-    files: 1_000,
-    diff: 1_000_000,
-    blob: 1_000_000,
-    time: "10 seconds",
-    remote: "10 minutes",
-    kill: "5 seconds",
-    stale: "1 day",
-  },
-  committer: { name: "kalfa", email: "kalfa@localhost" },
-};
 
 /** The target branches that the project's file has a rule for and its Git repository does not hold. */
 export const missingBranches = Effect.fn("os.project.missingBranches")(function* ({

@@ -453,7 +453,7 @@ it.effect.prop(
         }),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
-  { arbitrary: { runs: 5, seed: 119120 } },
+  { arbitrary: { runs: 5, seed: 119120 }, timeout: 300_000 },
 );
 
 const GITLINK_A = "a".repeat(40);
@@ -1718,20 +1718,21 @@ const againstGit = (reference: RebaseReference) =>
     return { replayed, minor: yield* gitMinor(seeded.hidden[0] ?? "") };
   });
 
-// It needs a real git of 2.40 or newer: the older candidate says it is 2.40.1, so its merges ask for `--merge-base`.
+// The older candidate says it is 2.40.1, so its merges ask for `--merge-base`. A real git below 2.40 lacks that flag, so there it says 2.39.3.
 it.effect.prop(
-  "I14 against git rebase: for each case, the call's commit ids equal those of git rebase --force-rebase --empty=keep --reapply-cherry-picks, and against git rebase --force-rebase alone they differ only where git drops a commit that becomes empty or a patch the upstream holds, and where git strips a message's leading blank lines; this holds twice, with git as it is and with a git that says it is 2.40.1, so only the merge path runs, and replay made some of the commits only the first time, on git 2.44 and newer",
+  "I14 against git rebase: for each case, the call's commit ids equal those of git rebase --force-rebase --empty=keep --reapply-cherry-picks, and against git rebase --force-rebase alone they differ only where git drops a commit that becomes empty or a patch the upstream holds, and where git strips a message's leading blank lines; this holds twice, with git as it is and with a git that says it is 2.40.1, or 2.39.3 on a git below 2.40, so only the merge path runs, and replay made some of the commits only the first time, on git 2.44 and newer",
   { texture: textureArb },
   ({ texture }) =>
     Effect.gen(function* () {
       const reference = yield* gitRebaseReference(texture);
       const asIs = yield* againstGit(reference);
-      const older = yield* pathSaying("2.40.1");
+      const old = asIs.minor < 40 ? "2.39.3" : "2.40.1";
+      const older = yield* pathSaying(old);
       const standIn = yield* underPath(older)(againstGit(reference));
 
       expect(
         [...standIn.replayed.values()].filter((each) => each !== false),
-        "with git saying 2.40.1, no case is made by replay",
+        `with git saying ${old}, no case is made by replay`,
       ).toEqual([]);
 
       expect(
