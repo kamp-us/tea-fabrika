@@ -132,6 +132,9 @@ killed. A started container's first program is tried again until it runs, for th
   its limit. One that hangs ends the call as above.
 - **A kept job.** `look` runs 3 commands, `run` 2 and `stop` 3, where the last may take `stopWait` longer. `keep` takes as
   long as an open, one command and `ready` itself.
+- **In a container whose memory a job left full,** `look` and `stop` may be refused with `took too long`, since the
+  programs they start there find no room. On a computer with a busy disk, one look's program still ran after 38 seconds.
+  `remove` worked.
 - **Waiting for a name has no limit.** It ends when the guest that holds it ends.
 
 ### How many programs may run
