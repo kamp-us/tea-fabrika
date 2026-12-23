@@ -43,6 +43,8 @@ export const Place = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
 });
 export type Place = typeof Place.Type;
+/** The part of a place that the hosts themselves use. What only a program needs is not in it, so nobody can leave that out unseen. */
+type HostPlace = Pick<Place, "settings" | "git" | "builds" | "changes" | "repository">;
 
 /** The build host's file of the project in this folder: the one place that names it, for the host, the project and a cancel. */
 export const buildsOf = (settings: string) => join(settings, "builds.db");
@@ -51,7 +53,7 @@ export const placeOf = ({
   settings,
   git,
   repository,
-}: Pick<Place, "settings" | "git" | "repository">): Place => ({
+}: Pick<Place, "settings" | "git" | "repository">): HostPlace => ({
   settings,
   git,
   builds: buildsOf(settings),
@@ -101,7 +103,7 @@ const open = (path: string) =>
 
 /** The local code host with everything it offers, written to as the project's account. Only this file sees it whole. */
 const changeHost = Effect.fnUntraced(function* (
-  place: Place,
+  place: HostPlace,
   { accounts }: ProjectRows,
   repo: Repository["Service"],
 ) {
@@ -199,7 +201,7 @@ export const buildOptions = Effect.fnUntraced(function* (place: Pick<Place, "set
  * Makes this process the one queue process of the project, until its scope closes. What it answers with copies finished builds to the code host as
  * checks and merges its queue, until it is stopped.
  */
-export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
+export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: HostPlace) {
   // First, so one that waited here works by the file as it is then.
   yield* onlyOne(place.changes + ".queue", "queue process", "queue");
   const rows = yield* readRows(place.settings);
@@ -225,7 +227,7 @@ export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place
  * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
  * or merge: those stay in here.
  */
-export const projectHosts = (place: Place) =>
+export const projectHosts = (place: HostPlace) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const rows = yield* readRows(place.settings);
@@ -308,7 +310,7 @@ export class ReviewHost extends Context.Service<ReviewHost, ReturnType<typeof re
 }
 
 /** The hosts of `review` alone. They stand apart from `projectHosts`, so no other program can come to a way to write a check. */
-export const reviewHosts = (place: Place) =>
+export const reviewHosts = (place: HostPlace) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const repo = yield* repositoryAt(place);
