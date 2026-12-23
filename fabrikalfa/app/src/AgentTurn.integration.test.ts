@@ -724,7 +724,7 @@ it.live(
           expect(asked, when).toHaveLength(1);
         });
         yield* repeat("while it runs");
-        Object.assign(w.work, { holder: "another", version: 2, about: "brief 2" });
+        Object.assign(w.work, { holder: crypto.randomUUID(), version: 2, about: "brief 2" });
         yield* repeat("the work and its ticket moved");
         w.finish(wire, 1.5);
         yield* w.over(at, turn);
