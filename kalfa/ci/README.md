@@ -465,8 +465,9 @@ cannot read.
 | `ci.local.retry-interval` | `30 seconds` | how long the host waits before it tries again to start a job or remove a container |
 
 Raise `ci.local.processes` when you raise `ci.local.cpus`, or when a job's log says that it could start no more programs:
-[these are the words](../container/README.md#how-many-programs-may-run). With a number above what the container's machine
-allows, no job starts: each waits with the reason `failed`. Set a lower one and start the host again.
+[these are the words](../container/README.md#how-many-programs-may-run). With a number above what the container's
+machine allows, no job starts: each waits with the reason `failed`. Set a lower one and start the host again. With the
+installed `kalfa`, run `kalfa project configure` in between: its host reads only the approved file.
 
 A project's own file, `.kalfa/kalfa.toml`, names what each job runs:
 
