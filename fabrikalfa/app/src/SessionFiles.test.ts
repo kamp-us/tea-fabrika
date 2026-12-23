@@ -11,7 +11,7 @@ import * as Memory from "@kalfa/ledger/memory";
 import { BranchHosts } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
+import { Deferred, Effect, Option, Redacted, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 
 import { nowhere, sources, target } from "./SessionFiles.test-support.ts";
