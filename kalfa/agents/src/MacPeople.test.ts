@@ -49,7 +49,6 @@ it.effect.prop(
         });
         const people = {
           senders,
-          requester: first.actsFor,
           owner: f.human,
           payer: f.human,
         };

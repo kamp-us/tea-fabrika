@@ -61,10 +61,10 @@ export const Order = Schema.fromJsonString(
      */
     hold: Schema.Boolean,
     /**
-     * Who asks the agent: its owner, or a guest in a job of their own. The guest may use the agent's room or not. The right of one
-     * who may is gone before a second turn.
+     * Null when whoever asks has the turns done by their own agent. Else the agent is somebody else's, who let them use it, and
+     * before the turn of this number that right is taken away again: between the hand-over and the check who may.
      */
-    asker: Schema.Literals(["owner", "guest who may", "guest who may not"]),
+    until: Schema.NullOr(Schema.Literals([1, 2])),
     /**
      * The project kills itself this many milliseconds after it saved the answer for the agent, or inside the step in which the
      * agent takes it.
@@ -78,13 +78,10 @@ export const Order = Schema.fromJsonString(
 );
 /** The version of both programs. Every start installs the same ones. */
 const version = ProgramVersion.make("c".repeat(64));
-const agent = Sender.cases.agent.make({
-  id: AgentId.make("scout-1"),
-  name: AgentName.make("scout"),
-  actsFor: HumanId.make("member"),
-});
-
-const guest = HumanId.make("guest");
+const people = { member: HumanId.make("member"), ada: HumanId.make("ada") };
+const agentOf = (actsFor: HumanId) =>
+  Sender.cases.agent.make({ id: AgentId.make("scout-1"), name: AgentName.make("scout"), actsFor });
+const processOf = (human: HumanId) => Process.Name.make(human + "/" + agentOf(human).name);
 
 const Told = Schema.Struct({
   _tag: Schema.Literal("told"),
@@ -100,8 +97,9 @@ const ended = Schema.decodeUnknownOption(Ended);
 /** What the project saved of the turn: what the agents process told it, and each answer the agent's step was sent. */
 export const savedOn = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
   const turns = yield* read(ledger, "os/turns");
-  const name = Process.Name.make(agent.actsFor + "/" + agent.name);
-  const inbox = yield* read(ledger, InboxLedger.streamOf(name));
+  const inbox = yield* Effect.forEach(Object.values(people), (human) =>
+    read(ledger, InboxLedger.streamOf(processOf(human))),
+  ).pipe(Effect.map((all) => all.flat()));
   return {
     told: turns
       .map(({ body }) => body)
@@ -226,7 +224,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, restarts, patience, dies, asker }: typeof Order.Type,
+  { hold, restarts, patience, dies, until }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -261,6 +259,12 @@ const projectSide = Effect.fnUntraced(function* (
       }),
     budget: () => Result.succeed(20),
   };
+  const agent = agentOf(until === null ? people.member : people.ada);
+  const at = (name: string) => join(folder, name);
+  const waitFor = (name: string) =>
+    Effect.sync(() => existsSync(at(name))).pipe(
+      Effect.repeat({ until: (there) => there, schedule: Schedule.spaced("10 millis") }),
+    );
   const tickets = tracker();
   const code = yield* sources;
   const before = performance.now();
@@ -290,9 +294,9 @@ const projectSide = Effect.fnUntraced(function* (
             // The project reads this once it is asked who may under a prompt's name.
             of: (session) =>
               Effect.suspend(() => {
-                if (!hold || existsSync(join(folder, "free"))) return files.of(session);
-                put(join(folder, "held"), "");
-                return Effect.never;
+                if (!hold && !existsSync(at("hold"))) return files.of(session);
+                put(at("held"), "");
+                return Effect.andThen(waitFor("free"), files.of(session));
               }),
           },
           version,
@@ -312,7 +316,7 @@ const projectSide = Effect.fnUntraced(function* (
               start: yield* Deferred.await(started),
               work: {
                 agent: agent.id,
-                starter: asker === "owner" ? caller.actsFor : guest,
+                starter: caller.actsFor,
                 room: "public",
                 role: "scout",
                 job,
@@ -366,7 +370,7 @@ const projectSide = Effect.fnUntraced(function* (
   );
   if (!first) return;
   if (typeof dies === "number") {
-    const name = InboxLedger.streamOf(Process.Name.make(agent.actsFor + "/" + agent.name));
+    const name = InboxLedger.streamOf(processOf(agent.actsFor));
     yield* read(ledger, name).pipe(
       Effect.repeat({
         until: (inbox) => inbox.some(({ body }) => Option.isSome(ended(body))),
@@ -384,9 +388,31 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, host.ledger),
   );
+  /** A second person in the project, whose agent the turns are for. */
+  const invited = Effect.gen(function* () {
+    const [own, link, sheet, command] = [
+      yield* key("ada"),
+      yield* key("link"),
+      yield* key("ada-sheet"),
+      yield* key("ada-command"),
+    ];
+    const submit = (change: Change.Change, by = device) =>
+      Effect.flatMap(Signed.make(change, by), members.submit);
+    const { ada: human } = people;
+    const brings = { _tag: "newHuman" } as const;
+    yield* submit(Change.Invited.make({ project, human, invite: link.key, brings }));
+    yield* members.submit(
+      yield* Signed.accept({ project, kind: "human", sheet: sheet.key }, own, link),
+    );
+    yield* submit(Change.Granted.make({ project, key: own.key, kind: "human", invite: link.key }));
+    yield* submit(Change.Granted.make({ project, key: command.key, kind: "command" }), own);
+    const sender = Sender.cases.command.make({ key: command.key, actsFor: human });
+    return { signer: own, sender };
+  });
+  const owner = until === null ? { signer: device, sender: caller } : yield* invited;
   const none = { typed: null, resolved: null };
   const summoned = yield* Agent.make({
-    signer: device,
+    signer: owner.signer,
     error: Schema.Never,
     program,
     version,
@@ -410,74 +436,48 @@ const projectSide = Effect.fnUntraced(function* (
   const room = yield* home.room(agent.id);
   const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
     Effect.provide(Identity.stamp),
-    Effect.provideService(Identity.Senders, Effect.succeed([caller])),
+    Effect.provideService(Identity.Senders, Effect.succeed([owner.sender])),
   );
-  /** The agent's owner says whether the guest may use the agent. */
+  /** The agent's owner says whether whoever asks may use it. */
   const right = (type: "Write" | "Delete") => {
-    const body = { object: "room:" + room, relation: "user", subject: "human:" + guest };
+    const body = { object: "room:" + room, relation: "user", subject: "human:" + caller.actsFor };
     return host!.ledger.append(
       Permissions.STREAM,
       EntryId.make(crypto.randomUUID()),
       stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
     );
   };
-  /** A second person in the project, who types with a key of their own. */
-  const invited = Effect.gen(function* () {
-    const [own, link, sheet, command] = [
-      yield* key("guest"),
-      yield* key("link"),
-      yield* key("guest-sheet"),
-      yield* key("guest-command"),
-    ];
-    const submit = (change: Change.Change, by = device) =>
-      Effect.flatMap(Signed.make(change, by), members.submit);
-    const brings = { _tag: "newHuman" } as const;
-    yield* submit(Change.Invited.make({ project, human: guest, invite: link.key, brings }));
-    yield* members.submit(
-      yield* Signed.accept({ project, kind: "human", sheet: sheet.key }, own, link),
-    );
-    yield* submit(Change.Granted.make({ project, key: own.key, kind: "human", invite: link.key }));
-    yield* submit(Change.Granted.make({ project, key: command.key, kind: "command" }), own);
-    return Sender.cases.command.make({ key: command.key, actsFor: guest });
+  const hands = handsOn({
+    runner,
+    ledger: host.ledger,
+    pack,
+    name: "ci",
+    program: step,
+    version,
+    sender: caller,
+    alternate,
+    device,
   });
-  const handsOf = (sender: typeof caller) =>
-    handsOn({
-      runner,
-      ledger: host!.ledger,
-      pack,
-      name: "ci",
-      program: step,
-      version,
-      sender,
-      alternate,
-      device,
-    });
-  const owner = handsOf(caller);
-  const hands = asker === "owner" ? owner : handsOf(yield* invited);
-  if (asker === "guest who may") yield* right("Write");
+  if (until !== null) yield* right("Write");
   const { to } = yield* hands.start("ci as after");
   /** One turn: a step asks for it, and the project gives its prompt to the agent. */
-  const turn = Effect.fnUntraced(function* (digit: string) {
-    yield* hands.submit(to, "order-" + digit, {
-      _tag: "check",
-      data: { commit: digit.repeat(40) },
-    });
+  const turn = Effect.fnUntraced(function* (n: 1 | 2) {
+    if (n === until) put(at("hold"), "");
+    const data = { commit: String(n).repeat(40) };
+    yield* hands.submit(to, "order-" + n, { _tag: "check", data });
     const reference = yield* Queue.take(asked);
-    yield* owner.submit(
+    yield* hands.submit(
       { name: summoned.name, id: summoned.id, computer: place, room },
       reference,
       { _tag: "prompt", data: { reference } },
     );
+    if (n !== until) return;
+    yield* waitFor("held");
+    yield* right("Delete");
+    put(at("free"), "");
   });
-  yield* turn("1");
-  if (asker !== "guest who may") return;
-  yield* Effect.sync(() => existsSync(join(folder, "again"))).pipe(
-    Effect.repeat({ until: (now) => now, schedule: Schedule.spaced("25 millis") }),
-    Effect.andThen(right("Delete")),
-    Effect.andThen(turn("2")),
-    Effect.andThen(Effect.sync(() => put(join(folder, "twice"), ""))),
-    Effect.forkScoped,
-  );
+  yield* turn(1);
+  if (until === 2) yield* Effect.andThen(waitFor("again"), turn(2)).pipe(Effect.forkScoped);
 });
 
 if (import.meta.main) {

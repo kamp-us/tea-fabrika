@@ -111,7 +111,6 @@ export const agentsHost = Effect.fnUntraced(function* (
     return {
       origin: { start, work, caller },
       senders,
-      requester: senders[0].actsFor,
       owner: summoned.value.request.human,
       payer,
     };

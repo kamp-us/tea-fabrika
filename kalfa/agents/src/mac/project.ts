@@ -74,11 +74,6 @@ export interface People {
   readonly owner: HumanId;
   readonly payer: HumanId;
 }
-/** The same, as a project answers it from its saved rows. */
-interface SavedPeople extends People {
-  /** Who asked for it: the person of its first sender, as everywhere in a project. Without this it is the last sender's. */
-  readonly requester?: HumanId;
-}
 export type MayUse = (sender: Sender, origin: Origin) => Effect.Effect<boolean, AgentsUnavailable>;
 const same = Schema.toEquivalence(Work);
 const deny = () => new NoSession();
@@ -90,7 +85,7 @@ export const access = Effect.fnUntraced(function* (mayUse: MayUse) {
   const shared = yield* Ledger;
   return Effect.fnUntraced(
     /** Without people it says only whose agent this is and whether it is still here. */
-    function* (origin: Origin, people?: SavedPeople) {
+    function* (origin: Origin, people?: People) {
       const { work, start, caller } = origin;
       if (
         !Schema.is(Work)(work) ||
@@ -99,8 +94,8 @@ export const access = Effect.fnUntraced(function* (mayUse: MayUse) {
             !same(work, people.origin.work) ||
             start !== people.origin.start ||
             caller !== people.origin.caller ||
-            !people.senders.length ||
-            (people.requester ?? people.senders.at(-1)?.actsFor) !== work.starter))
+            // The first of them asked for it, as everywhere in a project.
+            people.senders[0]?.actsFor !== work.starter))
       )
         return yield* deny();
       const { request, started } = yield* original(work.agent).pipe(
@@ -152,7 +147,7 @@ export const projectSide = Effect.fnUntraced(function* ({
   mayUse,
 }: {
   /** Asked only for a request that has its name, since nothing is saved before that. */
-  readonly current: (ask: Ask & { readonly reference: string }) => Asked<SavedPeople>;
+  readonly current: (ask: Ask & { readonly reference: string }) => Asked<People>;
   readonly mayUse: MayUse;
 }) {
   const may = yield* access(mayUse);

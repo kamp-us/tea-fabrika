@@ -23,7 +23,7 @@ const usual = {
   dies: null,
   restarts: [1000, 1000, 1000, 1000, 1000],
   patience: 1000,
-  asker: "owner",
+  until: null,
 } satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
@@ -120,11 +120,10 @@ const world = Effect.gen(function* () {
     handing: until("the hand-over", () => existsSync(at("held"))),
     /** From now on the project says who may. */
     free: Effect.sync(() => put(at("free"), "")),
-    /** The guest's right goes, and the guest asks again. */
-    again: Effect.andThen(
-      Effect.sync(() => put(at("again"), "")),
-      until("the second prompt", () => existsSync(at("twice"))),
-    ),
+    /** The right is gone, and the project answers who may. */
+    judged: until("the answer who may", () => existsSync(at("free"))),
+    /** Whoever asked asks for a second turn. */
+    again: Effect.sync(() => put(at("again"), "")),
     /** Waits for something the project saved, while the project is open. */
     saves: (what: string, is: (saved: Saved) => boolean) =>
       until(what, () => {
@@ -330,44 +329,42 @@ it.live(
 );
 
 it.live(
-  "T7 a guest who may use the agent gets a turn in their own job, and after its owner took that right away the next turn gives no prompt and costs nothing",
+  "T7 somebody whom an agent's owner let in gets a turn of it in a job of their own, and once that right is taken away the next turn gives no prompt and costs nothing",
   () =>
     Effect.gen(function* () {
       const w = yield* world;
       yield* w.answer;
       const agents = yield* w.open("agents");
-      const project = yield* w.open("project", { asker: "guest who may" });
+      const project = yield* w.open("project", { until: 2 });
       yield* w.saves("the first turn", over);
       expect(w.prompts()).toBe(1);
       yield* w.again;
-      yield* w.saves("the second answer", ({ answers }) => answers.length > 1);
+      yield* w.judged;
       yield* looks;
       yield* project.kill;
       yield* agents.kill;
       expect(w.prompts()).toBe(1);
       const { told, answers } = yield* w.saved;
       expect(told.filter((one) => one.startsWith("cost"))).toEqual(["cost " + DOLLARS]);
-      expect(answers).toEqual(["ended", "refused"]);
+      expect(answers).toEqual(["ended"]);
     }).pipe(Effect.scoped),
   90_000,
 );
 
 it.live(
-  "T7 a guest whom the agent's owner did not let in gets no prompt, and it costs nothing",
+  "T7 somebody who may not use an agent when its turn starts gets no prompt, and it costs nothing",
   () =>
     Effect.gen(function* () {
       const w = yield* world;
       yield* w.answer;
       const agents = yield* w.open("agents");
-      const project = yield* w.open("project", { asker: "guest who may not" });
-      yield* w.saves("an answer", ({ answers }) => answers.length > 0);
+      const project = yield* w.open("project", { until: 1 });
+      yield* w.judged;
       yield* looks;
       yield* project.kill;
       yield* agents.kill;
       expect(w.prompts()).toBe(0);
-      const { told, answers } = yield* w.saved;
-      expect(told.filter((one) => one.startsWith("cost"))).toEqual([]);
-      expect(answers).toEqual(["refused"]);
+      expect(yield* w.saved).toEqual({ told: [], answers: [] });
     }).pipe(Effect.scoped),
   90_000,
 );
