@@ -820,12 +820,16 @@ it.effect.prop(
       status(yield* p.line(`named with { ${name}: @x } as job`), "accepted");
       status(yield* p.line("push as step"), "accepted");
       yield* f.job(2);
-      const ghost = said(yield* p.line("@ghost go"));
-      for (const line of [`task with { own: @${name} } as job`, `@${name} go`])
-        expect(said(yield* nothing(f, p.line(line))), line).toEqual(ghost);
-      expect(yield* nothing(f, p.line(`@step: ended -> @${name}.go`))).toMatchObject(
-        refused("unknown-actor"),
-      );
+      for (const line of [
+        (of: string) => `task with { own: @${of} } as job`,
+        (of: string) => `@${of} go`,
+        (of: string) => `@step: ended -> @${of}.go`,
+      ]) {
+        const typed = said(yield* nothing(f, p.line(line(name))));
+        expect(typed).toMatchObject({ code: "unknown-actor" });
+        expect(typed).toEqual(said(yield* p.line(line("ghost"))));
+        expect(typed.explanation).not.toContain(name);
+      }
       status(yield* p.line("push as " + name), "accepted");
       yield* f.job(3);
       status(yield* p.line(`@${name} go`), "accepted");
