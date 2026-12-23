@@ -1546,6 +1546,44 @@ it.effect(
     ),
 );
 
+// LJ22. Plant: answer no when the Ledger does not say who asked.
+it.effect(
+  "LJ22 scenario: a `cancel` whose look at the Ledger fails is not refused: the step dies, and in the listener's next life the same `cancel` counts",
+  () => {
+    let faults = 0;
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const listener = yield* app.start("10min");
+          const to = listener.to.name;
+          const asker = yield* app.job("relay", "asker");
+          const message = watchOf({ ...f.local.subjects.checks });
+          const { entry: watch } = yield* arriving(
+            app,
+            listener,
+            "watch",
+            app.tell(asker, "ask", { to, message }),
+          );
+          yield* told(app, listener, watch, 1);
+          yield* app.due(listener, watch);
+          faults = 1;
+          yield* app.tell(asker, "own", { to, message: cancelOf(watch) });
+          expect(yield* canceled(app, listener, 1)).toEqual([watch]);
+          expect(faults, "the look failed once").toBe(0);
+        }),
+      {
+        restarts: 1,
+        reading: Effect.suspend(() => {
+          if (faults === 0) return Effect.void;
+          faults -= 1;
+          return Effect.fail(new StorageFailed({ cause: Redacted.make(new Error("planned")) }));
+        }),
+      },
+    );
+  },
+);
+
 // LJ23. Plants: read the asker from the listener's saved state; compare the `pid`.
 it.effect(
   "LJ23 scenario: a watch that a job asked under a host with the Reader alone, as one before this rule, is kept when the listener is opened as today's app: nobody else can cancel it, and the job can, in a new life under the same id",
