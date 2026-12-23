@@ -5,6 +5,7 @@ import {
   LineHost,
   openPrompt,
   type Range,
+  read as parse,
   type Reply,
   Step,
   usesOf,
@@ -23,6 +24,7 @@ import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { isProjects } from "./Access.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
@@ -138,6 +140,16 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
+/** Why a control typed in one of the project's own rooms was refused. Nothing to say elsewhere. */
+export const theProjects = (
+  { source, entry }: Pick<Submission, "source" | "entry">,
+  { route }: Pick<Read, "route">,
+) => {
+  const node = parse(source, entry).nodes[0];
+  return node?._tag === "control" && isProjects(route[1])
+    ? `@${node.actor.text} belongs to the project. Nobody can ${node.action} it from a room.`
+    : undefined;
+};
 /** A project process that a script needs and cannot count on: the start file has no line for it, or another process has its name. */
 export const Lacking = Schema.Struct({
   name: Process.Name,
@@ -855,10 +867,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           const { ask, source, entry, range } = raw;
           if (!admission.control || ask.local !== id)
             return Effect.succeed(refuse("invalid", range));
+          const why = Result.isSuccess(opened)
+            ? theProjects({ source, entry }, opened.success.read)
+            : undefined;
           return admission.control(issuer, source, entry, ask).pipe(
             Effect.map((reply): Reply =>
               reply._tag === "refused"
-                ? refuse(reply.reason, range)
+                ? refuse(reply.reason, range, reply.reason === "denied" ? why : undefined)
                 : reply._tag === "accepted"
                   ? { ...reply, stream: "os/pauses" }
                   : reply,
