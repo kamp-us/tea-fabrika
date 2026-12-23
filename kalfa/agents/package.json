@@ -21,11 +21,13 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "catalog:",
+    "@kalfa/container": "workspace:^",
     "@kalfa/identity": "workspace:^",
     "@kalfa/ledger": "workspace:^",
     "@kalfa/program": "workspace:^"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "catalog:",
     "@types/node": "catalog:",

@@ -6,7 +6,7 @@ import type * as changerequest from "@kalfa/fabrika/changerequest";
 import type * as ci from "@kalfa/fabrika/ci";
 import type * as deliver from "@kalfa/fabrika/deliver";
 import type * as reader from "@kalfa/fabrika/work/read_change_request";
-import type { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
+import type { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import type { Context, Effect, Layer, Scope } from "effect";
 
 import type { Place, projectHosts } from "./LocalHosts.ts";
@@ -37,4 +37,10 @@ it("T1 type: a runner gets the ports of the four programs and no host, and needs
     | reader.Follow
   >();
   expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
+});
+
+// Plant: provide `AcceptedEdits` inside `localPrograms`.
+it("T1 type: whoever installs the programs of a project says which accepted edits a sender may name", () => {
+  type Needs = Effect.Services<ReturnType<typeof localPrograms>>;
+  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<AcceptedEdits>();
 });

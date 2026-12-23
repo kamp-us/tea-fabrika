@@ -85,7 +85,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Child ticket vs child process:** a child (Tracker) is a ticket that is part of a parent; a child (Program) is a
   process linked to the one that started it.
 - **Note vs note:** a note (Tracker) is a person's text on a pick; a note (Transport) is the value kept with one
-  connection.
+  connection; a build note (CI) says why a running build does not go on.
 - **Program's deferred tool uses Dispatch.** A program sees only a tool whose answer comes later; Dispatch hands the
   work to hands and sends the answer back.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
@@ -167,7 +167,8 @@ words are ours. The client names no operation: each entry point declares the Git
   still shows merged (decision 1833).
 - **Approve vs approval:** approving is a Code hosting review; Delivery's approval is read from one or handed in by a
   caller such as Pipeline. Delivery's approver setting says whose yes counts, and its carry rule alone says how long
-  it covers. An agent's verdict is a Code hosting check on the commit it read, never a review.
+  it covers. An agent's verdict is a Code hosting check on the commit it read, never a review. That check is named
+  `review`, so no CI job may have the name.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one patch set. A passkey signing one message
   gives Identity's passkey proof. Decisions 1857 and 1911 say a passkey approves a message in the everyday sense; that
   is a passkey proof, never an approval, and Identity's grant is not one either. Kalfa OS's _approval page_ and its

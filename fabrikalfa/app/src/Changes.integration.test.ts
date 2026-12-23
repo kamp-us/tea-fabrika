@@ -14,7 +14,7 @@ import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { EntryId } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts } from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -190,7 +190,8 @@ const proposeOne = Effect.fnUntraced(function* (
   const { to, target } = yield* app.start("one", "fabrikalfa/" + job);
   const asker = { job, turn: "turn" };
   const commits = commitsOf("first", first);
-  const data = { ...asker, base: f.root, title: "title", description: "", commits };
+  const ids = yield* f.edits.accept(asker, f.root, commits);
+  const data = { ...asker, base: f.root, title: "title", description: "", commits: ids };
   expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
   const pushed = Effect.gen(function* () {
     const [only] = yield* app.events(target, 1);
@@ -210,7 +211,7 @@ it.effect.prop(
     second: chain,
     job: Arbitrary.schema(word),
     cut: Arbitrary.schema(Schema.Literals(["read", "commit", "open"])),
-    wrong: Arbitrary.schema(Schema.Literals(["empty", "path"])),
+    wrong: Arbitrary.schema(Schema.Literals(["empty", "edit"])),
     swap: Arbitrary.schema(Schema.Boolean),
   },
   ({ first, second, job, cut, wrong, swap }) =>
@@ -233,7 +234,7 @@ it.effect.prop(
               base: f.root,
               title: "title",
               description: "why",
-              commits: proposed,
+              commits: yield* f.edits.accept(askerOf(1), f.root, proposed),
             },
           });
           expect(answer._tag).toBe("accepted");
@@ -274,20 +275,26 @@ it.effect.prop(
           );
           expect(yield* app.events(target, 1)).toEqual(wanted);
 
-          const bad =
-            wrong === "empty"
-              ? write(Object.keys(proposed.at(-1)!.edit)[0]!, `first ${first.length - 1}`)
-              : write("seed/below", "text");
+          const [path] = Object.keys(proposed.at(-1)!.edit);
+          const same = [{ message: "bad", edit: write(path!, `first ${first.length - 1}`) }];
+          // A commit that changes nothing, or one that nobody accepted.
+          const bad = yield* wrong === "empty"
+            ? f.edits.accept(askerOf(2), head, same)
+            : f.edits.unaccepted(head, pushed);
           yield* send("d2", {
             _tag: "push",
-            data: { ...askerOf(2), parent: head, commits: [{ message: "bad", edit: bad }] },
+            data: { ...askerOf(2), parent: head, commits: bad },
           });
           wanted.push(stamped(b, "refused", { ...askerOf(2), request: "d2", why: wrong, head }));
           expect(yield* app.events(target, 2)).toEqual(wanted);
 
           yield* send("d3", {
             _tag: "push",
-            data: { ...askerOf(3), parent: head, commits: pushed },
+            data: {
+              ...askerOf(3),
+              parent: head,
+              commits: yield* f.edits.accept(askerOf(3), head, pushed),
+            },
           });
           const all = yield* f.historyOf(branch, f.root);
           expect(all.map(({ message }) => message)).toEqual([
@@ -316,9 +323,9 @@ it.effect.prop(
             data: {
               ...askerOf(4),
               parent: last,
-              commits: pushed
-                .map((commit) => ({ ...commit, edit: write("late", "late") }))
-                .slice(0, 1),
+              commits: yield* f.edits.accept(askerOf(4), last, [
+                { message: "late", edit: write("late", "late") },
+              ]),
             },
           });
           wanted.push(stamped(b, "moved", { ...askerOf(4), request: "d4", expected: last, found }));
@@ -330,7 +337,13 @@ it.effect.prop(
       const app = yield* f.open(a);
       const answer = yield* app.submit(to, "d5", {
         _tag: "push",
-        data: { ...askerOf(5), parent: next.last, commits: pushed },
+        data: {
+          ...askerOf(5),
+          parent: next.last,
+          commits: yield* f.edits.accept(askerOf(5), next.last, [
+            { message: "later", edit: write("later", "later") },
+          ]),
+        },
       });
       expect(answer._tag).toBe("accepted");
       wanted.push(
@@ -383,7 +396,8 @@ for (const [what, cuts] of [
         const proposed = commitsOf("first", first).map((commit, k) =>
           k ? commit : { ...commit, message: top.message },
         );
-        const whole = { ...asker, base: f.root, commits: proposed };
+        const ids = yield* f.edits.accept(asker, f.root, proposed);
+        const whole = { ...asker, base: f.root, commits: ids };
         const before = what === "commits" ? 0 : 1;
         const target = yield* Effect.scoped(
           Effect.gen(function* () {
@@ -463,7 +477,7 @@ for (const at of ["first commit", "later commit", "open"] as const)
               base: f.root,
               title: "title",
               description: "",
-              commits: proposed,
+              commits: yield* f.edits.accept(asker, f.root, proposed),
             };
             const answer = yield* app.submit(process.to, "d1", { _tag: "propose", data });
             expect(answer._tag).toBe("accepted");
@@ -564,7 +578,8 @@ it.effect.prop(
       );
       yield* f.hold("read");
       for (const [n, { to, asker, commits }] of sites.entries()) {
-        const data = { ...asker, base: f.root, title: "title", description: "", commits };
+        const ids = yield* f.edits.accept(asker, f.root, commits);
+        const data = { ...asker, base: f.root, title: "title", description: "", commits: ids };
         expect((yield* app.submit(to, "ask" + n, { _tag: "propose", data }))._tag).toBe("accepted");
       }
       yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => f.held() >= sites.length });
@@ -640,7 +655,8 @@ it.effect.prop(
       yield* spread;
       // One more request of each process closes the round: only its own refusal joins the first ending.
       for (const [n, { to, target, asker, commits }] of sites.entries()) {
-        const data = { ...asker, parent: f.root, commits };
+        const ids = yield* f.edits.accept(asker, f.root, commits);
+        const data = { ...asker, parent: f.root, commits: ids };
         expect((yield* app.submit(to, "last" + n, { _tag: "push", data }))._tag).toBe("accepted");
         const events = yield* app.events(target, 2);
         expect(events.map(({ event }) => event).slice(1)).toEqual([
@@ -674,7 +690,9 @@ it.effect.prop(
           { message: "gone", edit: { [path]: "absent" } },
           { message: "back", edit: write(path, "last") },
         ];
-        const data = { job, turn: "turn", base: f.root, title: "title", description: "", commits };
+        const asker = { job, turn: "turn" };
+        const ids = yield* f.edits.accept(asker, f.root, commits);
+        const data = { ...asker, base: f.root, title: "title", description: "", commits: ids };
         const answer = yield* app.submit(to, "d" + n, { _tag: "propose", data });
         expect(answer._tag).toBe("accepted");
         const [only] = yield* app.events(target, 1);
@@ -692,8 +710,8 @@ it.effect.prop(
   depth,
 );
 
-// Every key of `edit` is a path, and a `needs` value is always refused `mode`, so neither has a place for an unknown key.
-for (const at of ["message", "data", "commit"] as const)
+// A commit is an id alone, so it has no place for an unknown key.
+for (const at of ["message", "data"] as const)
   it.effect.prop(
     `A4 a request with a key the program does not know is published once under its asker, and the next job after it (${at})`,
     {
@@ -717,12 +735,10 @@ for (const at of ["message", "data", "commit"] as const)
           tag: string,
           data: object,
           drawn: typeof first,
+          on = f.root,
         ) {
-          const commits = commitsOf("of " + n, drawn).map((commit) => ({
-            ...commit,
-            ...extra("commit"),
-          }));
           const asker = { job: job + n, turn: "turn" + n };
+          const commits = yield* f.edits.accept(asker, on, commitsOf("of " + n, drawn));
           const message = {
             _tag: tag,
             data: { ...asker, ...data, commits, ...extra("data") },
@@ -745,7 +761,7 @@ for (const at of ["message", "data", "commit"] as const)
           { base: f.root, title: "title", description: "" },
           first,
         );
-        yield* send(2, "push", { parent: head }, second);
+        yield* send(2, "push", { parent: head }, second, head);
         const made = yield* f.historyOf(branch, f.root);
         expect(made.map(({ message }) => message)).toEqual([
           ...messages(commitsOf("of 1", first)),
@@ -776,9 +792,7 @@ for (const other of ["job", "message", "id", "process"] as const)
               const changed = {
                 ...data,
                 ...(other === "job" ? { job: data.job + "x" } : {}),
-                ...(other === "message"
-                  ? { commits: data.commits.map((commit) => ({ ...commit, message: "theirs" })) }
-                  : {}),
+                ...(other === "message" ? { commits: [...data.commits, f.root] } : {}),
               };
               const wrong = call({
                 ...input,
@@ -855,7 +869,12 @@ for (const when of [
             );
             yield* app.team.add;
             const { to, target } = yield* app.start("one", branch, { room: "/public/team" });
-            const data = { job, turn: "turn", base: f.root, commits: proposed };
+            const by = { job, turn: "turn" };
+            const data = {
+              ...by,
+              base: f.root,
+              commits: yield* f.edits.accept(by, f.root, proposed),
+            };
             const answer = yield* app.submit(to, "d1", { _tag: "propose", data });
             expect(answer._tag).toBe("accepted");
             yield* Deferred.await(reached);
@@ -923,7 +942,12 @@ for (const when of [
             if (when === "the first look") yield* f.hold("read");
             if (when === "a commit's reply") yield* f.hold("commit", 2);
             if (when === "the open's reply") f.fail("silent");
-            const data = { job: job + 1, turn: "turn1", base: f.root, commits: proposed };
+            const by = { job: job + 1, turn: "turn1" };
+            const data = {
+              ...by,
+              base: f.root,
+              commits: yield* f.edits.accept(by, f.root, proposed),
+            };
             const answer = yield* app.submit(process.to, "d1", { _tag: "propose", data });
             expect(answer._tag).toBe("accepted");
             if (when === "the answer") yield* Deferred.await(reached);
@@ -943,12 +967,13 @@ for (const when of [
           for (let n = 1; ; n++) {
             const head = (yield* f.historyOf(branch, f.root)).at(-1)?.id ?? f.root;
             const [change] = yield* f.changesOf(branch);
+            const ids = yield* f.edits.accept(asker, head, commits);
             const answer = yield* app.submit(
               process.to,
               "n" + n,
               change
-                ? { _tag: "push", data: { ...asker, parent: head, commits } }
-                : { _tag: "propose", data: { ...asker, base: head, commits } },
+                ? { _tag: "push", data: { ...asker, parent: head, commits: ids } }
+                : { _tag: "propose", data: { ...asker, base: head, commits: ids } },
             );
             expect(answer._tag).toBe("accepted");
             const rows = yield* app.events(process.target, n);
@@ -1030,7 +1055,8 @@ for (const when of ["the first look", "the answer"] as const)
             );
             yield* app.team.add;
             const { to, target } = yield* app.start("one", branch, { room: "/public/team" });
-            const data = { ...asker, base: f.root, commits: proposed };
+            const ids = yield* f.edits.accept(asker, f.root, proposed);
+            const data = { ...asker, base: f.root, commits: ids };
             const answer = yield* app.submit(to, "d1", { _tag: "propose", data });
             expect(answer._tag).toBe("accepted");
             yield* Deferred.await(reached);
@@ -1089,14 +1115,16 @@ it.effect.prop(
           const app = yield* f.open("caller", { answering: loses });
           yield* app.team.add;
           const { to, target } = yield* app.start("one", branch, { room: "/public/team" });
-          const proposed = { base: f.root, commits: commitsOf("first", first) };
-          const propose = { _tag: "propose", data: { job: job + 1, turn: "turn", ...proposed } };
+          const one = { job: job + 1, turn: "turn" };
+          const proposed = yield* f.edits.accept(one, f.root, commitsOf("first", first));
+          const propose = { _tag: "propose", data: { ...one, base: f.root, commits: proposed } };
           expect((yield* app.submit(to, "d1", propose))._tag).toBe("accepted");
           yield* Deferred.await(reached);
           // The first request is over and its sender has not been told. The next one is taken in, and sent.
           const parent = (yield* f.historyOf(branch, f.root)).at(-1)!.id;
-          const pushed = { parent, commits: commitsOf("second", second) };
-          const push = { _tag: "push", data: { job: job + 2, turn: "turn", ...pushed } };
+          const two = { job: job + 2, turn: "turn" };
+          const pushed = yield* f.edits.accept(two, parent, commitsOf("second", second));
+          const push = { _tag: "push", data: { ...two, parent, commits: pushed } };
           expect((yield* app.submit(to, "d2", push))._tag).toBe("accepted");
           yield* Effect.repeat(
             Effect.andThen(Effect.sleep("5 millis"), app.outcomeOf(target, "d2")),
@@ -1152,7 +1180,12 @@ for (const when of ["the first look", "the answer"] as const)
         yield* app.team.add;
         const held = yield* app.start("one", branches[0]!);
         const lost = yield* app.start("two", branches[1]!, { room: "/public/team" });
-        const data = { job, turn: "turn", base: f.root, commits: proposed };
+        const by = { job, turn: "turn" };
+        const data = {
+          ...by,
+          base: f.root,
+          commits: yield* f.edits.accept(by, f.root, proposed),
+        };
         for (const [{ to }, id] of [
           [held, "d1"],
           [lost, "d2"],
@@ -1233,7 +1266,12 @@ it.effect.prop(
       });
       const held = yield* app.start("one", `fabrikalfa/held-${job}`);
       const other = yield* app.start("two", `fabrikalfa/other-${job}`);
-      const data = { job, turn: "turn", base: f.root, commits: proposed };
+      const by = { job, turn: "turn" };
+      const data = {
+        ...by,
+        base: f.root,
+        commits: yield* f.edits.accept(by, f.root, proposed),
+      };
       const ask = Effect.fnUntraced(function* ({ to }: typeof held, id: string) {
         expect((yield* app.submit(to, id, { _tag: "propose", data }))._tag).toBe("accepted");
       });
@@ -1418,7 +1456,7 @@ for (const bad of ["base", "branch", "target", "repository"] as const)
           base: bad === "base" ? job : f.root,
           title: "title",
           description: "",
-          commits: commitsOf("first", first),
+          commits: yield* f.edits.accept(asker, f.root, commitsOf("first", first)),
         };
         expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
         const why = bad === "repository" ? "denied" : "host";
@@ -1521,7 +1559,10 @@ it.live(
   "A7 scenario: the installer takes its hosts when it is installed, so the services of the runner name none of them",
   () =>
     Effect.gen(function* () {
-      const probed = probe();
+      const probed = probe([
+        { service: changerequest.Publish, contract: changerequest.publish },
+        { service: changerequest.Outcome, contract: changerequest.outcome },
+      ]);
       const f = yield* sceneOf(packWith([probed.file]));
       const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
       yield* app.startOther("probe as p", "/public", "probe");
@@ -1530,5 +1571,6 @@ it.live(
       expect(keys).toContain(changerequest.Publish.key);
       expect(keys).not.toContain(BranchHosts.key);
       expect(keys).not.toContain(ChangeHosts.key);
+      expect(keys).not.toContain(AcceptedEdits.key);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );

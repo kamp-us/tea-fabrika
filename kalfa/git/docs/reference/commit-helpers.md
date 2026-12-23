@@ -60,6 +60,18 @@ code host's API.
 - An edit that puts a file where `before` holds a folder is answered, and `editTree` refuses it with `NotAFile`.
 - Its span is `git.readEdit`, with the spans of `diff` and `readFiles` below it.
 
+### `readChanges({ before, commit })`
+
+`Effect<Diff, NeedsMode | NoSuchCommit | NotUtf8 | NotAFile | TooMany | DiffTooLarge | ..., Repository>`
+
+Reads which files `commit` changes on `before`, when an edit can carry them all. Use it to refuse a commit before any of
+its files is read, such as when several commits must all go or none.
+
+- It answers what `diff` answers, and fails `NeedsMode` exactly when `readEdit` does. A submodule is `NotAFile`.
+- It cannot tell that a file is past the size [limit](settings.md), or that `before` holds a folder where `commit` has a
+  file.
+- Its span is `git.readChanges`, with the span of `diff` below it.
+
 ### `check(changes, at)`
 
 `Result<void, NotAFile | PathInTheWay>`
@@ -73,6 +85,7 @@ passes.
 | Export        | Is                                                                                                             |
 | ------------- | -------------------------------------------------------------------------------------------------------------- |
 | `commitEdit`  | The function above.                                                                                            |
+| `readChanges` | The function above.                                                                                            |
 | `readEdit`    | The function above.                                                                                            |
 | `check`       | The function above.                                                                                            |
 | `Kind` (type) | `"file" \| "folder" \| "link" \| "submodule"`: what a tree holds at one path. A file is mode 100644 or 100755. |

@@ -169,6 +169,7 @@ export const Script = {
 export { BranchSettings, ciPaths } from "./BranchSettings.ts";
 export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";
+export { type AcceptedEdit, AcceptedEdits } from "./AcceptedEdits.ts";
 export { ChangeHosts } from "./ChangeHosts.ts";
 export { Publications } from "./Publications.ts";
 export { QueueHosts } from "./QueueHosts.ts";
