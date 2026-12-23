@@ -31,6 +31,10 @@ The work one flow has to itself until it ends for good. Two flows can work on th
 landing it and the other reserves translating it.
 _Avoid_: assignment (Tracker's), claim, lease, lock
 
+**Starting commit**:
+The commit of the target branch that a job took the first time it needed the code. It stays the same for the whole job.
+_Avoid_: base, launch commit, head
+
 **Health check**:
 `GET /health` on the fabrikalfa Worker: it answers that the Worker is up and the commit it runs. It is read-only and
 needs no token.

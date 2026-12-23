@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { Position, Revision } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -1498,7 +1498,7 @@ it.effect.prop(
       const f = yield* setupShell(draw);
       yield* f.installEntry("/bin", "bin", "land", {
         ticket: Schema.Int,
-        builder: ActorName,
+        builder: Program.ActorName,
         note: Schema.String,
       });
       const visible = ["scout", "forge", "t7", "t8", "t9"];
