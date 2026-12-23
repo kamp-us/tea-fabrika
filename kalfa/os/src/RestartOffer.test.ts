@@ -540,7 +540,7 @@ const psOf = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<typeof wo
 });
 // Plants: say `wait` for every held job; work the next step out from an idle inbox alone.
 it.effect.prop(
-  "A6 `ps` names the one step that moves a held service: a restart where a member can approve, else a stop, and then a person starts it again",
+  "A6 `ps` names the one step that moves a held service: a restart where a member can approve, else a stop and a start under a new name, which then works",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -548,7 +548,10 @@ it.effect.prop(
         const f = yield* world(draw, page ? {} : { page: false });
         expect(yield* psOf(f)).toEqual({ state: "idle", next: "send input" });
         yield* f.exhaust;
-        expect(yield* psOf(f)).toEqual({ state: "exhausted", next: page ? "restart" : "stop" });
+        expect(yield* psOf(f)).toEqual({
+          state: "exhausted",
+          next: page ? "restart" : "stop, then start it under a new name",
+        });
         f.state.broken = false;
         if (page) {
           yield* f.approve(f.people.member, "r1");

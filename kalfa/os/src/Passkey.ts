@@ -31,6 +31,7 @@ import { check, endings, typeCode, unusable, visible } from "./ApprovalWords.ts"
 import type { ProjectHost } from "./Gateway.ts";
 import { ConnectionFailed, storage } from "./ProjectFile.ts";
 import { access } from "./Read.ts";
+import { noWayBack } from "./Requests.ts";
 import { restarting } from "./RestartOffer.ts";
 import type { Binding, Outcome } from "./RoutingLedger.ts";
 import { keyOf } from "./Send.ts";
@@ -302,7 +303,7 @@ export const withPage = Effect.fnUntraced(function* (
         return yield* restarts.ask(binding, op, id(op.request));
     }
   });
-  /** Here a member can approve a restart, so `ps` says that and not `stop`. */
+  /** Here a member can approve a restart, so `ps` says that instead. */
   const offered = (outcome: Outcome): Outcome =>
     outcome._tag === "requests"
       ? {
@@ -310,7 +311,7 @@ export const withPage = Effect.fnUntraced(function* (
           snapshot: {
             ...outcome.snapshot,
             jobs: outcome.snapshot.jobs.map((job) =>
-              job.state === "exhausted" && job.next === "stop" ? { ...job, next: "restart" } : job,
+              job.next === noWayBack ? { ...job, next: "restart" } : job,
             ),
           },
         }

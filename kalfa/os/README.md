@@ -130,7 +130,7 @@ The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own a
 
 ## Bring a stopped service back
 
-A service of the start file that keeps failing uses up its own restarts. `ps` then shows it as `exhausted`, and it takes no messages.
+A service of the start file that keeps failing uses up its own restarts. `ps` then shows it as `exhausted` with what to do next, and it takes no messages.
 
 - **With an approval page,** any member can give it one more attempt. Type `@<name> restart` in a room, or `kalfa program restart @<name>` in a terminal, and approve on the page. The attempt runs the work that failed first. If that fails again, it needs a new approval.
 - **Without a page,** stop it with `stop @<name>` and then `stop @<name> --yes` in a room. The old name in the start file stays stopped, so give its line a new name, such as `summon tracker as tracker2`, and open the project again.
