@@ -9,7 +9,7 @@ const cancelBuild = (build: string) => `kalfa project cancel build ${build}`;
 /** What each trouble looks like to a person, and what to do where they can do something. */
 const TROUBLES: Readonly<Record<Trouble, string>> = {
   missing: "The container tool did not start. Check that it is installed.",
-  service: "The container service is not running, and starting it has not worked yet.",
+  service: "The container service on this computer is not running. Kalfa keeps trying to start it.",
   image:
     "The image in ci.local.image is not on this computer, or it is another one. Build it as the README says.",
   foreign: "Something else on this computer has its container's name, so it was left alone.",
@@ -23,29 +23,36 @@ const TROUBLES: Readonly<Record<Trouble, string>> = {
   checkout: "The files of its commit could not be put into its container, or that took too long.",
 };
 
+/** The trouble, and what goes on by itself. The one whose own words say that already gets no second sentence. */
+const troubled = (reason: Trouble, next: string) =>
+  reason === "service" ? TROUBLES.service : `${TROUBLES[reason]} ${next}`;
+/** What a person does for a build that never gets a result: the check they ask for next is a new build. */
+const askAgain = (build: Build.BuildId) =>
+  `It is not run again. To get a result, close this check and ask for it again. To close it, run: ${cancelBuild(build)}`;
+
 type NoteLine = { readonly state: "waiting" | "unknown"; readonly say: string };
 /** Why a build does not go on, in the build host's own output and in the line of a check that waits. A new kind of note has no words until it has them here. */
 export const noteLine = (build: Build.BuildId, note: Note): NoteLine =>
   Note.match(note, {
     NotStarted: ({ job, reason }): NoteLine => ({
       state: "waiting",
-      say: `${job} has not started. ${TROUBLES[reason]} It is tried again by itself.`,
+      say: `${job} has not started. ${troubled(reason, "It is tried again by itself.")}`,
     }),
     ResultLost: ({ job }): NoteLine => ({
       state: "unknown",
-      say: `The result of ${job} is lost: its container stopped before the result was read. It is not run again. To close this check, run: ${cancelBuild(build)}`,
+      say: `The result of ${job} is lost: its container stopped before the result was read. ${askAgain(build)}`,
     }),
     NoAnswer: ({ job, reason }): NoteLine => ({
       state: "waiting",
-      say: `${job} was started, and its container has not answered for a while. ${TROUBLES[reason]} It is asked again by itself.`,
+      say: `${job} was started, and its container has not answered for a while. ${troubled(reason, "It is asked again by itself.")}`,
     }),
     NoCommand: ({ job }): NoteLine => ({
       state: "waiting",
-      say: `The settings name no command for ${job}, so no further job of this build starts. Add one to ci.local.commands, then run kalfa project configure and start the build host again. Or close this check, run: ${cancelBuild(build)}`,
+      say: `The settings name no command for ${job}, so nothing more of this build starts. Add one to ci.local.commands, run kalfa project configure, and start the build host again. To give this build up instead, run: ${cancelBuild(build)}`,
     }),
     Killed: ({ job, signal }): NoteLine => ({
       state: "unknown",
-      say: `${job} was ended by ${signal}, and nobody asked for that. It may have used too much memory. This is no result, and it is not run again. To close this check, run: ${cancelBuild(build)}`,
+      say: `${job} was ended by ${signal}, and nobody asked for that. It may have used too much memory. This is no result. ${askAgain(build)}`,
     }),
   });
 
@@ -62,8 +69,8 @@ export const lines = {
     "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.",
   tmpTooLarge: (tmp: string, memory: string) =>
     `ci.local.tmp is ${tmp}, and it has to be below ci.local.memory, which is ${memory}. Change one of them and run this again.`,
-  /** It lost its file to another host, or the file is not one. */
-  ended: `The build host stopped: another one took its place, or its file builds.db cannot be used. Stop every other one, then run: ${serveBuilds}`,
+  taken: `The build host stopped: another one took its place. Stop every other one, then run: ${serveBuilds}`,
+  noFile: `The build host stopped: its file builds.db cannot be used. To try again, run: ${serveBuilds}`,
   canceled: (build: string) => `${build} is canceled. None of it had run.`,
   ending: (build: string) => `The build host is ending ${build}.`,
   endsLater: (build: string) => `${build} ends ${later}`,

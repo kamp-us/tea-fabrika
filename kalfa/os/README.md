@@ -269,7 +269,7 @@ The jobs of `ci` run in a process of their own, the build host. It starts and st
    @mine check --commit COMMIT
    ```
 
-The build host says why a job waits, in a line with state `waiting`, and tries again by itself. State `unknown` is a job whose container stopped before its result was read, or that a signal ended. It is never run again and never counts as passed. The project prints the same words after `CI answer waits`.
+The build host says why a job waits, in a line with state `waiting`, and tries again by itself. State `unknown` is a job whose container stopped before its result was read, or that a signal ended. It is never run again and never counts as passed: cancel its build and ask for the check again, which makes a new build. The project prints the same words after `CI answer waits`.
 
 Type `stop` to stop it. Its jobs go on in their containers, and the line says how many. The next start reads their results.
 

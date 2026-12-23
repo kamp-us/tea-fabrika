@@ -39,7 +39,7 @@ it("the accepted lines are said word for word", () => {
   });
   expect(noteLine(id, Note.cases.Killed.make({ job: lint, signal: "SIGKILL" }))).toEqual({
     state: "unknown",
-    say: "lint was ended by SIGKILL, and nobody asked for that. It may have used too much memory. This is no result, and it is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build build:7f3a",
+    say: "lint was ended by SIGKILL, and nobody asked for that. It may have used too much memory. This is no result. It is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build build:7f3a",
   });
 });
 

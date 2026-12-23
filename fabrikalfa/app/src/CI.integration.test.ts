@@ -1172,7 +1172,7 @@ it.effect.prop(
         [undefined, undefined],
         [
           { _tag: "ResultLost", job },
-          `The result of ${job} is lost: its container stopped before the result was read. It is not run again. To close this check, run: kalfa project cancel build ${build}`,
+          `The result of ${job} is lost: its container stopped before the result was read. It is not run again. To get a result, close this check and ask for it again. To close it, run: kalfa project cancel build ${build}`,
         ],
       ] as const) {
         f.db.run(

@@ -100,7 +100,7 @@ export const buildProcess: ProjectProcess = {
           Effect.gen(function* () {
             return yield* Builds.serve({
               ...options,
-              database: yield* open(place.builds, lines.ended),
+              database: yield* open(place.builds, lines.noFile),
               tell: {
                 ready,
                 note: (build, note) => {
@@ -113,9 +113,11 @@ export const buildProcess: ProjectProcess = {
             Effect.scoped,
             Effect.provideContext(runner),
             Effect.provide(sayingLogs(line)),
-            Effect.catchTag("HostError", () => refuse(lines.ended)()),
+            Effect.catchTag("HostError", ({ taken }) =>
+              refuse(taken ? lines.taken : lines.noFile)(),
+            ),
           ),
-        stopped: open(place.builds, lines.ended).pipe(
+        stopped: open(place.builds, lines.noFile).pipe(
           Effect.flatMap((database) => Builds.running({ database })),
           Effect.map(({ length }) => (length ? lines.jobsLeft(length) : undefined)),
           Effect.scoped,
