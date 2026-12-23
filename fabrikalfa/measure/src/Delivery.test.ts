@@ -250,7 +250,7 @@ describe("D4, unknown is counted as unknown", () => {
         );
       }
       for (const each of all.unknown) {
-        expect(each.count).toBe(each.pullRequests.length);
+        expect(each.count).toBe(each.pullRequests?.length);
       }
       expect(all.unknown.map(({ what }) => what)).toEqual(Object.values(GAPS));
     },
