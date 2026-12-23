@@ -24,7 +24,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { File, type Installation, isNative, review } from "./StartFile.ts";
+import { File, isNative, review } from "./StartFile.ts";
 import {
   book,
   endedByPerson,
