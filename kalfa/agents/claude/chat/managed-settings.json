@@ -1,7 +1,9 @@
 {
   "permissions": {
     "defaultMode": "default",
-    "deny": ["*"],
+    "deny": [
+      "*"
+    ],
     "disableBypassPermissionsMode": "disable"
   },
   "allowManagedPermissionRulesOnly": true,
@@ -17,7 +19,15 @@
   "disableArtifact": true,
   "disableRemoteControl": true,
   "forceLoginMethod": "claudeai",
+  "allowedProviders": [
+    "anthropic"
+  ],
+  "apiKeyHelper": "",
+  "proxyAuthHelper": "",
+  "otelHeadersHelper": "",
+  "outputStyle": "default",
   "env": {
+    "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
     "CLAUDE_CODE_EXECUTABLE": "/opt/kalfa-chat/claude",
     "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1",
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"

@@ -1,3 +1,4 @@
 #!/bin/sh
-# Claude Code as it is, started without its own `/` commands. `env` in the managed settings names this file.
-exec /opt/kalfa-chat/unchanged --disable-slash-commands "$@"
+# Claude Code as it is, started without its own `/` commands, and without the settings files of the person and the
+# project. The last one of a flag counts, so these come after the adapter's. `env` in the managed settings names this file.
+exec /opt/kalfa-chat/unchanged "$@" --disable-slash-commands --setting-sources=
