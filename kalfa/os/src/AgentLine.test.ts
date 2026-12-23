@@ -417,49 +417,66 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
 );
 
+/** What a person may do in the room they type in. A member only visits the project's own rooms, such as `/packs`. */
+const typedIn = [
+  "visitor",
+  "reader",
+  "reader user",
+  "reader writer",
+  "reader user writer",
+] as const;
 it.live.prop(
   "S14 `summon agent` never reaches the room it was typed in, whatever that room lets the person do",
-  {
-    ...draws,
-    rights: Arbitrary.schema(
-      Schema.Literals(["reader", "reader user", "reader user writer", "reader writer"]),
-    ),
-  },
-  ({ id, rights }) =>
+  draws,
+  ({ id }) =>
     Effect.gen(function* () {
-      const at = yield* seat({ id, word: 7, order: false });
-      const { f, desk } = at;
-      yield* f.add("public", "low", "low", "own");
-      for (const relation of rights.split(" ")) yield* f.grant("low", relation);
-      yield* f.seal("low", "human:" + f.owner);
-      const { type } = yield* at.open("/public/low");
-      const rows = Effect.gen(function* () {
-        const streams = yield* Stream.runCollect(f.ledger.streams(""));
-        const all = yield* Effect.forEach(streams, (stream) =>
-          Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
+      for (const rights of typedIn)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const at = yield* seat({ id, word: 7, order: false });
+            const { f, desk } = at;
+            if (rights !== "visitor") {
+              yield* f.add("public", "low", "low", "own");
+              for (const relation of rights.split(" ")) yield* f.grant("low", relation);
+              yield* f.seal("low", "human:" + f.owner);
+            }
+            const { type } = yield* at.open(rights === "visitor" ? "/packs" : "/public/low");
+            const rows = Effect.gen(function* () {
+              const streams = yield* Stream.runCollect(f.ledger.streams(""));
+              const all = yield* Effect.forEach(streams, (stream) =>
+                Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
+              );
+              return all.flat();
+            });
+            const before = yield* rows;
+            expect(yield* type(typed("scout"))).toEqual({
+              reply: { _tag: "local" },
+              words: runLines("scout", f.owner, neither),
+            });
+            // One saved row in the whole project: the join. No send, no process, no change to a room.
+            const after = yield* rows;
+            expect(after).toHaveLength(before.length + 1);
+            expect(
+              after.filter((row) => !before.some((old) => old.position === row.position)),
+            ).toMatchObject([{ type: "joined", stream: "identity/membership" }]);
+            expect(at.asked.some(({ _tag }) => _tag === "submit")).toBe(false);
+            expect(desk.calls).toMatchObject([{ what: "summon", ask: { name: "scout", ...same } }]);
+            // Any other summon has nobody that takes it, as before.
+            yield* type("from /bin use ci");
+            expect((yield* type(`summon ci --ticket ${id} as other`)).reply._tag).not.toBe(
+              "accepted",
+            );
+            expect((yield* rows).filter(({ stream }) => stream.startsWith("processes/"))).toEqual(
+              before.filter(({ stream }) => stream.startsWith("processes/")),
+            );
+            expect(desk.calls).toHaveLength(1);
+            // It ends from there too: whoever may read a room may know which jobs it had.
+            expect(yield* type("stop @scout"), rights).toEqual({
+              reply: { _tag: "local" },
+              words: ["scout stopped by you"],
+            });
+          }),
         );
-        return all.flat();
-      });
-      const before = yield* rows;
-      expect(yield* type(typed("scout"))).toEqual({
-        reply: { _tag: "local" },
-        words: runLines("scout", f.owner, neither),
-      });
-      // One saved row in the whole project: the join. No send, no process, no change to a room.
-      const after = yield* rows;
-      expect(after).toHaveLength(before.length + 1);
-      expect(
-        after.filter((row) => !before.some((old) => old.position === row.position)),
-      ).toMatchObject([{ type: "joined", stream: "identity/membership" }]);
-      expect(at.asked.some(({ _tag }) => _tag === "submit")).toBe(false);
-      expect(desk.calls).toMatchObject([{ what: "summon", ask: { name: "scout", ...same } }]);
-      // Any other summon has nobody that takes it, as before.
-      yield* type("from /bin use ci");
-      expect((yield* type(`summon ci --ticket ${id} as other`)).reply._tag).not.toBe("accepted");
-      expect((yield* rows).filter(({ stream }) => stream.startsWith("processes/"))).toEqual(
-        before.filter(({ stream }) => stream.startsWith("processes/")),
-      );
-      expect(desk.calls).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  { arbitrary: { runs: runsFor({ fast: 4, full: 12 }) }, timeout: 60_000 },
+    }).pipe(Effect.provide(NodeServices.layer)),
+  { arbitrary: { runs: runsFor({ fast: 3, full: 8 }) }, timeout: 60_000 },
 );
