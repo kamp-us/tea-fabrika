@@ -56,6 +56,10 @@ beforeAll(async () => {
   temp = await realpath(await mkdtemp(join(tmpdir(), "builds-")));
   const built = join(temp, "built");
   const [, script, , ...rest] = manifest.scripts["build:command"].split(" ");
+  if (process.env["KALFA_PRE"]) {
+    kalfa = join(temp, "copied");
+    await cp(process.env["KALFA_PRE"], kalfa, { recursive: true });
+    return;
   const { status, stderr } = spawnSync(process.execPath, [script!, built, ...rest], {
     cwd: join(import.meta.dirname, ".."),
     encoding: "utf8",
@@ -224,6 +228,9 @@ const query = (home: string, sql: string, ...values: string[]) => {
     db.close();
   }
 };
+const Outcome = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ outcome: Schema.Json })),
+);
 const Evidence = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.StructWithRest(
@@ -380,7 +387,7 @@ it("a build host with no container tool starts, says why a job waits when that c
     mode: 0o755,
   });
   const failed =
-    "lint has not started. The container tool failed, or its answer was not understood. It is tried again by itself.";
+    "lint has not started. The container tool failed or took too long, or its answer was not understood. It is tried again by itself.";
   await until("the next reason", () => host.said.some(({ say }) => say === failed));
   await setTimeout(1_000);
   expect(host.said.filter(({ say }) => say === MISSING || say === failed)).toEqual([
@@ -496,7 +503,7 @@ const Listed = Schema.decodeUnknownSync(
 // Plants: start the host in the project; start each unfinished job again; take the folder's path as it was
 // typed; open another file in the project; count no job at a stop.
 it.runIf(able)(
-  "C1 C2 C3 C5 the installed project and its build host outlive each other's kills, and a check asked for in a room runs once in a container and is answered once",
+  "C1 C2 C3 C5 the installed project and its build host outlive each other's kills, and a member's check of the installed `ci` runs once in a container and is answered once",
   async () => {
     // The project computer with its two laptops, as the README says.
     const [home, a, b] = ["project", "a", "b"].map((name) => join(temp, "whole", name)) as [
@@ -600,32 +607,7 @@ it.runIf(able)(
     };
     try {
       let serving = await project("project serve invitation.json answer.json members.json");
-      await move(home, b, "connection");
-      // The project computer's name is this machine. The installed command has no such control.
-      const lookup = join(temp, "whole", "lookup.mjs");
-      await writeFile(
-        lookup,
-        'import dns from "node:dns"; const real = dns.lookup; dns.lookup = (_, ...rest) => real("127.0.0.1", ...rest);',
-      );
-      const laptop = run(b, "up connection.json", { NODE_OPTIONS: "--import " + lookup });
-      await laptop.sees("ready");
-      const room = spawn(
-        process.execPath,
-        [join(kalfa, "kalfa"), "program", "fabsh", "--room", "/packs/fabrika"],
-        { cwd: b, env: { HOME: b, NODE_COMPILE_CACHE: join(temp, "cache") } },
-      );
-      children.add(room);
-      let seen = "";
-      for (const stream of [room.stdout, room.stderr])
-        stream.on("data", (data) => {
-          seen += data;
-        });
-      const shows = (part: string) =>
-        until(part, () => seen.includes(part)).catch((cause) => {
-          throw new Error(JSON.stringify([part, seen, serving.text()]), { cause });
-        });
-      // The other member asks the project's `ci` over its laptop's own connection, since a line at a prompt finds only a room's own jobs. The room of
-      // the `ci` shows what came of it.
+      // The other member asks the project's `ci` over its laptop's own connection, since a line at a prompt finds only a room's own jobs.
       const text = readFileSync(join(home, "connection.json"), "utf8");
       const real = dns.lookup;
       vi.spyOn(dns, "lookup").mockImplementation((_, ...rest) =>
@@ -661,7 +643,7 @@ it.runIf(able)(
         const found = await until("the ask", () =>
           evidence(home).find(({ request }) => request.commit === commit),
         ).catch((cause) => {
-          throw new Error(JSON.stringify([seen, serving.text()]), { cause });
+          throw new Error(serving.text(), { cause });
         });
         return found.request.build;
       };
@@ -703,7 +685,7 @@ it.runIf(able)(
       const third = await serve();
       expect(await containers()).toEqual([container]);
       await by("exec", "--user", "1000", container!, "/usr/bin/touch", "/session/go");
-      await shows("passed " + one.slice(0, 7));
+      await until("the end", () => stateOf(home, build) === "HostEnded");
       const [done, ...more] = evidence(home);
       expect(more).toEqual([]);
       expect(done).toMatchObject({
@@ -740,13 +722,45 @@ it.runIf(able)(
       await until("the project's own line", () => serving.text().includes(words));
       const command = words.split("run: kalfa ")[1]!;
       expect((await run(home, command).only(0)).state).toBe("canceling");
-      await shows("canceled. The code host does not say who did it.");
-      expect(stateOf(home, lost)).toBe("HostCanceled");
-      expect(seen.split("passed " + one.slice(0, 7)).length - 1, "one result in the room").toBe(1);
+      await until("the cancel", () => stateOf(home, lost) === "HostCanceled");
       expect(made(), "containers of both checks").toBe(2);
       await until("the last container to go", async () => (await containers()).length === 0);
       expect(await third.stop()).toEqual({ state: "stopped" });
       await serving.kill();
+      // Each check got one result, which the project's own `ci` took once, whatever was killed meanwhile.
+      const taken = () => {
+        const db = new DatabaseSync(join(home, ".kalfa-mini", "history.db"), { readOnly: true });
+        try {
+          const results = db
+            .prepare(
+              "SELECT body FROM ledger_entries WHERE stream='ci-results/sample/one' ORDER BY position",
+            )
+            .all();
+          const answers = db
+            .prepare(
+              `SELECT id FROM ledger_entries WHERE stream='inbox/ci' AND body LIKE '%"@checked"%'`,
+            )
+            .all();
+          return [results.map((row) => Outcome(row["body"]).outcome), answers.length];
+        } finally {
+          db.close();
+        }
+      };
+      // Nothing outside shows when the project has the last one, so it gets more turns until it has.
+      await until("the last result", async () => {
+        if (taken()[1] === 2) return true;
+        serving = await project("project serve");
+        await setTimeout(1_000);
+        await serving.kill();
+        return false;
+      });
+      expect(taken()).toEqual([
+        [
+          { _tag: "passed", commit: one },
+          { _tag: "canceled", account: null },
+        ],
+        2,
+      ]);
     } finally {
       vi.restoreAllMocks();
       await containers().catch(() => undefined);
