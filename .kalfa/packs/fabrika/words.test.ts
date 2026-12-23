@@ -12,9 +12,11 @@ import * as listener from "./listener.fab.ts";
 import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
+import * as pending from "./tickets/pending_updates.fab.ts";
 import * as read from "./tickets/read_ticket.fab.ts";
 import * as evidence from "./tickets/record_evidence.fab.ts";
 import * as reopen from "./tickets/reopen_criterion.fab.ts";
+import * as sync from "./tickets/sync_log.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
@@ -105,6 +107,17 @@ const publish = {
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
   host: "the code host refused it",
+} as const;
+/** The words for each way a provider can leave a change owed. */
+const owed = {
+  refused: {
+    denied: "the provider refused it",
+    invalid: "the provider refused it",
+    unavailable: "the provider can't be reached",
+  },
+  different:
+    "the provider has something else. The ticket stays as it is here, and its later changes are not sent",
+  unknown: "nobody can say whether it was applied",
 } as const;
 const sentences = [
   "There is no recorded plan.",
@@ -230,6 +243,23 @@ const tables: Readonly<Record<string, Table>> = {
     reopened: ({ ticket }) => notice("reopened a criterion of ticket " + ticket),
     rejected: ({ why }) =>
       failed("failed to reopen the criterion: " + because("reopen_criterion", why)),
+  }),
+  "tickets/pending_updates": table(pending.declaration, {
+    pending: () => "quiet",
+    held: ({ ticket }) =>
+      notice("ticket " + ticket + " waits for the provider it was first sent to"),
+  }),
+  "tickets/sync_log": table(sync.declaration, {
+    confirmed: ({ ticket }) => notice("synced ticket " + ticket),
+    outstanding: ({ ticket, why }) =>
+      failed(
+        "failed to sync ticket " +
+          ticket +
+          ": " +
+          (why._tag === "refused" ? owed.refused[why.reason] : owed[why._tag]),
+      ),
+    rejected: () =>
+      failed("failed to record the sync: the provider answered for a different change"),
   }),
   "work/reserve": table(reserve.declaration, {
     held: ({ brief }) => notice("reserved the work on ticket " + brief.ticket),
@@ -392,6 +422,24 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     { ...watch, reason: "full" },
     failed("failed to watch: this listener already has 30 watches, the most it keeps"),
   ],
+  ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
+  ...(
+    [
+      [{ _tag: "refused", reason: "denied" }, owed.refused.denied],
+      [{ _tag: "refused", reason: "invalid" }, owed.refused.invalid],
+      [{ _tag: "refused", reason: "unavailable" }, owed.refused.unavailable],
+      [{ _tag: "different" }, owed.different],
+      [{ _tag: "unknown" }, owed.unknown],
+    ] as const
+  ).map(
+    ([why, words]) =>
+      [
+        "tickets/sync_log",
+        "outstanding",
+        { ticket: 7, revision: 2, why },
+        failed("failed to sync ticket 7: " + words),
+      ] as const,
+  ),
   ...sentences.map(
     (why) =>
       ["work/check_plan", "blocked", { why }, failed("failed to check the plan: " + why)] as const,
@@ -523,6 +571,8 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/verify_landing": ["project", "kind", "source", "reference", "why"],
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
+  "tickets/pending_updates": ["id", "provider", "address"],
+  "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],

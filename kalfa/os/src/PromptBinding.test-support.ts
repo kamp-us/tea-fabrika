@@ -12,8 +12,10 @@ import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
+import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
+import type { Rooming } from "./RoomTurn.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
@@ -65,7 +67,7 @@ export interface More {
   /** The kind the project names for each role. */
   readonly roles: Readonly<Record<string, string>>;
   /** What stands between the jobs and their host, for a law that stops the host at a point. */
-  readonly scriptHost?: (scripts: ScriptHost["Service"]) => ScriptHost["Service"];
+  readonly scriptHost?: (scripts: Rooming) => Rooming;
   /** The same for what the registry says of a process. */
   readonly registry?: (runner: Ledger["Service"]) => Ledger["Service"];
   readonly remote?: (runner: Ledger["Service"]) => Ledger["Service"];
@@ -259,7 +261,12 @@ export const lab = Effect.fnUntraced(function* (
     script: ({ name }: { readonly name: string }) => Effect.succeed(declared(name)),
     top: (name: string) => actors[name],
   });
-  const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
+  const host = (actors: Actors, by = live.p) =>
+    run(
+      Effect.flatMap(reader(ledger, f.project, f.computer, [f.guest]).open("/public"), ({ read }) =>
+        by.prepare(options(actors), "/public", read),
+      ),
+    );
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   /** The commands of somebody else, or of a person and an agent together, on the host that is open now. */

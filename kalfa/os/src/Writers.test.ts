@@ -1,3 +1,6 @@
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Membership, readOrigin } from "@kalfa/identity";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
@@ -11,7 +14,22 @@ import { answered, saved, scene } from "./ProviderCalls.test-support.ts";
 import { Operation } from "./RoutingLedger.ts";
 import { joined } from "./Startup.test-support.ts";
 import { draws as jobs, fixture as projectFixture } from "./Tree.test-support.ts";
+import { settled } from "./TreeLedger.ts";
 import { projectWriter, provider, writer } from "./Writers.ts";
+
+/** Every stream name under `os/` in the product code of this repo, read from the code itself. */
+const repo = join(import.meta.dirname, "../../..");
+const named = new Set(
+  ["kalfa/*/src/**/*.ts", "fabrikalfa/*/src/**/*.ts"]
+    .flatMap((pattern) => globSync(pattern, { cwd: repo }))
+    .filter((file) => !/\.test(-support)?\.ts$/u.test(file))
+    .flatMap((file) => [
+      ...readFileSync(join(repo, file), "utf8").matchAll(/["'`](os\/[a-z][a-z-]*)/gu),
+    ])
+    .map(([, name]) => name!),
+);
+/** These say themselves who may write a row, with an admission of their own. A new one is named here on purpose. */
+const open = ["os/tree", "os/access"];
 
 const refresh = { _tag: "refresh" };
 const watch = Program.make("watch").pipe(
@@ -133,6 +151,68 @@ it.effect.prop(
           expect(Result.isFailure(writer({ ...incoming, metadata: slots }, false))).toBe(true);
         }
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L10 only the project saves its own records, in every stream the code names",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        installed: { caller },
+      } = yield* fixture(draw);
+      const { runner, client } = yield* provider([watch], [caller]);
+      const streams = [...named].filter((name) => !open.includes(name));
+      // The names come from the code, so the law first shows that it found the ones it is about.
+      expect(streams).toEqual(
+        expect.arrayContaining(["os/borrowed-lines", "os/connections", "os/sends", "os/steps"]),
+      );
+      expect([...named]).toEqual(expect.arrayContaining(open));
+      // Both lists have to change together, so nothing opens by itself.
+      expect(
+        [...settled].filter((name) => /^(?:os|processes|outputs|supervisor)\//u.test(name)).sort(),
+      ).toEqual([...open].sort());
+      for (const stream of open)
+        expect(
+          writer(
+            { stream, id: EntryId.make("bare"), type: "decision", body: null, metadata: {} },
+            false,
+          ),
+        ).toEqual(Result.void);
+      const rule = "@kalfa/program/view/WriterAdmission";
+      for (const name of [...streams, "os/new" + draw.id])
+        for (const stream of [name, `${name}/a${draw.name}`]) {
+          const key = EntryId.make(stream.replaceAll("/", ":"));
+          for (const type of ["decision", "removed"]) {
+            const entry = { type, body: null, metadata: { writer: { _tag: "runner" } } };
+            const answer = yield* Effect.result(client.append(stream, key, entry));
+            expect([stream, answer]).toMatchObject([
+              stream,
+              { _tag: "Failure", failure: { admission: rule } },
+            ]);
+            const inside = yield* Effect.result(
+              client.transaction((tx) => Result.getOrThrow(tx.append(stream, key, entry))),
+            );
+            expect([stream, inside]).toMatchObject([
+              stream,
+              { _tag: "Failure", failure: { admission: rule } },
+            ]);
+          }
+          expect(yield* rows(client, stream)).toEqual([]);
+          if (stream.startsWith("os/startup")) continue;
+          const own = yield* Effect.result(
+            runner.append(stream, key, { type: "decision", body: null }),
+          );
+          // One of these also proves what it holds. That is a second check, after who may write.
+          if (own._tag === "Failure")
+            expect([stream, own.failure]).toMatchObject([
+              "os/endings",
+              { admission: "@kalfa/os/JobAdmission" },
+            ]);
+          expect(yield* rows(client, stream)).toHaveLength(own._tag === "Failure" ? 0 : 1);
+        }
     }).pipe(Effect.scoped),
   depth,
 );
@@ -282,9 +362,9 @@ it.effect.prop(
   depth,
 );
 
-// B19. Plants: leave either stream out of the runner's list, and any member of the project can write there.
+// B19. Plant: let either stream through beside the settled ones, and any member of the project can write there.
 it.effect.prop(
-  "B19 property: only the runner writes a job's deadline or what was sent to a provider: any other writer is refused, with a stamp or without one, and a neighbor of the streams' names is not",
+  "B19 property: only the runner writes a job's deadline or what was sent to a provider: any other writer is refused, with a stamp or without one, also at a neighbor of the streams' names, but not outside `os/`",
   { ...draws, call: Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z0-9:]{1,40}$/u))) },
   ({ call, ...draw }) =>
     Effect.gen(function* () {
@@ -320,12 +400,11 @@ it.effect.prop(
         yield* runner.append(stream, id, entry);
         expect(yield* rows(client, stream)).toHaveLength(1);
       }
-      for (const near of [
-        "os/binding-deadlines/" + call,
-        "os/provider-call",
-        "x/os/provider-calls/" + call,
-      ])
-        yield* client.append(near, EntryId.make("1"), entry);
+      for (const near of ["os/binding-deadlines/" + call, "os/provider-call"])
+        expect((yield* Effect.flip(client.append(near, EntryId.make("1"), entry)))._tag, near).toBe(
+          "AdmissionRefused",
+        );
+      yield* client.append("x/os/provider-calls/" + call, EntryId.make("1"), entry);
     }).pipe(Effect.scoped),
   depth,
 );

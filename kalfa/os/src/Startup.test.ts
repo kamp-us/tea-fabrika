@@ -885,6 +885,33 @@ it.effect.prop(
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+);
+
+// S12. Plant: take the mark off a provider's call, and the start is answered for good.
+it.effect.prop(
+  "S12 a provider's trouble while a program starts saves no end, and the program starts at the next open",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, calls, ledger, state } = yield* lab(id);
+      state.supplied = Effect.die(new Error("trouble"));
+      yield* Effect.exit(
+        Effect.scoped(
+          Effect.flatMap(open, (p) =>
+            Effect.flatMap(rehearsal, (text) => p.deploy(file("first", text))),
+          ),
+        ),
+      );
+      const facts = Effect.map(read(ledger, ProcessLedger.streamOf(name("tracker"))), (rows) =>
+        rows.map((row) => row.type),
+      );
+      expect(yield* facts).toEqual(["starting"]);
+      state.supplied = Effect.void;
+      calls.length = 0;
+      yield* open;
+      expect(yield* facts).toEqual(["starting", "started"]);
+      expect(calls).toContainEqual(["/packs/fabrika/sync_tickets", expect.anything(), id]);
+    }).pipe(Effect.scoped),
   depth,
 );
 

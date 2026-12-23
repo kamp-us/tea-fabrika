@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import type { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
-import { type Ledger } from "@kalfa/ledger";
+import { Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
@@ -23,6 +23,7 @@ import { localDoor, type routing } from "./Routing.ts";
 import { type Call, type Owner } from "./RoutingLedger.ts";
 import { evidence, keyOf, verify } from "./Send.ts";
 import { rows } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
 
 const place = Process.Place.make("personal");
 const name = Process.Name.make("remember");
@@ -97,6 +98,9 @@ export const start = Effect.fnUntraced(function* (
     return yield* access();
   return { name, room: target.room, computer: place, id: answer.id };
 });
+/** The host's own writer. It saves what this computer has to remember. */
+const own = (ledger: Ledger["Service"], sender: Sender) =>
+  Effect.map(stamped(Context.make(Ledger, ledger), [sender]), ({ runner }) => runner);
 /** Opens the project computer's project in its folder, under this computer's settings, and the programs of its start file with it. */
 export const host = Effect.fnUntraced(function* (
   computer: typeof Computer.cases.project.Type,
@@ -139,24 +143,26 @@ export const host = Effect.fnUntraced(function* (
     },
   ).pipe(Effect.mapError((error) => refused ?? error));
   if (!ledger || !gateway) return yield* storage();
-  return { gateway, ledger, startup };
+  // The installer's own entries carry no writer, so they need the plain ledger.
+  return { gateway, ledger, records: yield* own(ledger, sender), startup };
 });
 const mount = (binding: Binding) => ({
   binding,
   path: "/users/" + binding.sender.actsFor + "/computers/" + binding.issuer,
 });
 export const receiver = Effect.fnUntraced(function* (file: string, p: Laptop, binding: Binding) {
-  let ledger: Ledger["Service"] | undefined;
+  let raw: Ledger["Service"] | undefined;
   const { messageBytes } = yield* settings;
   const computer = Computer.cases.personal.make({ project: p.project, place, owner: p.human });
   const runner = yield* openWith(
     { computer, file, messageBytes, senders: [binding.sender], programs: [remember] },
     (host) => {
-      ledger = host.ledger;
+      raw = host.ledger;
       return Effect.succeed(Context.empty());
     },
   );
-  if (!ledger) return yield* storage();
+  if (!raw) return yield* storage();
+  const ledger = yield* own(raw, binding.sender);
   const to = yield* start(runner, ledger).pipe(
     Effect.provideService(Door, personalDoor(ledger, p, binding)),
   );
