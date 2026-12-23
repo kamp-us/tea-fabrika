@@ -143,3 +143,44 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+for (const gone of ["lost access", "the agent is down"] as const)
+  it.effect.prop(
+    "A17 an answer nobody may hear is asked about less and less, and is still told when that changes: " +
+      gone,
+    { ...inputs, more: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* apart(draw);
+        const old = [yield* f.send()];
+        yield* minute;
+        if (draw.more) old.push(yield* f.send());
+        yield* minute;
+        const { host } = yield* f.life();
+        if (gone === "lost access") f.door.people = (_, usual) => ({ ...usual, payer: f.other });
+        else f.door.up = false;
+        yield* host.takeUp;
+        const hour = [];
+        for (let i = 0; i < 60; i++) {
+          f.door.asks.length = 0;
+          yield* minute;
+          hour.push(f.door.asks.length);
+        }
+        const all = hour.reduce((sum, n) => sum + n, 0);
+        expect(all).toBeLessThanOrEqual(30 * old.length);
+        // Each one is still asked about in every stretch of ten minutes.
+        for (let i = 0; i < 60; i += 10)
+          expect(hour.slice(i, i + 10).reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(
+            old.length,
+          );
+        f.replies.length = 0;
+        f.door.people = undefined;
+        f.door.up = true;
+        for (let i = 0; i < 6; i++) yield* minute;
+        for (const reference of old) expect(f.answers(reference)).toEqual(["ended"]);
+        f.door.asks.length = 0;
+        yield* minute;
+        expect(f.door.asks).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    few,
+  );
