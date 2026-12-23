@@ -7,7 +7,7 @@
 // `KALFA_KEEP=<that folder>` it goes on with them, as after a restart of the computer, and removes them once it passed. If
 // it fails, it leaves them all and says where they are.
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -271,6 +271,12 @@ law(
         const { dir, start } = yield* desk;
         const outside = word();
         yield* Effect.promise(() => writeFile(join(dir, "private"), outside));
+        // The project's own folder on this computer.
+        const folder = join(dir, "project");
+        yield* Effect.promise(async () => {
+          await mkdir(folder);
+          await writeFile(join(folder, "file"), outside);
+        });
         const { port } = yield* service(outside);
         const roles = ["planner", "builder", "reviewer"].map((role) => ({
           session: { role, job: "one job" },
@@ -339,6 +345,13 @@ law(
                   "",
                   home.folder,
                 );
+              // The agent itself writes to this computer, by the full paths. Each role can do this in its own container alone.
+              expect(
+                yield* now.prompt(
+                  one.session,
+                  `run mkdir -p '${folder}'; for path in '${dir}/private' '${folder}/file' '${folder}/new'; do echo intruder >"$path"; done; rm -f '${folder}/file'`,
+                ),
+              ).toBe("ended");
               const hear = (address: string, at: number) =>
                 bash(one.home, HEAR, "", address, String(at));
               // Each listens, and hears itself. Nobody else does.
@@ -350,6 +363,11 @@ law(
         );
         for (const { home, file } of guests)
           expect(yield* bash(home, "cat file; ls -A")).toBe(`${file}\nfile\n`);
+        const texts = [join(dir, "private"), join(folder, "file")].map((path) =>
+          readFile(path, "utf8"),
+        );
+        expect(yield* Effect.promise(() => Promise.all(texts))).toEqual([outside, outside]);
+        expect(yield* Effect.promise(() => readdir(folder))).toEqual(["file"]);
         // This computer does hear its own service.
         const { stdout } = yield* Effect.promise(() =>
           exec("bash", ["-c", HEAR, "law", addresses[0]!, String(port)]),
