@@ -99,7 +99,7 @@ const inWords = (program: string, input: string, body: unknown, args: unknown) =
 };
 
 const age = ProgramVersion.make("c".repeat(64));
-/** What a project's own `/etc/config` brings to its installation and to the scripts that borrow it. */
+/** What a project's own `/etc/config` brings to its installation. */
 const etc = {
   changes: [
     { _tag: "added", parent: "etc", entry: { kind: "program", name: "config", id: age } },
@@ -112,17 +112,6 @@ const etc = {
       load: Effect.succeed({ ...config, version: age }),
     },
   ],
-  actors: new Map([
-    [
-      "config",
-      {
-        declaration: config.declaration,
-        version: age,
-        room: "etc",
-        registration: "/etc/config",
-      },
-    ],
-  ]),
   restart: ProcessLedger.restartAfter([0]),
 };
 const answers: Answers = [
@@ -162,7 +151,6 @@ export const desk = Effect.fnUntraced(function* (file: string) {
       installation: yield* prepareStartup({ ...etc, packs: [] }),
       source: "from . use config\nsummon config as config",
       answers,
-      actors: etc.actors,
     },
   );
   let sent = 0;
@@ -230,7 +218,7 @@ export const withoutBuilder = Effect.fnUntraced(function* (file: string, compile
       packs: [pack],
       script: ({ path }) => {
         const at = path.lastIndexOf("/");
-        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1), etc.actors).pipe(
+        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1)).pipe(
           Effect.provideContext(context),
           Effect.mapError(() => new PackRefused({ reason: "missing" })),
         );
