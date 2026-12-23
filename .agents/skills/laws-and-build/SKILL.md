@@ -14,14 +14,12 @@ and keep native APIs at the boundaries.
 ## See the failure
 
 Stay within the agreed scope. Exercise the real public call. Derive the expected result from the contract, independently of the code.
-Assert the promised outcome itself: an attempt, a saved record and a real start are three different things.
-Check exact wording, logs or tuning values only when the contract requires them.
+Assert behavior. Check exact wording, logs or tuning values only when the contract requires them.
 Extend an existing law when it already covers the class. Look for `it.prop`, fast-check or `@demlik/tea/pbt` nearby.
 
 - Generate the whole class. For a machine, choose moves reachable from the state its real reducer produces.
   Reach each guard with inputs that pass the earlier ones. Keep fixed examples for the case their label names
   (`vector:`, `format:`, `pinned:`, `scenario:`, `type:`).
-  After an interruption, see the promised recovery finish the work before an unrelated call or restart can.
 - Keep ordinary laws on stand-ins for external resources. A real process, port, network, disk write or Electron
   belongs in `*.integration.test.ts` in CI. A read-only Git query of the checkout may stay in a plain test.
 - See each new law fail for the missing behavior. A broken test proves nothing. In a fix round reproduce the

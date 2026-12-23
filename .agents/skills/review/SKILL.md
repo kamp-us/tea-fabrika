@@ -23,8 +23,7 @@ Read the whole diff from the merge base with the target branch and every commit 
   or source. Try the case that distinguishes the promised result from a plausible wrong one.
 - **Callers.** Check every changed public call. Compile and run the original consumer unchanged where applicable,
   including separately supplied values, inferred types and installed runtime behavior. Follow each path through
-  cut points and saved states to the actual result, before an unrelated call or restart can repair it. Identify lost
-  data, stalled work and repeated effects. Where secrets must stay private, verify
+  cut points and saved states to the actual result. Identify lost data. Where secrets must stay private, verify
   generated flows cover every output including encoded forms.
 - **Laws.** Check every planned class reaches the right guard and asserts an independent result. Check fixed
   examples fit their [labels](../laws-and-build/SKILL.md#see-the-failure). Read every changed or removed test
