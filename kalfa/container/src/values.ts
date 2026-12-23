@@ -44,6 +44,15 @@ export const Spec = Schema.Struct({
   ),
   memory: pattern(/^[1-9][0-9]*[MG]$/).pipe(Schema.withConstructorDefault(Effect.succeed("2G"))),
   /**
+   * How many processes and threads the agent's user may have at once in the container. Without it one job that starts
+   * endless programs can keep the tool from every other container. Each program takes the number as it starts, so a new
+   * one makes no new container. The start test alone runs three programs for each address of this computer, and 128
+   * leaves it room for about 40. More than the container's own machine allows is refused by the next `open`.
+   */
+  processes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(128)).pipe(
+    Schema.withConstructorDefault(Effect.succeed(1024)),
+  ),
+  /**
    * How much `/tmp` may hold. It is in memory, so it has to be below `memory`, and well below is better: a program that
    * fills it leaves only the rest for the look at a job.
    */

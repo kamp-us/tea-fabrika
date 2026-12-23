@@ -3,7 +3,7 @@ import { Effect, PlatformError, Predicate, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type Guest, HOME, Refused } from "../values.ts";
+import { type Guest, HOME, Refused, type Spec } from "../values.ts";
 import type { Computer } from "./computer.ts";
 import { refused, rules } from "./rules.ts";
 import { type Ended, forceKillAfter, type Run } from "./tool.ts";
@@ -47,8 +47,17 @@ export const asRoot = (name: string, args: ReadonlyArray<string>) => [
 ];
 
 const FILTER = "/usr/lib/kalfa/vsock-filter.bpf";
-/** The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. */
-export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
+/**
+ * The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. The limit on processes is
+ * set first, soft and hard, and nothing in the container has the right to raise it. Linux never holds root to such a limit.
+ */
+export const asAgent = (
+  { processes }: Pick<Spec, "processes">,
+  folder: string,
+  args: ReadonlyArray<string>,
+) => [
+  "/usr/bin/prlimit",
+  `--nproc=${processes}:${processes}`,
   "/usr/bin/setpriv",
   "--reuid=1000",
   "--regid=1000",
@@ -134,11 +143,12 @@ const SOME_V6 = "2001:db8::1";
  * same call must be refused by those rules. It answers the name of the rules' table, which only this start has.
  */
 export const prove = Effect.fn("container.prove")(function* (
-  name: string,
+  spec: Spec,
   gateway: string,
   run: Run,
   computer: Computer,
 ) {
+  const { name } = spec;
   const table = `kalfa_${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}`;
   const word = SecureRandom.uuidV4Unsafe();
   /**
@@ -158,7 +168,7 @@ export const prove = Effect.fn("container.prove")(function* (
     );
   // Bash reads `~/.bashrc` even for one command, if its input is a socket, and a program may have left one.
   const shell = (...args: ReadonlyArray<string>) =>
-    asAgent("/", ["/usr/bin/bash", "--norc", "-c", ...args]);
+    asAgent(spec, "/", ["/usr/bin/bash", "--norc", "-c", ...args]);
   const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
   const rights = yield* probe(asRoot(name, shell(LOOK)));
@@ -244,7 +254,7 @@ const NAMED = "a guest's program cannot have = in its name";
 
 /** A guest, for a start whose rules `prove` tested. */
 export const guest = (
-  name: string,
+  spec: Spec,
   table: string,
   tool: string,
   outer: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -252,7 +262,7 @@ export const guest = (
   closed: () => boolean,
 ): Guest => {
   const start = (check: string, folder: string, args: ReadonlyArray<string>) =>
-    asRoot(name, ["/usr/bin/bash", "-c", check, table, ...asAgent(folder, args)]);
+    asRoot(spec.name, ["/usr/bin/bash", "-c", check, table, ...asAgent(spec, folder, args)]);
   return {
     spawner: ChildProcessSpawner.make((command) =>
       Effect.suspend(() => {

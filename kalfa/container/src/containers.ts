@@ -180,12 +180,12 @@ export const makeWith = (
       // A program may have closed its home, and that stays on the volume. Only the owner may open it, which root is not.
       // The mode of the folder itself does not matter for that: only the way to it has to be open, and that is `/`.
       // This is the first program of the agent's user, so the first one that an image without the filter stops.
-      yield* ran(asRoot(name, asAgent("/", ["/usr/bin/chmod", "u+rwx", HOME])), (detail) =>
+      yield* ran(asRoot(name, asAgent(spec, "/", ["/usr/bin/chmod", "u+rwx", HOME])), (detail) =>
         Effect.flatMap(unfiltered(name, run), (rebuild) =>
           rebuild ? new Refused({ reason: "failed", detail, rebuild }) : no("failed", detail),
         ),
       );
-      return yield* prove(name, network.ipv4Gateway, run, computer);
+      return yield* prove(spec, network.ipv4Gateway, run, computer);
     });
 
     const checked = (spec: Spec) =>
@@ -215,7 +215,7 @@ export const makeWith = (
             ran(["stop", spec.name]).pipe(Effect.ignore({ log: "Warn" })),
           );
           const table = yield* start(spec);
-          return guest(spec.name, table, tool, spawner, run, () => scope.state._tag === "Closed");
+          return guest(spec, table, tool, spawner, run, () => scope.state._tag === "Closed");
         }).pipe(
           Scope.provide(scope),
           Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),
@@ -229,7 +229,7 @@ export const makeWith = (
             let closed = false;
             return yield* Effect.gen(function* () {
               const name = Start.make(yield* start(spec));
-              const inside = guest(spec.name, name, tool, spawner, run, () => closed);
+              const inside = guest(spec, name, tool, spawner, run, () => closed);
               const value = yield* ready(inside);
               // After `ready`, which may have put anything on the volume.
               yield* inside.read(["/usr/bin/mkdir", "-p", TEMPORARY], { bytes, time });
@@ -246,7 +246,7 @@ export const makeWith = (
         }).pipe(Effect.withSpan("container.keep")),
       kept: (spec, start) => {
         const job = kept(
-          { name: spec.name, start, run, time, stopWait },
+          { spec, start, run, time, stopWait },
           look("container", spec),
           Effect.map(inspect(spec.name), ({ state }) => state),
         );

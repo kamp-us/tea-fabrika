@@ -29,6 +29,10 @@ _Avoid_: sandbox, seccomp profile, policy
 The one user every program of a **guest** runs as. It has no rights and no way to get any.
 _Avoid_: worker account, root
 
+**Limit on processes**:
+The most processes and threads the **agent's user** may have at once in one container. Root is not held to it.
+_Avoid_: quota, ulimit, pids
+
 **Setup**:
 What a container was created with, kept on it as a label. A container with another setup is made again on the same
 volume.

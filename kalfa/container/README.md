@@ -96,6 +96,35 @@ killed. A started container's first program is tried again until it runs, for th
   long as an open, one command and `ready` itself.
 - **Waiting for a name has no limit.** It ends when the guest that holds it ends.
 
+### How many programs may run
+
+`processes` in the spec is the most processes and threads that the agent's user may have at once in one container, 1,024
+unless you give another. Without a limit, one job that started endless programs kept Apple's tool from starting any
+program in any container for a minute and a half.
+
+- **It holds for all that runs there together:** the job, what `ready` left and every program of a guest. No program can
+  raise it. Root's own programs are not held to it, so `look`, `stop` and `remove` still work when it is used up.
+- **Threads count.** One Node program has about ten. The full type check and tests of this repository, with turbo's ten
+  tasks at once on 4 processors, had 754 at most. More processors start more, so a spec with more `cpus` may need a
+  higher number.
+- **Each program takes the number as it starts.** So a container that runs already takes a new number at its next program,
+  and it is not made again for it. What runs there keeps the number it had.
+- **Less than 128 is refused,** since the start test itself needs some: three for each address of this computer. More than
+  the container's own machine allows is refused by the next `open` with `failed`, and the detail names `prlimit`. A
+  machine asked for with 256M allows about 1,500.
+- **What a job says when it meets the limit.** The package cannot tell: Linux keeps no count of the starts it refused. So
+  the job ends as it chooses to, or goes on, and these words in its log are all there is. They all mean that no more
+  programs or threads could start at that moment:
+
+  | Who says it              | The words                                                                                        |
+  | ------------------------ | ------------------------------------------------------------------------------------------------ |
+  | Bash                     | `fork: Resource temporarily unavailable`, after `fork: retry:` for 15 seconds, and exit code 254 |
+  | Node                     | `spawn <program> EAGAIN`, or `Error: EAGAIN` from a new worker                                   |
+  | Go, as `turbo` and `tsc` | `failed to create new OS thread` and `may need to increase max user processes (ulimit -u)`       |
+
+  Give the spec a higher number, or let the job run less at once. A program may also wait without end for a thread it
+  could not start, as Node did when it had room for 3. Then `stop` ends it.
+
 ## The image
 
 [`Containerfile`](./Containerfile) is the image. Build it on this computer, and give the digest that `image inspect` shows:
@@ -184,8 +213,11 @@ KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.
 ```
 
 - **What ran on a Mac:** `Containers.integration.test.ts`. 12 laws pass there and 1 is skipped, whose title says that it
-  is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, have not
-  run there yet.
+  is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, passed there with a limit of 512
+  programs, but for one case that has changed since. The laws of the limit itself have not run there yet.
+- **The limit counts more in Docker.** There it is over the agent's user in every container of the computer. On Apple's
+  tool each container is a machine of its own. So a law that uses up its limit has a small one, and no pass in Docker
+  says that the other containers stay free on a Mac.
 - **For the stand-in alone:** a network taken from under a stopped container. Docker allows that and Apple's tool refuses
   it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
   made anew.

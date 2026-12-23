@@ -5,7 +5,16 @@
  */
 import { Duration, Effect } from "effect";
 
-import { type Found, HOME, JobState, type Kept, MOST, Refused, Start } from "../values.ts";
+import {
+  type Found,
+  HOME,
+  JobState,
+  type Kept,
+  MOST,
+  Refused,
+  type Spec,
+  Start,
+} from "../values.ts";
 import { asAgent, asRoot, gone, TOLD } from "./guest.ts";
 import type { Run } from "./tool.ts";
 
@@ -161,13 +170,13 @@ const read = (out: Uint8Array): JobState | undefined => {
 /** The job of one start of the container with this name. `found` refuses a container that is not ours. */
 export const kept = (
   {
-    name,
+    spec,
     start,
     run,
     time,
     stopWait,
   }: {
-    readonly name: string;
+    readonly spec: Spec;
     readonly start: Start;
     readonly run: Run;
     readonly time: Duration.Duration;
@@ -176,6 +185,7 @@ export const kept = (
   found: Effect.Effect<Found | undefined, Refused>,
   state: Effect.Effect<string, Refused>,
 ): Kept => {
+  const { name } = spec;
   /** What a program that looks for the job printed, or nothing where the container does not run. */
   const ask = Effect.fnUntraced(function* (
     limit: { readonly bytes: number; readonly time: Duration.Duration },
@@ -193,7 +203,7 @@ export const kept = (
   return {
     run: Effect.fn("container.kept.run")(function* ({ command, cwd, bytes, wait }) {
       if (!(yield* found)) return yield* no("no container has this name");
-      const job = asAgent(cwd, [`TMPDIR=${TEMPORARY}`, ...command]);
+      const job = asAgent(spec, cwd, [`TMPDIR=${TEMPORARY}`, ...command]);
       const keeper = perl(KEEPER, start, String(bytes), String(Duration.toSeconds(wait)), ...job);
       const ended = yield* run(asRoot(name, ["/usr/bin/bash", "-c", TOLD, start, ...keeper]));
       if (gone(ended))
