@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest } from "@kalfa/codehost";
+import { ChangeRequest, RepositoryPath } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { ProjectId } from "@kalfa/identity";
+import { EntryId } from "@kalfa/ledger";
 import { Effect, Exit, Option, Result } from "effect";
 
 import { configuration } from "./BranchWrites.test-support.ts";
+import { Publications } from "./index.ts";
 import {
   attempts,
   depth,
@@ -845,6 +847,158 @@ it.effect.prop(
           const asked = (yield* w.rowsOf(outcomes)).filter(({ type }) => type === "asked");
           expect(asked, `${how} ${when}`).toEqual([]);
         }
+    }),
+  depth,
+);
+
+// Plants: leave out a push whose request is in no inbox; give the commits that landed and not the ones that may still land; give only the
+// last commit; call a push with a saved commit answered.
+it.effect.prop(
+  "P20 whatever stopped a push, its commits are known by tree before the first one can land, and it is answered only once it ended",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const read = (at: Parameters<typeof Publications.commits>[1]) =>
+        w.runner
+          .transaction((tx) => ({ found: Publications.commits(tx, at) }))
+          .pipe(Effect.map(({ found }) => Result.getOrThrow(found)));
+      const here = { project: w.project, repository: w.repository };
+      const dry = yield* w.site();
+      const { commits: steps } = w.chain();
+      w.meet({});
+      yield* w.publish(w.bindingOf(dry, w.request()), yield* w.propose(steps));
+      const points = w.calls().length;
+      const plans = [
+        ...Array.from({ length: points }, (_, kill) => ({ kill })).filter(
+          ({ kill }) => kill % 2 === draw.pick % 2,
+        ),
+        ...steps.flatMap((_, at) =>
+          (["landed", "never", "late"] as const).map((how) => ({ lose: { at, how } })),
+        ),
+      ];
+      for (const plan of plans) {
+        const what = JSON.stringify(plan);
+        const at = yield* w.site();
+        // No request here is in an inbox: `w.request` makes its id up.
+        const b = w.bindingOf(at, w.request());
+        const asked = yield* w.propose(steps);
+        const mine = () =>
+          Effect.map(read(here), (all) => all.filter(({ branch }) => branch === at.branch));
+        w.meet(plan);
+        yield* Effect.exit(w.publish(b, asked));
+        // What Git itself has now, also a commit that no row names yet.
+        const landed = yield* w.treesOf(at.branch, w.root);
+        const before = yield* mine();
+        if (landed.length) expect(before, what).toHaveLength(1);
+        // The last point of a push is the save of its answer.
+        const ended = (yield* w.causeOf(b)) !== undefined;
+        for (const { answered, commits } of before) {
+          expect(answered, what).toBe(ended);
+          expect(commits, what).toHaveLength(steps.length);
+          for (const [n, { id, tree }] of landed.entries()) {
+            expect(commits[n]?.tree, what).toBe(tree);
+            expect([undefined, id], what).toContain(commits[n]?.commit);
+          }
+          for (const one of commits.slice(landed.length)) expect(one.commit, what).toBeUndefined();
+        }
+        yield* w.settle(b, asked);
+        const now = yield* w.treesOf(at.branch, w.root);
+        expect(now, what).toHaveLength(steps.length);
+        expect(yield* mine(), what).toEqual([
+          {
+            branch: at.branch,
+            answered: true,
+            commits: now.map(({ id, tree }) => ({ tree, commit: id })),
+          },
+        ]);
+      }
+      const project = ProjectId.make("another-project");
+      expect(yield* read({ ...here, project })).toEqual([]);
+      const repository = RepositoryPath.RepositoryPath.make("another/repository");
+      expect(yield* read({ ...here, repository })).toEqual([]);
+    }),
+  depth,
+);
+
+// Plant: skip a row that names no asked push.
+it.effect.prop(
+  "P21 a saved commit that no asked push names is a failure, never a push that is not there",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site();
+      const b = w.bindingOf(at, w.request());
+      const { project, repository, branch, name, id, request } = b;
+      const stray = { project, repository, branch, name, id, request };
+      yield* w.runner.append(outcomes, EntryId.make("stray"), {
+        type: "settled",
+        body: { _tag: "settled", ...stray, step: 1, commit: w.root, recovered: false },
+      });
+      const found = yield* w.runner.transaction((tx) => ({
+        all: Publications.commits(tx, { project, repository }),
+      }));
+      expect(Result.isFailure(found.all)).toBe(true);
+    }),
+  depth,
+);
+
+// Plants: count what was asked for as landed; give the bot's id where the accepted one belongs; leave the edit out; keep only the last push of a writer.
+it.effect.prop(
+  "P22 each accepted push says who asked for it, its edit, how it ended, and by accepted id which of its commits landed",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const { project, repository } = w;
+      const steps = w.chain().commits;
+      // How many of its commits the host takes before it says no. The last count is a push that ends well.
+      for (let taken = 0; taken <= steps.length; taken++) {
+        const what = `${taken} of ${steps.length}`;
+        const at = yield* w.site();
+        const from = { job: "job" + taken, turn: "turn" + taken };
+        const ids = yield* w.make(steps, w.root);
+        const [first, ...rest] = ids;
+        const { edit } = yield* w.accept([first!, ...rest], w.root, from);
+        const b = w.bindingOf(at, w.request());
+        const here = { ...from, target: "main", description: "", title: "title" };
+        w.meet(taken < steps.length ? { refuse: { at: taken } } : {});
+        const answer = yield* w.publish(b, {
+          _tag: "propose",
+          base: w.root,
+          commits: ids,
+          ...here,
+        });
+        const landed = (yield* w.treesOf(at.branch, w.root)).map(({ id }) => id);
+        expect(landed, what).toHaveLength(taken);
+        const commits = ids.map((accepted, n) => ({ accepted, commit: landed[n] }));
+        const { name, id, branch } = at;
+        const wanted: object[] = [
+          { name, id, branch, request: b.request, ...from, edit, answer, commits },
+        ];
+        if (taken > 0 && taken < steps.length) {
+          // The rest goes on where that one stopped, and names the same edit.
+          const next = w.bindingOf(at, w.request());
+          w.meet({});
+          const ended = yield* w.publish(next, {
+            _tag: "propose",
+            base: landed.at(-1),
+            commits: ids.slice(taken),
+            ...here,
+          });
+          const all = (yield* w.treesOf(at.branch, w.root)).map((made) => made.id);
+          expect(all, what).toHaveLength(steps.length);
+          const more = commits.slice(taken).map((one, n) => ({ ...one, commit: all[taken + n] }));
+          wanted.push({ request: next.request, ...from, edit, answer: ended, commits: more });
+        }
+        const read = yield* w.runner.transaction((tx) => ({
+          all: Publications.publishes(tx, { project, repository }),
+        }));
+        const mine = Result.getOrThrow(read.all).filter((one) => one.branch === branch);
+        expect(mine, what).toHaveLength(wanted.length);
+        expect(mine, what).toMatchObject(wanted);
+      }
     }),
   depth,
 );

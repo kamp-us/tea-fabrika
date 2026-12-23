@@ -2,13 +2,15 @@ import { ChangeRequest, Read, RefRule, Write } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import { Permission } from "@kalfa/permissions";
+import { Process } from "@kalfa/program";
 import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 
 import { model, permissions, readersOf } from "./Access.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
-import { append, landedAs, type Row, saved } from "./DeliveryLedger.ts";
+import { append, type End, landedAs, type Row, saved } from "./DeliveryLedger.ts";
 import { waiting as paused } from "./Pause.ts";
+import { madeBy } from "./PublicationLedger.ts";
 import { Pending } from "./Publications.ts";
 import { type Place, QueueHosts } from "./QueueHosts.ts";
 import { digest } from "./Send.ts";
@@ -48,7 +50,9 @@ export type Look =
       readonly missing: readonly { readonly _tag: "proof" }[];
     }
   /** `commit` is the merge, not the commit that was asked for. */
-  | { readonly _tag: "landed"; readonly commit: CommitId };
+  | { readonly _tag: "landed"; readonly commit: CommitId }
+  /** It is over without a merge, and nothing it asked for can merge any more. */
+  | End;
 
 interface Binding extends Omit<Attempt, "branch" | "attempt"> {
   /** The first message of this delivery, as it was saved. `request` is its id. */
@@ -56,11 +60,19 @@ interface Binding extends Omit<Attempt, "branch" | "attempt"> {
   /** The paths that count as CI beside the ones that always do. */
   readonly ci: readonly string[];
   readonly most?: number;
+  /** Whether a process is this job itself or sits inside it, by what the project saved. */
+  readonly within: (
+    view: Pick<Transaction, "read" | "head">,
+    job: typeof Process.Id.Type,
+    process: typeof Process.Id.Type,
+  ) => Result.Result<boolean, unknown>;
 }
 interface Run {
   readonly b: Binding;
   readonly ask: { readonly kind: (typeof Ask.Type)["_tag"]; readonly commit: CommitId };
   readonly owner: EntryId;
+  /** The id of its request to queue. The same for every try, so a host that keeps its first answer can make one entry only. */
+  readonly own: string;
 }
 type Saved = Result.Result.Success<ReturnType<typeof saved>>;
 
@@ -87,6 +99,33 @@ const rowOf = ({ b: { project, repository, name, id, request } }: Run) => ({
 const save = (run: Run, row: Row) => step((tx) => append(tx, run.owner, row));
 const read = (run: Run) => step((tx) => saved(tx, run.owner));
 
+type LookOf<T extends Look["_tag"]> = Extract<Look, { readonly _tag: T }>;
+/** The end that is on record, or none. */
+const over = ({ landed, end }: Saved): LookOf<"landed"> | End | undefined =>
+  Option.match(landed, {
+    onNone: () => Option.getOrUndefined(end),
+    onSome: (commit) => ({ _tag: "landed", commit }),
+  });
+/** Saves the last row of a delivery and answers its end. The first one saved stands, so a look that was slower answers that. */
+const settle = (run: Run, row: Extract<Row, { readonly _tag: "landed" | "left" }>) =>
+  step((tx) =>
+    Result.gen(function* () {
+      const first = over(yield* saved(tx, run.owner));
+      if (first) return first;
+      yield* append(tx, run.owner, row);
+      return over(yield* saved(tx, run.owner));
+    }),
+  );
+/** Saves an entry of the asked commit that somebody else made. */
+const follow = (run: Run, entry: string) =>
+  step((tx) =>
+    Result.gen(function* () {
+      const { saw } = yield* saved(tx, run.owner);
+      if (entry === run.own || saw.includes(entry)) return;
+      yield* append(tx, run.owner, { _tag: "saw", ...rowOf(run), nth: saw.length + 1, entry });
+    }),
+  );
+
 const namesIn = (each: Missing) =>
   each._tag === "checks" ? each.names.length : "paths" in each ? each.paths.length : 0;
 const cut = (each: Missing, keep: number): Missing =>
@@ -112,11 +151,16 @@ function fitting(all: readonly Missing[], most: number): Look {
 type Change = ChangeRequest.ChangeRequest;
 const isOpen = Schema.is(ChangeRequest.Open);
 const isMerged = Schema.is(ChangeRequest.Merged);
+const isClosed = Schema.is(ChangeRequest.Closed);
+const isProcess = Schema.is(Process.Id);
 const numberOf = ({ id }: Change) => id.number;
 const idOf = ({ b }: Run, number: Change["id"]["number"]) =>
   new ChangeRequest.ChangeRequestId({ repository: b.repository, number });
 
-/** The change this delivery follows: the one open change with the commit as its newest, else the one merged from it. */
+/**
+ * The change this delivery follows: the one open change with the commit as its newest, else the one merged from it, else the only live
+ * change that held it before a later push.
+ */
 const find = Effect.fnUntraced(function* (run: Run) {
   const { b, ask } = run;
   const hosts = yield* QueueHosts;
@@ -136,6 +180,8 @@ const find = Effect.fnUntraced(function* (run: Run) {
       if (from === ask.commit) found = change;
       else rest = change;
     }
+  const [held, ...more] = live;
+  if (!found && held && more.length === 0 && isOpen(held)) found = held;
   // A merge of another commit is shown and not followed for good: a new change may still hold this one.
   if (!found) return Option.map(Option.fromUndefinedOr(live.length ? undefined : rest), numberOf);
   const number = numberOf(found);
@@ -143,22 +189,28 @@ const find = Effect.fnUntraced(function* (run: Run) {
   return Option.some(number);
 });
 
-/** What the host still lacks for an open change, and the terms that was judged by. */
+/** What the host still lacks for an open change, and the terms that was judged by. `conflicts` and `red` say what waiting does not mend. */
 const judge = Effect.fnUntraced(function* ({ b, ask }: Run, change: Change) {
   const hosts = yield* QueueHosts;
   if (!isOpen(change) || change.newest !== ask.commit)
-    return { missing: [{ _tag: "commit" }] as readonly Missing[], terms: undefined };
+    return {
+      missing: [{ _tag: "commit" }] as readonly Missing[],
+      terms: undefined,
+      conflicts: false,
+      red: false,
+    };
   const { repository } = b;
   const ci = ciPaths(b.ci);
   const rule = yield* hosts.rule(repository, change.target);
   const { conflicts, paths } = yield* hosts.landing(repository, change.target, ask.commit);
+  const checks = yield* hosts.host.get(Read.Read.checks(repository, ask.commit));
   const lacks = RefRule.missing({
     rule,
     ci,
     commit: ask.commit,
     author: change.author,
     reviews: yield* hosts.host.get(Read.Read.reviews(change.id)),
-    checks: yield* hosts.host.get(Read.Read.checks(repository, ask.commit)),
+    checks,
     paths,
   });
   const missing: readonly Missing[] = [
@@ -167,6 +219,9 @@ const judge = Effect.fnUntraced(function* ({ b, ask }: Run, change: Change) {
   ];
   return {
     missing,
+    conflicts,
+    // A check that runs, or that nobody saw yet, is missing too, and is not red.
+    red: Option.exists(rule, (held) => checks.tally(held.checks).failed.length > 0),
     terms: Option.getOrUndefined(Option.map(rule, (held) => ({ rule: held, ci }))),
   };
 });
@@ -182,17 +237,75 @@ const landing = Effect.fnUntraced(function* (
     return [{ _tag: "other", commit: merged.value, merged: true }] as const;
   const hosts = yield* QueueHosts;
   if (yield* hosts.sameChange(b.repository, change.target, ask.commit, mergedAs)) {
-    yield* save(run, { _tag: "landed", ...rowOf(run), commit: ask.commit, merged: mergedAs });
-    return { _tag: "landed", commit: mergedAs } as const;
+    const row = { ...rowOf(run), commit: ask.commit, merged: mergedAs };
+    const end = yield* settle(run, { _tag: "landed", ...row });
+    if (end) return end;
   }
   return Option.isSome(merged)
     ? ({ _tag: "queued", commit: ask.commit, missing: [proof] } as const)
     : [proof];
 });
 
-/** One reading of the host: what to show, and the request to send when nothing at all is missing. It only reads the host. */
-const see = Effect.fnUntraced(function* (run: Run, now: Saved) {
-  const { b, ask } = run;
+/** Another commit in the place of the asked one, with every patch set the host showed then. */
+type Rival = Omit<Parameters<typeof madeBy>[1], "project" | "repository">;
+/** Whether the delivery's own job put it there. The sender of a push and this very process must both sit inside the job that the push names. */
+const makerOf = (tx: Transaction, { b }: Run, rival: Rival) =>
+  madeBy(tx, { project: b.project, repository: b.repository, ...rival }, (job, issuer) =>
+    isProcess(job)
+      ? Result.flatMap(b.within(tx, job, issuer), (inside) =>
+          inside ? b.within(tx, job, b.id) : Result.succeed(false),
+        )
+      : Result.succeed(false),
+  ).pipe(Result.mapError(wait));
+
+/** An end that one reading of the host shows. It is not told yet: what was asked for may still merge. */
+interface Ending {
+  readonly end: End;
+  readonly rival?: Rival;
+}
+const endOf = { ours: "own", outside: "replaced" } as const;
+
+/** Whether the change is lost to the asked commit, by the change and its queue alone. `followed`: an earlier look saved this change. */
+const ending = Effect.fnUntraced(function* (
+  run: Run,
+  now: Saved,
+  { change, waiting, merged }: Place,
+  followed: boolean,
+) {
+  const { ask, own } = run;
+  const hosts = yield* QueueHosts;
+  if (isClosed(change)) return { end: { _tag: "withdrawn", account: null } } satisfies Ending;
+  // A merge that was there before the first look ends nothing: another change may still hold the commit.
+  const other = !isMerged(change)
+    ? change.newest
+    : followed
+      ? Option.getOrUndefined(merged)
+      : undefined;
+  if (other !== undefined && other !== ask.commit) {
+    const sets = Option.getOrElse(yield* hosts.patchSets(change.id), () => []);
+    const rival = { change: numberOf(change), branch: change.source.name, sets, commit: other };
+    const maker = yield* step((tx) => makerOf(tx, run, rival));
+    if (maker === "unsure") return;
+    return { end: { _tag: endOf[maker], commit: other }, rival } satisfies Ending;
+  }
+  if (isMerged(change) || Option.exists(waiting, ({ commit }) => commit === ask.commit)) return;
+  // The newest that this delivery followed comes first.
+  const followedOnes = [...(now.tries > 0 ? [own] : []), ...now.saw].toReversed();
+  if (followedOnes.length === 0) return;
+  const gone = yield* hosts.withdrawn(change.id);
+  for (const request of followedOnes) {
+    const out = gone.find(({ entry }) => entry.request === request);
+    if (!out) continue;
+    // A host account may have no name, and that says no more than no account.
+    const account = Option.getOrUndefined(out.account)?.name || null;
+    return { end: { _tag: "withdrawn", account } } satisfies Ending;
+  }
+  return;
+});
+
+/** One reading of the host: what to show, the request to send when nothing at all is missing, and the end it found. It only reads the host. */
+const see = Effect.fnUntraced(function* (run: Run, now: Saved, followed: boolean) {
+  const { b, ask, own } = run;
   const hosts = yield* QueueHosts;
   // First, so that a look cut to fit keeps them.
   const waiting = (missing: readonly Missing[]) =>
@@ -203,20 +316,39 @@ const see = Effect.fnUntraced(function* (run: Run, now: Saved) {
   const number = Option.isSome(now.change) ? now.change : yield* find(run);
   const place = Option.isNone(number) ? Option.none() : yield* hosts.place(idOf(run, number.value));
   if (Option.isNone(place)) return { look: waiting([{ _tag: "commit" }]), send: undefined };
-  const { change, waiting: entry } = place.value;
+  const { change, waiting: entry, merged } = place.value;
+  const isOther = isMerged(change) && Option.exists(merged, (from) => from !== ask.commit);
+  const lost =
+    isMerged(change) && !isOther ? undefined : yield* ending(run, now, place.value, followed);
+  if (lost) return { look: undefined, send: undefined, lost };
   if (isMerged(change)) {
     const end = yield* landing(run, place.value, change.mergedAs);
     return { look: "_tag" in end ? end : waiting(end), send: undefined };
   }
-  if (Option.isSome(entry) && entry.value !== ask.commit)
+  const inQueue = Option.getOrUndefined(entry);
+  const queuedAs = inQueue?.commit;
+  const request = inQueue?.request;
+  if (queuedAs !== undefined && queuedAs !== ask.commit)
     return {
-      look: waiting([{ _tag: "other", commit: entry.value, merged: false }]),
+      look: waiting([{ _tag: "other", commit: queuedAs, merged: false }]),
       send: undefined,
     };
+  // Saved before it is shown, so that whoever takes it out later is told of.
+  if (request !== undefined && request !== own && !now.saw.includes(request))
+    yield* follow(run, request);
   // After a push the host never merges this entry, so what is judged below says that the commit is not the change's any more.
-  if (Option.isSome(entry) && isOpen(change) && change.newest === ask.commit)
-    return { look: { _tag: "queued", commit: ask.commit, missing: [] } as const, send: undefined };
-  const { missing, terms } = yield* judge(run, change);
+  const isQueued = Option.isSome(entry) && isOpen(change) && change.newest === ask.commit;
+  const queued = { _tag: "queued", commit: ask.commit, missing: [] } as const;
+  if (isQueued && ask.kind === "observe") return { look: queued, send: undefined };
+  const { missing, terms, conflicts, red } = yield* judge(run, change);
+  if (ask.kind === "ready") {
+    const why = conflicts ? "conflict" : red && request === own ? "checks" : undefined;
+    if (why) {
+      const lost: Ending = { end: { _tag: "failed", why } };
+      return { look: undefined, send: undefined, lost };
+    }
+  }
+  if (isQueued) return { look: queued, send: undefined };
   const mayAsk =
     ask.kind === "ready" && missing.length === 0 && !(now.open && hosts.repeats === "unknown");
   return {
@@ -237,8 +369,9 @@ const admit = (tx: Transaction, { b, owner }: Run, now: Saved) =>
     if (hold === false) return yield* Result.fail(denied());
     if (hold !== undefined || Option.isSome(yield* barred(tx, b)))
       return yield* Result.fail(new Pending({}));
-    // Another look saved a try since this one read the rows. Only one of the two may send on what it saw.
-    if ((yield* saved(tx, owner)).tries !== now.tries) return yield* Result.fail(new Pending({}));
+    // Another look saved a try or an end since this one read the rows. Only one of the two may send on what it saw, and nothing after an end.
+    const { tries, leaving } = yield* saved(tx, owner);
+    if (tries !== now.tries || Option.isSome(leaving)) return yield* Result.fail(new Pending({}));
     const object = queueOf(b.repository);
     const row = b.relationships.find(
       (each) => each.relation === "queuer" && each.subject === subject && each.object === object,
@@ -256,11 +389,9 @@ const send = Effect.fnUntraced(function* (
   now: Saved,
   { change, terms }: { change: Change["id"]; terms: RefRule.Terms },
 ) {
-  const { b, ask, owner } = run;
+  const { b, ask, owner, own: request } = run;
   const hosts = yield* QueueHosts;
   const writer = yield* hosts.writer(b.repository);
-  // The same for every try, so a host that keeps its first answer can make one entry only.
-  const request = yield* digest([b.project, b.name, b.id, b.request, ask.commit]);
   const nth = now.tries + 1;
   const allowed = yield* step((tx) =>
     Result.gen(function* () {
@@ -296,7 +427,12 @@ const send = Effect.fnUntraced(function* (
     onSuccess: () => (hosts.repeats === "same" ? settle("QueueEntry", true) : Effect.void),
     onFailure: Match.valueTags({
       NotReady: clear,
-      AlreadyQueued: clear,
+      // The entry in the way may be gone before the next look.
+      AlreadyQueued: (error) =>
+        Effect.andThen(
+          error.entry.commit === ask.commit ? follow(run, error.entry.request) : Effect.void,
+          clear(error),
+        ),
       EntryWithdrawn: clear,
       ChangeRequestEnded: clear,
       HostRefused: alone,
@@ -309,15 +445,94 @@ const send = Effect.fnUntraced(function* (
   return true;
 });
 
+/**
+ * Saves how the delivery ends and what must be out of the queue first. From then on nothing is asked for it. It saves nothing when another
+ * look ended it already, and waits when a try or a push came since this look read the rows.
+ */
+const leave = (run: Run, now: Saved, { end, rival }: Ending) =>
+  step((tx) =>
+    Result.gen(function* () {
+      const { landed, leaving, tries } = yield* saved(tx, run.owner);
+      if (Option.isSome(landed) || Option.isSome(leaving)) return;
+      const maker = rival && (yield* makerOf(tx, run, rival));
+      if (tries !== now.tries || (maker && (maker === "unsure" || endOf[maker] !== end._tag)))
+        return yield* Result.fail(new Pending({}));
+      // A request with no answer counts too: it may still arrive.
+      yield* append(tx, run.owner, {
+        _tag: "leaving",
+        ...rowOf(run),
+        end,
+        out: tries > 0 ? [run.own] : [],
+      });
+    }),
+  );
+
+/**
+ * Takes out what a saved end names, and tells the end once the host shows that all of it is out. A merge that got there first wins. No
+ * reply counts, so a lost one costs one more look.
+ */
+const finish = Effect.fnUntraced(function* (run: Run) {
+  const { b, ask } = run;
+  const hosts = yield* QueueHosts;
+  const now = yield* read(run);
+  const first = over(now);
+  if (first) return first;
+  const uncertain = { _tag: "queued", commit: ask.commit, missing: [proof] } as const;
+  if (Option.isNone(now.leaving) || Option.isNone(now.change)) return uncertain;
+  const { out } = now.leaving.value;
+  const change = idOf(run, now.change.value);
+  /** The end if the host's own facts settle it, else the requests that may still merge. */
+  const settled = Effect.gen(function* () {
+    const place = Option.getOrUndefined(yield* hosts.place(change));
+    if (
+      place &&
+      isMerged(place.change) &&
+      !Option.exists(place.merged, (of) => of !== ask.commit)
+    ) {
+      const end = yield* landing(run, place, place.change.mergedAs);
+      return "_tag" in end ? end : uncertain;
+    }
+    const gone = out.length > 0 ? yield* hosts.withdrawn(change) : [];
+    const rest = out.filter((request) => !gone.some(({ entry }) => entry.request === request));
+    if (rest.length > 0) return rest;
+    // Whoever queued it. `now` saw the end before this read, so after a no no merge of the asked commit can begin and land.
+    if (yield* hosts.begun(change, ask.commit)) return uncertain;
+    return (yield* settle(run, { _tag: "left", ...rowOf(run) })) ?? uncertain;
+  });
+  const rest = yield* settled;
+  if ("_tag" in rest) return rest;
+  const writer = yield* hosts.withdrawer(b.repository);
+  for (const entry of rest)
+    yield* writer
+      .write(
+        Write.Write.withdraw({
+          // One name for one entry, whoever of ours takes it out.
+          request: yield* digest([entry, "withdraw"]),
+          change,
+          commit: ask.commit,
+          entry,
+        }),
+      )
+      .pipe(Effect.ignore);
+  const last = yield* settled;
+  return "_tag" in last ? last : uncertain;
+});
+
 const look = Effect.fnUntraced(
   function* (run: Run) {
     const now = yield* read(run);
-    if (Option.isSome(now.landed)) return { _tag: "landed", commit: now.landed.value } as const;
-    const first = yield* see(run, now);
+    const ended = over(now);
+    if (ended) return ended;
+    if (Option.isSome(now.leaving)) return yield* finish(run);
+    const followed = Option.isSome(now.change);
+    const first = yield* see(run, now, followed);
+    if (first.lost) return yield* Effect.andThen(leave(run, now, first.lost), finish(run));
     if (!first.send) return first.look;
     if (!(yield* send(run, now, first.send))) return first.refused;
     // What the host shows now, never what its reply said.
-    return (yield* see(run, yield* read(run))).look;
+    const after = yield* read(run);
+    const last = yield* see(run, after, followed);
+    return last.lost ? yield* Effect.andThen(leave(run, after, last.lost), finish(run)) : last.look;
   },
   Effect.catchTag(["HostUnavailable", "HostRefused", "HostUnreadable", "TooMany"], (error) =>
     Effect.fail(wait(error)),
@@ -348,13 +563,17 @@ function bind(binding: Binding) {
           },
           catch: (cause) => new BranchRefused({ reason: "invalid", cause: Redacted.make(cause) }),
         });
-        const owner = EntryId.make(yield* digest([b.project, b.name, b.id, b.request]));
-        return yield* look({ b, ask, owner });
+        const at = [b.project, b.name, b.id, b.request];
+        const owner = EntryId.make(yield* digest(at));
+        return yield* look({ b, ask, owner, own: yield* digest([...at, ask.commit]) });
       }),
   };
 }
 
-/** Follows one commit into its host's queue and to a verified merge, and asks the host to queue it at most once. */
+/**
+ * Follows one commit into its host's queue and to a verified merge, and asks the host to queue it at most once. When another commit takes
+ * its place, somebody takes it out, or it can no longer merge, it takes its own request out of the queue first and then says so.
+ */
 export const Deliveries = {
   bind,
   /** The change a commit is the verified merge of, from what earlier looks saved. It asks no host. */

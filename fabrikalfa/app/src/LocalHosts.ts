@@ -268,6 +268,7 @@ export const projectHosts = (place: Place) =>
             queue: Context.get(context, Changes.Queue),
             rules,
             writer: writer(CodeHost.QueueWriter),
+            withdrawer: writer(CodeHost.WithdrawWriter),
           }),
         ),
       );

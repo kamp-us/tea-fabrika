@@ -188,7 +188,8 @@ const results = {
   absent: {},
   stale: { plan, differences: Schema.NonEmptyArray(Difference) },
   wait: {
-    reason: Schema.Literals(["denied", "ambiguous", "unverified", ...noBrief]),
+    // `no_planner` is here only because `check_plan` has it. A kalfa with this program never gives it, and 4441 removes it with `noPlanner`.
+    reason: Schema.Literals(["denied", "ambiguous", "unverified", "no_planner", ...noBrief]),
     plan: Schema.optionalKey(plan),
   },
 };
@@ -370,7 +371,7 @@ export const implementation = Program.implement(declaration, {
           ready: ({ brief, plan }) => Program.emit(declaration, "ready", { brief, plan }),
           absent: needed,
           stale: needed,
-          wait: ({ reason }) => blocked(reason),
+          wait: ({ reason }) => blocked(reason === "no_planner" ? "unverified" : reason),
         });
       }),
     prepare: ({ brief }, { args }) =>

@@ -34,3 +34,27 @@ it.effect.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+// Plant: leave the setting out of the preferences.
+it.effect.prop(
+  "U15 how long a start may go unanswered before the prompt says so is a setting: a second, until its person says otherwise, and never nothing",
+  { wait: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9000 }))) },
+  ({ wait }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const HOME = yield* fs.makeTempDirectoryScoped();
+      const read = settings.pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME }))),
+        Effect.map(({ preferences }) => preferences.sentAfter),
+      );
+      expect(yield* read).toBe(1000);
+      yield* fs.makeDirectory(HOME + "/.kalfa");
+      const write = (text: string) =>
+        fs.writeFileString(HOME + "/.kalfa/kalfa.toml", `[fabsh]\nsent-after = "${text}"\n`);
+      yield* write(wait + " millis");
+      expect(yield* read).toBe(wait);
+      yield* write("0 millis");
+      expect((yield* Effect.flip(read)).reason).toBe("storage");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);

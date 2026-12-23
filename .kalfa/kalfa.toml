@@ -57,11 +57,10 @@ ci = ["package.json", "turbo.json", "pnpm-workspace.yaml", "patches/**"]
 [ci.jobs]
 clean = { counts = true }
 
-# There is no `ci.local.image` yet, so `kalfa project serve builds` refuses to start and names that key. A person builds the image on the
-# project computer, as `kalfa/container/README.md` says, and adds its digest here. Two builds of the same Containerfile give two digests, so
-# the row names the one image kept on that computer, and another computer needs a row of its own:
-#   [ci.local]
-#   image = "NAME@sha256:DIGEST"
+# The image kept on the project computer. Two builds of the same Containerfile give two digests, so another computer needs its own digest
+# here. `kalfa/container/README.md` says how to build an image and read its digest.
+[ci.local]
+image = "kalfa-builds:1@sha256:07a93d30e3302729c83f791972c1886b04572ce841640d4904d977b5ec7724ef"
 
 # `clean` finds a leftover conflict marker and a space at the end of a line, and runs no test. The long id is Git's for an empty folder.
 [ci.local.commands]
