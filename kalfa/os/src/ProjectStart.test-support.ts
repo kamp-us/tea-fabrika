@@ -274,8 +274,6 @@ export const lab = Effect.fnUntraced(function* (
     readonly offering?: readonly string[];
     /** The pack's scripts by name. */
     readonly scripts?: Readonly<Record<string, string>>;
-    /** The program behind each role, for the reader alone: a script loads without one, and a start's own line names it. */
-    readonly roles?: Readonly<Record<string, string>>;
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
     /** The pack's files, in place of the ones made here. */

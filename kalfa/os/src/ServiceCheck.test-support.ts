@@ -3,6 +3,7 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Result } from "effect";
 
+import { wire } from "./Defaults.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import type { lab } from "./PromptBinding.test-support.ts";
 import { type Answers, book } from "./StartLedger.ts";
@@ -19,8 +20,8 @@ export const words = {
     `@${name} is not running, so this cannot start. Its line is in /etc/start.fab.`,
   differs: (name: string, what: "program" | "version" | "room") =>
     `Role "${name}" of this script means one program, and @${name} is not it. What differs: ${what}.`,
-  unserved: (name: string, step = "p") =>
-    `Step ${step} needs operation "watch_reviews" version 1 from role "${name}", and @${name} does not serve it. What differs: operation.`,
+  unserved: (name: string, step = "p", aspect = "operation") =>
+    `Step ${step} needs operation "watch_reviews" version 1 from role "${name}", and @${name} does not serve it. What differs: ${aspect}.`,
 };
 interface Project {
   readonly project: Lab["project"];
@@ -56,12 +57,14 @@ export const activate = (
   });
 /**
  * Accept a start file with one line for each of these services, start each one as the project does and save that its line started it. The
- * project's own reading of its start history checks every row. Each service comes back as `serve` answers it.
+ * project's own reading of its start history checks every row. `shortest` is how often it checks at most, in seconds. Each service comes back as `serve` answers it.
  */
 export const summon = Effect.fnUntraced(function* (
   f: Lab,
   request: string,
-  services: Readonly<Record<string, readonly [kind?: Parameters<Lab["serve"]>[1], room?: string]>>,
+  services: Readonly<
+    Record<string, readonly [kind?: Parameters<Lab["serve"]>[1], room?: string, shortest?: number]>
+  >,
   answers?: Answers,
 ) {
   const build = { registration: "/bin/runner", version: version(1) };
@@ -75,7 +78,7 @@ export const summon = Effect.fnUntraced(function* (
   yield* save({ _tag: "activated", file, ...(answers && { answers }) });
   const started: Record<string, Effect.Success<ReturnType<Lab["serve"]>>> = {};
   for (const [i, name] of names.entries()) {
-    const [kind = "listener", room = "public"] = services[name]!;
+    const [kind = "listener", room = "public", shortest] = services[name]!;
     const { registration, version } = f.kindOf(kind);
     const own = EntryId.make(request + "-" + name);
     const choice = {
@@ -85,13 +88,14 @@ export const summon = Effect.fnUntraced(function* (
       program: registration,
       version,
       room,
+      ...(shortest !== undefined && { args: { shortest: wire(shortest) } }),
       activation: file.request,
       deploy: request,
       request: own,
       bindings: [],
     };
     yield* save({ _tag: "requested", choice });
-    const service = yield* f.serve(name, kind, room, undefined, own);
+    const service = yield* f.serve(name, kind, room, undefined, own, shortest);
     const { pid, at } = yield* f.ledger.transaction((tx) => {
       const { life } = Result.getOrThrow(ProcessLedger.registration(tx, choice.name));
       const { pid } = life.started!;
