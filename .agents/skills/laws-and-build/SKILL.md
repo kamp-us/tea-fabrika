@@ -23,8 +23,8 @@ Extend an existing law when it already covers the class. Look for `it.prop`, fas
 - Keep ordinary laws on stand-ins for external resources. A real process, port, network, disk write or Electron
   belongs in `*.integration.test.ts` in CI. A read-only Git query of the checkout may stay in a plain test.
 - See each new law fail for the missing behavior. A broken test proves nothing. In a fix round reproduce the
-  finding on the reviewed head. Keep the smallest replay of any found fault as a law. Commit laws separately,
-  before product code. Record each law, its failing input and first relevant error in the commit body.
+  finding on the reviewed head. Keep its smallest practical replay as a law. Commit laws separately, before
+  product code. Record each law, its failing input and first relevant error in the commit body.
 
 ## Make it pass
 

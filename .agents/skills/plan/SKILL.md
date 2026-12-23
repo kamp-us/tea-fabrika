@@ -20,8 +20,9 @@ Trace one value from the real public call through to its result. Show what the c
 separately typed inputs. What would disprove the central claim? Name the input, the place in the code and the
 observable wrong answer. A search for in-tree uses can miss a valid consumer.
 
-When the change saves state or acts on the outside world, ask: if work stops between any two of those effects, what
-survives, who resumes it under the promised recovery alone, and what prevents a repeat? Each gap that can fail gets a law.
+When the change saves state or acts on the outside world, ask of every point where work can stop between two such
+steps: what survives, who resumes it with no unrelated call or restart to help, and what prevents a repeat? A restart
+counts only when the contract promises it. Let the answers pick the laws.
 
 ## What the builder needs
 
