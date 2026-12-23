@@ -29,16 +29,22 @@ const stuck = {
   newer: "stuck: a newer commit is on this change",
   closed: "stuck: this commit is not on an open change of this ticket",
   build: "stuck: this commit has no passing build",
-  large: "stuck: the change is too large to review",
+  large: "stuck: the change is too large, or has a file that cannot be read as text",
   asker: "stuck: the person who asked may not use this agent here. Ask someone who may",
   payer:
     "stuck: nobody pays for this agent here. Its owner is not in this project, or may not use this room",
   start: "stuck: the agent could not start. Look at its computer, then run review again",
   cut: "stuck: the reviewer's turn was cut off",
   stopped: "stuck: the reviewer stopped before it was done",
-  unclear: "stuck: the reviewer gave no clear verdict",
+  unclear: "stuck: the reviewer's answer was not in the asked form, so nothing was judged",
   changed: "stuck: the ticket, plan or required jobs changed during the review",
   unpublished: "stuck: the verdict could not be published",
+  no_planner_brief:
+    "stuck: the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "stuck: the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "stuck: the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 } as const;
 const reasons = Object.keys(stuck) as readonly (keyof typeof stuck)[];
 

@@ -97,7 +97,12 @@ it("T1 type: whoever installs the programs of a project cannot say which accepte
       pack: Effect.Success<ReturnType<typeof buildPacks>>,
       place: Place,
       relationships: Parameters<typeof installDelivery>[1]["relationships"],
-      reviewing: Pick<Parameters<typeof installReviews>[1], "tracker" | "reviewers"> | undefined,
+      reviewing:
+        | Pick<
+            Parameters<typeof installReviews<unknown>>[1],
+            "tracker" | "agents" | "refill" | "budget" | "briefs"
+          >
+        | undefined,
     ]
   >();
 });
