@@ -52,7 +52,7 @@ it.effect.prop(
       const over = Effect.runPromise(
         Effect.gen(function* () {
           for (const kind of work) yield* steps[kind];
-          if (stuck) yield* Effect.never;
+          if (stuck) return yield* Effect.never;
           return "ended";
         }),
       );
