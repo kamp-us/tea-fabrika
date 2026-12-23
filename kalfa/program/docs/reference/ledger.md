@@ -170,8 +170,8 @@ what a program gets:
 - **With `contextOf`, a process takes nothing from its caller.** Its first start, each restart, a reopen and another
   version of it all use this one answer. So do its `init`, its steps, its outputs, and the effects that write and read
   its arguments, inputs and state. What they leave to clean up runs with it too.
-- **A schema's plain checks and plain transforms are not covered yet.** They run beside the services of the code that
-  called them.
+- **A schema's plain checks and plain transforms take nothing from the caller either.** They run with that answer where an
+  effect of the program runs, and with no service at all where a host checks a saved message, a saved event or its words.
 - **The runtime's own parts** are the journal, the supervisor, the scope, and Effect's own settings, such as the clock,
   the loggers and the tracer. They are the ones around the call that opened the registry. A running process also has
   `Process` and what its step needs.
