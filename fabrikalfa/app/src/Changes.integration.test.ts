@@ -220,7 +220,10 @@ const proposeOne = Effect.fnUntraced(function* (
   expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
   const pushed = Effect.gen(function* () {
     const [only] = yield* app.events(target, 1);
-    expect(only!.event).toMatchObject({ name: "pushed", data: { ...asker, request: "d1" } });
+    expect(only!.event).toMatchObject({
+      name: "pushed",
+      data: { asker: { ...asker, request: "d1" } },
+    });
     const made = yield* f.historyOf("fabrikalfa/" + job, f.root);
     expect(made.map(({ message }) => message)).toEqual(messages(commits));
   });
@@ -294,8 +297,7 @@ it.effect.prop(
               ...receipt,
               patchSet: 1,
               commit: head,
-              ...askerOf(1),
-              request: "d1",
+              asker: { ...askerOf(1), request: "d1" },
             }),
           );
           expect(yield* app.events(target, 1)).toEqual(wanted);
@@ -336,8 +338,7 @@ it.effect.prop(
               ...receipt,
               patchSet: set.number,
               commit: last,
-              ...askerOf(3),
-              request: "d3",
+              asker: { ...askerOf(3), request: "d3" },
             }),
           );
           expect(yield* app.events(target, 3)).toEqual(wanted);
@@ -467,7 +468,11 @@ for (const [what, cuts] of [
         ]);
         expect(event).toMatchObject({
           name: "pushed",
-          data: { ...asker, request: "d1", change: changes[0]!.number, commit: made.at(-1)!.id },
+          data: {
+            asker: { ...asker, request: "d1" },
+            change: changes[0]!.number,
+            commit: made.at(-1)!.id,
+          },
         });
       }).pipe(
         Effect.scoped,
@@ -532,7 +537,13 @@ it.effect.prop(
       const { number } = changes[0]!;
       expect(events.at(-1)!.event).toMatchObject({
         name: "pushed",
-        data: { job: "hand", turn: "1", change: number, patchSet: 1, commit: COMMIT, account },
+        data: {
+          asker: { job: "hand", turn: "1" },
+          change: number,
+          patchSet: 1,
+          commit: COMMIT,
+          account,
+        },
       });
       expect(said(events.at(-1)!)).toEqual({
         _tag: "notice",
@@ -685,8 +696,7 @@ for (const at of ["first commit", "later commit", "open"] as const)
               change: changes[0]!.number,
               patchSet: 1,
               commit: made.at(-1)!.id,
-              ...asker,
-              request: "d1",
+              asker: { ...asker, request: "d1" },
               account,
             },
           },
@@ -815,8 +825,7 @@ it.effect.prop(
                 change: change!.number,
                 patchSet: 1,
                 commit,
-                ...asker,
-                request: "ask" + n,
+                asker: { ...asker, request: "ask" + n },
                 account,
               },
             },
@@ -924,7 +933,7 @@ for (const at of ["message", "data"] as const)
           const head = (yield* f.historyOf(branch, f.root)).at(-1)?.id;
           expect(event).toMatchObject({
             name: "pushed",
-            data: { ...asker, request: "d" + n, commit: head },
+            data: { asker: { ...asker, request: "d" + n }, commit: head },
           });
           return head;
         });
@@ -1153,8 +1162,12 @@ for (const when of [
             expect(rows).toHaveLength(n);
             const { event, identity } = rows[n - 1]!;
             expect(identity).toEqual({ _tag: "stamped", senders: [f.caller] });
-            expect(event).toMatchObject({ data: { ...asker, request: "n" + n } });
-            if (event._tag === "event" && event.name === "pushed") return n;
+            const own = { ...asker, request: "n" + n };
+            if (event._tag === "event" && event.name === "pushed") {
+              expect(event).toMatchObject({ data: { asker: own } });
+              return n;
+            }
+            expect(event).toMatchObject({ data: own });
             expect(event).toMatchObject({
               name: "refused",
               data: { why: expect.stringMatching(/^(?:busy|none)$/u) },
@@ -1209,7 +1222,12 @@ for (const when of ["the first look", "the answer"] as const)
               ? { name: "refused", data: { ...asker, request: "d1", why: "denied", head: null } }
               : {
                   name: "pushed",
-                  data: { ...asker, request: "d1", change: change!.number, patchSet: 1, commit },
+                  data: {
+                    asker: { ...asker, request: "d1" },
+                    change: change!.number,
+                    patchSet: 1,
+                    commit,
+                  },
                 },
             identity: { _tag: "stamped", senders: [f.caller] },
           };
@@ -1275,8 +1293,7 @@ it.effect.prop(
             _tag: "event",
             name: "pushed",
             data: expect.objectContaining({
-              job: job + (n + 1),
-              request: "d" + (n + 1),
+              asker: expect.objectContaining({ job: job + (n + 1), request: "d" + (n + 1) }),
               patchSet: set.number,
               commit: set.commit,
             }),
@@ -1720,7 +1737,14 @@ it.live(
           {
             _tag: "event",
             name: "pushed",
-            data: { repository, change: 1, patchSet: 1, commit, ...asker, request: "d1", account },
+            data: {
+              repository,
+              change: 1,
+              patchSet: 1,
+              commit,
+              asker: { ...asker, request: "d1" },
+              account,
+            },
           },
         ],
       });

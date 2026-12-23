@@ -311,7 +311,7 @@ it.effect.prop(
         const asker = { job, turn, request };
         if (answer._tag === "pushed") {
           const { _tag, ...confirmed } = answer;
-          expect(events).toEqual([{ _tag, repository: args.repository, ...asker, ...confirmed }]);
+          expect(events).toEqual([{ _tag, repository: args.repository, asker, ...confirmed }]);
           expect(after.patchSets.length).toBe(before.patchSets.length + 1);
           expect(after.patchSets.at(-1)).toMatchObject({
             ...asker,
@@ -333,28 +333,54 @@ it.effect.prop(
 
 const words = Arbitrary.schema(Program.NonBlankString);
 
+const receipts = Arbitrary.all({
+  repository: words,
+  change: between(1, 99),
+  patchSet: between(1, 99),
+  commit: words,
+  job: words,
+  request: pick(["d1", "d2"].map(id)),
+  turn: words,
+});
+const accounts = Arbitrary.schema(Schema.NullOr(Program.NonBlankString));
+/** The event that a receipt is read from. */
+const eventOf = (
+  { repository, change, patchSet, commit, ...asker }: writer.PushReceipt,
+  account: string | null,
+) => ({ repository, change, patchSet, commit, asker, account });
+
 // C7. Plant: leave out `turn`.
 it.prop(
   "C7 property: `isReceiptFor` is true for the exact receipt, whatever account pushed it, and false when any one of its seven fields differs",
-  {
-    receipt: Arbitrary.all({
-      repository: words,
-      change: between(1, 99),
-      patchSet: between(1, 99),
-      commit: words,
-      job: words,
-      request: pick(["d1", "d2"].map(id)),
-      turn: words,
-    }),
-    account: words,
-  },
+  { receipt: receipts, account: accounts },
   ({ receipt, account }) => {
-    const event = { ...receipt, account };
+    const event = eventOf(receipt, account);
     expect(writer.isReceiptFor(event, receipt)).toBe(true);
     for (const [field, other] of Object.entries(changed(receipt))) {
       expect(writer.isReceiptFor(event, { ...receipt, ...other }), field).toBe(false);
-      expect(writer.isReceiptFor({ ...event, ...other }, receipt), field).toBe(false);
+      expect(writer.isReceiptFor(eventOf({ ...receipt, ...other }, account), receipt), field).toBe(
+        false,
+      );
     }
+  },
+  check(50, 300),
+);
+
+// O3. https://github.com/kamp-us/tea-fabrika/issues/3838: a patch set that nobody here asked for proves nothing about any request.
+// Plant: compare without `asker`.
+it.prop(
+  "O3 property: a `pushed` event with no asker is a real event of this program, and the receipt for no request, also for one on the same patch set and commit; an asker is whole or null",
+  { receipt: receipts, account: accounts },
+  ({ receipt, account }) => {
+    const { pushed } = writer.declaration.events;
+    const own = eventOf(receipt, account);
+    const outside = { ...own, asker: null };
+    expect([own, outside].map((event) => Schema.is(pushed)(event))).toEqual([true, true]);
+    expect(writer.isReceiptFor(outside, receipt)).toBe(false);
+    for (const other of Object.values(changed(receipt)))
+      expect(writer.isReceiptFor(outside, { ...receipt, ...other })).toBe(false);
+    const { turn, ...half } = own.asker;
+    expect(Schema.is(pushed)({ ...own, asker: half })).toBe(false);
   },
   check(50, 300),
 );
