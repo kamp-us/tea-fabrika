@@ -619,7 +619,7 @@ export const projectHost = Effect.fnUntraced(function* (
   );
   /**
    * The rooms to wake this computer for: each with a new post since the last look, while its person may read
-   * the room and has joined it. A missed one is found by the prompt's own slow look.
+   * the room and has joined it, or asked for the answer that the post is. A missed one is found by the prompt's own slow look.
    */
   const wakes = (binding: Binding) => {
     const origin = Owner.cases.personal.make(binding);
@@ -642,14 +642,15 @@ export const projectHost = Effect.fnUntraced(function* (
     );
     return Stream.fromEffectRepeat(next).pipe(
       Stream.flattenIterable,
-      Stream.filterEffect((room) =>
+      Stream.filterEffect(([room, added]) =>
         check(origin).pipe(
-          Effect.andThen(posts.joined(room)),
+          Effect.andThen(posts.joined(room, added)),
           Effect.provideService(SendDoor, door),
           Effect.orElseSucceed(() => false),
           Effect.catchDefect(() => Effect.succeed(false)),
         ),
       ),
+      Stream.map(([room]) => room),
     );
   };
   return {

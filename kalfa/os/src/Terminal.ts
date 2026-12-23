@@ -272,6 +272,8 @@ const status = (state: Membership) => ({
 });
 const temporary = (cause: SendFailed) =>
   cause.connection?.reason === "temporary" || (!cause.connection && cause.reason === "unavailable");
+/** This prompt shows an agent's answer to its own person, joined or not, and how a mention's turn stands. */
+const knows = { answers: true } as const;
 function next(
   read: Read,
   state: Membership,
@@ -279,11 +281,12 @@ function next(
   head: Revision,
   history?: Revision,
 ): Pull {
-  if (history !== undefined) return { _tag: "history", read, after, head: history };
-  if (state._tag === "away" || state.start > head) return { _tag: "personal", read, after, head };
+  if (history !== undefined) return { _tag: "history", read, after, head: history, ...knows };
+  if (state._tag === "away" || state.start > head)
+    return { _tag: "personal", read, after, head, ...knows };
   // A join never grants a subscription to earlier peer posts.
-  if (after < state.start) return { _tag: "personal", read, after, head: state.start };
-  return { _tag: "updates", read, join: state.join, after, head };
+  if (after < state.start) return { _tag: "personal", read, after, head: state.start, ...knows };
+  return { _tag: "updates", read, join: state.join, after, head, ...knows };
 }
 
 type Unread = NonNullable<Display["unread"]>;
@@ -841,7 +844,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     for (;;) {
       const pull: Pull =
         personal || held
-          ? { _tag: "personal", read: pin, after, head: current.head }
+          ? { _tag: "personal", read: pin, after, head: current.head, ...knows }
           : next(pin, state, after, current.head, history);
       const result = yield* serial(
         page(pull).pipe(
@@ -904,6 +907,8 @@ export const inTerminal = Effect.fnUntraced(function* (
       }
       if (pull._tag === "updates") {
         for (const row of part.rows) {
+          // An answer to this person is theirs to read, as before a join.
+          if (PostRow.guards.posted(row) && row.answer) continue;
           if (row.words !== undefined && !Equal.equals(pin.readers[0], readersOf([row.author])[0]))
             peers.add(occurrence(row.send));
         }

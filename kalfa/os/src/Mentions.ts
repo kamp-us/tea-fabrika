@@ -10,6 +10,7 @@ import { Context, Effect, Equal, Option, Result, Schema } from "effect";
 import { readersOf } from "./Access.ts";
 import { continuity, membership, resources } from "./Continuity.ts";
 import { scopeOf } from "./MentionAccess.ts";
+import type { MentionStates } from "./MentionTurns.ts";
 import type { Content } from "./PostContent.ts";
 import { projectRoom, records, transaction, unavailable } from "./PostLedger.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -245,6 +246,8 @@ export function projectMentions(
   row: Posted,
   request: PostAttempt,
   after: number,
+  /** How the turn of each mention stands, for a computer that asked for it. */
+  turnOf?: ReturnType<MentionStates>,
 ): Posted {
   const readers = readersOf(senders);
   const authors = readersOf(request.senders);
@@ -276,7 +279,13 @@ export function projectMentions(
     if (!author && result._tag !== "refused") continue;
     // A delivery was told to its writer when they still had their right, so it stays told.
     if (!known && result._tag !== "received") mentions.push(unheld(m, result));
-    else mentions.push(hidden ? { send: m.send, state: result._tag } : { ...m, result });
+    else if (hidden) mentions.push({ send: m.send, state: result._tag });
+    else {
+      const now = result._tag === "received" ? turnOf?.(m.send) : undefined;
+      // The computer that got no words for a removed post only says that nothing ran.
+      const turn = now === "unstarted" && row.removed !== undefined ? "removed" : now;
+      mentions.push({ ...m, result, ...(turn ? { turn } : {}) });
+    }
   }
   return {
     ...row,
