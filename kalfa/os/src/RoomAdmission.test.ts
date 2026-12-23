@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { read as parse } from "@kalfa/fabsh";
 import { Ledger } from "@kalfa/ledger";
 import { InboxLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Schema, Struct } from "effect";
+import { Arbitrary, Context, Effect, Schema } from "effect";
 
 import { connect } from "./Connection.ts";
 import { Request } from "./Fabsh.ts";
@@ -201,10 +201,9 @@ const services = {
 // Plants: leave the needs out of the check; ask only for the service and not for its parts; ask a script for the needs of its steps.
 it.effect.prop(
   "N2 property: a room refuses a start whose program needs a service that the project does not have, also one saved before, and goes on to its next line, also after another open",
-  { ...draws, has: Arbitrary.schema(Schema.Literals(Struct.keys(services))) },
-  ({ has, ...draw }) =>
-    Effect.gen(function* () {
-      const [service, served] = services[has];
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    for (const [has, [service, served]] of Object.entries(services)) {
       const own = service ? Context.make(Watch, service as Watch["Service"]) : Context.empty();
       const f = yield* lab(draw, undefined, { services: own as Context.Context<never> });
       const send = yield* sender(f);
@@ -225,7 +224,8 @@ it.effect.prop(
         else expect(yield* held(f)).toEqual(before);
         yield* f.reopen();
       }
-    }).pipe(Effect.scoped),
+    }
+  }, Effect.scoped),
   depth,
 );
 

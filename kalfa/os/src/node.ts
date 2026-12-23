@@ -31,7 +31,7 @@ import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
-import { withoutTree } from "./Given.ts";
+import { known, withoutTree } from "./Given.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
@@ -645,8 +645,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
   // They live in this open's own scope, also when the installer's answer holds its caller's.
   const services = Context.mergeAll(
-    installer,
-    supplies.host,
+    known(supplies),
     provided,
     Context.make(Scope.Scope, yield* Effect.scope),
   );

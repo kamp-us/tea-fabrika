@@ -30,8 +30,9 @@ import { connect, foresee, outside, type Room } from "./Connections.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
-import { type Checked, contextOf, type Supplies } from "./Given.ts";
+import { type Checked, contextOf, known, type Supplies } from "./Given.ts";
 import type { mentionInstaller, Summons } from "./MentionAccess.ts";
+import { missingIn } from "./NeedParts.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
@@ -233,6 +234,8 @@ const summoning = (ledger: Ledger["Service"], summon: Summons): Ledger["Service"
     ),
 });
 
+/** One of the programs this project has installed. */
+type Candidate = ReturnType<ReturnType<typeof installation>["candidates"]>[number];
 const isSelections = Schema.is(Schema.Array(Selected));
 /** Whether a step can take this name: the name of its process is made from it. */
 const canName = (alias: string) =>
@@ -446,6 +449,11 @@ export function roomHost<P extends readonly Program.Any[]>(
       );
     return to && (yield* publicActor(to)) ? to : undefined;
   });
+  /** What this project has for its programs. Nothing is known of it before `recover`, so until then a program with a need lacks it. */
+  let services: Context.Context<never> = Context.empty();
+  /** The first role that this program needs and the project does not supply. A script asks its caller, and its own check says what for. */
+  const hostless = ({ script, declaration }: Candidate) =>
+    script || !declaration ? undefined : missingIn(services, declaration);
   /** The installed program that a start names, or none when this project cannot make the start. Admission and the room both ask here. */
   const startable = ({ alias, start, selections }: typeof Input.cases.start.Type) => {
     const { program } = start;
@@ -454,7 +462,9 @@ export function roomHost<P extends readonly Program.Any[]>(
     const { registration } = program.source;
     const choice = chosen.find((item) => item.registration === registration)?.choice;
     const found = installed.select(registration, program.version, choice);
-    return found?.declaration?.name === program.name && installed.complete(found.program)
+    return found?.declaration?.name === program.name &&
+      installed.complete(found.program) &&
+      !hostless(found)
       ? { ...found, declaration: found.declaration }
       : undefined;
   };
@@ -584,6 +594,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       readonly checked: Checked;
     },
   ) {
+    services = known(supplies);
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
     if (!startup) yield* installed.load(ledger);
     const summon = options.mentions?.summons(options.computer, installed, root);

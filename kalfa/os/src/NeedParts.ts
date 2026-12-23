@@ -1,8 +1,8 @@
 /** The optional members of a service a program needs, and whether a provider's members fit the program and the project. */
 import type { Program } from "@kalfa/program";
-import { Predicate } from "effect";
+import { type Context, Predicate } from "effect";
 
-import { type Provider, suppliedIn } from "./Needs.ts";
+import { lackingIn, type Provider, suppliedIn } from "./Needs.ts";
 import type { StartupHost } from "./Start.ts";
 
 type Need = Program.Declaration["needs"][number];
@@ -66,3 +66,11 @@ export function misfit(host: Supplying, need: Need, provider: Provider, installe
   }
   return undefined;
 }
+/** The first role a program needs that this project does not supply, or supplies with a part that nobody here knows. */
+export const missingIn = (
+  services: Context.Context<never>,
+  declaration: Pick<Program.Declaration, "needs">,
+): string | undefined =>
+  lackingIn(services, declaration) ??
+  declaration.needs.find((need) => misfit({ services }, need, suppliedIn(services, need)!, true))
+    ?.contract.role;
