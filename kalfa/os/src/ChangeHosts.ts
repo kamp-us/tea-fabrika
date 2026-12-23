@@ -21,6 +21,11 @@ export class Gone extends Schema.TaggedError<Gone>()("Gone", {
   commit: Schema.NullOr(CommitId),
 }) {}
 
+/** The host has the commit, and its text can never be read: it is too long, or it is not text as we write it. So no request made it here. */
+export class NoText extends Schema.TaggedError<NoText>()("NoText", {
+  commit: CommitId,
+}) {}
+
 /** Why a commit of an accepted edit cannot be taken. `NeedsMode` comes from `check` and `files` alone, and `NotAFile` from `check`. */
 export type TakeError =
   | Gone
@@ -123,7 +128,7 @@ export class ChangeHosts extends Context.Service<
       id: CommitId,
     ) => Effect.Effect<
       Pick<Commit.Commit, "parents" | "tree" | "message">,
-      Errors.HostUnavailable | Errors.HostUnreadable | Errors.HostRefused
+      NoText | Errors.HostUnavailable | Errors.HostUnreadable | Errors.HostRefused
     >;
     /** One commit of an accepted edit, seen from the commit `before` it. */
     readonly edit: (
@@ -161,8 +166,8 @@ export class ChangeHosts extends Context.Service<
           ? git.readCommit(id).pipe(
               Effect.catchTags({
                 NoSuchCommit: unreadable,
-                TooLarge: unreadable,
-                UnreadableCommit: unreadable,
+                TooLarge: () => Effect.fail(new NoText({ commit: id })),
+                UnreadableCommit: () => Effect.fail(new NoText({ commit: id })),
                 GitUnavailable: unavailable,
                 TimedOut: unavailable,
               }),
