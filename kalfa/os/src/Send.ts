@@ -1212,7 +1212,7 @@ export function commands(
                 const reply = installed.answer({
                   tx,
                   root,
-                  executable,
+                  reading,
                   issuer,
                   look,
                   place,

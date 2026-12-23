@@ -479,7 +479,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
             verdict: installed.answer({
               tx,
               root: f.root,
-              executable,
+              reading: p.scripts.reading,
               issuer,
               look,
               place,
