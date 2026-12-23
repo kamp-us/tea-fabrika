@@ -54,7 +54,7 @@ and not the shell alone, which waits for its git first. A program killed hard le
 
 `Effect<Uint8Array, E>`
 
-`store` is the absolute path of a repository that holds `commit`.
+`store` is the absolute path of the own folder of a bare repository that holds `commit`.
 
 ## `open(read, { folder, commit, seed, limit })`
 
