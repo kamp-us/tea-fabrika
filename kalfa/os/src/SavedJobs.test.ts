@@ -10,7 +10,7 @@ import {
 } from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Exit, Record, Redacted, Schema, Stream } from "effect";
+import { Effect, Record, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { version } from "./Pack.test-support.ts";
@@ -193,8 +193,10 @@ it.effect.prop(
             isLate(row) ? Effect.fail(fault) : Effect.succeed(row),
           ),
       };
-      const refused = yield* Effect.exit(Effect.scoped(Effect.asVoid(f.open([f.guest], out))));
-      expect(Exit.isFailure(refused), fault._tag).toBe(true);
+      expect(
+        yield* Effect.flip(Effect.scoped(Effect.asVoid(f.open([f.guest], out)))),
+        fault._tag,
+      ).toMatchObject({ _tag: "StartupFailed" });
     }
     // Mail is looked at again on this clock.
     const turn = Effect.andThen(
