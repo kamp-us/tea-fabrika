@@ -812,7 +812,7 @@ it.live(
       };
       const files = [native("worker", pair, version(1))];
       const { changes, installation } = yield* prepare(
-        { packs: [{ name: "sample", files }], hosts: [] },
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
         { restart: ProcessLedger.restartAfter([10]) },
       );
       const access = yield* f.set(smallest, 1, changes);
