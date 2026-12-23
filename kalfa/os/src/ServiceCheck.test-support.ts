@@ -18,8 +18,6 @@ export const words = {
   taken: (name: string) => `A different process holds @${name}.`,
   down: (name: string) =>
     `@${name} is not running, so this cannot start. Its line is in /etc/start.fab.`,
-  differs: (name: string, what: "program" | "version" | "room") =>
-    `Role "${name}" of this script means one program, and @${name} is not it. What differs: ${what}.`,
   unserved: (name: string, step = "p", aspect = "operation") =>
     `Step ${step} needs operation "watch_reviews" version 1 from role "${name}", and @${name} does not serve it. What differs: ${aspect}.`,
 };

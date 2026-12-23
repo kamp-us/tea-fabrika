@@ -768,11 +768,12 @@ for (const which of [
     depth,
   );
 
-// Plants: drop the reason on the way; send a new reason to a laptop that does not know it; look the role up on the laptop.
+// Plants: refuse another version than the one first installed; drop the reason on the way; send a new reason to a laptop that does not
+// know it; look the role up on the laptop.
 for (const which of [
   "serving",
   "misfit",
-  "version",
+  "of a newer version that fits",
   "down",
   "hidden",
   "denied",
@@ -787,7 +788,6 @@ for (const which of [
           draw,
           {
             source: which.startsWith("that") ? direct.replaceAll("@own", "@Own") : direct,
-            roles: which === "version" ? ["own"] : [],
           },
           { switches: true },
         );
@@ -795,7 +795,7 @@ for (const which of [
           which === "hidden" || which === "denied"
             ? yield* vaultWith(f, draw.id, which === "denied" ? "read" : "neither read nor use")
             : "public";
-        const kind = { misfit: "other", version: "newer" } as const;
+        const kind = { misfit: "other", "of a newer version that fits": "newer" } as const;
         const { own } = yield* summon(f, "first", {
           own: [kind[which as "misfit"] ?? "listener", room],
         });
@@ -831,7 +831,7 @@ for (const which of [
         const prepare = { _tag: "prepare", keep: true, prompt: id(), path: "/public" } as const;
         const ask = { ...prepare, pin, line };
         const older = yield* link.exchange({ ...ask, reasons: true, waits: true });
-        if (which === "serving") {
+        if (which === "serving" || which === "of a newer version that fits") {
           expect(typed).toMatchObject({ _tag: "dispatch" });
           expect(older).toMatchObject({
             _tag: "prepared",
@@ -844,7 +844,6 @@ for (const which of [
         const plain = "The project could not accept this line.";
         const why = {
           misfit: words.unserved("own"),
-          version: words.differs("own", "version"),
           down: words.down("own"),
           hidden: plain,
           denied: plain,
