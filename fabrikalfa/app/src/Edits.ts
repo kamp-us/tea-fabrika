@@ -231,6 +231,22 @@ const saved = (tx: View, project: Checked["project"]) =>
     }
     return { asked, taken, ended, verified };
   });
+/** Every agent that was asked to build in a project, for which ticket, and the tree of each commit of its edit once that was accepted. */
+export const buildersOf = (tx: View, project: Checked["project"]) =>
+  Result.gen(function* () {
+    const { asked, ended } = yield* saved(tx, project);
+    const requests = new Set<string>(asked.map(({ request }) => request));
+    if ([...ended.keys()].some((request) => !requests.has(request)))
+      return yield* Result.fail(unavailable("an edit without its request"));
+    return asked.map(({ request, agent, ticket }) => {
+      const end = ended.get(request);
+      return {
+        agent: agent.id,
+        ticket,
+        trees: end?._tag === "accepted" ? end.edit.commits.map(({ tree }) => tree) : [],
+      };
+    });
+  });
 /** An earlier write of the job that has no end. A job has one worktree, so nothing else may begin in it. */
 const openIn = (
   { asked, ended }: Result.Result.Success<ReturnType<typeof saved>>,
