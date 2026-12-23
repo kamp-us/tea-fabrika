@@ -59,6 +59,34 @@ it.effect.prop(
   times,
 );
 
+// B1. Plant: take the script's room from its first step.
+it.effect.prop(
+  "B1 property: a script with no step of its own delivers every word between the two processes it was given",
+  { ...draws, updates: some(4) },
+  ({ updates, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { bare: "use @x\nuse @y\n@x: synced -> @y.synced" }, [], {
+        provider: "provider",
+        x: "provider",
+        y: "provider",
+      });
+      const [one, two] = [yield* f.serve("one", "provider"), yield* f.serve("two", "provider")];
+      const job = yield* f.start("bare with { x: @one, y: @two } as bare", { one, two });
+      yield* f.still;
+      for (const [i, update] of updates.entries()) {
+        yield* f.tell(one.to, "synced", 10 * i + update);
+        if (i % 2) yield* f.revive;
+      }
+      yield* f.still;
+      const all = updates.map((update, i) => ["synced", 10 * i + update]);
+      expect(yield* f.inbox(two.to, job)).toEqual(all);
+      yield* f.stop(one.to.name);
+      yield* f.ended(job);
+      expect(yield* f.reasons(job)).toContain("BindingLost");
+    }).pipe(Effect.scoped),
+  times,
+);
+
 // B2. Plants: listen from the head of the ledger at the first turn on; or from the very beginning.
 it.effect.prop(
   "B2 property: a script hears what the provider said after the person's line, however long the room and the script took to start, and nothing older",

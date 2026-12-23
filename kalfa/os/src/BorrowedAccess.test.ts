@@ -1,6 +1,6 @@
 // Who may be behind what a borrowed line sends, and what a pause, a stop or a new version does to it.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Logger, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -61,6 +61,9 @@ sync_log as log
       expect(yield* f.over(job)).toBe(false);
       expect(yield* f.inbox(log, job)).toEqual([]);
       expect(yield* passed).toBe(words.length);
+      expect((yield* f.saves(job)).flatMap(({ passed }) => passed ?? [])).toEqual(
+        words.map(() => "denied"),
+      );
       const rows = yield* sizes(f.ledger);
       yield* f.still;
       expect(yield* sizes(f.ledger)).toEqual(rows);
@@ -79,6 +82,70 @@ sync_log as log
       yield* f.tell(board.to, "answer", 13, f.owner);
       yield* f.ended(job);
     }).pipe(Effect.scoped),
+  times,
+);
+
+/** The warnings about a word that was passed over, as the host logs them. */
+const warnings = () => {
+  const all: { readonly text: string; readonly notes: Readonly<Record<string, unknown>> }[] = [];
+  const logger = Logger.map(Logger.formatStructured, ({ message, annotations }) => {
+    if (String(message).includes("passed over"))
+      all.push({ text: String(message), notes: annotations });
+  });
+  return { all, layer: Logger.layer([logger]) };
+};
+// B10. Plants: save it as a word that somebody without access caused; or log nothing.
+it.effect.prop(
+  "B10 property: a word of a borrowed process that no person is behind is passed over once, saved and logged with that reason, and the script goes on",
+  draws,
+  (draw) => {
+    const { all, layer } = warnings();
+    return Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* provider(f));
+      f.unsigned.add(41);
+      yield* f.tell(ends.provider, "synced", 41);
+      yield* f.tell(ends.provider, "synced", 42);
+      yield* f.still;
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 42]]);
+      expect((yield* f.saves(ends.job)).map(({ passed }) => passed)).toEqual(["nobody", undefined]);
+      expect(all.map(({ notes }) => notes)).toEqual([
+        { role: "provider", event: "synced", reason: "nobody" },
+      ]);
+      expect(JSON.stringify(all)).not.toContain("41");
+      const rows = yield* sizes(f.ledger);
+      yield* f.revive;
+      yield* f.still;
+      expect(yield* sizes(f.ledger)).toEqual(rows);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  },
+  times,
+);
+
+// B10. Plant: wait for access that nobody can give.
+it.effect.prop(
+  "B10 property: a word of the script's own step that no person is behind is not sent to a borrowed process, saved and logged with that reason, and the next one is",
+  draws,
+  (draw) => {
+    const { all, layer } = warnings();
+    return Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* provider(f));
+      f.unsigned.add(42);
+      yield* f.tell(ends.updates, "look", 42);
+      yield* f.tell(ends.updates, "look", 45);
+      yield* f.still;
+      expect(yield* f.inbox(ends.provider, ends.job)).toEqual([["apply", 45]]);
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 45]]);
+      const [first, ...rest] = yield* f.saves(ends.job);
+      expect(first!.passed).toBe("nobody");
+      expect(rest.filter(({ passed }) => passed)).toEqual([]);
+      expect(all.map(({ notes }) => notes)).toEqual([
+        { role: "provider", event: "pending", reason: "nobody" },
+      ]);
+      expect(yield* f.over(ends.job)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  },
   times,
 );
 

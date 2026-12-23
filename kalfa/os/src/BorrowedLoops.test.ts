@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 
-import { type Chain, type To, world } from "./BorrowedLines.test-support.ts";
+import { type Chain, type To, type World, world } from "./BorrowedLines.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -13,6 +13,11 @@ use @x
 use @y
 sync_log as log
 @x: synced -> @y.synced${then}`;
+/** Whatever `x` confirms, the script says itself. */
+const heard = (then = "") => `from ./tickets use sync_log
+use @x
+sync_log as log
+@x: synced -> told${then}`;
 const roles = { x: "provider", y: "provider", provider: "provider" };
 const loops = "An automatic loop can run without a limit.";
 const listening = "os/borrowed-lines";
@@ -140,6 +145,300 @@ it.effect.prop(
   times,
 );
 
+/** A step that says each word it is told, and scripts whose lines join two of them, or one of them and whoever hears the script. */
+const joins = {
+  holds: `from ./tickets use own_provider
+own_provider as p
+@p: synced -> a
+@p: failed -> b
+@p: answer -> c
+@p: closed -> d`,
+  pass: pass(),
+  passes: pass(" max 2 then -> spent"),
+  tell: heard(),
+  tells: heard(" max 2 then -> spent"),
+};
+type Reply = Effect.Success<ReturnType<World["type"]>>;
+/** One line that carries each word from one process to the next. A `tell` is a script's line to its own event, which a typed line can hear. */
+interface Arc {
+  readonly kind: "pass" | "tell" | "typed";
+  readonly from: string;
+  readonly to: string;
+}
+type Kind = "pass" | "typed" | "heard";
+const typedLoop = "not connected · this can repeat without an end. Add a limit, such as max 1.";
+/** The arcs of one ring of steps, in the order they come to stand. A script is there before a typed line hears it. */
+const ringOf = (kinds: readonly Kind[], turn: number) => {
+  const arcs = kinds.flatMap((kind, i): Arc[] => {
+    const [from, to, job] = ["p" + i, "p" + ((i + 1) % kinds.length), "job" + i];
+    return kind === "heard"
+      ? [
+          { kind: "tell", from, to: job },
+          { kind: "typed", from: job, to },
+        ]
+      : [{ kind, from, to }];
+  });
+  const at = turn % arcs.length;
+  const order = [...arcs.slice(at), ...arcs.slice(0, at)];
+  const late = order.at(-1)!.kind === "tell" ? order.pop() : undefined;
+  return late ? [late, ...order] : order;
+};
+/** Whether these arcs carry a word from one process to another. */
+const leads = (arcs: readonly Arc[], from: string, to: string): boolean => {
+  const seen = new Set([from]);
+  for (const at of seen) for (const arc of arcs) if (arc.from === at) seen.add(arc.to);
+  return seen.has(to);
+};
+type Draw = Parameters<typeof world>[0];
+/** A room with that many steps, and what a law does with the lines between them. */
+const ring = Effect.fnUntraced(function* (draw: Draw, size: number) {
+  const f = yield* world(draw, joins, [], roles);
+  const steps: Record<string, To> = {};
+  for (const name of ["sink", ...Array.from({ length: size }, (_, i) => "p" + i)])
+    steps[name] = yield* f.start("own_provider as " + name, {});
+  const spell = ({ kind, from, to }: Arc, limit: boolean) => {
+    if (kind === "typed")
+      return `@${from}: ${from.startsWith("job") ? "told" : "synced"} -> @${to}.synced${limit ? " max 2 then -> @sink.failed" : ""}`;
+    return kind === "pass"
+      ? `${limit ? "passes" : "pass"} with { x: @${from}, y: @${to} } as from_${from}`
+      : `${limit ? "tells" : "tell"} with { x: @${from} } as ${to}`;
+  };
+  /** Type one line. */
+  const put = (arc: Arc, { limit = false, by = f.owner }: { limit?: boolean; by?: Chain } = {}) =>
+    f.type(spell(arc, limit), {}, { by });
+  const count = Effect.map(
+    Effect.all([f.wires, read(f.ledger, listening), read(f.ledger, "os/steps")]),
+    (all) => all.map((rows) => rows.length),
+  );
+  /** A line that would close the ring is refused at the prompt, in the words of its kind, and saves nothing. */
+  const refuses = Effect.fnUntraced(function* (arc: Arc, others: readonly Arc[]) {
+    const before = yield* count;
+    const reply = yield* put(arc);
+    const fault = { code: "cycle" };
+    expect(reply, JSON.stringify([arc, others])).toMatchObject({ _tag: "refused", fault });
+    if (reply._tag !== "refused") return;
+    const { explanation } = reply.fault;
+    if (arc.kind === "typed") expect(explanation).toBe(typedLoop);
+    // A typed line is no job that somebody could stop.
+    else if (others.every(({ kind }) => kind === "typed")) expect(explanation).toBe(loops);
+    else {
+      expect(explanation).toContain(loops + " Another running job");
+      expect(explanation).toMatch(/: @\w+ in \/public\.$/u);
+    }
+    expect(yield* count).toEqual(before);
+  });
+  /** A line that is taken comes to stand: its script listens, or the room says it is connected. */
+  const stands = Effect.fnUntraced(function* (arc: Arc, reply: Reply) {
+    expect(reply, JSON.stringify(arc)).toMatchObject({ _tag: "accepted" });
+    const job = arc.kind === "typed" ? undefined : yield* f.last;
+    yield* f.still;
+    const wire = (yield* f.wires).at(-1);
+    if (job) expect(yield* f.over(job), JSON.stringify(arc)).toBe(false);
+    else expect(wire, JSON.stringify(arc)).toMatchObject({ _tag: "connected" });
+    return { arc, job, number: wire?.number ?? 0 };
+  });
+  /** A word said by one step reaches every other one, and then all is quiet. */
+  const carries = Effect.fnUntraced(function* (from: string) {
+    yield* f.tell(steps[from]!, "synced", 7);
+    yield* f.still;
+    for (const [name, step] of Object.entries(steps))
+      if (name !== "sink") expect((yield* f.said(step)).length, name).toBeGreaterThan(0);
+  });
+  return { f, steps, put, refuses, stands, carries };
+});
+const links = (size: number) =>
+  Arbitrary.schema(
+    Schema.Array(Schema.Literals(["pass", "typed", "heard"])).check(
+      Schema.isMinLength(size),
+      Schema.isMaxLength(size),
+    ),
+  );
+const endings = ["a limit on the last", "an earlier limit", "one is gone"] as const;
+
+// B13. Plants: leave the typed lines out of a script's check, or the scripts out of a room's; or look at the neighbors of a line only.
+for (const size of [2, 3, 4])
+  it.effect.prop(
+    `B13 property: in a ring of ${size} steps, joined by lines of scripts and lines typed in the room, exactly the line that closes it without a limit is refused, and what stands goes on`,
+    { ...draws, kinds: links(size), ending: Arbitrary.schema(Schema.Literals(endings)) },
+    ({ kinds, ending, ...draw }) =>
+      Effect.gen(function* () {
+        // Both kinds of line are in the ring, so neither check alone sees it.
+        const mixed = kinds.every((kind) => kind === kinds[0])
+          ? kinds.with(0, kinds[0] === "typed" ? "pass" : "typed")
+          : kinds;
+        const { f, put, refuses, stands, carries } = yield* ring(draw, size);
+        const order = ringOf(mixed, draw.word);
+        const last = order.at(-1)!;
+        const before = order.slice(0, -1);
+        const odd = draw.id % before.length;
+        const stood = [];
+        for (const [i, arc] of before.entries()) {
+          expect(leads(before.slice(0, i), arc.to, arc.from)).toBe(false);
+          const mine = i === odd;
+          const limit = mine && ending === "an earlier limit";
+          const by = mine && ending === "one is gone" ? f.guest : f.owner;
+          stood.push(yield* stands(arc, yield* put(arc, { limit, by })));
+        }
+        expect(leads(before, last.to, last.from)).toBe(true);
+        if (ending !== "an earlier limit") {
+          yield* refuses(last, before);
+          // Whichever kind of line comes last, it is the one that is refused.
+          if (last.from.startsWith("p"))
+            yield* refuses({ ...last, kind: last.kind === "typed" ? "pass" : "typed" }, before);
+        }
+        let from = "p0";
+        if (ending === "one is gone") {
+          const { arc, job, number } = stood[odd]!;
+          if (job) {
+            yield* f.end(job);
+            yield* f.ended(job);
+          } else if (draw.order) yield* f.unwire(number);
+          // Whoever typed it may not use the room any more.
+          else yield* f.use("public", "Delete");
+          from = arc.to.startsWith("p") ? arc.to : order.find((one) => one.from === arc.to)!.to;
+        }
+        yield* stands(last, yield* put(last, { limit: ending === "a limit on the last" }));
+        yield* carries(from);
+      }).pipe(Effect.scoped),
+    times,
+  );
+
+// B13. Plant: ask only at the prompt, and both stand.
+it.effect.prop(
+  "B13 property: of a script and a typed line that close a ring together and were accepted at once, one stands and the other is refused by the project",
+  { ...draws, third: Arbitrary.schema(Schema.Literals(["none", "pass", "typed"])) },
+  ({ third, ...draw }) =>
+    Effect.gen(function* () {
+      const kinds: readonly Kind[] = ["pass", "typed", ...(third === "none" ? [] : [third])];
+      const { f, steps, put, stands } = yield* ring(draw, kinds.length);
+      const [script, typed, ...rest] = ringOf(kinds, 0);
+      for (const arc of rest) yield* stands(arc, yield* put(arc));
+      const there = yield* f.stopAt({ at: "step", side: "before", of: yield* f.room });
+      for (const arc of draw.order ? [script!, typed!] : [typed!, script!])
+        expect((yield* put(arc))._tag).toBe("accepted");
+      yield* there;
+      yield* f.revive;
+      const job = yield* f.last;
+      yield* f.still;
+      const over = yield* f.over(job);
+      expect((yield* f.wires).at(-1)).toMatchObject(
+        over ? { _tag: "connected" } : { _tag: "refused", reason: "cycle" },
+      );
+      if (over) {
+        expect(yield* f.children(job)).toEqual([]);
+        expect(yield* f.reasons(job)).toContain("BindingRefused");
+      }
+      yield* f.tell(steps.p0!, "synced", 7);
+      yield* f.still;
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B13. Plant: read every script that listens, whether or not it shares a process.
+it.effect.prop(
+  "B13 property: a typed line reads nothing of a script that shares no process with it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, steps, put, stands } = yield* ring(draw, 4);
+      const line = { kind: "typed", from: "p0", to: "p1" } as const;
+      const other = { kind: "pass", from: "p2", to: "p3" } as const;
+      const { job } = yield* stands(other, yield* put(other));
+      f.surveyed.length = 0;
+      yield* stands(line, yield* put(line));
+      const names = f.surveyed.flat();
+      expect(names).toContain("processes/" + steps.p0!.name);
+      expect(names.filter((name) => name.includes(job!.name))).toEqual([]);
+      expect(names.filter((name) => name.includes(steps.p2!.name))).toEqual([]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** Another room, and two services that scripts of every room can share. */
+const apart = Effect.fnUntraced(function* (f: World, id: number) {
+  const at = "other" + id;
+  yield* f.add("public", at, at, "own");
+  for (const relation of ["reader", "writer", "user"]) yield* f.grant(at, relation, f.me);
+  const services = {
+    one: yield* f.serve("one", "provider"),
+    two: yield* f.serve("two", "provider"),
+  };
+  return [at, services] as const;
+});
+// B13. Plant: look at the typed lines of the line's own room only, or of the first room a check comes to.
+it.effect.prop(
+  "B13 property: a ring that goes through typed lines of two rooms and two services is seen from each kind of line, wherever it comes last",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, put, refuses, stands } = yield* ring(draw, 2);
+      const [there, services] = yield* apart(f, draw.id);
+      const far = { by: f.owner, path: "/public/" + there };
+      const last = { kind: "typed", from: "p0", to: "p1" } as const;
+      if (draw.order) yield* stands(last, yield* put(last));
+      const start = (line: string, at: Parameters<World["start"]>[2] = { by: f.owner }) =>
+        Effect.andThen(f.start(line, services, at), f.still);
+      yield* start("pass with { x: @p1, y: @one } as leaves");
+      yield* start("own_provider as q0", far);
+      yield* start("own_provider as q1", far);
+      yield* start("pass with { x: @one, y: @q0 } as over", far);
+      expect((yield* f.type("@q0: synced -> @q1.synced", services, far))._tag).toBe("accepted");
+      yield* f.still;
+      yield* start("pass with { x: @q1, y: @two } as back", far);
+      const enters = "pass with { x: @two, y: @p0 } as enters";
+      if (draw.order)
+        expect(yield* f.type(enters, services, { by: f.owner })).toMatchObject({
+          _tag: "refused",
+          fault: { code: "cycle" },
+        });
+      else {
+        yield* start(enters);
+        yield* refuses(last, []);
+      }
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B13. Plants: do not look again when a script began to listen meanwhile; or leave the typed lines out of the check in a script's first turn.
+it.effect.prop(
+  "B13 property: a room that has read its steps and a script that has not yet listened each see the line that lands before their own",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, put } = yield* ring(draw, 4);
+      const [there, services] = yield* apart(f, draw.id);
+      const both = { by: f.owner };
+      yield* f.start("pass with { x: @p1, y: @one } as leaves", services, both);
+      yield* f.start("pass with { x: @two, y: @p0 } as enters", services, both);
+      yield* f.still;
+      // The room holds its answer to the typed line while a script in another room closes the ring.
+      const surveyed = yield* f.stopAt({ at: "survey", side: "after", of: "" });
+      expect((yield* put({ kind: "typed", from: "p0", to: "p1" }))._tag).toBe("accepted");
+      yield* surveyed;
+      const first = yield* f.start("pass with { x: @one, y: @two } as first", services, {
+        ...both,
+        path: "/public/" + there,
+      });
+      yield* f.child(first.id, 0, there);
+      yield* f.go;
+      yield* f.still;
+      expect((yield* f.wires).at(-1)).toMatchObject({ _tag: "refused", reason: "cycle" });
+      expect(yield* f.over(first)).toBe(false);
+      // The script stops short of its record while the typed line closes the ring.
+      const short = yield* f.stopAt({ at: "record", side: "before", of: "" });
+      const second = yield* f.start("pass with { x: @p3, y: @p2 } as second", {}, both);
+      yield* short;
+      expect((yield* put({ kind: "typed", from: "p2", to: "p3" }))._tag).toBe("accepted");
+      while ((yield* f.wires).length < 2) yield* Effect.yieldNow;
+      yield* f.revive;
+      yield* f.ended(second);
+      expect((yield* f.wires).at(-1)).toMatchObject({ _tag: "connected" });
+      expect(yield* f.children(second)).toEqual([]);
+      expect(yield* f.reasons(second)).toContain("BindingRefused");
+    }).pipe(Effect.scoped),
+  times,
+);
+
 const nested = (role: string, given: string) => `from . use sync_tickets
 use @${role}
 sync_tickets with { provider: @${given} } as inner`;
@@ -208,9 +507,9 @@ sync_tickets with { provider: @p } as inner
 };
 // B12. Plant: hear nothing of a borrowed process that is over, and the script inside waits for it.
 it.effect.prop(
-  "B12 property: a script hears the step its caller lends it, and ends when that step is over",
-  draws,
-  (draw) =>
+  "B12 property: a script hears the step its caller lends it, and ends when that step is over, also when it threw",
+  { ...draws, end: Arbitrary.schema(Schema.Literals(["quit", "crash"])) },
+  ({ end, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* world(draw, lender, [], roles);
       const job = yield* f.start("lender as lends", {});
@@ -221,7 +520,9 @@ it.effect.prop(
       expect(yield* f.inbox(step, inner)).toEqual([["apply", 3]]);
       expect(yield* f.inbox(ends.log, inner)).toEqual([["confirm", 3]]);
       yield* f.tell(step, "synced", 6);
-      yield* f.tell(step, "quit");
+      // A step that throws in its own code is over for good, as one that said its last word is.
+      f.made.crashing.on = end === "crash";
+      yield* f.tell(step, end);
       yield* f.ended(step);
       yield* f.ended(inner);
       expect(yield* f.inbox(ends.log, inner)).toEqual([

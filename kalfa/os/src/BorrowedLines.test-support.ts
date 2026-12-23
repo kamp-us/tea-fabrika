@@ -22,6 +22,7 @@ import { lab, type More } from "./PromptBinding.test-support.ts";
 import { approve, save } from "./Restart.ts";
 import { comes, published, saves, stream } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { keyOf } from "./Send.ts";
 
 type Draw = Parameters<typeof lab>[0];
 export type Chain = Array.NonEmptyReadonlyArray<Sender>;
@@ -139,9 +140,12 @@ export const programs = () => {
   return { heard, crashing, holding, provider, provides, owned, ownedProvides, says, steps };
 };
 
-/** A place where a law stops the host: at a saved step of a process, at a send, or at a script's own record (`inside>` for one that runs in another). */
+/**
+ * A place where a law stops the host: at a saved step of a process, at a send, at a script's own record (`inside>` for one that runs in
+ * another), or after a room has read what it needs to answer a typed line.
+ */
 export type Point = {
-  readonly at: "step" | "send" | "record";
+  readonly at: "step" | "send" | "record" | "survey";
   readonly side: "before" | "after";
   readonly of: string;
 };
@@ -160,6 +164,14 @@ export const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
     all[name] = (yield* read(ledger, name)).length;
   return all;
 });
+
+/** The same row with the project's stamp in place of every person's. */
+const byProject = (body: Schema.Json, project: string): Schema.Json =>
+  JSON.parse(JSON.stringify(body), (key, value) =>
+    key === "identity" && value?._tag === "stamped"
+      ? { _tag: "project", project, program: "root" }
+      : value,
+  );
 
 /** What a process was sent by one sender, from its inbox, in saved order. */
 const Mail = Schema.Struct({
@@ -188,7 +200,7 @@ const Placed = Schema.Struct({
   progress: Schema.Array(Schema.Struct({ source: Schema.String, position: Schema.Int })),
 });
 const Chosen = Schema.Struct({
-  choice: Schema.Struct({ passed: Schema.optionalKey(Schema.Boolean) }),
+  choice: Schema.Struct({ passed: Schema.optionalKey(Schema.String) }),
 });
 const eventsOf = (row: Entry) =>
   Schema.decodeUnknownSync(
@@ -240,6 +252,10 @@ export const world = Effect.fnUntraced(function* (
     }),
     version: version(at),
   });
+  /** The words with these numbers are saved as the project's own, as what a service does by itself after the project started it. */
+  const unsigned = new Set<number>();
+  /** What each answer to a typed line read. */
+  const surveyed: string[][] = [];
   /** While this is set, the host does not get to close the process of that name. */
   let closing: { readonly name: string; readonly opened: Deferred.Deferred<void> } | undefined;
   const more: More = {
@@ -293,6 +309,34 @@ export const world = Effect.fnUntraced(function* (
     }),
     registry: (runner) => ({
       ...runner,
+      transaction: (step) =>
+        Effect.suspend(() => {
+          let line = false;
+          let names: string[] = [];
+          return runner
+            .transaction((tx) => {
+              [line, names] = [false, []];
+              return step({
+                ...tx,
+                read: (name, ...rest) => {
+                  names.push(name);
+                  return tx.read(name, ...rest);
+                },
+                get: (name, key) => {
+                  names.push(name);
+                  line ||= name.startsWith("os/connections/");
+                  return tx.get(name, key);
+                },
+              });
+            })
+            .pipe(
+              Effect.tap(() => {
+                if (!line) return Effect.void;
+                surveyed.push(names);
+                return pass("survey", "after", "");
+              }),
+            );
+        }),
       append: (name: string, key: EntryId, entry: NewEntry, options) =>
         Effect.suspend(() => {
           const shut =
@@ -305,7 +349,11 @@ export const world = Effect.fnUntraced(function* (
     remote: (runner) => ({
       ...runner,
       append: (name: string, key: EntryId, entry: NewEntry, options) => {
-        const saved = runner.append(name, key, entry, options);
+        const about = JSON.stringify(entry.body);
+        const nobody =
+          name.startsWith("journal/") && [...unsigned].some((n) => about.includes(`"update":${n}`));
+        const body = nobody ? byProject(entry.body, f.project) : entry.body;
+        const saved = runner.append(name, key, { ...entry, body }, options);
         return name.startsWith("journal/") && JSON.stringify(entry.body).includes('"step_ok"')
           ? around("step", name.slice(name.indexOf("#") + 1), saved)
           : saved;
@@ -352,8 +400,11 @@ export const world = Effect.fnUntraced(function* (
     { by = guest, path = "/public" }: { readonly by?: Chain; readonly path?: string } = {},
   ) {
     const prompt = yield* (yield* f.as(by)).prompt(actors, path);
+    if (/^own_provider/u.test(line))
+      yield* prompt.line("from /packs/sample/tickets use own_provider");
     const reply = yield* prompt.line(line);
-    if (reply._tag === "accepted") jobs++;
+    // A line between two steps starts no job.
+    if (reply._tag === "accepted" && !line.startsWith("@")) jobs++;
     return reply;
   });
   /** The process the room started for the last accepted line. */
@@ -436,6 +487,19 @@ export const world = Effect.fnUntraced(function* (
         Option.toArray(Schema.decodeUnknownOption(Refused)(body)).map((r) => r.decision.reason),
       );
     });
+  /** What the room of a step answered to each typed line, with the number of its row. */
+  const wires = Effect.gen(function* () {
+    const found = yield* holder(roomName("public"));
+    const Row = Schema.Struct({
+      result: Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+    });
+    return (yield* read(ledger, "os/connections/" + found!.id)).flatMap(({ body, revision }) =>
+      Option.toArray(Schema.decodeUnknownOption(Row)(body)).map(({ result }) => ({
+        ...result,
+        number: revision,
+      })),
+    );
+  });
   const inbox = (to: To, issuer: To) => Effect.map(told(to, issuer), words);
   const over = (to: To) =>
     Effect.map(read(ledger, ProcessLedger.streamOf(to.name)), (rows) =>
@@ -444,6 +508,8 @@ export const world = Effect.fnUntraced(function* (
   return {
     ...f,
     made,
+    unsigned,
+    surveyed,
     /** Who the inputs of `tell` come from. */
     asker: { id: f.root },
     owner,
@@ -463,6 +529,22 @@ export const world = Effect.fnUntraced(function* (
     over,
     emitted,
     refusals,
+    wires,
+    /** Take a typed line away, with the row its room will save for that. */
+    unwire: Effect.fnUntraced(function* (number: number) {
+      const { process: name, id } = (yield* holder(roomName("public")))!;
+      const send = { issuer: f.root, local: Program.DeliveryId.make("unwire" + count++) };
+      yield* f.saving.append("os/connections/" + id, keyOf(send), {
+        type: "removed",
+        body: {
+          send,
+          to: { name, id, room: "public", computer: f.computer },
+          entry: EntryId.make(send.local),
+          contributors: owner,
+          connection: number,
+        },
+      });
+    }),
     /** Every choice a script saved. */
     saves: (to: To) =>
       Effect.map(read(ledger, stream(to)), (rows) =>
