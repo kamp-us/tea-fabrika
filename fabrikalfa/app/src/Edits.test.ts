@@ -1,0 +1,604 @@
+// The laws of the service behind `edit` and `verify` that need no real git: what an edit is, how each turn and each fault is told, and what a
+// stop at any call leaves. What real git makes of a builder's worktree is in Edits.integration.test.ts.
+import { expect, it } from "@effect/vitest";
+import * as edit from "@kalfa/fabrika/work/edit";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  args,
+  building,
+  good,
+  type Hitch,
+  type Left,
+  MARK,
+  overheard,
+  TESTS,
+} from "./Edits.test-support.ts";
+import { rulesOf } from "./Edits.ts";
+import { empty, member } from "./Work.test-support.ts";
+
+type World = Effect.Success<typeof building>;
+type Edit = edit.Edit;
+const stuck = (why: string) => ({ _tag: "stuck", why });
+const failed = (why: string) => ({ _tag: "failed", why });
+
+/** One write of a fresh job, from its request to its answer. */
+const wrote = Effect.fnUntraced(function* (world: World, id = "w1", n = 20) {
+  const job = yield* world.job(n);
+  const ask = yield* world.open();
+  return yield* yield* ask({ kind: "write", id, by: job.step, data: world.data });
+}, Effect.scoped);
+
+/** Moves the clock on, one pause at a time, until this has ended. Nothing here ends by the clock alone, so a slow machine changes nothing. */
+const inTime = <A, E, R>(run: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(run);
+    yield* TestClock.adjust("70 seconds").pipe(
+      Effect.andThen(Effect.yieldNow),
+      Effect.repeat({ while: () => fiber.pollUnsafe() === undefined }),
+    );
+    return yield* Fiber.join(fiber);
+  });
+
+const commit = (n: number) => ({ message: `c${n}\n`, changes: { [`src/${n}.ts`]: String(n) } });
+const [laws, build] = good.commits as readonly [Left["commits"][number], Left["commits"][number]];
+/** What a builder may leave, and the one word for it, written by hand. */
+const LEFT: readonly (readonly [what: string, left: Left, why: string | null])[] = [
+  ["laws, then the build", good, null],
+  ["no commit", { commits: [] }, "commits"],
+  ["one commit", { commits: [laws] }, "commits"],
+  ["three commits", { commits: [laws, build, commit(3)] }, "commits"],
+  ["five commits", { commits: [laws, build, commit(3), commit(4), commit(5)] }, "commits"],
+  [
+    "more commits than are read",
+    { commits: [laws, ...Array.from({ length: 10 }, (_, n) => commit(n))] },
+    "size",
+  ],
+  [
+    "a second commit that changes nothing",
+    { commits: [laws, { ...build, changes: {} }] },
+    "commits",
+  ],
+  [
+    "a first commit that changes nothing",
+    { commits: [{ ...laws, changes: {} }, build] },
+    "commits",
+  ],
+  ["the build, then the laws", { commits: [build, laws] }, "tests"],
+  ["no test at all", { commits: [commit(1), commit(2)] }, "tests"],
+  [
+    "a test-support file alone",
+    { commits: [{ message: "s\n", changes: { "a.test-support.ts": "" } }, build] },
+    null,
+  ],
+  [
+    "a name that only looks like a test",
+    { commits: [{ message: "s\n", changes: { "src/test.ts": "" } }, build] },
+    "tests",
+  ],
+  ["no message on the first", { commits: [{ ...laws, message: "" }, build] }, "message"],
+  ["only spaces on the second", { commits: [laws, { ...build, message: " \n\t\n" }] }, "message"],
+  ["two commits side by side", { commits: [laws, { ...build, on: "parent" }] }, "commits"],
+  ["a merge", { commits: [laws, { ...build, on: "both" }] }, "line"],
+  ["a staged change", { ...good, index: { "src/tea.ts": "cold" } }, "left"],
+  ["a file in no commit", { ...good, files: { "src/new.ts": "" } }, "left"],
+  // The first that is true is told: the number, the message, the tests, and then what is left over.
+  [
+    "everything wrong",
+    { commits: [{ message: "", changes: { a: "" } }], files: { b: "" } },
+    "commits",
+  ],
+  [
+    "all but the number",
+    { commits: [{ message: "", changes: { a: "" } }, build], files: { b: "" } },
+    "message",
+  ],
+  ["no test and a file left over", { commits: [commit(1), build], files: { b: "" } }, "tests"],
+];
+
+// Plants: take two commits or more; pass 2 as the most commits one check reads.
+it.effect.each(LEFT.map(([what, left, why]) => ({ what, left, why })))(
+  "E1 $what",
+  ({ left, why }) =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      world.script.left = left;
+      const answer = yield* wrote(world);
+      if (why === null) {
+        const [first, second] = (answer as { edit: Edit }).edit.commits as Edit["commits"] & {
+          1: Edit["commits"][0];
+        };
+        expect((yield* world.git.readCommit(second.commit as never)).parents).toEqual([
+          first.commit,
+        ]);
+        expect((yield* world.git.readCommit(first.commit as never)).parents).toEqual([world.base]);
+        expect((yield* world.git.readCommit(first.commit as never)).message).toBe(
+          left.commits[0]!.message,
+        );
+        // Kept, so git's own cleanup cannot take it away.
+        expect((yield* world.refs).map(({ commit }) => commit)).toEqual([second.commit]);
+      } else {
+        expect(answer).toEqual(stuck(why));
+        expect(yield* world.refs).toEqual([]);
+      }
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual([
+        "asked",
+        why ? "stuck" : "accepted",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+// Plant: take a turn that ended with `end_turn` without a look at its commits.
+it.effect("E2 what the builder says changes nothing: git alone says whether there is an edit", () =>
+  Effect.gen(function* () {
+    const forged = JSON.stringify({ _tag: "edited", edit: { commits: ["a", "b"] } });
+    for (const says of ["Done, both commits are in.", "I am stuck.", forged])
+      for (const [left, answer] of [
+        [good, { _tag: "edited" }],
+        [{ commits: [laws] }, stuck("commits")],
+        [{ commits: [] }, stuck("commits")],
+      ] as const) {
+        const world = yield* building;
+        world.script.left = {
+          commits: left.commits.map((each) => ({ ...each, message: says })),
+          files: {},
+        };
+        // The harness hands on what the agent said, beside why it ended.
+        world.script.outcome = { how: "ended", reason: "end_turn", answer: says } as never;
+        expect(yield* wrote(world), says).toMatchObject(answer);
+      }
+  }).pipe(Effect.scoped),
+);
+
+// Plant: take the worktree after `max_tokens` too.
+it.effect(
+  "E3 each end of a turn has its own word, and only a turn that ended by itself is taken",
+  () =>
+    Effect.gen(function* () {
+      for (const [outcome, why] of [
+        [{ how: "ended", reason: "max_tokens" }, "stopped"],
+        [{ how: "ended", reason: "max_turn_requests" }, "stopped"],
+        [{ how: "ended", reason: "refusal" }, "stopped"],
+        [{ how: "ended", reason: "cancelled" }, "stopped"],
+        [{ how: "malformed" }, "stopped"],
+        [{ how: "stuck" }, "cut"],
+        [{ how: "refused" }, "refused"],
+      ] as const) {
+        const world = yield* building;
+        world.script.outcome = outcome;
+        expect(yield* wrote(world), why).toEqual(stuck(why));
+        expect(world.calls, "a worktree is only read after a good end").not.toContain("home");
+      }
+      for (const reason of ["invalid", "denied", "changed", "ended"] as const) {
+        const world = yield* building;
+        world.script.refusal = reason;
+        expect(yield* wrote(world), reason).toEqual(stuck("refused"));
+        expect(world.paid).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+);
+
+// Plant: answer for a turn whose end is not known.
+it.effect(
+  "E3 a turn that waits, runs or has no known end is waited for, and nothing is told or saved",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      world.script.outcome = "running";
+      const job = yield* world.job(20);
+      const ask = yield* world.open();
+      const answer = yield* Effect.forkChild(
+        yield* ask({ kind: "write", id: "w1", by: job.step, data: world.data }),
+      );
+      // Ten looks for an end, counted by the calls themselves.
+      yield* TestClock.adjust("1 second").pipe(
+        Effect.repeat({
+          while: () => world.calls.filter((name) => name === "outcome").length < 10,
+        }),
+      );
+      expect(world.answers).toEqual([]);
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked"]);
+      const [turn] = world.turns.values();
+      turn!.outcome = { how: "ended", reason: "end_turn" };
+      expect(yield* inTime(Fiber.join(answer))).toMatchObject({ _tag: "edited" });
+      expect(world.paid).toHaveLength(1);
+    }).pipe(Effect.scoped),
+);
+
+const often = (hitch: Hitch, times: number): readonly Hitch[] =>
+  Array.from({ length: times }, () => hitch);
+// Plants: end on the first worktree that cannot be read; look once more than the setting says; give up on a fault of our own git.
+it.effect(
+  "E3 a worktree that cannot be read is looked at three times again, on the one paid turn",
+  () =>
+    Effect.gen(function* () {
+      for (const [hitches, answer, looks] of [
+        [["worktree"], { _tag: "edited" }, 2],
+        [["container"], { _tag: "edited" }, 2],
+        [["late"], { _tag: "edited" }, 2],
+        [["container", "worktree", "late"], { _tag: "edited" }, 4],
+        [often("worktree", 9), stuck("worktree"), 4],
+        [often("container", 9), stuck("worktree"), 4],
+        [often("late", 9), stuck("size"), 4],
+        // Final at once: no later look can change these.
+        [often("gone", 9), stuck("worktree"), 1],
+        [often("bundle", 9), stuck("worktree"), 1],
+        [often("size", 9), stuck("size"), 1],
+        // Ours, so it says nothing of the edit, however often it comes.
+        [often("ours", 9), { _tag: "edited" }, 10],
+      ] as const) {
+        const world = yield* building;
+        world.hitches.push(...hitches);
+        expect(yield* inTime(wrote(world)), String(hitches)).toMatchObject(answer);
+        expect(
+          world.calls.filter((name) => name === "read"),
+          String(hitches),
+        ).toHaveLength(looks);
+        expect(world.paid).toHaveLength(1);
+      }
+    }).pipe(Effect.scoped),
+);
+
+// Plant: let any step ask for the ticket's builder.
+it.effect(
+  "E3 a step outside the job, a job without the ticket and a builder nobody knows pay for no turn",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const none = yield* world.job(20, world.before, false);
+      const ask = yield* world.open();
+      const write = Effect.fnUntraced(function* (id: string, by: typeof none.step, more = {}) {
+        return yield* yield* ask({ kind: "write", id, by, data: world.data, ...more });
+      });
+      expect(yield* write("nobody", none.step)).toEqual(stuck("refused"));
+      const job = yield* world.job(40);
+      expect(yield* write("stranger", none.step)).toEqual(stuck("refused"));
+      expect(yield* write("ticket", job.step, { args: { ...args, ticket: 2 } })).toEqual(
+        stuck("refused"),
+      );
+      world.script.builder = false;
+      expect(yield* write("builder", job.step)).toEqual(stuck("refused"));
+      expect(world.issued).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+// Plants: tell an asker who lost access; stop the work of one.
+it.effect(
+  "E3 the work of an asker who is away or lost access goes on, and only its answer waits",
+  () =>
+    Effect.gen(function* () {
+      for (const [asker, rows] of [
+        ["Lost", ["asked", "accepted"]],
+        ["Held", []],
+      ] as const) {
+        const world = yield* building;
+        world.script.asker = asker;
+        const job = yield* world.job(20);
+        const ask = yield* world.open();
+        const answer = yield* Effect.forkChild(
+          yield* ask({ kind: "write", id: "w1", by: job.step, data: world.data }),
+        );
+        yield* TestClock.adjust("1 second").pipe(
+          Effect.repeat({
+            times: 20,
+            while: () => Effect.map(world.rows, (all) => all.length < 2),
+          }),
+        );
+        expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(rows);
+        expect(world.answers).toEqual([]);
+        world.script.asker = "Live";
+        expect(yield* inTime(Fiber.join(answer))).toMatchObject({ _tag: "edited" });
+        expect(world.paid).toHaveLength(1);
+      }
+    }).pipe(Effect.scoped),
+);
+
+const other = (id: string) => (id.startsWith("a") ? "b" : "a") + id.slice(1);
+/** Each field of an edit changed alone. */
+const altered = (is: Edit): readonly (readonly [string, Edit])[] => {
+  const [first, second] = is.commits as Edit["commits"] & { 1: Edit["commits"][0] };
+  return [
+    ["job", { ...is, job: other(is.job) }],
+    ["turn", { ...is, turn: other(is.turn) }],
+    ["request", { ...is, request: "w9" }],
+    ["request, no id at all", { ...is, request: "\0 not an id" }],
+    ["parent", { ...is, parent: other(is.parent) }],
+    ["tree", { ...is, tree: other(is.tree) }],
+    ["fewer commits", { ...is, commits: [first] }],
+    ["more commits", { ...is, commits: [first, second, second] }],
+    ["the order", { ...is, commits: [second, first] }],
+    ["a commit", { ...is, commits: [first, { ...second, commit: other(second.commit) }] }],
+    ["a commit's tree", { ...is, commits: [{ ...first, tree: other(first.tree) }, second] }],
+  ];
+};
+// Plants: leave `turn` out of the comparison; save the row of a check that failed.
+it.effect(
+  "E4 an accepted edit names its job, request, turn, parent, commits and tree, and with any one of them changed it is no edit of the job",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const job = yield* world.job(20);
+      const ask = yield* world.open();
+      const { edit: is } = (yield* yield* ask({
+        kind: "write",
+        id: "w1",
+        by: job.step,
+        data: world.data,
+      })) as { edit: Edit };
+      const line = yield* world.git.walk({
+        include: [is.commits.at(-1)!.commit as never],
+        exclude: [world.base],
+      });
+      expect(is).toEqual({
+        job: job.owner.id,
+        turn: world.paid[0],
+        request: "w1",
+        parent: world.base,
+        commits: line.map(({ id, tree }) => ({ commit: id, tree })),
+        tree: line.at(-1)!.tree,
+      });
+      const check = Effect.fnUntraced(function* (id: string, edit: Edit) {
+        return yield* yield* ask({ kind: "check", id, by: job.step, data: { edit } });
+      });
+      for (const [n, [what, edit]] of altered(is).entries())
+        expect(yield* check("c" + n, edit), what).toEqual(failed("other"));
+      // A no writes nothing, so no later step can take one for a yes.
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "accepted"]);
+      expect(yield* check("yes", is)).toEqual({ _tag: "verified", edit: is, check: "yes" });
+      expect((yield* world.rows).at(-1)).toEqual({ _tag: "verified", request: "yes", edit: "w1" });
+      expect(world.paid).toHaveLength(1);
+    }).pipe(Effect.scoped),
+);
+
+// Plants: compare with the saved row alone; do not look at the reservation; do not look at the ticket's words.
+it.effect(
+  "E5 a real edit is refused to another job, after its work moved and after the words of its ticket changed",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const job = yield* world.job(20);
+      const stranger = yield* world.job(40, world.before, false);
+      const ask = yield* world.open();
+      const { edit } = (yield* yield* ask({
+        kind: "write",
+        id: "w1",
+        by: job.step,
+        data: world.data,
+      })) as {
+        edit: Edit;
+      };
+      const check = Effect.fnUntraced(function* (id: string, by = job.step) {
+        return yield* yield* ask({ kind: "check", id, by, data: { edit } });
+      });
+      expect(yield* check("stranger", stranger.step)).toEqual(failed("other"));
+      // An assignment is a new revision of the ticket and changes none of its words.
+      yield* world.op.edit("assign", {
+        _tag: "assign",
+        ticket: 1,
+        expected: empty,
+        assignee: member,
+      });
+      expect(yield* check("assigned")).toMatchObject({ _tag: "verified" });
+      yield* world.reword;
+      expect(yield* check("words")).toEqual(failed("moved"));
+
+      // In a world of its own: the job ends, and the next one takes the ticket.
+      const next = yield* building;
+      const first = yield* next.job(20);
+      const second = yield* next.job(40, next.before, false);
+      const asks = yield* next.open();
+      const { edit: old } = (yield* yield* asks({
+        kind: "write",
+        id: "w1",
+        by: first.step,
+        data: next.data,
+      })) as { edit: Edit };
+      yield* next.end(first);
+      yield* next.op.take("take-again", second, next.before);
+      for (const [id, by, why] of [
+        ["old", first.step, "moved"],
+        ["new", second.step, "other"],
+      ] as const)
+        expect(yield* yield* asks({ kind: "check", id, by, data: { edit: old } }), id).toEqual(
+          failed(why),
+        );
+    }).pipe(Effect.scoped),
+);
+
+/** The kinds of private calls and of rows, over all lives, and what a finished write leaves. */
+const over = Effect.fnUntraced(function* (world: World) {
+  const [asked, ended] = (yield* world.rows) as readonly {
+    readonly reference?: string;
+    readonly edit?: Edit;
+  }[];
+  expect((yield* world.rows).map(({ _tag }) => _tag).slice(0, 2)).toEqual(["asked", "accepted"]);
+  expect(world.paid).toEqual([asked!.reference]);
+  expect((yield* world.refs).map(({ commit }) => commit)).toEqual([
+    ended!.edit!.commits.at(-1)!.commit,
+  ]);
+  expect(world.answers[0]).toEqual({ id: "w1", answer: { _tag: "edited", edit: ended!.edit } });
+  // The first thing a job sends is its prompt. A setting before it could cost the job its session.
+  expect(world.issued[0]).toMatchObject({ kind: "prompt" });
+});
+// Plants: save `accepted` before the ref; send before `asked` is saved; send a setting before the prompt.
+it.effect(
+  "E7 stopped before or after any one call and started again, a write and its check give one paid turn, one edit, one kept ref and one answer each",
+  () =>
+    Effect.gen(function* () {
+      const whole = yield* building;
+      const work = Effect.fnUntraced(function* (
+        world: World,
+        by: Effect.Success<ReturnType<World["job"]>>["step"],
+      ) {
+        const ask = yield* world.open();
+        const { edit } = (yield* yield* ask({ kind: "write", id: "w1", by, data: world.data })) as {
+          edit: Edit;
+        };
+        return yield* yield* ask({ kind: "check", id: "c1", by, data: { edit } });
+      }, Effect.scoped);
+      const { step } = yield* whole.job(20);
+      whole.goOn();
+      yield* work(whole, step);
+      yield* over(whole);
+      const calls = [...whole.calls];
+      // Each port is one of them, so no step is left out below.
+      expect(new Set(calls)).toEqual(
+        new Set([
+          "ledger",
+          "find",
+          "base",
+          "issue",
+          "status",
+          "ask",
+          "send",
+          "outcome",
+          "origin",
+          "home",
+          "read",
+          "ref",
+          "answer",
+        ]),
+      );
+      for (const when of ["before", "after"] as const)
+        for (const at of calls.keys()) {
+          const world = yield* building;
+          const job = yield* world.job(20);
+          const hit = yield* world.stopAt(at + 1, when);
+          yield* Effect.raceFirst(Effect.asVoid(work(world, job.step)), hit);
+          const name = `${when} ${at + 1}, ${calls[at]}`;
+          expect(world.calls, name).toHaveLength(at + 1);
+          world.goOn();
+          expect(yield* inTime(work(world, job.step)), name).toMatchObject({ _tag: "verified" });
+          yield* over(world);
+          expect(
+            world.answers.map(({ id }) => id),
+            name,
+          ).toEqual(["w1", "c1"]);
+        }
+    }).pipe(Effect.scoped),
+);
+
+// Plant: accept the second edit without a look at the whole line.
+it.effect(
+  "E7 a second write of a job stands on the same commit as its first and leaves the first one's commits kept",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      const job = yield* world.job(20);
+      const ask = yield* world.open();
+      const write = Effect.fnUntraced(function* (id: string) {
+        return (yield* yield* ask({ kind: "write", id, by: job.step, data: world.data })) as {
+          edit: Edit;
+        };
+      });
+      const first = yield* write("w1");
+      // The caller would name another commit by now.
+      world.script.base = first.edit.commits[0].commit as never;
+      world.script.left = { commits: [laws, { ...build, changes: { "src/tea.ts": "hot" } }] };
+      const second = yield* write("w2");
+      expect(second.edit.parent).toBe(world.base);
+      expect(second.edit.tree).not.toBe(first.edit.tree);
+      expect((yield* world.refs).map(({ commit }) => commit).toSorted()).toEqual(
+        [first, second].map(({ edit }) => edit.commits.at(-1)!.commit).toSorted(),
+      );
+      expect(world.paid).toHaveLength(2);
+      // The first one is over: its worktree holds the second now.
+      const check = Effect.fnUntraced(function* (id: string, { edit }: { edit: Edit }) {
+        return yield* yield* ask({ kind: "check", id, by: job.step, data: { edit } });
+      });
+      expect(yield* check("c1", first)).toEqual(failed("changed"));
+      expect(yield* check("c2", second)).toMatchObject({ _tag: "verified" });
+    }).pipe(Effect.scoped),
+);
+
+// Plants: write the rules into the text by hand; judge with the default patterns.
+it.effect("E10 the rules a builder is told are the ones its commits are held to", () =>
+  Effect.gen(function* () {
+    const three = { commits: [...good.commits, commit(3)] };
+    const spec: Left = { commits: [{ message: "s\n", changes: { "spec/tea.md": "" } }, build] };
+    for (const [asks, left, answer, says] of [
+      [{ commits: 2, tests: TESTS }, good, { _tag: "edited" }, "Make exactly 2 commits"],
+      [
+        { commits: 2, tests: TESTS },
+        three,
+        stuck("commits"),
+        "one that matches `**/*.test.*` or `**/*.test-support.*`",
+      ],
+      [{ commits: 3, tests: TESTS }, three, { _tag: "edited" }, "Make exactly 3 commits"],
+      [{ commits: 3, tests: TESTS }, good, stuck("commits"), "Make exactly 3 commits"],
+      [
+        { commits: 1, tests: TESTS },
+        { commits: [laws] },
+        { _tag: "edited" },
+        "Make exactly 1 commit,",
+      ],
+      [{ commits: 2, tests: ["spec/**"] }, spec, { _tag: "edited" }, "one that matches `spec/**`"],
+      [{ commits: 2, tests: ["spec/**"] }, good, stuck("tests"), "one that matches `spec/**`"],
+      [{ commits: 2, tests: [] }, spec, { _tag: "edited" }, null],
+    ] as const) {
+      const world = yield* building;
+      world.script.left = left;
+      const { step } = yield* world.job(20);
+      const ask = yield* world.open(asks.tests, asks.commits);
+      const what = JSON.stringify([asks, left]);
+      expect(
+        yield* yield* ask({ kind: "write", id: "w1", by: step, data: world.data }),
+        what,
+      ).toMatchObject(answer);
+      const [turn] = world.turns.values();
+      const { text } = rulesOf(asks);
+      expect(turn!.text).toContain(text);
+      if (says === null) expect(text).not.toContain("test");
+      else expect(text).toContain(says);
+      // The work itself is told too.
+      for (const { words } of world.before.criteria) expect(turn!.text).toContain(words);
+      for (const part of ["Help", "Link to support", "Warm the pot first.", "Use the small pot."])
+        expect(turn!.text).toContain(part);
+    }
+  }).pipe(Effect.scoped),
+);
+
+// Plants: put the message of a commit in `accepted`; log the whole error of a pending edit; read the rules' files with spans on.
+it.effect(
+  "E8 no row, answer, span or log line holds a prompt, a plan, a folder, a caller, a path, a message or what git said",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* building;
+      world.script.left = {
+        commits: [
+          { message: MARK, changes: { [`${MARK}/a.test.ts`]: MARK } },
+          { message: MARK, changes: { [`src/${MARK}.ts`]: MARK } },
+        ],
+      };
+      world.hitches.push("ours", "container", "worktree");
+      world.broken.add("diff").add("moveRef");
+      const { step } = yield* world.job(20);
+      const plan = { ...world.data.plan, parts: [{ text: MARK }] as const };
+      const { heard, spans, lines } = yield* overheard(
+        Effect.gen(function* () {
+          const ask = yield* world.open();
+          const { edit } = (yield* yield* ask({
+            kind: "write",
+            id: "w1",
+            by: step,
+            data: { ...world.data, plan },
+          })) as { edit: Edit };
+          world.hitches.push("ours", "late", "container");
+          yield* yield* ask({ kind: "check", id: "c1", by: step, data: { edit } });
+          // What was never an edit is told in the same few words.
+          world.script.left = { commits: [], files: { [MARK]: MARK } };
+          yield* yield* ask({ kind: "write", id: "w2", by: step, data: { ...world.data, plan } });
+        }).pipe(Effect.scoped, inTime),
+      );
+      // It does watch: both kinds are there, and the mark did reach the builder.
+      expect(spans).toContain("git.checkWorktree");
+      expect(lines).not.toEqual([]);
+      expect(world.broken.size).toBe(0);
+      expect([...world.turns.values()][0]!.text).toContain(MARK);
+      expect(heard.filter((each) => each.includes(MARK))).toEqual([]);
+      expect(JSON.stringify([yield* world.rows, world.answers, yield* world.refs])).not.toContain(
+        MARK,
+      );
+    }).pipe(Effect.scoped),
+);
