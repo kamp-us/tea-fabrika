@@ -136,6 +136,20 @@ export const agentsHost = Effect.fnUntraced(function* (
     if (work.agent !== input.agent) return yield* new NoSession();
     return { ...input, start, work, caller };
   });
+  const { mentions, record } = host.turns.own;
+  /** Trouble in the project's rows can pass. Any other refusal is a no for good. */
+  const ruled = <A>(run: Effect.Effect<A, TurnRefused | TicketFailure>) =>
+    Effect.mapError(run, ({ reason }) =>
+      reason === "unavailable" ? later("the project's rows") : new NoSession(),
+    );
+  /**
+   * The turn of a mention that a no of this computer ended before it began, so that the line under its post says so. It changes nothing for
+   * a turn that the project itself refused, or that is not in its rows.
+   */
+  const unstarted = (reference: string, turn: string) =>
+    ruled(record({ _tag: "refused", reference, turn, attempt: reference })).pipe(
+      Effect.catchTag("NoSession", () => Effect.void),
+    );
   /** What the mail of a mention says. The agent's step waits under that, and not under a prompt. */
   const mailOf = (name: typeof Process.Name.Type, id: EntryId) =>
     read((tx) =>
@@ -148,7 +162,7 @@ export const agentsHost = Effect.fnUntraced(function* (
     receipt,
     message,
   }: Parameters<Parameters<typeof serveProject>[0]["send"]>[0]) {
-    const { delivery, reference, outcome, token, work } = receipt;
+    const { delivery, reference, outcome, token, turn, work } = receipt;
     // An answer starts the agent's next step, so it waits until the whole project is open.
     yield* host.opened;
     const summoned = yield* (yield* Fiber.join(running)).summoned({ agent: work.agent });
@@ -156,10 +170,11 @@ export const agentsHost = Effect.fnUntraced(function* (
     if (Option.isNone(summoned) || summoned.value.life === "over") return false;
     const { name } = summoned.value.started;
     const asked = yield* read((tx) => PaidTurns.asked(tx, reference));
-    const step =
-      Option.isSome(asked) && asked.value._tag === "mention"
-        ? yield* mailOf(name, asked.value.send)
-        : { _tag: outcome === "set" ? "config" : "prompt", data: { reference } };
+    const mention = Option.filter(asked, ({ _tag }) => _tag === "mention");
+    if (Option.isSome(mention) && outcome === "refused") yield* unstarted(reference, turn);
+    const step = Option.isSome(mention)
+      ? yield* mailOf(name, mention.value.send)
+      : { _tag: outcome === "set" ? "config" : "prompt", data: { reference } };
     const { answer } = yield* host
       .bind("agent", version, delivery, step)
       .pipe(Effect.provideService(ProcessLedger.Recipient, summoned.value.started.id));
@@ -167,12 +182,6 @@ export const agentsHost = Effect.fnUntraced(function* (
     if (yield* answer(token.id, data)) return true;
     return yield* later("the agent did not take its answer");
   });
-  const { mentions } = host.turns.own;
-  /** Trouble in the project's rows can pass. Any other refusal is a no for good. */
-  const ruled = <A>(run: Effect.Effect<A, TurnRefused | TicketFailure>) =>
-    Effect.mapError(run, ({ reason }) =>
-      reason === "unavailable" ? later("the project's rows") : new NoSession(),
-    );
   yield* serveProject(
     {
       lookup,
@@ -243,7 +252,10 @@ export const agentsHost = Effect.fnUntraced(function* (
         retire: (start, how) =>
           Effect.asVoid(Effect.forkIn(Effect.ignore(reach(ask.retire({ start, how }))), scope)),
       }),
-      mention: (reference, origin, text) => reach(ask.mention({ reference, origin, text })),
+      mention: (reference, origin, text) =>
+        Effect.tapErrorTag(reach(ask.mention({ reference, origin, text })), "NoSession", () =>
+          Effect.ignore(patient(unstarted(reference, reference))),
+        ),
       reply: (reference) => reach(ask.reply({ reference })),
     },
     {
