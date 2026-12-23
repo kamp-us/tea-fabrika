@@ -15,9 +15,9 @@ import * as ci from "@kalfa/fabrika/ci";
 import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Tree } from "@kalfa/os";
+import { SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { listen } from "@kalfa/os/socket";
@@ -74,8 +74,15 @@ export const Order = Schema.fromJsonString(
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literals(["taking", "taken"])])),
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
+    /**
+     * No step of a job asks for the turn, but a person's post that names the agent, in the agent's own room. Then `dies` is about the
+     * step that posts the answer.
+     */
+    mention: Schema.Boolean,
   }),
 );
+/** The post that asks the agent. */
+export const MENTIONS = "@scout which rooms?";
 /** The version of both programs. Every start installs the same ones. */
 const version = ProgramVersion.make("c".repeat(64));
 const people = { member: HumanId.make("member"), ada: HumanId.make("ada") };
@@ -244,7 +251,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, mention }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -290,6 +297,14 @@ const projectSide = Effect.fnUntraced(function* (
     return waitFor("free");
   });
   const passes = (call: typeof gate) => (gate === call ? held : Effect.void);
+  const die = Effect.andThen(
+    Effect.sync(() => process.kill(process.pid, "SIGKILL")),
+    Effect.never,
+  );
+  const dying = <A, E, R>(run: Effect.Effect<A, E, R>) => {
+    if (dies === "taking") return die;
+    return dies === "taken" ? Effect.andThen(run, die) : run;
+  };
   const tickets = tracker();
   const code = yield* sources;
   const before = performance.now();
@@ -315,7 +330,14 @@ const projectSide = Effect.fnUntraced(function* (
           ...given,
           turns: {
             ...paid,
-            own: { ...own, admit: (ask) => Effect.andThen(passes("admit"), own.admit(ask)) },
+            own: {
+              ...own,
+              admit: (ask) => Effect.andThen(passes("admit"), own.admit(ask)),
+              mentions: {
+                ...own.mentions,
+                answer: (...said) => dying(own.mentions.answer(...said)),
+              },
+            },
           },
           bind: (...asked) =>
             Effect.map(given.bind(...asked), (bound) => ({
@@ -385,13 +407,8 @@ const projectSide = Effect.fnUntraced(function* (
           Context.add(Agent.Turns, {
             ...turns,
             call: (operation) => {
-              const die = Effect.sync(() => process.kill(process.pid, "SIGKILL"));
               const asked = turns.call(operation);
-              if (operation._tag !== "consume") return asked;
-              if (dies === "taking") return Effect.andThen(die, Effect.never);
-              return dies === "taken"
-                ? Effect.andThen(asked, Effect.andThen(die, Effect.never))
-                : asked;
+              return operation._tag === "consume" ? dying(asked) : asked;
             },
           }),
         );
@@ -406,6 +423,38 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.forever,
     Effect.forkScoped,
   );
+  /** The agent's own room, as the person who asks sees it: each post, and how the turn that it asks for stands. */
+  const path = "/users/" + agent.actsFor + "/agents/" + agent.name;
+  const door = SendDoor.bound(project, place, [caller]);
+  const look = Effect.gen(function* () {
+    const posts = runner.posts!;
+    const pin = yield* posts.open(path);
+    const { rows } = yield* posts.page({
+      _tag: "personal",
+      read: pin,
+      after: Revision.make(0),
+      answers: true,
+    });
+    const seen = rows.flatMap((row) =>
+      row._tag === "posted"
+        ? [
+            [
+              row.author._tag,
+              row.words,
+              ...(row.mentions ?? []).map((one) => ("turn" in one ? one.turn : one)),
+            ],
+          ]
+        : [],
+    );
+    put(at("room"), JSON.stringify(seen));
+  }).pipe(Effect.provideService(SendDoor, door));
+  if (mention)
+    yield* look.pipe(
+      Effect.ignore,
+      Effect.andThen(Effect.sleep("50 millis")),
+      Effect.forever,
+      Effect.forkScoped,
+    );
   if (!first) return;
   if (typeof dies === "number") {
     const name = InboxLedger.streamOf(processOf(agent.actsFor));
@@ -488,14 +537,31 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.provideService(Identity.Senders, Effect.succeed([owner.sender])),
   );
   /** The agent's owner says whether whoever asks may use it. */
-  const right = (type: "Write" | "Delete") => {
-    const body = { object: "room:" + room, relation: "user", subject: "human:" + caller.actsFor };
+  const right = (
+    type: "Write" | "Delete",
+    relation = "user",
+    subject = "human:" + caller.actsFor,
+  ) => {
+    const body = { object: "room:" + room, relation, subject };
     return host!.ledger.append(
       Permissions.STREAM,
       EntryId.make(crypto.randomUUID()),
       stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
     );
   };
+  if (mention) {
+    // The project gives an agent these three when it makes its room. That code comes with pull request 4592, so this setup does it.
+    for (const relation of ["agentReader", "agentWriter", "agentUser"])
+      yield* right("Write", relation, "agent:" + agent.id);
+    const posts = runner.posts!;
+    yield* posts.open(path).pipe(
+      Effect.flatMap((pin) =>
+        posts.submit(pin, Program.DeliveryId.make(crypto.randomUUID()), MENTIONS),
+      ),
+      Effect.provideService(SendDoor, door),
+    );
+    return;
+  }
   const hands = handsOn({
     runner,
     ledger: host.ledger,
