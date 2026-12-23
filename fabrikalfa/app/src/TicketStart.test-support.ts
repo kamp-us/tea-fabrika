@@ -154,6 +154,8 @@ export const scene = Effect.fnUntraced(function* (
           call: ({ brief }) => Effect.succeed({ _tag: "held", brief }),
         }),
       ),
+      // The runner of `pickup` reads its files again.
+      Context.add(Tree, tree),
     );
 
   /** One life of the project host, from here to the end of the scope. */
