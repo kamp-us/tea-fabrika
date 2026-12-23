@@ -560,3 +560,58 @@ it.effect.prop("H6 Model and effort follow their category", input, (value) =>
     }
   }),
 );
+
+it.effect.prop(
+  "T1 every session that takes a turn runs on the chosen model and effort",
+  input,
+  (value) =>
+    Effect.gen(function* () {
+      const { run, fails, subject } = fixture(value);
+      const { choose } = subject;
+      let turns = 0;
+      yield* run((a) => ({
+        ...a,
+        turn: (id, prompt) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              turns++;
+              const { model, effort } = yield* a.session(id);
+              expect([model, effort]).toStrictEqual([
+                { typed: choose.model, resolved: choose.model },
+                { typed: choose.effort, resolved: choose.effort },
+              ]);
+              return a.turn(id, prompt);
+            }).pipe(Effect.orDie),
+          ),
+      }));
+      expect(turns).toBe(8);
+      // The first session with the whole choice is H6's own. Each later one takes a turn, and no turn may start in one
+      // that the harness opened on something else.
+      for (const option of ["model", "effort"] as const) {
+        for (const at of [1, 2, 3, 4, 5, 6]) {
+          let opened = 0;
+          let wrong: SessionId | undefined;
+          yield* fails(
+            (a) => ({
+              ...a,
+              open: (to) =>
+                a.open(to).pipe(
+                  Effect.map((session) => {
+                    if (to.model === undefined || to.effort === undefined || opened++ !== at)
+                      return session;
+                    wrong = session.id;
+                    return { ...session, [option]: { ...session[option], resolved: "other" } };
+                  }),
+                ),
+              turn: (id, prompt) => {
+                if (id === wrong) expect.fail("a turn on another " + option);
+                return a.turn(id, prompt);
+              },
+            }),
+            "H6",
+          );
+          expect(wrong).toBeDefined();
+        }
+      }
+    }),
+);
