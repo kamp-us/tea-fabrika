@@ -17,10 +17,12 @@ import {
   counts,
   faultsOf,
   goodCommits,
+  HOME,
   id,
   itself,
   moves,
   moving,
+  partly,
   pick,
   play,
   type Played,
@@ -272,7 +274,7 @@ it.prop(
 
 const { inputs, events, outputs } = writer.declaration;
 const who = { ...J1, request: "d1" };
-const told = { change: CHANGE, patchSet: 1, account: "fabrika-bot" };
+const told = { repository: HOME, change: CHANGE, patchSet: 1, account: "fabrika-bot" };
 const ways = { expected: whole, found: whole };
 const answers = {
   "pushed commit": (commit: Schema.Json) => ({ _tag: "pushed", ...told, commit }),
@@ -289,17 +291,11 @@ const places: Readonly<
   "propose commits": [inputs.propose, (one) => ({ ...J1, base: whole, commits: [whole, one] })],
   "push parent": [inputs.push, (parent) => ({ ...J1, parent, commits: [whole] })],
   "push commits": [inputs.push, (one) => ({ ...J1, parent: whole, commits: [whole, one] })],
-  "event pushed commit": [
-    events.pushed,
-    (commit) => ({ ...told, asker: who, repository: args.repository, commit }),
-  ],
-  "event outside commit": [
-    events.pushed,
-    (commit) => ({ ...told, asker: null, repository: args.repository, commit }),
-  ],
+  "event pushed commit": [events.pushed, (commit) => ({ ...told, asker: who, commit })],
+  "event outside commit": [events.pushed, (commit) => ({ ...told, asker: null, commit })],
   "found commit": [
     writer.outside.answer,
-    (commit) => ({ change: 1, sets: [{ patchSet: 2, commit, account: null }] }),
+    (commit) => ({ repository: HOME, change: 1, sets: [{ patchSet: 2, commit, account: null }] }),
   ],
   "event refused head": [events.refused, (head) => ({ ...who, why: "host", head })],
   "event moved expected": [events.moved, (expected) => ({ ...who, ...ways, expected })],
@@ -347,13 +343,13 @@ it.each(Object.entries(places))(
 );
 
 // C4. Plants: drop the `stale` check, and a push on an older head of ours reaches the host; refuse a `propose` that names no commits, which only
-// the host can judge; let a change from a branch to itself reach the host.
+// the host can judge; let a change from a branch to itself reach the host; call a branch and a target that were both left out the same one.
 it.effect.prop(
   "C4 property: over any run, a request the writer's own state rules out (`exists`, `none`, `busy`, `stale`, `moved`), or its own args do (`target`), is refused for a reason that is true, naming its asker and the head, with no publish and nothing saved; any other request is published once, as it was sent, and stays unsettled",
   { run: moves },
   ({ run }) =>
     Effect.gen(function* () {
-      for (const on of [args, itself])
+      for (const on of [args, itself, ...partly])
         for (const one of yield* started(on).play(run)) {
           const { msg, model, before, after, asks, events } = one;
           if (msg._tag === "Answered") continue;
@@ -374,6 +370,27 @@ it.effect.prop(
         }
     }),
   check(200, 1000),
+);
+
+// N1. https://github.com/kamp-us/tea-fabrika/issues/3833. Plant: give an argument that was left out a value of the program's own.
+it.effect.each([args, ...partly].map((on) => [Object.keys(on).join(" and ") || "nothing", on]))(
+  "N1 scenario: the real program starts with %s given, and hands its host exactly that",
+  ([, on]) =>
+    Effect.gen(function* () {
+      const { calls, host } = yield* lab;
+      yield* Stream.make(
+        Program.deliver(propose(J1, BASE, goodCommits(1, "a")), { id: id("d1") }),
+      ).pipe(
+        // SAFETY: a program's arguments that may be left out are typed as if they were always there.
+        program(on as Required<writer.Args>),
+        Stream.runDrain,
+        Effect.provide(Journal.layerMemory),
+        Effect.provideService(writer.Publish, host),
+        Effect.provideService(writer.Outcome, none),
+        Effect.provideService(writer.Outside, outside()),
+      );
+      expect(calls.map((call) => call.args)).toStrictEqual([on]);
+    }).pipe(Effect.scoped),
 );
 
 // C5. Plant: ask only whether something is unsettled, and the answer to an earlier request settles the one that waits.
@@ -400,9 +417,9 @@ it.effect.prop(
   check(200, 1000),
 );
 
-// C6. Plant: take the job and turn from the last patch set, not from the unsettled publish.
+// C6. Plants: take the job and turn from the last patch set, not from the unsettled publish; take the repository from the args.
 it.effect.prop(
-  "C6 property: each confirmed publish gives one `pushed`, which holds that request's job, turn and id with the answer's change, commit, patch set and account, and adds that one patch set; `refused` and `moved` go to the asker too and never add one",
+  "C6 property: each confirmed publish gives one `pushed`, which holds that request's job, turn and id with the answer's repository, change, commit, patch set and account, and adds that one patch set; `refused` and `moved` go to the asker too and never add one",
   { run: moves },
   ({ run }) =>
     Effect.gen(function* () {
@@ -419,7 +436,7 @@ it.effect.prop(
         const asker = { job, turn, request };
         if (answer._tag === "pushed") {
           const { _tag, ...confirmed } = answer;
-          expect(events).toEqual([{ _tag, repository: args.repository, asker, ...confirmed }]);
+          expect(events).toEqual([{ _tag, asker, ...confirmed }]);
           expect(after.patchSets.length).toBe(before.patchSets.length + 1);
           expect(after.patchSets.at(-1)).toMatchObject({
             ...asker,
@@ -570,6 +587,7 @@ it.effect.prop(
         yield* send({ _tag: "Asked", request, message });
         const answer = {
           _tag: "pushed",
+          repository: HOME,
           change: CHANGE,
           patchSet: n + 2,
           commit: commitOf("head" + n),
@@ -638,6 +656,7 @@ it.effect(
           request: id("d1"),
           answer: {
             _tag: "pushed",
+            repository: HOME,
             change: CHANGE,
             patchSet: 1,
             commit: c1,
@@ -738,11 +757,11 @@ it.effect.prop(
 );
 
 // O2. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: tell what the host found without a look at the last place told; save no
-// place; go back to no place at a wake with no news; let a wake settle a request.
+// place; go back to no place at a wake with no news; let a wake settle a request; name the repository of the args.
 it.effect.prop(
   "O2 property: over any run of requests and wakes, also wakes with no news and a host that names older sets again, the writer tells exactly the sets past the last one told, once and in order, and a wake leaves everything else as it was",
-  { run: moving },
-  ({ run }) =>
+  { run: moving, on: pick([args, ...partly]) },
+  ({ run, on }) =>
     Effect.gen(function* () {
       const { ports, take } = recording();
       let state = writer.starting;
@@ -759,7 +778,7 @@ it.effect.prop(
                 return found;
               }),
           },
-          args,
+          on,
           state,
           msg,
         );

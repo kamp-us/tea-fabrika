@@ -61,6 +61,8 @@ const Why = Schema.Literals([
   "stale",
   /** The commits are no verified edit that this sender may name. Every such edit gets this one answer. */
   "edit",
+  /** No branch was given, and the job holds no ticket to name one after. */
+  "ticket",
   /** The accepted edit is not in the repository any more. */
   "gone",
   /** The branch moved off this writer's own commit, and nobody has answered that yet. */
@@ -103,6 +105,7 @@ const reasons = {
   stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
+  ticket: "this job does not hold the ticket",
   gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
@@ -203,7 +206,12 @@ export const empty: Writer = {
   moved: null,
 };
 
-const args = { repository: Words, branch: Words, target: Words };
+/** Each may be left out. The app that publishes then says it, and a branch gets the ticket of the request's job and this process in its name. */
+const args = {
+  repository: Schema.optionalKey(Words),
+  branch: Schema.optionalKey(Words),
+  target: Schema.optionalKey(Words),
+};
 const Args = Schema.Struct(args);
 export type Args = typeof Args.Type;
 
@@ -218,7 +226,14 @@ export type Ask = typeof Ask.Type;
 
 /** How a publish ended. `head` is the last commit the host confirmed on the branch, or null when this publish confirmed none. */
 const Answer = Schema.TaggedUnion({
-  pushed: { change: Positive, patchSet: Positive, commit: Program.CommitId, account: Words },
+  pushed: {
+    /** Where the host published it: the args may name no repository. */
+    repository: Words,
+    change: Positive,
+    patchSet: Positive,
+    commit: Program.CommitId,
+    account: Words,
+  },
   refused: { why: Why, head: Schema.NullOr(Program.CommitId) },
   moved: {
     expected: Schema.NullOr(Program.CommitId),
@@ -248,7 +263,7 @@ const parentOf = (message: Message) =>
 /** Why this writer refuses a request by itself, or nothing when the host may have it. */
 const refusal = ({ branch, target }: Args, writer: Writer, message: Message): Why | undefined => {
   const proposing = Message.guards.propose(message);
-  if (proposing && branch === target) return "target";
+  if (proposing && branch !== undefined && branch === target) return "target";
   if (proposing && writer.change !== null) return "exists";
   if (!proposing && writer.change === null) return "none";
   if (writer.unsettled !== null) return "busy";
@@ -276,7 +291,6 @@ const asked = <R>(
 
 /** The writer once its unsettled request has ended, and the one event that tells its asker. None when the answer is for another request. */
 const settle = (
-  { repository }: Args,
   writer: Writer,
   request: DeliveryId,
   answer: Answer,
@@ -286,7 +300,7 @@ const settle = (
   const { parent, ...asker } = unsettled;
   const settled = { ...writer, unsettled: null };
   return Answer.match(answer, {
-    pushed: ({ change, patchSet, commit, account }) => ({
+    pushed: ({ repository, change, patchSet, commit, account }) => ({
       writer: {
         ...settled,
         change,
@@ -316,12 +330,11 @@ const settle = (
 
 const answered = <R>(
   ports: Ports<R>,
-  args: Args,
   writer: Writer,
   { request, answer }: Extract<Msg, { _tag: "Answered" }>,
 ) =>
   Program.gen(function* () {
-    const ended = settle(args, writer, request, answer);
+    const ended = settle(writer, request, answer);
     if (!ended) return writer;
     yield* ports.emit(ended.event);
     return ended.writer;
@@ -338,7 +351,7 @@ export const step = <R>(
     case "Asked":
       return asked(ports, args, writer, msg);
     case "Answered":
-      return answered(ports, args, writer, msg);
+      return answered(ports, writer, msg);
   }
 };
 
@@ -349,6 +362,8 @@ const Told = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 /** What others pushed to the change: each such patch set after the last one told, oldest first. */
 const Found = Schema.Struct({
+  /** Where the host found them: the args may name no repository. */
+  repository: Words,
   change: Positive,
   sets: Schema.Array(
     Schema.Struct({ patchSet: Positive, commit: Program.CommitId, account: Schema.NullOr(Words) }),
@@ -388,11 +403,10 @@ export const turn = <R>(
   Program.gen(function* () {
     const { writer, kept } = state;
     if (msg._tag === "Woken") {
-      const { repository } = args;
       const found = yield* ports.found();
       const fresh = found?.sets.filter(({ patchSet }) => patchSet > state.told) ?? [];
       if (!found || !fresh.length) return state;
-      const { change } = found;
+      const { repository, change } = found;
       for (const set of fresh)
         yield* ports.emit({ _tag: "pushed", repository, change, asker: null, ...set });
       return { ...state, told: fresh.at(-1)!.patchSet };
@@ -409,7 +423,7 @@ export const turn = <R>(
     const request = writer.unsettled?.request;
     const answer = request === undefined ? null : yield* ports.outcome(request);
     const ended =
-      request === undefined || answer === null ? undefined : settle(args, writer, request, answer);
+      request === undefined || answer === null ? undefined : settle(writer, request, answer);
     return {
       ...state,
       writer: yield* step(ports, args, ended?.writer ?? writer, msg),
@@ -441,7 +455,7 @@ export const publish = {
   role: "codehost",
   path: [],
   operation: "publish",
-  version: "3",
+  version: "4",
   input: Schema.Struct({ ...Ask.fields, token: published.token }),
   answer: Schema.Void,
   events: {},
@@ -455,7 +469,7 @@ export const outcome = {
   role: "codehost",
   path: [],
   operation: "outcome",
-  version: "1",
+  version: "2",
   input: Schema.Struct({ request: Program.DeliveryId }),
   answer: Schema.NullOr(Answer),
   events: {},
@@ -478,7 +492,7 @@ export const outside = {
   role: "codehost",
   path: [],
   operation: "outside",
-  version: "1",
+  version: "2",
   input: Schema.Struct({}),
   answer: Schema.NullOr(Found),
   events: {},

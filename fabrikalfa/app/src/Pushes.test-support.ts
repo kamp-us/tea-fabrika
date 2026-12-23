@@ -82,7 +82,7 @@ check_push as receipts
 @receipts: pushed   -> pushed
 @receipts: stuck    -> stuck
 `;
-/** The lines that `build_change` will have between the three. */
+/** The lines that `build_change` has between the three. */
 const WIRED = `${head}${steps}@publisher: push    -> @writer.push
 @writer: pushed      -> @receipts.pushed
 @writer: refused     -> @receipts.refused
@@ -323,6 +323,7 @@ export const scene = Effect.gen(function* () {
           },
           changes: yield* installChanges(pack, {
             repository,
+            target: Ref.BranchName.make("main"),
             relationships: [
               {
                 subject: "program:fabrika/changerequest",

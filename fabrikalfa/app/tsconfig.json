@@ -4,7 +4,41 @@
     "types": ["node"],
     "allowJs": true,
     // The deploy runs on plain Node, which strips types without transforming them.
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        // Two processes talk with Effect's own calls and their format. Each list replaces the base list for its files.
+        "overrides": [
+          {
+            "include": ["src/AgentsCalls.ts", "src/AgentsSocket.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/rpc/Rpc",
+                "effect/rpc/RpcClient",
+                "effect/rpc/RpcGroup",
+                "effect/rpc/RpcSerialization",
+                "effect/rpc/RpcServer",
+                "effect/socket/SocketServer"
+              ]
+            }
+          },
+          {
+            "include": ["src/AgentsSocket*.test-support.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node-shared/NodeSocket#fromDuplex",
+                "effect/Arbitrary",
+                "effect/net/NetAddress",
+                "effect/socket/Socket",
+                "effect/socket/SocketServer",
+                "effect/testing/TestClock"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": ["**/*.ts"],
   "exclude": ["node_modules", ".alchemy"]

@@ -11,7 +11,7 @@ import { Arbitrary, Effect, Redacted, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 
 import { type Meet, type Read, type World, world } from "./ChangeReads.test-support.ts";
-import { commitOf } from "./Merges.test-support.ts";
+import { commitOf, repository } from "./Merges.test-support.ts";
 import { runWithJournal } from "./Tracker.test-support.ts";
 
 const depth = (fast: number, full: number) => ({
@@ -345,13 +345,15 @@ it.effect.prop(
     before: Arbitrary.array(oneOf("accepted", "held"), { maxLength: 2 }),
     after: Arbitrary.array(oneOf("accepted", "held"), { maxLength: 2 }),
     by: oneOf(...senders),
+    /** Whether the writer was told where to publish. If not, only its requests say it. */
+    told: Arbitrary.schema(Schema.Boolean),
   },
-  ({ push, before, after, by }) =>
+  ({ push, before, after, by, told }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const at = yield* held(w);
       const { now } = at;
-      const writer = yield* w.writer("work/wakes");
+      const writer = yield* w.writer("work/wakes", told ? {} : { args: {} });
       for (const how of before) yield* w.wake(writer, now.owner.id)[how];
       const request = w.ask(writer, now[by].id, now.owner.id);
       let commit: CommitId | undefined;
@@ -960,4 +962,154 @@ it.effect.prop(
       expect(reads).toBe(1);
     }).pipe(local),
   depth(10, 60),
+);
+
+const stages = [
+  "held",
+  "accepted",
+  "turned away",
+  "asked",
+  "settled",
+  "opened",
+  "pushed",
+  "refused",
+] as const;
+const kinds = ["now", "earlier", "another ticket", "no ticket", "another job's name"] as const;
+/** One request of a writer that was not told where it publishes. */
+const Unnamed = Schema.Struct({
+  stage: Schema.Literals(stages),
+  who: Schema.Literals(["now", "now", ...kinds]),
+  from: within(2),
+  /** Its writer took a branch before, for a ticket that its job held then. */
+  claimed: Schema.Boolean,
+  /** What the host has under the name when the request itself made nothing. */
+  host: Schema.Literals(["nothing", "branch", "change"]),
+  gone: Schema.Boolean,
+  /** Its job takes one more ticket, before it asks or after. */
+  more: Schema.Literals(["no", "before", "after"]),
+});
+/** Plays these requests, with writers that were told everything or that saved `args`, and looks. */
+const played = (told: readonly (typeof Unnamed.Type)[], args?: Schema.JsonObject | null) =>
+  Effect.gen(function* () {
+    const w = yield* world;
+    const at = yield* held(w);
+    const other = yield* held(w, []);
+    const free = yield* w.job();
+    /** The ticket that each job took last. */
+    const newest = { now: at.ticket, earlier: at.ticket, other: other.ticket };
+    for (const { stage, who, from, claimed, host, gone, more } of told) {
+      const job =
+        { "another ticket": other.now, "no ticket": free, earlier: at.jobs[0]! }[who as string] ??
+        at.now;
+      const of = who === "another ticket" ? "other" : who === "earlier" ? "earlier" : "now";
+      const takesMore = more !== "no" && (who === "now" || who === "another ticket");
+      const next = takesMore ? yield* w.file() : 0;
+      const take = Effect.gen(function* () {
+        expect(yield* w.take(job, yield* w.brief(next))).toMatchObject({ _tag: "held" });
+      });
+      if (takesMore && more === "before") {
+        yield* take;
+        newest[of] = next;
+      }
+      const ticket = newest[of];
+      const isNamed = claimed || (who !== "no ticket" && who !== "another job's name");
+      const nameOf = (id: string) =>
+        !isNamed
+          ? // The app refuses it before any write, as it does a branch that is no name.
+            "a branch..with no name"
+          : claimed
+            ? "fabrikalfa/99-" + id.slice(0, 8)
+            : `fabrikalfa/${ticket}-${id.slice(0, 8)}`;
+      const writer = yield* w.writer(nameOf, args === undefined ? {} : { args });
+      const { branch } = writer;
+      if (claimed) yield* writer.claims(branch);
+      const ask = w.ask(
+        writer,
+        job[senders[from]!].id,
+        who === "another job's name" ? other.now.owner.id : job.owner.id,
+      );
+      const far = isNamed ? stages.indexOf(stage) : Math.min(stages.indexOf(stage), 2);
+      if (far === 0) yield* ask.held;
+      else yield* ask.accepted;
+      if (takesMore && more === "after") {
+        yield* take;
+        newest[of] = next;
+      }
+      if (far === 2) yield* ask.turnedAway;
+      if (far > 2) yield* ask.asked;
+      if (far > 3 && stage !== "refused") {
+        const commit = yield* w.commit(branch);
+        yield* ask.settled(commit);
+        if (far > 4) {
+          const { number } = yield* w.open(branch);
+          yield* ask.opened(number);
+          if (stage === "pushed") yield* ask.pushed(number, commit);
+        }
+      } else if (isNamed && host !== "nothing") {
+        yield* w.commit(branch);
+        if (host === "change") yield* w.open(branch);
+      }
+      if (stage === "refused" && isNamed) yield* ask.refused;
+      if (gone) {
+        yield* w.endings.closing(writer);
+        yield* w.endings.released(writer);
+      }
+    }
+    return yield* w.looks(at.ticket, at.asker);
+  }).pipe(local);
+
+// N2 of https://github.com/kamp-us/tea-fabrika/issues/3833. Plants: need both words in what a writer was started with; name the branch anew over a
+// claim; name it after the ticket that its job holds now; pass over a request that has no saved row yet.
+it.effect.prop(
+  "N2 property: a look says the same of writers that were told nothing as of the same writers told the names the app gives, at every stage of their requests",
+  {
+    told: Arbitrary.array(Arbitrary.schema(Unnamed), { minLength: 1, maxLength: 3 }),
+    args: Arbitrary.schema(
+      Schema.Literals(["no arguments", "none saved", "a target", "a repository"]),
+    ),
+  },
+  ({ told, args }) =>
+    Effect.gen(function* () {
+      const saved = {
+        "no arguments": {},
+        "none saved": null,
+        "a target": { target: "main" },
+        "a repository": { repository },
+      }[args];
+      expect(yield* played(told, saved)).toEqual(yield* played(told));
+    }),
+  depth(60, 400),
+);
+
+// Plant: turn a request whose message is not there into one with no branch.
+it.effect(
+  "N2 scenario: a request of an unnamed writer that did not write yet is waited for, one turned away shows the branch that is there, and one whose message cannot be found is a wait",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w);
+      const nameOf = (id: string) => `fabrikalfa/${at.ticket}-${id.slice(0, 8)}`;
+      const writer = yield* w.writer(nameOf, { args: {} });
+      const request = w.ask(writer, at.now.deep.id, at.now.owner.id);
+      yield* request.accepted;
+      const coming: Look = { _tag: "waiting", why: [{ _tag: "publishing", writer: writer.name }] };
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual(coming);
+      yield* request.turnedAway;
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual({ _tag: "absent" });
+      const commit = yield* w.commit(writer.branch);
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual({
+        _tag: "waiting",
+        why: [{ _tag: "branch", branch: writer.branch }],
+      });
+      const { number } = yield* w.open(writer.branch);
+      const open: Look = { _tag: "open", change: number, patchSet: 1, commit, others: [] };
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual(open);
+      // The message is saved with the send, so a send without one is a record that does not read.
+      const lost = w.ask(yield* w.writer(nameOf, { args: {} }), at.now.deep.id, at.now.owner.id);
+      yield* lost.sent;
+      expect(yield* w.looks(at.ticket, at.asker)).toEqual({
+        _tag: "waiting",
+        why: [{ _tag: "records" }],
+      });
+    }).pipe(local),
 );

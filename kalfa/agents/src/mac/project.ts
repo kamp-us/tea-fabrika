@@ -84,15 +84,18 @@ export const access = Effect.fnUntraced(function* (mayUse: MayUse) {
   const registry = yield* Process;
   const shared = yield* Ledger;
   return Effect.fnUntraced(
-    function* (origin: Origin, { origin: known, senders, owner, payer }: People) {
+    /** Without people it says only whose agent this is and whether it is still here. */
+    function* (origin: Origin, people?: People) {
       const { work, start, caller } = origin;
       if (
         !Schema.is(Work)(work) ||
-        !Schema.is(Work)(known.work) ||
-        !same(work, known.work) ||
-        start !== known.start ||
-        caller !== known.caller ||
-        senders.at(-1)?.actsFor !== work.starter
+        (people &&
+          (!Schema.is(Work)(people.origin.work) ||
+            !same(work, people.origin.work) ||
+            start !== people.origin.start ||
+            caller !== people.origin.caller ||
+            // The first of them asked for it, as everywhere in a project.
+            people.senders[0]?.actsFor !== work.starter))
       )
         return yield* deny();
       const { request, started } = yield* original(work.agent).pipe(
@@ -105,8 +108,7 @@ export const access = Effect.fnUntraced(function* (mayUse: MayUse) {
         (Option.isSome(live) && (live.value.program !== "agent" || live.value.id !== start)) ||
         started.id !== start ||
         view.value.id !== request.project ||
-        request.human !== owner ||
-        owner !== payer
+        (people && (request.human !== people.owner || people.owner !== people.payer))
       )
         return yield* deny();
       const project = view.value;
@@ -118,6 +120,7 @@ export const access = Effect.fnUntraced(function* (mayUse: MayUse) {
         )
       )
         return yield* deny();
+      const senders = people?.senders ?? [];
       for (const sender of senders) {
         const current =
           sender.key !== undefined
@@ -126,7 +129,7 @@ export const access = Effect.fnUntraced(function* (mayUse: MayUse) {
         if (!current || !Option.contains(current, sender) || !(yield* mayUse(sender, origin)))
           return yield* deny();
       }
-      const { harness } = request;
+      const { harness, human: owner } = request;
       return { project: project.id, owner, senders, harness, up: Option.isSome(live) };
     },
     Effect.catchTags({
@@ -143,7 +146,8 @@ export const projectSide = Effect.fnUntraced(function* ({
   current,
   mayUse,
 }: {
-  readonly current: (ask: Ask) => Asked<People>;
+  /** Asked only for a request that has its name, since nothing is saved before that. */
+  readonly current: (ask: Ask & { readonly reference: string }) => Asked<People>;
   readonly mayUse: MayUse;
 }) {
   const may = yield* access(mayUse);
@@ -180,7 +184,11 @@ export const projectSide = Effect.fnUntraced(function* ({
   );
   const side: Omit<ProjectSide, "refuse"> = {
     allowed: Effect.fnUntraced(function* (ask: Ask) {
-      return yield* may(ask.origin, yield* current(ask));
+      const { reference } = ask;
+      if (reference !== null) return yield* may(ask.origin, yield* current({ ...ask, reference }));
+      // Nobody is saved behind it yet. The one thing to do with this answer is to keep the prompt.
+      if (ask.action !== "accept") return yield* deny();
+      return yield* may(ask.origin);
     }, Effect.withTracerEnabled(false)),
     summoned,
   };
