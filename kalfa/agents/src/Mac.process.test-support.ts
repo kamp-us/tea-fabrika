@@ -437,6 +437,6 @@ if (import.meta.main) {
   const exit = await Effect.runPromiseExit(
     main.pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
-  if (Exit.isFailure(exit)) console.error(Cause.pretty(exit.cause));
+  if (Exit.isFailure(exit)) console.error("the process ends on: " + Cause.pretty(exit.cause));
   process.exit(Exit.isSuccess(exit) ? 0 : 1);
 }

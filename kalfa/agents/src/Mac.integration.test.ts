@@ -4,7 +4,8 @@
 // The two-job law ends the project's process in the middle of a turn. On Linux it kills it. Elsewhere, or with
 // `KALFA_STOP=normal`, it asks it to stop, and `KALFA_STOP=kill` kills it there too. Its output says which one ran.
 // With `KALFA_KEEP=1` that law prints the folder of its jobs and leaves it and their containers. With
-// `KALFA_KEEP=<that folder>` it goes on with them, as after a restart of the computer, and then removes them.
+// `KALFA_KEEP=<that folder>` it goes on with them, as after a restart of the computer, and removes them once it passed. If
+// it fails, it leaves them all and says where they are.
 import { execFile, spawn } from "node:child_process";
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -569,11 +570,18 @@ law(
         const homes = yield* named(dir, sessions);
         // Said at once, so a run that fails on the way says where its homes are.
         if (keep === "1") console.log("KALFA_KEEP: the jobs are kept in " + dir);
-        if (keep !== "1")
-          yield* Effect.addFinalizer(() =>
+        else
+          yield* Effect.addFinalizer((exit) =>
             Effect.gen(function* () {
+              if (going && Exit.isFailure(exit)) {
+                const names = homes.map(({ name }) => name).join(" ");
+                console.log(`KALFA_KEEP: it failed. The jobs are still in ${dir}, and in ${names}`);
+                return;
+              }
               yield* Effect.orDie(remove(homes));
               yield* Effect.promise(() => rm(dir, { recursive: true }));
+              if (going)
+                console.log(`KALFA_KEEP: went on with the jobs in ${dir} and removed them`);
             }),
           );
         const seenFile = join(dir, "conversations.json");
@@ -589,7 +597,6 @@ law(
               conversations: before[session.job + session.role],
             });
           yield* now.stop;
-          console.log("KALFA_KEEP: went on with the jobs in " + dir + " and removed them");
           return;
         }
         const first = yield* program(dir);
