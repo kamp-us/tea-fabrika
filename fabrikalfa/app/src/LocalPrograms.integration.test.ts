@@ -8,6 +8,7 @@ import { Read } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import * as reader from "@kalfa/fabrika/work/read_change_request";
 import { CommitId } from "@kalfa/git/CommitId";
 import { ChangeHosts } from "@kalfa/os";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -78,7 +79,14 @@ it.live(
         expect(asked.built).toMatchObject({ name: "passed", data: { commit } });
         expect(asked.shown).toMatchObject({ look: { _tag: "queued", commit } });
         expect(asked.ports).toEqual(
-          [ci.Check, ci.Observe, changerequest.Publish, changerequest.Outcome, deliver.Follow]
+          [
+            ci.Check,
+            ci.Observe,
+            changerequest.Publish,
+            changerequest.Outcome,
+            deliver.Follow,
+            reader.Follow,
+          ]
             .map(({ key }) => key)
             .toSorted(),
         );

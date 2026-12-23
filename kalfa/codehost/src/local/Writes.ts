@@ -10,6 +10,9 @@
  * (`WriteMayHaveApplied`). The local host has no rule of its own that refuses a write, so `HostRefused` means a repository it does not
  * hold (`missing`), a source in another repository, a file or commit too large, or stored data it cannot read (`denied`).
  *
+ * A review is added once for one request, which is saved with it in one transaction and never taken away, so a retry after a lost reply
+ * succeeds and brings nothing back, whatever became of the review or the change request since.
+ *
  * An open makes patch set 1 in Git first and saves the change request second. There is no change request until it is saved, so an open cut
  * off between the two leaves only a ref that no change request names, and one cut off after leaves a change request that reads.
  */
@@ -17,7 +20,7 @@ import * as Commit from "@kalfa/git/Commit";
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
-import { Clock, Effect, Option, Redacted, Result, Schema } from "effect";
+import { Clock, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -39,7 +42,7 @@ import type { RefRule } from "../RefRule.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Review from "../Review.ts";
 import { catchUp, headOf, recordFirst } from "./PatchSets.ts";
-import { isLive, type Row, type Store } from "./Store.ts";
+import { isLive, type ReviewRequestRow, type Row, type Store } from "./Store.ts";
 
 type Git = Repository["Service"];
 
@@ -75,6 +78,19 @@ export const repositoryOf = (held: Held, repository: RepositoryPath) =>
   Effect.fromOption(Option.fromNullishOr(held.repositories.get(repository))).pipe(
     Effect.mapError(() => new HostRefused({ reason: "missing" })),
   );
+
+/**
+ * Whether two reviews say the same of a commit: one answer by one account. The account's name is only shown, so a rename changes nothing, but
+ * its kind counts: a rule that needs a person's yes does not take one from an account whose kind the host did not know.
+ */
+const saysSame = (one: Review.Review, two: Review.Review): boolean =>
+  Equal.equals(one, two) && one.reviewer.kind === two.reviewer.kind;
+
+/** What a saved request answers one more ask under it: done, when it asks the same again. Another ask is a caller's mistake. */
+const replay = (saved: ReviewRequestRow, ask: ReviewRequestRow) =>
+  Equal.equals(saved.change, ask.change) && saysSame(saved.review, ask.review)
+    ? Result.void
+    : Result.fail(new HostRefused({ reason: "denied" }));
 
 /** The writes of a local host. */
 export const writes = (held: Held) => {
@@ -272,8 +288,17 @@ export const writes = (held: Held) => {
   const addReview = Effect.fnUntraced(function* (
     id: ChangeRequest.ChangeRequestId,
     review: Review.Review,
+    request: string,
   ) {
     const git = yield* repositoryOf(held, id.repository);
+    const ask = { request, change: id, review };
+    const saved = yield* held.store.reviewRequest(request).pipe(Effect.mapError(denied));
+
+    // Before the change request is looked at: it may have ended since, and the retry of a saved review still succeeds.
+    if (Option.isSome(saved)) {
+      return yield* Effect.fromResult(replay(saved.value, ask));
+    }
+
     const row = yield* liveChange(id);
     const { sets } = yield* catchUp(git, row).pipe(Effect.mapError(denied));
 
@@ -282,7 +307,34 @@ export const writes = (held: Held) => {
       return yield* new HostRefused({ reason: "missing" });
     }
 
-    yield* held.store.addReview(id, review).pipe(Effect.mapError(denied));
+    const added = yield* held.store
+      .atomically((rows): Result.Result<void, HostRefused | ChangeRequestEnded> => {
+        // Both looks again: another process may have saved this request, or ended the change request, since.
+        const first = rows.reviewRequest(request);
+
+        if (Option.isSome(first)) {
+          return replay(first.value, ask);
+        }
+
+        if (!Option.exists(rows.change(id), isLive)) {
+          return Result.fail(new ChangeRequestEnded({ id }));
+        }
+
+        const newest = rows
+          .reviews(id)
+          .findLast((each) => each.review.reviewer.id === review.reviewer.id);
+
+        if (newest === undefined || !saysSame(newest.review, review)) {
+          rows.addReview(id, review);
+        }
+
+        rows.addReviewRequest(ask);
+
+        return Result.void;
+      })
+      .pipe(Effect.mapError(denied));
+
+    return yield* Effect.fromResult(added);
   });
 
   const dismiss = Effect.fnUntraced(function* (

@@ -498,7 +498,9 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   stays [reserved for kalfa's root program](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175).
 - An actor name lives in a flow or at the top. A room scopes no actor names. Direct sends and edges look first among the
   flow's own steps, then at the top
-  ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+  ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)). Between the two comes the
+  asker's own agent, so `@scout` means the `scout` you summoned, for you alone
+  ([4191](https://github.com/kamp-us/tea-fabrika/issues/4191#issuecomment-7945381599)).
 - You send directly to a name in the place where it was given. A name started at a room's prompt takes inputs from
   whoever holds `use` on that room. Only the owning script can address its private steps by name, even when it
   [supplies one to a child](#actor-requirements). A full name such as `t7/builder` is

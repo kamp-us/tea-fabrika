@@ -53,7 +53,7 @@ import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
-import type { StartupHost } from "./Start.ts";
+import { AgentClaim, type StartupHost } from "./Start.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
 
@@ -678,7 +678,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
             // Only an installed program starts, and the installer gave each of those what it needs.
             processes
               .startChild(child, call)
-              .pipe(ProcessLedger.callWith(Context.add(running, Process, processes))),
+              .pipe(
+                Effect.provideService(AgentClaim, ProcessLedger.streamOf(child.name)),
+                ProcessLedger.callWith(Context.add(running, Process, processes)),
+              ),
         }),
       ),
     });
