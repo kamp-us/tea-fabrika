@@ -1,3 +1,4 @@
+import { renameSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { Agents } from "@kalfa/agents";
@@ -316,6 +317,15 @@ export const prepare = Effect.fnUntraced(function* (
     version,
   };
 });
+
+/**
+ * Writes a file that a law in another process waits for. The rename puts it there whole, so the law never reads an empty or half written one,
+ * and never kills its writer in between.
+ */
+export const put = (path: string, text: string) => {
+  writeFileSync(path + ".part", text);
+  renameSync(path + ".part", path);
+};
 
 export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
 export const start = Effect.fnUntraced(function* (
