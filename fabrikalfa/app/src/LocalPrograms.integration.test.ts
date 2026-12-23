@@ -8,6 +8,7 @@ import { Read } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import * as review from "@kalfa/fabrika/review";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
 import { CommitId } from "@kalfa/git/CommitId";
 import { ChangeHosts } from "@kalfa/os";
@@ -62,7 +63,7 @@ const whole = Effect.gen(function* () {
   return { ...s, queue, project, wrote, seen, checks, go: () => writeFileSync(file("go"), "") };
 });
 
-// Plant: install `deliver` without the rows that let it queue.
+// Plants: install `deliver` without the rows that let it queue; install `review` for a project without a reviewer.
 it.live(
   "AC5: a pushed change is built, queued and merged with the project killed after it was queued, and its delivery is told once",
   () =>
@@ -78,19 +79,20 @@ it.live(
         const asked = yield* seen("green");
         expect(asked.built).toMatchObject({ name: "passed", data: { commit } });
         expect(asked.shown).toMatchObject({ look: { _tag: "queued", commit } });
-        expect(asked.ports).toEqual(
-          [
-            ci.Check,
-            ci.Observe,
-            changerequest.Publish,
-            changerequest.Outcome,
-            changerequest.Outside,
-            deliver.Follow,
-            reader.Follow,
-          ]
-            .map(({ key }) => key)
-            .toSorted(),
-        );
+        const four = [
+          ci.Check,
+          ci.Observe,
+          changerequest.Publish,
+          changerequest.Outcome,
+          changerequest.Outside,
+          deliver.Follow,
+          reader.Follow,
+        ].map(({ key }) => key);
+        expect(asked.ports).toEqual([...four, review.Review.key].toSorted());
+        const names = ["changerequest", "ci", "deliver", "work/read_change_request"];
+        const programs = names.map((name) => "/packs/fabrika/" + name);
+        const reviewed = [...programs, "/packs/fabrika/review"].toSorted();
+        expect(asked).toMatchObject({ programs: reviewed, versions: reviewed });
         yield* asking.kill({ killSignal: "SIGKILL" });
         expect(bare("rev-parse", "main")).toBe(base);
 
@@ -103,6 +105,8 @@ it.live(
         expect(bare("rev-list", "--parents", "-1", "main")).toBe([merged, base, commit].join(" "));
         yield* project("back");
         const told = yield* seen("back");
+        // It came back without a reviewer, and the four others are as before.
+        expect(told).toMatchObject({ ports: four.toSorted(), programs, versions: programs });
         expect(told.events).toMatchObject([
           { _tag: "event", name: "landed", data: { commit: merged } },
         ]);

@@ -323,6 +323,93 @@ it.each([
   },
 );
 
+const commit = Schema.Struct({ commit: Schema.String });
+const go = { go: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) };
+const plain = (name: string, inputs: Partial<typeof go>, events: number) =>
+  pick(
+    Program.make(name, {
+      args: {},
+      inputs,
+      events: record(events, "a", () => commit),
+      outputs: {},
+      startup: { actions: [] },
+      needs: [],
+    }),
+  );
+const quiet = plain("quiet", go, 0);
+const worker = plain("worker", go, 1);
+const using = (name: string, programs: readonly Choice[], body: readonly string[]) => ({
+  name,
+  source: [`from . use ${programs.map((p) => p.declaration.name).join(", ")}`, ...body].join("\n"),
+  handle: { path: "/sample/" + name, revision: "v1" },
+  programs: new Map(programs.map((p) => [p.declaration.name, p])),
+  actors: new Map(),
+});
+const inputsTo = (count: number, step: string) =>
+  each(count, (i) => `${i ? "       " : "inputs "}g${i} ${step}.go`);
+it.each<[string, number, (beside: number, inputs: number) => ScriptFile]>([
+  [
+    "events",
+    300,
+    (events, inputs) =>
+      using(
+        "top",
+        [quiet, plain("talks", {}, events)],
+        [
+          ...inputsTo(inputs, "s"),
+          "quiet as s",
+          "talks as t",
+          ...each(events, (i) => `@t: a${i} -> x${i}`),
+        ],
+      ),
+  ],
+  [
+    "called scripts that can end before it",
+    100,
+    (children, inputs) => {
+      const last = using("last", [worker], ["outputs z { commit }", "worker as w", "@w: a0 -> z!"]);
+      const kid = using(
+        "kid",
+        [worker, called(success(inspectWithin(last, allWork())))],
+        [
+          "inputs go w.go",
+          "worker as w",
+          "@w: a0 -> x max 3 then -> y",
+          ...each(children, (i) => `last as c${i}\n@c${i}: z -> x`),
+        ],
+      );
+      return using(
+        "top",
+        [quiet, called(success(inspectWithin(kid, allWork())))],
+        [
+          ...inputsTo(inputs, "k"),
+          "quiet as s",
+          "kid as k",
+          "@k: x -> @s.go { notes: commit }",
+          "@k: y -> y",
+        ],
+      );
+    },
+  ],
+])("one more public input takes the same work, however many %s there are", (_, many, make) => {
+  const more = (beside: number) => {
+    const spent = (inputs: number) => {
+      const file = make(beside, inputs);
+      const work = allWork();
+      const { result, real } = measured(() => inspectWithin(file, work));
+      success(result);
+      return { real, counted: allWork().left - work.left };
+    };
+    // What a first check does once only is no part of it.
+    spent(100);
+    const [few, all] = [spent(100), spent(600)];
+    return { real: all.real - few.real, counted: all.counted - few.counted };
+  };
+  const [little, much] = [more(1), more(many)];
+  expect(much.counted).toBe(little.counted);
+  expect(much.real).toBeLessThan(1.05 * little.real);
+});
+
 it("one long value given to many steps of a start draws on the work, however few steps name it", () => {
   const file = script(
     "many",

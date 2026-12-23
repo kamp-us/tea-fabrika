@@ -1,0 +1,21 @@
+// A project can spend one more check on the commit delivery actually landed.
+from /packs/fabrika use land, ci
+
+args    --ticket land.ticket
+        --planner land.planner
+        --builder land.builder
+        --reviewer land.reviewer
+inputs  answer job.answer
+        repair job.fix
+outputs done { commit }
+        stopped {}
+
+land --ticket $ticket --planner $planner --builder $builder --reviewer $reviewer as job
+ci as after
+
+@job: done        -> @after.check
+@job: stopped     -> stopped!
+@after: passed    -> done!
+@after: failed    -> stopped!
+@after: canceled  -> stopped!
+@after: unchecked -> stopped!
