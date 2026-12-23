@@ -56,6 +56,7 @@ import { passkeyCommand, passkeyLines, trustCommand } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { restartCommand, restartLines } from "./MiniRestart.ts";
 import { bin, setUp } from "./node.ts";
+import { knownName } from "./Pause.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import { up as connect } from "./ProjectConnection.ts";
@@ -169,7 +170,13 @@ const serve = Effect.fnUntraced(function* (
   for (const { what, process: name, room, program, version, id } of unreadable) {
     const why = { status: "waiting", reason: words.unreadable[what] };
     if (what === "job" || room === undefined)
-      yield* say("program", { name, program, ...(version ? { version } : {}), id, ...why });
+      yield* say("program", {
+        name: knownName(name, program.split("/").at(-1)),
+        program,
+        ...(version ? { version } : {}),
+        id,
+        ...why,
+      });
     else {
       const path = yield* roomPath(ledger, computer.project, room).pipe(Effect.mapError(storage));
       yield* say("room", { path, ...why });

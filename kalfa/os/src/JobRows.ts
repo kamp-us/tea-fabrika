@@ -9,6 +9,7 @@ import { gapRow, logBroken, tellStep, type Told } from "./ExportRows.ts";
 import { followWhole, type Picture } from "./Follow.ts";
 import { capture, permits, Revoked } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
+import { knownName } from "./Pause.ts";
 import type { Read } from "./Read.ts";
 import { launchOf } from "./RoomExport.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
@@ -269,11 +270,10 @@ export function jobRows(
           // Lost access says nothing. The rows only stop.
           if (reply.reason !== "history" || !end) continue;
           // The saved name, or the program's for a job with none. The follow's own label is gone with its picture.
-          label = name.startsWith("steps/")
-            ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
-            : name.startsWith("unnamed/")
-              ? ((yield* launchedAs(step, read))?.program ?? name)
-              : name;
+          label = knownName(
+            name,
+            name.startsWith("unnamed/") ? (yield* launchedAs(step, read))?.program : undefined,
+          );
           lines.push({
             source: target,
             occurrence: "missing",

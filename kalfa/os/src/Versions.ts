@@ -301,8 +301,8 @@ export function installation(
         // choice. The child might not have a registration of its own yet.
         if (process.startsWith("rooms/") && start.role === "flow") {
           const inbox = InboxLedger.streamOf(process);
-          const messages = yield* Stream.runCollect(ledger.read(inbox, Revision.make(0)));
           mail.add(id);
+          const messages = yield* Stream.runCollect(ledger.read(inbox, Revision.make(0)));
           for (const row of messages) {
             if (row.type !== "addressed") continue;
             const { to, send, message } = Schema.decodeUnknownSync(
@@ -310,9 +310,12 @@ export function installation(
               strict,
             )(row.body);
             if (to.id !== id) continue;
-            const decided = yield* ledger.transaction((tx) =>
-              Option.isSome(tx.get("os/steps", keyOf(send))),
-            );
+            const decided = yield* ledger
+              .transaction((tx) => Option.isSome(tx.get("os/steps", keyOf(send))))
+              .pipe(
+                // The message reads. What the room saved about it does not.
+                Effect.tapErrorTag("BadRow", () => Effect.sync(() => mail.delete(id))),
+              );
             if (decided) continue;
             const input = Schema.decodeUnknownSync(Input, strict)(message);
             if (Input.guards.edge(input)) continue;
@@ -353,7 +356,8 @@ export function installation(
         for (const { fact } of selections.values()) changed.add(fact.process);
         if (!start || life.stopping || foreign?.has(start.id)) continue;
         yield* look(start).pipe(
-          // Only this job reads this record, so only this job waits.
+          // Only this job reads this record, so only this job waits. Storage that failed is no fault of the record.
+          Effect.catchTag("BadRow", (row) => Effect.die(row)),
           Effect.catchDefect(() =>
             Effect.sync(() => {
               lost.add(start.id);
