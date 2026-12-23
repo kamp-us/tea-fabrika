@@ -212,6 +212,8 @@ nothing about Apple's tool. On a Mac, run the same files with the real one:
 KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.config.ts
 ```
 
+Another package's tests build the image through `@kalfa/container/test/image`, each under a name of its own.
+
 - **What ran on a Mac:** `Containers.integration.test.ts`. 12 laws pass there and 1 is skipped, whose title says that it
   is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, passed there with a limit of 512
   programs, but for one case that has changed since. The laws of the limit itself have not run there yet.

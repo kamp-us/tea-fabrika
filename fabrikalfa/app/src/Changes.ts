@@ -3,6 +3,7 @@ import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Ref from "@kalfa/git/Ref";
 import { EntryId } from "@kalfa/ledger";
 import {
+  AcceptedEdits,
   answering,
   BranchHosts,
   type BranchSettings,
@@ -26,16 +27,6 @@ const isSame = Schema.toEquivalence(Message);
 const isSent = (saved: Schema.Json, message: Input["message"]) =>
   Option.exists(readSent(saved), (sent) => isSame(sent, message));
 
-/** A `propose` with nothing left out. It reads the saved request alone, so every try asks the host for the same change. */
-const wholeOf = (
-  data: Extract<Input["message"], { _tag: "propose" }>["data"],
-  { branch }: Input["args"],
-) => {
-  const lines = data.commits[0]?.message.split(/[\r\n]+/u) ?? [];
-  const title = lines.map((line) => line.trim()).find((line) => line !== "") ?? branch;
-  return { title, description: "", ...data };
-};
-
 interface Options {
   /** The one repository whose changes this app publishes. */
   readonly repository: RepositoryPath.RepositoryPath;
@@ -51,7 +42,8 @@ const refused = (why: changerequest.Why): changerequest.Answer => ({
   head: null,
 });
 
-/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. The hosts it takes must outlive each runner opened on it. */
+/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. The hosts it takes, and the
+ * `AcceptedEdits` that says which edit a sender may name, must outlive each runner opened on it. */
 export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   { repository, relationships, poll }: Options,
@@ -64,6 +56,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
   // Taken now, as `installDelivery` does, so that whoever opens the runner need not hold them.
   const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
     Context.add(ChangeHosts, yield* ChangeHosts),
+    Context.add(AcceptedEdits, yield* AcceptedEdits),
   );
   const services = Effect.fnUntraced(function* (host: PublishingHost) {
     const scope = yield* Effect.scope;
@@ -88,7 +81,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       const { target } = args;
       const ask =
         message._tag === "propose"
-          ? { _tag: "propose", target, ...wholeOf(message.data, args) }
+          ? { _tag: "propose", target, description: "", ...message.data }
           : { _tag: "push", target, change, ...message.data };
       return yield* host.publish(request, binding, ask).pipe(
         Effect.provideContext(hosts),

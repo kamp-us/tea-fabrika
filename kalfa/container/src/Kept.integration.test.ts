@@ -11,11 +11,12 @@ import { Duration, Effect, Exit, Schema, type Scope } from "effect";
 import * as Arbitrary from "effect/Arbitrary";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { able, image, tool } from "./Image.test-support.ts";
+import { able, build, tool } from "./Image.test-support.ts";
 import { type Containers, type Guest, Job, type JobState, make, Spec } from "./index.ts";
 import { Told } from "./Kept.test-support.ts";
 
 const exec = promisify(execFile);
+const image = await build("kalfa-container-kept-test:1");
 const law = it.live.runIf(able);
 /** A law of few containers, so these run beside each other, at the end of the file. */
 const quick = (name: string, body: () => Effect.Effect<void, unknown>) =>

@@ -1,5 +1,5 @@
 import { type Sender } from "@kalfa/identity";
-import { EntryId, Ledger, Revision, type Transaction } from "@kalfa/ledger";
+import { type Entry, EntryId, Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Result, Schema, Stream } from "effect";
@@ -21,6 +21,33 @@ export const wrap = (ledger: Ledger["Service"], change: (tx: Transaction) => Tra
     ...ledger,
     transaction: (step) => ledger.transaction((tx) => step(change(tx))),
   });
+/** Whoever asks for the work of a start file's program: the project itself, and no person. */
+export const byFile = (project: string): Program.Metadata => ({
+  identity: { _tag: "project", project, program: "root" },
+  writer: { _tag: "runner" },
+});
+const TimerStep = Schema.Struct({
+  _tag: Schema.Literal("step"),
+  id: Schema.String.check(Schema.isStartingWith("timer:")),
+  states: Schema.JsonObject,
+  source: Schema.Json,
+});
+/**
+ * A saved row in which the steps that a process's timers woke name another asker: `nobody`, as an older build saved them, or somebody whom no
+ * program of this test's host can ask as. `asker` keeps the saved one where it answers undefined.
+ */
+export const reasked = (
+  row: Entry,
+  asker: (step: typeof TimerStep.Type) => Program.Metadata | "nobody" | undefined,
+): Entry => ({
+  ...row,
+  body: JSON.parse(JSON.stringify(row.body), (_key, value) => {
+    const other = Schema.is(TimerStep)(value) ? asker(value) : undefined;
+    if (other === undefined) return value;
+    const { source: _source, ...rest } = value;
+    return other === "nobody" ? rest : { ...rest, source: other };
+  }),
+});
 
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },

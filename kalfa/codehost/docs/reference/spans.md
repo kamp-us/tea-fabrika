@@ -2,7 +2,8 @@
 
 Each call has one span. The attributes follow OpenTelemetry's version control names where they exist (`vcs.*`) and
 `kalfa.codehost.*` where they do not. No title, description, account name, file path, message, comment text, check name,
-label, milestone title, file content or secret is ever an attribute. Nor is a comment read's text, author name or link.
+check summary, label, milestone title, file content or secret is ever an attribute. Nor is a comment read's text, author
+name or link.
 
 ## `codehost.get`
 

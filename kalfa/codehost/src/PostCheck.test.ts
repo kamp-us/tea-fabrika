@@ -6,7 +6,7 @@ import { changeId, SEED, traced } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import { HostUnavailable } from "./Errors.ts";
 import { type Ask, writerOf } from "./internal/write.ts";
-import { postCheckScene, row } from "./PostCheck.test-support.ts";
+import { noted, postCheckScene } from "./PostCheck.test-support.ts";
 import * as Write from "./Write.ts";
 
 it.effect.prop(
@@ -16,21 +16,25 @@ it.effect.prop(
     Effect.gen(function* () {
       expect(Check.postCheck).toBeTypeOf("function");
       expect(Write.Write.postCheck).toBeTypeOf("function");
-      const original = row(name, state);
+      const original = noted(name, state, `notes on ${marker}`);
       const input = { ...original };
       const raw = Write.Write.postCheck(repository, head, input);
       const program = Check.postCheck(repository, head, input);
       const changed = state === "Failed" ? "Passed" : "Failed";
       expect(Reflect.set(input, "name", `${name}/changed`)).toBe(true);
       expect(Reflect.set(input, "state", changed)).toBe(true);
+      expect(Reflect.set(input, "summary", `${marker} changed`)).toBe(true);
       const calls: Array<Ask<"postCheck">> = [];
       const writes: Array<Write.Write<"postCheck">> = [];
-      const answer = new Check.Check(row(Check.CheckName.make(`${name}/answer`), changed));
+      const answer = new Check.Check(
+        noted(Check.CheckName.make(`${name}/answer`), changed, `answer to ${marker}`),
+      );
       const failure = new HostUnavailable({});
       const writer = writerOf("postCheck", (ask) => {
         calls.push(ask);
         expect(Reflect.set(ask, "repository", "changed/repository")).toBe(false);
         expect(Reflect.set(ask.post, "state", changed)).toBe(false);
+        expect(Reflect.set(ask.post, "summary", "changed")).toBe(false);
         return calls.length <= 2 ? Effect.succeed(answer) : Effect.fail(failure);
       });
       const recording: CodeHost.PostCheckWriter["Service"] = {
@@ -98,6 +102,8 @@ it.effect.prop(
         [repository, `z${head.slice(1)}`, original],
         [repository, head, { ...original, name: invalidName }],
         [repository, head, { ...original, state: `${state}-${marker}` }],
+        [repository, head, { ...original, summary: "" }],
+        [repository, head, { ...original, summary: invalidName }],
       ]) {
         expect(() => Reflect.apply(Write.Write.postCheck, undefined, args)).toThrow();
         expect(() => Reflect.apply(Check.postCheck, undefined, args)).toThrow();
