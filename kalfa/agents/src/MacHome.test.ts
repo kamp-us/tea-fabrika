@@ -635,8 +635,9 @@ for (const at of ["fill", "the sign-in"] as const)
     few,
   );
 
+const mark = (reason: Refused["reason"]) => (reason === "failed" ? { rebuild: true as const } : {});
 const refused = (reason: Refused["reason"]) =>
-  Effect.fail(new Refused({ reason, detail: "private-detail" }));
+  Effect.fail(new Refused({ reason, detail: "private-detail", ...mark(reason) }));
 const fault = Effect.die(new Error("our own fault"));
 /** Each way a first opening can fail before its harness runs. `told` is what the person hears. */
 const failures: ReadonlyArray<{
@@ -783,7 +784,9 @@ for (const by of ["a reopen", "a change of the settings"] as const)
             const said = f.errors
               .flatMap((cause) => cause.reasons)
               .map((one) => (one._tag === "Die" ? one.defect : one._tag === "Fail" && one.error));
-            expect(said.filter(Schema.is(Refused)), what).toMatchObject([{ reason, detail }]);
+            expect(said.filter(Schema.is(Refused)), what).toMatchObject([
+              { reason, detail, ...mark(reason) },
+            ]);
             const shown = inspect(
               [answer, f.replies, f.inbox, yield* all(f.local), yield* all(f.book)],
               { depth: null, maxArrayLength: null, maxStringLength: null },
