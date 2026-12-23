@@ -543,10 +543,27 @@ it.prop(
 );
 
 it.prop(
-  "D9 an actor's name fits only as a record that holds a non-empty name, and is shown as ActorName",
-  { name: Schema.String },
-  ({ name }) => {
-    expectTypeOf<typeof Program.ActorName.Type>().toEqualTypeOf<{ readonly name: string }>();
+  "D9 an actor's name fits only as a record that holds a non-empty name, with the whole process it means or none, and is shown as ActorName",
+  { name: Schema.String, to: Schema.Array(Schema.String).check(Schema.isMinLength(4)) },
+  ({ name, to: [process = "", id = "", computer = "", room = ""] }) => {
+    expectTypeOf<typeof Program.ActorName.Type>().toEqualTypeOf<{
+      readonly name: string;
+      readonly to?: {
+        readonly name: string;
+        readonly id: string;
+        readonly computer: string;
+        readonly room: string;
+      };
+    }>();
+    const whole = { name: "p" + process, id: "i" + id, computer: "c" + computer, room: "r" + room };
+    expect(Schema.is(Program.ActorName)({ name, to: whole })).toBe(name !== "");
+    for (const key of ["name", "id", "computer", "room"] as const) {
+      const { [key]: _, ...partial } = whole;
+      for (const to of [partial, { ...whole, [key]: "" }, { ...whole, [key]: 1 }])
+        expect(Schema.is(Program.ActorName)({ name: "scribe", to })).toBe(false);
+    }
+    for (const to of [undefined, null, "scribe", {}, []])
+      expect(Schema.is(Program.ActorName)({ name: "scribe", to })).toBe(false);
     expect(Schema.is(Program.ActorName)({ name })).toBe(name !== "");
     for (const value of [name, "scribe", "@scribe", "", {}, { name: 1 }, null, undefined])
       expect(Schema.is(Program.ActorName)(value)).toBe(false);

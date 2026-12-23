@@ -1,6 +1,6 @@
 # How to open a repository on disk
 
-`@kalfa/git/process` runs the git binary, 2.38 or newer, on a bare repository. It needs Effect's `ChildProcessSpawner`
+`@kalfa/git/process` runs the git binary, 2.39 or newer, on a bare repository. It needs Effect's `ChildProcessSpawner`
 and `FileSystem`. On Node, `@effect/platform-node`'s `NodeServices.layer` gives both:
 
 ```sh
@@ -63,11 +63,13 @@ On a repository with one branch it prints:
 Building the layer fails before any call runs:
 
 - `NoRepository { path }` when the path holds no git repository.
-- `GitTooOld { found, needs: "2.38" }` when git is older.
+- `GitTooOld { found, needs: "2.39" }` when git is older.
 - `GitUnavailable` when git cannot start, and `TimedOut` past `limits.time`.
 
-`mergeTrees` needs git 2.40. On older git it fails `GitUnavailable` with a `GitTooOld` reason, and so do `mergeCommit`,
-`rebase` and `squash` when they merge. Every other call still works.
+To ask about git before there is a repository, such as in a command that sets one up, run
+`ProcessRepository.check({ limits })`. It runs `git version` alone, answers nothing on a git that a layer opens on, and
+fails as the layer does: `GitTooOld`, `GitUnavailable` or `TimedOut`. It takes the limits `bytes`, `time` and `kill`, and
+needs only the `ChildProcessSpawner`.
 
 ## Pick the limits
 
