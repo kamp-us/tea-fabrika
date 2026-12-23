@@ -179,6 +179,9 @@ function levels(on: Machines) {
       ? lentTo(tx, reading, job.id, contract, launch.borrowed)
       : { ends: [] };
     const slots = slotsOf(contract, state.children, ends);
+    // These are the lines as the file was loaded, so a job still has its question while a program it was given is away. An answer reads from
+    // them only what the file says: who, which word, to whom, how often and the names. Never read from them what a program says: the fields
+    // of a word, whether it is a last word, or what an input does. That comes from the process that runs, below.
     const lent = contract.paths.roles.map(({ alias }) => {
       const program = ends.find(({ role }) => role === alias.text)?.program;
       const declaration = program && Program.binding(program).declaration;

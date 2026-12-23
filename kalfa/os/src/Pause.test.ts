@@ -982,6 +982,49 @@ it.effect.prop(
   depth,
 );
 
+// Plants: call every message a request; call the first message to a program a wake.
+it.effect.prop(
+  "R9 a program that another program starts gets no start message, and `sentTo` says of each later message whether it is a wake",
+  { ...draws, wakes: draws.order },
+  ({ wakes, ...draw }) =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<typeof Process.Id.Type>();
+      const heard = yield* Queue.unbounded<unknown>();
+      const Wake = Schema.TaggedStruct("@wake", {});
+      const child = Program.make("child").pipe(
+        Program.inputs(Schema.Union([Schema.Int, Wake]), (value) =>
+          Effect.asVoid(Queue.offer(heard, value)),
+        ),
+      );
+      const [name, room] = [nameOf("child"), "public"];
+      const parent = Program.make("parent").pipe(
+        Program.inputs(Schema.Int, function* () {
+          const result = yield* Process.startChild({ program: child, name, room });
+          if (result._tag === "started" && result.id) yield* Deferred.succeed(ready, result.id);
+        }),
+      );
+      const f = yield* lab(draw, [child, parent]);
+      const host = yield* f.connect([f.host]);
+      const p = yield* f.start(yield* host.open, nameOf("parent"), parent);
+      yield* host.send(p, "start-child", 1);
+      const to = { room, name, id: yield* Deferred.await(ready), computer: f.computer };
+      const kinds = Effect.gen(function* () {
+        const { sent } = yield* f.ledger.transaction((tx) =>
+          sentTo(tx, { name: "child", version: "any", program: child }),
+        );
+        return yield* Effect.forEach(sent, ({ kind }) => kind);
+      });
+      expect(yield* kinds).toEqual([]);
+      const messages = wakes ? [{ _tag: "@wake" }, 1] : [1, { _tag: "@wake" }];
+      for (const [n, message] of messages.entries()) {
+        yield* host.send(to, "message" + n, message);
+        expect(yield* Queue.take(heard)).toEqual(message);
+      }
+      expect(yield* kinds).toEqual(wakes ? ["wake", "request"] : ["request", "wake"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 /** A job whose steps wait for the law and then use a deferred tool, and the read of the messages it accepted. */
 const asking = Effect.fnUntraced(function* (draw: { id: number; word: number; order: boolean }) {
   const begun = yield* Queue.unbounded<number>();

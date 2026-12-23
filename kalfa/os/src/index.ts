@@ -171,6 +171,7 @@ export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";
 export { type AcceptedEdit, AcceptedEdits } from "./AcceptedEdits.ts";
 export { ChangeHosts, type PatchSet } from "./ChangeHosts.ts";
+export { MayCheck, mayCheck } from "./CheckRight.ts";
 export { judgeSets } from "./OutsideSets.ts";
 export { Publications } from "./Publications.ts";
 export { QueueHosts } from "./QueueHosts.ts";
