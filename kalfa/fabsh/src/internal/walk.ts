@@ -114,7 +114,7 @@ function follow(
   const turn = relay(say(prior.turn, Math.max(at, prior.turn.get(from) ?? 1)), true);
   // A reply can only come back once the whole turn has been heard.
   const said = notice ? relay(say(prior.said, at), false) : new Map(turn);
-  // An input is never counted, since no line hears one.
+  // An input is never counted: a line hears and says only events.
   if (counted.has(to)) {
     said.set(to, notice ? Math.max(1, said.get(to) ?? 0) : (said.get(to) ?? 0) + 1);
     turn.set(to, Math.max(said.get(to)!, turn.get(to) ?? 0));
