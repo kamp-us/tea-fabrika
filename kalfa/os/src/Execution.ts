@@ -134,6 +134,11 @@ export function standaloneDoors() {
   };
 }
 
+/** The mark saved on a line that a room's flow takes: the process of that flow. */
+const Taken = Schema.decodeUnknownOption(
+  Schema.Struct({ to: Schema.Struct({ id: ProcessLedger.Addressed.fields.to.fields.id }) }),
+);
+
 /** Whether the project's start file started this process. */
 export type Starts = (tx: Transaction, job: Job) => boolean;
 
@@ -172,10 +177,15 @@ export function guardFor(
       if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
       if (!door) return doors.wait();
     }
+    // A room's flow takes a line to start something there, which `use` alone does not give. A message to a process carries
+    // no such mark, and a script's own job is not the flow the mark names. A standalone host has no project's rooms.
+    const line = Option.exists(Taken(metadata.flow), ({ to }) => to.id === job.id);
     const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
       standalone && door
         ? authenticate(tx, door, computer, senders)
-        : Result.map(access(tx, computer.project, senders), ({ gate }) => gate);
+        : Result.map(access(tx, computer.project, senders), ({ gate }) =>
+            line ? { check: gate.run } : gate,
+          );
     if (Result.isFailure(current)) {
       if (current.failure.reason === "unavailable") throw current.failure;
       if (standalone) return doors.wait();
