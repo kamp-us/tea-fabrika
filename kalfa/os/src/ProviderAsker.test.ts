@@ -5,7 +5,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
-import { each, still, times } from "./ProviderCalls.test-support.ts";
+import { each, times } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 // B38. Plant: hand the step the signal's own metadata, and nobody may make the call.

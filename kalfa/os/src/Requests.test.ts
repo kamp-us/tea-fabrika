@@ -685,9 +685,9 @@ it.effect.prop(
   depth,
 );
 
-// Plant: work out the output of every step.
+// Plants: work out the output of every step; run an output with the services of whoever asks.
 it.effect.prop(
-  "W7 the list runs no output of a program without wait words nor of a job nobody asked for, and writes nothing",
+  "W7 the list runs no output of a program without wait words nor of a job nobody asked for, hands an output nothing of the asker, and writes nothing",
   reasons,
   ({ why, ...draw }) =>
     Effect.gen(function* () {
@@ -701,6 +701,7 @@ it.effect.prop(
       f.ran.length = 0;
       yield* f.inspect({ job: f.only });
       expect(new Set(f.ran)).toEqual(new Set(["alone"]));
+      expect(f.handed).toEqual([]);
       expect(yield* history(f.ledger)).toEqual(before);
     }).pipe(Effect.scoped),
   depth,

@@ -6,7 +6,17 @@ import {
   Revision,
   type Transaction,
 } from "@kalfa/ledger";
-import { Effect, Equal, Match, Option, Result, Schema, Stream } from "effect";
+import {
+  type Context,
+  Effect,
+  Equal,
+  identity,
+  Match,
+  Option,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
@@ -19,7 +29,7 @@ import { applySuccess, logged, type Input, type Model, Success } from "./machine
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
 import { type Id, type Name, refusedEnd } from "./schemas.ts";
-import { bufferContext, Event, Names, StepBuffer } from "./step.ts";
+import { bufferContext, Event, Names, runsWith, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
 import { walk } from "./walk.ts";
@@ -33,6 +43,8 @@ interface Source {
   readonly program: Any;
   /** The host holds this flow, with its steps, when its restarts run out. */
   readonly held?: boolean;
+  /** What the program is given, as its registry told `opened`. Its outputs then run with this alone, and else with the reader's services. */
+  readonly given?: Context.Context<never>;
 }
 interface Occurrence {
   readonly source: Id;
@@ -650,7 +662,10 @@ function project(
     }
     if (told && !terminal && (before === undefined || told.position < before)) events.push(told);
     // Request history needs only saved events and turns. An output projection invokes user code.
-    const shown = projection(parts, start, model?.states ?? {});
+    const { given: services } = source;
+    const shown = projection(parts, start, model?.states ?? {}).pipe(
+      services ? runsWith(services) : identity,
+    );
     const outputs = follow === "history" ? {} : yield* shown;
     const { declaration } = parts;
     const here = !terminal && over === undefined && !snapshot.settled && !snapshot.moved;

@@ -2,7 +2,7 @@ import { expect } from "@effect/vitest";
 import { EntryId, Ledger, Position, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { connect } from "./Connection.ts";
 import { at as before } from "./Follow.test-support.ts";
@@ -93,6 +93,8 @@ export const faults = [
 ] as const;
 /** What a faulty program holds, so a law can look for it where it may not be. */
 export const sentinel = "private-sentinel";
+/** A service of whoever asks for the list, which no program here declares. */
+class Asker extends Context.Service<Asker, string>()("@kalfa/os/test/Asker") {}
 const Told = Schema.Struct({ seat: Schema.Literals(seats), why: Schema.Array(Schema.String) });
 
 /**
@@ -104,8 +106,12 @@ export const waiting = Effect.fnUntraced(function* (draw: Parameters<typeof lab>
   /** Each step whose output or words ran, and each run of the output with no words. */
   const ran: (Seat | undefined)[] = [];
   const quiet: string[] = [];
+  /** What an output found of its asker's own services. */
+  const handed: string[] = [];
   /** The programs that go wrong from now on. It is no part of their saved state, so the same records can be read both ways. */
   const broken = new Map<Seat, (typeof faults)[number]>();
+  /** An output runs with what its program declares alone, so it finds the law's clock here and not in its context. */
+  const clock = yield* Clock.Clock;
   /** How long an output takes from now on. */
   const slow = new Map<Seat, Duration.Input>();
   /** The outputs that run now, the most that ever ran at once, and all that began. */
@@ -148,13 +154,14 @@ export const waiting = Effect.fnUntraced(function* (draw: Parameters<typeof lab>
             work.most = Math.max(work.most, ++work.now);
             const now = yield* Now;
             ran.push(now?.seat);
+            handed.push(...Option.toArray(yield* Effect.serviceOption(Asker)));
             const fault = now ? broken.get(now.seat) : undefined;
             if (fault === "output throws") throw new Error(sentinel);
             if (fault === "output stops") return yield* Effect.interrupt;
             if (fault === "output does not fit") return { now: { [sentinel]: 1 } as never };
             if (fault === "output never ends") return yield* Effect.never;
             const time = now && slow.get(now.seat);
-            if (time) yield* Effect.sleep(time);
+            if (time) yield* clock.sleep(Duration.fromInputUnsafe(time));
             return { now };
           }).pipe(Effect.ensuring(Effect.sync(() => work.now--))),
       }),
@@ -322,10 +329,9 @@ export const waiting = Effect.fnUntraced(function* (draw: Parameters<typeof lab>
   /** The list as this ledger holds it. */
   const listed = (source: typeof runner, query: { readonly job?: string } = {}) =>
     f.run(
-      commands(source, place, [guest], programs, f.root, undefined, undefined, executable).inspect({
-        read: pin,
-        ...query,
-      }),
+      commands(source, place, [guest], programs, f.root, undefined, undefined, executable)
+        .inspect({ read: pin, ...query })
+        .pipe(Effect.provideService(Asker, sentinel)),
     );
   const inspect = (query?: { readonly job?: string }) => listed(runner, query);
   /** The list in the moment after this step gave its last answer, before its exit was saved. */
@@ -351,6 +357,7 @@ export const waiting = Effect.fnUntraced(function* (draw: Parameters<typeof lab>
     hide,
     ran,
     quiet,
+    handed,
     broken,
     slow,
     work,

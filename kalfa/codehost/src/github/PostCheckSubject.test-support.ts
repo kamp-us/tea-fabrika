@@ -17,6 +17,7 @@ const Payload = Schema.Struct({
   head_sha: Schema.optionalKey(Schema.String),
   status: Schema.Literals(["queued", "completed"]),
   conclusion: Schema.optionalKey(Schema.Literals(["success", "failure", "neutral"])),
+  output: Schema.optionalKey(Schema.Struct({ title: Schema.String, summary: Schema.String })),
 });
 const readPayload = Schema.decodeUnknownSync(Payload);
 
@@ -29,6 +30,7 @@ type Run = {
   readonly started_at: null;
   readonly completed_at: string | null;
   readonly details_url: null;
+  readonly output: { readonly title: string | null; readonly summary: string | null };
 };
 
 type Held = {
@@ -100,6 +102,8 @@ const reply = (held: Held, request: GitHub.Request): readonly [GitHubTest.Answer
     started_at: null,
     completed_at: payload.status === "completed" ? "2024-01-01T10:00:00Z" : null,
     details_url: null,
+    // GitHub keeps what an update leaves out.
+    output: payload.output ?? previous?.output ?? { title: null, summary: null },
   };
   const broken = resultFor(held.trouble, request);
   const fault = Option.getOrUndefined(held.trouble);
@@ -131,6 +135,11 @@ const github = Layer.effect(
         ),
     }),
   ),
+);
+
+/** The text GitHub holds for each run, as it was sent. */
+export const heldOutputs = HeldChecks.use((cell) =>
+  Effect.map(Ref.get(cell), ({ runs }) => runs.map(({ run }) => run.output)),
 );
 
 const fromRun = ({ name, conclusion }: Run) =>

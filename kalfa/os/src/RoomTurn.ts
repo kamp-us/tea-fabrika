@@ -160,7 +160,8 @@ export const oldest = Effect.fnUntraced(function* (
     const reads = [...sources].flatMap((id) => {
       const { found, to } = ends.get(id) ?? {};
       if (!found || !to) return [];
-      const source = { ...found, name: to.name, id, owner: flow.id };
+      const given = room.executable.given(found.program);
+      const source = { ...found, name: to.name, id, owner: flow.id, given };
       return [{ id, read: ProcessLedger.publications(tx, source) }];
     });
     const own = [connectionsOf(flow.id), members, grants, tree, journalOf(original)];

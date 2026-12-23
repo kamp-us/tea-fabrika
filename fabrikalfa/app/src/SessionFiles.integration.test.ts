@@ -135,6 +135,7 @@ it.live(
           const files = store.host.files({ project, jobOf: host.jobOf });
           return Effect.succeed(
             Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(
+              Context.add(Tree, tree),
               Context.add(ci.Check, {
                 contract: ci.check,
                 call: ({ commit, id }) =>

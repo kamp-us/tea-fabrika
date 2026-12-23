@@ -20,6 +20,7 @@ import { Decision, evidence, failure, type SendFailed, verify } from "./Send.ts"
 import { ownSends, sendRows, type Sends } from "./SendExport.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { waitingOf } from "./Versions.ts";
 
 type Gate = RoomDoor["Service"];
 type Host = {
@@ -77,7 +78,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
     origin: { project, root },
   } = host;
   const { room, readers } = read;
-  const build = (start: ProcessLedger.Starting) => rooms?.executable(start, { waiting: true });
+  const build = rooms && waitingOf(rooms.executable);
   const seen = new Set<string>();
   for (const row of Result.getOrThrow(rows(tx, "os/steps", through.revision))) {
     const step = stepDecision(row);
@@ -145,7 +146,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
     }
     // The saved choices and the room's own version, too, are read after access is checked.
     choices();
-    if (!build(flow)) throw unavailable();
+    if (!build?.(flow)) throw unavailable();
     const first = data.sources[0] ?? data.gaps[0]!;
     const { start, point } = first;
     if (
