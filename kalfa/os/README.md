@@ -324,6 +324,36 @@ Both commands take only the files that `configure` saved: a copy that somebody c
 
 An app adds such a process in the third argument of `runCommand`, and such a cancel in the fourth, each under the word a person types. This package compares the approved files before the process opens and again before it runs, and says its lines.
 
+## Run the agents
+
+The project's agents run in a process of their own too, the agents process. Each agent session gets an Apple container for itself. The process goes on while the project is down.
+
+**The project does not hand over any prompt yet** ([4422](https://github.com/kamp-us/tea-fabrika/issues/4422)). Until it does, this process starts and waits, and no agent runs.
+
+1. Build the image on the project computer and take its digest, as [the image for Claude Code](../agents/claude/README.md#build-it) says.
+2. Add these rows to `kalfa.toml`, with the name and the digest of your image. Each row of `[agents.harnesses]` is a program an agent may run as: its name, and its command inside the image. The version is in the path, so change both rows together. A process that finds no program at that path starts, and only the agent's own turn fails.
+
+   ```toml
+   [agents]
+   image = "kalfa/claude:0.109.1@sha256:DIGEST"
+
+   [agents.harnesses]
+   claude_code = ["/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp"]
+   ```
+
+   `agents.size`, `agents.cpus` and `agents.memory` say how much of the computer one session may use. Without them it is `20G`, `2` and `2G`.
+
+3. Run `kalfa project configure` again with the new file, as above.
+4. In a terminal of its own, run `kalfa project serve agents`, and expect state `ready` with the role `agents process`. It and the project may start in either order.
+
+A line with state `waiting` says what its agents wait for, once: the project does not run or runs another version of `kalfa`, the container service is down, or the image is not there. It goes on by itself, but for another version: stop both and start them from the same one. A line that something failed holds no more than that, since the reason could hold a prompt.
+
+A second agents process for the same project is refused. So is a file that lacks a row or has a wrong one, with the name of the row.
+
+Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
+
+Every agent is started by its command alone, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
+
 ## Name the rooms and who may use them
 
 The table `[access]` names every room under `/public` and every right in it.

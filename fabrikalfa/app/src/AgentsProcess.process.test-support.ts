@@ -7,11 +7,12 @@ import { setTimeout } from "node:timers/promises";
 
 import { NodeServices } from "@effect/platform-node";
 import { HarnessFailed } from "@kalfa/agents";
-import type * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { image } from "@kalfa/agents/test/peer";
-import { type Containers, type Guest, Refused } from "@kalfa/container";
+import * as Builds from "@kalfa/ci/local";
+import { type Containers, type Guest, HOME, Refused } from "@kalfa/container";
 import * as ci from "@kalfa/fabrika/ci";
+import * as Git from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
@@ -29,6 +30,7 @@ import {
   Cause,
   Context,
   Deferred,
+  Duration,
   Effect,
   Layer,
   Option,
@@ -44,13 +46,17 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { agentsHost } from "./AgentsHost.ts";
-import { agentsProcess } from "./AgentsProcess.ts";
+import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
 import { serveAgents } from "./AgentsSocket.ts";
+import { gitSettings } from "./Changes.test-support.ts";
 import { computer, database, key, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
-import { sources } from "./SessionFiles.test-support.ts";
+import { sources, sourcesIn } from "./SessionFiles.test-support.ts";
+import { filling } from "./SessionFill.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
+/** Our own repository, where a law fills homes from it. */
+export const storeOf = (folder: string) => join(folder, "store.git");
 /** What a law tells one start of a process. */
 export const Order = Schema.fromJsonString(
   Schema.Struct({
@@ -72,6 +78,11 @@ export const Order = Schema.fromJsonString(
      * agent takes it: before the agents process is asked, or right after it said yes.
      */
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literals(["taking", "taken"])])),
+    /**
+     * Null where no law looks at an agent's files. Else its home is filled as the installed command does it, from the repository
+     * `store.git`, by what the project answers for its session: the saved row, no row, or nothing it could read.
+     */
+    fill: Schema.NullOr(Schema.Literals(["row", "none", "fault"])),
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
   }),
@@ -143,7 +154,9 @@ export const ours = (pid: number, folder: string) => {
 const containers = (
   folder: string,
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  fills: boolean,
 ) => {
+  const run = Builds.reader(spawner);
   const at = (name: string) => join(folder, "boxes", name);
   const stop = (name: string) =>
     Effect.promise(async () => {
@@ -173,7 +186,19 @@ const containers = (
             Effect.sync(() => writeFileSync(join(at(name), "pid"), String(pid))),
           ),
         ),
-        read: () => Effect.succeed(new Uint8Array()),
+        read: ([program, ...args], limit, stdin) =>
+          fills
+            ? run(
+                [
+                  "/usr/bin/env",
+                  "HOME=" + at(name),
+                  program,
+                  ...args.map((arg) => arg.replaceAll(HOME, at(name))),
+                ],
+                limit,
+                stdin,
+              ).pipe(Effect.mapError(({ detail }) => new Refused({ reason: "failed", detail })))
+            : Effect.succeed(new Uint8Array()),
       };
       return guest as Guest;
     }),
@@ -191,7 +216,7 @@ const kinds = (cause: Cause.Cause<unknown>) =>
 
 const agentsSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold }: typeof Order.Type,
+  { hold, fill }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   if (hold)
@@ -205,10 +230,20 @@ const agentsSide = Effect.fnUntraced(function* (
       failure,
     ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const local: Mac.Local = {
-    containers: containers(folder, spawner),
+  const local: AgentsLocal = {
+    containers: containers(folder, spawner, fill !== null),
     spec: { image },
-    fill: () => Effect.void,
+    fill: (files) => (origin, home) => {
+      if (fill === null) return Effect.void;
+      const ours = { store: storeOf(folder), read: Builds.reader(spawner) };
+      const answers = {
+        row: files,
+        none: { of: () => Effect.succeedNone },
+        fault: { of: () => Effect.fail("nobody could read it") },
+      }[fill];
+      const limit = { bytes: 1_000_000, time: Duration.seconds(30) };
+      return Effect.flatMap(filling(answers, ours, limit), (fill) => fill(origin, home));
+    },
     unpublished: () => Effect.succeed("unread"),
     harnesses: {
       first: {
@@ -242,7 +277,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, gate, restarts, dies, until }: typeof Order.Type,
+  { hold, gate, restarts, dies, until, fill }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -289,7 +324,17 @@ const projectSide = Effect.fnUntraced(function* (
   });
   const passes = (call: typeof gate) => (gate === call ? held : Effect.void);
   const tickets = tracker();
-  const code = yield* sources;
+  const code =
+    fill === null
+      ? yield* sources
+      : yield* sourcesIn(
+          Context.get(
+            yield* Layer.build(Git.layer({ path: storeOf(folder), settings: gitSettings })),
+            Repository,
+          ),
+        );
+  // The branch is on another commit than the one that the session is asked for with.
+  if (fill !== null && first) yield* code.move(code.commits[1]);
   const before = performance.now();
   const runner = yield* Node.openWith(
     {
