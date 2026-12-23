@@ -117,17 +117,20 @@ export const sessionFiles =
       return (yield* step((tx) => pins.first(tx, id, row))).commit;
     });
 
-    /** What a session was asked for with, or nothing. Whoever fills its home reads this, and never a branch. */
-    const of = Effect.fn("SessionFiles.of")(function* (session: Named) {
+    /**
+     * What a session was asked for with, or nothing. Whoever fills its home reads this, and never a branch. A person's room and work
+     * belong in the project's rows, not in a trace, so neither this nor `ask` gives one.
+     */
+    const of = Effect.fnUntraced(function* (session: Named) {
       const id = yield* sessionId(session);
       return yield* step((tx) => sessions.read(tx, id, Agent.key(session)));
-    });
+    }, Effect.withTracerEnabled(false));
 
     /**
      * The one way for a step to ask an agent's session for work. Its files are saved before `issue` makes the private prompt. A home is
      * filled once, so the same session with other files is refused: other files need another job name in `origin`.
      */
-    const ask = Effect.fn("SessionFiles.ask")(function* <A, E, R>(
+    const ask = Effect.fnUntraced(function* <A, E, R>(
       request: Parameters<PayingHost["jobOf"]>[0],
       origin: Agent.Origin,
       prompt: Agent.PrivateRequest,
@@ -159,6 +162,6 @@ export const sessionFiles =
       const kept = yield* step((tx) => sessions.first(tx, id, row));
       if (!Equal.equals(kept, row)) return yield* no("denied", "this session has other files");
       return yield* issue(origin, prompt);
-    });
+    }, Effect.withTracerEnabled(false));
     return { pin, ask, of };
   };
