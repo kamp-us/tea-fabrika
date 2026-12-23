@@ -389,16 +389,12 @@ export const desk = Effect.fnUntraced(function* (file: string, pack: Pack, says:
       const planner = yield* life.stepOf(job, 3);
       yield* life.send(planner, "again", { _tag: "check", data: { brief: toJson(ASSIGNED) } });
     }),
-    /** Types the answer, once the planner asked its question. */
-    choose: Effect.fnUntraced(function* (life: Life, job: typeof Target.Type, choice: string) {
-      const planner = yield* life.stepOf(yield* life.stepOf(job, 3), 0);
-      yield* until(
-        "the question",
-        Effect.map(life.said(PLANNER, planner), (all) =>
-          all.find((event) => event._tag !== "ended" && event.name === "asks"),
-        ),
-      );
-      yield* life.type(`@start answer --choice ${choice}`, "choice");
+    /** Types the answer with the id of the question that waits, as a person does. */
+    choose: Effect.fnUntraced(function* (life: Life, choice: string) {
+      const line = `@start answer --choice ${choice}`;
+      const { id } = yield* life.asks(line);
+      const reply = yield* life.type(line, "choice", id);
+      if (reply._tag !== "accepted") return yield* Effect.die(reply);
     }),
   };
 });

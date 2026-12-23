@@ -261,6 +261,8 @@ export const lab = Effect.fnUntraced(function* (
     /** The asker's own agents by name, as the project would answer them. None unless a law says so. */
     agents: {} as Record<string, Binding | "missing">,
   };
+  /** The kinds of services that the host does not have at its next open. */
+  const absent = new Set<string>();
   const wired = more?.registry?.(rooted) ?? rooted;
   /** The room's writer, which saves the start of a job only once nothing holds `held.starts`. Every line behind it is accepted and waits. */
   const slow: typeof runner = {
@@ -301,7 +303,9 @@ export const lab = Effect.fnUntraced(function* (
       });
   const open = Effect.fnUntraced(function* (without?: string) {
     const scope = yield* Scope.fork(outer);
-    const gone = (program: Program.Any) => Program.binding(program).name === `${root}/${without}`;
+    const lost = new Set<Program.Any>([...absent].map((kind) => kinds[kind]!.program));
+    const gone = (program: Program.Any) =>
+      lost.has(program) || Program.binding(program).name === `${root}/${without}`;
     const here = programs.filter((program) => !gone(program));
     const real = roomHost({ build: undefined, computer, programs: here, versions }, slow, top, raw);
     const rooms: typeof real = {
@@ -323,9 +327,13 @@ export const lab = Effect.fnUntraced(function* (
       hostless: () => undefined,
       matches: (...of) => {
         const found = rooms.matches(...of);
-        return found?.script
-          ? { ...found, script: { ...found.script, check: () => Result.void } }
-          : found;
+        if (!found?.script) return found;
+        const { contract } = found.script;
+        const { reading, ...paths } = contract.paths;
+        // A host that reads no line of a script checks none.
+        const bare = { ...paths, slots: [], reading: { ...reading, nodes: [] } };
+        const script = { ...found.script, check: () => Result.void };
+        return { ...found, script: { ...script, contract: { ...contract, paths: bare } } };
       },
     });
     /** The same commands, where the room waits for its own program for as long as `held` says so. */
@@ -608,6 +616,7 @@ export const lab = Effect.fnUntraced(function* (
       return live.unchecked;
     },
     held,
+    absent,
     get down() {
       return live.down;
     },
