@@ -27,6 +27,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
 import { cannotFill } from "./Bindings.ts";
+import { loopBeside, type Reading } from "./BorrowedLines.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unready } from "./ConnectionWords.ts";
 import { unaccepted } from "./Defaults.ts";
@@ -383,10 +384,13 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
-  /** Read something for the sender of this work, once they may do it. */
+  /**
+   * Read something for the sender of this work, once they may do it. `where` is the name and room of a running job, for a sender who may read
+   * that room.
+   */
   readonly look?: <A>(
     work: Work,
-    read: (tx: Transaction) => A,
+    read: (tx: Transaction, reading: Reading, where: Parameters<typeof loopBeside>[4]) => A,
   ) => Effect.Effect<A, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
@@ -923,8 +927,8 @@ export function fabsh(
         for (const name of actorsOf(args)) endpoints.set(name.text, yield* known(name));
         let message: Schema.Json;
         let to: To | undefined;
-        /** Why a program this line's `with` chose has no answer for a default the line leaves out. */
-        let unanswerable: ((tx: Transaction) => Fault | undefined) | undefined;
+        /** Why a process behind one of the script's roles, chosen by this line's `with` or by the project, cannot do what the script asks of it. */
+        let unfit: Parameters<NonNullable<typeof admission.look<Fault | undefined>>>[1] | undefined;
         if (call._tag === "input" && actor) {
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
@@ -951,13 +955,16 @@ export function fabsh(
               const chosen = lent.map(({ role }) => role);
               const project = yield* filling(read, contract, chosen, node.range);
               for (const [role, { to }] of project.filled) lent.push({ ...to, role });
+              const { refusal } = project;
+              // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
+              if (refusal?._tag === "refused" && refusal.fault.code !== "no-line") return refusal;
               yield* Effect.fromResult(script.check(args, lent));
-              if (project.refusal) return project.refusal;
+              if (refusal) return refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;
               const typed = ("bindings" in line && line.bindings) || [];
               if (lent.length)
-                unanswerable = (tx) => {
+                unfit = (tx, reading, where) => {
                   const asked = (role: string, by: string, binding: Binding) =>
                     unaccepted(tx, contract.uses, args, role, by, binding);
                   for (const { field, value } of typed) {
@@ -969,7 +976,7 @@ export function fabsh(
                     const name = Process.Name.make(role);
                     if (says) return lacks({ name, why: "unfit", says }, node.range).fault;
                   }
-                  return undefined;
+                  return loopBeside(tx, reading, contract, lent, where);
                 };
             }
             const all = [
@@ -1021,10 +1028,8 @@ export function fabsh(
           ),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
-        if (unanswerable && admission.look) {
-          const fault = yield* admission
-            .look(work, unanswerable)
-            .pipe(Effect.provideContext(proof));
+        if (unfit && admission.look) {
+          const fault = yield* admission.look(work, unfit).pipe(Effect.provideContext(proof));
           if (fault) return { _tag: "refused", fault } as const;
         }
         return yield* dispatch(line, work, shared, to);

@@ -68,10 +68,11 @@ it.effect.prop(
       // The room chose this word and has not sent it. It keeps its fate, whatever is typed now, and also over a restart.
       const second = yield* t.wire("noor", a, b);
       yield* t.say("ada", a);
-      // A look saves its message first and what it chose second. Stop it at its next read, between its two sends.
+      // A look saves its message first and what it chose second. Stop it right after the row of its first send. A read would not do as the
+      // place: the host's own watch reads too, and would be held instead.
       let saves = 0;
       const sending = yield* f.pause((stream, type) => {
-        if (saves === 2 && type === "read") return ++saves === 3;
+        if (saves === 2 && stream === "os/sends" && type === "decision") return ++saves === 3;
         if (flowSaves(stream) && type === "message") saves++;
         return false;
       });
