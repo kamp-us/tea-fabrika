@@ -10,7 +10,7 @@ import * as Identity from "@kalfa/identity/ledger";
 import { Door, type PauseRequest, TreeRefused } from "@kalfa/kernel";
 import { EntryId, Ledger, LedgerMiddleware, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
@@ -21,6 +21,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  Layer,
   Option,
   Predicate,
   Result,
@@ -36,10 +37,10 @@ import { controls as controlsOf } from "./Control.ts";
 import { guardFor } from "./Execution.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { settings } from "./HostSettings.ts";
-import { SendDoor, Tree } from "./index.ts";
+import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, fileOf, loopback, scratch, seed, waitFor } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
-import { native, version } from "./Pack.test-support.ts";
+import { build, native, script, version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { prepare, withoutActions } from "./Project.ts";
@@ -49,6 +50,7 @@ import { shared } from "./RoomFlow.ts";
 import { childName } from "./ScriptRunner.ts";
 import { read } from "./Send.test-support.ts";
 import { refusals, type ScriptHost } from "./Send.ts";
+import { prepareStartup } from "./StartFile.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -103,6 +105,66 @@ const worker = (got: unknown[]) => {
 };
 const startFile = "from /packs/sample use worker\nsummon worker as one\n";
 
+/** How a job goes on by itself after a message. */
+const ways = ["timer", "tool", "process"] as const;
+
+/**
+ * A program at `/bin/hold`. A job takes its message and then waits for `release`, and only then sets its timer, calls its
+ * tool or starts a process of its own.
+ */
+const holding = Effect.fnUntraced(function* () {
+  const did: string[] = [];
+  const waiting: string[] = [];
+  const release = yield* Deferred.make<void>();
+  const leaf = Program.make("leaf").pipe(Program.inputs(Schema.Int, () => Effect.void));
+  const note = Tool.make("note", {
+    parameters: Schema.Int,
+    success: Schema.Void,
+    execute: () => Effect.void,
+  });
+  const declaration = Program.make("hold", {
+    args: {},
+    inputs: {
+      go: Schema.Struct({ by: Schema.Literals(ways), room: Schema.String }).annotate({
+        actions: [],
+      }),
+    },
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const goes = Effect.fnUntraced(function* (by: (typeof ways)[number], room: string) {
+    waiting.push(by);
+    yield* Deferred.await(release);
+    if (by === "timer") return void (yield* Process.startTimer(0));
+    if (by === "tool") {
+      const called = yield* Effect.exit(note(1));
+      return void did.push(Exit.isSuccess(called) ? "tool ran" : "tool refused");
+    }
+    const child = { name: Process.Name.make("leaf"), program: leaf, room };
+    const placed = yield* Process.startChildren([child]);
+    did.push(Option.isSome(placed) ? "process placed" : "process refused");
+  });
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      // A declared program's types do not let a step start a process. The host gives it what that takes.
+      go: ({ by, room }) => goes(by, room) as Effect.Effect<void>,
+    },
+    timeout: () => Effect.sync(() => void did.push("timer woke")),
+  });
+  const program = Result.getOrThrow(
+    Program.bind({ declaration, implementation }, { name: "/bin/hold" }),
+  );
+  return { declaration, program, leaf, did, waiting, release };
+});
+
+/** What a test adds to the project: the program at `/bin/hold`, or a script and a starting service in the pack. */
+interface Extra {
+  readonly held?: Effect.Success<ReturnType<typeof holding>>;
+  readonly scripted?: boolean;
+}
+
 const Step = Schema.Struct({ result: Schema.Struct({ to: ProcessLedger.Addressed.fields.to }) });
 type Ref = typeof ProcessLedger.Addressed.Type.to;
 
@@ -110,6 +172,7 @@ type Ref = typeof ProcessLedger.Addressed.Type.to;
 const project = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   given: Readonly<Record<Action, boolean>> = all,
+  { held, scripted = false }: Extra = {},
 ) {
   const ci = yield* programFor(Effect.void);
   const f = yield* fixture(draw);
@@ -121,14 +184,42 @@ const project = Effect.fnUntraced(function* (
   };
   const release = version(draw.word + 1);
   const got: unknown[] = [];
-  const ready = yield* prepare(
-    {
-      packs: [{ name: "sample", files: [native("worker", worker(got), version(1))] }],
-      install: () => Effect.succeed(Context.empty()),
-    },
-    { restart: ProcessLedger.restartAfter([10]) },
-  );
-  for (const change of ready.changes) yield* f.change(change);
+  const native1 = native("worker", worker(got), version(1));
+  const restart = ProcessLedger.restartAfter([10]);
+  let ready;
+  if (!scripted) {
+    ready = yield* prepare(
+      {
+        packs: [{ name: "sample", files: [native1] }],
+        install: () => Effect.succeed(Context.empty()),
+      },
+      { restart },
+    );
+    for (const change of ready.changes) yield* f.change(change);
+  } else {
+    // No host loads a pack's scripts for its start file yet, so this one is loaded as a host that did would.
+    const pack = yield* build([
+      native1,
+      script("chain", "from . use worker\ninputs accept w.accept\nworker as w"),
+    ]);
+    for (const change of pack.changes) yield* f.change(change);
+    // The script reads its sources as the project's person, who starts it, from the project's own saved history.
+    const load = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+      const { tree } = yield* f.bind([f.host], ledger);
+      return yield* prepareStartup({
+        packs: [pack],
+        changes: [],
+        direct: [],
+        restart,
+        script: () =>
+          Script.prepare(pack, "/packs/sample", "chain").pipe(
+            Effect.provideService(Tree, tree),
+            Effect.orDie,
+          ),
+      });
+    });
+    ready = { load, changes: pack.changes };
+  }
   const pack = ready.changes.find((change) => change.parent === "packs")!.entry.id;
   yield* f.add(pack, "inner", "inner");
   yield* f.add(pack, "closed", "closed", "own");
@@ -153,6 +244,22 @@ const project = Effect.fnUntraced(function* (
     ),
   );
   yield* seed(file, f.ledger);
+  const installation =
+    "load" in ready
+      ? yield* Effect.scoped(
+          Effect.gen(function* () {
+            let saved: Ledger["Service"] | undefined;
+            yield* openWith(
+              { file, computer: machine, senders: [f.host], programs: [] },
+              (host) => {
+                saved = host.ledger;
+                return Effect.succeed(Context.empty());
+              },
+            );
+            return yield* ready.load(saved!);
+          }),
+        )
+      : ready.installation;
   let revision = 0;
   const set = (controls: Readonly<Record<Action, boolean>>) =>
     setUp({
@@ -168,9 +275,21 @@ const project = Effect.fnUntraced(function* (
   ) {
     access = yield* set(controls);
   });
-  const direct = new Map([
-    [ci.registration, { room: "bin", version: release, declaration: ci.declaration }],
-  ]);
+  const direct = new Map<
+    string,
+    { room: string; version: typeof release; declaration: Program.Declaration }
+  >([[ci.registration, { room: "bin", version: release, declaration: ci.declaration }]]);
+  const releases = new Map<Program.Any, typeof release>([[ci.program, release]]);
+  if (held) {
+    const next = version(draw.word + 2);
+    yield* f.change({
+      _tag: "added",
+      parent: "bin",
+      entry: { kind: "program", id: next, name: "hold" },
+    });
+    direct.set("/bin/hold", { room: "bin", version: next, declaration: held.declaration });
+    releases.set(held.program, next);
+  }
   const open = Effect.fnUntraced(function* (
     chain: Arrays.NonEmptyReadonlyArray<Sender>,
     flow: typeof shared = shared,
@@ -182,18 +301,23 @@ const project = Effect.fnUntraced(function* (
         computer: machine,
         access,
         senders: chain,
-        programs: [ci.program],
+        programs: [...releases.keys(), ...(held ? [held.leaf] : [])],
         flow,
-        versions: new Map([[ci.program, release]]),
+        versions: releases,
         authority: book.authority,
         authorityHome: home,
         // What a joined laptop's prompt may import.
         shell: { direct },
-        startup: { installation: ready.installation, grants: withoutActions },
+        startup: { installation, grants: withoutActions },
       },
       (host) => {
         ledger = host.ledger;
-        return Effect.succeed(Context.empty());
+        // A script reads the project's tree as it runs. A host that ran one for its start file would give it that.
+        return scripted
+          ? Layer.build(
+              Tree.layer({ project: f.project, computer: f.computer, senders: [f.host] }),
+            ).pipe(Effect.provideService(Ledger, host.ledger))
+          : Effect.succeed(Context.empty());
       },
     );
     const bound = yield* Effect.all({ tree: Tree, door: Door, send: SendDoor }).pipe(
@@ -779,6 +903,102 @@ it.effect.prop(
       expect(yield* may("bin")).toBe(false);
     }).pipe(Effect.scoped),
   { arbitrary: depth.arbitrary },
+);
+
+it.live.prop(
+  "P16 property: a job that a person started in /etc or /packs, whose sender loses the right while it waits, goes on by no timer, no tool and no new process",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [false, true],
+      (lost) =>
+        Effect.gen(function* () {
+          const held = yield* holding();
+          const f = yield* project(draw, all, { held });
+          const room = draw.order ? "etc" : "packs";
+          // No product path gives the right to start there, so the installer writes it by hand.
+          yield* f.grant(room, "user", f.me);
+          yield* seed(f.file, f.ledger);
+          const opened = yield* f.open(f.chains.project);
+          const say = yield* opened.prompt("/" + room);
+          status(yield* say("from /bin use hold"), "local");
+          for (const [at, by] of ways.entries()) {
+            status(yield* say("hold as " + by), "accepted");
+            const body = (yield* decisions(opened.ledger, at + 1)).at(-1);
+            const { to } = Schema.decodeUnknownSync(Step)(body).result;
+            yield* Effect.repeat(opened.runner.whereis(to.name), { until: Option.isSome });
+            const go = { _tag: "go", data: { by, room } };
+            expect(yield* opened.ask(opened.runner.submit(to, delivery(by), go))).toMatchObject({
+              _tag: "accepted",
+            });
+          }
+          yield* waitFor(() => held.waiting.length === ways.length);
+          if (lost) {
+            yield* f.grant(room, "user", f.me, "Delete");
+            yield* copy(f.ledger, opened.ledger);
+          }
+          yield* Deferred.succeed(held.release, undefined);
+          const expected = lost
+            ? ["process refused", "tool refused"]
+            : ["process placed", "timer woke", "tool ran"];
+          yield* waitFor(() => held.did.length >= expected.length);
+          // A timer that was let through has fired by now: it was due the moment it was set.
+          if (lost) yield* Effect.sleep("1 second");
+          expect(held.did.toSorted(), `lost ${lost}`).toEqual(expected);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ).pipe(provided),
+  slow,
+);
+
+it.live.prop(
+  "P17 property: a member's message reaches a service that the start file started, and the step that such a script starts for a member's message",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* project(draw, all, { scripted: true });
+      const file = [
+        "from /packs/sample use worker",
+        "summon worker as plain",
+        "from /packs/sample use chain",
+        "summon chain as script",
+        "",
+      ].join("\n");
+      const [plain, chain] = yield* Effect.gen(function* () {
+        const opened = yield* f.open(f.chains.project);
+        const reports = yield* opened.ask(opened.runner.startup!.deploySource(file));
+        return yield* Effect.forEach(reports, (report) =>
+          Effect.gen(function* () {
+            expect(report.status).toBe("started");
+            const { name, id } = report.actual!;
+            yield* Effect.repeat(opened.runner.whereis(name), { until: Option.isSome });
+            return { name, id, room: f.pack, computer: f.computer };
+          }),
+        );
+      }).pipe(Effect.scoped);
+      const opened = yield* f.open(f.chains.member);
+      const send = Effect.fnUntraced(function* (to: Ref, n: number) {
+        const message = { _tag: "accept", data: n };
+        expect(
+          yield* opened.ask(opened.runner.submit(to, delivery("work" + n), message)),
+        ).toMatchObject({ _tag: "accepted" });
+      });
+      yield* send(plain!, 1);
+      // The script has no program of its own: its step is `worker`, and it starts the step for its first message.
+      yield* send(chain!, 2);
+      const name = childName(chain!.id, 0);
+      const found = yield* Effect.repeat(opened.runner.whereis(name), { until: Option.isSome });
+      yield* send({ ...chain!, name, id: Option.getOrThrow(found).id! }, 3);
+      yield* waitFor(() => f.got.length === 2);
+      const stamped = { _tag: "stamped", senders: f.chains.member };
+      expect(f.got).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ n: 1, identity: stamped }),
+          expect.objectContaining({ n: 3, identity: stamped }),
+        ]),
+      );
+    }).pipe(provided),
+  slow,
 );
 
 it.live.prop(
