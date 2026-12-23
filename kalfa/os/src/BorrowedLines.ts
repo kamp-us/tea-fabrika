@@ -581,7 +581,8 @@ const loopWith = (
     const over = all.flatMap((one) => (jobs.includes(one) ? [] : [one.start.id]));
     const next = over.length ? { ...lookWith(look.work), work: look.work, over } : look;
     const checked = () => {
-      const read = scriptLines(tx, host, contract, lent, next) ?? lines;
+      // With every job still there these are the lines read above, and one start pays for them once.
+      const read = (over.length ? scriptLines(tx, host, contract, lent, next) : undefined) ?? lines;
       const running = jobs.flatMap((one) => jobOf(tx, host, one.start, next) ?? []);
       const existing = [...running, ...(typed ? typedIn(near, { over }) : [])];
       return Result.flatMap(read, ({ paths }) =>
