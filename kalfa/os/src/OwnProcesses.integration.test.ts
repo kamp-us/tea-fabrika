@@ -7,11 +7,11 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Change, HumanId, ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Door, TreeRefused } from "@kalfa/kernel";
+import { Door, type PauseRequest, TreeRefused } from "@kalfa/kernel";
 import { EntryId, Ledger, LedgerMiddleware, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Arbitrary,
@@ -20,6 +20,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Fiber,
   Option,
   Predicate,
   Result,
@@ -31,6 +32,8 @@ import {
 
 import { actions, approve } from "./AccessFile.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
+import { controls as controlsOf } from "./Control.ts";
+import { guardFor } from "./Execution.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { settings } from "./HostSettings.ts";
 import { SendDoor, Tree } from "./index.ts";
@@ -43,9 +46,11 @@ import { prepare, withoutActions } from "./Project.ts";
 import { lab as binding, line as withLine } from "./PromptBinding.test-support.ts";
 import { decisions, programFor } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
+import { childName } from "./ScriptRunner.ts";
 import { read } from "./Send.test-support.ts";
-import { refusals } from "./Send.ts";
+import { refusals, type ScriptHost } from "./Send.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
 
 /** Every member in a room of the project's own: they see it and use what runs there, and change nothing. */
 const own = { read: true, write: false, use: true };
@@ -609,6 +614,169 @@ it.effect.prop(
   { arbitrary: depth.arbitrary },
 );
 
+/** The rows that say the job or the step took what was sent to it, or that it was set aside. */
+const reached = (ledger: Ledger["Service"], to: Ref) =>
+  Effect.all([read(ledger, "os/takes"), read(ledger, refusals)]).pipe(
+    Effect.map(([takes, aside]) => {
+      const mine = (rows: typeof takes) =>
+        rows.filter(({ body }) => (body as { to: Ref }).to.id === to.id);
+      return {
+        taken: mine(takes).length,
+        aside: mine(aside).map(({ body }) => (body as { reason: string }).reason),
+      };
+    }),
+  );
+
+/**
+ * When the sender's right goes, as the flow sends: before the room's flow sends its new job the first message, after that
+ * message is saved and before the job takes it, or before a running job sends its step a message. `kept` never takes it.
+ */
+const moments = ["kept", "unsent", "saved", "step"] as const;
+
+it.effect.prop(
+  "P12 property: what a job's flow sends it after the job's sender lost the right to start in /packs is set aside, so a saved job starts no step and a running one gives its step nothing more",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      moments,
+      (moment) =>
+        Effect.gen(function* () {
+          let next: ((to: Ref) => Effect.Effect<unknown, unknown>) | undefined;
+          const sent: Ref[] = [];
+          // What happens at a send is the test's own doing, so it runs as the test and not as the step that sends.
+          const test = yield* Effect.context();
+          const f = yield* binding(draw, undefined, {
+            hold: (host: ScriptHost["Service"]): ScriptHost["Service"] => ({
+              ...host,
+              dispatch: (issuer, action) =>
+                Effect.suspend(() => {
+                  const run = next;
+                  if (!run) return host.dispatch(issuer, action);
+                  next = undefined;
+                  sent.push(action.to);
+                  return Effect.andThen(
+                    Effect.suspend(() =>
+                      Fiber.join(Effect.runForkWith(test)(Effect.orDie(run(action.to)))),
+                    ),
+                    host.dispatch(issuer, action),
+                  );
+                }),
+            }),
+          });
+          const service = yield* f.serve("svc" + draw.word, "listener", "packs");
+          // Only the installer writes these rows: the sender, and the project's person, who pauses and resumes the job.
+          yield* f.use("packs");
+          yield* f.grant("packs", "user", f.me);
+          const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.second]);
+          const project = yield* controlsOf({ project: f.project, place: f.computer }, [f.second]);
+          const door = project.forRunner(runner, f.root);
+          const control = (to: Ref, _tag: PauseRequest["_tag"]) =>
+            door(`${_tag} @job`, "exec", {
+              to,
+              name: Process.Name.make("job"),
+              _tag,
+              local: delivery(_tag),
+            }).pipe(
+              Effect.tap((answer) => Effect.sync(() => expect(answer._tag).toBe("accepted"))),
+            );
+          const lose = f.use("packs", "Delete");
+          const prompt = yield* f.run(f.p.fabsh(f.options({ chosen: service })).prompt("/packs"));
+          const say = (line: string) => f.run(prompt.line(line));
+          status(yield* say("from /packs/sample use task"), "local");
+          if (moment === "kept") next = () => Effect.void;
+          if (moment === "unsent") next = () => lose;
+          // A message to a job that is up is saved, and a paused job does not take it until the resume.
+          if (moment === "saved")
+            next = (to) =>
+              Effect.repeat(read(f.ledger, ProcessLedger.streamOf(to.name)), {
+                until: (rows) => rows.some((row) => row.type === "started"),
+              }).pipe(Effect.andThen(control(to, "pause")));
+          status(yield* say(withLine(f.role, "chosen")), "accepted");
+          const job = yield* f.job(1);
+          if (moment === "saved") {
+            yield* f.appended(InboxLedger.streamOf(job.name));
+            yield* lose;
+            yield* f.reopen();
+            yield* control(job, "resume");
+          }
+          if (moment === "step") {
+            // The job is up, and its sender still has the right when it gives the job this input.
+            expect(yield* f.asked(service.to)).toBe("goes on");
+            yield* Effect.repeat(reached(f.ledger, job), { until: ({ taken }) => taken > 0 });
+            next = () => lose;
+            yield* f.run(f.p.submit(job, delivery("go"), { _tag: "go", data: {} }));
+          }
+          const to = yield* Effect.repeat(
+            Effect.sync(() => sent.at(-1)),
+            {
+              until: (found) => found !== undefined,
+            },
+          ).pipe(Effect.map((found) => found!));
+          const outcome = yield* Effect.repeat(reached(f.ledger, to), {
+            until: ({ taken, aside }) => taken + aside.length > 0,
+          });
+          expect(outcome, moment).toEqual(
+            moment === "kept" ? { taken: 1, aside: [] } : { taken: 0, aside: ["denied"] },
+          );
+          if (moment === "unsent" || moment === "saved")
+            expect(
+              yield* read(f.ledger, ProcessLedger.streamOf(childName(job.id, 0))),
+              moment,
+            ).toEqual([]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  { arbitrary: depth.arbitrary, timeout: 120_000 },
+);
+
+it.effect.prop(
+  "P14 property: a script's start typed in /etc or /packs that lacks a project process is denied as any start there, and where its sender may start it says what is missing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      // The script names a process of its own, `@own`, and no line starts one.
+      const f = yield* binding(draw, undefined, { role: "own" });
+      const typed = Effect.fnUntraced(function* (path: string) {
+        const prompt = yield* f.run(f.p.fabsh(f.options({})).prompt(path));
+        status(yield* f.run(prompt.line("from /packs/sample use task")), "local");
+        return yield* f.run(prompt.line("task as job"));
+      });
+      const denied = { _tag: "refused", fault: { code: "denied" } };
+      const missing = {
+        _tag: "refused",
+        fault: { explanation: expect.stringContaining("Add a summon line for @own") },
+      };
+      for (const path of ["/etc", "/packs", "/packs/sample"])
+        expect(yield* typed(path), path).toMatchObject(denied);
+      expect(yield* typed("/public"), "/public").toMatchObject(missing);
+      yield* f.use("packs");
+      expect(yield* typed("/packs"), "with the right").toMatchObject(missing);
+    }).pipe(Effect.scoped),
+  { arbitrary: depth.arbitrary },
+);
+
+it.effect.prop(
+  "P15 property: a job that a room's line started asks only use of another room it calls into, as of a service in /packs lent to it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* binding(draw);
+      const service = yield* f.serve("svc" + draw.word, "listener", "packs");
+      const prompt = yield* f.prompt({ chosen: service });
+      expect(yield* prompt.line(withLine(f.role, "chosen"))).toMatchObject({ _tag: "accepted" });
+      const job = yield* f.job(1);
+      // The line as the room saved it, which the job's own start carries on.
+      const { metadata } = yield* f.accepted(1);
+      const guard = guardFor(f.ledger, { project: f.project, place: f.computer }, f.root);
+      const may = (room?: string) =>
+        f.ledger.transaction((tx) => guard.allowed(tx, job, metadata, room));
+      for (const room of [undefined, "packs", "etc"]) expect(yield* may(room), room).toBe(true);
+      // The answer is one that can be no.
+      expect(yield* may("bin")).toBe(false);
+    }).pipe(Effect.scoped),
+  { arbitrary: depth.arbitrary },
+);
+
 it.live.prop(
   "P6 property: a removed member, an agent that left, a person who is not in yet and another project's sender get nothing",
   draws,
@@ -736,6 +904,32 @@ it.live.prop(
   slow,
 );
 
+/** One change to who may do what, saved as `sender`. */
+const saving = (project: ProjectId, ledger: Ledger["Service"], type: "Write" | "First") =>
+  Effect.fnUntraced(function* (
+    object: string,
+    relation: string,
+    subject: string,
+    sender: Sender,
+    as = type,
+  ) {
+    const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+      Effect.provide(Identity.stamp),
+      Effect.provideService(Identity.Senders, Effect.succeed([sender] as const)),
+    );
+    return yield* Effect.result(
+      ledger.append(
+        Permissions.STREAM,
+        EntryId.make(crypto.randomUUID()),
+        stamp({
+          type: as,
+          body: { object, relation, subject },
+          metadata: { tree: { project, sentAt: 1 } },
+        }),
+      ),
+    );
+  });
+
 it.live.prop(
   "P8 property: nobody can save the right of a visitor, not even the installer",
   { ...draws, type: Arbitrary.schema(Schema.Literals(["Write", "First"])) },
@@ -743,28 +937,7 @@ it.live.prop(
     Effect.gen(function* () {
       const f = yield* project(draw);
       const opened = yield* f.open(f.chains.project);
-      const append = Effect.fnUntraced(function* (
-        object: string,
-        relation: string,
-        subject: string,
-        sender: Sender,
-      ) {
-        const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-          Effect.provide(Identity.stamp),
-          Effect.provideService(Identity.Senders, Effect.succeed([sender] as const)),
-        );
-        return yield* Effect.result(
-          opened.ledger.append(
-            Permissions.STREAM,
-            EntryId.make(crypto.randomUUID()),
-            stamp({
-              type,
-              body: { object, relation, subject },
-              metadata: { tree: { project: f.project, sentAt: 1 } },
-            }),
-          ),
-        );
-      });
+      const append = saving(f.project, opened.ledger, type);
       for (const room of [...f.rooms.map(({ id }) => id), "public", "closed", "bin"])
         for (const subject of [f.me, f.them])
           for (const sender of [f.host, f.guest]) {
@@ -783,6 +956,61 @@ it.live.prop(
         own,
       );
     }).pipe(provided),
+  slow,
+);
+
+/** The ways an owner of a room gives somebody else, or themselves, the right to start jobs there. */
+const grants = (room: string, me: string, them: string, agent: string) =>
+  [
+    ["room:" + room, "user", them],
+    ["room:" + room, "user", me],
+    ["room:" + room, "agentUser", agent],
+    ["room:" + room, "useRole", "role:other"],
+    ["role:crew", "member", me],
+    ["role:crew", "agentMember", agent],
+  ] as const;
+
+it.live.prop(
+  "P13 property: an owner of /etc or /packs who may not start there can give that right to nobody, directly or by a role, and one who may can give it",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [false, true],
+      (mayStart) =>
+        Effect.gen(function* () {
+          const f = yield* project(draw);
+          const opened = yield* f.open(f.chains.project);
+          const write = saving(f.project, opened.ledger, "Write");
+          const saved = Effect.fnUntraced(function* (...row: Parameters<typeof write>) {
+            const answer = yield* write(...row);
+            if (Result.isSuccess(answer)) return true;
+            expect(answer.failure._tag, JSON.stringify(row.slice(0, 3))).toBe("AdmissionRefused");
+            return false;
+          });
+          const agent = "agent:" + encodeURIComponent(f.helper.id);
+          const two = ["etc", "packs"];
+          // The installer sets the stage: two roles of the member's, one of which may start in both rooms, and then
+          // the member as each room's owner, with or without the right to start there.
+          for (const role of ["role:crew", "role:other"])
+            expect(yield* saved(role, "owner", f.them, f.host, "First"), role).toBe(true);
+          for (const room of two) {
+            expect(yield* saved("room:" + room, "useRole", "role:crew", f.host), room).toBe(true);
+            if (mayStart)
+              expect(yield* saved("room:" + room, "user", f.them, f.host), room).toBe(true);
+            expect(yield* saved("room:" + room, "owner", f.them, f.host, "First"), room).toBe(true);
+          }
+          for (const room of two) {
+            for (const [object, relation, subject] of grants(room, f.me, f.them, agent))
+              expect(
+                yield* saved(object, relation, subject, f.guest),
+                `${mayStart} ${room} ${object} ${relation} ${subject}`,
+              ).toBe(mayStart);
+            // A right that starts nothing is still the owner's to give.
+            expect(yield* saved("room:" + room, "reader", f.me, f.guest), room).toBe(true);
+          }
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ).pipe(provided),
   slow,
 );
 

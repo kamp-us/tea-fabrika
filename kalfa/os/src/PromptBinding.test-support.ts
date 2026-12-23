@@ -60,7 +60,11 @@ export const lab = Effect.fnUntraced(function* (
     /** `pull` takes an age, the serving service answers one too, as `/etc/config` would, and so does a third kind, `urgent`. */
     readonly ages?: boolean;
   },
-  { role = draw.order ? "changes" : "own", switches = false } = {},
+  {
+    role = draw.order ? "changes" : "own",
+    switches = false,
+    hold = (host: ScriptHost["Service"]): ScriptHost["Service"] => host,
+  } = {},
 ) {
   const ages = named?.ages ?? false;
   // A step for each script, so the two plans share no program.
@@ -171,13 +175,15 @@ export const lab = Effect.fnUntraced(function* (
       ...rooms,
       canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
     });
+    /** What the room's flow and its jobs send with, which a law may hold. */
+    const scripts = hold(p.scripts);
     const registry = yield* rooms
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, scripts)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
         Effect.provideService(Tree, sources),
-        Effect.provideService(ScriptHost, p.scripts),
+        Effect.provideService(ScriptHost, scripts),
         Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
