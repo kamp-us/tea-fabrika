@@ -107,6 +107,8 @@ const Saved = Schema.Struct({
 type Saved = typeof Saved.Type;
 /** What a room's own host asks of its flow. */
 const ask = Input.cases.look.make({});
+/** Each form of the message that holds nothing. A program gets it from whoever starts it, and from its host when there is news. */
+const wakes = [wake, namedWake];
 /**
  * Whether this is the message by which a host tells a waiting job that it has news. It goes out in the name of the person behind the job, who
  * neither sent it nor hears of it. A room's flow is told the same way. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
@@ -116,7 +118,7 @@ export const isWakeUp = ({
   message,
 }: Pick<Evidence, "saved"> & { readonly message?: Schema.Json | undefined }) =>
   saved.send.issuer === saved.to.id &&
-  (message === undefined || [wake, namedWake, ask].some((own) => Equal.equals(message, own)));
+  (message === undefined || [...wakes, ask].some((own) => Equal.equals(message, own)));
 export const permitted = (
   tx: Transaction,
   { saved, message }: Evidence,
@@ -1738,11 +1740,19 @@ export interface Receiver {
   /** What its journal holds, or none when its version is not the one asked with: then its journal cannot be read here. */
   readonly journal: ReturnType<typeof ProcessLedger.observation>;
 }
-/** One accepted message, whatever became of it. */
-export interface Sent {
+/** One message, accepted or still waiting to be. */
+interface Message {
   readonly to: Receiver;
-  readonly id: Program.DeliveryId;
   readonly issuer: typeof Process.Id.Type;
+  /**
+   * A `wake` holds nothing, whoever sent it: what it makes its program do is for that program to say. Anything else is a `request`. A waiting
+   * message is known by its digest alone, which is read outside the transaction.
+   */
+  readonly kind: Effect.Effect<"wake" | "request", SendFailed>;
+}
+/** One accepted message, whatever became of it. */
+export interface Sent extends Message {
+  readonly id: Program.DeliveryId;
   /** Its process turned it away before any step of it ran, and always will. */
   readonly refused: boolean;
 }
@@ -1751,7 +1761,8 @@ export interface Sent {
  * Every message to a process of this program that its sender saved as accepted, and each one that still waits to be. Unlike `acceptedOn`
  * it leaves none out: a process of another version, one whose step failed and one that moved past a message can each still have work
  * under way. So the caller lists what is surely over, and never what may still come. What a process sent itself, as the host's
- * answers are, is no request and is left out. All of it comes from the one transaction it is given.
+ * answers are, is no request and is left out. A wake is in the list and says that it is one. All of it comes from the one transaction it is
+ * given.
  */
 export const sentTo = (
   tx: Transaction,
@@ -1800,14 +1811,26 @@ export const sentTo = (
     if (!receiver) continue;
     const id = Program.DeliveryId.make(decision.entry);
     const refused = Option.isSome(tx.get(refusals, row.id));
-    sent.push({ to: receiver, id, issuer: send.issuer, refused });
+    const { message } = readAddress(
+      Option.getOrThrow(tx.get(decision.stream, decision.entry)).body,
+    );
+    const kind = Effect.succeed(
+      wakes.some((own) => Equal.equals(message, own)) ? ("wake" as const) : ("request" as const),
+    );
+    sent.push({ to: receiver, id, issuer: send.issuer, refused, kind });
   }
-  const held: Pick<Sent, "to" | "issuer">[] = [];
+  const held: Message[] = [];
   for (const row of Result.getOrThrow(rows(tx, waiting))) {
-    const { to, send } = readClaim(row.body);
+    const { fingerprint, ...request } = readClaim(row.body);
+    const { to, send } = request;
     if (send.issuer === to.id || Option.isSome(tx.get(stream, row.id))) continue;
     const receiver = receiverOf(to);
-    if (receiver) held.push({ to: receiver, issuer: send.issuer });
+    if (!receiver) continue;
+    const kind = Effect.forEach(wakes, (message) => digest({ ...request, message })).pipe(
+      Effect.map((prints) => (prints.includes(fingerprint) ? "wake" : "request")),
+      Effect.mapError(unavailable),
+    );
+    held.push({ to: receiver, issuer: send.issuer, kind });
   }
   return { sent, held };
 };
