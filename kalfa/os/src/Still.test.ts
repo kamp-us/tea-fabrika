@@ -3,7 +3,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Exit, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { closing, still } from "./Still.test-support.ts";
+import { closing, slowBy, still } from "./Still.test-support.ts";
 
 const steps = {
   turn: Effect.yieldNow,
@@ -19,9 +19,10 @@ const chain = Arbitrary.schema(
 // Plants: leave the hashes out, or stop at the first turn, and a chain is cut short; or move the clock.
 it.effect.prop(
   "SL1 property: still ends once every fiber has done all it can at this time, whatever turns, promises and hashes that takes, and one that sleeps stays asleep",
-  { one: chain, two: chain },
-  ({ one, two }) =>
+  { one: chain, two: chain, late: Arbitrary.schema(Schema.Literals([0, 0, 3])) },
+  ({ one, two, late }) =>
     Effect.gen(function* () {
+      yield* slowBy(late);
       const done: string[] = [];
       const run = (names: readonly (typeof kinds)[number][], name: string) =>
         Effect.gen(function* () {

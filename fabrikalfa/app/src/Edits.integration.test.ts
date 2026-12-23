@@ -31,6 +31,14 @@ const starting = Effect.fnUntraced(function* (on: World) {
         readonly edit: Edit;
       };
     }),
+    fix: Effect.fnUntraced(function* (request: string) {
+      const data = { notes: "Use less milk." };
+      return (yield* yield* ask({ kind: "fix", id: request, by: step, data })) as {
+        readonly _tag: string;
+        readonly edit: Edit;
+        readonly made: number;
+      };
+    }),
     check: Effect.fnUntraced(function* (request: string, edit: Edit) {
       return yield* yield* ask({ kind: "check", id: request, by: step, data: { edit } });
     }),
@@ -309,6 +317,115 @@ it.live(
 git cat-file commit HEAD | LC_ALL=C sed "s/^change$/$(printf 'caf\\351')/" > ../raw
 git update-ref HEAD "$(git hash-object -t commit -w --literally ../raw)"`;
         expect(yield* write("w3")).toEqual({ _tag: "stuck", why: "worktree" });
+      }),
+    ),
+  LONG,
+);
+
+/** One more commit on what is there, which adds a file. */
+const one = (name: string) => `echo ${name} > ${name}; git add -A; git commit -q -m ${name}\n`;
+const ended = { how: "ended", reason: "end_turn" } as const;
+/** The folder of a session, as one word that any change of a file, a mode or a time changes. */
+const SAME = `find . -printf '%p %y %m %s %T@ %l\n' | sort > ../list; find . -type f -exec sha256sum {} + | sort >> ../list; sha256sum < ../list`;
+
+// Plants: a fresh session for each fix; save only the turn's commits; look at a fix's worktree from the edit's own parent.
+it.live(
+  "F1 a write and its fixes work in one worktree, F3 each commit of the job's line reads back from the last ref alone, and F3b any change after a fix fails its check",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const on = yield* world;
+        const { job, write, fix, check } = yield* starting(on);
+        const first = yield* write("w1");
+        yield* on.inside(job, "mkdir -p ../beside; echo mine > ../beside/x");
+        // The first fix leaves a file over. The second one finds that file and the commit before it, and both count.
+        on.turn.turn = one("c") + "echo d > d.txt";
+        expect(yield* fix("f1")).toEqual({ _tag: "stuck", why: "left" });
+        on.turn.turn = "test -f d.txt; test -f ../beside/x; git add -A; git commit -q -m d";
+        const second = yield* fix("f2");
+        expect(second).toMatchObject({ _tag: "edited", made: 2, edit: { parent: on.base } });
+        on.turn.turn = one("e");
+        const third = yield* fix("f3");
+        expect(third).toMatchObject({ _tag: "edited", made: 1, edit: { parent: on.base } });
+        expect(third.edit.commits).toHaveLength(5);
+        expect(third.edit.commits.slice(0, 4)).toEqual(second.edit.commits);
+        expect(second.edit.commits.slice(0, 2)).toEqual(first.edit.commits);
+
+        // Any change after the last fix, and the last fix as it was again.
+        yield* on.inside(job, "cp -a . ../kept");
+        for (const [n, [what, script, why]] of AFTER.entries()) {
+          yield* on.inside(job, "cd ..; rm -rf tree; cp -a kept tree");
+          yield* on.inside(job, script);
+          expect(yield* check(`c${n}`, third.edit), what).toMatchObject(
+            why === "" ? { _tag: "verified" } : failed(why),
+          );
+        }
+        expect(yield* check("old", first.edit)).toEqual(failed("changed"));
+
+        // The worktree is gone, the older edits' refs too, and git cleans up: the last ref keeps the whole line.
+        const git = yield* on.repository;
+        const last = third.edit.commits.at(-1)!.commit;
+        for (const { name, commit } of yield* git.readRefs(Ref.RefName.make("refs/kalfa/edits")))
+          if (commit !== last) yield* on.ours(`git update-ref -d ${name}`);
+        yield* on.ours("git gc -q --prune=now");
+        yield* on.inside(job, "cd ..; rm -rf tree kept");
+        const [ref, ...others] = yield* git.readRefs(Ref.RefName.make("refs/kalfa/edits"));
+        expect(others).toEqual([]);
+        const line = yield* git.walk({ include: [ref!.commit], exclude: [id(third.edit.parent)] });
+        expect(line.map((each) => ({ commit: each.id, tree: each.tree }))).toEqual(
+          third.edit.commits,
+        );
+        expect(line.map(({ message }) => message.trim())).toEqual([
+          "laws",
+          "change",
+          "c",
+          "d",
+          "e",
+        ]);
+        const bytes = yield* git.readFile(ref!.commit, path("d.txt"));
+        expect(new TextDecoder().decode(Option.getOrThrow(bytes))).toBe("d\n");
+      }),
+    ),
+  LONG,
+);
+
+// Plants: go on in the session of a turn that was cut off; leave out the look whether the home has the commit; look from the edit's own parent.
+it.live(
+  "F2 a fix after a cut turn starts in a new worktree on the last accepted commit and the old one stays as it was, F3b both edits are verified, and F1b no home is used that lacks the commit",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const on = yield* world;
+        const { job, write, fix, check } = yield* starting(on);
+        const first = yield* write("w1");
+        const accepted = first.edit.commits.at(-1)!.commit;
+        on.script.outcome = { how: "stuck" };
+        on.turn.turn = one("half") + "echo half > more";
+        expect(yield* fix("f1")).toEqual({ _tag: "stuck", why: "cut" });
+        const old = yield* on.inside(job, SAME);
+
+        on.script.outcome = ended;
+        on.turn.turn = `git rev-parse HEAD > ../began; git status --porcelain >> ../began; ${one("c")}`;
+        const second = yield* fix("f2");
+        expect(second).toMatchObject({ _tag: "edited", made: 1, edit: { parent: on.base } });
+        expect(second.edit.commits.slice(0, 2)).toEqual(first.edit.commits);
+        const fresh = `${job}/3/${accepted}`;
+        expect(yield* on.inside(fresh, "cat ../began")).toBe(accepted + "\n");
+        expect(yield* check("c1", second.edit)).toMatchObject({ _tag: "verified" });
+        expect(yield* on.inside(job, SAME)).toBe(old);
+
+        // A write stands on the starting commit, which the home of that fix never had, and the next fix on one this home never had.
+        on.turn.turn = `git rev-parse HEAD > ../began; ${one("a.test.ts")}`;
+        expect(yield* write("w2")).toEqual({ _tag: "stuck", why: "commits" });
+        expect(yield* on.inside(`${job}/4/${on.base}`, "cat ../began")).toBe(on.base + "\n");
+        on.turn.turn = one("e");
+        const third = yield* fix("f3");
+        expect(third).toMatchObject({ _tag: "edited", made: 1 });
+        expect(third.edit.commits).toHaveLength(4);
+        expect(third.edit.commits.slice(0, 3)).toEqual(second.edit.commits);
+        // The older edit's own worktree is untouched, so it still stands.
+        expect(yield* check("c2", second.edit)).toMatchObject({ _tag: "verified" });
+        expect(yield* check("c3", third.edit)).toMatchObject({ _tag: "verified" });
       }),
     ),
   LONG,

@@ -28,6 +28,16 @@ const use = "from /packs/fabrika/tickets use file_ticket";
 const file = (title: string, alias: string) =>
   `file_ticket --title "${title}" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as ${alias}`;
 
+const about = "--ticket 1 --criterion 1 --opening 1";
+/** One line for each other ticket program, all started by hand, with the path it is installed under. */
+const others = [
+  ["tickets", "assign_ticket", "assign_ticket as given"],
+  ["tickets", "verify_landing", `verify_landing ${about} as v1`],
+  ["tickets", "record_evidence", `record_evidence ${about} as proof`],
+  ["work", "reserve", "reserve --work land as held"],
+  ["work", "check_plan", "check_plan as planned"],
+] as const;
+
 // Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts.
 it("N8 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "tickets-")));
@@ -92,7 +102,18 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     );
     mine.type(file("Third link", "third"));
     await mine.see("filed ticket 3");
-    await mine.close();
+
+    // 4. E8 of ticket 4320: every other ticket program starts, and a commit nobody merged is no evidence. Plant: leave one of their hosts out.
+    for (const [folder, name, line] of others) {
+      mine.type(`from /packs/fabrika/${folder} use ${name}`);
+      mine.type(line);
+    }
+    mine.type("@v1 verify --commit " + "d".repeat(40));
+    await mine.see("failed to accept the merge as evidence: this commit is not a verified merge");
+    // Only `deliver` of step 3 was told so.
+    expect(new Set((await mine.close()).match(/\w+ needs "\w+"/gu))).toEqual(
+      new Set(['deliver needs "codehost"']),
+    );
     await reader.close();
     const all = await prompt(b).close();
     for (const n of [1, 2, 3]) expect(all.split("filed ticket " + n), all).toHaveLength(2);
@@ -106,7 +127,15 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
         .prepare("SELECT count(*) AS n FROM ledger_entries WHERE stream GLOB ? AND type GLOB ?")
         .get(glob, type)!["n"];
     // One start for each job, also the one that was cut, and one ticket from each.
-    expect(count("processes/steps/*", "starting")).toBe(3);
+    const started = saved
+      .prepare(
+        "SELECT body ->> 'program' AS program FROM ledger_entries WHERE stream GLOB 'processes/steps/*' AND type = 'starting' ORDER BY position",
+      )
+      .all();
+    expect(started.map(({ program }) => program)).toEqual([
+      ...Array.from({ length: 3 }, () => "/packs/fabrika/tickets/file_ticket"),
+      ...others.map(([folder, name]) => `/packs/fabrika/${folder}/${name}`),
+    ]);
     expect(count("tracker/*", "*")).toBe(3);
     saved.close();
   } finally {
