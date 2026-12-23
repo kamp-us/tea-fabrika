@@ -529,11 +529,11 @@ it("the words a person types and reads about a setup", () => {
     noRead:
       "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.",
     noBranch:
-      "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /srv/ada/.kalfa-mini/.kalfa/repository.git 6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195:refs/heads/main",
+      "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /srv/ada/.kalfa-mini/.kalfa/repository.git '6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195^0:refs/heads/main'",
   });
-  // A word with a space or a special character is quoted for the shell.
+  // A word with a space or a special character is quoted for the shell: `^` is one in zsh with extended globbing.
   expect(lines.noBranch("it's", "acme/shop", "1f", "/srv/ada lovelace/repository.git")).toBe(
-    "The project has no branch it's yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify '--force-with-lease=it'\\''s:' '/srv/ada lovelace/repository.git' '1f:refs/heads/it'\\''s'",
+    "The project has no branch it's yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify '--force-with-lease=it'\\''s:' '/srv/ada lovelace/repository.git' '1f^0:refs/heads/it'\\''s'",
   );
 });
 
@@ -703,13 +703,18 @@ const Work = Schema.Struct({
   added: Schema.Boolean,
   elsewhere: Schema.Boolean,
   hook: Schema.Boolean,
+  /** A tag and a branch of the clone whose name is the approved commit's own id, and what they point at. */
+  tagged: Schema.Boolean,
+  branched: Schema.Boolean,
+  lookalike: Schema.Literals(["older", "newer", "unrelated"]),
 });
 
 it.effect.prop(
   "L2 property: the printed push, pasted, makes a missing branch at the approved commit and never changes one that is there",
   { work: Arbitrary.schema(Work) },
   Effect.fnUntraced(
-    function* ({ work: { branch, staged, changed, added, elsewhere, hook } }) {
+    function* ({ work }) {
+      const { branch, staged, changed, added, elsewhere, hook } = work;
       const f = yield* lab;
       yield* Effect.promise(async () => {
         const clone = await cloneOf(join(f.home, "clone"));
@@ -726,6 +731,9 @@ it.effect.prop(
             mode: 0o700,
           });
         }
+        const named = [...(work.tagged ? ["tags"] : []), ...(work.branched ? ["heads"] : [])];
+        for (const kind of named)
+          git(clone.at, "update-ref", `refs/${kind}/${clone.approved}`, clone[work.lookalike]);
         for (const start of ["none", "approved", "older", "newer", "unrelated"] as const) {
           const repository = bare(join(f.home, `${start} owner's home`, "repository.git"));
           if (start !== "none")
@@ -735,7 +743,7 @@ it.effect.prop(
               "--quiet",
               "--no-verify",
               repository,
-              `${clone[start]}:refs/heads/${branch}`,
+              `${clone[start]}^0:refs/heads/${branch}`,
             );
           const before = refsOf(repository);
           const pushed = paste(clone.at, branch, clone.approved, repository);
