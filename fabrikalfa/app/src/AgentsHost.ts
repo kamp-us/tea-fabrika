@@ -8,13 +8,13 @@ import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
 import { Membership, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
+import { type EntryId, Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
 import { AgentRooms, PaidTurns, type TurnRefused } from "@kalfa/os";
 import type { ListedHost } from "@kalfa/os/command";
 import { OpenFailed } from "@kalfa/os/node";
 import { dial, listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Cause,
   Context,
@@ -136,6 +136,14 @@ export const agentsHost = Effect.fnUntraced(function* (
     if (work.agent !== input.agent) return yield* new NoSession();
     return { ...input, start, work, caller };
   });
+  /** What the mail of a mention says. The agent's step waits under that, and not under a prompt. */
+  const mailOf = (name: typeof Process.Name.Type, id: EntryId) =>
+    read((tx) =>
+      Result.fromOption(tx.get(InboxLedger.streamOf(name), id), () => "a turn without its mail"),
+    ).pipe(
+      Effect.flatMap(({ body }) => Schema.decodeUnknownEffect(ProcessLedger.Addressed)(body)),
+      Effect.map(({ message }) => message),
+    );
   const send = Effect.fnUntraced(function* ({
     receipt,
     message,
@@ -146,7 +154,12 @@ export const agentsHost = Effect.fnUntraced(function* (
     const summoned = yield* (yield* Fiber.join(running)).summoned({ agent: work.agent });
     // Only an agent that is gone for good never takes its answer.
     if (Option.isNone(summoned) || summoned.value.life === "over") return false;
-    const step = { _tag: outcome === "set" ? "config" : "prompt", data: { reference } };
+    const { name } = summoned.value.started;
+    const asked = yield* read((tx) => PaidTurns.asked(tx, reference));
+    const step =
+      Option.isSome(asked) && asked.value._tag === "mention"
+        ? yield* mailOf(name, asked.value.send)
+        : { _tag: outcome === "set" ? "config" : "prompt", data: { reference } };
     const { answer } = yield* host
       .bind("agent", version, delivery, step)
       .pipe(Effect.provideService(ProcessLedger.Recipient, summoned.value.started.id));

@@ -110,7 +110,7 @@ it.live.prop(
         {
           containers: computer().process(),
           spec: { image },
-          fill: () => Effect.void,
+          fill: () => () => Effect.void,
           unpublished: () => Effect.succeed("unread"),
           harnesses: { first: { harness: agent.row } },
         },
