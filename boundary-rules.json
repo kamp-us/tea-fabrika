@@ -125,7 +125,8 @@
         "kalfa-program",
         "kalfa-quality",
         "kalfa-secrets",
-        "kalfa-telemetry"
+        "kalfa-telemetry",
+        "project-etc"
       ],
       "pure": false
     },

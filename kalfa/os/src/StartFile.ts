@@ -213,7 +213,7 @@ function resolve(tree: Directory, room: string) {
   return "/" + path.join("/");
 }
 
-export function review(file: File, { tree, entries }: Installation) {
+export function review(file: Pick<File, "deploy" | "source">, { tree, entries }: Installation) {
   const handle = { path: "/etc/start.fab", revision: file.deploy };
   const lines = file.source.split(/\r?\n/u).map((line, i) => {
     const { nodes, faults } = read(line, "exec", handle);

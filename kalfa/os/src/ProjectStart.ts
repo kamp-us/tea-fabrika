@@ -421,7 +421,9 @@ function choose(
       const { role, chosen: named } = need;
       if (!named) {
         const own = declared.filter(({ contract }) => contract.role === role);
-        if (own.length && own.every((item) => supplied(host, item))) continue;
+        // The project answers a step's need. A role that the script itself names is a process, which only a line starts.
+        const byName = plan?.uses.some((use) => !("need" in use) && use.role === role);
+        if (!byName && own.length && own.every((item) => supplied(host, item))) continue;
         if (!definitions.has(need.name) || visiting.has(need.name))
           return refused(
             need.name,

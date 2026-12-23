@@ -182,6 +182,8 @@ use = ["human:b"]
 lint = { counts = true }
 ```
 
+This app's `kalfa` also holds the project's own config. The lines `from . use config` and `summon config as config` start it. A job of a pack's script that asks `@config` for a value then gets the project's own, such as `review-max-age` under `[delivery]` in `kalfa.toml`. A job keeps the value it was given. Each `serve` reads these settings before anything starts, and a person's own `~/.kalfa/kalfa.toml` does not change them.
+
 `kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
 1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.
@@ -210,7 +212,7 @@ The table `[access]` names every room under `/public` and every right in it.
 - Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and when `serve` changes a room it also prints how many there are, in a line with state `untouched`.
 - A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
 - An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
-- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can.
+- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can, but a line that starts a changed script of a pack is refused.
 
 ## Remove a lost laptop
 
