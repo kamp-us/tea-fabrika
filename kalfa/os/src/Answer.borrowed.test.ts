@@ -464,6 +464,54 @@ it.effect.prop(
   times,
 );
 
+// Plants: leave out the lines on a role that had no program when the script was loaded; or read those of the job's own programs alone, so that no
+// question is left while one of them is away.
+it.effect.prop(
+  "Q2 a question on a line of a role that had no program when the script was loaded is shown with who asked, stays while the program behind that role is away and when the host opens again, and is answered once",
+  { ...draws, capped: Arbitrary.schema(Schema.Boolean), away: Arbitrary.schema(Schema.Boolean) },
+  ({ capped, away, ...draw }) =>
+    Effect.gen(function* () {
+      const absent: { program?: string } = {};
+      const first =
+        "@provider: said -> @builder.fix { notes: notes } max 1 then -> ? -> @builder.fix";
+      const f = yield* answers(draw, {
+        absent,
+        files: {
+          land: hears(capped ? first : "@provider: said -> ? -> @builder.fix"),
+          box,
+          other,
+          writes: writes(),
+        },
+        extra: [board],
+        lend: { provider: { program: "board" } },
+      });
+      const { ada, to } = f;
+      const say = Effect.fnUntraced(function* (text: string) {
+        const message = { _tag: "say", data: { notes: text } };
+        expect((yield* ada.submit(f.lent("provider"), text, message))._tag).toBe("accepted");
+        yield* f.quiet;
+      });
+      if (capped) yield* say("goes on");
+      yield* say("asks");
+      const sent = capped ? [[f.owner, "goes on"]] : [];
+      const shown = yield* ada.question(fix);
+      expect(shown.details[1]).toBe(`Job ${to.id.slice(0, 8)} · asked by provider, said`);
+      if (away) absent.program = "/packs/sample/board";
+      expect(yield* ada.question(fix)).toEqual(shown);
+      yield* f.reopen;
+      expect(yield* ada.question(fix)).toEqual(shown);
+      delete absent.program;
+      expect(yield* ada.question(fix)).toEqual(shown);
+      expect(yield* f.inbox(to)).toEqual(sent);
+      expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(yield* f.inbox(to)).toEqual([...sent, [f.owner, "rename the flag"]]);
+      expect(yield* f.latest(to)).toMatchObject({ questions: [] });
+      expect((yield* ada.answer(fix, shown.id))._tag).toBe("refused");
+    }).pipe(Effect.scoped),
+  times,
+);
+
 // Plants: name what a borrowed process can do by the program that the script was loaded with; or read no question of a job while a program it was
 // given is away.
 it.effect.prop(
