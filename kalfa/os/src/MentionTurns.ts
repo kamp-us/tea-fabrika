@@ -34,11 +34,12 @@ export interface Place {
   /** The project's Ledger, written in this agent's name. */
   readonly as: (agent: typeof Sender.cases.agent.Type) => Effect.Effect<Ledger["Service"]>;
 }
-/** How the turn of a mention stands, by the mention's own send. Nothing for one that has no turn to speak of. */
+/** How the turn of a mention stands, by the mention's own send and the agent's process, if it names an agent. Nothing for one that has
+ * no turn to speak of. */
 export type MentionStates = (
   tx: Transaction,
   prefix?: Prefix,
-) => (send: Send) => MentionTurn | undefined;
+) => (send: Send, agent?: typeof ProcessLedger.Addressed.fields.to.Type) => MentionTurn | undefined;
 
 /** What an agent's step holds of one mention: its own id, the mail's place in its inbox, the mention's id and what the mail says. */
 const Mentioned = Schema.Struct({

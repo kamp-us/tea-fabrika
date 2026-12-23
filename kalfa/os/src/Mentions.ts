@@ -258,6 +258,7 @@ export function projectMentions(
   const mentions = [];
   for (const m of request.mentions) {
     let hidden = false;
+    let agent: Parameters<ReturnType<MentionStates>>[1];
     let known = m.target._tag !== "missing";
     if (m.target._tag === "found") {
       const { to, addressee } = m.target;
@@ -272,6 +273,7 @@ export function projectMentions(
         readers.every((r) => r._tag === "human" && r.id === addressee)
       )
         mentioned = true;
+      if (scope?._tag === "agent") agent = to;
       hidden = resources(to, scope).some((room) => Result.isFailure(gate.check(room, "read")));
     }
     if (!contributor) continue;
@@ -279,12 +281,12 @@ export function projectMentions(
     if (!author && result._tag !== "refused") continue;
     // A delivery was told to its writer when they still had their right, so it stays told.
     if (!known && result._tag !== "received") mentions.push(unheld(m, result));
-    else if (hidden) mentions.push({ send: m.send, state: result._tag });
     else {
-      const now = result._tag === "received" ? turnOf?.(m.send) : undefined;
+      const now = result._tag === "received" ? turnOf?.(m.send, agent) : undefined;
       // The computer that got no words for a removed post only says that nothing ran.
       const turn = now === "unstarted" && row.removed !== undefined ? "removed" : now;
-      mentions.push({ ...m, result, ...(turn ? { turn } : {}) });
+      const said = hidden ? { send: m.send, state: result._tag } : { ...m, result };
+      mentions.push({ ...said, ...(turn ? { turn } : {}) });
     }
   }
   return {

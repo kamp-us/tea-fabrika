@@ -242,6 +242,12 @@ export const agentsHost = Effect.fnUntraced(function* (
         }),
       );
     });
+  /** After a no for good it saves what that means for the turn, since no step comes back to it. */
+  const noted = <A>(
+    call: Effect.Effect<A, NoSession | AgentsUnavailable>,
+    end: Effect.Effect<void, NoSession | AgentsUnavailable>,
+  ) => Effect.tapErrorTag(call, "NoSession", () => Effect.ignore(patient(end)));
+  const none = { reason: "cancelled", text: "", whole: false };
   // None of this waits until the project is open: a cut step goes on before that, and the opening waits for it.
   const turns = Agent.withMentions(
     {
@@ -253,20 +259,23 @@ export const agentsHost = Effect.fnUntraced(function* (
           Effect.asVoid(Effect.forkIn(Effect.ignore(reach(ask.retire({ start, how }))), scope)),
       }),
       mention: (reference, origin, text) =>
-        Effect.tapErrorTag(reach(ask.mention({ reference, origin, text })), "NoSession", () =>
-          Effect.ignore(patient(unstarted(reference, reference))),
-        ),
-      reply: (reference) => reach(ask.reply({ reference })),
+        noted(reach(ask.mention({ reference, origin, text })), unstarted(reference, reference)),
+      // An answer that never comes is saved as one with no words, so that its line does not wait for it.
+      reply: (reference) =>
+        noted(reach(ask.reply({ reference })), ruled(mentions.answer(reference, none))),
     },
     {
       ask: ({ _tag, ...mention }) =>
-        patient(
-          Effect.gen(function* () {
-            const { origin, text } = yield* ruled(mentions.ask(mention));
-            // The agents process asks about the prompt as soon as it hears its name, so whose it is comes first.
-            yield* ruled(on(files.mentioned(mention.reference, origin)));
-            return { origin, text };
-          }),
+        noted(
+          patient(
+            Effect.gen(function* () {
+              const { origin, text } = yield* ruled(mentions.ask(mention));
+              // The agents process asks about the prompt as soon as it hears its name, so whose it is comes first.
+              yield* ruled(on(files.mentioned(mention.reference, origin)));
+              return { origin, text };
+            }),
+          ),
+          unstarted(mention.reference, mention.reference),
         ),
       answer: (reference, answer) => patient(ruled(mentions.answer(reference, answer))),
       failure,

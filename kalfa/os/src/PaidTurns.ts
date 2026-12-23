@@ -8,11 +8,13 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Clock, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
+import { AgentRooms } from "./AgentRoom.ts";
 import { barred, standing } from "./BranchWrites.ts";
 import { ownerOf } from "./JobOwner.ts";
 import type { MentionRules, MentionStates } from "./MentionTurns.ts";
 import { pauses, waiting } from "./Pause.ts";
 import type { MentionTurn } from "./RoutingLedger.ts";
+import { standingOf } from "./Send.ts";
 import { strict, stream as tree } from "./TreeLedger.ts";
 import {
   Ask,
@@ -567,18 +569,25 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
       all: Book["all"],
     ): Result.Result<MentionTurn | undefined, unknown> =>
       Result.gen(function* () {
-        const answered = yield* rules?.answered(tx, prefix, asked) ?? Result.succeed(undefined);
-        if (answered) return answered._tag === "posted" ? "answered" : "cut";
+        const answer = rules?.answered(tx, prefix, asked) ?? Result.succeed(undefined);
+        const taken = Result.isFailure(answer);
+        if (!taken && answer.success) return answer.success._tag === "posted" ? "answered" : "cut";
         if (turn.no) return turn.no === "removed" ? "removed" : "unstarted";
         if (turn.end === "refused") return "unstarted";
-        // Only the agent's own step posts the answer, so one that was stopped before that never will.
-        if (turn.end === "ended") return (yield* lifeOf(tx, asked)) === "gone" ? "cut" : "working";
-        if (turn.end || turn.unknown) return "cut";
-        if (turn.computer !== undefined) return "working";
-        const { answer } = yield* look(tx, prefix, scope, sources, all, turn);
-        if (answer._tag === "yes") return undefined;
-        if (answer._tag === "no") return answer.why === "removed" ? "removed" : "unstarted";
-        switch (answer.why) {
+        // Only the agent's own step posts the answer, so one that was stopped before that never will. Nor will one whose id is taken.
+        if (turn.end === "ended" && (taken || (yield* lifeOf(tx, asked)) === "gone")) return "cut";
+        if ((turn.end && turn.end !== "ended") || turn.unknown) return "cut";
+        if (turn.computer !== undefined) {
+          // The same question that the answer waits for.
+          const at = { project: scope.project, room: asked.room, agent: asked.agent.id };
+          for (const sender of asked.senders)
+            if (!(yield* AgentRooms.mayUse(tx, at, sender))) return "withheld";
+          return "working";
+        }
+        const { answer: now } = yield* look(tx, prefix, scope, sources, all, turn);
+        if (now._tag === "yes") return undefined;
+        if (now._tag === "no") return now.why === "removed" ? "removed" : "unstarted";
+        switch (now.why) {
           case "running":
           case "unknown":
             return "queued";
@@ -591,12 +600,19 @@ function make(scope: Scope, hosts: TurnHosts, rules?: MentionRules) {
             return undefined;
         }
       });
-    return ({ local }) => {
+    return ({ local }, agent) => {
       const state = Result.try(() =>
         Result.gen(function* () {
           const { all } = yield* (read ??= book(tx));
           const turn = all.get(local);
-          return turn?.asked._tag === "mention" ? yield* stateOf(turn, turn.asked, all) : undefined;
+          if (turn)
+            return turn.asked._tag === "mention"
+              ? yield* stateOf(turn, turn.asked, all)
+              : undefined;
+          // Only the agent's own step asks for the turn, so one that was stopped before that never will.
+          if (!agent) return undefined;
+          const saved = yield* ProcessLedger.registration(tx, agent.name, agent.id);
+          return standingOf(saved, agent.id) === "gone" ? "unstarted" : undefined;
         }),
       );
       return Result.getOrUndefined(Result.flatMap(state, (known) => known));

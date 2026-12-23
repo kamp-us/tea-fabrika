@@ -15,6 +15,8 @@ const turns: Record<MentionTurn, string | undefined> = {
   held: " is waiting. This room's budget for it is used up.",
   unstarted: " could not start. Nothing was paid.",
   cut: " did not finish. It may have cost money. Ask again.",
+  withheld:
+    " cannot show its answer, because you may no longer use this agent. It may have cost money.",
   answered: undefined,
   removed: undefined,
 };
@@ -27,7 +29,7 @@ export function mentionRows(row: PostRow) {
     const id = JSON.stringify(["mention", keyOf(row.send), keyOf(item.send)]);
     const hidden = "state" in item;
     const name = hidden || row.removed !== undefined ? "Mention " + (index + 1) : "@" + item.name;
-    if (!hidden && item.turn) {
+    if (item.turn) {
       const said = turns[item.turn];
       return said === undefined ? [] : [{ id, text: name + said }];
     }

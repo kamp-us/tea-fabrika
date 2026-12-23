@@ -88,6 +88,8 @@ export const MentionTurn = Schema.Literals([
   "unstarted",
   /** It started and has no answer. */
   "cut",
+  /** It started, and somebody behind the post may not use the agent now, so its answer is kept back. */
+  "withheld",
   "answered",
   /** Its post was removed before it started. */
   "removed",
@@ -100,7 +102,12 @@ const Report = Schema.Union([
     /** Only in a reply to a pull with `answers`. */
     turn: Schema.optionalKey(MentionTurn),
   }),
-  Schema.Struct({ send: Send, state: Schema.Literals(["waiting", "received", "refused"]) }),
+  /** For a person who may not read the agent's room. It names neither. */
+  Schema.Struct({
+    send: Send,
+    state: Schema.Literals(["waiting", "received", "refused"]),
+    turn: Schema.optionalKey(MentionTurn),
+  }),
 ]);
 const Content = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 export const PostAttempt = Schema.Struct({
