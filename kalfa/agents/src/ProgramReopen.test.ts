@@ -11,7 +11,7 @@ import { TurnId } from "./index.ts";
 import { normal, read } from "./Ledger.test-support.ts";
 import { hold, options, peer, reports, type Wire } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { all, fixture, settle, until } from "./ProgramTurn.test-support.ts";
+import { all, fixture, idle, until } from "./ProgramTurn.test-support.ts";
 
 const resume = { sessionCapabilities: { resume: {} } };
 const load = { loadSession: true };
@@ -55,14 +55,14 @@ it.effect.prop(
           expect(yield* f.state(ref)).toBe("idle");
           if (cold) yield* f.close(before.id);
           else wire.respond("eof");
-          yield* settle;
+          yield* idle;
           const host = cold ? yield* f.connect() : f.host;
           expect((yield* host.state(ref))._tag).toBe("closed");
           expect(Option.getOrThrow(yield* f.process.whereis(f.address)).id).toBe(f.origin.start);
           const refused = yield* f.send();
           yield* until(() => f.replies.length === 2);
           yield* f.wake(host.provider);
-          yield* settle;
+          yield* idle;
           yield* Effect.flip(host.reopen(f.origin, refused));
           expect(p.started).toHaveLength(1);
           yield* host.reopen(f.origin, ref);
@@ -94,7 +94,7 @@ it.effect.prop(
             sessionId: p.remote,
             prompt: [{ text: next.text }],
           });
-          yield* settle;
+          yield* idle;
           expect(
             (yield* read(f.local, before.id)).filter((row) => row.type === "ended"),
           ).toHaveLength(2);
@@ -390,7 +390,7 @@ it.effect.prop(
             if (action === "race") {
               const competitor = yield* Effect.forkChild(Effect.flip(attempt));
               yield* f.send();
-              yield* settle;
+              yield* idle;
               expect(f.prompts()).toHaveLength(1);
               wire.respond({});
               yield* Fiber.join(fiber);
@@ -446,7 +446,7 @@ it.effect.prop(
               toolCall: { toolCallId: draw.id },
               options: [{ kind: "allow_once", name: "Yes", optionId: "yes" }],
             });
-          yield* settle;
+          yield* idle;
           expect(yield* f.state(ref)).toBe(asking ? "asking" : "turn");
           yield* Effect.flip(f.host.reopen(f.origin, ref));
           const { id } = yield* f.session;
@@ -457,7 +457,7 @@ it.effect.prop(
           for (const host of [f.host, yield* f.connect()])
             expect((yield* Effect.flip(host.reopen(f.origin, ref)))._tag).toBe("UnknownTurn");
           yield* f.send();
-          yield* settle;
+          yield* idle;
           expect(yield* read(f.local, id)).toEqual(rows);
           expect((yield* all(f.local)).filter((r) => r.type === "dispatch")).toHaveLength(1);
           expect(f.replies).toHaveLength(0);
@@ -581,7 +581,7 @@ it.effect.prop(
           yield* f.host.deliver(reply);
           yield* f.host.deliver(reply);
           yield* until(() => f.calls.some((c) => c._tag === "consume"));
-          yield* settle;
+          yield* idle;
           expect(f.calls.filter((c) => c._tag === "consume")).toHaveLength(1);
           expect(f.replies.map((r) => r.token.id)).toEqual(Array(count + 3).fill(first.token.id));
           expect(yield* f.session).toEqual(before);

@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
 import { Duration, Result, Schema } from "effect";
 
-import { ActorName, check, checkStart, hint, ProgramSelection, read, Step } from "./index.ts";
+import { check, checkStart, hint, ProgramSelection, read, Step } from "./index.ts";
 import {
   checks,
   choices,
@@ -177,7 +178,7 @@ it.prop(
         age,
         note: Schema.String,
         rate: Schema.Int.check(Schema.isGreaterThan(0)),
-        actor: ActorName,
+        actor: Program.ActorName,
         program: ProgramSelection,
       }),
       declare("land"),

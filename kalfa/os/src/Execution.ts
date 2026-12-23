@@ -108,7 +108,7 @@ const reasons = (cause: Cause.Cause<unknown>) =>
 const outage = (cause: Cause.Cause<unknown>) =>
   reasons(cause).some((error) => Schema.is(Unreachable)(error) || Schema.is(StorageFailed)(error));
 
-export const wake = (ledger: Ledger["Service"], after: Revision) =>
+export const wake = (ledger: Pick<Ledger["Service"], "wait">, after: Revision) =>
   Effect.andThen(
     ProcessLedger.parked,
     ledger.wait(pauses, after).pipe(Effect.timeoutOption(recheck), checked, Effect.asVoid),
@@ -149,18 +149,22 @@ export function guardFor(
   doors = standaloneDoors(),
   operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
   starts?: Starts,
-): ProcessLedger.InstallationGuard {
+) {
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
     Option.exists(projectOf(metadata), ({ project }) => project === computer.project);
-  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
+  /** Whether the sender may use the job's room, or `at`, another one, for the job. */
+  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
     // Nobody sends a signal. The operation behind it names whom its step acts for.
     if ("signal" in metadata) return false;
     // The stamp alone proves no start line. A host that cannot read the start file leaves the work for one that can.
-    if (byProject(metadata))
+    if (byProject(metadata)) {
+      // A start line puts its process in one room, and nothing saved lets it use another.
+      if (at !== undefined && at !== holder.room) return false;
       return starts ? starts(tx, job) : { wake: wake(ledger, tx.head(pauses).revision) };
+    }
     const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
     if (!senders) return false;
     // Earlier standalone mail carries the runner stamp and sender chain but no
@@ -181,7 +185,7 @@ export function guardFor(
       if (standalone) return doors.wait();
       return false;
     }
-    const permission = current.success.check(holder.room, "use");
+    const permission = current.success.check(at ?? holder.room, "use");
     if (Result.isFailure(permission) && permission.failure.reason === "unavailable")
       throw permission.failure;
     return Result.isSuccess(permission);
@@ -514,6 +518,8 @@ export function guardFor(
         return placed;
       })
       .pipe(Effect.flatMap(Effect.fromResult));
+  /** Whether the job may go on: false once it is over, and while it is held what to wait for. */
+  const held = (tx: Transaction, job: Job) => waiting(tx, job, scope, root);
   const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>
     Effect.gen(function* () {
       const running = yield* FiberMap.make<string, void, never>();
@@ -598,6 +604,9 @@ export function guardFor(
     forJob,
     claim,
     consume,
-    endedBy: (operation, start) => operations.get(operation + ":" + start.id),
+    held,
+    allowed,
+    endedBy: (operation: string, start: ProcessLedger.Starting) =>
+      operations.get(operation + ":" + start.id),
   };
 }

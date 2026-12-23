@@ -81,6 +81,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     Object.keys(Program.Program).toSorted(),
     "Program has its declaration, callable, delivery, room words and time names",
   ).toEqual([
+    "ActorName",
     "AskWait",
     "Clock",
     "DateTime",
