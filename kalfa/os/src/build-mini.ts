@@ -37,14 +37,13 @@ const packed = Effect.fnUntraced(function* (folder: string) {
     versioned({ entry, target: "node26" }, resolutions).pipe(
       Effect.map(({ program: { version }, inputs }) => {
         sources.push(entry);
-        return { version, inputs, load: Effect.void };
+        return { version, inputs };
       }),
     ),
   );
   const rows = files.map((file) => {
     if ("bytes" in file)
       return `{path:${JSON.stringify(file.path)},bytes:encoder.encode(${JSON.stringify(new TextDecoder().decode(file.bytes))})}`;
-    if (!("version" in file)) return "";
     return `((version)=>({path:${JSON.stringify(file.path)},version,load:${loading(sources.shift()!)}}))(${JSON.stringify(file.version)})`;
   });
   return `{name:${JSON.stringify(name)},files:[${rows.join(",")}]}`;

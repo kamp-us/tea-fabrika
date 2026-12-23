@@ -7,6 +7,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import { resolveJob } from "./Job.ts";
 import { type Read, reader } from "./Read.ts";
 import { Operation, type Outcome } from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed } from "./Send.ts";
@@ -24,6 +25,10 @@ const referenceOf = (
   issuer: typeof Process.Id.Type,
   line: typeof Operation.cases.prepareControl.Type,
 ) => child(EntryName.make(line.prompt), keyOf({ issuer, local: line.local }));
+const missing: Outcome = {
+  _tag: "controlReply",
+  reply: ControlOutcome.cases.refused.make({ reason: "NoProcess" }),
+};
 type Settings = Parameters<typeof controls>;
 export const remoteControl = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
@@ -69,13 +74,9 @@ export const remoteControl = Effect.fnUntraced(function* (
   const ready = { _tag: "controlPrepared", reference } as const;
   if (node.action === "pause" || node.action === "resume") {
     if (!previous) {
-      const name = Process.Name.make(node.actor.text);
+      const name = node.actor.text;
       const to = yield* named(read, name);
-      if (!to)
-        return {
-          _tag: "controlReply",
-          reply: ControlOutcome.cases.refused.make({ reason: "NoProcess" }),
-        };
+      if (!to) return missing;
       const ask: PauseRequest = { _tag: node.action, local: line.local, name, to };
       // A second request for this same line keeps the job that the first one found.
       yield* ledger
@@ -109,13 +110,16 @@ export const remoteControl = Effect.fnUntraced(function* (
   if (previous?.ask._tag === "pause" || previous?.ask._tag === "resume")
     return yield* failure("denied");
   if (!previous) {
+    const { text } = node.actor;
     const acquired = yield* ledger
       .transaction((tx) => {
+        if (!Schema.is(Process.Name)(text) && !resolveJob(tx, read.room, text, root)) return;
         if (Option.isSome(tx.get(stream, token))) return false;
         Result.getOrThrow(tx.append(stream, token, { type: "attempt", body: { issuer, device } }));
         return true;
       })
       .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
+    if (acquired === undefined) return missing;
     if (!acquired) return yield* failure("conflict");
   }
   const ask =
@@ -125,7 +129,7 @@ export const remoteControl = Effect.fnUntraced(function* (
         _tag: "job",
         local: line.local,
         room: read.room,
-        name: Process.Name.make(node.actor.text),
+        name: node.actor.text,
         action: node.action,
         choice: !node.yes
           ? { _tag: "ask" }
@@ -134,6 +138,7 @@ export const remoteControl = Effect.fnUntraced(function* (
             : { _tag: "fresh" },
       })
       .pipe(Effect.mapError((error) => failure(error.reason))));
+  if (!ask) return missing;
   if (previous) {
     const recorded = yield* ledger
       .transaction((tx) => {
