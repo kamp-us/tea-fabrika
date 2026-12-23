@@ -74,14 +74,16 @@ export const local: Effect.Effect<Read, never, ChildProcessSpawner.ChildProcessS
         ),
   );
 
-/** A read that finds the programs of `folder` before all others. */
+/** A read that finds the programs of `folder` before all others, or those alone. */
 export const shimmed =
-  (read: Read, folder: string): Read =>
+  (read: Read, folder: string, alone?: "alone"): Read =>
   ([program, ...args], limit, stdin) =>
     read(
       [
         program,
-        ...args.map((arg) => (arg.startsWith("PATH=") ? `PATH=${folder}:${arg.slice(5)}` : arg)),
+        ...args.map((arg) =>
+          arg.startsWith("PATH=") ? `PATH=${folder}${alone ? "" : `:${arg.slice(5)}`}` : arg,
+        ),
       ],
       limit,
       stdin,

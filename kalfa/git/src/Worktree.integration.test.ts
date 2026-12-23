@@ -1,4 +1,4 @@
-// The laws of an untrusted worktree with real git on real folders (W1 to W9). A stand-in cannot do this job: the point is what git reads, runs and writes when an
+// The laws of an untrusted worktree with real git on real folders (W1 to W10). A stand-in cannot do this job: the point is what git reads, runs and writes when an
 // agent chose everything in the worktree and in its `.git`. It runs only in CI's full run and in a cloud box, never on the laptop.
 import { createHash } from "node:crypto";
 
@@ -113,30 +113,50 @@ const forgeIndex = (at: Place) =>
     yield* patchIndex(at, Buffer.from(was ?? "", "hex"), 0, Buffer.from(other ?? "", "hex"));
   });
 
-/** Stages a file under a name git allows, then writes over that name, or over the entry's mode with zeros. No command of git makes such an entry. */
-const forgeEntry = (at: Place, staged: string, forged: string) =>
+/** Stages files under names git allows, then writes another name, mode or object id over each one's own. No command of git makes such an entry. */
+const forgeEntries = (at: Place, entries: ReadonlyArray<Forged>) =>
   Effect.gen(function* () {
-    yield* agent(
-      at.folder,
-      `git update-index --add --cacheinfo "100644,$(echo evil | git hash-object -w --stdin),${staged}"`,
-    );
-    const name = Buffer.from(`${staged}\0`);
-    // In an entry the name comes after 38 bytes that start with the mode.
-    yield* forged === "mode 0"
-      ? patchIndex(at, name, -38, Buffer.alloc(4))
-      : patchIndex(at, name, 0, Buffer.from(forged));
+    const blob = (yield* agent(at.folder, "echo evil | git hash-object -w --stdin")).trim();
+    const staged = entries.map((entry) => `--cacheinfo "100644,${blob},${entry.staged}"`);
+    yield* agent(at.folder, `git update-index --add ${staged.join(" ")}`);
+
+    for (const { staged, name, mode, id } of entries) {
+      // In an entry the name comes after the mode, 12 bytes of owner and size, the id and 2 bytes of flags.
+      yield* patchIndex(
+        at,
+        Buffer.from(`${staged}\0`),
+        -38,
+        Buffer.concat([
+          Buffer.from([0, 0, mode >> 8, mode & 0xff]),
+          Buffer.alloc(12),
+          Buffer.from(id ?? blob, "hex"),
+          Buffer.from([0, staged.length]),
+          Buffer.from(name),
+        ]),
+      );
+    }
   });
 
-/** Entries of an index that git skips without a failure when it reads them from a list. The two names of a pair are of one length and sort to one place. */
-const DROPPED = [
-  [".giX/hooks/evil", ".git/hooks/evil"],
-  ["0evil", "/evil"],
-  ["d/0evil", "d//evil"],
-  ["d/.0/evil", "d/../evil"],
-  ["evil", "mode 0"],
-] as const;
+/** An entry of an index: the name it is staged under, the name it then has, of the same length and in the same place of the order, its mode and its id, a blob's when none is given. */
+interface Forged {
+  readonly staged: string;
+  readonly name: string;
+  readonly mode: number;
+  readonly id?: string;
+}
 
-// Plant (W2): start `add` from a copy of the agent's index; drop the attributes pin; do not look for a `.gitignore` that hides itself; write the tree from the agent's index as it is; compare no list of the index; read a name that is only line breaks as none; ask whether a path is tracked by a pattern; count no folder with a tracked file, or not the top folder, as tracked; do not look for a closed folder.
+/** Entries that git skips without a failure: the ones of mode 040000 when it lists the index, and the others when it reads them from a list. */
+const DROPPED: ReadonlyArray<Forged> = [
+  { staged: ".giX/hooks/evil", name: ".git/hooks/evil", mode: 0o100644 },
+  { staged: "0evil", name: "/evil", mode: 0o100644 },
+  { staged: "d/0evil", name: "d//evil", mode: 0o100644 },
+  { staged: "d/.0/evil", name: "d/../evil", mode: 0o100644 },
+  { staged: "evil", name: "evil", mode: 0 },
+  { staged: "dd0", name: "dd/", mode: 0o040000 },
+  { staged: "dd0", name: "dd/", mode: 0o040000, id: "1".repeat(40) },
+];
+
+// Plant (W2): start `add` from a copy of the agent's index; drop the attributes pin; do not look for a `.gitignore` that hides itself; write the tree from the agent's index as it is; compare no list of the index, not how many entries it says it has, or not what git says while it lists them; read a name that is only line breaks as none; ask whether a path is tracked by a pattern; count no folder with a tracked file, or not the top folder, as tracked; do not look for a closed folder.
 it.live(
   "W2 one changed byte is seen, however it is hidden: in a file, in the index alone, in a mode, behind a flag of the index, an ignore rule or an attribute",
   () =>
@@ -170,6 +190,31 @@ it.live(
             "2 files",
           ],
           ["intent to add", `${TWO} echo q > iq; git add -N iq`, "2 index files"],
+          [
+            "flags of the index and nothing changed",
+            `${TWO} git update-index --assume-unchanged a.txt; git update-index --skip-worktree b.txt`,
+            "2",
+          ],
+          [
+            "an index of version 4",
+            `${TWO} git update-index --index-version 4; git update-index --skip-worktree b.txt`,
+            "2",
+          ],
+          [
+            "an untracked cache and a file system monitor in the index",
+            `${TWO} git update-index --force-untracked-cache; git config core.fsmonitor true; git update-index --fsmonitor 2>/dev/null; git config core.fsmonitor false; git status --porcelain`,
+            "2",
+          ],
+          [
+            "a sparse index, whose folded folders are not on disk",
+            `echo y > d/y; ${TWO} git sparse-checkout set --cone --sparse-index none 2>/dev/null; git ls-files --sparse | grep -q '^d/$'`,
+            "refused worktree",
+          ],
+          [
+            "a last commit with no file and nothing left over: only our check refuses it, for its removed link",
+            `${TWO} find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +; git add -A; git commit -q -m none`,
+            "refused mode",
+          ],
           [
             "a name in info/exclude",
             `${TWO} mkdir -p .git/info; echo new >> .git/info/exclude; echo n > new`,
@@ -282,18 +327,59 @@ it.live(
         yield* forgeIndex(at);
         yield* judge(from, ["an index whose cached trees lie", ":", "2 index"], at);
 
-        for (const [staged, forged] of DROPPED) {
+        for (const forged of DROPPED) {
           const there = yield* opened(from);
           yield* agent(there.folder, TWO);
-          yield* forgeEntry(there, staged, forged);
-          yield* judge(from, [`${forged} in the index`, ":", "refused worktree"], there);
+          yield* forgeEntries(there, [forged]);
+          yield* judge(
+            from,
+            [
+              `${forged.mode.toString(8)} ${forged.id ?? "a blob"} ${forged.name} in the index`,
+              ":",
+              "refused worktree",
+            ],
+            there,
+          );
         }
+
+        // A folded folder of two files is one entry, so with the dropped one the number of entries is right again.
+        const folded = yield* opened(from);
+        yield* agent(
+          folded.folder,
+          `mkdir e; echo 1 > e/1; echo 2 > e/2; ${TWO} git rm -q --cached e/1 e/2`,
+        );
+        yield* forgeEntries(folded, [
+          { staged: "dd0", name: "dd/", mode: 0o040000 },
+          {
+            staged: "e0",
+            name: "e/",
+            mode: 0o040000,
+            id: (yield* agent(folded.folder, "git rev-parse HEAD:e")).trim(),
+          },
+        ]);
+        yield* judge(
+          from,
+          ["040000 dd/ in the index beside a folded folder", ":", "refused worktree"],
+          folded,
+        );
 
         // Root may list a closed folder, so the take looks at its mode. It is opened again for an account that may not, so the law can clean up.
         const closed = yield* opened(from);
         yield* agent(closed.folder, `${TWO} mkdir closed; chmod 300 closed`);
         yield* judge(from, ["a closed folder", ":", "refused worktree"], closed);
         yield* agent(closed.folder, "chmod 700 closed");
+
+        const ignored = yield* opened(from);
+        yield* agent(
+          ignored.folder,
+          `${TWO} mkdir -p ignored/x ignored/n/.git; echo n > ignored/x/n; chmod 300 ignored/x ignored/n/.git`,
+        );
+        yield* judge(
+          from,
+          ["closed folders in an ignored one, one of them a .git", ":", "2"],
+          ignored,
+        );
+        yield* agent(ignored.folder, "chmod 700 ignored/x ignored/n/.git");
       }),
     ),
   LONG,
@@ -727,6 +813,144 @@ it.live(
     ),
   LONG,
 );
+
+/** Every program a take may run by its name. The law's reads find no other, so a take that needs one more ends badly there. */
+const TOOLS = "cat cmp comm cp dd find git grep head ls mkdir rm sed sort tr wc".split(" ");
+
+/** Worktrees that are not clean, each by one thing alone, so a take that loses sight of it finds nothing else. */
+const LEFTOVERS: ReadonlyArray<readonly [label: string, script: string]> = [
+  ["a new file", `${TWO} echo evil > new`],
+  ["a staged file", `${TWO} echo s > a.txt; git add a.txt; echo two > a.txt`],
+  [
+    "a rule that hides itself, behind a harmless one in every list",
+    `${TWO} mkdir ignored q; echo '*' > ignored/.gitignore; echo '*' > q/.gitignore; echo evil > q/evil`,
+  ],
+  ["a rule that hides itself", `${TWO} mkdir q; echo '*' > q/.gitignore; echo evil > q/evil`],
+  [
+    "a rule that hides itself in a folder named by a pattern",
+    `echo '#' > d/.gitignore; ${TWO} mkdir '[d]'; echo '*' > '[d]/.gitignore'; echo evil > '[d]/evil'`,
+  ],
+  ["a file in a submodule's folder", `${TWO} echo evil > sub/evil`],
+  ["a file named .git", `${TWO} echo evil > d/.git`],
+  [
+    "a folder named .git in one with a line break in its name, and an ignore rule for the name that stands for it",
+    `printf 'g\\001x\\n' >> .gitignore; ${TWO} mkdir -p "$(printf 'g\\nx')/.git"; echo evil > "$(printf 'g\\nx')/.git/x"`,
+  ],
+  [
+    "a rule that hides all, on a last commit with no file",
+    `${TWO} find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +; git add -A; git commit -q -m none; echo '*' > .gitignore; echo evil > evil`,
+  ],
+];
+
+// Plant (W10): look at the last program of a pipeline alone; do not look whether a list was written; take a `grep` that fails for one that found nothing.
+// The law stands in for a full scratch disk, which cuts a list short at any step. A real small disk needs root, so it has no arm here.
+it.live(
+  "W10 a step that fails never makes a worktree read as clean: at each call in turn of any program a take runs, git too, the program does its work, prints the first half of what it says and ends with 1",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const read = yield* local;
+        const fs = yield* FileSystem.FileSystem;
+
+        /** One take whose nth call fails, or none for 0: what comes of it, and the programs it called in their order. */
+        const cut = (at: Place, step: number) =>
+          Effect.gen(function* () {
+            const own = `${at.outside}/${step}`;
+            yield* agent(at.outside, broken(own, step));
+            const { result, left } = yield* judged(
+              from,
+              { ...at, scratch: `${own}/scratch` },
+              { read: shimmed(read, `${own}/bin`, "alone") },
+            );
+            expect(left, `call ${step}: no scratch file is left`).toEqual([]);
+
+            return {
+              says: yield* verdict(from, result),
+              called: yield* Effect.forEach(
+                Array.from(yield* fs.readDirectory(`${own}/calls`), (_, index) => index + 1),
+                (call) => fs.readFileString(`${own}/calls/${call}`),
+              ),
+            };
+          });
+
+        /** The same worktree again and again, until a take has fewer calls than the one that is to fail. */
+        const eachCall = (at: Place) =>
+          Effect.gen(function* () {
+            const whole = yield* cut(at, 0);
+            const steps = whole.called.map((_, index) => index + 1);
+            expect(steps.length, "the calls are counted").toBeGreaterThan(20);
+            const cuts = yield* Effect.forEach(
+              steps,
+              (step) =>
+                Effect.map(cut(at, step), ({ says, called }) => {
+                  expect(called.length, `call ${step} was reached`).toBeGreaterThanOrEqual(step);
+
+                  return { step, says, program: called[step - 1] };
+                }),
+              { concurrency: 6 },
+            );
+
+            return { whole, cuts };
+          });
+
+        for (const [label, script] of LEFTOVERS) {
+          const at = yield* opened(from);
+          yield* agent(at.folder, script, { ROOT: at.outside });
+          const { whole, cuts } = yield* eachCall(at);
+          expect(whole.says, label).not.toMatch(CLEAN);
+          expect(
+            cuts.filter(({ says }) => CLEAN.test(says)),
+            `${label}: read as clean`,
+          ).toEqual([]);
+        }
+
+        const at = yield* opened(from);
+        yield* agent(at.folder, TWO);
+        const { whole, cuts } = yield* eachCall(at);
+        expect(whole.says, "a clean worktree").toBe("2");
+        // Three failures change nothing. The last call removes the scratch files, after the bundle is out. The two others are git asked which paths are ignored: with
+        // none it says nothing and ends with 1, so this failure is its true answer. When it fails to answer it ends with 128.
+        const harmless = cuts.filter(({ says }) => !says.startsWith("refused"));
+        expect(
+          harmless.map(({ says, program }) => `${program} ${says}`),
+          "a clean worktree is refused, or the read fails",
+        ).toEqual(["git 2", "git 2", "rm 2"]);
+        expect(harmless.at(-1)?.step, "the last call").toBe(cuts.length);
+      }),
+    ),
+  LONG,
+);
+
+/** The verdict of a worktree with nothing staged, changed or left over. A commit our check refuses is not one, but there the take has let the worktree by. */
+const CLEAN = /^(?:\d+|refused mode)$/;
+
+/** A folder of programs, `bin`, that write down each call in `calls` and fail at the nth, and a new folder `scratch`. A call takes the first free number, also when two start at once.
+ * The half is one of whole lines or names, so a list is cut between two, and nothing is left of a single one. Of a single one git prints half the bytes: nothing at all and 1 is how it answers that no path is ignored. */
+const broken = (own: string, step: number) => `
+mkdir -p "${own}/bin" "${own}/calls" "${own}/scratch"
+cat > "${own}/tool" <<'END'
+#!/bin/sh
+set -C
+n=1
+while ! printf %s "\${0##*/}" 2>/dev/null >"${own}/calls/$n"; do n=$((n + 1)); done
+PATH=REAL
+[ $n -eq ${step} ] || exec "\${0##*/}" "$@"
+"\${0##*/}" "$@" > "${own}/said"
+names=$(tr -dc '\\000' < "${own}/said" | wc -c)
+lines=$(wc -l < "${own}/said")
+if [ $names -gt 0 ]; then
+  head -z -n $((names / 2)) "${own}/said"
+elif [ $lines -gt 1 ]; then
+  head -n $((lines / 2)) "${own}/said"
+fi
+[ $names -gt 1 ] || [ "\${0##*/}" != git ] || head -c $(($(wc -c < "${own}/said") / 2)) "${own}/said"
+exit 1
+END
+sed "s|REAL|$PATH|" "${own}/tool" > "${own}/bin/cat"
+chmod +x "${own}/bin/cat"
+for tool in ${TOOLS.filter((tool) => tool !== "cat").join(" ")}; do ln "${own}/bin/cat" "${own}/bin/$tool"; done
+`;
 
 /** Puts a `git` before the real one that does `instead` at its nth call and runs the real one at the others. */
 const shim = (at: Place, step: number, instead: string) =>
