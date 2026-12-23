@@ -62,6 +62,8 @@ export const bot = Program.make("bot", {
     ask: Schema.Struct({ who: Program.ActorName, helper: Schema.optionalKey(Step) }).annotate({
       actions: [],
     }),
+    // The project saves a connection under this tag too, so the name alone must not make this input one.
+    edge: Schema.Struct({ who: Program.ActorName }).annotate({ actions: [] }),
     mention: Schema.Struct({
       project: ProjectId,
       room: RoomId,
@@ -84,7 +86,12 @@ const taker = Program.make("taker", {
   needs: [{ service: Watch, contract: watch }] as const,
 });
 export const implementation = Program.implement(bot, {
-  inputs: { note: () => Effect.void, ask: () => Effect.void, mention: () => Effect.void },
+  inputs: {
+    note: () => Effect.void,
+    ask: () => Effect.void,
+    edge: () => Effect.void,
+    mention: () => Effect.void,
+  },
 });
 const scripts = {
   /** Takes a process for a role. */
@@ -165,7 +172,10 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
   };
   const origin = { _tag: "project", project: f.project, root } as const;
   /** A prompt and the posts of these senders, on the project itself. */
-  const connected = Effect.fnUntraced(function* (senders: Array.NonEmptyReadonlyArray<Sender>) {
+  const connected = Effect.fnUntraced(function* (
+    senders: Array.NonEmptyReadonlyArray<Sender>,
+    path = f.path,
+  ) {
     const own = (yield* stamped(raw, senders)).runner;
     const { client } = projectPosts(own, f.computer, origin, senders, content, options, rooms);
     const p = commands(
@@ -183,11 +193,11 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     const { sendDoor } = yield* f.bind(senders);
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
-    const { line } = yield* run(p.fabsh(options).prompt(f.path));
+    const { line } = yield* run(p.fabsh(options).prompt(path));
     yield* line(imports);
     /** Post the words, and say whom each name meant and what came of it. */
     const post = Effect.fnUntraced(function* (words: string) {
-      const opened = yield* run(client.open(f.path));
+      const opened = yield* run(client.open(path));
       yield* run(client.submit(opened, delivery(crypto.randomUUID()), words));
       const { request } = Schema.decodeUnknownSync(Schema.Struct({ request: PostAttempt }))(
         (yield* read(f.ledger, "os/post-decisions")).at(-1)!.body,
@@ -341,6 +351,7 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     person: Person,
     /** What the laptop and the project say to each other, changed on the way. */
     between: (exchange: Link["exchange"]) => Link["exchange"] = (exchange) => exchange,
+    path = f.path,
   ) {
     const project = yield* projectHost(f.ledger, computer, root, rooms.programs, {
       rooms,
@@ -365,7 +376,7 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     const run = Effect.provideService(SendDoor, calls.door);
     const opened = yield* p
       .fabsh({ remote: calls.remote(over) })
-      .prompt(f.path)
+      .prompt(path)
       .pipe(run);
     const line: typeof opened.line = (...typed) => opened.line(...typed).pipe(run);
     yield* line(imports);
@@ -450,6 +461,11 @@ export const ways: Readonly<Record<string, Way>> = {
   },
   "input argument": {
     line: (n) => `@base ask --who @${n}`,
+    at: ["message", "data", "who", "to", "id"],
+    no: named,
+  },
+  "input argument of an input named edge": {
+    line: (n) => `@base edge --who @${n}`,
     at: ["message", "data", "who", "to", "id"],
     no: named,
   },

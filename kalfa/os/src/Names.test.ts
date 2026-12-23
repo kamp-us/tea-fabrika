@@ -394,7 +394,7 @@ it.live(
     }).pipe(Effect.scoped),
 );
 
-// Fixed: one script. Plant: make a process name of the role.
+// Fixed: one script. Plants: make a process name of the role; refuse the role before the use of the room.
 it.live(
   "C1.7 scenario: a script whose role no process can fill is refused until a binding fills it",
   () =>
@@ -417,6 +417,20 @@ it.live(
         );
         expect(yield* line("loose with { Own: @base }"), place).toMatchObject({ _tag: "accepted" });
       }
+      // In a room that she may read and not use, she hears that, and nothing about the role.
+      yield* f.add("public", "closed", "closed", "own");
+      yield* f.grant("closed", "reader");
+      const here = "/public/closed";
+      const reading = {
+        project: yield* f.connected([f.guest], here),
+        laptop: yield* f.joined(f.people.noor, undefined, here),
+      };
+      expect(text(yield* reading.project.line("loose"))).toBe(
+        "The computer cannot accept this line.",
+      );
+      expect(text(yield* reading.laptop.line("loose"))).toBe(
+        "The project could not accept this line.",
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -454,7 +468,7 @@ it.live.prop(
   depth,
 );
 
-// Plants: check `use` for a start alone; check it for an edge too.
+// Plants: check `use` for a start alone; check it for an edge too; take every message called `edge` for a connection.
 it.live.prop(
   "C1.9 an argument, a binding and an input need the use of the process they name, and the ends of a connection only its name",
   draws,
