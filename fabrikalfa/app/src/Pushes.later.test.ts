@@ -1,11 +1,12 @@
 // The writer of a later day: this pack's own, but for one reason that it does not have yet. A pack holds one writer, so this law has a file
 // of its own. The reason comes from the writer's saved event, as it will then, and never from the law's own hand.
 import { NodeServices } from "@effect/platform-node";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import type * as changerequest from "@kalfa/fabrika/changerequest";
 import { Program } from "@kalfa/program";
 import { Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
+import { vi } from "vitest";
 
 import { scene } from "./Pushes.test-support.ts";
 
