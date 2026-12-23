@@ -2,21 +2,20 @@
 // runner, the real script and the real programs under it run here, on a real project file.
 import { createRequire } from "node:module";
 
-import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, inject, it } from "@effect/vitest";
-import { Clock, Duration, Effect, Fiber, FileSystem, Layer, type Scope, Schema } from "effect";
+import { Effect, Fiber, FileSystem, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { BRANCH, first } from "./ChangeReads.process.test-support.ts";
 import { repository } from "./LocalHosts.test-support.ts";
 import type * as PrepareChange from "./PrepareChange.test-support.ts";
+import type * as ScriptStage from "./ScriptStage.test-support.ts";
 
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
 const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
-const { COMMIT, desk, passes, until, world }: typeof PrepareChange = load(
-  "./PrepareChange.test-support.ts",
-);
+const { COMMIT, desk, world }: typeof PrepareChange = load("./PrepareChange.test-support.ts");
+const { passes, run, until }: typeof ScriptStage = load("./ScriptStage.test-support.ts");
 
 type Pack = Effect.Success<ReturnType<typeof loadPack>>;
 let pack: Pack;
@@ -32,22 +31,6 @@ beforeAll(async () => {
   [pack, withFirst] = await Effect.runPromise(both.pipe(Effect.provide(Digest.layerWebCrypto)));
 });
 
-/** The test clock, which wakes a sleeper on a whole millisecond as a computer's clock does. A saved row takes no part of one. */
-const wholeMillis = <A, E, R>(law: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Clock.Clock, (clock) =>
-    Effect.provideService(law, Clock.Clock, {
-      ...clock,
-      sleep: (duration) => clock.sleep(Duration.millis(Math.ceil(Duration.toMillis(duration)))),
-    }),
-  );
-const run = <A, E>(
-  law: Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Digest.Digest | Scope.Scope>,
-) =>
-  law.pipe(
-    Effect.scoped,
-    Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    wholeMillis,
-  );
 const deskOf = Effect.fnUntraced(function* (says: Partial<PrepareChange.Says>) {
   const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   return yield* desk(dir + "/project.db", pack, { ...passing, ...says });

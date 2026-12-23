@@ -457,6 +457,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
     | "CloseNoteWriter"
     | "PostCheckWriter"
     | "QueueWriter"
+    | "WithdrawWriter"
     | "RepositoryVariables"
     | "Watching"
     | "make"
@@ -721,6 +722,7 @@ const queueTypes = (
     | Errors.WriteError
     | Errors.NotReady
     | Errors.AlreadyQueued
+    | Errors.EntryWithdrawn
     | Errors.NoSuchChangeRequest
     | Errors.ChangeRequestEnded
   >();
@@ -739,6 +741,46 @@ const queueTypes = (
 it("QW1 type: queueing a change request has the exact answer, errors and sole writer requirement, and needs its terms", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(queueTypes).toBeFunction();
+});
+
+const withdrawTypes = (
+  { host }: Parts,
+  change: ChangeRequest.ChangeRequestId,
+  commit: CommitId,
+  account: Option.Option<HostAccount.HostAccount>,
+) => {
+  const write = Write.Write.withdraw({ request: "out-1", change, commit, entry: "ask-1" });
+  expectTypeOf(write).toEqualTypeOf<Write.Write<"withdraw">>();
+  expectTypeOf<keyof typeof write>().toEqualTypeOf<"name" | "attributes" | "answered">();
+  expectTypeOf(writerOf<"withdraw">).returns.toEqualTypeOf<CodeHost.WithdrawWriter["Service"]>();
+  expectTypeOf<CodeHost.WithdrawWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"withdraw">,
+    ) => Effect.Effect<ChangeRequest.Withdrawal, Errors.WithdrawError>;
+  }>();
+  expectTypeOf<Errors.WithdrawError>().toEqualTypeOf<
+    Errors.WriteError | Errors.NoSuchChangeRequest
+  >();
+  expectTypeOf<ChangeRequest.Withdrawal>().toEqualTypeOf<
+    | { readonly _tag: "Out"; readonly account: typeof account }
+    | { readonly _tag: "Pending" }
+    | { readonly _tag: "Merged"; readonly as: CommitId }
+  >();
+  return [
+    // @ts-expect-error readers take nothing out
+    host.write(write),
+    // @ts-expect-error a withdrawal cannot go to the queue writer
+    CodeHost.QueueWriter.use((writer) => writer.write(write)),
+    // @ts-expect-error a structural copy is not a withdrawal
+    CodeHost.WithdrawWriter.use((writer) => writer.write({ ...write })),
+    // @ts-expect-error an ask that names no entry is not one
+    Write.Write.withdraw({ request: "out-1", change, commit }),
+  ];
+};
+
+it("QW2 type: taking an entry out has the exact answer, errors and sole writer requirement, and needs the entry's name", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(withdrawTypes).toBeFunction();
 });
 
 const deletion = (writer: CodeHost.DeleteBranchWriter["Service"], ask: HostCommit.HostCommit) => {
