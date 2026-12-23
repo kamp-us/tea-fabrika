@@ -15,6 +15,7 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { leftOut } from "./LeftOut.test-support.ts";
 
 const Report = Schema.fromJsonString(
   Schema.Struct({
@@ -73,13 +74,10 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
       return { child, ended, next };
     };
     const [home, a, b] = [join(temp, "project"), join(temp, "a"), join(temp, "b")];
-    /** Opens the project. Its first line names the one program of the pack that this kalfa leaves out. */
+    /** Opens the project. Its first lines name the scripts of the pack that this kalfa leaves out. */
     const serve = async (line: string) => {
       const opened = open(home, line);
-      expect(await opened.next()).toMatchObject({
-        state: "unloaded",
-        program: "/packs/fabrika/land",
-      });
+      for (const line of leftOut) expect(await opened.next()).toEqual(line);
       return opened;
     };
     const step = async (home: string, line: string) => {

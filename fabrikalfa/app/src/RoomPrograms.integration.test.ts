@@ -11,6 +11,7 @@ import { expect, it } from "@effect/vitest";
 
 import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
+import { leftOut, serve } from "./LeftOut.test-support.ts";
 
 const access = [
   "[access]",
@@ -51,6 +52,11 @@ const lacking = [
     "finish_change --by @ci --reviewMaxAge 5min as p4",
     'finish_change needs "work"',
   ],
+  [
+    "/packs/fabrika/work",
+    "build_change --ticket 1 --by @ci --reviewMaxAge 5min as p5",
+    'build_change needs "work"',
+  ],
 ] as const;
 
 // Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts. S5 (ticket 4561): leave the scripts out of
@@ -59,11 +65,12 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
   const temp = await realpath(await mkdtemp(join(tmpdir(), "tickets-")));
   const install = join(temp, "install");
   const [mini, a, b] = [join(temp, "mini"), join(temp, "a"), join(temp, "b")];
-  const { service, step, prompt, transfer, setUp, close } = installed({
+  const kalfa = installed({
     temp,
     install,
     env: { PATH: process.env["PATH"] },
   });
+  const { service, step, prompt, transfer, setUp, close } = kalfa;
   try {
     const [node, script, output, ...rest] = manifest.scripts["build:command"].split(" ");
     expect([node, output]).toEqual(["node", "dist/kalfa"]);
@@ -84,18 +91,12 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
     await give("kalfa.toml", access);
     const digest = createHash("sha256").update(access).digest("hex");
     await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The one script that names a role comes first. Every other program of the pack loads, so the next words are about the start file.
+    // The scripts that name a role come first. Every other program of the pack loads, so the next words are about the start file.
     const open = async (args: string) => {
-      const project = await service(mini, args, "unloaded");
+      const project = await serve(kalfa, mini, args);
       const next = [await project.ask(""), await project.ask(""), await project.ask("")];
       expect(next).toEqual(["program", "program", "ready"]);
-      expect(project.said[0]).toEqual({
-        state: "unloaded",
-        program: "/packs/fabrika/land",
-        reason:
-          'It names a role with "use @config". This kalfa cannot start such a script. It needs a later kalfa.',
-      });
-      expect(project.said[2]).toMatchObject({
+      expect(project.said[leftOut.length + 1]).toMatchObject({
         name: "settling",
         status: "refused",
         reason:
