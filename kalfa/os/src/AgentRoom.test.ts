@@ -1,19 +1,24 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId, AgentName, Change, HumanId, Sender, Signed, SignIn } from "@kalfa/identity";
-import { Ledger, Revision } from "@kalfa/ledger";
+import * as Identity from "@kalfa/identity/ledger";
+import { defaults, Ledger, Revision } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Effect, Option, Result, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
+import { saver } from "./AccessSetup.ts";
 import { agentRooms, free } from "./AgentRoom.ts";
 import { childName } from "./Bindings.ts";
-import { Tree } from "./index.ts";
+import { Tree, treeAdmissions } from "./index.ts";
 import { roomName, stepName } from "./Pause.ts";
 import { depth, draws, ownerFixture, refused } from "./Tree.test-support.ts";
 
 const word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,20}$/u));
 const actions = ["read", "write", "use"] as const;
 const relations = ["reader", "writer", "user"] as const;
+const lent = ["agentReader", "agentWriter", "agentUser"] as const;
+const one = Arbitrary.schema(Schema.Literals([0, 1, 2]));
 type Draw = { id: number; word: number; order: boolean };
 type Command = typeof Sender.cases.command.Type;
 
@@ -175,8 +180,8 @@ it.effect.prop(
       const ada = yield* f.invite(HumanId.make("ada"), "newHuman");
       const scout = yield* f.summon(ada, "scout");
       const before = yield* f.rows;
-      const cut = (at: number | "reply") =>
-        agentRooms(stopping(f.ledger, at), { project: f.project, sender: f.host })(scout.id);
+      const cut = (at: number | "reply", id = scout.id) =>
+        agentRooms(stopping(f.ledger, at), { project: f.project, sender: f.host })(id);
       let at = 0;
       while ((yield* Effect.exit(cut(at)))._tag === "Failure") {
         expect(yield* f.rows, "cut at " + at).toEqual(before);
@@ -197,11 +202,19 @@ it.effect.prop(
       expect(read.room).toBe(one);
       yield* f.leave(ada, scout.id);
       const next = yield* f.summon(ada, "scout");
+      // The new agent gets its own three rights there, all at once, and nothing else is saved.
+      for (const row of [0, 1, 2]) {
+        expect((yield* Effect.exit(cut(row, next.id)))._tag).toBe("Failure");
+        expect(yield* f.rows, "cut at " + row).toEqual(kept);
+      }
       expect(yield* f.room(next.id)).toBe(one);
-      expect(yield* f.rows).toEqual(kept);
+      const again = yield* f.rows;
+      expect(again).toHaveLength(kept.length + 3);
+      expect(yield* f.room(next.id)).toBe(one);
+      expect(yield* f.rows).toEqual(again);
       const forge = yield* f.summon(ada, "forge");
       expect(yield* f.room(forge.id)).not.toBe(one);
-      expect(yield* f.rows).toHaveLength(kept.length + 8);
+      expect(yield* f.rows).toHaveLength(again.length + 8);
     }),
   depth,
 );
@@ -279,6 +292,209 @@ it.effect.prop(
       yield* f.grant(own, relations[left], "human:ada", "Delete", ada.sender);
       expect(yield* f.may([ada.sender], own)).toEqual(lost);
       expect(yield* f.may([agent], own)).toEqual(lost);
+    }),
+  depth,
+);
+
+// Plant: write every right again on each call; count a right that another agent of the name lost.
+it.effect.prop(
+  "Q9 property: a later agent of the name gets the three rights in the old room, the earlier one has none, and a right its person took stays taken",
+  { ...draws, name: Arbitrary.schema(word), first: one, later: one },
+  ({ name, first, later, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ada = yield* f.invite(HumanId.make("ada"), "newHuman");
+      // The project's first person may do more with the project's key, so the law holds for them and for a later one.
+      for (const who of [ada, { human: f.owner, device: f.device, sender: f.host }]) {
+        const take = (room: string, agent: AgentId, n: 0 | 1 | 2) =>
+          f.grant(room, lent[n], "agent:" + encodeURIComponent(agent), "Delete", who.sender);
+        const without = (n: number) => actions.map((_, i) => i !== n);
+        const other = yield* f.room((yield* f.summon(who, name + "-2")).id);
+        const old = yield* f.summon(who, name, who.human + ":old");
+        const own = yield* f.room(old.id);
+        yield* take(own, old.id, first);
+        expect(yield* f.may([old], own)).toEqual(without(first));
+        yield* f.leave(who, old.id);
+
+        const next = yield* f.summon(who, name, who.human + ":next");
+        expect(yield* f.may([next], own)).toEqual(none);
+        expect(yield* f.room(next.id)).toBe(own);
+        expect(yield* f.may([next], own)).toEqual(all);
+        expect(yield* f.may([next], other)).toEqual(none);
+        expect(yield* f.may([old], own)).toEqual(none);
+
+        yield* take(own, next.id, later);
+        const before = yield* f.rows;
+        // The same summon typed again asks for the room again, and so does a project that was opened again.
+        for (const ask of [f.room, agentRooms(f.ledger, { project: f.project, sender: f.host })]) {
+          expect(yield* ask(next.id)).toBe(own);
+          expect(yield* f.may([next], own)).toEqual(without(later));
+        }
+        expect(yield* f.rows).toEqual(before);
+        yield* f.leave(who, next.id);
+        const last = yield* f.summon(who, name);
+        yield* f.room(last.id);
+        expect(yield* f.may([last], own)).toEqual(all);
+      }
+    }),
+  depth,
+);
+
+// Every bad request here is the good one with one thing broken, and the good one is taken at the end.
+it.effect.prop(
+  "Q10 property: once a room has its owner, the project's key gives only the three rights, once, to the summoned agent that is here, in its own room",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { project, submit } = f;
+      const ada = yield* f.invite(HumanId.make("ada"), "newHuman");
+      const noor = yield* f.invite(HumanId.make("noor"), "newHuman");
+      const ref = (agent: { readonly id: AgentId }) => "agent:" + encodeURIComponent(agent.id);
+      /** A room that an earlier agent of the name left behind. */
+      const left = Effect.fnUntraced(function* (who: typeof ada, name: string) {
+        const agent = yield* f.summon(who, name);
+        const room = yield* f.room(agent.id);
+        yield* f.leave(who, agent.id);
+        return { agent, room };
+      });
+      const { agent: old, room } = yield* left(ada, "scout");
+      const { room: hers } = yield* left(noor, "scout");
+      const { room: forge } = yield* left(ada, "forge");
+      const { room: locked } = yield* left(ada, "keyed");
+      // Nobody ever gave this one a right.
+      const gone = yield* f.summon(ada, "scout");
+      yield* f.leave(ada, gone.id);
+      const next = yield* f.summon(ada, "scout", "agent:next");
+      const kite = yield* f.summon(noor, "scout");
+      const keyed = { id: AgentId.make("keyed"), name: AgentName.make("keyed") };
+      const own = yield* f.key("keyed-own");
+      yield* submit(
+        Change.Granted.make({ project, kind: "agent", key: own.key, agent: keyed }),
+        ada.device,
+      );
+      const laptop = Effect.fnUntraced(function* (human: HumanId, device: typeof f.device) {
+        const { key } = yield* f.key("laptop-" + human);
+        yield* submit(Change.Granted.make({ project, kind: "computer", key }), device);
+        return Sender.cases.computer.make({ key, actsFor: human });
+      });
+      const second = yield* f.login(yield* f.key("second"));
+      const callers = {
+        "another person's command key": noor.sender,
+        "another command key of the project's first person": second,
+        "her laptop's key": yield* laptop(ada.human, ada.device),
+        "the laptop of the project's first person": yield* laptop(f.owner, f.device),
+      };
+      const { read: home } = yield* (yield* f.browser([ada.sender])).open("/users/ada");
+      yield* f.add("public", "open", "scout", "own");
+      for (const relation of relations) yield* f.grant("open", relation, "human:ada");
+      yield* f.grant("open", "owner", "human:ada", "First");
+      const no = Effect.fnUntraced(function* (
+        why: string,
+        ...[at, relation, subject, type, caller]: Parameters<typeof f.grant>
+      ) {
+        const before = yield* f.rows;
+        const answer = yield* Effect.exit(f.grant(at, relation, subject, type, caller));
+        expect(answer._tag, relation + ": " + why).toBe("Failure");
+        expect(yield* f.rows, relation + ": " + why).toEqual(before);
+      });
+      for (const relation of [...relations, "pauseGrant", "stopGrant", "parent"])
+        yield* no("another right", room, relation, ref(next));
+      yield* no("another right", room, "owner", ref(next), "First");
+      for (const relation of relations)
+        yield* no("a person as the subject", room, relation, "human:noor");
+      for (const [n, relation] of lent.entries()) {
+        yield* no("another room of hers", forge, relation, ref(next));
+        yield* no("her folder", home.room, relation, ref(next));
+        yield* no("a public room of hers and of the name", "open", relation, ref(next));
+        yield* no("another person's room of the name", hers, relation, ref(next));
+        yield* no("another person's agent of the name", room, relation, ref(kite));
+        yield* no("an agent that stopped", room, relation, ref(gone));
+        yield* no("the earlier agent", room, relation, ref(old));
+        yield* no("an agent that never joined", room, relation, "agent:nobody");
+        yield* no("an agent with a key of its own", locked, relation, ref(keyed));
+        yield* no("a person as the subject", room, relation, "human:ada");
+        yield* no("a right that is taken away", room, relation, ref(next), "Delete");
+        for (const [why, caller] of Object.entries(callers))
+          yield* no(why, room, relation, ref(next), "Write", caller);
+        expect(yield* f.may([next], room)).toEqual(actions.map((_, i) => i < n));
+        yield* f.grant(room, relation, ref(next));
+        expect(yield* f.may([next], room)).toEqual(actions.map((_, i) => i <= n));
+      }
+      for (const relation of lent) {
+        yield* no("a right that is taken away", room, relation, ref(next), "Delete");
+        yield* f.grant(room, relation, ref(next), "Delete", ada.sender);
+        yield* no("a right that its person took", room, relation, ref(next));
+      }
+
+      // Ada gave up one right in each of these rooms. Her agent gets the two others.
+      for (const [n, relation] of lent.entries()) {
+        const { room: at } = yield* left(ada, "lost" + n);
+        const agent = yield* f.summon(ada, "lost" + n);
+        yield* f.grant(at, relations[n]!, "human:ada", "Delete", ada.sender);
+        yield* no("a right she has not", at, relation, ref(agent));
+        // Without the right to run there she gets no agent there at all.
+        const before = yield* f.rows;
+        const answer = yield* Effect.exit(f.room(agent.id));
+        expect(answer._tag).toBe(n === 2 ? "Failure" : "Success");
+        if (n === 2) expect(yield* f.rows).toEqual(before);
+        expect(yield* f.may([agent], at)).toEqual(actions.map((_, i) => n !== 2 && i !== n));
+      }
+
+      // Noor's folder gets Ada's name, so the path of Ada's agent now leads to a room that Noor owns.
+      for (const relation of relations)
+        yield* f.grant(hers, relation, "human:ada", "Write", noor.sender);
+      const { read: folder } = yield* (yield* f.browser([noor.sender])).open("/users/noor");
+      yield* f.change({ _tag: "renamed", parent: "users", room: home.room, name: "away" });
+      yield* f.change({ _tag: "renamed", parent: "users", room: folder.room, name: "ada" });
+      for (const relation of lent)
+        yield* no("a room with another owner", hers, relation, ref(next));
+    }),
+  depth,
+);
+
+// The permissions model refuses these two as well, and would hide a hole here. So this Ledger has the tree's rule alone.
+it.effect.prop(
+  "Q10 property: the tree's own rule takes no other right and no other key, also where nothing else would refuse them",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { project } = f;
+      const ada = yield* f.invite(HumanId.make("ada"), "newHuman");
+      const noor = yield* f.invite(HumanId.make("noor"), "newHuman");
+      const old = yield* f.summon(ada, "scout");
+      const room = yield* f.room(old.id);
+      yield* f.leave(ada, old.id);
+      const next = yield* f.summon(ada, "scout");
+      const second = yield* f.login(yield* f.key("second"));
+      const { list, layer } = treeAdmissions(project, f.host.key);
+      const alone = yield* Ledger.pipe(
+        Effect.provide(Memory.layer(defaults, [list[2]]).pipe(Layer.provide(layer))),
+      );
+      const streams = [Identity.STREAM, Tree.stream, Permissions.STREAM];
+      const rows = yield* Effect.forEach(streams, (stream) =>
+        Stream.runCollect(f.ledger.read(stream, Revision.make(0))),
+      );
+      for (const { stream, id, type, body, metadata } of rows
+        .flat()
+        .toSorted((a, b) => a.position - b.position))
+        yield* alone.append(stream, id, { type, body, metadata });
+      const ask = Effect.fnUntraced(function* (relation: string, caller: Sender = f.host) {
+        const save = yield* saver(project, caller);
+        const body = { object: "room:" + room, relation, subject: "agent:" + next.id };
+        const answer = yield* Effect.exit(
+          alone.transaction((tx) => save(tx)(Permissions.STREAM, { type: "Write", body })),
+        );
+        return answer._tag;
+      });
+      for (const relation of [...relations, "readRole", "writeRole", "useRole", "pauseGrant"])
+        expect(yield* ask(relation), relation).toBe("Failure");
+      for (const relation of lent) {
+        for (const caller of [second, noor.sender])
+          expect(yield* ask(relation, caller), relation + " by another key").toBe("Failure");
+        expect(yield* ask(relation), relation).toBe("Success");
+      }
     }),
   depth,
 );

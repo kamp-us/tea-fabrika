@@ -5,13 +5,26 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { AgentId, Signed } from "@kalfa/identity";
+import { Revision } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { ConnectWait } from "@kalfa/transport";
-import { Arbitrary, Context, Effect, Option, Result, Schedule, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Effect,
+  Equal,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 
 import { approve } from "./AccessFile.test-support.ts";
+import { saver } from "./AccessSetup.ts";
 import { signedPair, standIn } from "./AgentDesk.test-support.ts";
 import { settings } from "./HostSettings.ts";
 import { membership } from "./MiniMember.ts";
@@ -144,6 +157,10 @@ it.live.prop(
       const laptop = yield* personal(f.project, f.member, f.other, home);
       const at = { name: "laws", hostname: "mini.local", bind: "127.0.0.1", port: 0 };
       const agent = Process.Name.make(f.member + "/scout0");
+      const rights = {
+        agent: AgentId.make("agent-0"),
+        taken: { relation: "agentUser", subject: "agent:agent-0" },
+      };
       let first: typeof Process.Id.Type | undefined;
       for (const turn of [0, 1])
         yield* Effect.gen(function* () {
@@ -195,6 +212,19 @@ it.live.prop(
             if (started._tag !== "started") return yield* Effect.die(started);
             first = started.id;
           }
+          // Its person takes one right after the first open. The second open and a repeated summon do not bring it back.
+          const about = { object: "room:" + (yield* own.room(rights.agent)), ...rights.taken };
+          if (!turn) {
+            const save = yield* saver(f.project, f.guest);
+            yield* ledger.transaction((tx) =>
+              save(tx)(Permissions.STREAM, { type: "Delete", body: about }),
+            );
+          }
+          yield* own.room(rights.agent);
+          const saved = yield* Stream.runCollect(ledger.read(Permissions.STREAM, Revision.make(0)));
+          expect(
+            saved.filter((row) => Equal.equals(row.body, about)).map(({ type }) => type),
+          ).toEqual(["Write", "Delete"]);
           // The second open takes the agent back: the same start, with the program and the host of the slot.
           const live = yield* Effect.repeat(process.whereis(agent), {
             until: Option.isSome,
