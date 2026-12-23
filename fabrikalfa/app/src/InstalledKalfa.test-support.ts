@@ -148,19 +148,34 @@ export const settings = (parts: {
   readonly commands?: string;
   readonly image?: string;
   readonly more?: string;
+  /** The reviewed rows of who may write and queue. */
+  readonly relationships?: ReadonlyArray<Record<"subject" | "relation" | "object", string>>;
+  /** The branches that have a merge rule, and what each one asks beside the checks. */
+  readonly branches?: readonly string[];
+  readonly needs?: string;
 }) => {
   const {
     jobs = "lint = { counts = true }",
     commands = 'lint = ["/usr/bin/true"]',
     image: of = `x@sha256:${"a".repeat(64)}`,
     more = "",
+    relationships = [],
+    branches = ["main"],
+    needs = "",
   } = parts;
   return [
     "[access]",
     'repository = "sample/one"',
     "roles = []",
     "rooms = []",
-    "relationships = []",
+    `relationships = [${relationships
+      .map(
+        (row) =>
+          `{ ${Object.entries(row)
+            .map(([key, value]) => `${key} = "${value}"`)
+            .join(", ")} }`,
+      )
+      .join(", ")}]`,
     "[access.controls]",
     ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
     ...(jobs && ["[ci.jobs]", jobs]),
@@ -170,15 +185,23 @@ export const settings = (parts: {
     ...(of && [`image = "${of}"`]),
     more,
     ...(commands && ["[ci.local.commands]", commands]),
-    "[codehost.rules.main]",
-    "qualified = [1]",
-    "needs = []",
+    ...branches.flatMap((branch) => [
+      `[codehost.rules."${branch}"]`,
+      "qualified = [1]",
+      `needs = [${needs}]`,
+    ]),
     "[codehost.accounts]",
     'project = { id = 2, name = "robot" }',
     'people = [{ id = 1, name = "ada", member = "human:a" }]',
     "",
   ].join("\n");
 };
+/** The file without the tables whose first line starts like this. */
+export const without = (text: string, ...headers: readonly string[]) =>
+  text
+    .split(/^(?=\[)/mu)
+    .filter((table) => !headers.some((header) => table.startsWith(header)))
+    .join("");
 export const configure = async (home: string, text: string, start = "# nothing yet\n") => {
   await give(home, { "start.fab": start, "kalfa.toml": text });
   const digest = createHash("sha256").update(text).digest("hex");

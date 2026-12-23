@@ -1,6 +1,5 @@
-// Ticket 4307, part 1: the queue process as an installed person runs it, by this project's own kalfa, built and copied away. The installed
-// project does not get the local hosts yet, so where a law needs the project, it is `projectHosts` over the same files, in this process.
-import { execFileSync } from "node:child_process";
+// Ticket 4307: the queue process as an installed person runs it, by this project's own kalfa, built and copied away. The last law runs all three
+// processes and types at a room prompt. Where another one needs the project, it is `projectHosts` over the same files, in this process.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -10,10 +9,8 @@ import { setTimeout } from "node:timers/promises";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Build, BuildHost } from "@kalfa/ci";
 import { ChangeRequest, RepositoryPath } from "@kalfa/codehost";
 import { able, build as imageOf, tool } from "@kalfa/container/test/image";
-import { CommitId } from "@kalfa/git/CommitId";
 import { QueueHosts } from "@kalfa/os";
 import { Effect, type Layer, Option, Schema, type Scope } from "effect";
 
@@ -33,8 +30,19 @@ import {
   settings,
   temp,
   until,
+  without,
 } from "./InstalledKalfa.test-support.ts";
-import { queued } from "./LocalHosts.test-support.ts";
+import {
+  approves,
+  changesQuery,
+  clone,
+  gitOf as git,
+  mainOf,
+  mayPush,
+  mayQueue,
+  repository,
+  team,
+} from "./InstalledProject.test-support.ts";
 import { placeOf, projectHosts } from "./LocalHosts.ts";
 
 const image = await imageOf("kalfa-app-4307-queue-test:1");
@@ -49,9 +57,7 @@ const ANOTHER = "Another queue process runs for this project. Stop it before you
 const quick = { more: '[codehost.local]\npoll-interval = "50 millis"' };
 const FILE = settings(quick);
 
-const repository = RepositoryPath.RepositoryPath.make("sample/one");
 const folder = (home: string) => join(home, ".kalfa-mini");
-const git = (home: string) => join(folder(home), ".kalfa", "repository.git");
 type Hosts = Layer.Success<ReturnType<typeof projectHosts>>;
 /** Does this in a project that opens for it, and is down again after it. */
 const inProject = <A, E>(
@@ -136,10 +142,6 @@ it.each([true, false].flatMap((up) => [true, false].map((together) => ({ up, tog
   120_000,
 );
 
-const without = (header: string) =>
-  FILE.split(/^(?=\[)/mu)
-    .filter((table) => !table.startsWith(header))
-    .join("");
 // Plants: one general refusal; tell a person to fix the file for a build host that runs an older one.
 it("R2 a queue process says which table its file lacks, or that the build host runs an older file, and what to do", async () => {
   const home = await hosted("lacks-queue");
@@ -147,10 +149,10 @@ it("R2 a queue process says which table its file lacks, or that the build host r
   for (const [key, header] of [
     ["ci.jobs", "[ci.jobs]"],
     ["ci.local.commands", "[ci.local.commands]"],
-    ["codehost.rules", "[codehost.rules.main]"],
+    ["codehost.rules", "[codehost.rules"],
     ["codehost.accounts", "[codehost.accounts]"],
   ] as const) {
-    await configure(home, without(header));
+    await configure(home, without(FILE, header));
     const reason = await refusal(home, QUEUE);
     expect(reason).toMatch(new RegExp(`^${key} is required, and nothing sets it\\.`, "u"));
     expect(reason).toMatch(new RegExp(`${fix}$`, "u"));
@@ -252,80 +254,113 @@ const checksOf = (home: string, commit: string) => {
     db.close();
   }
 };
-// Plants: say `ready` and copy no result; read another file than the project writes.
+const line =
+  'file_ticket --title "Help link" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as filing';
+// R7 held the kills and the container before the installed project had these hosts. It put the change in the queue by hand, and here a person
+// types each line. A review has no installed way in yet, so this law adds it as the code host's own page would.
+// Plants: say `ready` and copy no result; read another `changes.db` or `builds.db` than the other two; leave out what `deliver` is given; ask for
+// no review.
 it.runIf(able)(
-  "R7 with the project down, a change whose build passed in a container is merged once, by queue processes that are killed on the way",
+  "R7 W1 W2 R3 a change that a person made and queued by typed lines is merged once, after its check and its review, with the project down and by queue processes that are killed on the way, and the project then tells it once",
   async () => {
-    const home = await computer(
-      "merges",
-      settings({ ...quick, image, commands: 'lint = ["/usr/bin/test", "-e", "one"]' }),
+    const t = await team("merges");
+    const { mini } = t;
+    await t.configure(
+      settings({
+        ...quick,
+        image,
+        commands: 'lint = ["/usr/bin/test", "-e", "one"]',
+        relationships: [mayPush, mayQueue],
+        needs: '{ paths = ["**"], approvals = 1, from = [1], person = true }',
+      }),
     );
-    const work = join(temp, "merges-clone");
-    const by = (...args: string[]) =>
-      execFileSync("git", ["-C", work, ...args], { encoding: "utf8" }).trim();
-    execFileSync("git", ["init", "--quiet", "-b", "main", work]);
-    const commit = async (name: string) => {
-      await writeFile(join(work, name), name + "\n");
-      by("add", ".");
-      by("-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "--quiet", "-m", name);
-      return CommitId.make(by("rev-parse", "HEAD"));
-    };
-    const base = await commit("base");
-    by("push", "--quiet", "--no-verify", git(home), "main");
-    by("switch", "--quiet", "-c", "work/one");
-    const one = await commit("one");
-    by("push", "--quiet", "--no-verify", git(home), "work/one");
-    const main = () =>
-      execFileSync("git", ["-C", git(home), "rev-list", "--first-parent", "--parents", "main"], {
-        encoding: "utf8",
-      })
-        .trim()
-        .split("\n")
-        .map((line) => line.split(" "));
     const path = await programs("queue-container", { container: `exec ${tool} "$@"` });
     try {
-      const host = run(home, BUILDS, path);
+      const host = run(mini, BUILDS, path);
       await host.sees("ready");
-      const first = run(home, QUEUE);
+      const first = run(mini, QUEUE);
       await first.sees("ready");
-      await inProject(
-        home,
-        Effect.gen(function* () {
-          const builds = yield* BuildHost.BuildHost;
-          const build = Build.buildFor(Build.RequestId.make("one"));
-          yield* builds.start(build, one, [Build.JobName.make("lint")]);
-        }),
-      );
-      // The project is down from here on, but for the ask.
-      await until("the check", () => checksOf(home, one).join() === "Passed", 90).catch((cause) => {
-        throw new Error(JSON.stringify([host.said, first.said]), { cause });
-      });
-      await first.kill();
-      const change = await inProject(home, queued("work/one", one, repository));
-      expect(main()).toEqual([[base]]);
+      let project = await t.opens();
+      expect(project.said).toEqual([]);
+      const { base, commit, push } = await clone(mini, "merges");
+      const one = await commit("one");
+      push(one, "fabrikalfa/first");
 
-      const second = run(home, QUEUE);
-      await until("the merge", () => main().length > 1);
+      const tab = t.prompt();
+      tab.type("from /packs/fabrika use changerequest, ci, deliver");
+      await tab.starts("changerequest --repository sample/one --branch fabrikalfa/first", "change");
+      tab.type(`@change propose --job hand --turn 1 --base ${one} --title "My first change"`);
+      await tab.see(`pushed ${one.slice(0, 7)}, patch set 1 of change 1`);
+      await tab.starts("ci", "builds");
+      tab.type("@builds check --commit " + one);
+      await tab.starts("deliver", "merger");
+      tab.type("@merger ready --commit " + one);
+      await until("the check", () => checksOf(mini, one).join() === "Passed", 90).catch((cause) => {
+        throw new Error(JSON.stringify([host.said, first.said, project.text()]), { cause });
+      });
+      await tab.see("passed " + one.slice(0, 7));
+      await tab.close();
+      // Its check passed and nobody reviewed it. Ten more looks of each process change nothing.
+      await setTimeout(500);
+      const entries = () => changesQuery(mini, "SELECT * FROM queue_entries").length;
+      expect([entries(), mainOf(mini)]).toEqual([0, [[base]]]);
+      await first.kill();
+      await approves(mini, 1, one);
+      await until("the queue", () => entries() === 1);
+      await project.kill();
+      expect(mainOf(mini)).toEqual([[base]]);
+
+      const second = run(mini, QUEUE);
+      await until("the merge", () => mainOf(mini).length > 1);
       await second.kill();
-      const third = run(home, QUEUE);
+      const third = run(mini, QUEUE);
       await third.sees("ready");
       // Ten more of its turns.
       await setTimeout(500);
-      const [merge, ...rest] = main();
+      const [merge, ...rest] = mainOf(mini);
+      const merged = merge![0]!;
       expect(merge!.slice(1)).toEqual([base, one]);
       expect(rest).toEqual([[base]]);
+
+      project = await t.opens();
+      const back = t.prompt();
+      await back.see("landed as " + merged.slice(0, 7));
+      // Ticket 4320: a ticket program finds this merge, and says why it is no evidence for a ticket that nobody worked on.
+      back.type("from /packs/fabrika/tickets use file_ticket, verify_landing");
+      back.type(line);
+      await back.see("filed ticket 1");
+      const evidence = "verify_landing --ticket 1 --criterion 1 --opening 1";
+      const cannot = "failed to accept the merge as evidence: ";
+      await back.starts(evidence, "wrong");
+      back.type("@wrong verify --commit " + one);
+      await back.see(cannot + "this commit is not a verified merge");
+      await back.starts(evidence, "right");
+      back.type("@right verify --commit " + merged);
+      await back.see(cannot + "this merge is not from work on this ticket");
+      const all = await back.close();
+      expect(all.split("landed as ").length - 1, all).toBe(1);
+      await project.stop();
       const place = await inProject(
-        home,
-        QueueHosts.use((hosts) => hosts.place(change)),
+        mini,
+        QueueHosts.use((hosts) =>
+          hosts.place(
+            new ChangeRequest.ChangeRequestId({
+              repository,
+              number: ChangeRequest.ChangeNumber.make(1),
+            }),
+          ),
+        ),
       );
-      const { merged, change: ended } = Option.getOrThrow(place);
-      expect(Option.getOrThrow(merged)).toBe(one);
-      expect(Schema.is(ChangeRequest.Merged)(ended) && ended.mergedAs).toBe(merge![0]);
+      const { merged: from, change: ended } = Option.getOrThrow(place);
+      expect(Option.getOrThrow(from)).toBe(one);
+      expect(Schema.is(ChangeRequest.Merged)(ended) && ended.mergedAs).toBe(merged);
+      expect(mainOf(mini)).toHaveLength(2);
       expect(await third.stop()).toEqual({ state: "stopped" });
       expect(await host.stop()).toEqual({ state: "stopped" });
     } finally {
-      await discard(await containersOf(home).catch(() => []));
+      t.close();
+      await discard(await containersOf(mini).catch(() => []));
     }
   },
-  180_000,
+  240_000,
 );

@@ -11,7 +11,7 @@ import { expect, it } from "@effect/vitest";
 
 import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
-import { leftOut, serve } from "./LeftOut.test-support.ts";
+import { changesLeftOut, leftOut, noChanges, serve } from "./LeftOut.test-support.ts";
 
 const access = [
   "[access]",
@@ -91,12 +91,14 @@ it("N8 S5 scenario: a member files tickets from the installed room prompt, reads
     await give("kalfa.toml", access);
     const digest = createHash("sha256").update(access).digest("hex");
     await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The scripts that name a role come first. Every other program of the pack loads, so the next words are about the start file.
+    // The scripts that name a role come first. Every other program of the pack loads, and the file has no rows for three
+    // of them. The next words are about the start file.
     const open = async (args: string) => {
       const project = await serve(kalfa, mini, args);
+      await changesLeftOut(project);
       const next = [await project.ask(""), await project.ask(""), await project.ask("")];
       expect(next).toEqual(["program", "program", "ready"]);
-      expect(project.said[leftOut.length + 1]).toMatchObject({
+      expect(project.said[leftOut.length + noChanges.length + 1]).toMatchObject({
         name: "settling",
         status: "refused",
         reason:

@@ -17,7 +17,7 @@ import { Schema } from "effect";
 
 import { installed, sized } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
 import manifest from "../package.json" with { type: "json" };
-import { serve } from "./LeftOut.test-support.ts";
+import { changesLeftOut, serve } from "./LeftOut.test-support.ts";
 
 let temp: string;
 let install: string;
@@ -79,8 +79,9 @@ const scene = async (name: string, preload = "") => {
     mini,
     "project serve invitation.json answer.json members.json",
   );
-  // The first word after the scripts left out is about the desk, which is new. Then the project is ready.
+  // The first word after the scripts left out is about the desk, which is new. Then come the programs that this file has no rows for.
   expect(await project.ask("")).toBe("room");
+  await changesLeftOut(project);
   expect(await project.ask("")).toBe("ready");
   for (const to of [a, b]) await kalfa.transfer(mini, to, "connection");
   return { ...kalfa, mini, a, b, project };
@@ -192,6 +193,7 @@ it("IN1 scenario: a person reads back the ticket they filed, after they closed t
     await filing.leave();
     await f.project.kill();
     const project = await serve(f, f.mini, "project serve");
+    await changesLeftOut(project);
     expect(await project.ask("")).toBe("ready");
     for (const side of up) await side.until("sync", "synced");
 
@@ -291,6 +293,7 @@ it("IN2 scenario: a project killed after it took a line, before the laptop heard
 
     state.losing = async () => false;
     const project = await serve(f, f.mini, "project serve");
+    await changesLeftOut(project);
     expect(await project.ask("")).toBe("ready");
     await tab.see("filed ticket 1");
     await laptop.until("sync", "synced");

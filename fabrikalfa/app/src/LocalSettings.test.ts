@@ -11,6 +11,7 @@ import { HumanId } from "@kalfa/identity";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
+  Array as Arr,
   ConfigProvider,
   Effect,
   Exit,
@@ -18,10 +19,11 @@ import {
   Layer,
   Option,
   Path,
+  Result,
   Schema,
 } from "effect";
 
-import { checkHosts, readRows } from "./LocalSettings.ts";
+import { checkHosts, readRows, startable, targetOf } from "./LocalSettings.ts";
 import {
   between,
   commands,
@@ -334,6 +336,70 @@ it.effect.prop(
       expect(yield* faultOf(textOf())).toBeUndefined();
     }),
   { arbitrary: { runs: runsFor({ fast: 60, full: 200 }) } },
+);
+
+/** Each table that the change programs alone need, and ways to write it wrong. The first way holds nothing, and it is still there. */
+const WRONG = {
+  commands: [["[ci.local.commands]"], ["[ci.local.commands]", "lint = []"]],
+  main: [["[codehost.rules]"], ["[codehost.rules.main]", "needs = []"]],
+  accounts: [["[codehost.accounts]"], ["[codehost.accounts]", "people = []"]],
+} as const;
+const tables = Arr.fromRecord(WRONG).map(([part]) => part);
+// O3 of ticket 4307. Every way that each table can be there, 4 for each of 3, so nothing is drawn. Left out is a file with rules or accounts
+// and no commands.
+// Plants: count a table with a mistake as absent; look at one table alone; take a part of them for none.
+it.effect.each(
+  Arr.makeBy(4 ** tables.length, (n) =>
+    tables.map((part, at) => (["absent", "good", 0, 1] as const)[Math.floor(n / 4 ** at) % 4]!),
+  )
+    .filter(
+      ([commands, ...others]) => commands !== "absent" || others.every((is) => is === "absent"),
+    )
+    .map((how) => ({ how })),
+)(
+  "O3 a file with none of the commands, rules and accounts has no change programs, one with all of them has its rows, and any other is refused: $how",
+  ({ how }) =>
+    Effect.gen(function* () {
+      const text = textOf(
+        Object.fromEntries(
+          tables.map((part, at) => {
+            const is = how[at]!;
+            return [part, is === "good" ? GOOD[part] : is === "absent" ? [] : WRONG[part][is]];
+          }),
+        ),
+      );
+      const said = yield* Effect.exit(startable("/p").pipe(Effect.provide(disk(text))));
+      if (how.every((is) => is === "absent"))
+        return expect(said).toMatchObject({ value: { _tag: "CiAlone" } });
+      if (how.every((is) => is === "good"))
+        return expect(said).toMatchObject({ value: { _tag: "All", rows: yield* read(text) } });
+      const fault = Option.getOrUndefined(Exit.findErrorOption(said));
+      expect(fault?._tag).toBe("SettingsError");
+      // It names a table that is wrong or not there, never a good one.
+      const named = tables.filter((part) => fault!.message.includes(KEYS[part]));
+      expect(named).toHaveLength(1);
+      expect(how[tables.indexOf(named[0]!)]).not.toBe("good");
+    }),
+);
+
+const branchNames = Arbitrary.array(
+  Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z]{1,6}(?:\/[a-z0-9]{1,4})?$/u))),
+  { minLength: 1, maxLength: 5 },
+);
+// B1 of ticket 4307, the part without a project. Plants: take the first name; leave out the last name; say a name twice.
+it.prop(
+  "B1 pure: one rule gives the branch that changes go to, and more give none and one line that holds each branch once",
+  { drawn: branchNames },
+  ({ drawn }) => {
+    const names = [...new Set(drawn)].map((name) => Ref.BranchName.make(name));
+    const found = targetOf(new Map(names.map((name) => [name, rule])));
+    if (names.length === 1) return expect(found).toEqual(Result.succeed(names[0]));
+    expect(Result.isFailure(found)).toBe(true);
+    const line = Result.getOrElse(found, (why) => why);
+    const [, held] = /^This project has merge rules for (.+), and takes /u.exec(line)!;
+    expect(held!.split(/, | and /u)).toEqual(names);
+  },
+  { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
 );
 
 // Plants: drop the files mark, then the file-only mark.
