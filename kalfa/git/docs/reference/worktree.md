@@ -107,18 +107,21 @@ on them, which git removes in time.
 `strays` says whether the worktree's repository has a branch, a tag or a stash beside `work`. A snapshot does not show
 them. Ask it before you delete a worktree. It reads the refs as files, runs no git, and never answers with a name.
 
-| In `.git`                                                                                                                            | Answer                      |
-| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| Any ref but `refs/heads/work`, loose or packed: a branch, a tag, a stash, notes, a replace ref, a remote ref                         | `true`                      |
-| A second worktree, also one on no branch                                                                                             | `true`                      |
-| What git leaves by itself: `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the logs, a name that ends with `.lock`, an empty folder               | `false`                     |
-| A `commondir` or a `reftable`, a link in the place of `refs`, `refs/heads`, `packed-refs` or `worktrees`, or a folder it cannot read | `Refused` with `"worktree"` |
+| In `.git`                                                                                                                                       | Answer                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Any ref but `refs/heads/work`, loose or packed: a branch, a tag, a stash, notes, a replace ref, a remote ref                                    | `true`                      |
+| A second worktree, also one on no branch                                                                                                        | `true`                      |
+| The repository of a submodule: anything in `modules`                                                                                            | `true`                      |
+| What git leaves by itself: `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the logs, a name that ends with `.lock`, an empty folder                          | `false`                     |
+| A `commondir` or a `reftable`, a link in the place of `refs`, `refs/heads`, `packed-refs`, `worktrees` or `modules`, or a folder it cannot read | `Refused` with `"worktree"` |
 
 - A ref counts even when it points at a commit you have. The program wrote it, so nothing is concluded from it, and a
   forgotten empty branch gives `true` too.
 - A commit that only the log still names does not count: a deleted branch, or a reset.
-- It looks at `refs`, `packed-refs` and `worktrees` alone. It does not see a commit that only the repository of a
-  submodule in `.git/modules` holds, or one that only a ref straight in `.git` names, such as `SAVED_HEAD`.
+- A submodule that was only opened gives `true` too, so a caller that keeps what has strays keeps that worktree. Git
+  holds its repository in `.git/modules`, also once its folder is gone, and `strays` does not look whether it has a
+  commit of its own.
+- A commit that only a ref straight in `.git` names, such as `SAVED_HEAD` or `MERGE_AUTOSTASH`, is not seen.
 - `take` can answer for a worktree with a `commondir`, whose refs are in another repository. `strays` refuses it.
 
 ## `Snapshot`

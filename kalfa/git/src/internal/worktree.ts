@@ -175,7 +175,7 @@ cat -- "$T/bundle"
  *
  * **Details**
  *
- * It runs no git and reads the refs as files, loose and packed, so it needs no pin of the attributes. The agent wrote each name and each ref, so none is printed, and nothing is concluded from the commit a ref names. A place that git would follow to other refs, and one that cannot be read whole, stops it. A name that ends with `.lock` is never a ref: a git that was killed leaves one.
+ * It runs no git and reads the refs as files, loose and packed, so it needs no pin of the attributes. Anything in `worktrees` or in `modules`, where git keeps the repositories of submodules, counts by being there. The agent wrote each name and each ref, so none is printed, and nothing is concluded from the commit a ref names. A place that git would follow to other refs, and one that cannot be read whole, stops it. A name that ends with `.lock` is never a ref: a git that was killed leaves one.
  */
 export const STRAYS = String.raw`${start("")}
 say() {
@@ -189,10 +189,12 @@ some() { list=$(find "$@") || say worktree; [ -n "$list" ]; }
 folder "$1" && folder "$1/.git" && cd -- "$1/.git" && folder refs && folder refs/heads || say worktree
 if there commondir || there reftable; then say worktree; fi
 set -- refs
-if there worktrees; then
-  folder worktrees || say worktree
-  set -- refs worktrees
-fi
+for d in worktrees modules; do
+  if there "$d"; then
+    folder "$d" || say worktree
+    set -- "$@" "$d"
+  fi
+done
 if some "$@" -type d ! -perm -500; then say worktree; fi
 
 if there packed-refs; then
@@ -201,7 +203,7 @@ if there packed-refs; then
   line=$(sed -n -e '1{/^#/d;}' -e '/^\^/d' -e '/^[0-9a-f]\{40\} refs\/heads\/work$/d' -e '=' -e q packed-refs) || say worktree
   [ -z "$line" ] || say strays
 fi
-if some "$@" \( -path 'worktrees/*' -o ! -type d ! -name '*.lock' ! \( -path refs/heads/work -type f \) \); then say strays; fi
+if some "$@" \( -path 'worktrees/*' -o -path 'modules/*' -o ! -type d ! -name '*.lock' ! \( -path refs/heads/work -type f \) \); then say strays; fi
 say none
 `;
 
