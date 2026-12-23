@@ -52,7 +52,9 @@ export const given = () =>
           ]),
         ),
       ),
-      Effect.mapError((error) => new CheckStopped(error.message)),
+      Effect.mapError(
+        ({ message, closing }) => new CheckStopped(message.slice(0, -closing.length).trimEnd()),
+      ),
     ),
   );
 

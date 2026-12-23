@@ -60,7 +60,11 @@ const clock = {
 
 type Begun = Awaited<ReturnType<typeof begin>>;
 /** Looks at both computers, refuses what it may not use, and puts one build on both. */
-const begin = async (learn: (names: Names) => void, needs: { readonly tmux: boolean }) => {
+const begin = async (
+  learn: (names: Names) => void,
+  leaves: (run: string) => void,
+  needs: { readonly tmux: boolean },
+) => {
   const settings = await given();
   const host = settings.project;
   if (!host || host.startsWith("-"))
@@ -101,6 +105,8 @@ const begin = async (learn: (names: Names) => void, needs: { readonly tmux: bool
   const keep = (record: typeof Record.Type) =>
     writeFile(join(folder, RECORD), Schema.encodeSync(recordText)(record), { mode: 0o600 });
   await keep({ host, here: made });
+  // From here on there is something to remove.
+  leaves(run);
   const madeThere = await computer.make(made);
   await keep({ host, here: made, there: madeThere });
   return {
@@ -154,7 +160,8 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
   let names: Names = {};
   let begun: Begun | undefined;
   let before: readonly string[] = [];
-  let cleaned = false;
+  /** The run whose files are there. */
+  let left: string | undefined;
   let typist: ReturnType<typeof prompts> | undefined;
   const programs = new Map<string, Serving>();
   const now = () => {
@@ -225,7 +232,11 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
       }),
     /** Makes the run's two folders, and gives the commit that it is about. */
     begin: async () => {
-      begun = await begin((more) => (names = more), needs);
+      begun = await begin(
+        (more) => (names = more),
+        (run) => (left = run),
+        needs,
+      );
       before = await begun.others();
       return begun.commit;
     },
@@ -301,7 +312,7 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
       const { others, settings, here: made, there: madeThere } = now();
       const after = await others();
       await remove({ host: settings.project, here: made, there: madeThere });
-      cleaned = true;
+      left = undefined;
       return after.every((text, at) => text === before[at])
         ? undefined
         : "Other kalfa processes or containers changed meanwhile. That may be somebody's own work.";
@@ -310,8 +321,8 @@ export const installedCheck = (needs: { readonly tmux: boolean } = { tmux: true 
     leave: async () => {
       for (const program of programs.values())
         if (program.running()) await program.stop().catch(() => undefined);
-      return begun && !cleaned
-        ? `Its files stay. To remove them: KALFA_CHECK_CLEAN=${begun.run} pnpm --dir fabrikalfa/app run check:installed:clean`
+      return left
+        ? `Its files stay. To remove them: KALFA_CHECK_CLEAN=${left} pnpm --dir fabrikalfa/app run check:installed:clean`
         : undefined;
     },
   };

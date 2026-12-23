@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 
 import { tickets } from "./TwoComputers.project.test-support.ts";
-import { installedCheck } from "./TwoComputers.run.test-support.ts";
+import { cleanUp, installedCheck } from "./TwoComputers.run.test-support.ts";
 import { here, Made, plain, run, ssh, there } from "./TwoComputers.test-support.ts";
 
 const APP = join(import.meta.dirname, "..");
@@ -219,6 +219,29 @@ it("S4: the clean-up removes the run's two folders and leaves a stranger's besid
     ]);
   for (const path of beside) expect(await readFile(join(path, "kept"), "utf8")).toBe("theirs");
   for (const path of beside) await rm(path, { recursive: true });
+});
+// Plants: do not look at the name; do not look at the mark.
+it("S4: the clean-up of a run that stopped early takes that run alone, by its name and its mark", async () => {
+  // No prompt was opened, and then tmux has no server.
+  await program(at("bin/tmux"), "#!/bin/sh\nexit 1\n");
+  const check = await pretended();
+  const other = await pretended();
+  const [name, theirs] = [check.near, other.near].map((path) =>
+    path.slice(path.lastIndexOf("/") + 1),
+  );
+  expect(await check.leave()).toContain(`KALFA_CHECK_CLEAN=${name} `);
+  const clean = (run: string) => {
+    process.env["KALFA_CHECK_CLEAN"] = run;
+    return cleanUp();
+  };
+  for (const run of ["", "..", name + "/../" + theirs, "run-*"])
+    expect(await told(clean(run)), run).toBe("the check stopped");
+  await writeFile(join(other.near, "mark"), "another");
+  expect(await told(clean(theirs!))).toBe("the check stopped");
+  await clean(name!);
+  for (const home of ["near", "far"]) expect(await readdir(at(home, FOLDER))).toEqual([theirs]);
+  delete process.env["KALFA_CHECK_CLEAN"];
+  await rm(at("bin/tmux"));
 });
 // Plants: read ssh's code as one of kalfa; keep the program's input open.
 it("a lost ssh is a fault of the check, and the program there ends by itself", async () => {
