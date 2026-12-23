@@ -445,12 +445,16 @@ export const lab = Effect.fnUntraced(function* (
       );
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
-      const line = Effect.fnUntraced(function* (text: string, key: string) {
+      /** A prompt of theirs in a room, which imported nothing yet. */
+      const typist = Effect.fnUntraced(function* (path: string) {
         const { packs } = installed;
-        const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
-        for (const name of options.names)
-          yield* prompt.line("from /packs/sample use " + name).pipe(allow);
-        return yield* prompt.line(text, delivery(key)).pipe(allow);
+        const prompt = yield* p.fabsh({ packs }).prompt(path).pipe(allow);
+        return (...line: Parameters<typeof prompt.line>) => prompt.line(...line).pipe(allow);
+      });
+      const line = Effect.fnUntraced(function* (text: string, key: string) {
+        const type = yield* typist("/public");
+        for (const name of options.names) yield* type("from /packs/sample use " + name);
+        return yield* type(text, delivery(key));
       });
       const work = (
         to: { name: typeof Process.Name.Type; id: Id; room: string },
@@ -464,7 +468,7 @@ export const lab = Effect.fnUntraced(function* (
             { _tag: "work", data: { n } },
           )
           .pipe(allow);
-      return { p, line, work };
+      return { p, line, typist, work };
     });
     const caller = yield* connect(opener);
     const provided = yield* Layer.build(
