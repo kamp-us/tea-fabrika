@@ -21,13 +21,13 @@ import {
   saved,
   type Scene,
   scene,
-  still,
   stop,
   times,
   until,
   ways,
   whose,
 } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 /** What a program may write around its request. */

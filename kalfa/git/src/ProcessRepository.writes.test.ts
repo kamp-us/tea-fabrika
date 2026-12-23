@@ -1,9 +1,9 @@
 // The git-binary adapter's laws on a stand-in spawner, for writes (P9 to P13): what a failed `update-ref` means, the
-// bytes a commit is written from, that no call reaches a remote, what `merge-tree` printed and the version a merge
-// needs.
+// bytes a commit is written from, that no call reaches a remote, what `merge-tree` printed and how a merge runs
+// on each version of git.
 // The adapter's stand-in laws run in six files by part, so each runs in its own worker (ticket 2856).
 import { expect, it } from "@effect/vitest";
-import { Effect, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Fiber, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as Commit from "./Commit.ts";
@@ -29,11 +29,19 @@ import {
   isNewEnough,
   treeIdFrom,
   answerFailure,
+  CHECK,
+  GIT_DIR,
+  heldDisk,
+  mergeArgs,
+  PINNED,
+  START,
+  takesMergeBase,
 } from "./ProcessRepository.test-support.ts";
 import * as Ref from "./Ref.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.test-support.ts";
+import { settle } from "./Settle.test-support.ts";
 import {
   gitTable,
   mergeTreeOutput,
@@ -587,20 +595,49 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: 119120 } },
 );
 
-// Plant: delete the gate, so `merge-tree` is recorded on git 2.39; compare the version as text, so 2.100 reads as older;
-// run `cat-file` before the gate, so the call has run a command; name no `needs`, or "2.38".
+/** The ways the three commits of a merge can be the same, and what the graft file says of each: the base with no parent, then each side with the base as its only parent. */
+const graftShapes = (b: CommitId.CommitId, o: CommitId.CommitId, t: CommitId.CommitId) =>
+  [
+    { label: "three commits", merge: [b, o, t], lines: [b, `${o} ${b}`, `${t} ${b}`] },
+    { label: "ours is the base", merge: [b, b, t], lines: [b, `${t} ${b}`] },
+    { label: "theirs is the base", merge: [b, o, b], lines: [b, `${o} ${b}`] },
+    { label: "both sides are one commit", merge: [b, o, o], lines: [b, `${o} ${b}`] },
+    { label: "all are one commit", merge: [b, b, b], lines: [b] },
+  ] as const;
+
+/** What `merge-tree` does, by how the call must end. A command that never answers is cut by the call's time limit. */
+const ENDINGS = ["tree", "conflict", "exit", "hang"] as const;
+
+const endingReply = (ending: (typeof ENDINGS)[number], tree: string): Reply => {
+  switch (ending) {
+    case "tree":
+      return { code: 0, stdout: mergeTreeOutput(tree) };
+    case "conflict":
+      return { code: 1, stdout: mergeTreeOutput(tree, ["clash"]) };
+    case "exit":
+      return { code: 128, stderr: "fatal: no" };
+    case "hang":
+      return "hang";
+  }
+};
+
+// Plant: compare the version as text, so 2.100 and 10.0 read as older; take the older way on no git or below 2.41; open on 2.38; keep the graft file
+// after a failure, or after an interrupt; leave out the base's own line, a side's line, or `GIT_SHALLOW_FILE`; start the older way, or the merge
+// with --merge-base, in the caller's folder; give the second the path the layer was given; ask for no usable path below 2.40 alone; give the older way theirs and then ours.
 it.effect.prop(
-  "P13 the version for merges: a layer opened on git below 2.40 fails mergeTrees with GitTooOld needing 2.40 before it runs a command, and git 2.40 and newer runs merge-tree",
+  "P13 the version for merges: every git a layer opens on merges, and 2.38 is the newest it does not open on; every merge starts in /, on the full path of the git directory, and none runs when git printed no usable path; 2.39 runs merge-tree without --merge-base, with a graft file that names the base as the only parent of each side, and git 2.40 and newer runs merge-tree --merge-base",
   { major: int(2, 12), minor: int(0, 150), patch: int(0, 20) },
   ({ major, minor, patch }) =>
     Effect.gen(function* () {
       const id = (letter: string): CommitId.CommitId => commitIdFrom(letter.repeat(40));
-      const [base, ours, theirs] = [id("a"), id("b"), id("c")];
+      const commits = [id("a"), id("b"), id("c")] as const;
+      const shapes = graftShapes(...commits);
       const tree = "d".repeat(40);
 
       const cases: ReadonlyArray<readonly [number, number, number]> = [
         [major, minor, patch],
-        [2, 38, 0],
+        [2, 38, 9],
+        [2, 39, 0],
         [2, 39, 3],
         [2, 40, 0],
         [2, 40, 1],
@@ -609,54 +646,308 @@ it.effect.prop(
         [10, 0, 0],
       ];
 
-      for (const [ma, mi, pa] of cases.filter(([x, y]) => isNewEnough(x, y))) {
+      for (const [ma, mi, pa] of cases) {
         for (const label of LABELS) {
-          const text = versionText(label, ma, mi, pa);
-          const found = `${label} ${ma}.${mi}.${pa}`;
+          if (!isNewEnough(ma, mi)) {
+            const place = `${label} ${ma}.${mi}.${pa} does not open`;
+            const opening = open((call) =>
+              call.verb === "version"
+                ? { code: 0, stdout: versionText(label, ma, mi, pa) }
+                : script(commits, 200)(call),
+            );
+            expectFailure(
+              yield* Effect.flip(opening),
+              Repository.GitTooOld,
+              { needs: "2.39" },
+              place,
+            );
+            continue;
+          }
 
-          const { repo, stand } = yield* open((call) =>
-            call.verb === "version"
-              ? { code: 0, stdout: text }
-              : script([base, ours, theirs], 200, (inner) =>
-                  inner.verb === "merge-tree"
-                    ? { code: 0, stdout: mergeTreeOutput(tree) }
-                    : { code: 0 },
-                )(call),
+          const flagged = takesMergeBase(ma, mi);
+          const disk = heldDisk();
+          let ending: (typeof ENDINGS)[number] = "tree";
+          let grafts: string | undefined;
+
+          const { repo, stand } = yield* open(
+            (call) => {
+              switch (call.verb) {
+                case "version":
+                  return { code: 0, stdout: versionText(label, ma, mi, pa) };
+                case "rev-parse":
+                  return { code: 0, stdout: `${GIT_DIR}\n` };
+                case "merge-tree":
+                  grafts = disk.files.get(call.env["GIT_GRAFT_FILE"] ?? "");
+
+                  return endingReply(ending, tree);
+                default:
+                  return script(commits, 200)(call);
+              }
+            },
+            {},
+            undefined,
+            undefined,
+            disk.layer,
           );
 
-          const opened = (yield* stand.calls).length;
-          const answer = yield* Effect.result(repo.mergeTrees({ mergeBase: base, ours, theirs }));
-          const ran = (yield* stand.calls).slice(opened);
+          // Every shape and every ending on one opened layer; the drawn version and the two other forms of a version take the plain merge alone.
+          const every = label === "plain" && ma === 2 && (mi === 39 || mi === 40);
 
-          const merges = ma > 2 || mi >= 40;
-          expect(
-            Result.isSuccess(answer),
-            `${found}: merges exactly when it is 2.40 or newer`,
-          ).toBe(merges);
+          for (const shape of every ? shapes : shapes.slice(0, 1)) {
+            for (const each of every ? ENDINGS : ENDINGS.slice(0, 1)) {
+              const place = `${label} ${ma}.${mi}.${pa}, ${shape.label}, ${each}`;
+              const [mergeBase, ours, theirs] = shape.merge;
+              ending = each;
+              grafts = undefined;
+              const before = (yield* stand.calls).length;
 
-          if (merges) {
-            expect(Result.isSuccess(answer) ? answer.success : answer, `${found}: merges`).toBe(
-              tree,
-            );
-            expect(
-              ran.map((call) => call.verb),
-              `${found}: ran merge-tree`,
-            ).toContain("merge-tree");
-          } else {
-            const error = answerFailure(answer, `${found} is too old to merge`);
-            unavailable(
-              error,
-              Repository.GitTooOld,
-              { needs: "2.40" },
-              `${found} is too old to merge`,
-            );
-            expect(JSON.stringify(error), `${found}: names what it found`).toContain(
-              `${ma}.${mi}.${pa}`,
-            );
-            expect(ran, `${found}: no command ran`).toEqual([]);
+              const asking = Effect.result(repo.mergeTrees({ mergeBase, ours, theirs }));
+              const answer = yield* each === "hang"
+                ? Effect.gen(function* () {
+                    const fiber = yield* Effect.forkChild(asking);
+                    yield* settle;
+                    yield* TestClock.adjust("10 seconds");
+
+                    return yield* Fiber.join(fiber);
+                  })
+                : asking;
+              const ran = (yield* stand.calls).slice(before);
+
+              expect(
+                ran.map((call) => call.args),
+                `${place}: the commands`,
+              ).toEqual([[...START, ...CHECK], mergeArgs(flagged, { mergeBase, ours, theirs })]);
+
+              const [, merge] = ran;
+              const file = merge?.env["GIT_GRAFT_FILE"];
+
+              expect(merge?.cwd, `${place}: the start folder`).toBe("/");
+              expect(merge?.env, `${place}: the environment`).toEqual({
+                PATH: "/usr/bin:/bin",
+                ...PINNED,
+                ...(flagged ? {} : { GIT_GRAFT_FILE: file, GIT_SHALLOW_FILE: "" }),
+              });
+
+              if (!flagged) {
+                expect(file, `${place}: the graft file is in the repository`).toMatch(
+                  /^\/work\/repo\.git\/kalfa-fetch-[^/]+\/[^/]+$/,
+                );
+              }
+
+              expect(grafts, `${place}: the graft file as git reads it`).toBe(
+                flagged ? undefined : shape.lines.map((line) => `${line}\n`).join(""),
+              );
+              expect([...disk.folders], `${place}: no folder is left`).toEqual([]);
+
+              switch (each) {
+                case "tree":
+                  expect(Result.isSuccess(answer) ? answer.success : answer, place).toBe(tree);
+                  break;
+                case "conflict":
+                  expectFailure(
+                    answerFailure(answer, place),
+                    Repository.Conflict,
+                    { paths: ["clash"] },
+                    place,
+                  );
+                  break;
+                case "exit":
+                  unavailable(
+                    answerFailure(answer, place),
+                    Repository.Exited,
+                    { code: 128 },
+                    place,
+                  );
+                  break;
+                case "hang":
+                  expectFailure(answerFailure(answer, place), Repository.TimedOut, {}, place);
+                  break;
+              }
+            }
           }
         }
       }
+
+      // A git directory whose name holds a line break prints no path that can be read back, so no merge starts, on any git.
+      for (const version of ["2.39.3", "2.40.1", "2.55.0"]) {
+        const place = `${version}, no usable path`;
+        const { repo, stand } = yield* open((call) =>
+          call.verb === "version"
+            ? { code: 0, stdout: `git version ${version}\n` }
+            : call.verb === "rev-parse"
+              ? { code: 0, stdout: "/work/two\nlines.git\n" }
+              : script(commits, 200)(call),
+        );
+        const [mergeBase, ours, theirs] = commits;
+        unavailable(
+          yield* mustFail(repo.mergeTrees({ mergeBase, ours, theirs }), place),
+          Repository.Unreadable,
+          {},
+          place,
+        );
+        expect(
+          (yield* stand.calls).map((call) => call.verb),
+          `${place}: no merge ran`,
+        ).not.toContain("merge-tree");
+      }
     }),
   { arbitrary: { runs: 200, seed: 119120 } },
+);
+
+// What git 2.39 prints on each merge that is given a graft file, whatever `advice.graftFileDeprecated` says, before anything else.
+const GRAFT_HINT = `hint: Support for <GIT_DIR>/info/grafts is deprecated
+hint: and will be removed in a future Git version.
+hint: 
+hint: Please use "git replace --convert-graft-file"
+hint: to convert the grafts into replace refs.
+hint: 
+hint: Turn this message off by running
+hint: "git config advice.graftFileDeprecated false"
+`;
+
+const FATAL = "fatal: unable to read blob object 01e79c32a8c99c557f0757da7cb6d65b3414466d\n";
+
+// The most whole characters of `text` that fit in `most` bytes: what an error keeps of a reason that stands alone.
+const firstWhole = (text: string, most: number): string => {
+  let kept = "";
+
+  for (const character of text) {
+    if (Buffer.byteLength(kept + character) > most) {
+      break;
+    }
+
+    kept += character;
+  }
+
+  return kept;
+};
+
+// One repository on a git 2.39.3 whose merge fails with the stderr it is given, and the text the adapter's error keeps of it.
+const failingMerge = (bytes: number) =>
+  Effect.gen(function* () {
+    const commits = ["a", "b", "c"].map((letter) => letter.repeat(40));
+    let stderr: ReadonlyArray<string | Uint8Array> = [];
+    const { repo } = yield* open(
+      (call) =>
+        call.verb === "version"
+          ? { code: 0, stdout: "git version 2.39.3\n" }
+          : call.verb === "rev-parse"
+            ? { code: 0, stdout: `${GIT_DIR}\n` }
+            : call.verb === "merge-tree"
+              ? { code: 128, stderr }
+              : script(commits, 1)(call),
+      { bytes },
+      undefined,
+      undefined,
+      heldDisk().layer,
+    );
+    const [mergeBase, ours, theirs] = ["a", "b", "c"].map((letter) =>
+      commitIdFrom(letter.repeat(40)),
+    ) as [CommitId.CommitId, CommitId.CommitId, CommitId.CommitId];
+
+    return (chunks: ReadonlyArray<string | Uint8Array>, wanted: string, place: string) =>
+      Effect.gen(function* () {
+        stderr = chunks;
+        unavailable(
+          yield* mustFail(repo.mergeTrees({ mergeBase, ours, theirs }), place),
+          Repository.Exited,
+          { code: 128, stderr: wanted },
+          place,
+        );
+      });
+  });
+
+// Plant (P29): cut to the limit first and drop the hint after; drop every `hint:` line; put `advice.graftFileDeprecated=false` back in place of the drop;
+// read only some bytes past the limit for the hint; forget what a chunk's end holds of a line's start.
+it.effect(
+  "P29 a merge git fails below 2.40 keeps git's own reason: the hint about graft files before it never takes a byte of the limit, wherever git's output is cut in two, and a line of the reason that says hint: stays",
+  () =>
+    Effect.gen(function* () {
+      const reasons: ReadonlyArray<readonly [string, string]> = [
+        ["a reason", FATAL],
+        ["no reason", ""],
+        ["a later line that starts with hint:", `error: no\nhint: try again\n${FATAL}`],
+        ["hint: inside the first line", "fatal: hint: no\n"],
+        ["a reason that starts as a hint does", "hint without a colon\n"],
+        ["the start of a hint alone", "hin"],
+        ["characters of two, three and four bytes", "\u00e9\u20ac\u{1F600} no\n"],
+        ["an empty line first", `\n${GRAFT_HINT}`],
+      ];
+      const hintSize = Buffer.byteLength(GRAFT_HINT);
+
+      for (const bytes of [1, 7, 60, hintSize - 1, 100_000]) {
+        const fails = yield* failingMerge(bytes);
+
+        for (const [label, reason] of reasons) {
+          const wanted = firstWhole(reason, bytes);
+
+          for (const hint of ["", GRAFT_HINT]) {
+            const said = Buffer.from(hint + reason);
+            const place = `${label}, ${hint === "" ? "no hint" : "after the hint"}, ${bytes} bytes kept`;
+            yield* fails([said], wanted, `${place}, in one piece`);
+            yield* fails(
+              Array.from(said, (byte) => Uint8Array.of(byte)),
+              wanted,
+              `${place}, a byte at a time`,
+            );
+
+            // Every cut, at the two limits that a reason and the hint are on two sides of.
+            for (let at = 1; (bytes === 7 || bytes === 60) && at < said.length; at++) {
+              yield* fails(
+                [said.subarray(0, at), said.subarray(at)],
+                wanted,
+                `${place}, cut at ${at}`,
+              );
+            }
+          }
+        }
+
+        yield* fails(
+          [...Array.from({ length: 1_000 }, () => GRAFT_HINT), FATAL],
+          firstWhole(FATAL, bytes),
+          `a thousand hints, ${bytes} bytes kept`,
+        );
+        yield* fails([GRAFT_HINT.trimEnd()], "", `a hint with no line end, ${bytes} bytes kept`);
+      }
+    }),
+);
+
+it.effect.prop(
+  "P29 property: whatever git says after the hint, and wherever its output is cut, the kept text is what the same words alone give",
+  {
+    lines: Arbitrary.array(
+      Arbitrary.schema(
+        Schema.Literals(["", "hint: x", "hint:", "hint", " hint: x", "fatal: \u20ac", "\u{1F600}"]),
+      ),
+      { minLength: 0, maxLength: 6 },
+    ),
+    ended: Arbitrary.schema(Schema.Boolean),
+    hints: int(0, 2),
+    bytes: int(1, 40),
+    cuts: Arbitrary.array(int(1, 60), { minLength: 0, maxLength: 12 }),
+  },
+  ({ lines, ended, hints, bytes, cuts }) =>
+    Effect.gen(function* () {
+      // Leading `hint:` lines are the hint's own, so the reason starts at the first line that is none.
+      const from = lines.findIndex((line) => !line.startsWith("hint:"));
+      const reason = from === -1 ? "" : lines.slice(from).join("\n") + (ended ? "\n" : "");
+      const said = Buffer.from(
+        GRAFT_HINT.repeat(hints) + lines.join("\n") + (ended && lines.length > 0 ? "\n" : ""),
+      );
+      const chunks: Array<Uint8Array> = [];
+      let at = 0;
+
+      for (const cut of cuts) {
+        chunks.push(said.subarray(at, at + cut));
+        at += cut;
+      }
+
+      const fails = yield* failingMerge(bytes);
+      yield* fails(
+        [...chunks, said.subarray(at)],
+        firstWhole(reason, bytes),
+        JSON.stringify(reason),
+      );
+    }),
+  { arbitrary: { runs: 300, seed: 119120 } },
 );

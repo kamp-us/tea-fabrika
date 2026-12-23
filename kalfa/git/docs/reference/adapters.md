@@ -12,15 +12,28 @@ ProcessRepository.layer({ path, settings });
 Runs the git binary on the bare repository at `path`. The program provides Effect's `ChildProcessSpawner` and
 `FileSystem`, such as `@effect/platform-node`'s `NodeServices.layer`.
 
-- Building it runs `git version` and fails `GitTooOld` below 2.38, then `git rev-parse --absolute-git-dir` and fails
+- Building it runs `git version` and fails `GitTooOld` below 2.39, then `git rev-parse --absolute-git-dir` and fails
   `NoRepository` when `path` holds no repository. Its span is `git.open`, with `kalfa.git.version`.
-- `mergeTrees` needs git 2.40. `rebase` asks `git replay` on git 2.44 or newer; `squash` always takes the merge path. Every other call works on
-  2.38.
+- Every call works on 2.39. That is the oldest because `patchId` asks `git patch-id --verbatim`, which came in it. Below 2.40 a merge runs another command and answers the same. `rebase` asks `git replay` on
+  git 2.44 or newer; `squash` always takes the merge path.
+- A merge starts in `/`, so each entry of `PATH` must be a full path, and the repository's full path must be text with no
+  line break. Below 2.40 the process must also be able to write in the git directory, for the small file a merge makes
+  there. Without one of them the merge fails `GitUnavailable`, except that a `PATH` with a relative entry before a full
+  one can run another git than the one the layer opened on.
 - Every command runs with `--git-dir`, no replacement objects, no hooks, no config of the machine, and only `PATH` (read
   once, through `Config`) and a pinned set of variables.
-- Once it has opened, it removes each leftover `kalfa-fetch-*` folder in the git directory that is `limits.stale` old or
+- Once it has opened, it removes each leftover `kalfa-fetch-*` folder, of a fetch or of a merge on git before 2.40, in the git directory that is `limits.stale` old or
   older, by its mtime. That sweep never fails the layer and never waits past one `limits.kill`. Its span is
   `git.sweep`.
+
+```ts
+ProcessRepository.check({ limits });
+// Effect<void, GitTooOld | GitUnavailable | TimedOut, ChildProcessSpawner>
+```
+
+Asks whether a layer would open on this git, before there is a repository. It runs `git version` and nothing else, and its
+answer is the open's own. It takes the limits `bytes`, `time` and `kill`. Its span is `git.check`, with
+`kalfa.git.version`.
 
 How it pins git, and why, is in [the git adapter](../explanation/git-adapter.md).
 
