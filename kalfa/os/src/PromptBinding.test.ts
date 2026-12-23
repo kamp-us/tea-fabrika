@@ -81,7 +81,7 @@ it.effect.prop(
   depth,
 );
 
-// I4. Plants: drop the lookup's refusal, the fit check or the refusal of a program that is no script, and this is red.
+// I4. Plants: answer for a service in a room its asker may not see, drop the lookup's refusal, the fit check or the refusal of a program that is no script, and this is red.
 it.effect.prop(
   "I4 property: an unknown or private actor, a role the script does not leave open, a service that does not fit and a native program each refuse and save nothing",
   draws,
@@ -89,8 +89,12 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       const svc = yield* f.serve("svc");
+      const shut = "shut" + draw.id;
+      yield* f.add("public", shut, shut, "own");
       const actors = {
         chosen: svc,
+        shut: yield* f.serve("shut", "listener", shut),
+        other: yield* f.serve("other", "other", shut),
         misfit: yield* f.serve("misfit", "other"),
         hidden: { ...svc, to: { ...svc.to, name: Process.Name.make("steps/" + svc.to.id + "/a") } },
         gone: { ...svc, to: { ...svc.to, id: id() } },
@@ -101,6 +105,8 @@ it.effect.prop(
       for (const [source, code] of [
         [line(f.role, "nobody"), "unknown-actor"],
         [line(f.role, "hidden"), "unknown-actor"],
+        [line(f.role, "shut"), "unknown-actor"],
+        [line(f.role, "other"), "unknown-actor"],
         [line("absent", "chosen"), "binding"],
         [line(f.role, "misfit"), "binding"],
         [line("changes", "chosen", "push"), "unsupported"],
@@ -214,7 +220,12 @@ pull --age $age as p`;
           source: "project file" as const,
         });
         const before = (yield* facts(f.ledger)).length;
-        // It says nothing about the settings to a sender who may not use that service.
+        // To a sender who may neither read nor use that service's room, it is a name that nobody holds.
+        const hidden = yield* p.line(line("hidden"));
+        expect(hidden).toMatchObject({ _tag: "refused", fault: { code: "unknown-actor" } });
+        expect(hidden).toEqual(yield* p.line(line("nobody")));
+        // It says nothing about the settings to a sender who may read that service's room but not use it.
+        yield* f.grant(at, "reader");
         expect(yield* p.line(line("hidden"))).toMatchObject({
           _tag: "refused",
           fault: { code: "denied" },
