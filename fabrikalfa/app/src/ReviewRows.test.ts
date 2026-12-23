@@ -156,7 +156,7 @@ it.effect.prop(
   { arbitrary: { seed: 3842, runs: runsFor({ fast: 300, full: 4000 }) } },
 );
 
-// Plants: end a verdict by its own age; take a look at the edge of the age for too old; believe the last look when the host answers.
+// Plants: go by the turn's own looks alone; end a verdict by its own age; take a look at the edge of the age for too old; believe the last look when the host answers.
 it.effect.prop(
   "V9 only the last look has an age: while the host answers no age counts, and while it is down a look that is too old says nothing",
   {
@@ -166,8 +166,10 @@ it.effect.prop(
     host: Schema.Literals(["ours", "gone", "down"]),
     /** What the last look saw. */
     last: Schema.Literals(["ours", "gone"]),
+    /** Whether that look was for another turn on the same commit. */
+    others: Schema.Boolean,
   },
-  ({ verdict, look, host, last }) =>
+  ({ verdict, look, host, last, others }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const asked = turn("first");
@@ -177,7 +179,9 @@ it.effect.prop(
       const ours = Option.some(texts.approved);
       yield* w.save(lookedAt(asked, ours, now - verdict - 200_000));
       const at = now - 100_000 - look;
-      yield* w.save(lookedAt(asked, last === "ours" ? ours : Option.none(), at));
+      const other = turn("other", { agent: agentOf("other") });
+      yield* w.save(other);
+      yield* w.save(lookedAt(others ? other : asked, last === "ours" ? ours : Option.none(), at));
       const reviews = yield* w.read;
       const inTime = look <= 0;
       expect(reviews.standing(asked, shownAs(host, "approved"), now, maxAge)).toBe(

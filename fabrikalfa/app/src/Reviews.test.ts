@@ -476,7 +476,7 @@ it.effect.each([
         expect(yield* answered(w, "r1", commit)).toBeUndefined();
         expect(yield* answered(w, "r1", commit)).toBeUndefined();
         expect(yield* w.checkOf(commit)).toBeUndefined();
-        expect(yield* kindsOf(w)).toEqual(["asked"]);
+        expect(yield* kindsOf(w)).toEqual(["asked", "sent"]);
         w.finish(says);
         const answer = yield* asked(w, "r1", commit);
         expect(w.paid).toHaveLength(1);
@@ -818,6 +818,8 @@ const news: Readonly<
       readonly own?: string;
       readonly after?: string;
       readonly lives?: true;
+      /** No row of the project says it, so the transaction that saves a turn cannot see it. */
+      readonly isElsewhere?: true;
       /** Nothing is published of a turn that was sent. */
       readonly silences?: true;
     }
@@ -840,12 +842,19 @@ const news: Readonly<
       }),
     silences: true,
   },
-  "a newer commit": { change: (w) => w.build(), fresh: "newer", own: "newer", after: "approved" },
+  "a newer commit": {
+    change: (w) => w.build(),
+    fresh: "newer",
+    own: "newer",
+    after: "approved",
+    isElsewhere: true,
+  },
   "the change is closed": {
     change: (w) => w.close(w.change()),
     fresh: "closed",
     own: "closed",
     after: "approved",
+    isElsewhere: true,
   },
   "the job ends": {
     change: (w) => w.endings.ended(w.asking.owner),
@@ -872,6 +881,16 @@ const news: Readonly<
         script.jobs = script.jobs.map((job) => ({ ...job, counts: true }));
       }),
     fresh: "approved",
+    own: "changed",
+    after: "changed",
+    lives: true,
+  },
+  "a job that never ran counts now": {
+    change: ({ script }) =>
+      Effect.sync(() => {
+        script.jobs = [...script.jobs, { name: Build.JobName.make("slow"), counts: true }];
+      }),
+    fresh: "build",
     own: "changed",
     after: "changed",
     lives: true,
@@ -925,7 +944,7 @@ it.effect.prop(
     local(
       Effect.gen(function* () {
         const what = news[drawn]!.lives && isWithinLife(when, who) ? "nothing" : drawn;
-        const { change, silences, ...told } = news[what]!;
+        const { change, silences, isElsewhere, ...told } = news[what]!;
         const w = yield* world;
         const { script } = w;
         const commit = yield* w.build();
@@ -1012,21 +1031,40 @@ it.effect.prop(
         expect(w.posted, cell).toHaveLength(isKept ? 0 : bought);
         const ends = (yield* w.rows).filter(({ _tag }) => _tag === "failed");
         const { own } = told;
-        const isEnded = when === "saved and not sent" && own !== undefined && own !== "approved";
+        const isSaved =
+          when === "saved and not sent" ||
+          (when === "between the check and the save" && isElsewhere && who !== "restart");
+        const isEnded = isSaved && own !== undefined && own !== "approved";
         if (when !== "saved and not sent" || who !== "joined, and the first one is gone")
-          expect(ends, cell).toMatchObject(isEnded ? [{ request: "r1", why: own }] : []);
-        else if (word === "approved")
-          // Nobody else can take it up.
+          expect(ends, cell).toMatchObject(isEnded ? [{ why: own }] : []);
+        else if (what === "nothing")
+          // Nobody else can take it up. After a change nothing asks for it any more, so then it only stays unsent.
           expect(ends, cell).toMatchObject([{ request: "r1", why: "start" }]);
         if (what !== "the asker loses access") return;
         script.asker = "Live";
-        yield* life(w, [id], commit);
+        yield* life(w, isJoined && !script.gone.has("r1") ? ["r1", "r2"] : [id], commit);
         expect(answer(), cell).toEqual(approved(commit));
         expect(w.paid, cell).toHaveLength(1);
         expect(w.posted, cell).toHaveLength(1);
       }),
     ),
   { ...depth(150, 1500), timeout: 180_000 },
+);
+
+it.effect(
+  "V16 vector: a turn that was cut off leaves no check either once its agent was asked to build",
+  () =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const commit = yield* w.build();
+        w.script.says = () => ({ _tag: "none", why: "cut" });
+        w.script.during = w.edit(agents.scout, w.ticket, w.root, "open");
+        expect(yield* asked(w, "r1", commit)).toEqual(stuck("author"));
+        expect(w.paid).toHaveLength(1);
+        expect(w.posted).toEqual([]);
+      }),
+    ),
 );
 
 /** What a person leaves of the verdict on a commit. */
@@ -1147,10 +1185,10 @@ it.effect("V6 vector: a job that holds two tickets has no one ticket to review",
     }),
   ),
 );
-it.effect("V6 vector: a reservation ends with its job", () =>
+it.effect("V6 vector: a reservation ends with its job, whatever the ticket has", () =>
   local(
     Effect.gen(function* () {
-      const w = yield* world;
+      const w = yield* worldOf(false);
       const commit = yield* w.build();
       yield* w.endings.ended(w.asking.owner);
       expect(yield* answered(w, "r1", commit)).toEqual(stuck("ticket"));
