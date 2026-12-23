@@ -38,10 +38,19 @@ export const service = Effect.fnUntraced(function* (
     | "transform"
     | "noRestart" = "service",
   sharedRestarts?: number,
+  /** Put the service in a room in `/etc` with access of its own, where a member has only what they are given. */
+  closed = false,
 ) {
   const base = yield* lab(n, 1);
-  const room = mode === "system" ? "bin" : "etc";
-  const registration = "/" + room + "/counter";
+  const room = mode === "system" ? "bin" : closed ? "desk" : "etc";
+  const folder = closed ? "/etc/desk" : "/" + room;
+  const registration = folder + "/counter";
+  const desk = {
+    _tag: "added" as const,
+    parent: "etc",
+    entry: { kind: "room" as const, id: "desk", name: "desk" },
+    access: "own" as const,
+  };
   const withProvider = mode === "provider" || mode === "members";
   const config = source("config", "board", base.calls);
   const hostContract = {
@@ -247,6 +256,7 @@ export const service = Effect.fnUntraced(function* (
     }
     return yield* prepareStartup({
       changes: [
+        ...(closed ? [desk] : []),
         { _tag: "added", parent: room, entry: { kind: "program", name: "counter", id: digest } },
         ...(withProvider
           ? [
@@ -292,6 +302,7 @@ export const service = Effect.fnUntraced(function* (
   const admission = rules(programs, undefined, installation(programs, versions).resolve);
   // The project's own members and tree, so its mail comes from somebody who may use the service's room.
   const { people } = base;
+  if (closed) yield* people.change(desk);
   yield* people.grant(room, "user", people.them);
   const raw = yield* joined(programs, people.ledger, installation(programs, versions).resolve);
   const ledger = Context.get(raw, Ledger);
@@ -354,7 +365,7 @@ export const service = Effect.fnUntraced(function* (
   const alias = name("counter" + n);
   const summon = (seed: number) =>
     "from " +
-    (room === "etc" ? "." : "/bin") +
+    (room === "etc" ? "." : folder) +
     " use counter" +
     (withProvider ? ", config\nsummon config as board" : "") +
     "\nsummon counter --seed " +

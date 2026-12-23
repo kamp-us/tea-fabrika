@@ -158,7 +158,7 @@ export const importCommit = (
   entries: ReadonlyArray<RawEntry>,
 ): Uint8Array =>
   bytes(
-    `commit ${ref}\nmark :${mark}\nauthor Ada <ada@example.test> 1700000000 +0000\ncommitter Ada <ada@example.test> 1700000000 +0000\ndata 2\nc${mark}\ndeleteall\n`,
+    `commit ${ref}\nmark :${mark}\nauthor Ada <ada@example.test> 1700000000 +0000\ncommitter Ada <ada@example.test> 1700000000 +0000\ndata ${`c${mark}`.length}\nc${mark}\ndeleteall\n`,
     ...entries.flatMap((entry): ReadonlyArray<string | Uint8Array> =>
       entry.content instanceof Uint8Array
         ? [
@@ -523,7 +523,7 @@ export const workingCopy: (
 /**
  * A `PATH` whose `git` says `version` for `git version` and runs the real git for every other command: a folder with one script, in front of the real
  * `PATH`, which goes away with the scope. A law gives it to an adapter with `underPath`, so the adapter reads it as its own `PATH` and takes the
- * git it opens for an older one, while every command it runs is the real binary's.
+ * git it opens for an older one, while every command it runs is the real binary's. Below 2.40 it refuses `--merge-base` with exit 129, as such a git does.
  */
 export const pathSaying = (version: string): Effect.Effect<string, never, Needs | Scope.Scope> =>
   Effect.gen(function* () {
@@ -531,6 +531,9 @@ export const pathSaying = (version: string): Effect.Effect<string, never, Needs 
     const path = yield* Path.Path;
     const real = yield* Config.String("PATH");
     const dir = yield* fs.makeTempDirectoryScoped();
+
+    const [major = 0, minor = 0] = version.split(".").map(Number);
+    const flagless = major < 2 || (major === 2 && minor < 40);
 
     // The first word that is no option and no `-c` pair is the command: only `version` is answered here, and the real git is found on the real `PATH`.
     const script = [
@@ -545,6 +548,15 @@ export const pathSaying = (version: string): Effect.Effect<string, never, Needs 
       "    *) break ;;",
       "  esac",
       "done",
+      ...(flagless
+        ? [
+            'for word in "$@"; do',
+            '  case "$word" in',
+            "    --merge-base*) echo \"error: unknown option 'merge-base'\" >&2; exit 129 ;;",
+            "  esac",
+            "done",
+          ]
+        : []),
       `PATH='${real.replaceAll("'", "'\\''")}'`,
       'exec git "$@"',
       "",
