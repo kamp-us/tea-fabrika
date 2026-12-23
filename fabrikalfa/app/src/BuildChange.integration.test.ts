@@ -12,7 +12,7 @@ import type * as ScriptStage from "./ScriptStage.test-support.ts";
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
 const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
-const { again, first, law }: typeof BuildChange = load("./BuildChange.test-support.ts");
+const { again, cutLaw, first, law }: typeof BuildChange = load("./BuildChange.test-support.ts");
 const { passes, until }: typeof ScriptStage = load("./ScriptStage.test-support.ts");
 
 type Scene = BuildChange.Scene;
@@ -231,3 +231,58 @@ it.effect(
     ),
   60_000,
 );
+
+// L10 of https://github.com/kamp-us/tea-fabrika/issues/3848: `land` over the same real builder, writer and hosts.
+for (const [what, stops] of [
+  ["the job goes on", undefined],
+  ["the job is stopped once its change is open, and `land` is typed again", "open"],
+] as const)
+  it.effect(
+    `L10 a project is killed after its push reached the branch and before it knew. Opened again, ${what}: nothing is pushed, opened, paid or built twice`,
+    () =>
+      cutLaw(
+        Effect.fnUntraced(function* (f, first) {
+          // The branch has both commits of the edit, and the project knows of the first alone. No change is open and nothing is built yet.
+          const left = yield* f.outside;
+          expect(left.commits).toEqual([[expect.any(String), expect.any(String)]]);
+          expect(left).toMatchObject({ changes: [], builds: [] });
+          expect(yield* f.known).toEqual([left.commits[0]![0]]);
+          expect(f.paid).toHaveLength(1);
+
+          const life = yield* f.open;
+          let job = first;
+          if (stops) {
+            if (stops === "open")
+              yield* until(
+                "the change",
+                Effect.map(f.changes, ([change]) => change),
+              );
+            yield* life.type("kill @tea --yes", "kill");
+            yield* life.ends(first);
+            job = yield* f.start(life, "again");
+          }
+          yield* until(
+            "the review",
+            Effect.sync(() => f.reviews[0]),
+          );
+          yield* rests;
+
+          const [, c1] = left.commits[0]!;
+          expect(f.reviews).toEqual([c1]);
+          expect(yield* life.told(job)).toEqual([]);
+          const { commits, changes, builds } = yield* f.outside;
+          expect(commits).toEqual(left.commits);
+          expect(changes).toHaveLength(1);
+          expect(builds.map(({ evidence }) => String(evidence))).toEqual([
+            expect.stringContaining(c1!),
+          ]);
+          expect(f.paid).toHaveLength(1);
+          expect(yield* f.turns(life)).toEqual(["job", "yes", "told", "told"]);
+          const pushes = (yield* f.rows(life, "pushes")).filter(({ _tag }) => _tag === "given");
+          expect(pushes).toHaveLength(1);
+        }),
+        pack,
+        2,
+      ),
+    60_000,
+  );

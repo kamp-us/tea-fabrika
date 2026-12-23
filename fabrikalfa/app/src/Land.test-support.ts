@@ -361,14 +361,18 @@ export const desk = Effect.fnUntraced(function* (
   };
 });
 
-/** What the programs of every step need, with nobody behind it. */
-const silent = [...Object.values<Pick<Part, "from">>(parts), ...beside]
-  .flatMap(({ from }) => from.needs)
-  .reduce<Context.Context<never>>(
-    (all, { service, contract }) =>
-      Context.add(all, service, { contract, call: () => Effect.never }),
-    Context.empty(),
-  );
+/** What these programs need, with nobody behind it. */
+export const silence = (declarations: readonly Program.Declaration[]) =>
+  declarations
+    .flatMap(({ needs }) => needs)
+    .reduce<Context.Context<never>>(
+      (all, { service, contract }) =>
+        Context.add(all, service, { contract, call: () => Effect.never }),
+      Context.empty(),
+    );
+const silent = silence(
+  [...Object.values<Pick<Part, "from">>(parts), ...beside].map(({ from }) => from),
+);
 /** One project with the real pack, where a person types this script. No host ever answers, so nothing goes on after the start. */
 export const realDesk = Effect.fnUntraced(function* (
   file: string,
