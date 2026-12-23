@@ -104,6 +104,14 @@ const fits = (changed: Diff.Diff) => {
   return folder ? Effect.fail(new NotAFile({ path: folder.path, holds: "folder" })) : Effect.void;
 };
 
+/** One newest commit that the host recorded of a change, numbered in the order it recorded them. */
+export interface PatchSet {
+  readonly patchSet: number;
+  readonly commit: CommitId;
+  /** The account the host says pushed it, or null when it does not say. Never the commit's author, whose name anybody can write. */
+  readonly account: string | null;
+}
+
 /** What publishing a change needs from its host beside the branch writes in `BranchHosts`. */
 export class ChangeHosts extends Context.Service<
   ChangeHosts,
@@ -129,6 +137,10 @@ export class ChangeHosts extends Context.Service<
       change: ChangeRequest.ChangeRequestId,
       commit: CommitId,
     ) => Effect.Effect<Option.Option<number>, Errors.ReadError>;
+    /** Every patch set of a change, oldest first, or none when the host has no such change. */
+    readonly patchSets: (
+      change: ChangeRequest.ChangeRequestId,
+    ) => Effect.Effect<Option.Option<readonly PatchSet[]>, Errors.ReadError>;
     readonly opener: (repository: Path) => Opener;
   }
 >()("@kalfa/os/ChangeHosts") {
@@ -175,6 +187,14 @@ export class ChangeHosts extends Context.Service<
         Effect.map(given.patchSets.read(change), (sets) =>
           Option.flatMap(sets, (all) =>
             Option.fromUndefinedOr(all.findLast((set) => set.commit === commit)?.number),
+          ),
+        ),
+      // This host keeps no record of who pushed.
+      patchSets: (change) =>
+        Effect.map(
+          given.patchSets.read(change),
+          Option.map((sets) =>
+            sets.map(({ number, commit }) => ({ patchSet: number, commit, account: null })),
           ),
         ),
       opener: (path) => (path === repository ? given.opener : missing),
