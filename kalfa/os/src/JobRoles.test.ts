@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, StorageFailed, type Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Exit, Option, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Effect, Logger, Exit, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { Answers } from "./Defaults.ts";
@@ -464,10 +464,11 @@ const damaged = (value: unknown, here: boolean): unknown =>
           ]),
         )
       : value;
+const unread = "A job's saved record cannot be read";
 // Plants: let one record that cannot be read end the open; go on with its job; hold only the runner whose record it is; take a storage
-// failure for a damaged record.
+// failure for a damaged record; hold the job without a word in the log.
 it.effect.prop(
-  "R6 property: after an update a job whose saved record cannot be read waits and says so on its line, the other jobs and the project go on, and a storage failure at that read still ends the open",
+  "R6 property: after an update a job whose saved record cannot be read waits and says so on its line and in the log, the other jobs and the project go on, and a storage failure at that read still ends the open",
   {
     ...draws,
     /** The job, and which of its runners: its own, or the one of the script it calls. */
@@ -475,8 +476,10 @@ it.effect.prop(
     // Each is a helper of other jobs, and none of these still needs it.
     updated: Arbitrary.schema(Schema.Literals(["config", "urgent", "listener"])),
   },
-  ({ id, broken, updated }) =>
-    Effect.gen(function* () {
+  ({ id, broken, updated }) => {
+    const told: { readonly message: unknown; readonly annotations: object }[] = [];
+    const logger = Logger.map(Logger.formatStructured, (line) => void told.push(line));
+    return Effect.gen(function* () {
       const f = yield* lab(id, 0, "default");
       const d = yield* drive(f);
       const answers = [answer("/etc/config", 1, 10 + id), answer(urgent, 3, 200 + id)];
@@ -535,7 +538,12 @@ it.effect.prop(
             return { ...page, entries };
           },
         });
+        told.length = 0;
         yield* d.renamed(later);
+        // It names the record and says nothing of what is in it.
+        expect(told.filter(({ message }) => message === unread)).toMatchObject([
+          { annotations: { process: name, id: runner } },
+        ]);
         const reports = yield* d.deploy(text, answers);
         const of = (job: string) => {
           const { status, reason } = reports.find((report) => report.name === job)!;
@@ -552,6 +560,7 @@ it.effect.prop(
         }
       }
       expect(yield* read(f.ledger, journal)).toEqual(before);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(Logger.layer([logger])));
+  },
   depth,
 );
