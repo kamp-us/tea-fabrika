@@ -205,7 +205,14 @@ const checkStates = (world: World): ReadonlyArray<State> => {
     ...RUN_STATES.map(([status, conclusion, state]): State => ({
       label: `run ${name} ${status} ${conclusion}`,
       delivery: deliver.checkRun("d", repository, head),
-      body: { action: "completed", check_run: runRow(head, name, status, conclusion) },
+      // The run's own text is in the delivery. It is never in what the delivery shows, since a subject's answer holds none.
+      body: {
+        action: "completed",
+        check_run: {
+          ...runRow(head, name, status, conclusion),
+          output: { title: name, summary: `notes on ${marker}` },
+        },
+      },
       answers: [
         pages(STATUS, statusPage(head, beside)),
         pages(RUNS, runPage(runRow(head, name, status, conclusion))),

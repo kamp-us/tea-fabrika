@@ -196,6 +196,8 @@ export interface Child {
   readonly choice?: typeof Choice.Type;
   readonly registration: string;
   readonly declaration: Program.Declaration;
+  /** What the program is given, for whoever reads what it shows. */
+  readonly given?: () => Context.Context<never>;
   /** A nested script's uses, so its caller can give it only the roles it leaves outstanding. */
   readonly uses?: ReadonlyArray<Traced>;
   readonly nested?: (
@@ -468,10 +470,11 @@ const search = Effect.fnUntraced(function* (
   }
   const reads = yield* host.ledger.transaction((tx) =>
     state.children.map(({ name, id: source }, i) => {
-      const { version, program } = steps[i]!;
+      const step = steps[i]!;
+      const { version, program, given } = host.resolveChild?.(step) ?? step;
       return ProcessLedger.publications(
         tx,
-        { name, id: source, owner: id, version, program },
+        { name, id: source, owner: id, version, program, ...(given ? { given: given() } : {}) },
         before,
       );
     }),

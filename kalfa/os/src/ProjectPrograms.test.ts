@@ -10,11 +10,15 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Result, Schema } from "effect";
 import * as esbuild from "esbuild";
 
+import * as config from "./fixtures/config.fab.ts";
+import * as worker from "./fixtures/sample/worker.fab.ts";
 import type { PayingHost, ProjectHost } from "./node.ts";
-import { native, script } from "./Pack.test-support.ts";
+import { native, script, version } from "./Pack.test-support.ts";
+import type { PackRefused } from "./Pack.ts";
 import type { TurnHosts } from "./PaidTurns.ts";
 import {
   admitting,
+  type Pack,
   prepare,
   type ProjectHosts,
   type ProjectPrograms,
@@ -93,20 +97,79 @@ it("T0 type: a host in the list has the project's paid turns and cannot name a b
   expect([paying, plain]).toHaveLength(2);
 });
 
-// Fixed: one pack per way a program can fail to load, and every one gives the same line.
-it.effect.each([
-  { why: "text that is no program", file: script("broken", "))") },
-  { why: "a module without a program", file: native("broken", {}) },
+const limits = { restart: ProcessLedger.restartAfter([0]) };
+const sha = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 })));
+// C2. Plant: hand over a fixed version.
+it.effect.prop(
+  "C2 property: a project's settings are read for the version of /etc/config that it installed, and the host's place",
   {
-    why: "a module that does not start",
+    first: sha,
+    apart: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
+  },
+  ({ first, apart }) =>
+    Effect.gen(function* () {
+      for (const own of [version(first), version(first + apart)]) {
+        const { answers, changes, installation } = yield* prepare<string>(
+          {
+            packs: [{ name: "sample", files: [native("worker", worker)] }],
+            hosts: [],
+            config: {
+              file: { version: own, load: Effect.succeed({ ...config, version: own }) },
+              answers: (place, version) =>
+                Effect.succeed([
+                  {
+                    program: "/etc/config",
+                    operation: "reviewMaxAge",
+                    version,
+                    answer: place,
+                    source: "project file",
+                  },
+                ]),
+            },
+          },
+          limits,
+        );
+        expect(installation.entries.get("/etc/config")!.version).toBe(own);
+        // The project's tree lists the same version, so that a start file may name it.
+        expect(changes[0]).toMatchObject({
+          parent: "etc",
+          entry: { kind: "program", name: "config", id: own },
+        });
+        // The pack comes with it, unchanged.
+        expect(installation.entries.has("/packs/sample/worker")).toBe(true);
+        expect(yield* answers("here")).toMatchObject([{ version: own, answer: "here" }]);
+      }
+    }),
+);
+
+const wrong = version(1);
+// Fixed: one pack or config per way a program can fail to load, and every one gives the same line.
+it.effect.each<{
+  why: string;
+  file?: Pack["files"][number];
+  own?: Effect.Effect<unknown, PackRefused>;
+}>([
+  { why: "a pack with text that is no program", file: script("broken", "))") },
+  { why: "a pack with a module without a program", file: native("broken", {}) },
+  {
+    why: "a pack with a module that does not start",
     file: native("broken", Effect.die("absent"), undefined, Effect.die("absent")),
   },
-])("a pack with $why is refused with what to do next", ({ file }) =>
+  { why: "a config without a program", own: Effect.succeed({ version: wrong }) },
+  { why: "a config of another version", own: Effect.succeed({ ...config, version: version(2) }) },
+  { why: "a config that does not start", own: Effect.die("absent") },
+])("$why is refused with what to do next", ({ file, own }) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
       prepare(
-        { packs: [{ name: "sample", files: [file] }], hosts: [] },
-        { restart: ProcessLedger.restartAfter([0]) },
+        {
+          packs: [{ name: "sample", files: file ? [file] : [] }],
+          hosts: [],
+          ...(own && {
+            config: { file: { version: wrong, load: own }, answers: () => Effect.succeed([]) },
+          }),
+        },
+        limits,
       ),
     );
     expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notLoaded });
@@ -123,7 +186,6 @@ const hosted = Arbitrary.schema(
   Schema.Array(Schema.Array(Rule).check(Schema.isMaxLength(3))).check(Schema.isMaxLength(4)),
 );
 const depth = { arbitrary: { runs: runsFor({ fast: 60, full: 1_000 }) } };
-const limits = { restart: ProcessLedger.restartAfter([0]) };
 /** A rule that knows the streams it refuses and lets every other one through, as each host's own rule must. */
 const admissionOf = ({ key, refuses }: typeof Rule.Type) => ({
   tag: Context.Service<typeof key, LedgerAdmission.LedgerAdmission>(key),

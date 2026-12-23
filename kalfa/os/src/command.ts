@@ -1,6 +1,6 @@
 /** What an app needs to build its own command: one value with its programs and their hosts. */
 export { runMini as runCommand } from "./Mini.ts";
-export { packs } from "./InstalledPacks.ts";
+export { config, packs } from "./InstalledPacks.ts";
 export {
   type ListedHost,
   type ProjectHosts,

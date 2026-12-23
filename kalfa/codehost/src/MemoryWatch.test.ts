@@ -253,7 +253,8 @@ it.effect("CW2 scenario: open, close and post-check writers publish only applied
       const pending = check(world.marker, "Pending");
       const passed = check(world.marker, "Passed");
       const sentinel = check(world.marker, "None");
-      const post = (row: Check.CheckPost) => Check.postCheck(repository, newest, row);
+      const post = ({ name, state }: Check.Check) =>
+        Check.postCheck(repository, newest, { name, state });
       const beforePassed = check(world.marker, "Failed");
       expect(yield* post(pending)).toEqual(pending);
       yield* subject.setCheck(repository, newest, beforePassed);
