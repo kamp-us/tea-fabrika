@@ -291,8 +291,10 @@ for (const kill of Object.keys(kills) as Kill[])
           stuck ? [] : [[reference, { reason: "end_turn", text: "I heard you", whole: true }]],
         );
         // Every question about money is about this one turn, and its cost is exact or not known.
-        expect(new Set(f.paid.asks.map((ask) => ask.reference))).toEqual(new Set([reference]));
-        const { cost, ends } = f.paid.shown(reference);
+        expect(new Set(f.paid.asks.map((ask) => ask.reference))).toEqual(
+          new Set([f.turnOf(reference)]),
+        );
+        const { cost, ends } = f.paid.shown(f.turnOf(reference));
         expect(ends).toEqual([stuck ? "stuck" : "end_turn"]);
         if (cost && !stuck) expect(cost).toEqual({ amount: draw.n, currency: "USD" });
         // The next mention of the same person is answered in the same session.
@@ -300,7 +302,11 @@ for (const kill of Object.keys(kills) as Kill[])
         yield* minute;
         expect(f.answers(later)).toEqual(["ended"]);
         expect(f.answered.size).toBe(stuck ? 1 : 2);
-        expect(f.opened().filter((method) => method === "session/new")).toHaveLength(1);
+        // A session that was opened and never heard a prompt holds nothing, so the next process makes another one.
+        const empty = ["after the attempt is saved", "before the words", "after the words"];
+        expect(f.opened().filter((method) => method === "session/new")).toHaveLength(
+          empty.includes(kill) ? 2 : 1,
+        );
       }).pipe(Effect.provide(services)),
     few,
   );
@@ -327,8 +333,8 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "Q1 the step has its answer posted while its agent does not count as up yet",
-  inputs,
+  "Q1 a step goes on while its agent does not count as up yet: it asks for its turn, and it has its answer posted",
+  { ...inputs, at: Schema.Literals(["as it asks", "as it answers"]) },
   (draw) =>
     Effect.gen(function* () {
       const f = yield* mentions(draw);
@@ -338,12 +344,19 @@ it.effect.prop(
         if (f.calls.some((call) => call._tag === "consume")) f.door.up = false;
         return undefined;
       };
+      if (draw.at === "as it asks") f.door.up = false;
       const reference = yield* f.mention("words");
       yield* minute;
+      if (draw.at === "as it asks") {
+        expect(f.calls.map((call) => call._tag)).toEqual(["mention", "prompt"]);
+        expect(f.prompts()).toBe(0);
+        f.door.up = true;
+        yield* minute;
+      }
       expect(f.door.up).toBe(false);
       expect([...f.answered.keys()]).toEqual([reference]);
       expect(JSON.stringify(yield* all(f.book))).toContain(
-        JSON.stringify({ last: { reference, outcome: "ended" } }).slice(1, -1),
+        JSON.stringify({ last: { reference: f.turnOf(reference), outcome: "ended" } }).slice(1, -1),
       );
     }).pipe(Effect.provide(services)),
   runs,
@@ -351,7 +364,7 @@ it.effect.prop(
 
 it.effect.prop(
   "Q1 a mention that is issued again keeps its first text, and its id is never another request's",
-  { ...inputs, more: Schema.Boolean },
+  inputs,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* mentions(draw);
@@ -370,8 +383,7 @@ it.effect.prop(
         _tag: "NoSession",
       });
       f.harness.prompt = (wire) => speak(wire, "I heard you");
-      f.at.text = fixed + draw.n;
-      yield* f.mail(reference);
+      yield* f.deliver(reference);
       yield* minute;
       expect(f.answers(reference)).toEqual(["ended"]);
       expect(f.texts()).toEqual([fixed + "\n\nwords"]);
@@ -403,7 +415,7 @@ it.effect.prop(
       // Before the mail there is no turn at all. After the yes the project hears that this one never started.
       const asked = draw.gone === "before the words";
       expect(f.answers(reference)).toEqual(asked ? ["refused"] : []);
-      expect(f.paid.shown(reference).ends).toEqual(asked ? ["refused"] : []);
+      expect(f.paid.shown(f.turnOf(reference)).ends).toEqual(asked ? ["refused"] : []);
       const later = yield* f.mention("later");
       yield* minute;
       expect([...f.answered.keys()]).toEqual([...before, later]);
@@ -419,6 +431,7 @@ it.effect.prop(
   {
     ...inputs,
     how: Schema.Literals(["ended", "malformed", "cut", "killed after the words"]),
+    echo: Schema.Boolean,
   },
   (draw) =>
     Effect.gen(function* () {
@@ -447,6 +460,12 @@ it.effect.prop(
       expect(f.texts()).toEqual([fixed + "\n\n" + words]);
       during += yield* books(f);
       const wire = f.job.wires.at(-1)!;
+      // Some harnesses say the prompt back.
+      if (draw.echo)
+        wire.notify({
+          sessionUpdate: "user_message_chunk",
+          content: { type: "text", text: f.texts()[0]! },
+        });
       if (draw.how === "cut") wire.respond("eof");
       else speak(wire, "I heard you", draw.how === "malformed" ? { stopReason: 5 } : normal);
       yield* minute;
