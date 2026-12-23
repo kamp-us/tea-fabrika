@@ -17,7 +17,6 @@ import {
   reopen,
   type Scene,
   scene,
-  still,
   stop,
   times as cases,
   until,
@@ -26,6 +25,7 @@ import {
 import { scriptStart } from "./Script.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;

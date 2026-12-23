@@ -15,11 +15,11 @@ import {
   reopen,
   type Scene,
   scene,
-  still,
   times,
   until,
   ways,
 } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 /** A gate for one kind of row of one process: what is written there waits until it opens. */

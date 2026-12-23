@@ -14,13 +14,13 @@ import {
   saved,
   type Scene,
   scene,
-  still,
   stop,
   times,
   until,
   ways,
   whose,
 } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 /** A time the job cannot look. */

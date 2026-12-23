@@ -7,7 +7,7 @@ its commits through a check of your own. What it wrote about its work does not m
 
 `open` and `take` run where the worktree is. Give them a `Read`: a function that runs a program there, holds it to a limit
 and answers what it printed. A container's own `read` fits as it is. `seed` takes one too, for the place your store is in.
-The worktree's side needs git 2.41 or newer, and yours, where `seed` and `check` run, 2.38.
+The worktree's side needs git 2.41 or newer. Yours needs 2.38 for `seed` and 2.39 for `check`.
 
 ```ts
 import * as Worktree from "@kalfa/git/Worktree";
@@ -44,6 +44,8 @@ const work = Effect.gen(function* () {
 ```
 
 Then point a ref of yours at the last commit with `moveRef`, so git keeps the commits.
+
+Before you delete a worktree, stop every program in it, then ask `Worktree.strays(there, { folder, limit })` whether it has a branch, a tag or a stash beside `work`: a snapshot does not show them.
 
 `Refused` is about the worktree, so the same take gives it again: tell the program, or give up. One case is not: a full
 disk under `scratch` gives `"worktree"` too, so look there first when it makes no sense. The read's own failure, and

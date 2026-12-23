@@ -91,6 +91,7 @@ const open = (script: Script, remote: number, id: string) =>
       isAncestor: unused,
       patchId: unused,
       readFile: unused,
+      readFiles: unused,
       diff: unused,
       editTree: unused,
       writeCommit: unused,
