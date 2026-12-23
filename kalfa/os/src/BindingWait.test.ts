@@ -19,6 +19,7 @@ import { TestClock } from "effect/testing";
 import { blank, endedAs, inputs, room, served, slots, world } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
@@ -58,8 +59,7 @@ const waiting = Effect.fnUntraced(function* (
   return { job, ends };
 });
 /** Real time, for a job that should have moved and did not. A passing run never waits for it. */
-const pause = (millis = 10_000) =>
-  Effect.promise(() => new Promise<void>((done) => setTimeout(done, millis)));
+const pause = () => Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000)));
 /** Wait until the job's calls reach `total`, or answer how it failed to: its end, or no movement at all. */
 const answered = (f: World, total: number) =>
   Effect.raceFirst(
@@ -493,7 +493,7 @@ it.effect.prop(
           // The service's step runs again and is not over while the job gets its input.
           yield* Queue.take(runs);
           // The job meets the service that is not open yet. A runner that took it for a missing one has saved the deadline by now.
-          yield* pause(500);
+          yield* still;
           yield* Deferred.succeed(gate, undefined);
           yield* Fiber.join(up);
           expect(yield* read(f.ledger, "os/binding-deadlines"), String(later)).toEqual([]);
@@ -634,7 +634,7 @@ for (const [kind, provider] of [
             }
             yield* to(Math.max(at, long));
             if (when === "paused") {
-              yield* pause(200);
+              yield* still;
               yield* f.hold(job.to, "resume");
             }
             const answer = yield* answered(f, 1);
@@ -711,7 +711,7 @@ const promised = Effect.fnUntraced(function* (
       ? once(f, job.submit, leaf, long)
       : Effect.gen(function* () {
           yield* TestClock.adjust(long);
-          yield* pause(200);
+          yield* still;
           expect(
             f.calls.map((c) => c.n),
             why,
