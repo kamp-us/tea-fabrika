@@ -23,6 +23,8 @@ import { Digest } from "effect/crypto";
 import { approve } from "./AccessFile.test-support.ts";
 import { readAccess } from "./AccessFile.ts";
 import { assemble } from "./build-pack.ts";
+import { job, line } from "./Confirmation.test-support.ts";
+import { controls } from "./Control.ts";
 import { BranchHosts, BranchWrites, Tree } from "./index.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -119,6 +121,7 @@ export const lab = Effect.fnUntraced(function* (
   // The runner records the decision under its own current identity, even for a revoked sender.
   const { runner, client } = yield* stamped(Context.make(Ledger, ledger), [host]);
   const issuer = id();
+  const submit = (yield* controls({ project, place: computer }, [host])).forRunner(runner, issuer);
   const start = Effect.fnUntraced(function* (
     name = Process.Name.make("worker" + draw.word),
     selected = entry,
@@ -171,6 +174,13 @@ export const lab = Effect.fnUntraced(function* (
         return fact({ ...life, _tag: "started", pid });
       }),
       stop: fact({ _tag: "closing", process: name, id: registration }),
+      /** A person stops it. Its host has not closed it yet. */
+      stopping: Effect.suspend(() => {
+        const yes = job({ name, id: registration, room, computer }, "stop", registration);
+        return Effect.map(submit(line(yes), "prompt", yes), ({ _tag }) =>
+          expect(_tag).toBe("ending"),
+        );
+      }),
       release: fact({ _tag: "released", process: name, id: registration }),
     };
   });

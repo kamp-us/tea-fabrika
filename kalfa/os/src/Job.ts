@@ -108,7 +108,8 @@ export function indexChild(tx: Transaction, start: ProcessLedger.Starting, posit
 const registration = (tx: Reads, name: Member["name"], id?: Id) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name, id));
 
-export function resolveJob(tx: Reads, room: string, name: Member["name"], root: Id) {
+/** The job that a typed name means: a step of the room, then the process of that name, if one can have it. */
+export function resolveJob(tx: Reads, room: string, name: string, root: Id) {
   const flow = registration(tx, roomName(room)).holder;
   if (
     flow &&
@@ -120,7 +121,7 @@ export function resolveJob(tx: Reads, room: string, name: Member["name"], root: 
     const local = registration(tx, stepName(flow.id, name)).holder;
     if (local) return local;
   }
-  return registration(tx, name).holder;
+  return Schema.is(Process.Name)(name) ? registration(tx, name).holder : undefined;
 }
 
 export function member(start: ProcessLedger.Starting, position: number): Member {

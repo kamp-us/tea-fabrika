@@ -106,7 +106,9 @@ export type Settings = typeof Settings.Type;
  *
  * @category conversions
  */
-export const timeLimit = (settings: Settings): Duration.Duration =>
+export const timeLimit = (settings: {
+  readonly limits: Pick<Settings["limits"], "time">;
+}): Duration.Duration =>
   Schema.decodeUnknownSync(
     Schema.Struct({ limits: Schema.Struct({ time: Schema.DurationFromString }) }),
   )(settings).limits.time;
@@ -134,7 +136,9 @@ export const remoteLimit = (settings: Settings): Duration.Duration =>
  *
  * @category conversions
  */
-export const killWait = (settings: Settings): Duration.Duration =>
+export const killWait = (settings: {
+  readonly limits: Pick<Settings["limits"], "kill">;
+}): Duration.Duration =>
   Schema.decodeUnknownSync(
     Schema.Struct({ limits: Schema.Struct({ kill: Schema.DurationFromString }) }),
   )(settings).limits.kill;

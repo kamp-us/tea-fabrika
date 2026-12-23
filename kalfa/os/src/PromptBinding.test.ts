@@ -223,7 +223,8 @@ pull --age $age as p`;
         // To a sender who may neither read nor use that service's room, it is a name that nobody holds.
         const hidden = yield* p.line(line("hidden"));
         expect(hidden).toMatchObject({ _tag: "refused", fault: { code: "unknown-actor" } });
-        expect(hidden).toEqual(yield* p.line(line("nobody")));
+        const named = JSON.stringify(hidden).replaceAll("hidden", "nobody");
+        expect(named).toBe(JSON.stringify(yield* p.line(line("nobody"))));
         // It says nothing about the settings to a sender who may read that service's room but not use it.
         yield* f.grant(at, "reader");
         expect(yield* p.line(line("hidden"))).toMatchObject({
