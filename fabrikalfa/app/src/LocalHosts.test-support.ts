@@ -90,6 +90,7 @@ export const scene = Effect.gen(function* () {
     builds: root + "/builds.db",
     changes: root + "/changes.db",
     repository,
+    target: main,
   });
   /** Another project, whose files lie in the same folder as this one's. */
   const beside = (text: string) => {

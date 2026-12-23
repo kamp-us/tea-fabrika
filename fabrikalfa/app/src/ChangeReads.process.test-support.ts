@@ -85,7 +85,10 @@ export const filing = (actsFor: string) => {
   };
   return { id, entry: { type: "file", body } };
 };
-export const first = (repository: string) => `from . use changerequest
+/** What a job's own writer is started with. Left out, the app says all of it. */
+export const named = (repository: string) =>
+  `--repository ${repository} --branch ${BRANCH} --target main `;
+export const first = (started: string) => `from . use changerequest
 from ./work use reserve
 
 inputs  take slot.take
@@ -95,7 +98,7 @@ outputs busy { why }
         failed { why }
 
 reserve --work land as slot
-changerequest --repository ${repository} --branch ${BRANCH} --target main as writer
+changerequest ${started}as writer
 
 @slot: held      -> held
 @slot: busy      -> busy!
@@ -173,7 +176,7 @@ const packed = (repository: string) =>
       version,
       load: Effect.succeed({ ...module, version }),
     })),
-    { path: "first.fab", bytes: text(first(repository)) },
+    { path: "first.fab", bytes: text(first(named(repository))) },
     { path: "next.fab", bytes: text(next) },
     { path: "own.fab", bytes: text(own(repository)) },
   ]);

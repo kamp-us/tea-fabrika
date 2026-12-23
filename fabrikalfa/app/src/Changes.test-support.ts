@@ -321,6 +321,7 @@ export const prepare = Effect.fnUntraced(function* (
     onTree(
       installChanges(from, {
         repository,
+        target: Ref.BranchName.make("main"),
         relationships: given?.access.relationships ?? [
           {
             subject: "program:fabrika/changerequest",

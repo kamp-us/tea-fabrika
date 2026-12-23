@@ -6,7 +6,7 @@ import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { Effect, Fiber, FileSystem, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { BRANCH, first } from "./ChangeReads.process.test-support.ts";
+import { BRANCH, first, named as given } from "./ChangeReads.process.test-support.ts";
 import { repository } from "./LocalHosts.test-support.ts";
 import type * as PrepareChange from "./PrepareChange.test-support.ts";
 import type * as ScriptStage from "./ScriptStage.test-support.ts";
@@ -23,7 +23,7 @@ let pack: Pack;
 let withFirst: Pack;
 beforeAll(async () => {
   const compiled = inject("pack");
-  const bytes = new TextEncoder().encode(first(repository));
+  const bytes = new TextEncoder().encode(first(given(repository)));
   const both = Effect.all([
     loadPack(compiled),
     loadPack({ ...compiled, files: [...compiled.files, { path: "first.fab", bytes }] }),
