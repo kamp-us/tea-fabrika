@@ -6,7 +6,7 @@ import { agentsProcess } from "./AgentsCommand.ts";
 import { buildProcess, cancelBuild } from "./BuildCommand.ts";
 import { programs } from "./Programs.ts";
 
-// Each key is the word a person types: `kalfa project serve builds`, `kalfa project serve agents`, and `kalfa project cancel build BUILD`.
+// Each key is the word a person types: `kalfa project serve builds`, and `kalfa project cancel build BUILD`.
 runCommand(
   process.argv.slice(2),
   programs,
