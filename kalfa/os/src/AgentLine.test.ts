@@ -50,7 +50,7 @@ const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
   });
   const run = Effect.provideService(SendDoor, calls.door);
   const open = Effect.fnUntraced(function* (path = f.path) {
-    const remote = own(link, watched, calls.join(watched), () => {});
+    const remote = own(link, watched, calls.join(watched));
     const prompt = yield* runner.fabsh({ remote }).prompt(path).pipe(run);
     const { pin } = yield* prompt.display.pipe(run);
     let read = 0;
@@ -361,7 +361,7 @@ it.effect.prop(
           typeof own
         >[1];
         const never = () => Effect.die("the line went on to the room");
-        const remote = own(key, link, { prepare: never } as unknown as Remote, () => {});
+        const remote = own(key, link, { prepare: never } as unknown as Remote);
         const node = read(source, "prompt").nodes[0];
         if (node?._tag !== "summon") return yield* Effect.die("no summon: " + source);
         let reply: Reply = { _tag: "local" };

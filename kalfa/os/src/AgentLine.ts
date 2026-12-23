@@ -97,13 +97,8 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
       Effect.orElseSucceed(() => undefined),
     );
 
-  /** `key` stands for the connection. `told` is run after each line, so the prompt shows it at once. */
-  return (
-    key: object,
-    link: Pick<Link, "binding" | "exchange">,
-    remote: Remote,
-    told: () => void,
-  ): Remote => {
+  /** `key` stands for the connection. A prompt looks for new lines once the typed one is answered, so they come after it. */
+  return (key: object, link: Pick<Link, "binding" | "exchange">, remote: Remote): Remote => {
     const human = link.binding.sender.actsFor;
     const lines: Notice[] = [];
     const questions = new Map<string, { readonly agent: Agent; readonly question: Question }>();
@@ -111,7 +106,6 @@ export const roomAgents = ({ project, author, device, ask }: AgentLines) => {
       Effect.sync(() => {
         for (const text of texts)
           lines.push({ id: "agent:" + SecureRandom.uuidV4Unsafe(), actor: human, text });
-        told();
       });
 
     /** The project's answer to one look, or why there is none. `older`: it does not know agents at all. */

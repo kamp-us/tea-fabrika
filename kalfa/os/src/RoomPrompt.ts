@@ -102,10 +102,9 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       if (state._tag === "ended") return diagnostic(state.error, name);
       if (state._tag === "live") {
         const link = { ...state.link, exchange };
-        const told = () => wake(pinned);
         const own = host.remote(link);
-        const restarts = host.restarts?.(state.link, link, own, told) ?? own;
-        const remote = host.agents?.(state.link, link, restarts, told) ?? restarts;
+        const restarts = host.restarts?.(state.link, link, own, () => wake(pinned)) ?? own;
+        const remote = host.agents?.(state.link, link, restarts) ?? restarts;
         const shell = host.shell({ remote });
         const result = yield* terminal(
           {
