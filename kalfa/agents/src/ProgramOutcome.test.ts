@@ -164,6 +164,40 @@ for (const how of ["before it is delivered", "while it waits", "by the project"]
     runs,
   );
 
+// Plant: count a refused prompt as one that used the session, after its own step.
+it.effect.prop(
+  "E3 of two prompts that a new worker finds together, the one that was refused leaves the session open for the other",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const { parts } = w.paid;
+      const { decide } = parts;
+      parts.decide = () =>
+        Effect.succeed({ _tag: "wait", after: { pauses: 0, turns: 0, budgets: 0 } } as never);
+      const one = yield* w.life();
+      const first = yield* w.send();
+      const second = yield* w.send();
+      yield* quiet;
+      yield* one.crash;
+      parts.decide = decide;
+      let allowed = false;
+      const two = yield* w.life({
+        changes: {
+          authorize: (...args) => (allowed ? w.callbacks.authorize(...args) : new NoSession()),
+          // The first one's refusal is told, and the right is back before the second one's turn.
+          failure: () => Effect.sync(() => (allowed = true)),
+        },
+      });
+      yield* two.again;
+      yield* w.answer(yield* w.next, { stopReason: "end_turn" });
+      yield* w.hears(second);
+      expect(yield* two.host.outcome(first)).toEqual({ how: "refused" });
+      expect(yield* two.host.outcome(second)).toEqual({ how: "ended", reason: "end_turn" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 /** What the turn did when its agent's own start was ended for good, and what the asker reads then. */
 const stops = {
   "not sent": { how: "refused" },
