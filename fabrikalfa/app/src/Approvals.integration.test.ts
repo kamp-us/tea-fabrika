@@ -67,7 +67,8 @@ const setup = Effect.fnUntraced(function* (as: "ada" | "bea" | null = "ada") {
   });
   /** Every row of every table in the host's file, through a connection that can only read. */
   const rows = () => {
-    const file = new DatabaseSync(s.place.changes, { readOnly: true });
+    // The queue process may be writing. Like every other reader of this file, this one waits for its lock.
+    const file = new DatabaseSync(s.place.changes, { readOnly: true, timeout: 5_000 });
     const tables = file.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
     const all = tables.map(({ name }) => [
       String(name),
