@@ -5,12 +5,12 @@ import { TestClock } from "effect/testing";
 
 import {
   delivered,
+  ending,
   type Ends,
   minutes,
   owed,
   round,
   sizes,
-  sync,
   type To,
   type World,
   world,
@@ -42,12 +42,14 @@ it.effect.prop(
   ({ words, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* world(draw, {
-        guarded: `from ./tickets use sync_log
+        guarded: `from ./tickets use sync_log, relay
 use @provider
 outputs over {}
 sync_log as log
+relay as r
 @provider: synced -> @log.confirm max 1 then -> @log.record_failure
-@provider: answer -> over!`,
+@provider: answer -> @r.pass
+@r: passed -> over!`,
       });
       const { path, room } = yield* roomFor(f, "in" + draw.id, f.them);
       const board = yield* provider(f);
@@ -242,7 +244,10 @@ for (const [end, how] of [
           const f = yield* world(
             draw,
             {
-              mine: `${sync.replace("use @provider\n", "use @provider\ninputs look updates.look\n")}${line ? `\n@provider: ${end === "quit" ? "closed" : "ended"} -> alone` : ""}`,
+              mine: ending(line ? (end === "quit" ? "closed" : "ended") : undefined).replace(
+                "use @provider\n",
+                "use @provider\ninputs look updates.look\n",
+              ),
             },
             [],
             undefined,

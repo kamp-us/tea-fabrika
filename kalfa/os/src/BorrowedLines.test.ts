@@ -4,13 +4,14 @@ import { TestClock } from "effect/testing";
 
 import {
   answerTo,
+  aloneAfter,
   delivered,
+  ending,
   type Ends,
   minutes,
   owed,
   type Point,
   round,
-  sync,
   type To,
   type World,
   world,
@@ -378,11 +379,10 @@ for (const [end, role, word, taken] of [
             const f = yield* world(
               draw,
               {
-                last: `from ./tickets use sync_log
+                last: `from ./tickets use sync_log, relay
 use @x
 ${role === "y" ? "use @y\n" : ""}sync_log as log
-@x: synced -> @log.confirm
-@${role}: ${word} -> alone`,
+@x: synced -> @log.confirm${aloneAfter(role, word)}`,
               },
               [],
               { x: "provider", y: "provider", provider: "provider" },
@@ -589,7 +589,7 @@ for (const [end, word, line] of [
     ({ words, ...draw }) =>
       Effect.gen(function* () {
         const f = yield* world(draw, {
-          mine: sync + (line ? `\n@provider: ${word} -> alone` : ""),
+          mine: ending(line ? word : undefined),
         });
         const provider = yield* board(f);
         const job = yield* f.start("mine with { provider: @board } as tracker", {

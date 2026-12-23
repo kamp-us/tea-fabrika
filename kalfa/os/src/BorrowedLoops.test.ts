@@ -13,11 +13,15 @@ use @x
 use @y
 sync_log as log
 @x: synced -> @y.synced${then}`;
-/** Whatever `x` confirms, the script says itself. */
-const heard = (then = "") => `from ./tickets use sync_log
+/** Whatever `x` confirms, the script says itself, through a step: no script says a role's own word. */
+const heard = (then = "") => `from ./tickets use sync_log, relay
 use @x
 sync_log as log
-@x: synced -> told${then}`;
+relay as r
+@x: synced -> @r.pass${then}
+@r: passed -> told`;
+/** A limit, with somewhere for the words above it. */
+const capped = " max 2 then -> @log.confirm";
 const roles = { x: "provider", y: "provider", provider: "provider" };
 const loops = "An automatic loop can run without a limit.";
 const listening = "os/borrowed-lines";
@@ -28,12 +32,7 @@ it.effect.prop(
   { ...draws, size: Arbitrary.schema(Schema.Literals([2, 3])) },
   ({ size, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        { pass: pass(), capped: pass(" max 2 then -> spent") },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, { pass: pass(), capped: pass(capped) }, [], roles);
       const providers = [];
       for (let i = 0; i < 4; i++) providers.push(yield* f.serve("p" + i, "provider"));
       const actors = Object.fromEntries(providers.map((one, i) => ["p" + i, one]));
@@ -154,9 +153,9 @@ own_provider as p
 @p: answer -> c
 @p: closed -> d`,
   pass: pass(),
-  passes: pass(" max 2 then -> spent"),
+  passes: pass(capped),
   tell: heard(),
-  tells: heard(" max 2 then -> spent"),
+  tells: heard(capped),
 };
 type Reply = Effect.Success<ReturnType<World["type"]>>;
 /** One line that carries each word from one process to the next. A `tell` is a script's line to its own event, which a typed line can hear. */
@@ -662,8 +661,19 @@ const forms: readonly {
       ],
     },
   },
-  { lines: "@x: synced -> heard", do: [["x", "synced", 1]], sent: {}, says: ["heard"] },
-  { lines: "@x: synced -> over!", do: [["x", "synced", 1]], sent: {}, says: ["over"], over: true },
+  {
+    lines: "@x: synced -> @r.pass\n@r: passed -> heard",
+    do: [["x", "synced", 1]],
+    sent: {},
+    says: ["heard"],
+  },
+  {
+    lines: "@x: synced -> @r.pass\n@r: passed -> over!",
+    do: [["x", "synced", 1]],
+    sent: {},
+    says: ["over"],
+    over: true,
+  },
   { lines: "@x: synced -> ? -> @log.confirm", do: [["x", "synced", 1]], sent: { log: [] } },
 ];
 // B14. Plant: count the lines' roles from the script's own steps on, in any one of the places that read a slot.

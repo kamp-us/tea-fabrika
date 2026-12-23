@@ -655,12 +655,16 @@ it.effect.prop(
     Effect.gen(function* () {
       const { f, save, run, open, prompt, starts } = yield* personalHost(draw);
       const from = "/packs/flow";
-      const line =
-        "use @provider\n@provider: pushed -> @provider.apply { notes: commit } max 1 then -> done";
+      const line = `from ${from} use teller
+use @provider
+teller as t
+@provider: pushed -> @provider.apply { notes: commit } max 1 then -> @t.apply { notes: commit }
+@t: done -> done`;
       const pass = `from ${from} use archive\nuse @provider\narchive as left`;
       const provider = step("provider", notes, ["pushed"]);
       const pack = yield* assemble("flow", [
         native("archive", step("archive", notes)),
+        native("teller", step("teller", notes, ["done"])),
         script("lined", line),
         script(
           "caller",

@@ -29,6 +29,14 @@ type Draw = Parameters<typeof lab>[0];
 export type Chain = Array.NonEmptyReadonlyArray<Sender>;
 export type To = typeof ProcessLedger.Addressed.fields.to.Type;
 
+/**
+ * A script's line that says it is alone once a role of it said this last word. No script may say a role's own word as its own, since only a
+ * job knows that program. So a step stands between. `ended` is the same for every program and needs none.
+ */
+export const aloneAfter = (role: string, word: string) =>
+  word === "ended"
+    ? `\n@${role}: ended -> alone`
+    : `\nrelay as r\n@${role}: ${word} -> @r.pass\n@r: passed -> alone`;
 /** The decided script, as its answer has it: https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813 */
 export const sync = `from ./tickets use pending_updates, sync_log, check_answer
 use @provider
@@ -41,6 +49,9 @@ check_answer as answers
 @provider: synced -> @log.confirm
 @provider: failed -> @log.record_failure
 @provider: answer -> @answers.check`;
+/** The same, with a line for the last word its provider says, if one is named. */
+export const ending = (word?: string) =>
+  word === undefined ? sync : "from ./tickets use relay\n" + sync + aloneAfter("provider", word);
 /** Its lines as a law reads them: what says a word, the word, and who is told what. */
 type Line = readonly [from: string, event: string, to: string, input: string];
 const lines: readonly Line[] = [
@@ -138,7 +149,18 @@ export const programs = () => {
     sync_log: hears("sync_log", ["confirm", "record_failure"]),
     check_answer: hears("check_answer", ["check"]),
   };
-  return { heard, crashing, holding, provider, provides, owned, ownedProvides, says, steps };
+  return {
+    heard,
+    crashing,
+    holding,
+    quitting,
+    provider,
+    provides,
+    owned,
+    ownedProvides,
+    says,
+    steps,
+  };
 };
 
 /**
