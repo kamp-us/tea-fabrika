@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Logger, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Logger, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { lend } from "./Bindings.ts";
@@ -89,16 +89,37 @@ it.effect.prop(
   times,
 );
 
-// Plants: end the job when the program is missing; or let another build stand in for it, and a job whose helper is over never ends.
+/** What the room says of a job that is held for a process whose program this host does not have. */
+const why =
+  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back.";
+const lines = (f: World, job: To) =>
+  Effect.gen(function* () {
+    const rows = yield* (yield* f.as(f.guest)).rows();
+    return rows.flatMap((row) => (row.job.id === job.id ? [row.text] : []));
+  });
+/** The job is held: it is there and says why, no time ends it, and the wait has no deadline of its own. */
+const staysHeld = Effect.fnUntraced(function* (f: World, job: To) {
+  const saved = yield* f.deadlines(job);
+  yield* looks;
+  yield* TestClock.adjust(minutes(16));
+  yield* looks;
+  expect(yield* f.over(job)).toBe(false);
+  expect(yield* lines(f, job)).toEqual([why]);
+  expect(yield* f.deadlines(job)).toEqual(saved);
+});
+
+// Plants: end the job when the program is missing, at once or at a deadline; hold it and say nothing; let another build stand in for the program;
+// or never end a job whose helper is over.
 for (const [end, how] of [
-  ["back", "waits, and goes on when the program is back"],
+  ["back", "waits, says why, and goes on when the program is back, however late"],
   ["over", "ends as lost when the helper is over"],
-  ["away", "ends at its deadline when the program stays away"],
+  ["stop", "waits, and a stop ends it"],
+  ["kill", "waits, and a kill ends it"],
 ] as const)
   it.effect.prop(
     `C2 property: a job whose helper's program this host no longer has ${how}, and never reads a word with another build`,
-    draws,
-    (draw) =>
+    { ...draws, late: Arbitrary.schema(Schema.Boolean) },
+    ({ late, ...draw }) =>
       Effect.gen(function* () {
         const f = yield* world(draw, { noting });
         const board = yield* f.serve("board", "noted");
@@ -118,12 +139,13 @@ for (const [end, how] of [
         if (end === "over") {
           yield* f.ended(job);
           expect(yield* f.reasons(job)).toContain("BindingLost");
-        } else yield* looks;
+        } else if (end === "back" && !late) yield* looks;
+        else yield* staysHeld(f, job);
         expect(yield* f.over(job)).toBe(end === "over");
-        if (end === "away") {
-          yield* TestClock.adjust(minutes(16));
+        if (end === "stop" || end === "kill") {
+          expect((yield* f.act(job, end))._tag).toBe("ending");
           yield* f.ended(job);
-          expect(yield* f.reasons(job)).toContain("BindingExpired");
+          expect(yield* f.reasons(job)).not.toContain("Binding");
         }
         // Only the word that was chosen before is on its way.
         expect([[], [noted(1)]]).toContainEqual(yield* told(f, log, job));
@@ -132,9 +154,41 @@ for (const [end, how] of [
         yield* f.revive;
         yield* f.still;
         expect(yield* told(f, log, job)).toEqual([1, 2].map(noted));
+        expect(yield* f.over(job)).toBe(false);
       }).pipe(Effect.scoped),
     times,
   );
+
+// Plants: end a held job at the deadline it had; or forget that deadline, or start it again, when the program is back.
+it.effect.prop(
+  "C2 property: a job that had a deadline for a helper that was away keeps it while the helper's program is missing: nothing ends it past that time, and it ends as expired once it can be read again",
+  {
+    ...draws,
+    spent: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 14 }))),
+  },
+  ({ spent, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { noting });
+      const board = yield* f.serve("board", "noted");
+      const job = yield* f.start("noting with { provider: @board } as job", { board });
+      const log = yield* f.child(job.id, 0);
+      yield* f.still;
+      yield* f.crash(board.to, f.owner);
+      yield* looks;
+      yield* TestClock.adjust(minutes(spent));
+      expect((yield* f.deadlines(job)).size).toBe(1);
+      expect(yield* f.over(job)).toBe(false);
+      f.absent.add("noted");
+      yield* f.revive;
+      yield* staysHeld(f, job);
+      f.absent.clear();
+      yield* f.revive;
+      yield* f.ended(job);
+      expect(yield* f.reasons(job)).toContain("BindingExpired");
+      expect(yield* told(f, log, job)).toEqual([]);
+    }).pipe(Effect.scoped),
+  times,
+);
 
 // Plant: read a line only over a process that provides something.
 it.effect.prop(
@@ -655,9 +709,9 @@ use @source
 note_log as log
 @source: heard -> @log.confirm`;
 
-// Plants: let a job that has started sleep while the program is missing; or wait for a script that is over.
+// Plants: hold the job and say nothing; end it at a deadline while the program is missing; or wait for a script that is over.
 for (const [over, how] of [
-  [false, "ends at its deadline, not before and not never"],
+  [false, "waits and says why, past any deadline, and goes on when the program is back"],
   [true, "ends at once as lost when that script is over"],
 ] as const)
   for (const first of [false, true])
@@ -694,17 +748,24 @@ for (const [over, how] of [
             f.absent.add("noted");
             yield* f.revive;
           }
-          if (!over) {
-            yield* looks;
-            expect(yield* f.over(job)).toBe(false);
-            yield* TestClock.adjust(minutes(16));
+          if (over) {
+            yield* f.ended(job);
+            expect(yield* f.reasons(job)).toContain("BindingLost");
+            if (first) expect(yield* f.children(job)).toEqual([]);
+            return;
           }
-          yield* f.ended(job);
-          // The script it borrowed waits for that program too, and is over at the same time.
-          expect(yield* f.reasons(job)).toMatch(
-            over ? /BindingLost/u : /BindingExpired|BindingLost/u,
-          );
+          yield* staysHeld(f, job);
+          // The script it borrowed waits for that program too.
+          expect(yield* lines(f, mid)).toEqual([why]);
           if (first) expect(yield* f.children(job)).toEqual([]);
+          f.absent.clear();
+          yield* f.revive;
+          const step = yield* f.child(job.id, 0);
+          yield* f.still;
+          yield* f.tell(board.to, "synced", 2);
+          yield* f.still;
+          expect((yield* f.inbox(step, job)).length).toBeGreaterThan(0);
+          expect(yield* f.over(job)).toBe(false);
         }).pipe(Effect.scoped),
       times,
     );

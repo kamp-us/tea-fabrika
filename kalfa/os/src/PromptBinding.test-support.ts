@@ -28,6 +28,8 @@ import { Script, SendDoor, Tree } from "./index.ts";
 import { ownAnswer } from "./NeedParts.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
 import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
@@ -473,6 +475,17 @@ export const lab = Effect.fnUntraced(function* (
           Effect.flatMap(tree.open(path), ({ read }) =>
             Effect.map(p.inspect({ read }), ({ jobs }) => jobs),
           ),
+        ),
+      /** What a room says of its jobs, as this person reads it there. */
+      rows: (path = "/public") =>
+        run(
+          Effect.flatMap(tree.open(path), ({ read }) => {
+            const follow = Program.DeliveryId.make("rows" + count++);
+            const origin = { _tag: "project", project: f.project, root: top } as const;
+            const stored = memoryContent();
+            const posts = projectPosts(runner, f.computer, origin, chain, stored, {}, rooms);
+            return Effect.map(posts.client.followJobs({ read, follow }), ({ rows }) => rows);
+          }),
         ),
     };
   });

@@ -98,6 +98,12 @@ export const programs = () => {
       },
       events: { synced: word, failed: word, answer: word, closed: final },
     });
+  const crashes = () =>
+    Effect.suspend(() => {
+      if (!crashing.on) return Effect.void;
+      crashing.on = false;
+      return Effect.die(new Error("the provider broke"));
+    });
   const implement = (provider: ReturnType<typeof providerOf>) =>
     Program.implement(provider, {
       inputs: {
@@ -122,12 +128,7 @@ export const programs = () => {
             }
             return yield* Program.emit(provider, "closed", data);
           }),
-        crash: () =>
-          Effect.suspend(() => {
-            if (!crashing.on) return Effect.void;
-            crashing.on = false;
-            return Effect.die(new Error("the provider broke"));
-          }),
+        crash: crashes,
       },
     });
   const [provider, owned] = [providerOf("provider"), providerOf("own_provider")];
@@ -150,6 +151,7 @@ export const programs = () => {
         Program.emit(noted, "synced", { update, note: "note " + update }),
       failed: (data: typeof word.Type) => Program.emit(noted, "failed", data),
       quit: (data: typeof word.Type) => Program.emit(noted, "closed", data),
+      crash: crashes,
     },
   } as never);
   /** Whether a script's own service was there, and the one it declared itself, each time the provider below showed something. */
