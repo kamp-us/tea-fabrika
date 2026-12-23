@@ -106,6 +106,31 @@ it.effect.prop(
 );
 
 it.live.prop(
+  "H6 a prompt gets its name also when the agents process is only a moment away, and with nobody there it is asked again",
+  { given: every.issue },
+  ({ given }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ patience: "2 seconds" });
+      const { origin, request } = given.input as Record<"origin" | "request", never>;
+      expect(yield* Effect.flip(w.issue(origin, request))).toMatchObject({
+        _tag: "AgentsUnavailable",
+      });
+      const issued = yield* Effect.forkChild(w.issue(origin, request));
+      yield* Effect.sleep("300 millis");
+      const never = () => Effect.die("not asked");
+      const answer = given.answer as { readonly reference: string };
+      yield* serveAgents(
+        { call: never, retire: never, issue: () => Effect.succeed(answer), resume: never },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      expect(yield* Fiber.join(issued)).toEqual(answer);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  few,
+);
+
+it.live.prop(
   "H3 an answer for an agent that never started is a no, and only once the project is open",
   { send: every.send },
   ({ send }) =>
