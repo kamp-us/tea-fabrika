@@ -52,10 +52,19 @@ build as last
 @last: pushed -> pushed
 @last: ended -> gone!
 outputs gone {}`;
+/** One that starts nothing with what it hears. */
+const writes = (limit = "") => `from . use build
+use @provider
+inputs end last.end
+build as last
+@provider: paid -> heard${limit}
+@last: pushed -> pushed
+@last: ended -> gone!
+outputs gone {}`;
 const using = (text: string) =>
   text.replace(
     "use build, verify, deliver",
-    "use build, verify, deliver, board, box, other\nuse @provider",
+    "use build, verify, deliver, board, box, other, writes\nuse @provider",
   );
 /** What an answer leads to goes to the borrowed process, and its word comes back. */
 const sends = using(asks)
@@ -84,7 +93,7 @@ it.effect.prop(
       const program = provider === "box" ? "box" : "board";
       const f = yield* answers(draw, {
         absent,
-        files: { land: sends, box, other },
+        files: { land: sends, box, other, writes: writes() },
         extra: [board],
         authority: book.authority,
         lend: {
@@ -138,6 +147,10 @@ it.effect.prop(
       yield* end("third");
       yield* end("beside");
       last = yield* again(last, own);
+      // One more that hears the word and starts nothing with it changes no word, and is asked about all the same.
+      yield* f.begin("writes", "writer", { given });
+      yield* f.quiet;
+      last = yield* again(last, own);
       // It needs a price and a version like any other step.
       book.set(undefined);
       expect((yield* ada.question(fix)).details.slice(3)).toEqual([
@@ -168,11 +181,11 @@ it.effect.prop(
 // Plants: do not ask for the room of who listens; or show what a word never starts, since its sender may not use the listener's room.
 it.effect.prop(
   "Q10 another script that hears the borrowed process counts only where the person who answers may use its room, and blocks the answer when they may not read that",
-  { ...draws, may: pick([[], ["reader"], ["user"], ["reader", "user"]]) },
-  ({ may, ...draw }) =>
+  { ...draws, starts: Arbitrary.schema(Schema.Boolean), last: Arbitrary.schema(Schema.Boolean) },
+  ({ starts, last, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* answers(draw, {
-        files: { land: sends, box, other },
+        files: { land: sends, box, other, writes: writes(" max 2 then -> stuck") },
         extra: [board],
         authority: costs(ada20).authority,
         lend: { provider: { program: "board", room: "there" } },
@@ -184,50 +197,77 @@ it.effect.prop(
       yield* f.report(to, 1, "failed", "c4");
       const before = yield* noor.question(fix);
       expect(before.details).toContain("provider may start a paid turn.");
-      yield* f.begin("other", "far", { given: " with { provider: @my_provider }", room: "vault" });
+      const given = " with { provider: @my_provider }";
+      yield* f.begin(starts ? "other" : "writes", "far", { given, room: "vault" });
       yield* f.quiet;
-      for (const relation of may) yield* f.grant("vault", relation);
-      const theirs = "theirs may queue this commit for merge.";
-      const reads = may.some((right) => right === "reader");
-      const uses = may.some((right) => right === "user");
-      const shown = yield* noor.question(fix);
-      if (uses && !reads) expect(shown.details).toEqual([hidden]);
-      else expect(shown.details.includes(theirs)).toBe(uses);
+      const theirs = starts
+        ? "theirs may queue this commit for merge."
+        : "After provider paid: up to 2 more tries without asking.";
       expect((yield* ada.question(fix)).details).toContain(theirs);
-      expect((yield* noor.answer(fix, shown.id))._tag).toBe(
-        uses && !reads ? "confirmationRequired" : "accepted",
-      );
+      // Without use there her answer starts nothing there, so it reads as if that script were not there.
+      expect((yield* noor.question(fix)).details).toEqual(before.details);
+      yield* f.grant("vault", "user");
+      const blocked = yield* noor.question(fix);
+      expect(blocked.details).toEqual([hidden]);
+      expect((yield* noor.answer(fix, blocked.id))._tag).toBe("confirmationRequired");
+      yield* f.grant("vault", "reader");
+      expect((yield* noor.question(fix)).details).toContain(theirs);
+      if (last) yield* f.grant("vault", "user", f.them, "Delete");
+      const shown = yield* noor.question(fix);
+      expect(shown.details.includes(theirs)).toBe(!last);
+      expect((yield* noor.answer(fix, shown.id))._tag).toBe("accepted");
     }).pipe(Effect.scoped),
   times,
 );
 
+/** One whose line only another borrowed process fills again. */
+const refills = `from . use build
+use @provider
+use @second
+inputs end last.end
+build as last
+@provider: paid -> heard max 2 per @second: said then -> stuck
+@second: said -> said
+@last: pushed -> pushed
+@last: ended -> gone!
+outputs gone {}`;
 // Plant: read the room of the line alone, and not the one of the step whose word fills it.
 it.effect.prop(
-  "Q10 a line that a borrowed process fills again shows its word only to a person who may read that process",
-  { ...draws, reads: Arbitrary.schema(Schema.Boolean) },
-  ({ reads, ...draw }) =>
+  "Q10 a line that a borrowed process fills again shows its word only to a person who may read that process, also when the line is another script's",
+  {
+    ...draws,
+    reads: Arbitrary.schema(Schema.Boolean),
+    own: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ reads, own, ...draw }) =>
     Effect.gen(function* () {
-      const cap = " max 2 per @provider: said then -> stuck";
+      const cap = " max 2 per @second: said then -> stuck";
+      const land = own
+        ? using(asks)
+            .replace("use @provider", "use @second")
+            .replace("-> @deliver.ready", "-> @deliver.ready" + cap) + "\n@second: said -> heard"
+        : sends.replace(", writes", ", writes, refills");
       const f = yield* answers(draw, {
-        files: {
-          land:
-            using(asks).replace("-> @deliver.ready", "-> @deliver.ready" + cap) +
-            "\n@provider: said -> heard",
-          box,
-          other,
-        },
+        files: { land, box, other, writes: writes(), refills },
         extra: [board],
-        lend: { provider: { program: "board", room: "there" } },
+        authority: costs(ada20).authority,
+        lend: { provider: { program: "board" }, second: { program: "board", room: "there" } },
       });
       const { noor, to } = f;
       yield* f.grant("there", "user");
       if (reads) yield* f.grant("there", "reader");
+      if (!own)
+        yield* f.begin("refills", "far", {
+          given: " with { provider: @my_provider, second: @my_second }",
+        });
+      yield* f.quiet;
       yield* f.report(to, 1, "failed", "c4");
       const { details } = yield* noor.question(fix);
+      const heard = own ? "builder pushed" : "provider paid";
       if (!reads) expect(details).toEqual([hidden]);
       else
         expect(details.at(-1)).toBe(
-          "After builder pushed: up to 2 more tries without asking, and 2 again after each @provider: said.",
+          `After ${heard}: up to 2 more tries without asking, and 2 again after each @second: said.`,
         );
     }).pipe(Effect.scoped),
   times,
@@ -240,7 +280,7 @@ it.effect.prop(
   ({ service, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* answers(draw, {
-        files: { land: hears(), box, other },
+        files: { land: hears(), box, other, writes: writes() },
         extra: [board],
         lend: { provider: { program: "board", ...(service ? { room: "there" } : {}) } },
       });
@@ -280,18 +320,20 @@ it.effect.prop(
   times,
 );
 
-// Plant: send what is held when the script ends.
+// Plants: go on without the provider; or send what is held as the script's own person.
 it.effect.prop(
   "Q3 what a borrowed process said before it was lost, or before its sender lost the right, never goes out behind an answer that cannot carry it",
-  { ...draws, lost: pick(["provider", "right"]) },
-  ({ lost, ...draw }) =>
-    Effect.gen(function* () {
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    for (const lost of ["provider", "right"]) {
       const f = yield* answers(draw, {
-        files: { land: hears(), box, other },
+        home: true,
+        files: { land: hears(), box, other, writes: writes() },
         extra: [board],
         lend: { provider: { program: "board" } },
       });
       const { ada, noor, to } = f;
+      for (const relation of ["reader", "user"]) yield* f.grant("person", relation);
       yield* f.report(to, 1, "failed", "c4");
       const say = { _tag: "say", data: { notes: "early" } };
       expect((yield* noor.submit(f.lent("provider"), "early", say))._tag).toBe("accepted");
@@ -310,16 +352,17 @@ it.effect.prop(
         expect(yield* f.mail(name)).toEqual([]);
         expect(yield* f.rows).toEqual([]);
         expect((yield* noor.told).filter((text) => !text.endsWith(" was answered."))).toEqual([]);
-        return;
+        continue;
       }
-      yield* f.grant("public", "user", f.them, "Delete");
+      yield* f.grant("person", "user", f.them, "Delete");
       const shown = yield* ada.question(fix);
       expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
       yield* f.quiet;
       expect(yield* f.inbox(to)).toEqual([[f.owner, "rename the flag"]]);
       expect((yield* f.latest(to)).held ?? []).toEqual([]);
       expect(yield* f.released(to)).toBe(false);
-    }).pipe(Effect.scoped),
+    }
+  }, Effect.scoped),
   times,
 );
 
@@ -342,7 +385,7 @@ it.effect.prop(
       const f = yield* answers(draw, {
         files: {
           land: using(asks)
-            .replace("box, other", "inner")
+            .replace("box, other, writes", "inner")
             .replace(
               "@checks: changes -> changed",
               "@checks: changes -> @provider.fix { notes: notes }",
@@ -383,7 +426,12 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* answers(draw, {
-        files: { land: hears("@provider: said -> ? -> @builder.fix"), box, other },
+        files: {
+          land: hears("@provider: said -> ? -> @builder.fix"),
+          box,
+          other,
+          writes: writes(),
+        },
         extra: [board],
         lend: { provider: { program: "board", room: "there" } },
       });

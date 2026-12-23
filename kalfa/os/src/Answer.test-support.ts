@@ -268,7 +268,7 @@ interface Options {
   readonly service?: string;
   /**
    * The running process for each role that the script names itself: a program of these files. It is a step of the job's room, or with a room
-   * of its own a service of the project there.
+   * of its own a service of the project there. The job gets the ones that its script names.
    */
   readonly lend?: Readonly<Record<string, { readonly program: string; readonly room?: string }>>;
   /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. It can have access of its own. */
@@ -282,6 +282,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const calls: string[] = [];
   const listener = borrowed();
   const lend = Object.entries(options.lend ?? {});
+  const filled = lend.filter(([role]) => files[start]?.includes("@" + role));
   const catalog = "from . use " + [...new Set(lend.map(([, { program }]) => program))].join(", ");
   const pack = yield* build([
     ...steps(calls, options.work),
@@ -297,7 +298,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     Script.prepare(pack, root, name, actors).pipe(Effect.provideService(Tree, browser));
   // What a script says of a role comes from the program that runs there, so those are read first.
   const lent = lend.length ? (yield* prepared("lent")).imports : undefined;
-  const bound = ([role, { program, room = "public" }]: (typeof lend)[number]) => {
+  const bound = ([
+    role,
+    { program, room = options.home ? "home" : "public" },
+  ]: (typeof lend)[number]) => {
     const registration = root + "/" + program;
     const found = lent!.get(registration)!;
     const { declaration, version } = found;
@@ -592,7 +596,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   }
   const given = [
     ...(options.service ? ["changes: @svc"] : []),
-    ...lend.map(([role]) => `${role}: @my_${role}`),
+    ...filled.map(([role]) => `${role}: @my_${role}`),
   ].join(", ");
   const to = yield* begin(start, "t7", { given: given && ` with { ${given} }` });
   const child = (owner: Pick<To, "id">, slot: number) =>
