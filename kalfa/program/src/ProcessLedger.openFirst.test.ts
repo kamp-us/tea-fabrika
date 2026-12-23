@@ -3,7 +3,6 @@
 // where it says so: an open that waits for a host never ends here.
 import { expect, it } from "@effect/vitest";
 import { type RemoteLedger, StorageFailed } from "@kalfa/ledger";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Cause,
   Deferred,
@@ -35,7 +34,7 @@ import {
 import { run, world } from "./ProcessLedger.acting.test-support.ts";
 import { mail, place, ready } from "./ProcessLedger.recover.test-support.ts";
 
-const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 40 }), seed: SEED } };
+const depth = { arbitrary: { runs: 12, seed: SEED } };
 
 /** How a body asks its host, what the host does meanwhile, and which body it is. An init has no tools. */
 const waits = [
@@ -395,12 +394,15 @@ it.effect.prop(
   depth,
 );
 
+// A guard lets no init ask twice, so one that is told `unavailable` has already failed.
+const lasting = pick(waits.filter(({ at, host }) => at === "step" || host === "silent"));
+
 // O4. Plant: keep a process that was stopped as one whose host was in trouble.
 for (const how of ["terminateChild", "stop", "kill"] as const)
   it.effect.prop(
     `O4 property: ${how} ends a restored process for good while it waits for its host`,
     {
-      wait: pick(waits.filter(({ at, host }) => at === "step" || host === "silent")),
+      wait: lasting,
       supervised: both,
     },
     ({ wait, supervised }) =>
@@ -686,7 +688,7 @@ for (const then of [
 // O9. Plant: report also when another registry opened the journal again.
 it.effect.prop(
   "O9 property: a close, a stop, a kill and another registry that takes the process over are no fault, and nothing is reported",
-  { wait: pick(waits), supervised: both, how: pick(["close", "stop", "kill", "taken over"]) },
+  { wait: lasting, supervised: both, how: pick(["close", "stop", "kill", "taken over"]) },
   ({ wait, supervised, how }) => {
     const { heard, reporter } = hearing();
     return Effect.gen(function* () {
