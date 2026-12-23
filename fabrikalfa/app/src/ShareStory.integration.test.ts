@@ -229,6 +229,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
           workers.find((w) => w.agent.id === o.work.agent)!,
         );
       }),
+    unpublished: () => Effect.succeed("unread"),
     harnesses: {
       first: {
         harness: {
