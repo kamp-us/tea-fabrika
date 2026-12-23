@@ -15,7 +15,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { edits } from "./Criteria.ts";
-import { comparePlan, PlanSource } from "./Plans.ts";
+import { planRows, prefix as planPrefix, rowsFor, type Turned } from "./PlanRows.ts";
+import { comparePlan, PlanSource, sameBrief } from "./Plans.ts";
 import { ownerOf, reservations, writable } from "./Reservations.ts";
 import { prefix as sessionPrefix, sessionFiles } from "./SessionFiles.ts";
 import {
@@ -35,6 +36,7 @@ import {
   TicketFailure,
   unavailable,
 } from "./TicketHistory.ts";
+import { ticketSync } from "./TicketSync.ts";
 
 export class TicketAdmission extends Context.Service<
   TicketAdmission,
@@ -187,8 +189,8 @@ const session = Effect.gen(function* () {
       );
 });
 
-/** The streams that only this installation may write. */
-const guarded = ["tracker/", "reservations/", sessionPrefix];
+/** The streams that only this installation may write. The slash ends a prefix, so none covers another. */
+const guarded = ["tracker/", "tracker-sync/", "reservations/", planPrefix, sessionPrefix];
 
 /** One installation owns its admission and the local, synchronous write path together. */
 export function tracker() {
@@ -222,6 +224,8 @@ export function tracker() {
     }
   };
   const { current, release, take } = reservations(append);
+  const sync = ticketSync(append);
+  const plans = planRows(append);
   const files = sessionFiles(append);
 
   const change = Effect.fnUntraced(function* (
@@ -330,6 +334,79 @@ export function tracker() {
       strict,
     )({ ...value, _tag: "recordPlan" }).pipe(Effect.mapError(invalid));
     return yield* change(yield* session, bound, mutation);
+  });
+
+  /**
+   * Saves a planner's text as numbered parts and records it on its ticket, last. A repeat of the request that bought the turn finds what
+   * is there, from this step or a later one. Once the ticket's words are not the ones the planner read, or a newer plan is recorded, it writes
+   * nothing more. A plan's age is its first row, so before that row the caller has to know that its job still holds the ticket.
+   */
+  const savePlan = Effect.fn("Tracker.savePlan")(function* (
+    origin: typeof Binding.Type,
+    value: Turned,
+    text: string,
+    limit?: number,
+  ) {
+    const bound = yield* Schema.decodeUnknownEffect(
+      Binding,
+      strict,
+    )(origin).pipe(Effect.mapError(invalid));
+    const { ticket, revision, version, rows } = yield* Effect.fromResult(
+      rowsFor(value, text, limit),
+    ).pipe(Effect.mapError(invalid));
+    const run = yield* session;
+    /** One look at the ticket as this asker may see it. `may` is asked before each write. */
+    const look = <A>(
+      step: (
+        tx: Transaction,
+        may: () => Result.Result<ReturnType<typeof reject> | undefined, TicketFailure>,
+        today: Brief,
+        words: ReadonlyMap<number, Brief>,
+      ) => Result.Result<A, TicketFailure>,
+    ) =>
+      run(bound, (tx, { allow, seen }) =>
+        Result.gen(function* () {
+          const state = yield* history(tx, bound);
+          yield* allow("read");
+          const found = yield* seen(state, ticket);
+          const words = state.revisions.get(ticket);
+          if (!found || !words) return reject(absent);
+          const read = words.get(revision);
+          const recorded = found.brief.plan?.version;
+          const may = () =>
+            Result.map(allow("write", found.room), () => {
+              if (recorded && plans.isNewer(tx, bound.project, recorded, version))
+                return reject("A newer plan is recorded");
+              return read && sameBrief(read, found.brief)
+                ? undefined
+                : reject("Ticket or criterion changed");
+            });
+          return yield* step(tx, may, found.brief, words);
+        }),
+      );
+    for (const row of rows) {
+      const refused = yield* look((tx, may) => plans.add(tx, bound.project, row, may));
+      if (refused) return refused === "changed" ? reject("Request changed") : refused;
+    }
+    for (let tried = 0; ;) {
+      const next = yield* look((tx, may, today, words) =>
+        Result.gen(function* () {
+          for (const [at, { plan }] of words)
+            if (plan?.version === version)
+              return { _tag: "recorded", ticket, revision: at } as const;
+          const refused = yield* may();
+          if (refused) return refused;
+          const plan = yield* plans.read(tx, bound.project, version);
+          if (!plan) return yield* Result.fail(unavailable());
+          return { _tag: "recordPlan", ticket, expected: today.revision, plan } as const;
+        }),
+      );
+      if (next._tag !== "recordPlan") return next;
+      const answer = yield* change(run, bound, next);
+      // The ticket can move between the look and the write. Then look again.
+      if (answer._tag !== "rejected" || next.expected === tried) return answer;
+      tried = next.expected;
+    }
   });
 
   const editCriterion = Effect.fn("Tracker.editCriterion")(function* (
@@ -606,9 +683,11 @@ export function tracker() {
     bindLanding,
     bindPlan,
     recordPlan,
+    savePlan,
     editCriterion,
     current,
     release,
+    sync,
     files,
   };
 }

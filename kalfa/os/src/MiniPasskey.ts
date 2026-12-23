@@ -21,8 +21,8 @@ import { access, failed, storage, strict, trust } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
 import { history, once } from "./Up.ts";
 
-/** This laptop's side of the passkey questions. Each has a connection of its own, so none waits for a running call. */
-const prompting = Effect.fnUntraced(function* (
+/** This laptop's side of the page's questions. Each has a connection of its own, so none waits for a running call. */
+export const prompting = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   { project, human, issuer }: Pick<Prepared, "project" | "human" | "issuer">,
   mac: PageTrust,
@@ -46,28 +46,28 @@ const prompting = Effect.fnUntraced(function* (
         return yield* (outcome.reason === "unavailable" ? storage : access)();
       return yield* Schema.decodeUnknownEffect(Reply, strict)(outcome).pipe(Effect.mapError(trust));
     }).pipe(Effect.scoped, Effect.provide(ConnectWait.layer(connectWait)));
-  return passkeyPrompt({
+  return {
     ask,
     address: Effect.flatMap(history(ledger), ({ saved }) =>
       saved ? Effect.succeed(saved.file.address) : storage(),
     ),
-    say: (line) => Console.log(line),
+    say: (line: string) => Console.log(line),
     open: openLink,
     project,
     device,
     ledger,
     trusted: process.platform === "darwin" ? mac.trusted : undefined,
-  });
+  };
 });
 
-const refused = Effect.catch(() => Console.log(JSON.stringify({ state: "refused" })));
+export const refused = Effect.catch(() => Console.log(JSON.stringify({ state: "refused" })));
 /** Takes the passkey and trust lines of the running `kalfa up`. What a page may still answer runs beside the other lines. */
 export const passkeyLines = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   prepared: Prepared,
 ) {
   const mac = macTrust(ledger);
-  const prompt = yield* prompting(ledger, prepared, mac);
+  const prompt = passkeyPrompt(yield* prompting(ledger, prepared, mac));
   const scope = yield* Effect.scope;
   const beside = <A, E>(running: Effect.Effect<A, E>) =>
     Effect.asVoid(Effect.forkIn(refused(running), scope));
@@ -135,7 +135,9 @@ export const trustCommand = Effect.fnUntraced(function* (stopping: boolean) {
 /** `kalfa passkey` and `kalfa passkey check` on their own. */
 export const passkeyCommand = Effect.fnUntraced(function* (checking: boolean) {
   const { ledger, issuer, project, human } = yield* own(terminal.noDevice);
-  const prompt = yield* prompting(ledger, { project, human, issuer }, macTrust(ledger));
+  const prompt = passkeyPrompt(
+    yield* prompting(ledger, { project, human, issuer }, macTrust(ledger)),
+  );
   if (checking) return yield* prompt.check;
   yield* prompt.add;
   if (!prompt.asking()) return;

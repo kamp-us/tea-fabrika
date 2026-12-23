@@ -209,7 +209,7 @@ export const lab = Effect.fnUntraced(function* (
       });
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
-    const real = roomHost({ computer, programs, versions }, slow, top, raw);
+    const real = roomHost({ build: undefined, computer, programs, versions }, slow, top, raw);
     const rooms: typeof real = {
       ...real,
       local: (...of) => Effect.tap(real.local(...of), () => Effect.suspend(() => held.looked)),
@@ -239,7 +239,8 @@ export const lab = Effect.fnUntraced(function* (
     /** The same commands on a host that lacks the step of the script. */
     const lacking = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
-      canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
+      canStart: roomHost({ build: undefined, computer, programs: some, versions }, runner, top, raw)
+        .canStart,
     });
     const registry = yield* rooms
       .recover(p.sendFrom, p.scripts)
