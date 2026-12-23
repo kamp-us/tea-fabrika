@@ -198,3 +198,33 @@ it.effect(
       }),
     ),
 );
+
+// N2. Plant: need both words in what a writer was started with.
+it.effect.each(["pushed", "under way"] as const)(
+  "N2 scenario: the next job of the ticket finds the change of a stopped job whose writer was told nothing: %s",
+  (left) =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(bare, undefined, "");
+        const life = yield* f.open;
+        yield* f.file(life);
+        if (left === "under way") yield* f.gates.opened.close;
+        yield* f.works(life, "open", left === "pushed" ? undefined : "settled");
+        const job = yield* f.start(life);
+        if (left === "under way") {
+          const why = yield* until(
+            "the wait",
+            Effect.map(f.waits(life, job), (all) => all[0]),
+          );
+          expect(why).toMatchObject([{ _tag: "publishing" }]);
+          yield* f.gates.opened.open;
+        }
+        const ended = yield* life.ends(job);
+        expect(ended).toMatchObject([
+          { _tag: "ending", name: "open", data: { commit: yield* f.commit } },
+        ]);
+        expect(yield* f.turns(life)).toEqual([]);
+        expect(branchesOf(f)).toHaveLength(1);
+      }),
+    ),
+);
