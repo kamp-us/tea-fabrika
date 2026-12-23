@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@kalfa/identity";
+import { AgentId, AgentName, Change, ProjectId, Sender, Signed } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Arbitrary, Context, Effect, Fiber, Result, Schema } from "effect";
@@ -7,7 +7,7 @@ import { Arbitrary, Context, Effect, Fiber, Result, Schema } from "effect";
 import { PaidTurns } from "./index.ts";
 import { ids, lab, draws, type Lab, TEN, uuid } from "./PaidTurns.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
-import { read } from "./Send.test-support.ts";
+import { read, wrap } from "./Send.test-support.ts";
 import { service } from "./ServiceChange.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
@@ -46,7 +46,7 @@ it.effect.prop(
       yield* f.pause;
       expect(yield* f.admit(mine)).toEqual(yes);
       // It may run, or the yes was lost. A new ask would hear that the job is paused or that the work moved.
-      const status = f.on(f.turns.status(mine.reference));
+      const status = f.status(mine.reference);
       expect(yield* status).toEqual({ _tag: "started", again: no("lost") });
       f.work.holder = f.job.id;
       expect(yield* status).toMatchObject({ _tag: "started", again: wait("paused") });
@@ -144,8 +144,10 @@ it.effect.prop(
       }
       // Somebody else's question cannot end the turn of the one who pays.
       expect(yield* f.rows).toHaveLength(1);
-      expect(yield* f.admit(mine)).toEqual(yes);
+      // Either of the payer's computers may be the first. The turn is then that one's alone.
       const mac = yield* f.neighbor;
+      expect(yield* f.admit(mine, mac)).toEqual(yes);
+      expect(yield* f.admit({ ...mine, attempt: uuid() })).toEqual(no("payer"));
       expect(yield* f.admit({ ...mine, attempt: uuid() }, mac)).toEqual(yes);
       yield* f.lose(mac);
       expect(yield* f.admit({ ...mine, attempt: uuid() }, mac)).toEqual(no("payer"));
@@ -155,6 +157,308 @@ it.effect.prop(
         mac,
       );
       expect(yield* f.shown()).toMatchObject([{ amount: 3 }]);
+    }),
+  depth,
+);
+
+/** Each kind of report, as a worker sends it about one turn. */
+const kinds = ["ended", "malformed", "stuck", "unknown", "cost", "refused"] as const;
+const reportOf = (kind: (typeof kinds)[number], of: ReturnType<typeof ids>) => ({
+  _tag: kind,
+  ...of,
+  ...(kind === "ended" ? { reason: "end_turn" } : {}),
+  ...(kind === "cost" ? { count: 0, cost: { amount: 1, currency: "USD" } } : {}),
+});
+
+// Plants: ask the payer alone; let the project's key ask for every agent; ask no membership of it.
+it.effect.prop(
+  "P1 the project's own computer asks for an agent without a key, whose own person pays, and for no other agent",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      // Ada opened the project with her key. Ben is a member, and his agent was summoned there.
+      const f = yield* lab(draw, true);
+      const [ada, ben] = [f.host, f.guest];
+      expect(ada.actsFor).not.toBe(ben.actsFor);
+      const summoned = yield* f.ask();
+      expect(yield* f.admit(summoned, ada)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({ _tag: "yes", computer: ada.key });
+      // Ada's computer reports it, and Ben is the one who pays.
+      expect(yield* f.shown()).toMatchObject([{ id: summoned.reference, payer: ben.actsFor }]);
+      expect(yield* f.facts()).toMatchObject({
+        open: [{ reference: summoned.reference, payer: ben.actsFor }],
+      });
+      yield* f.end(summoned, "ended", ada);
+      yield* f.cost(summoned, 2, 0, "USD", undefined, ada);
+      expect(yield* f.facts()).toMatchObject({ known: 2, open: [] });
+
+      const { project } = f;
+      const sign = (change: Change.Change, by: typeof f.device) =>
+        Effect.flatMap(Signed.make(change, by), (signed) => f.members.submit(signed));
+      // Ben's other agent stands on a computer of its own, with its own key.
+      const own = { id: AgentId.make("keyed"), name: AgentName.make("keyed") };
+      const { key } = yield* f.key("keyed");
+      yield* sign(Change.Granted.make({ project, key, kind: "agent", agent: own }), f.other);
+      yield* f.grant(f.room, "agentUser", "agent:keyed");
+      const agent = Sender.cases.agent.make({ ...own, actsFor: ben.actsFor, key });
+      const keyed = yield* f.ask({ agent });
+      const before = (yield* f.rows).length;
+      expect(yield* f.admit(keyed, ada)).toEqual(no("payer"));
+      expect(yield* Effect.flip(f.end(keyed, "refused", ada))).toMatchObject(refused("denied"));
+      // Another computer of Ada's is not the project's own, though she is the same person.
+      const laptop = Sender.cases.command.make({
+        key: (yield* f.key("laptop")).key,
+        actsFor: ada.actsFor,
+      });
+      yield* sign(Change.Granted.make({ project, key: laptop.key, kind: "command" }), f.device);
+      const next = yield* f.ask();
+      for (const other of [laptop, f.agent, agent])
+        expect(yield* f.admit(next, other)).toEqual(no("payer"));
+      expect(yield* f.rows).toHaveLength(before + 1);
+      // Nothing changed for either turn: Ben's laptop starts the keyed one, and after it the other may start.
+      expect(yield* f.admit(keyed, ben)).toEqual(yes);
+      yield* f.end(keyed, "refused");
+      expect(yield* f.status(next.reference)).toEqual({ _tag: "ready" });
+      // The key left the project.
+      yield* sign(Change.Revoked.make({ project, key: ada.key }), f.device);
+      expect(yield* f.admit(next, ada)).toEqual(no("payer"));
+      expect(yield* f.admit(next, ben)).toEqual(yes);
+
+      // A project that was not opened with one command key has no computer that asks for others.
+      const g = yield* lab(draw);
+      const alone = yield* g.ask();
+      expect(yield* g.admit(alone, g.host)).toEqual(no("payer"));
+      expect(yield* g.rows).toHaveLength(1);
+    }),
+  depth,
+);
+
+/** The computers that may ask for one turn of a summoned agent: two of its payer's, and the project's own. */
+const pairs = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+  return yield* Effect.forEach(
+    [
+      [0, 1],
+      [1, 0],
+      [2, 0],
+      [0, 2],
+    ] as const,
+    ([mine, theirs]) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw, true);
+        const computers = [f.guest, yield* f.neighbor, f.host] as const;
+        return { f, first: computers[mine], second: computers[theirs] };
+      }),
+  );
+});
+// Plants: leave the check of the computer out; make it after the look for an earlier answer.
+it.effect.prop(
+  "O1 the first yes ties a turn to the computer that asked, and no other computer hears yes for it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const { f, first, second } of yield* pairs(draw)) {
+        const mine = yield* f.ask();
+        yield* f.pause;
+        // A wait ties the turn to nobody, so whichever asks once it is free may be the first.
+        for (const by of [second, first])
+          expect(yield* f.admit({ ...mine, attempt: uuid() }, by)).toMatchObject(wait("paused"));
+        yield* f.resume;
+        expect(yield* f.admit(mine, first)).toEqual(yes);
+        const before = yield* f.rows;
+        // Also with the very attempt that was answered yes.
+        for (const attempt of [mine.attempt, uuid()])
+          expect(yield* f.admit({ ...mine, attempt }, second)).toEqual(no("payer"));
+        expect(yield* f.rows).toEqual(before);
+        // The same computer asks again under a new attempt, as it does after a restart.
+        expect(yield* f.admit({ ...mine, attempt: uuid() }, first)).toEqual(yes);
+        // A final no after the yes frees it for nobody.
+        f.work.version = 2;
+        expect(yield* f.admit({ ...mine, attempt: uuid() }, first)).toEqual(no("lost"));
+        expect(yield* f.admit({ ...mine, attempt: uuid() }, second)).toEqual(no("payer"));
+
+        // Both ask at once for the same request: one of them starts it.
+        f.work.version = 1;
+        yield* f.end(mine, "refused", first);
+        const next = yield* f.ask();
+        const answers = yield* Effect.all(
+          [first, second].map((by) => f.admit({ ...next, attempt: uuid() }, by)),
+          { concurrency: "unbounded" },
+        );
+        expect(answers.filter(({ _tag }) => _tag === "yes")).toHaveLength(1);
+        expect(answers).toContainEqual(no("payer"));
+      }
+    }),
+  depth,
+);
+
+// Plants: ask for the turn id before the computer; save the other computer's `refused`; take its other reports; refuse its `refused`, which its worker then sends forever.
+it.effect.prop(
+  "O2 another computer's report changes nothing, and only its `refused` is taken from it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const { f, first, second } of yield* pairs(draw)) {
+        const mine = yield* f.ask();
+        const next = yield* f.ask();
+        expect(yield* f.admit(mine, first)).toEqual(yes);
+        const before = yield* f.rows;
+        // Its worker may know the turn under an id of its own.
+        const elsewhere = { ...mine, turn: "turn:" + uuid() };
+        for (const named of [mine, elsewhere])
+          for (const kind of kinds) {
+            const report = f.record(reportOf(kind, named), second);
+            if (kind === "refused") expect(yield* report).toBeUndefined();
+            else expect(yield* Effect.flip(report)).toMatchObject(refused("denied"));
+          }
+        // The computer of the yes keeps to its one turn id, and nobody reports on a request that does not exist.
+        const unknown = { ...mine, reference: uuid() };
+        for (const kind of kinds)
+          for (const report of [
+            f.record(reportOf(kind, elsewhere), first),
+            f.record(reportOf(kind, unknown), first),
+            f.record(reportOf(kind, unknown), second),
+            // Before its yes a turn is nobody's, and this id is tied to the other one.
+            f.record(reportOf(kind, { ...next, turn: mine.turn }), second),
+          ])
+            expect(yield* Effect.flip(report)).toMatchObject(refused("denied"));
+        for (const by of [first, second])
+          expect(yield* f.admit({ ...unknown, attempt: uuid() }, by)).toEqual(no("changed"));
+        expect(yield* f.rows).toEqual(before);
+        // The first one's turn may still run, so nothing starts beside it.
+        expect(yield* f.shown()).toMatchObject([
+          { id: mine.reference, active: true, amount: null },
+        ]);
+        expect(yield* f.admit(next, second)).toMatchObject(wait("running"));
+        yield* f.end(mine, "ended", first);
+        yield* f.cost(mine, 3, 0, "USD", undefined, first);
+        expect(yield* f.facts()).toMatchObject({ known: 3, open: [] });
+        expect(yield* f.admit(next, second)).toEqual(yes);
+      }
+    }),
+  depth,
+);
+
+// Plant: take any report of the payer's computer.
+it.effect.prop(
+  "N1 a turn without a yes takes only `refused`, so it costs nothing and holds no other turn",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const asked = yield* f.ask();
+      const lost = yield* f.ask({ reservation: 2 });
+      expect(yield* f.admit(lost)).toEqual(no("lost"));
+      for (const mine of [asked, lost]) {
+        const before = yield* f.rows;
+        for (const kind of kinds.filter((kind) => kind !== "refused"))
+          expect(yield* Effect.flip(f.record(reportOf(kind, mine)))).toMatchObject(
+            refused("denied"),
+          );
+        expect(yield* f.rows).toEqual(before);
+        yield* f.record(reportOf("refused", mine));
+        expect(yield* f.rows).toHaveLength(before.length + 1);
+      }
+      expect(yield* f.facts()).toMatchObject({ known: 0, missing: 0, open: [] });
+      expect(yield* f.admit(asked)).toEqual(no("over"));
+      expect(yield* f.admit(yield* f.ask())).toEqual(yes);
+    }),
+  depth,
+);
+
+// Plants: leave out the check of the room, on each of the two; look at the first sender alone; answer an unreadable ledger with
+// nothing; leave out the comparison of the rooms.
+it.effect.prop(
+  "R1 only who may read a turn's room hears its status or its costs, and nobody else hears that it exists",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const mine = yield* f.ask();
+      expect(yield* f.admit(mine)).toEqual(yes);
+      const started = { _tag: "started", again: yes };
+      const both = (senders: Parameters<typeof f.told>[1] & {}, room = f.room) =>
+        Effect.all([
+          f.status(mine.reference, { ...f.binding(f.step, senders), room }),
+          f.told(f.job.id, senders),
+        ]);
+      const nothing = [undefined, undefined];
+      const facts = yield* f.facts();
+      expect(facts).toMatchObject({ person: f.guest.actsFor, open: [{ payer: f.guest.actsFor }] });
+      for (const senders of [[f.guest], [f.host], [f.guest, f.host]] as const)
+        expect(yield* both(senders)).toEqual([started, facts]);
+      // No such turn and no such job.
+      expect(yield* f.status(uuid())).toBeUndefined();
+      expect(yield* f.told(Process.Id.make(uuid()))).toBeUndefined();
+
+      // A step of another room prints nothing, though its sender may read both: others there may not.
+      yield* f.add("public", "beside", "beside", "own");
+      yield* f.setup("beside");
+      yield* f.grant("beside", "reader");
+      expect(yield* f.status(mine.reference, { ...f.binding(), room: "beside" })).toBeUndefined();
+      expect(yield* f.status(mine.reference)).toEqual(started);
+
+      // The agent may use the room and not read it.
+      expect(yield* both([f.agent])).toEqual(nothing);
+      expect(yield* both([f.guest, f.agent])).toEqual(nothing);
+      yield* f.grant(f.room, "reader", f.them, "Delete");
+      expect(yield* both([f.guest])).toEqual(nothing);
+      for (const senders of [
+        [f.host, f.guest],
+        [f.guest, f.host],
+      ] as const)
+        expect(yield* both(senders)).toEqual(nothing);
+      expect(yield* both([f.host])).toEqual([started, facts]);
+      // A reader who is no member any more.
+      yield* f.grant(f.room, "reader");
+      expect(yield* both([f.guest])).toEqual([started, facts]);
+      yield* f.revoke;
+      expect(yield* both([f.guest])).toEqual(nothing);
+
+      // Nobody can say who may read or what was saved, and that is no "nothing".
+      for (const stream of ["identity/membership", "os/tree", "os/turns"]) {
+        const damaged = wrap(f.runner, (tx) => ({
+          ...tx,
+          read: (name, ...rest) => {
+            const page = tx.read(name, ...rest);
+            if (name !== stream) return page;
+            return { ...page, entries: page.entries.map((row) => ({ ...row, body: { odd: 1 } })) };
+          },
+        }));
+        const by = f.binding(f.step, [f.host]);
+        const looks: readonly Effect.Effect<unknown, unknown, Ledger>[] = [
+          f.turns.status(by, mine.reference),
+          f.turns.facts([f.host], f.job.id),
+        ];
+        for (const look of looks)
+          expect(yield* Effect.flip(Effect.provideService(look, Ledger, damaged))).toMatchObject(
+            refused("unavailable"),
+          );
+      }
+    }),
+  depth,
+);
+
+// Plants: check the first room alone; check the last one alone.
+it.effect.prop(
+  "R2 the costs of a budget go only to who may read every room it was spent in",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const order of [false, true]) {
+        const f = yield* lab(draw);
+        yield* f.add("public", "beside", "beside", "own");
+        yield* f.setup("beside");
+        yield* f.grant("beside", "reader");
+        const rooms = order ? [f.room, "beside"] : ["beside", f.room];
+        for (const room of rooms) yield* f.ask({}, { ...f.binding(), room });
+        for (const room of rooms) {
+          expect(yield* f.told()).toMatchObject({ person: f.guest.actsFor });
+          yield* f.grant(room, "reader", f.them, "Delete");
+          expect(yield* f.told()).toBeUndefined();
+          expect(yield* f.told(f.job.id, [f.host])).toMatchObject({ person: f.guest.actsFor });
+          yield* f.grant(room, "reader");
+        }
+      }
     }),
   depth,
 );
@@ -196,7 +500,7 @@ it.effect.prop(
         const held = yield* f.admit(mine);
         expect(held).toMatchObject(wait(why));
         if (held._tag !== "wait") return yield* Effect.die(held);
-        expect(yield* f.on(f.turns.status(mine.reference))).toEqual(held);
+        expect(yield* f.status(mine.reference)).toEqual(held);
         const woken = yield* Effect.forkChild(f.on(f.turns.changed(held.after)));
         yield* lift(f);
         // No clock moves here, so only the new row can wake it.
@@ -241,7 +545,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: count in fractions; round the spend and not the amount; keep the first amount of another currency; hide the missing ones.
+// Plants: make up a budget row before the first yes; name the payer for a job of the start file; count in fractions; round the spend and not the amount; keep the first amount of another currency; hide the missing ones.
 it.effect.prop(
   "B5 the spend is exact to the millionth, and whoever shows it hears what is missing",
   { ...draws, cents },
@@ -260,8 +564,12 @@ it.effect.prop(
         expect(held).toMatchObject({ line: expect.stringContaining(line) });
       }
       const f = yield* lab(draw);
-      expect(yield* f.on(f.turns.facts(f.job.id))).toEqual({
-        person: null,
+      // A job that asked for no turn has nothing to tell, and is no other answer than a job that does not exist.
+      expect(yield* f.told()).toBeUndefined();
+      // One that asked and has no yes yet has no budget row, so there is nothing to raise from.
+      const g = yield* lab(draw);
+      yield* g.ask();
+      const nothing = {
         budget: null,
         known: 0,
         missing: 0,
@@ -269,7 +577,14 @@ it.effect.prop(
         mixed: { at: 0, waits: false, totals: [] },
         unpriced: { at: 0, count: 0, waits: false },
         open: [],
-      });
+      };
+      expect(yield* g.facts()).toEqual({ ...nothing, person: g.guest.actsFor });
+      // Nobody raises the budget of a job of the start file, and its payer is not named as if they could.
+      const own = yield* g.begin("file");
+      const deep = yield* g.begin("deep", own);
+      const asked = g.turns.ask(g.binding(deep), g.request(uuid()));
+      yield* Effect.provideService(asked, Ledger, g.filed("file"));
+      expect(yield* g.facts(own.id)).toEqual({ ...nothing, person: null });
       yield* f.run(null);
       const other = yield* f.run(1, "EUR");
       yield* f.cost(other, 1 + draw.cents, 1, "eur");
@@ -294,7 +609,7 @@ it.effect.prop(
         mixed: { at: 0, waits: false, totals: [] },
         unpriced: { at: expect.any(Number), count: 2, waits: false },
       };
-      const show = f.on(f.turns.facts(f.job.id));
+      const show = f.facts();
       expect(yield* show).toEqual({
         ...facts,
         open: [{ reference: last.reference, payer: f.guest.actsFor, unknown: true }],
@@ -613,7 +928,7 @@ it.effect.prop(
       const f = yield* lab(draw);
       f.work.budget = draw.cents / 100;
       const amount = draw.cents / 100 + (draw.over ? 1 : 0);
-      const facts = f.on(f.turns.facts(f.job.id));
+      const facts = f.facts();
       const first = yield* f.run(null);
       for (let missing = 1; missing <= draw.ended; missing++) {
         expect(yield* facts).toMatchObject({ known: 0, missing });
@@ -703,7 +1018,7 @@ it.effect.prop(
         yield* f.raise(20, (yield* f.amounts).at(-1)!.id);
         // The same note in a later report asks nobody to look again.
         yield* f.cost(mine, amount, 2 + 2 * at, "USD", euro(total));
-        expect(yield* f.on(f.turns.status(last.reference))).toEqual({ _tag: "ready" });
+        expect(yield* f.status(last.reference)).toEqual({ _tag: "ready" });
       }
       expect(yield* f.admit(last)).toEqual(yes);
       expect((yield* f.rows).at(-1)?.body).toMatchObject({ evidence: { spend: spent } });
@@ -719,7 +1034,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       const mine = yield* f.run(20);
-      const facts = f.on(f.turns.facts(f.job.id));
+      const facts = f.facts();
       const euro = (total: number, count: number, currency = "EUR") =>
         f.cost(mine, 20, count, "USD", { otherCurrency: { amount: total, currency } });
       const next = yield* f.ask();
@@ -738,7 +1053,7 @@ it.effect.prop(
         mixed: { waits: true, totals: draw.note ? [total(500)] : [] },
       });
       yield* f.raise(40, now.budget!.row, f.binding(), f.job.id, now);
-      const status = f.on(f.turns.status(next.reference));
+      const status = f.status(next.reference);
       expect(yield* status).toEqual({ _tag: "ready" });
       expect((yield* facts).mixed.waits).toBe(false);
       if (draw.note) {
@@ -836,7 +1151,7 @@ it.effect.prop(
       expect(lineOf(held)).toBe(
         `10 turns reported no cost in dollars, and ${spent} of $60 is known to be spent. ${until}`,
       );
-      expect(yield* f.on(f.turns.status(next.reference))).toEqual(held);
+      expect(yield* f.status(next.reference)).toEqual(held);
       expect(yield* f.facts()).toMatchObject({
         known,
         missing: 10,
@@ -849,7 +1164,7 @@ it.effect.prop(
       Object.assign(f.work, holder);
       const budget = draw.more ? 61 : 60;
       yield* f.raise(budget, yield* last(f));
-      expect(yield* f.on(f.turns.status(next.reference))).toEqual({ _tag: "ready" });
+      expect(yield* f.status(next.reference)).toEqual({ _tag: "ready" });
       expect(yield* f.facts()).toMatchObject({ missing: 10, unpriced: { count: 0, waits: false } });
       yield* round;
       const again = yield* f.admit(next);
@@ -1168,7 +1483,7 @@ it.effect.prop(
       // Its own yes was lost, and the work moved before it was asked for again. That no is what a step shows.
       f.work.version = 2;
       expect(yield* f.admit({ ...running, attempt: uuid() })).toEqual(no("lost"));
-      expect(yield* f.on(f.turns.status(running.reference))).toEqual(no("lost"));
+      expect(yield* f.status(running.reference)).toEqual(no("lost"));
     }),
   depth,
 );
