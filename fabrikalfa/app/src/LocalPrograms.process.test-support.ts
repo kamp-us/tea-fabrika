@@ -6,16 +6,19 @@ import { NodeServices } from "@effect/platform-node";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
+import { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/process";
+import { Repository } from "@kalfa/git/Repository";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Tree } from "@kalfa/os";
+import { AcceptedEdits, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import type { Program } from "@kalfa/program";
-import { Cause, Effect, Layer, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
-import { Base64 } from "effect/encoding";
 
+import { editsOf, gitSettings, write } from "./Changes.test-support.ts";
 import {
   computer,
   database,
@@ -78,6 +81,11 @@ const run = Effect.fnUntraced(function* (
   const tree = Tree.layer({ project, computer: at, senders: [caller] }).pipe(
     Layer.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
   );
+  const git = Context.get(
+    yield* Layer.build(Git.layer({ path: place.git, settings: gitSettings })),
+    Repository,
+  );
+  const edits = editsOf(git);
   const { programs, versions, services } = yield* localPrograms(pack, place, [
     {
       subject: "program:fabrika/changerequest",
@@ -85,7 +93,7 @@ const run = Effect.fnUntraced(function* (
       object: `branches:${repository}/fabrikalfa/**`,
     },
     { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
-  ]).pipe(Effect.provide(tree));
+  ]).pipe(Effect.provide(tree), Effect.provideService(AcceptedEdits, edits.service));
   let ledger: Node.ProjectHost["ledger"] | undefined;
   let ports: string[] = [];
   const runner = yield* Node.openWith(
@@ -150,13 +158,16 @@ const run = Effect.fnUntraced(function* (
   const change = yield* writer.start(
     `changerequest --repository ${repository} --branch ${BRANCH} --target main as change`,
   );
-  const edit =
-    mode === "red"
-      ? { good: "absent" }
-      : { "tea.md": Base64.encode(new TextEncoder().encode("tea\n")) };
+  const edit = mode === "red" ? { good: "absent" } : write("tea.md", "tea\n");
+  const first = { job: "tea", turn: "1" };
+  const added = [{ message: "Add tea", edit }];
   yield* writer.submit(change.to, "propose", {
     _tag: "propose",
-    data: { job: "tea", turn: "1", base, commits: [{ message: "Add tea", edit }] },
+    data: {
+      ...first,
+      base,
+      commits: yield* edits.accept(first, CommitId.make(base), added),
+    },
   });
   const [pushed] = yield* eventsOf("changerequest", change.target);
   const { commit } = Schema.decodeUnknownSync(
@@ -179,6 +190,9 @@ const run = Effect.fnUntraced(function* (
   let forged: string | undefined;
   if (mode === "red") {
     const about = { commit };
+    const next = { job: "tea", turn: "2" };
+    const more = [{ message: "More tea", edit: write("more", "tea\n") }];
+    const ids = yield* edits.accept(next, CommitId.make(commit), more);
     const lines = {
       check: checker.submit(builds.to, "check-again", { _tag: "check", data: about }),
       "observe build": checker.submit(builds.to, "observe-build", {
@@ -189,21 +203,11 @@ const run = Effect.fnUntraced(function* (
       observe: lander.submit(to, "observe", { _tag: "observe", data: about }),
       propose: writer.submit(change.to, "propose-again", {
         _tag: "propose",
-        data: { job: "tea", turn: "2", base, commits: [] },
+        data: { ...next, base, commits: [] },
       }),
       push: writer.submit(change.to, "push", {
         _tag: "push",
-        data: {
-          job: "tea",
-          turn: "2",
-          parent: commit,
-          commits: [
-            {
-              message: "More tea",
-              edit: { more: Base64.encode(new TextEncoder().encode("tea\n")) },
-            },
-          ],
-        },
+        data: { ...next, parent: commit, commits: ids },
       }),
       forged: checker.submit(builds.to, "forged", { _tag: "passed", data: about }),
     } as const;

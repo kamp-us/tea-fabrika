@@ -17,12 +17,20 @@ import * as Commit from "@kalfa/git/Commit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
-import { type Edit, Repository } from "@kalfa/git/Repository";
+import {
+  type Edit,
+  type GitUnavailable,
+  type NoSuchCommit,
+  NotAFile,
+  Repository,
+  type TimedOut,
+} from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { type Mode, Path } from "@kalfa/git/Tree";
-import { BadEntry, EntryId, Ledger } from "@kalfa/ledger";
+import { BadEntry, EntryId, Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process } from "@kalfa/program";
+import { InboxLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -35,14 +43,22 @@ import {
   Redacted,
   Result,
   Schema,
+  Stream,
 } from "effect";
+import { isReadonlyArrayNonEmpty, type NonEmptyReadonlyArray } from "effect/Array";
 import { Digest } from "effect/crypto";
 import { Base64 } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
 import { branch, cases, lab } from "./BranchWrites.test-support.ts";
 import { controls } from "./Control.ts";
-import { BranchHosts, ChangeHosts, Publications } from "./index.ts";
+import {
+  type AcceptedEdit,
+  AcceptedEdits,
+  BranchHosts,
+  ChangeHosts,
+  Publications,
+} from "./index.ts";
 import { command, request as control } from "./Pause.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
 
@@ -112,7 +128,9 @@ export const remove = (path: string): FileEdit => ({ [path]: "absent" });
 type Name =
   | "head"
   | "commit"
-  | "trees"
+  | "edit"
+  | "check"
+  | "files"
   | "changes"
   | "change"
   | "patchSet"
@@ -121,15 +139,34 @@ type Name =
   | "opener"
   | "open"
   | "ledger";
-const reads: readonly Name[] = ["head", "commit", "trees", "changes", "change", "patchSet"];
+const reads: readonly Name[] = [
+  "head",
+  "commit",
+  "edit",
+  "check",
+  "files",
+  "changes",
+  "change",
+  "patchSet",
+];
 export type Failing = "unavailable" | "unreadable" | "many" | "refused";
 
+type GitFailure = GitUnavailable | TimedOut | NoSuchCommit;
 /** What the next publish meets. A point is one call of the host or the Ledger, counted from 0, and `kill` dies just after it. */
 interface Plan {
   readonly kill?: number;
   /** `at` counts sends, a commit or an open. A late one lands just before the next send. */
   readonly lose?: { readonly at: number; readonly how: "landed" | "never" | "late" };
   readonly fail?: { readonly at: number; readonly how: Failing };
+  /** What Git itself answers when the publish reads these accepted commits, instead of doing it. */
+  readonly git?: (
+    call: "readCommit" | "diff" | "readFiles",
+    commits: readonly CommitId[],
+  ) => GitFailure | undefined;
+  /** This commit adds a submodule, which Git in memory cannot hold. */
+  readonly submodule?: CommitId | undefined;
+  /** What Git answers when it is asked whether it can read the repository itself. */
+  readonly probe?: GitUnavailable | TimedOut;
   readonly lease?: "exact" | "loose";
   readonly refuse?: { readonly at: number };
   /** The type of a row the Ledger will not take. */
@@ -147,7 +184,23 @@ interface Plan {
   readonly listed?: (found: ChangeRequest.ChangeRequest) => ChangeRequest.ChangeRequest;
 }
 
-export const world = Effect.fnUntraced(function* (draw: Draw) {
+/** This world runs no program, so its inboxes take no mail. The requests are kept beside them, and are read as the inbox here. */
+const asksOf = (stream: string) => stream.replace(/^inbox\//u, "asks/");
+export const withMail = (tx: Transaction): Transaction => ({
+  ...tx,
+  get: (stream, id) => tx.get(asksOf(stream), id),
+  head: (stream) => tx.head(asksOf(stream)),
+  read: (stream, after, options) => {
+    const page = tx.read(asksOf(stream), after, options);
+    return { ...page, entries: page.entries.map((entry) => ({ ...entry, stream })) };
+  },
+});
+
+export const world = Effect.fnUntraced(function* (
+  draw: Draw,
+  /** Another repository to publish from, with its first commit. Left out, it is Git in memory with the seeded files. */
+  given?: { readonly git: Repository["Service"]; readonly root: CommitId },
+) {
   const f = yield* lab(draw);
   const { repository } = f;
   const main = branch("main");
@@ -159,19 +212,20 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       [...seed].map(([path, { mode, text }]) => [Path.make(path), { mode, content: bytes(text) }]),
     ),
   );
-  const root = yield* Git.commit({
+  const first = yield* Git.commit({
     tree: seeded.id,
     parents: [],
     author: seeder,
     committer: seeder,
     message: "seed",
   });
-  store = Result.getOrThrow(Git.add(seeded.store, root));
-  store = Result.getOrThrow(Git.point(store, Ref.toRef(main), root.id));
+  store = Result.getOrThrow(Git.add(seeded.store, first));
+  store = Result.getOrThrow(Git.point(store, Ref.toRef(main), first.id));
+  const root = { id: given?.root ?? first.id };
   const memory = yield* Layer.build(
     Git.layer(store, settings).pipe(Layer.provide(Digest.layerWebCrypto)),
   );
-  const git = Context.get(memory, Repository);
+  const git = given?.git ?? Context.get(memory, Repository);
   const cell = Context.get(memory, Git.MemoryStore);
 
   const moves: { readonly branch: string; readonly to: CommitId }[] = [];
@@ -276,7 +330,35 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       ),
     ),
   );
-  const changes = ChangeHosts.local(repository, watched, {
+  /** Git as the publish reads accepted commits through it: a law makes one of its answers a failure, and sees which commits were asked for. */
+  const looked: CommitId[] = [];
+  const met = <A, E, R>(
+    call: Parameters<NonNullable<Plan["git"]>>[0],
+    commits: readonly CommitId[],
+    real: Effect.Effect<A, E, R>,
+  ) =>
+    Effect.suspend((): Effect.Effect<A, E | GitFailure, R> => {
+      looked.push(...commits);
+      const failure = plan.git?.(call, commits);
+      return failure ? Effect.fail(failure) : real;
+    });
+  const seen = Repository.of({
+    ...watched,
+    readCommit: (id) => met("readCommit", [id], watched.readCommit(id)),
+    diff: (from, to) =>
+      met(
+        "diff",
+        [from, to],
+        Effect.suspend(() =>
+          plan.submodule === to
+            ? Effect.fail(new NotAFile({ path: "odd", holds: "submodule" }))
+            : watched.diff(from, to),
+        ),
+      ),
+    readFile: (id, path) => met("readFiles", [id], watched.readFile(id, path)),
+    readRefs: (under) => (plan.probe ? Effect.fail(plan.probe) : watched.readRefs(under)),
+  });
+  const changes = ChangeHosts.local(repository, seen, {
     host,
     patchSets: sets,
     opener: around(
@@ -287,7 +369,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     ),
   });
   const strict = wrap(f.runner, (tx) => ({
-    ...tx,
+    ...withMail(tx),
     append: (stream, key, row) =>
       row.type === plan.deny
         ? Result.fail(new BadEntry({ part: "body" }))
@@ -302,9 +384,55 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
         strict.wait(stream, after),
       ),
   });
-  const provided = <A, E>(effect: Effect.Effect<A, E, Ledger | BranchHosts | ChangeHosts>) =>
+  /** The edits of this project, as the rows of a build would say it: whose each one is, and whether it was verified. */
+  const edits: {
+    readonly owner: typeof Process.Id.Type;
+    readonly job: string;
+    readonly turn: string;
+    readonly verified: boolean;
+    readonly project: typeof f.project;
+    readonly made: AcceptedEdit;
+  }[] = [];
+  const finds: unknown[] = [];
+  const processes: string[] = [];
+  const Started = Schema.Struct({ id: Process.Id, parent: Schema.Struct({ id: Process.Id }) });
+  /** The script of `AcceptedEdits`: it reads who is inside whom from the saved processes of the caller's transaction. */
+  const accepted = AcceptedEdits.of({
+    find: (tx, asked) => {
+      finds.push(asked);
+      const parents = new Map(
+        processes
+          .flatMap((name) => tx.read("processes/" + name, Revision.make(0)).entries)
+          .filter(({ type }) => type === "starting")
+          .map(({ body }) => Schema.decodeUnknownSync(Started)(body))
+          .map(({ id, parent }) => [id, parent.id]),
+      );
+      const within = (owner: string) => {
+        for (let at: typeof Process.Id.Type | undefined = asked.issuer; at; at = parents.get(at))
+          if (at === owner) return true;
+        return false;
+      };
+      return Result.succeed(
+        Option.fromUndefinedOr(
+          edits.find(
+            ({ owner, job, turn, verified, project, made }) =>
+              verified &&
+              project === asked.project &&
+              job === asked.job &&
+              turn === asked.turn &&
+              within(owner) &&
+              asked.commits.every((id) => made.commits.some(({ commit }) => commit === id)),
+          )?.made,
+        ),
+      );
+    },
+  });
+  const provided = <A, E>(
+    effect: Effect.Effect<A, E, Ledger | BranchHosts | ChangeHosts | AcceptedEdits>,
+  ) =>
     effect.pipe(
       Effect.provideService(Ledger, log),
+      Effect.provideService(AcceptedEdits, accepted),
       Effect.provideService(BranchHosts, {
         ...branches,
         head: (path, name) => reading("head", branches.head(path, name), one),
@@ -313,7 +441,12 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
         ...changes,
         lease: plan.lease ?? "exact",
         commit: (path, id) => reading("commit", changes.commit(path, id), one),
-        trees: (path, base, chain) => reading("trees", changes.trees(path, base, chain), many),
+        edit: (path, before, id) =>
+          Effect.map(reading("edit", changes.edit(path, before, id), one), (view) => ({
+            ...view,
+            check: reading("check", view.check, one),
+            files: reading("files", view.files, one),
+          })),
         patchSet: (change, commit) => reading("patchSet", changes.patchSet(change, commit), many),
         host: {
           ...host,
@@ -345,6 +478,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   const site = Effect.fnUntraced(function* (parent?: Pick<Job, "name" | "id">) {
     const n = ++serial;
     const process = yield* f.start(Process.Name.make("change" + n), undefined, parent);
+    processes.push(process.name);
     return { branch: branch(f.prefix + "/s" + n), name: process.name, id: process.id, process };
   });
   type Site = Effect.Success<ReturnType<typeof site>>;
@@ -361,9 +495,27 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       request: id,
     };
   };
-  /** One call of a fresh binding, as a host that just started makes it. */
+  /** Puts a request in its writer's inbox once, as the project saves it when `issuer` sends it. */
+  const send = (b: Binding, issuer = f.issuer, to = b.id) =>
+    f.runner
+      .transaction((tx) => {
+        const stream = asksOf(InboxLedger.streamOf(b.name));
+        if (Option.isSome(tx.get(stream, b.request))) return;
+        const body = {
+          to: { name: b.name, id: to, computer: f.computer, room: f.room },
+          send: { issuer, local: b.request },
+          senders: [{ _tag: "human", id: "author" }],
+          message: { _tag: "ask" },
+        };
+        Result.getOrThrow(tx.append(stream, b.request, { type: "addressed", body }));
+      })
+      .pipe(Effect.orDie);
+  /** One call of a fresh binding, as a host that just started makes it. A request nobody sent yet is sent by the root. */
   const publish = (b: Binding, ask: unknown) =>
-    Effect.suspend(() => provided(Publications.bind(b).publish(ask)));
+    Effect.andThen(
+      send(b),
+      Effect.suspend(() => provided(Publications.bind(b).publish(ask))),
+    );
   /** Calls again with the same ask, with nothing in the way, until there is an answer. */
   const settle = Effect.fnUntraced(function* (b: Binding, ask: unknown) {
     meet({});
@@ -414,39 +566,6 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       new Map([...seed, ["run.sh", { mode: "100644", text: "again" }]]),
     ],
   };
-  const propose = (commits: readonly NewCommit[], base: CommitId = root.id, extra = {}) => ({
-    _tag: "propose",
-    job: "job" + draw.id,
-    turn: "turn" + ++serial,
-    target: "main",
-    base,
-    title: "title " + draw.word,
-    description: "description",
-    commits,
-    ...extra,
-  });
-  const push = (commits: readonly NewCommit[], change: number, parent: CommitId, extra = {}) => ({
-    _tag: "push",
-    job: "job" + draw.id,
-    turn: "turn" + ++serial,
-    target: "main",
-    change,
-    parent,
-    commits,
-    ...extra,
-  });
-
-  const headOf = (name: Ref.BranchName) =>
-    Effect.map(cell.get, (now) => now.refs.get(Ref.toRef(name)));
-  /** Points a branch with plain Git, as another person would. */
-  const point = (name: Ref.BranchName, to: CommitId | undefined) =>
-    Effect.gen(function* () {
-      const now = yield* cell.get;
-      const refs = new Map(now.refs);
-      if (to === undefined) refs.delete(Ref.toRef(name));
-      else refs.set(Ref.toRef(name), to);
-      yield* cell.set({ ...now, refs });
-    });
   /** A commit someone else made. */
   const foreign = Effect.fnUntraced(function* (
     parents: readonly [CommitId, ...CommitId[]],
@@ -462,6 +581,80 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     const tree = yield* git.editTree(parents[0], changed);
     return (yield* git.writeCommit({ tree, parents, author: seeder, message })).id;
   }, Effect.orDie);
+  /** A commit made with plain Git: each path gets this file with its mode, or none. */
+  const plain = Effect.fnUntraced(function* (
+    parent: CommitId,
+    edit: ReadonlyMap<string, { readonly mode: Mode; readonly content: Uint8Array } | undefined>,
+    message: string,
+  ) {
+    const now = yield* cell.get;
+    const files = new Map(
+      [...now.trees.get(now.commits.get(parent)!.tree)!].map(([path, { mode, blob }]) => [
+        path,
+        { mode, content: now.blobs.get(blob)! },
+      ]),
+    );
+    for (const [path, file] of edit)
+      if (file) files.set(Path.make(path), file);
+      else files.delete(Path.make(path));
+    const made = yield* Git.tree(now, files).pipe(Effect.provide(Digest.layerWebCrypto));
+    yield* cell.set(made.store);
+    return (yield* git.writeCommit({ tree: made.id, parents: [parent], author: seeder, message }))
+      .id;
+  }, Effect.orDie);
+  /** Saves commits the repository holds as one accepted edit. */
+  const accept = Effect.fnUntraced(function* (
+    ids: NonEmptyReadonlyArray<CommitId>,
+    parent: CommitId,
+    of: { readonly job: string; readonly turn: string } & Partial<(typeof edits)[number]>,
+  ) {
+    const commits = yield* Effect.forEach(ids, (id) =>
+      Effect.map(git.readCommit(id), ({ tree }) => ({ commit: id, tree })),
+    ).pipe(Effect.orDie);
+    const made = { edit: EntryId.make("edit" + ++serial), parent, commits };
+    edits.push({ owner: f.issuer, verified: true, project: f.project, made, ...of });
+    return made;
+  });
+  /** Makes the drawn commits in the repository, one on the other. */
+  const make = Effect.fnUntraced(function* (commits: readonly NewCommit[], base: CommitId) {
+    const ids: CommitId[] = [];
+    for (const { edit, message } of commits)
+      ids.push(yield* foreign([ids.at(-1) ?? base], edit, message));
+    return ids;
+  });
+  /** A request that names these commits, once they are made and saved as its job's accepted edit. */
+  const asking = Effect.fnUntraced(function* <A extends object>(
+    commits: readonly NewCommit[],
+    base: CommitId,
+    fields: A,
+    extra: object,
+  ) {
+    const from = { job: "job" + draw.id, turn: "turn" + ++serial, ...extra };
+    const ids = yield* make(commits, base);
+    if (isReadonlyArrayNonEmpty(ids)) yield* accept(ids, base, { job: from.job, turn: from.turn });
+    return { ...fields, ...from, target: "main", commits: ids, ...extra };
+  });
+  const propose = (commits: readonly NewCommit[], base: CommitId = root.id, extra = {}) =>
+    asking(
+      commits,
+      base,
+      { _tag: "propose", base, title: "title " + draw.word, description: "description" },
+      extra,
+    );
+  const push = (commits: readonly NewCommit[], change: number, parent: CommitId, extra = {}) =>
+    asking(commits, parent, { _tag: "push", change, parent }, extra);
+
+  const headOf = (name: Ref.BranchName) =>
+    Effect.map(cell.get, (now) => now.refs.get(Ref.toRef(name)));
+  /** Points a branch with plain Git, as another person would. */
+  const point = (name: Ref.BranchName, to: CommitId | undefined) =>
+    Effect.gen(function* () {
+      const now = yield* cell.get;
+      const refs = new Map(now.refs);
+      if (to === undefined) refs.delete(Ref.toRef(name));
+      else refs.set(Ref.toRef(name), to);
+      yield* cell.set({ ...now, refs });
+    });
   /** The commits from `base` to the branch's head, oldest first, each with its files. */
   const history = Effect.fnUntraced(function* (name: Ref.BranchName, base: CommitId) {
     const now = yield* cell.get;
@@ -576,17 +769,27 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     settle,
     chain,
     back,
+    plain,
+    accept,
+    make,
+    send,
     propose,
     push,
+    /** What `AcceptedEdits` was asked, in order. */
+    finds,
+    /** Every accepted commit a publish asked Git for, in order. */
+    looked,
     headOf,
     point,
     foreign,
+    commitOf: (id: CommitId) => Effect.orDie(git.readCommit(id)),
     history,
     holds,
     movesOf,
     changesOf,
     idOf,
     rowsOf,
+    streams: Stream.runCollect(f.runner.streams("")).pipe(Effect.orDie),
     owned,
     setOf,
     seed,

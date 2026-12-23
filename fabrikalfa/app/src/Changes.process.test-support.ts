@@ -10,7 +10,16 @@ import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { Context, Duration, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { changeHost, gitSettings, pack, prepare, propose } from "./Changes.test-support.ts";
+import {
+  asker,
+  changeHost,
+  commits,
+  Edits,
+  gitSettings,
+  pack,
+  prepare,
+  propose,
+} from "./Changes.test-support.ts";
 import { database, Target } from "./CI.test-support.ts";
 
 /** Each mode that is killed, and the host write it is killed after. */
@@ -29,9 +38,13 @@ const run = Effect.fnUntraced(function* (mode: string, root: string, base: Commi
     yield* Layer.build(Git.layer({ path: file("repo.git"), settings: gitSettings })),
     Repository,
   );
-  const host = yield* changeHost(git, fromNodeSqlite(yield* database(file("host.db"))), {
+  // The first process makes the accepted edit. The later ones read what it saved, as they would from the project's rows.
+  const known = existsSync(file("edits"))
+    ? Schema.decodeUnknownSync(Edits)(readFileSync(file("edits"), "utf8"))
+    : [];
+  const meets = {
     read: Effect.void,
-    write: (what, effect) =>
+    write: <A, E, R>(what: "commit" | "open", effect: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
         const send = `${what} ${sends().split(what).length}`;
         appendFileSync(file("sends"), send + "\n");
@@ -42,7 +55,9 @@ const run = Effect.fnUntraced(function* (mode: string, root: string, base: Commi
         }
         return answer;
       }),
-  });
+  };
+  const db = fromNodeSqlite(yield* database(file("host.db")));
+  const host = yield* changeHost(git, db, meets, known);
   const first = !existsSync(file("project.db"));
   const installed = yield* prepare(
     file("project.db"),
@@ -54,7 +69,9 @@ const run = Effect.fnUntraced(function* (mode: string, root: string, base: Commi
   const app = yield* installed.open("caller");
   if (first) {
     const { to, target } = yield* app.start("one", branch);
-    const answer = yield* app.submit(to, "d1", propose(base));
+    const ids = yield* host.edits.accept(asker, base, commits);
+    writeFileSync(file("edits"), Schema.encodeSync(Edits)(host.edits.all()));
+    const answer = yield* app.submit(to, "d1", propose(base, ids));
     if (answer._tag !== "accepted") return yield* Effect.die(answer);
     writeFileSync(file("target"), Schema.encodeSync(saved)(target));
   }
