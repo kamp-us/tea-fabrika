@@ -1713,53 +1713,61 @@ it.effect.prop(
   { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 3, full: 6 }) } },
 );
 
+/** A bare Git repository with one commit on main, and the project's own processes on it. */
+const processes = Effect.gen(function* () {
+  const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const git = (...args: string[]) =>
+    execFileSync("git", ["--git-dir", root + "/repo.git", ...args], {
+      encoding: "utf8",
+      input: "",
+    }).trim();
+  git("init", "--quiet", "--bare");
+  const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+  const tree = git("hash-object", "-w", "-t", "tree", "--stdin");
+  const base = git(...identity, "commit-tree", tree, "-m", "seed");
+  git("update-ref", "refs/heads/main", base);
+  // Node's own handle signals this one child and nothing else: no pid read back, and no process group.
+  const start = (mode: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const child = spawn(
+          process.execPath,
+          [import.meta.dirname + "/Changes.process.test-support.ts", mode, root, base],
+          { stdio: ["ignore", "inherit", "inherit"] },
+        );
+        const ended = new Promise<string>((resolve) => {
+          child.once("exit", (code, signal) => resolve(signal ?? String(code)));
+        });
+        const running = () => child.exitCode === null && child.signalCode === null;
+        return { child, ended, running };
+      }),
+      ({ child, ended, running }) =>
+        Effect.promise(async () => {
+          if (running()) child.kill("SIGKILL");
+          await ended;
+        }),
+    );
+  /** Runs one until it did its part, then kills it. */
+  const killed = Effect.fnUntraced(function* (mode: string) {
+    const { child, ended, running } = yield* start(mode);
+    yield* Effect.promise(async () => {
+      while (![`landed-${mode}`, "target"].every((key) => existsSync(root + "/" + key))) {
+        if (!running()) throw new Error(mode + " ended by itself");
+        await setTimeout(10);
+      }
+    });
+    expect(child.kill("SIGKILL")).toBe(true);
+    expect(yield* Effect.promise(() => ended)).toBe("SIGKILL");
+  });
+  return { root, git, base, start, killed };
+});
+
 it.live(
   "A3 scenario: killed after the branch, after a later commit and after the open, a publish still makes one change with one patch set",
   () =>
     Effect.gen(function* () {
-      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      const git = (...args: string[]) =>
-        execFileSync("git", ["--git-dir", root + "/repo.git", ...args], {
-          encoding: "utf8",
-          input: "",
-        }).trim();
-      git("init", "--quiet", "--bare");
-      const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
-      const tree = git("hash-object", "-w", "-t", "tree", "--stdin");
-      const base = git(...identity, "commit-tree", tree, "-m", "seed");
-      git("update-ref", "refs/heads/main", base);
-      // Node's own handle signals this one child and nothing else: no pid read back, and no process group.
-      const start = (mode: string) =>
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            const child = spawn(
-              process.execPath,
-              [import.meta.dirname + "/Changes.process.test-support.ts", mode, root, base],
-              { stdio: ["ignore", "inherit", "inherit"] },
-            );
-            const ended = new Promise<string>((resolve) => {
-              child.once("exit", (code, signal) => resolve(signal ?? String(code)));
-            });
-            const running = () => child.exitCode === null && child.signalCode === null;
-            return { child, ended, running };
-          }),
-          ({ child, ended, running }) =>
-            Effect.promise(async () => {
-              if (running()) child.kill("SIGKILL");
-              await ended;
-            }),
-        );
-      for (const mode of Object.keys(kills)) {
-        const { child, ended, running } = yield* start(mode);
-        yield* Effect.promise(async () => {
-          while (![`landed-${mode}`, "target"].every((key) => existsSync(root + "/" + key))) {
-            if (!running()) throw new Error(mode + " ended by itself");
-            await setTimeout(10);
-          }
-        });
-        expect(child.kill("SIGKILL")).toBe(true);
-        expect(yield* Effect.promise(() => ended)).toBe("SIGKILL");
-      }
+      const { root, git, base, start, killed } = yield* processes;
+      for (const mode of Object.keys(kills)) yield* killed(mode);
       const last = yield* start("finish");
       expect(yield* Effect.promise(() => last.ended)).toBe("0");
 
@@ -1792,6 +1800,37 @@ it.live(
           },
         ],
       });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// O8. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: start each watch from the newest set and not from the saved place; tell a set
+// again after a restart.
+it.live(
+  "O8 scenario: a plain `git push` while the project is down is told once after it starts, and still once when it is killed right after that",
+  () =>
+    Effect.gen(function* () {
+      const { root, git, start, killed } = yield* processes;
+      yield* killed("opened");
+      const ours = git("rev-parse", "refs/heads/" + branch);
+      const run = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", input: "" });
+      run("clone", "--quiet", "--branch", branch, root + "/repo.git", root + "/work");
+      const work = (...args: string[]) => run("-C", root + "/work", ...args).trim();
+      const identity = ["-c", "user.name=PRIVATE", "-c", "user.email=person@example.invalid"];
+      work(...identity, "commit", "--quiet", "--allow-empty", "-m", "by hand");
+      work("push", "--quiet", "origin", branch);
+      const theirs = work("rev-parse", "HEAD");
+      expect(git("rev-parse", "refs/heads/" + branch)).toBe(theirs);
+      yield* killed("told");
+      const last = yield* start("after");
+      expect(yield* Effect.promise(() => last.ended)).toBe("0");
+      const { events } = Schema.decodeUnknownSync(Seen)(readFileSync(root + "/seen", "utf8"));
+      const pushed = { repository, change: 1 };
+      expect(events).toEqual(
+        [
+          { ...pushed, patchSet: 1, commit: ours, asker: { ...asker, request: "d1" }, account },
+          { ...pushed, patchSet: 2, commit: theirs, asker: null, account: null },
+        ].map((data) => ({ _tag: "event", name: "pushed", data })),
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
