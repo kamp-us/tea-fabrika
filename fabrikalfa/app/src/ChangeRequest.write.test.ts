@@ -197,7 +197,7 @@ const noPrivateText = (run: World.Run, draw: Example, tokens = 1) => {
 };
 
 it.effect.prop(
-  "P4: signed pull writes demand an exact current single-repository token and revoke it",
+  "P4: signed pull writes use an exact current single-repository token and revoke it",
   drawn,
   (data) =>
     Effect.gen(function* () {
@@ -257,27 +257,38 @@ it.effect.prop(
           given: { repository: repo, repositoryId: 1, actions, gives: actions },
         });
       }
-      const rejects = [
-        { repositories: [repositoryAnswer(`${repo}-other`)] },
-        { repositories: [repositoryAnswer(repo.toUpperCase())] },
-        { repositories: [repo, `${repo}-other`].map(repositoryAnswer) },
-        { repository_selection: "all", repositories: [repositoryAnswer(repo)] },
-        { single_file: "README.md" },
-        { expires_at: "1969-01-01T00:00:00Z" },
-        { permissions: { metadata: "read" } },
-        { permissions: { ...withMetadata, pull_requests: "admin" } },
-        { permissions: { ...withMetadata, metadata: "write" } },
-        { permissions: { ...withMetadata, contents: "read" } },
-        { permissions: { ...withMetadata, issues: "write" } },
-        { permissions: { ...withMetadata, not_a_github_permission: "read" } },
-      ];
-      for (const input of [draw.open, draw.close]) {
+    }),
+  runs,
+);
+
+for (const write of ["open", "close"] as const) {
+  it.effect.prop(
+    `P4: a signed pull ${write} demands an exact current single-repository token, and revokes any other`,
+    drawn,
+    (data) =>
+      Effect.gen(function* () {
+        const draw = example(data);
+        const repo = draw.on.repository;
+        const rejects = [
+          { repositories: [repositoryAnswer(`${repo}-other`)] },
+          { repositories: [repositoryAnswer(repo.toUpperCase())] },
+          { repositories: [repo, `${repo}-other`].map(repositoryAnswer) },
+          { repository_selection: "all", repositories: [repositoryAnswer(repo)] },
+          { single_file: "README.md" },
+          { expires_at: "1969-01-01T00:00:00Z" },
+          { permissions: { metadata: "read" } },
+          { permissions: { ...withMetadata, pull_requests: "admin" } },
+          { permissions: { ...withMetadata, metadata: "write" } },
+          { permissions: { ...withMetadata, contents: "read" } },
+          { permissions: { ...withMetadata, issues: "write" } },
+          { permissions: { ...withMetadata, not_a_github_permission: "read" } },
+        ];
         const refused = [
           { status: 200, fields: {} },
           ...rejects.map((fields) => ({ status: 201, fields })),
         ];
         for (const { status, fields } of refused) {
-          const run = yield* World.send(world(draw, [], fields, status), signed(draw, input));
+          const run = yield* World.send(world(draw, [], fields, status), signed(draw, draw[write]));
           expect(run.status, JSON.stringify({ status, fields })).toBe(502);
           expectScope(run, draw);
           expect(hostRoutes(run)).toEqual([REVOKE_ROUTE]);
@@ -289,10 +300,10 @@ it.effect.prop(
           expect(JSON.parse(run.body)).toEqual({ records: entries(run).map(({ body }) => body) });
           noPrivateText(run, draw);
         }
-      }
-    }),
-  runs,
-);
+      }),
+    runs,
+  );
+}
 
 /** The records a write keeps after the grant's: its start and its result, and for an applied close, the note's start and result. */
 const writesOf = (tag: string, closed: boolean) =>

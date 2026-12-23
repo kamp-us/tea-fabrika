@@ -310,7 +310,8 @@ _Avoid_: admission (the check behind every write), approval, grant
 
 **Payer**:
 The human whose computer runs a paid turn and whose account pays for it. Only the payer's own computer asks for that
-turn's **paid start** and reports its cost.
+turn's **paid start** and reports its cost. For an agent summoned on the project's computer, the project's computer asks,
+and the payer is still the agent's owner.
 _Avoid_: owner, starter, asker
 
 **Turn cost**:
@@ -330,8 +331,8 @@ How long a step asks a service that is not reachable again before the step is re
 _Avoid_: timeout, recovery deadline (that one is the job's, and is saved)
 
 **Approval page**:
-The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
-works once, for one person.
+The page where a person reads one request, such as a passkey check or a **manual restart**, and answers it with a passkey.
+The project computer serves it, and a link to it works once, for one person.
 _Avoid_: consent screen, login page
 
 **Request code**:

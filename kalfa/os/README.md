@@ -67,12 +67,13 @@ These settings go in `~/.kalfa/kalfa.toml` or the environment, on the project co
 
 On a laptop, each command runs alone while `kalfa up` is stopped, and without `kalfa` as a line in the running `kalfa up`:
 
-| Command               | What it does                                                                                                    |
-| --------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `kalfa trust`         | Lets this Mac trust the page. It asks first, and only `yes` goes on. It works while the project is away.        |
-| `kalfa trust stop`    | Takes that trust out again, and says what is left if your Mac refuses.                                          |
-| `kalfa passkey`       | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
-| `kalfa passkey check` | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+| Command                         | What it does                                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `kalfa trust`                   | Lets this Mac trust the page. It asks first, and only `yes` goes on. It works while the project is away.        |
+| `kalfa trust stop`              | Takes that trust out again, and says what is left if your Mac refuses.                                          |
+| `kalfa passkey`                 | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
+| `kalfa passkey check`           | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+| `kalfa program restart @<name>` | Asks you to approve one more attempt for a service that ran out of restarts. `@root` is the project itself.     |
 
 Your Mac can show its password window only to a person who sits at it, so over SSH `trust` changes nothing. Kalfa trusts for your own account, whatever `$HOME` says.
 
@@ -82,7 +83,7 @@ If the project says it is too old for passkeys, update the project computer firs
 
 ## Use the running terminals
 
-Type one line at a time on the named computer. Each line but `trust`, `trust stop`, `passkey` and `passkey check` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
+Type one line at a time on the named computer. Each line but `trust`, `trust stop`, `passkey`, `passkey check` and `program restart` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
 | Computer         | Input                                          | Expected result                                                                                                                           |
 | ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -126,6 +127,15 @@ A post is one line, so pasted lines become one. Ctrl-C clears the line. Ctrl-D c
 Page Up, then `e`, saves the history to a file. A bare file name lands in the folder you opened the prompt from. `~/` and full paths work too. Only your account can read the file, and it never replaces one that is there.
 
 The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone.
+
+## Bring a stopped service back
+
+A service of the start file that keeps failing uses up its own restarts. `ps` then shows it as `exhausted` with what to do next, and it takes no messages.
+
+- **With an approval page,** any member can give it one more attempt. Type `@<name> restart` in a room, or `kalfa program restart @<name>` in a terminal, and approve on the page. The attempt runs the work that failed first. If that fails again, it needs a new approval.
+- **Without a page,** stop it with `stop @<name>` and then `stop @<name> --yes` in a room. The old name in the start file stays stopped, so give its line a new name, such as `summon tracker as tracker2`, and open the project again.
+
+A room that keeps failing comes back by itself, after the waits in the project computer's `project.recover-after`: 10 seconds, then 5 minutes twice by default. The count starts again once the room gets something done, or when the project runs another build.
 
 ## Restart and revoke
 

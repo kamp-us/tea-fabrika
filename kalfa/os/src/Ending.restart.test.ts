@@ -67,7 +67,12 @@ const world = Effect.fnUntraced(function* (
   const raw = Context.make(Ledger, source);
   const { sendDoor } = yield* f.bind([f.guest]);
   const open = Effect.gen(function* () {
-    const rooms = roomHost({ computer: home, programs, versions: c.versions }, runner, f.root, raw);
+    const rooms = roomHost(
+      { build: undefined, computer: home, programs, versions: c.versions },
+      runner,
+      f.root,
+      raw,
+    );
     const p = commands(runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
     const registry = yield* rooms
       .recover(p.sendFrom, p.scripts)
