@@ -27,7 +27,7 @@ const hosts: TurnHosts = {
 const Mail = Schema.Struct({ _tag: Schema.String, data: Schema.JsonObject });
 const closes = Arbitrary.schema(Schema.Literals(["everywhere", "nowhere"]));
 
-// Plants: give the installer no `mentions`; leave the states out of what a laptop reads; look the turn up in memory.
+// Plants: give the installer no `mentions`; leave the states out of what a prompt reads.
 it.live.prop(
   "Q1 a project that is closed after any step of a mention goes on to one answer, and its writer reads each state",
   { ...draws, closes },

@@ -334,7 +334,7 @@ it.effect.prop(
 );
 
 const heldLine = "@scout is waiting. This room's budget for it is used up.";
-// Plants: count a missing cost as $0; let the asker pay; one budget for each session; start at $0.
+// Plants: count a missing cost as $0; let the asker pay; one budget for each asker; start at $0.
 it.effect.prop(
   "Q7 the one who summoned pays from one budget for the room, and $0, a spent budget and ten missing costs each hold the next turn",
   inputs,
@@ -439,7 +439,13 @@ const failures: readonly (readonly [string, Step, string])[] = [
       }),
     cutLine,
   ],
+  [
+    "stopped before it was posted",
+    (f, { mine }) => Effect.andThen(f.end(mine), f.scout.exit),
+    cutLine,
+  ],
 ];
+// Plants: call an answer that was not posted answered; wait for an agent that was stopped.
 it.effect.prop(
   "Q8 a turn that brings no answer says whether it may have cost money, and one that can never start says it did not",
   inputs,
@@ -735,6 +741,7 @@ it.effect.prop(
   slow,
 );
 
+// Plant: take anybody's post of that id for the answer.
 it.effect.prop(
   "Q10 a person who took the id of an answer for a post of their own did not answer, and the agent does not overwrite it",
   inputs,
