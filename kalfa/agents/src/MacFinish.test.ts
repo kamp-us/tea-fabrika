@@ -6,6 +6,7 @@ import type { Ledger } from "@kalfa/ledger";
 import { Deferred, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
+import { newer } from "./Containers.test-support.ts";
 import type { NoSession, SessionId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { fixture, removals, said } from "./Mac.test-support.ts";
@@ -659,6 +660,92 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "session home S7 a home that is not where the container service looks stays on the list, and goes once it is there again",
+  {
+    ...inputs,
+    way: Schema.Literals(["a cut removal", "a home without files"]),
+    tries: Schema.Literals([1, 2, 3]),
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const { name } = f.job.home;
+      if (draw.way === "a cut removal") {
+        const old = yield* f.life("before remove");
+        yield* ended(f);
+        yield* finishing(f, f.origin, old.host);
+        yield* reach("the end of the process", old.gone);
+      } else {
+        f.parts.fill = () => refused("failed");
+        yield* f.send();
+        yield* reach("a refusal", () => f.refusals.length > 0);
+        yield* stop(f);
+      }
+      const { length } = f.errors;
+      f.box.move(true);
+      const there = yield* f.life();
+      yield* rest;
+      const stays = Effect.fnUntraced(function* () {
+        expect(yield* there.host.kept).toEqual([f.origin]);
+        expect(yield* saved(f, "removed")).toEqual([]);
+        expect(gone(f)).toBe(false);
+      });
+      yield* stays();
+      // The new process went on with the cut removal by itself, and its private log says why that did not end.
+      expect(f.errors.slice(length).flatMap((cause) => cause.reasons)).toMatchObject(
+        draw.way === "a cut removal" ? [{ _tag: "Fail", error: { reason: "image" } }] : [],
+      );
+      for (let nth = 1; nth <= draw.tries; nth++) {
+        expect(yield* finish(f, f.origin, there.host), "try " + nth).toEqual(kept("image"));
+        yield* stays();
+      }
+      there.end();
+      f.box.move(false);
+      const back = yield* f.life();
+      yield* rest;
+      expect(gone(f)).toBe(true);
+      expect(yield* back.host.kept).toEqual([]);
+      expect(yield* saved(f, "removed")).toHaveLength(1);
+      const removals = f.box.count("remove");
+      expect(yield* finish(f, f.origin, back.host)).toEqual(removed);
+      expect(f.box.count("remove")).toBe(removals);
+      expect(f.box.made).toEqual([name]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 8 } },
+);
+
+for (const at of [undefined, "before remove", "after remove"] as const)
+  it.effect.prop(
+    "session home S7 a home made with an older image is removed once, also when the old image is gone: " +
+      (at ? "cut " + at : "not finished before"),
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const old = yield* f.life(at);
+        yield* ended(f);
+        if (at) {
+          yield* finishing(f, f.origin, old.host);
+          yield* reach("the end of the process", old.gone);
+        } else old.end();
+        const removals = f.box.count("remove");
+        f.box.rebuild(newer);
+        f.parts.image = newer;
+        const now = yield* f.life();
+        yield* rest;
+        if (at) expect(yield* now.host.kept).toEqual([]);
+        expect(yield* finish(f, f.origin, now.host)).toEqual(removed);
+        expect(gone(f)).toBe(true);
+        expect(yield* now.host.kept).toEqual([]);
+        expect(yield* finish(f, f.origin, now.host)).toEqual(removed);
+        expect(f.box.count("remove")).toBe(removals + 1);
+        expect(yield* saved(f, "removed")).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    few,
+  );
+
+it.effect.prop(
   "session home S7 another caller, and a job that has no home, finish nothing",
   inputs,
   (draw) =>
@@ -763,5 +850,7 @@ it("vector: session home S7 a person reads why a home stays", () => {
     unread,
     open: "Kept on this computer: its session is still open.",
     ...Object.fromEntries(Refused.fields.reason.literals.map((reason) => [reason, unread])),
+    image:
+      "Kept on this computer: the approved agent image is not in the container service, which may run over another data folder.",
   });
 });
