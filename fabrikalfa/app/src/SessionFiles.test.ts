@@ -183,6 +183,47 @@ it.effect.prop(
   depth,
 );
 
+it.effect.prop(
+  "Q5 a mention's session is saved with no commit, together with whose prompt it is, and neither is ever another session's",
+  { again: Schema.Boolean, taken: Schema.Literals(["nothing", "the prompt", "the session"]) },
+  ({ again, taken }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const files = w.at();
+        const [one, two] = [id(61), id(62)];
+        const mention = (reference: string, of: Origin) =>
+          files.mentioned(reference, of).pipe(w.provide);
+        const { start, work } = origin;
+        const next = elsewhere["another person's"]!;
+        // Its folder was filled with a commit, or its name was given to somebody else's prompt.
+        if (taken === "the session") yield* w.ask(origin, w.commits[0]);
+        if (taken === "the prompt") yield* mention(one, next);
+        const before = yield* w.rowsOf();
+        if (taken !== "nothing") {
+          expect(yield* reason(mention(one, origin))).toBe("denied");
+          return expect(yield* w.rowsOf()).toEqual(before);
+        }
+        yield* mention(one, origin);
+        if (again) yield* mention(one, origin);
+        yield* mention(two, origin);
+        const session = { _tag: "bare-session", job: start, start, work };
+        const prompt = (reference: string) => ({ _tag: "prompt", reference, ...origin });
+        expect((yield* w.rowsOf()).map(({ body }) => body)).toEqual([
+          session,
+          prompt(one),
+          prompt(two),
+        ]);
+        expect(yield* files.of(origin).pipe(w.provide)).toEqual(Option.some(session));
+        expect(yield* files.briefOf(origin).pipe(w.provide)).toEqual(Option.none());
+        expect(yield* files.of(next).pipe(w.provide)).toEqual(Option.none());
+        // A job never works in the folder of a talk.
+        expect(yield* reason(w.ask(origin, w.commits[0]))).toBe("denied");
+      }),
+    ),
+  { arbitrary: { runs: runsFor({ fast: 8, full: 20 }) } },
+);
+
 it.effect("F2 two at once for one session with two commits: one is asked, the other refused", () =>
   Effect.scoped(
     Effect.gen(function* () {

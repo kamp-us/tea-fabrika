@@ -6,9 +6,11 @@ import * as Agent from "@kalfa/agents/program";
 import { AgentId, AgentName, HumanId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
+import { TurnRefused } from "@kalfa/os";
 import { listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Effect, Exit, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Fiber, Option, Result, Schema } from "effect";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { SocketServer } from "effect/socket";
 
@@ -54,14 +56,22 @@ for (const open of [false, true])
   it.effect.prop(
     (open ? "H5 once the project is open" : "H2 while the project opens") +
       ", a turn waits for the agents process however long that is away, and gets there once, by itself",
-    { call: every.call },
-    ({ call }) =>
+    // A mention and its answer have calls of their own.
+    { call: every.call, given: every.issue, said: every.reply },
+    ({ call, given, said }) =>
       Effect.gen(function* () {
-        const w = yield* world();
+        const operation = call.input as Parameters<typeof w.turns.call>[0];
+        const { reference } = operation;
+        const { origin } = given.input as { readonly origin: Agent.Origin };
+        const text = "You were mentioned.";
+        const w = yield* world({
+          mentions: {
+            ask: () => Effect.succeed({ origin, text }),
+            answer: () => Effect.void,
+          },
+        });
         if (open) yield* w.open();
-        const turn = yield* Effect.forkChild(
-          w.turns.call(call.input as Parameters<typeof w.turns.call>[0]),
-        );
+        const turn = yield* Effect.forkChild(w.turns.call(operation));
         // Fixed: longer than the waits before all restarts of the installed agent program, 71 seconds, with all their tries.
         yield* pass(90);
         expect(turn.pollUnsafe()).toBeUndefined();
@@ -76,6 +86,12 @@ for (const open of [false, true])
               }),
             retire: never,
             issue: never,
+            mention: (one) => Effect.sync(() => void asked.push(one)),
+            reply: (one) =>
+              Effect.sync(() => {
+                asked.push(one);
+                return said.answer as Agent.Answer;
+              }),
             resume: never,
           },
           () => Effect.void,
@@ -85,7 +101,9 @@ for (const open of [false, true])
         for (let left = 200; left > 0 && !turn.pollUnsafe(); left--) yield* pass(1);
         expect(turn.pollUnsafe()).toEqual(Exit.succeed(true));
         yield* pass(5);
-        expect(asked).toEqual([call.input]);
+        const own = { mention: { reference, origin, text }, reply: { reference } };
+        const { _tag } = operation;
+        expect(asked).toEqual([_tag === "mention" || _tag === "reply" ? own[_tag] : operation]);
       }).pipe(Effect.scoped, Effect.provide(layer)),
     few,
   );
@@ -103,7 +121,14 @@ it.effect.prop(
       const never = () => Effect.die("not asked");
       const answer = given.answer as { readonly reference: string };
       yield* serveAgents(
-        { call: never, retire: never, issue: () => Effect.succeed(answer), resume: never },
+        {
+          call: never,
+          retire: never,
+          issue: () => Effect.succeed(answer),
+          mention: never,
+          reply: never,
+          resume: never,
+        },
         () => Effect.void,
       ).pipe(
         Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
@@ -132,6 +157,8 @@ it.effect.prop(
           call: never,
           retire: (one) => Effect.sync(() => void heard.push(one)),
           issue: never,
+          mention: never,
+          reply: never,
           resume: never,
         },
         () => Effect.void,
@@ -197,4 +224,171 @@ it.live.prop(
       else expect(Result.isFailure(sent) && sent.failure._tag).toBe("AgentsUnavailable");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   { arbitrary: { runs: 12 } },
+);
+
+type Call = Parameters<Agent.Turns["Service"]["call"]>[0];
+const Mentioned = Schema.Struct({ ...Agent.Mention.fields, _tag: Schema.Literal("mention") });
+const mentioned = Arbitrary.schema(Mentioned);
+const refusals = Schema.Literals(["invalid", "denied", "changed", "ended"]);
+/** The step's two calls for a mention of this prompt's own session. */
+const stepOf = (drawn: { readonly input: unknown }, mention: typeof Mentioned.Type) => {
+  const { origin } = drawn.input as { readonly origin: Agent.Origin };
+  const reference = SecureRandom.uuidV4Unsafe();
+  const by = { agent: origin.work.agent, delivery: reference, reference };
+  return {
+    origin,
+    reference,
+    asks: { ...mention, ...by } as Call,
+    replies: { _tag: "reply", ...by } as Call,
+  };
+};
+const never = () => Effect.die("not asked");
+
+it.effect.prop(
+  "H8 a mention's turn is asked for before the project is open: its session and whose prompt it is are saved before the agents process hears of it, trouble that passes is asked again, and a no is final",
+  {
+    given: every.issue,
+    mention: mentioned,
+    text: Schema.NonEmptyString,
+    trouble: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
+    refused: Schema.NullOr(refusals),
+  },
+  ({ given, mention, text, trouble, refused }) =>
+    Effect.gen(function* () {
+      const { origin, reference, asks } = stepOf(given, mention);
+      const { _tag, ...said } = asks;
+      const heard: unknown[] = [];
+      let left = trouble;
+      const w = yield* world({
+        mentions: {
+          ask: (one) =>
+            Effect.suspend(() => {
+              expect(one).toEqual(said);
+              if (left-- > 0) return Effect.fail(new TurnRefused({ reason: "unavailable" }));
+              return refused
+                ? Effect.fail(new TurnRefused({ reason: refused }))
+                : Effect.succeed({ origin, text });
+            }),
+        },
+      });
+      yield* serveAgents(
+        {
+          call: never,
+          retire: never,
+          issue: never,
+          mention: (one) =>
+            Effect.gen(function* () {
+              const session = yield* w.on(w.files.of(origin));
+              const prompt = yield* w.on(w.files.prompted(reference));
+              heard.push([one, Option.getOrNull(session), Option.getOrNull(prompt)]);
+              // The first answer is lost, so the same one comes again.
+              return heard.length === 1 ? yield* Effect.fail("lost") : undefined;
+            }).pipe(Effect.provide(Digest.layerWebCrypto)),
+          reply: never,
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      const step = yield* Effect.forkChild(w.turns.call(asks));
+      for (let i = 200; i > 0 && !step.pollUnsafe(); i--) yield* pass(1);
+      expect(step.pollUnsafe()).toEqual(Exit.succeed(refused === null));
+      expect(left).toBe(-1);
+      const { start, work } = origin;
+      const row = [
+        { reference, origin, text },
+        { _tag: "bare-session", job: start, start, work },
+        { _tag: "prompt", reference, ...origin },
+      ];
+      expect(heard).toEqual(refused ? [] : [row, row]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  { arbitrary: { runs: 8 } },
+);
+
+it.effect.prop(
+  "H9 what the agent said last goes from the agents process to the project's rows, and a no of either is final",
+  {
+    given: every.issue,
+    mention: mentioned,
+    answer: Arbitrary.schema(Agent.Answer),
+    no: Schema.Literals(["nobody", "the agents process", "the project"]),
+    refused: refusals,
+  },
+  ({ given, mention, answer, no, refused }) =>
+    Effect.gen(function* () {
+      const { reference, replies } = stepOf(given, mention);
+      const saved: unknown[] = [];
+      let trouble = 1;
+      const w = yield* world({
+        mentions: {
+          answer: (...one) =>
+            Effect.suspend(() => {
+              if (trouble-- > 0) return Effect.fail(new TurnRefused({ reason: "unavailable" }));
+              if (no === "the project") return Effect.fail(new TurnRefused({ reason: refused }));
+              saved.push(one);
+              return Effect.void;
+            }),
+        },
+      });
+      yield* serveAgents(
+        {
+          call: never,
+          retire: never,
+          issue: never,
+          mention: never,
+          reply: (one) => {
+            expect(one).toEqual({ reference });
+            return no === "the agents process"
+              ? Effect.fail(new NoSession())
+              : Effect.succeed(answer);
+          },
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      const step = yield* Effect.forkChild(w.turns.call(replies));
+      for (let i = 200; i > 0 && !step.pollUnsafe(); i--) yield* pass(1);
+      expect(step.pollUnsafe()).toEqual(Exit.succeed(no === "nobody"));
+      expect(saved).toEqual(no === "nobody" ? [[reference, answer]] : []);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  { arbitrary: { runs: 8 } },
+);
+
+it.live.prop(
+  "H10 the words of a post come once the project is open. A refusal is a no, and trouble in the rows is asked again",
+  {
+    ask: every.words,
+    refused: Schema.NullOr(TurnRefused.fields.reason),
+  },
+  ({ ask, refused }) =>
+    Effect.gen(function* () {
+      const asked: unknown[] = [];
+      const w = yield* world({
+        mentions: {
+          words: (one) =>
+            Effect.suspend(() => {
+              asked.push(one);
+              return refused
+                ? Effect.fail(new TurnRefused({ reason: refused }))
+                : Effect.succeed(ask.answer as string);
+            }),
+        },
+      });
+      const words = yield* Effect.forkChild(
+        Effect.result(w.ask.words(ask.input as Parameters<typeof w.ask.words>[0])),
+      );
+      yield* Effect.sleep("300 millis");
+      expect(asked).toEqual([]);
+      yield* w.open();
+      const got = yield* Fiber.join(words);
+      expect(asked).toEqual([ask.input]);
+      if (!refused) return expect(got).toEqual(Result.succeed(ask.answer));
+      expect(Result.isFailure(got) && got.failure._tag).toBe(
+        refused === "unavailable" ? "AgentsUnavailable" : "NoSession",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  { arbitrary: { runs: 8 } },
 );

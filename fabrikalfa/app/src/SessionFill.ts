@@ -17,7 +17,8 @@ const identity = new TextEncoder().encode("[user]\n\tname = kalfa\n\temail = kal
 const small = { bytes: 1000, time: Duration.seconds(10) };
 
 /**
- * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. Each step can
+ * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. A session that
+ * only answers mentions gets an empty one. Each step can
  * run again on what a stopped one left. A fault of our own side is a defect, so the turn waits and its asker is not told.
  */
 export const filling = Effect.fnUntraced(function* <O, R>(
@@ -32,6 +33,8 @@ export const filling = Effect.fnUntraced(function* <O, R>(
     Effect.gen(function* () {
       const session = yield* files.of(origin).pipe(Effect.orDie, Effect.provideContext(context));
       if (Option.isNone(session)) return yield* new NoSession();
+      if (session.value._tag === "bare-session")
+        return yield* Effect.asVoid(read(["/bin/mkdir", "-p", folder], small));
       const { commit } = session.value;
       const seed = yield* Worktree.seed(ours.read, { store: ours.store, commit, limit }).pipe(
         Effect.orDie,

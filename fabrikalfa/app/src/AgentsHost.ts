@@ -9,14 +9,14 @@ import * as Agent from "@kalfa/agents/program";
 import { Membership, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
-import { AgentRooms, PaidTurns } from "@kalfa/os";
+import { AgentRooms, PaidTurns, type TurnRefused } from "@kalfa/os";
 import type { ListedHost } from "@kalfa/os/command";
 import { OpenFailed } from "@kalfa/os/node";
 import { dial, listen } from "@kalfa/os/socket";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
-  type Cause,
+  Cause,
   Context,
   Effect,
   Fiber,
@@ -34,6 +34,7 @@ import { sockets } from "./AgentsCalls.ts";
 import { askAgents, serveProject } from "./AgentsSocket.ts";
 import { agentTurns } from "./AgentTurns.ts";
 import type { sessionFiles } from "./SessionFiles.ts";
+import type { TicketFailure } from "./TicketHistory.ts";
 
 const later = (what: string) =>
   new AgentsUnavailable({ reason: new Unreachable({ cause: Redacted.make(what) }) });
@@ -52,7 +53,10 @@ export const agentsHost = Effect.fnUntraced(function* (
     failure,
     other,
   }: {
-    readonly files: Pick<ReturnType<ReturnType<typeof sessionFiles>>, "of" | "prompt" | "prompted">;
+    readonly files: Pick<
+      ReturnType<ReturnType<typeof sessionFiles>>,
+      "of" | "prompt" | "prompted" | "mentioned"
+    >;
     /** The version the project installed the agent program as. */
     readonly version: string;
     /** Hears privately why the other side got "ask again". The cause may hold a prompt. */
@@ -150,6 +154,12 @@ export const agentsHost = Effect.fnUntraced(function* (
     if (yield* answer(token.id, data)) return true;
     return yield* later("the agent did not take its answer");
   });
+  const { mentions } = host.turns.own;
+  /** Trouble in the project's rows can pass. Any other refusal is a no for good. */
+  const ruled = <A>(run: Effect.Effect<A, TurnRefused | TicketFailure>) =>
+    Effect.mapError(run, ({ reason }) =>
+      reason === "unavailable" ? later("the project's rows") : new NoSession(),
+    );
   yield* serveProject(
     {
       lookup,
@@ -159,6 +169,7 @@ export const agentsHost = Effect.fnUntraced(function* (
       refuse: () => Effect.void,
       files: (session) => on(files.of(session)),
       ...agentTurns(host, (cause) => cause),
+      words: (ask) => Effect.andThen(host.opened, ruled(mentions.words(ask))),
       send,
     },
     failure,
@@ -197,17 +208,53 @@ export const agentsHost = Effect.fnUntraced(function* (
     },
     Effect.retry(Schedule.spaced("1 second")),
   );
+  /** As `reach`, for the project's own rows. The first trouble is told, since nobody else hears of it. */
+  const patient = <A>(run: Effect.Effect<A, NoSession | AgentsUnavailable>) =>
+    Effect.suspend(() => {
+      let told = false;
+      return reach(
+        Effect.tapError(run, (error) => {
+          if (told || error._tag === "NoSession") return Effect.void;
+          told = true;
+          return failure(Cause.fail(error));
+        }),
+      );
+    });
+  // None of this waits until the project is open: a cut step goes on before that, and the opening waits for it.
+  const turns = Agent.withMentions(
+    {
+      provider: Agent.Turns.of({
+        contract: Agent.operation,
+        call: (operation) => Effect.orDie(reach(ask.call(operation))),
+        // Whoever stops an agent does not wait for a process that may be away.
+        retire: (start, how) =>
+          Effect.asVoid(Effect.forkIn(Effect.ignore(reach(ask.retire({ start, how }))), scope)),
+      }),
+      mention: (reference, origin, text) => reach(ask.mention({ reference, origin, text })),
+      reply: (reference) => reach(ask.reply({ reference })),
+    },
+    {
+      ask: ({ _tag, ...mention }) =>
+        patient(
+          Effect.gen(function* () {
+            const { origin, text } = yield* ruled(mentions.ask(mention));
+            // The agents process asks about the prompt as soon as it hears its name, so whose it is comes first.
+            yield* ruled(on(files.mentioned(mention.reference, origin)));
+            return { origin, text };
+          }),
+        ),
+      answer: (reference, answer) => patient(ruled(mentions.answer(reference, answer))),
+      failure,
+    },
+  );
   return {
     turns: Agent.Turns.of({
-      contract: Agent.operation,
+      ...turns,
       call: (operation) =>
         Effect.raceFirst(
-          Effect.orDie(reach(ask.call(operation))),
+          turns.call(operation),
           Effect.andThen(Effect.orDie(ending(operation)), Effect.interrupt),
         ),
-      // Whoever stops an agent does not wait for a process that may be away.
-      retire: (start, how) =>
-        Effect.asVoid(Effect.forkIn(Effect.ignore(reach(ask.retire({ start, how }))), scope)),
     }),
     /**
      * Gives a prompt its name, which nobody hears before the project saved whose prompt it is. One that was named twice, since an

@@ -231,6 +231,8 @@ const agentsSide = Effect.fnUntraced(function* (
         call: () => Effect.never,
         retire: () => Effect.never,
         issue: () => Effect.never,
+        mention: () => Effect.never,
+        reply: () => Effect.never,
         resume: () => Effect.never,
       },
       failure,

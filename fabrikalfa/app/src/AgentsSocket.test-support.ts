@@ -16,6 +16,7 @@ export const calls = [
   { side: "project", name: "admit", no: false },
   { side: "project", name: "changed", no: false },
   { side: "project", name: "record", no: false },
+  { side: "project", name: "words", no: true },
   { side: "project", name: "lookup", no: true },
   { side: "project", name: "allowed", no: true },
   { side: "project", name: "summoned", no: false },
@@ -25,6 +26,8 @@ export const calls = [
   { side: "agents", name: "call", no: false },
   { side: "agents", name: "retire", no: false },
   { side: "agents", name: "issue", no: true },
+  { side: "agents", name: "mention", no: true },
+  { side: "agents", name: "reply", no: true },
   { side: "agents", name: "resume", no: true },
 ] as const;
 export type Call = (typeof calls)[number];
