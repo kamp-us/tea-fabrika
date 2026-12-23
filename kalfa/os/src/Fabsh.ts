@@ -589,6 +589,37 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         return refuse(pinned.failure.reason, range, "The project could not accept this line.");
       return yield* remote.prepare(issuer, path, line, pinned && Result.getOrUndefined(pinned));
     });
+    /** Hand one checked message on. A `shared` one goes to the room's flow, which may have to start or be asked about first. */
+    const dispatch = Effect.fnUntraced(function* (
+      line: Submission,
+      work: Work,
+      shared: boolean,
+      receiver?: To,
+    ) {
+      let to = receiver;
+      if (shared && admission.resolve) {
+        const before = waiting.get(line.id);
+        if (before && !Equal.equals(before, work)) return { _tag: "confirmationRequired" } as const;
+
+        waiting.set(line.id, work);
+        pick(line, work.selections);
+        const selected = yield* admission.resolve(work).pipe(Effect.provideContext(proof));
+        if (selected === "required") return { _tag: "confirmationRequired" } as const;
+        to = selected;
+        if (!to) return { _tag: "pending" } as const;
+        waiting.delete(line.id);
+      }
+      if (!to) return refuse("no-receiver", work.range);
+      const request = Request.make({
+        ...work,
+        source: line.source,
+        to,
+        ...(shared ? { shared: true as const } : {}),
+      });
+      if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
+        return { _tag: "confirmationRequired" } as const;
+      return { _tag: "dispatch", request } as const;
+    });
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
@@ -616,9 +647,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         }
         // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
         const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
-        if (joined && options.remote && (node?._tag === "input" || node?._tag === "edge")) {
+        if (
+          joined &&
+          options.remote &&
+          (node?._tag === "input" || node?._tag === "edge" || node?._tag === "disconnect")
+        ) {
           // A connection names no program, and where this prompt's imports came from stays on this laptop.
-          const sent = node._tag === "edge" ? { ...line, choices: [] } : line;
+          const sent = node._tag === "input" ? line : { ...line, choices: [] };
           return yield* onProject(options.remote, sent, node.range);
         }
         if (joined && options.remote && node?._tag === "control") {
@@ -716,6 +751,23 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             return { _tag: "confirmationRequired" } as const;
           return refuse("unsupported", node.range);
         }
+        if (node._tag === "disconnect") {
+          if (!admission.rooms) return refuse("unsupported", node.range);
+          yield* tree.check(read.room, "use");
+          // A line that waited is tried again under its own id. It removes what it named the first time, whatever was typed since.
+          let work = waiting.get(line.id);
+          if (!work) {
+            const found = yield* admission.rooms.disconnecting(read.room, node.edge);
+            if (!found) return { _tag: "pending" } as const;
+            if ("said" in found)
+              return { _tag: "canceled", id: "disconnect:" + line.id, text: found.said } as const;
+            if ("fault" in found) return refuse(found.fault, node.range, found.text);
+            const message = { _tag: "disconnect", connection: found.connection };
+            const none = { selections: [], endpoints: [] };
+            work = Work.make({ range: node.range, message, room: read, ...none });
+          }
+          return yield* dispatch(line, work, true);
+        }
         const endpoints = new Map<string, Binding>();
         const alias = node._tag === "input" ? node.actor.text : undefined;
         const actor = alias === undefined ? undefined : yield* lookup(alias);
@@ -723,7 +775,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           return refuse("unknown-actor", node.actor.range, noJob);
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
-        const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
+        const shared = !!admission.rooms && (call._tag === "start" || node._tag === "edge");
         const choices = new Map<string, Schema.JsonObject>();
         const scripts = new Map<string, StartedScript>();
         if (shared) {
@@ -877,29 +929,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             .pipe(Effect.provideContext(proof));
           if (fault) return { _tag: "refused", fault } as const;
         }
-        if (shared && admission.resolve) {
-          const before = waiting.get(line.id);
-          if (before && !Equal.equals(before, work))
-            return { _tag: "confirmationRequired" } as const;
-
-          waiting.set(line.id, work);
-          pick(line, selections);
-          const selected = yield* admission.resolve(work).pipe(Effect.provideContext(proof));
-          if (selected === "required") return { _tag: "confirmationRequired" } as const;
-          to = selected;
-          if (!to) return { _tag: "pending" } as const;
-          waiting.delete(line.id);
-        }
-        if (!to) return refuse("no-receiver", node.range);
-        const request = Request.make({
-          ...work,
-          source: line.source,
-          to,
-          ...(shared ? { shared: true as const } : {}),
-        });
-        if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
-          return { _tag: "confirmationRequired" } as const;
-        return { _tag: "dispatch", request } as const;
+        return yield* dispatch(line, work, shared, to);
       }).pipe(
         Effect.catch((cause) =>
           Effect.succeed(

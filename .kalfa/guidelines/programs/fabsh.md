@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the seven words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the eight words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Approved 2026-12-19.**
@@ -204,7 +204,7 @@ line                         it is                 goes to            example
 //                           a quiet comment       nobody             // try the footer first
 from                         names brought in      this prompt        from /bin use join
 use                          refused here          nobody             use @changes
-one of seven words           a fabsh word          see below          pause @t7
+one of eight words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -741,17 +741,28 @@ a project ticket and need no provider argument. An outside issue is brought into
   The steps it owns end then, last started first, each asked first and then killed. A restart leaves them alone
   ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
-<a name="the-eight-words"></a>
+<a name="the-seven-words"></a>
 <a name="the-nine-words"></a>
 
-### The seven words
+### The eight words
 
-- The [seven words](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) fabsh reserves
-  are `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`.
+- The eight words fabsh reserves are the [first seven](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675),
+  `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`, and
+  [`disconnect`](https://github.com/kamp-us/tea-fabrika/issues/3852#issuecomment-7974619850).
   A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
+  `disconnect` is the one that changes the flow: it takes a connection out.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
   `summon` stays a word and `schedule` is a program in `/bin` ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- `disconnect @ci: passed -> @reviewer.check` removes that connection. Anybody with `use` on the room may type it, whoever
+  connected it. From the moment the project saved the line, the room chooses nothing more for the connection. What was
+  chosen before keeps its fate ([3852](https://github.com/kamp-us/tea-fabrika/issues/3852)).
+- The line is found by its words, so it can still be removed when a step is gone. The newest one goes first. If its map or
+  limit differs, fabsh says what differs and shows the line to copy. Typing the connection again starts a new one.
+- `disconnect` alone lists what is connected, oldest first, each as the line that removes it. It works at a prompt and
+  through `exec`, never in a `.fab` file.
+- The room says who connected and who disconnected each line. When somebody behind a connection loses `use`, it ends
+  for good, and the room says so once.
 - The kernel handles the [process controls](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862193635)
   `pause`, `resume`, `stop` and `kill` with the same permission checks at the prompt and through `exec`. They reach
   named work only. Neither a private step inside a script nor the room's shared flow is a target.

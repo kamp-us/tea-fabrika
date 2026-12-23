@@ -56,6 +56,8 @@ export const Input = Schema.TaggedUnion({
   },
   /** The host asks the room to take the oldest event of its connections. It says nothing about which. */
   look: {},
+  /** Remove one connection, by the number its line got. The words are read once, at the prompt, so an old line never takes a new connection. */
+  disconnect: { connection: Schema.Natural },
 });
 /**
  * The processes a line's `with` chose, by role, each with the last change of version it had made when the line was accepted. Admission
