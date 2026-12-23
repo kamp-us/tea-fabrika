@@ -22,6 +22,36 @@ None means git proved no file is there. A folder, a link or a submodule at the p
 `NotAFile`: the package never answers "no file" where a checkout would find one. For bytes, call `readFile`, which
 answers `Option<Uint8Array>`, a copy that is yours to change.
 
+## Read many files at once
+
+Call `readFiles` when you have more than one path. It asks git once for all of them, so 300 files take a few commands
+and not a few for each:
+
+```ts
+const readAll = (at: CommitId, paths: ReadonlyArray<Tree.Path>) =>
+  Effect.gen(function* () {
+    const repo = yield* Repository.Repository;
+    const files = yield* repo.readFiles(at, paths); // ReadonlyMap<Path, Uint8Array>
+    return paths.filter((path) => !files.has(path)); // the paths that hold nothing
+  });
+```
+
+A path that holds nothing is not in the map. Any path that `readFile` refuses fails the whole call.
+
+## Read a commit as an edit
+
+`CommitEdit.readEdit` answers the files a commit changes as an `Edit`, whole, ready to send to a host that takes files:
+
+```ts
+import * as CommitEdit from "@kalfa/git/CommitEdit";
+
+const toSend = (base: CommitId, commit: CommitId) =>
+  CommitEdit.readEdit({ before: base, commit }).pipe(
+    // An edit cannot carry a new executable, a changed mode or a link.
+    Effect.catchTag("NeedsMode", () => Effect.succeed(undefined)),
+  );
+```
+
 ## List what changed
 
 ```ts

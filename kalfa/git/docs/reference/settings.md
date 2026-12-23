@@ -30,7 +30,7 @@ email = "bot@example.test"
 | `bytes`   | The most bytes one commit object holds, to read or to write, and the most stderr an error keeps.                                      |
 | `files`   | The most files one diff or patch id names. A file that changes kind counts once.                                                      |
 | `diff`    | The most bytes of file content one diff or patch id compares: each changed file's bytes before and after.                             |
-| `blob`    | The most bytes of one file `readFile` reads or `editTree` writes.                                                                     |
+| `blob`    | The most bytes of one file `readFile` and `readFiles` read or `editTree` writes.                                                      |
 | `time`    | The longest one call may take, except `fetch`.                                                                                        |
 | `remote`  | The longest one `fetch` may take, up to its stow. It can carry a whole repository's objects, so it is usually far longer than `time`. |
 | `kill`    | How long git has to stop, once a call has run out of time, before it is killed.                                                       |

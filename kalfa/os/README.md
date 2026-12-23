@@ -155,7 +155,7 @@ pnpm --dir fabrikalfa/app run build:command
 (cd fabrikalfa/app/dist/kalfa && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
 ```
 
-Copy `fabrikalfa/app/dist/kalfa` and check its digest as above. It needs no checkout, and one copy serves any number of projects. The project computer also needs Git 2.38 or newer.
+Copy `fabrikalfa/app/dist/kalfa` and check its digest as above. It needs no checkout, and one copy serves any number of projects. The project computer also needs Git 2.39 or newer: `kalfa project configure` and `kalfa project serve` refuse an older one, and say which one they found.
 
 Prepare the members first, with this same copy. Then put two files in the project computer's home folder, mode 600: `start.fab`, with the lines to start, and `kalfa.toml`, with the repository and the settings the programs need. For the pack's `ci`:
 
@@ -234,6 +234,7 @@ The table `[access]` names every room under `/public` and every right in it.
 | `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                       |
 
 - A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
+- The project's own rooms, `/etc` and `/packs`, are not this file's. Every member may read them and use what the start file runs there. Nobody starts a job there from a room, or pauses, resumes, stops or kills one of those processes, whatever `controls` says.
 - The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.
 - An agent also needs its person in the list, by name or through a role. `serve` prints a line with state `idle` for an agent whose person is not there.
 - A person or agent who has not joined may be named. The right waits for that id. `serve` prints them in a line with state `waiting`.
