@@ -398,6 +398,29 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+// Plants: name the followed entry that is out while another one waits; read the followed entries oldest first.
+it.effect.prop(
+  "RP5 an `observe` whose entry was taken out follows the next one while that waits, and names who took that one out",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at, "observe");
+      const [first, second] = ["x" + at.n, "y" + at.n];
+      w.meet({});
+      yield* w.enqueue(at.change, at.c1, first);
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      yield* w.takeOut(at.change, at.c1, first, account(5, "first"));
+      yield* w.enqueue(at.change, at.c1, second);
+      for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(queued(at.c1));
+      yield* w.takeOut(at.change, at.c1, second, account(6, "second"));
+      expect(yield* w.look(b)).toEqual(withdrawn("second"));
+      expect(w.sends()).toBe(0);
+    }),
+  depth,
+);
+
 // Plant: ask again when the host says that the entry was taken out.
 it.effect.prop(
   "RP5 a `ready` whose entry was taken out saves no new try at any later look",
@@ -460,6 +483,27 @@ it.effect.prop(
           );
         yield* w.setRule(rule);
       }
+    }),
+  depth,
+);
+
+// Plant: end an `observe` on a conflict.
+it.effect.prop(
+  "RP7 an `observe` of a change that conflicts outside the queue waits, however often it looks, and follows it once the conflict is gone",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at, "observe");
+      yield* move(w, { [at.file]: "theirs\n" });
+      w.meet({});
+      for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(waiting({ _tag: "merge" }));
+      yield* move(w, { [at.file]: undefined });
+      expect(yield* w.look(b)).toEqual(waiting());
+      yield* w.enqueue(at.change, at.c1);
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      expect(w.sends()).toBe(0);
     }),
   depth,
 );
