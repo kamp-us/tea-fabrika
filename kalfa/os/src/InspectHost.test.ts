@@ -587,7 +587,7 @@ it.effect.prop(
         const plan = yield* Script.prepare(source.pack, root, name).pipe(
           Effect.provideService(Tree, source.tree),
         );
-        const start = plan.spec(Process.Name.make("job"), "public", {}, [lent]);
+        const start = plan.spec(Process.Name.make("job"), "public", {}, [lent], [], true);
         expect(start).toMatchObject({ _tag: "Success" });
         const { candidates } = installation(plan.programs, plan.versions);
         const inspect = answers(inspectHost({ ledger: f.runner, project: f.project, candidates }));

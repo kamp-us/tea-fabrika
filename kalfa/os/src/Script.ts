@@ -282,6 +282,9 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const spec: Plan["spec"] = (name, room, args, borrowed, chosen = [], judged = false) =>
         Result.gen(function* () {
           const checked = yield* check(args, borrowed, judged);
+          // Only the programs of the job's own processes show a loop over them, and nothing here has those.
+          if (!judged && borrows(contract.paths))
+            throw new Error("nobody checked this script's lines on its roles");
           return {
             name,
             room,

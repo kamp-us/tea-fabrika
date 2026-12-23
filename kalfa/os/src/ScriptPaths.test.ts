@@ -131,7 +131,7 @@ it.effect.prop(
         script("inner", "use @a\n@a: pushed -> @a.apply { notes: commit }"),
         script("lines", "use @a\n@a: pushed -> @a.apply { notes: commit }"),
         script("calls", "from . use inner\nuse @a\ninner with { a: @a }"),
-        script("plain", "from . use edit\nedit"),
+        script("plain", "from . use record\nrecord"),
       ]);
       const lent = {
         role: "a",

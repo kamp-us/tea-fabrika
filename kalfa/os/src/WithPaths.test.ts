@@ -20,7 +20,6 @@ const make = (name: string) =>
   });
 const edit = make("edit");
 const room = "public";
-const owner = Process.Id.make("00000000-0000-4000-8000-000000000001");
 const process = (name: string, id: number, as: string): Lent => ({
   role: as,
   room,
@@ -147,10 +146,10 @@ use @github
 inner with { changes: @github } as i
 @i: heard -> heard`,
       });
-      const launch = (borrowed: readonly Lent[]) =>
-        code(plan.spec(Process.Name.make("job"), room, {}, borrowed));
-      expect(launch([process("github", 2, "github")])).toBe("opens");
-      expect(launch([])).toBe("binding");
+      const launch = (borrowed: readonly Lent[], judged: boolean) =>
+        code(plan.spec(Process.Name.make("job"), room, {}, borrowed, [], judged));
+      expect(launch([process("github", 2, "github")], true)).toBe("opens");
+      expect(launch([], false)).toBe("binding");
     }).pipe(Effect.scoped),
   depth,
 );

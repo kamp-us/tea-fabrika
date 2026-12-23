@@ -1366,7 +1366,11 @@ export const linesWritten = once((paths: Paths) => {
     ...roles.map(({ alias }) => alias.text),
   ];
   const routes = paths.lines.map(({ source, event, line, otherwise, limit, target }) => ({
-    ...{ source, event, line, otherwise, target },
+    source,
+    event,
+    line,
+    otherwise,
+    target,
     ...(limit && { limit }),
     ...(Target.guards.send(target) && {
       send: { slot: names.indexOf(target.actor.text), input: target.input.text },
