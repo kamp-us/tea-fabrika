@@ -41,6 +41,14 @@ within the team. Record your calls, reasons and how sure you are on the ticket a
 calls you made and that they can overturn them. Give the result and any choice only they can make. Hold affected
 work for that answer. Keep independent work moving.
 
+Before a lane's question reaches the user, give the bare question to a fresh agent with
+[designing](../../../.kalfa/guidelines/practice/designing.md) and the domain's guide, leaving out the lane's pick and
+reasons. Compare the two answers against the sources yourself. When the sources settle it, make the call and report
+it in one line. What is left for the user is taste, or something only they may approve.
+
+Ask it once, in a message that stands alone: what exists today, an example, your pick and its cost. Later reports
+carry their own news. Bring the question back when work stops on it or the user asks what is open.
+
 Leave lessons on the ticket or in the relevant skill. Delegate a [retro](../retro/SKILL.md) on about one in five
 sessions, including step agents. Favor difficult runs. Choose the improvements yourself, then delegate them.
 Offer a recurring job for recurring work or a setup change that addresses a demonstrated obstacle. Make changes to
