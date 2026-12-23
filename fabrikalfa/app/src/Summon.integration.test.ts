@@ -23,6 +23,9 @@ const answer = (human: string) => [
   "Its model and effort are not checked yet. They are checked before its first turn.",
   `Open its room: kalfa program fabsh --room /users/${human}/agents/scout`,
 ];
+/** The rows of a closed prompt, without their time, their person and their sign. */
+const shown = (screen: string) =>
+  screen.split("\n").flatMap((row) => /^\d\d:\d\d {2}.*? {2,}\S {2}(.*)$/u.exec(row)?.[1] ?? []);
 const noJob = "No such job in this room. Check the name and try again.";
 const access = [
   "[access]",
@@ -122,10 +125,22 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     await mine.see(noJob, 2);
     await summon(theirs, "b", 2);
     const screen = await mine.close();
-    expect(screen.indexOf(line), "the typed line comes first").toBeLessThan(
-      screen.indexOf(answer("a")[0]!),
-    );
-    await theirs.close();
+    // Each typed line is there as it was typed, every time, and what it got comes right under it.
+    const summoned = [line, ...answer("a")];
+    expect(shown(screen)).toEqual([
+      ...summoned,
+      ...summoned,
+      "stop @scout --yes",
+      noJob,
+      ...summoned,
+      "stop @scout",
+      "scout stopped by you",
+      "stop @scout",
+      noJob,
+    ]);
+    // B was in the same room all along, and saw nothing of A's lines.
+    const others = [line, ...answer("b")];
+    expect(shown(await theirs.close())).toEqual([...others, ...others]);
     await right.stop();
     await left.stop();
     await project.stop();

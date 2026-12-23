@@ -26,7 +26,9 @@ const wordsOf = (reply: Reply) =>
     ? [reply.fault.explanation]
     : reply._tag === "confirmationRequired" && reply.question
       ? [...reply.question.details, reply.question.line]
-      : [];
+      : reply._tag === "local"
+        ? (reply.said ?? [])
+        : [];
 
 /** A joined laptop with agents on its prompts, over a project whose desk is a stand-in. */
 const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
@@ -53,15 +55,9 @@ const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
     const remote = own(link, watched, calls.join(watched));
     const prompt = yield* runner.fabsh({ remote }).prompt(path).pipe(run);
     const { pin } = yield* prompt.display.pipe(run);
-    let read = 0;
     const type = Effect.fnUntraced(function* (line: string) {
       const reply = yield* prompt.line(line).pipe(run);
-      const notices = yield* remote.notices!(pin).pipe(run);
-      // The project's own notices about jobs come here too.
-      const mine = notices.filter(({ id }) => id.startsWith("agent:"));
-      const said = mine.slice(read).map(({ text }) => text);
-      read = mine.length;
-      return { reply, words: [...wordsOf(reply), ...said] };
+      return { reply, words: wordsOf(reply) };
     });
     return { type, pin, remote };
   });
@@ -76,6 +72,8 @@ const seat = Effect.fnUntraced(function* (draw: Parameters<typeof joined>[0]) {
   });
   return { ...at, desk, asked, open, present, agent, run };
 });
+/** The room gets no row of the line, so the reply has to say it all to this prompt. */
+const told = (...said: readonly string[]) => ({ reply: { _tag: "local", said }, words: said });
 const line = (name: string) => "summon agent --harness claude_code --model m as " + name;
 const until = <A, E, R>(effect: Effect.Effect<A, E, R>, done: (a: A) => boolean) =>
   Effect.repeat(Effect.andThen(Effect.sleep("2 millis"), effect), {
@@ -98,13 +96,15 @@ it.live.prop(
       const other = how === "stop" ? "kill" : "stop";
       const no = { reply: { _tag: "refused", fault: { code: "NoProcess" } }, words: [noJob] };
       const summon = Effect.fnUntraced(function* (name: string) {
-        expect((yield* type(line(name))).reply).toEqual({ _tag: "local" });
+        expect(yield* type(line(name))).toEqual(told(...runLines(name, f.owner, model)));
         return (yield* at.agent(name))!;
       });
       /** Starts a job of this name in the room. */
       const job = Effect.fnUntraced(function* (name: string) {
         expect((yield* type(f.line(id, name))).reply._tag).toBe("accepted");
-        yield* until(rooms.local(f.room, name), (found) => found !== undefined);
+        // The room can't say yet while it is still making the job's place. If it never can, what comes next fails.
+        const found = Effect.orElseSucceed(rooms.local(f.room, name), () => undefined);
+        yield* until(found, (job) => job !== undefined);
       });
       const ended = Effect.fnUntraced(function* (name: string) {
         yield* job(name);
@@ -120,10 +120,7 @@ it.live.prop(
       const first = yield* summon(never);
       expect(yield* type(`${how} @${never} --yes`)).toMatchObject(no);
       expect(yield* at.present).toContain(first);
-      expect(yield* type(`${how} @${never}`)).toEqual({
-        reply: { _tag: "local" },
-        words: [never + " stopped by you"],
-      });
+      expect(yield* type(`${how} @${never}`)).toEqual(told(never + " stopped by you"));
       expect(yield* at.present).not.toContain(first);
       expect(yield* type(`${how} @${never}`)).toMatchObject(no);
 
@@ -158,10 +155,7 @@ it.live.prop(
       expect(yield* type(`${other} @${over} --yes`)).toMatchObject(no);
       expect(yield* second.type(`${how} @${over} --yes`)).toMatchObject(no);
       expect(yield* at.present).toContain(kept);
-      expect(yield* type(`${how} @${over} --yes`)).toEqual({
-        reply: { _tag: "local" },
-        words: [over + " stopped by you"],
-      });
+      expect(yield* type(`${how} @${over} --yes`)).toEqual(told(over + " stopped by you"));
       expect(yield* at.present).not.toContain(kept);
 
       // The name went to a new agent before the answer came.
@@ -170,7 +164,7 @@ it.live.prop(
       yield* second.type(`${how} @${over}`);
       yield* second.type(`${how} @${over} --yes`);
       expect(yield* at.present).not.toContain(old);
-      expect((yield* second.type(line(over))).reply).toEqual({ _tag: "local" });
+      expect(yield* second.type(line(over))).toEqual(told(...runLines(over, f.owner, model)));
       const fresh = (yield* at.agent(over))!;
       expect(fresh).not.toBe(old);
       expect(yield* type(`${how} @${over} --yes`)).toMatchObject(no);
@@ -366,9 +360,8 @@ it.effect.prop(
         if (node?._tag !== "summon") return yield* Effect.die("no summon: " + source);
         let reply: Reply = { _tag: "local" };
         for (let turn = 0; turn < turns; turn++) reply = yield* remote.summon!(node);
-        const notices = yield* remote.notices!({} as never).pipe(Effect.orDie);
         return {
-          words: [...wordsOf(reply), ...notices.map(({ text }) => text)],
+          words: wordsOf(reply),
           shared,
           apart,
           ids,
@@ -449,10 +442,9 @@ it.live.prop(
               return all.flat();
             });
             const before = yield* rows;
-            expect(yield* type(typed("scout"))).toEqual({
-              reply: { _tag: "local" },
-              words: runLines("scout", f.owner, neither),
-            });
+            expect(yield* type(typed("scout"))).toEqual(
+              told(...runLines("scout", f.owner, neither)),
+            );
             // One saved row in the whole project: the join. No send, no process, no change to a room.
             const after = yield* rows;
             expect(after).toHaveLength(before.length + 1);
@@ -471,10 +463,7 @@ it.live.prop(
             );
             expect(desk.calls).toHaveLength(1);
             // It ends from there too: whoever may read a room may know which jobs it had.
-            expect(yield* type("stop @scout"), rights).toEqual({
-              reply: { _tag: "local" },
-              words: ["scout stopped by you"],
-            });
+            expect(yield* type("stop @scout"), rights).toEqual(told("scout stopped by you"));
           }),
         );
     }).pipe(Effect.provide(NodeServices.layer)),

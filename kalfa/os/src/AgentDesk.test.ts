@@ -139,6 +139,51 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 60, full: 300 }) } },
 );
 
+// The law above spoils both changes at once, or lets another device sign the `left`. Here one of the two stays good.
+it.effect.prop(
+  "S2 one good change does not carry a bad one: a wrong signer, project, agent or text in either is refused",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    op: Arbitrary.schema(Schema.Literals(["summon", "stop", "kill"])),
+  },
+  ({ draw, name, op }) =>
+    Effect.gen(function* () {
+      const { f, host, desk, grant, mine, kinds } = yield* house(draw);
+      const agent = "a-" + draw.word;
+      const { project } = f;
+      const good = yield* signedPair(project, agent, name, f.other);
+      const second = yield* grant("human", f.other);
+      if (op !== "summon")
+        yield* host.exchange(mine.binding, { _tag: "summonAgent", ...good, ...settings });
+      const before = yield* kinds;
+      const calls = desk.calls.length;
+      const longer = (text: string) => text + " ";
+      const wrong = {
+        "a second device of theirs": yield* signedPair(project, agent, name, second),
+        "another person's device": yield* signedPair(project, agent, name, f.device),
+        "another project": yield* signedPair(ProjectId.make(project + "x"), agent, name, f.other),
+        "another id": yield* signedPair(project, agent + "x", name, f.other),
+        "another text": { joined: longer(good.joined), left: longer(good.left) },
+      };
+      for (const half of ["joined", "left"] as const)
+        for (const [what, bad] of Object.entries(wrong)) {
+          const { id, joined, left } =
+            half === "joined" ? { ...good, joined: bad.joined } : { ...good, left: bad.left };
+          const answer = yield* host.exchange(
+            mine.binding,
+            op === "summon"
+              ? { _tag: "summonAgent", id, joined, left, name: good.name, ...settings }
+              : { _tag: "stopAgent", id, joined, left, how: op },
+          );
+          expect(answer, `${half}: ${what}`).toEqual(refused);
+          expect(yield* kinds, `${half}: ${what}`).toEqual(before);
+          expect(desk.calls, `${half}: ${what}`).toHaveLength(calls);
+        }
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
+
 it.effect.prop(
   "S2 a laptop that is removed between the ask and the save adds nothing",
   {
@@ -213,6 +258,38 @@ it.effect.prop(
       expect(yield* end((summoned.id + "x") as AgentId)).toEqual(missing);
       expect(desk.calls).toHaveLength(calls);
       expect(yield* agents).toEqual([summoned.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
+
+it.effect.prop(
+  "S2 an agent that holds a key of its own reads like one that is not there, and no stop here ends it",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    how: Arbitrary.schema(Schema.Literals(["stop", "kill"])),
+  },
+  ({ draw, name, how }) =>
+    Effect.gen(function* () {
+      const { f, host, desk, submit, mine, kinds, agents } = yield* house(draw);
+      const { id, joined, left } = yield* signedPair(f.project, "keyed", name, f.other);
+      const agent = { id, name: AgentName.make(name) };
+      const { key } = yield* f.key("own");
+      yield* submit(
+        Change.Granted.make({ project: f.project, kind: "agent", key, agent }),
+        f.other,
+      );
+      const before = yield* kinds;
+      const look = (at: string) =>
+        host.exchange(mine.binding, { _tag: "agent", name: AgentName.make(at) });
+      expect(yield* look(name)).toEqual({ _tag: "agentFound", had: false });
+      expect(yield* look(name)).toEqual(yield* look(name + "x"));
+      expect(
+        yield* host.exchange(mine.binding, { _tag: "stopAgent", id, joined, left, how }),
+      ).toEqual(missing);
+      expect(desk.calls).toEqual([]);
+      expect(yield* kinds).toEqual(before);
+      expect(yield* agents).toEqual([id]);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
 );
