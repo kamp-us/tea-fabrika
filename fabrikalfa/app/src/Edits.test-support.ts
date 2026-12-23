@@ -565,7 +565,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
                 return yield* Effect.fail(new TurnRefused({ reason: script.refusal }));
               const { reference } = input as { readonly reference: string };
               const turn = turns.get(reference)!;
-              const asked = { request: request.slice(0, 3), input };
+              const asked = { request: request.slice(0, 3), message: request[3], input };
               if (turn.asked && !Equal.equals(turn.asked, asked))
                 return yield* Effect.fail(new TurnRefused({ reason: "changed" }));
               // The project takes no ask of a process that has ended.
@@ -614,14 +614,26 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     readonly by: Actor;
     readonly data: Record<string, unknown>;
     readonly args?: typeof args;
+    /** What the saved message holds, when that is not what the program is given. */
+    readonly saved?: Record<string, unknown>;
   }
   /** One life of the service, which takes each use it is given, until the law's scope closes. */
   const open = Effect.fnUntraced(function* (tests: readonly string[] = TESTS, commits = 2) {
     const services = yield* live(tests, commits);
-    return Effect.fnUntraced(function* ({ kind, id, by, data, args: given = args }: Ask) {
+    return Effect.fnUntraced(function* ({
+      kind,
+      id,
+      by,
+      data,
+      args: given = args,
+      saved = data,
+    }: Ask) {
       const delivery = Program.DeliveryId.make(id);
       const token = { tool: kind === "write" ? "edit.write" : "verify.check", id: useOf(id) };
-      messages.set(id, (toJson[kind] as (input: unknown) => Schema.Json)({ _tag: kind, data }));
+      messages.set(
+        id,
+        (toJson[kind] as (input: unknown) => Schema.Json)({ _tag: kind, data: saved }),
+      );
       steps.set(id, by.id);
       if (!told.has(id)) told.set(id, yield* Deferred.make<Schema.Json>());
       yield* (
@@ -656,7 +668,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
       id: step.id,
       parent: { id: made.owner.id },
     });
-    return { ...made, step };
+    return { ...made, step, made };
   });
   const send = request("reword");
   const api = env.connect(db);
@@ -674,6 +686,17 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** The job's own process ends, which frees its ticket. */
   const end = ({ owner }: Effect.Success<ReturnType<typeof startJob>>) =>
     fact(db.ledger, owner, { _tag: "exited", pid: owner.pid, reason: { _tag: "killed" } });
+  /** The job ends, another takes its ticket and ends too, and the first starts again and takes it back: a new reservation of the same holder. */
+  const retake = Effect.fnUntraced(function* ({ made }: Effect.Success<ReturnType<typeof job>>) {
+    const between = yield* startJob(db, origin, 60);
+    yield* end(made);
+    yield* op.take("between", between, before);
+    yield* end(between);
+    yield* made.restart(Process.Pid.make("again"));
+    yield* op.take("retake", made, before);
+    const slot = yield* op.current(1);
+    if (slot?.holder !== made.owner.id || slot.version !== 3) return yield* Effect.die("not taken");
+  });
   const rows = Stream.runCollect(db.ledger.read("edits/" + project, Revision.make(0))).pipe(
     Effect.map(Array.map(({ body }) => body as { readonly _tag: string })),
   );
@@ -698,6 +721,20 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     data: { brief: before, plan },
     job,
     end,
+    retake,
+    /** Adds a criterion to the ticket. */
+    add: (id: string, words: string) =>
+      Effect.gen(function* () {
+        const { revision } = yield* env.read();
+        return yield* db.host.editCriterion(api.binding(request(id)), {
+          _tag: "add",
+          ticket: 1,
+          expected: revision,
+          words,
+        });
+      }).pipe(Effect.provide(api.live)),
+    /** Puts other work in the job's worktree, as a command there can after the edit was taken. */
+    rework: ({ owner }: { readonly owner: Actor }, left: Left) => leave(originOf(owner.id), left),
     reword,
     open,
     script,
