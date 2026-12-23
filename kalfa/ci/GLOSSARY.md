@@ -191,8 +191,8 @@ makes a container for each job.
 _Avoid_: executor, worker, agent
 
 **Build note**:
-Why a running build does not go on: a job could not start yet, or nobody can say how it ended. A build that goes on has
-none, and it is never a verdict.
+Why a running build does not go on: a job could not start yet, has no command or was killed by a signal, or nobody can say
+how it stands or ended. A build that goes on has none, and it is never a verdict.
 _Avoid_: warning, reason, error
 
 **Log tail**:

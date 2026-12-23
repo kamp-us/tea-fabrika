@@ -28,7 +28,7 @@ if (import.meta.main) {
     cpus: 1,
     memory: "256M",
     tmp: "16M",
-    stopWait: Duration.seconds(1),
+    stopWait: Duration.seconds(10),
   });
   await Effect.runPromise(
     Local.serve({

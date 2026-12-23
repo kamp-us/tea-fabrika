@@ -371,33 +371,15 @@ const commit = (
 
 const OBJECT = /^([0-9a-f]+) (missing|[a-z]+ [0-9]+)$/;
 
-/**
- * One object of `cat-file --batch` that is a commit: what it holds, and the bytes git printed for it, without the line end after them.
- *
- * @internal
- */
-export interface Batched {
-  readonly commit: Commit.Commit;
-  readonly body: Uint8Array;
-}
-
-/**
- * Reads the output of `cat-file --batch`: each object, as `<id> <type> <size>`, its bytes and a line end.
- *
- * **Details**
- *
- * Each commit comes with the bytes of its object. An id that is missing, or that is not a commit, fails with `NoSuchCommit`. A commit whose text is not UTF-8 fails with `UnreadableCommit`, naming the part.
- *
- * @internal
- */
-export const batch = (
+// Each object of `cat-file --batch`, as `<id> <type> <size>`, its bytes and a line end, read by `read` when it is of the wanted type. One that is missing or of another type is `other`'s failure.
+const objects = <A, E, F>(
   output: Uint8Array,
-): Result.Result<
-  ReadonlyArray<Batched>,
-  Repository.NoSuchCommit | Repository.UnreadableCommit | Repository.GitUnavailable
-> =>
+  wanted: "commit" | "blob",
+  other: (id: CommitId) => F,
+  read: (id: CommitId, body: Uint8Array) => Result.Result<A, E>,
+): Result.Result<ReadonlyArray<A>, E | F | Repository.GitUnavailable> =>
   Result.gen(function* () {
-    const read: Array<Batched> = [];
+    const found: Array<A> = [];
 
     for (let start = 0; start < output.length;) {
       const end = output.indexOf(NEWLINE, start);
@@ -411,8 +393,8 @@ export const batch = (
       const id = yield* commitId(name, "a batch object");
       const [type, size] = detail.split(" ");
 
-      if (type !== "commit") {
-        return yield* Result.fail(new Repository.NoSuchCommit({ id }));
+      if (type !== wanted) {
+        return yield* Result.fail(other(id));
       }
 
       const after = end + 1 + Number(size);
@@ -421,13 +403,66 @@ export const batch = (
         return yield* Result.fail(unreadable("a batch object is shorter than its header says"));
       }
 
-      const body = output.subarray(end + 1, after);
-      read.push({ commit: yield* commit(id, body), body });
+      found.push(yield* read(id, output.subarray(end + 1, after)));
       start = after + 1;
     }
 
-    return read;
+    return found;
   });
+
+/**
+ * One object of `cat-file --batch` that is a commit: what it holds, and the bytes git printed for it, without the line end after them.
+ *
+ * @internal
+ */
+export interface Batched {
+  readonly commit: Commit.Commit;
+  readonly body: Uint8Array;
+}
+
+/**
+ * Reads the output of `cat-file --batch` for commits.
+ *
+ * **Details**
+ *
+ * Each commit comes with the bytes of its object. An id that is missing, or that is not a commit, fails with `NoSuchCommit`. A commit whose text is not UTF-8 fails with `UnreadableCommit`, naming the part.
+ *
+ * @internal
+ */
+export const batch = (
+  output: Uint8Array,
+): Result.Result<
+  ReadonlyArray<Batched>,
+  Repository.NoSuchCommit | Repository.UnreadableCommit | Repository.GitUnavailable
+> =>
+  objects(
+    output,
+    "commit",
+    (id) => new Repository.NoSuchCommit({ id }),
+    (id, body) => Result.map(commit(id, body), (read) => ({ commit: read, body })),
+  );
+
+/**
+ * Reads the output of `cat-file --batch` for blobs: the id and the bytes of each, in the order git printed them.
+ *
+ * **Details**
+ *
+ * The bytes are a view into the output, not a copy. An id that is missing, or that is not a blob, is unreadable: the caller asked git for its kind before.
+ *
+ * @internal
+ */
+export const blobs = (
+  output: Uint8Array,
+): Result.Result<
+  ReadonlyArray<{ readonly id: string; readonly body: Uint8Array }>,
+  Repository.GitUnavailable
+> =>
+  objects(
+    output,
+    "blob",
+    () => unreadable("a batch object is no blob"),
+    (id, body) => Result.succeed({ id, body }),
+  );
 
 /**
  * Reads the output of `cat-file --batch` as its commits: `batch` without the bytes.

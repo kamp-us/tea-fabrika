@@ -1,8 +1,8 @@
 # `MergeCommit` and `CommitEdit`
 
-Two helpers that write a whole commit. Each is written once over the `Repository` service, so every adapter makes the
-same commit, and each needs `Repository` in its requirements. Neither moves a ref: the caller points one at the answer
-with `moveRef`, only if it is still where the caller read it.
+Two helpers that write a whole commit, and one that reads a commit back as an edit. Each is written once over the
+`Repository` service, so every adapter answers the same, and each needs `Repository` in its requirements. None moves a
+ref: the caller points one at the commit with `moveRef`, only if it is still where the caller read it.
 
 ## `@kalfa/git/MergeCommit`
 
@@ -42,6 +42,24 @@ Reads `parent`, makes the tree with `editTree(parent, changes)`, and writes the 
   refused merge commit can.
 - Its span is `git.commitEdit`.
 
+### `readEdit({ before, commit })`
+
+`Effect<Edit, NeedsMode | NoSuchCommit | NotUtf8 | NotAFile | TooMany | DiffTooLarge | FileTooLarge | ..., Repository>`
+
+Reads what `commit` changes on `before` as an `Edit`: each file that differs, with its bytes in `commit`, or `"absent"`
+when `commit` does not hold it. Use it to send a commit that is already made somewhere that takes whole files, such as a
+code host's API.
+
+- `before` need not be the parent of `commit`. Two commits with the same files answer an empty edit.
+- The edit made on `before` holds the files of `commit`, so `editTree(before, edit)` is `commit`'s own tree. One tree can
+  differ: another tool can write an old mode such as `100664`, which reads as a plain file, and git writes it as `100644`.
+- It asks `diff` and then `readFiles`, and fails as they do. So a submodule is `NotAFile`, a text file that is not UTF-8
+  is `NotUtf8`, and a change past a [limit](settings.md) fails.
+- `NeedsMode`, after `diff` answered and before a file is read, when the commit adds an executable, changes a mode, or
+  adds, changes or removes a link. An edit makes a new file `100644` and keeps the mode of one it replaces.
+- An edit that puts a file where `before` holds a folder is answered, and `editTree` refuses it with `NotAFile`.
+- Its span is `git.readEdit`, with the spans of `diff` and `readFiles` below it.
+
 ### `check(changes, at)`
 
 `Result<void, NotAFile | PathInTheWay>`
@@ -55,7 +73,9 @@ passes.
 | Export        | Is                                                                                                             |
 | ------------- | -------------------------------------------------------------------------------------------------------------- |
 | `commitEdit`  | The function above.                                                                                            |
+| `readEdit`    | The function above.                                                                                            |
 | `check`       | The function above.                                                                                            |
 | `Kind` (type) | `"file" \| "folder" \| "link" \| "submodule"`: what a tree holds at one path. A file is mode 100644 or 100755. |
 | `At` (type)   | `(path: string) => Kind \| undefined`: what the base tree holds at a path, or nothing.                         |
+| `NeedsMode`   | Tagged error, no fields.                                                                                       |
 | `NoChange`    | Tagged error, no fields.                                                                                       |

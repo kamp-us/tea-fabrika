@@ -28,6 +28,8 @@ export const ended = (status: Ended["status"], log = ""): Ended => ({
 export const memoryRunner = (options: {
   /** How each job ends once it may. */
   readonly ending: (key: JobKey) => Ended;
+  /** How a job ends that was asked to. Without it a signal ends it. */
+  readonly stopping?: Ended;
   /** The commit a place says it has. */
   readonly checkout?: (commit: CommitId) => CommitId;
   /** Runs around each call. A refusal here is the call's answer. */
@@ -78,7 +80,8 @@ export const memoryRunner = (options: {
       step("stop", key, () => {
         const place = at(key, start);
         if (place?.state._tag === "Running" && !options.stubborn)
-          place.state = ended({ _tag: "Signaled", signal: "SIGTERM" }, "stopped");
+          place.state =
+            options.stopping ?? ended({ _tag: "Signaled", signal: "SIGTERM" }, "stopped");
         return undefined;
       }),
     remove: (key) => step("remove", key, () => void places.delete(nameOf(key))),
@@ -89,10 +92,11 @@ export const memoryRunner = (options: {
     places,
     starts,
     calls,
-    /** Every job that runs ends now. */
-    finish: () => {
+    /** Every job that runs ends now, but for this one. */
+    finish: (but?: JobKey["job"]) => {
       for (const place of places.values())
-        if (place.state._tag === "Running") place.state = options.ending(place.key);
+        if (place.state._tag === "Running" && place.key.job !== but)
+          place.state = options.ending(place.key);
     },
     /** The computer restarts: every start is over. */
     restart: () => {

@@ -309,10 +309,10 @@ it("a build host checks the Git that packs the commits, says which it found and 
     );
   const old = await programs("old-git", { git: "echo git version 2.30.1" });
   expect(await reason(old.PATH)).toBe(
-    "The build host needs Git 2.38 or newer, and found Git 2.30.1. Install a newer Git and run this again.",
+    "The build host needs Git 2.39 or newer, and found Git 2.30.1. Install a newer Git and run this again.",
   );
   const none =
-    "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.";
+    "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.";
   expect(await reason(join(temp, "copied"))).toBe(none);
 
   // An old Git that comes first in the person's own folders packs no commit, so it stops nothing.

@@ -292,8 +292,11 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
       Effect.asVoid,
     );
   type Id = ChangeRequest.ChangeRequestId;
+  let reviewed = 0;
   const approve = (id: Id, at: CommitId, reviewer = ada) =>
-    reviews.add(id, new Review.Approve({ reviewer, commit: at })).pipe(Effect.orDie);
+    reviews
+      .add(id, new Review.Approve({ reviewer, commit: at }), `review-${++reviewed}`)
+      .pipe(Effect.orDie);
   const dismiss = (id: Id, reviewer = ada) => reviews.dismiss(id, reviewer.id).pipe(Effect.orDie);
   /** Opens a change of one commit to a CI file, its check passed and no review given, and starts the process that will deliver it. */
   const site = Effect.fnUntraced(function* (

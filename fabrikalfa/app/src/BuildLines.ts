@@ -34,6 +34,18 @@ export const noteLine = (build: Build.BuildId, note: Note): NoteLine =>
       state: "unknown",
       say: `The result of ${job} is lost: its container stopped before the result was read. It is not run again. To close this check, run: ${cancelBuild(build)}`,
     }),
+    NoAnswer: ({ job, reason }): NoteLine => ({
+      state: "waiting",
+      say: `${job} was started, and its container has not answered for a while. ${TROUBLES[reason]} It is asked again by itself.`,
+    }),
+    NoCommand: ({ job }): NoteLine => ({
+      state: "waiting",
+      say: `The settings name no command for ${job}, so no further job of this build starts. Add one to ci.local.commands, then run kalfa project configure and start the build host again. Or close this check, run: ${cancelBuild(build)}`,
+    }),
+    Killed: ({ job, signal }): NoteLine => ({
+      state: "unknown",
+      say: `${job} was ended by ${signal}, and nobody asked for that. It may have used too much memory. This is no result, and it is not run again. To close this check, run: ${cancelBuild(build)}`,
+    }),
   });
 
 const same = "Nothing was changed.";
@@ -46,7 +58,7 @@ export const lines = {
   gitTooOld: (found: string, needs: string) =>
     `The build host needs Git ${needs} or newer, and found Git ${found}. Install a newer Git and run this again.`,
   noGit:
-    "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.",
+    "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.",
   tmpTooLarge: (tmp: string, memory: string) =>
     `ci.local.tmp is ${tmp}, and it has to be below ci.local.memory, which is ${memory}. Change one of them and run this again.`,
   /** It lost its file to another host, or the file is not one. */

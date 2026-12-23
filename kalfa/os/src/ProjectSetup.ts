@@ -104,6 +104,26 @@ const hash = (text: string) =>
 const Record = Schema.fromJsonString(Setup);
 const encodeRecord = Schema.encodeEffect(Record);
 const decodeRecord = Schema.decodeUnknownEffect(Record);
+/** Setup asks Git for its version and for one ref name. It reads no commit and writes none. */
+const look: GitSettings = {
+  limits: {
+    commits: 1_000,
+    refs: 1_000,
+    bytes: 1_000_000,
+    files: 1_000,
+    diff: 1_000_000,
+    blob: 1_000_000,
+    time: "10 seconds",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
+/** Refuses a Git that is too old for the project, with the version it is and the one it needs. */
+const newEnoughGit = Git.check({ limits: look.limits }).pipe(
+  Effect.catchTag("GitTooOld", ({ found, needs }) => refuse(lines.oldGit(found, needs))()),
+);
 const newest = (ledger: Ledger["Service"]) =>
   ledger.read(stream, Revision.make(0)).pipe(
     Stream.runLast,
@@ -116,8 +136,8 @@ const newest = (ledger: Ledger["Service"]) =>
 /**
  * Copies `start.fab` and `kalfa.toml` from `home` into the project's folder, makes its Git repository, and saves which
  * repository it works on and which version of its settings was approved. It gives no right: the next open does. Nothing
- * is written before both files are read and checked and `tell` has the rooms. Run again, it finishes a setup that was
- * cut, or replaces the files.
+ * is written before Git's version is checked, both files are read and checked and `tell` has the rooms. Run again, it
+ * finishes a setup that was cut, or replaces the files.
  */
 export const configure = Effect.fn("os.project.configure")(
   function* (
@@ -127,6 +147,9 @@ export const configure = Effect.fn("os.project.configure")(
     approval: Approval,
     tell: (room: string) => Effect.Effect<void> = () => Effect.void,
   ) {
+    yield* newEnoughGit.pipe(
+      Effect.catchTag(["GitUnavailable", "TimedOut"], refuse(lines.gitNotRun)),
+    );
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const text = (file: string) =>
@@ -187,7 +210,10 @@ export const configure = Effect.fn("os.project.configure")(
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.notSaved)),
 );
 
-/** The project's finished setup, or none when nobody began one. A setup that was cut is refused. */
+/**
+ * The project's finished setup, or none when nobody began one. A setup that was cut is refused. So is a Git that is too
+ * old, since a person can change it after the setup.
+ */
 export const configured = Effect.fn("os.project.configured")(
   function* (folder: string, ledger: Ledger["Service"]) {
     const fs = yield* FileSystem.FileSystem;
@@ -195,6 +221,8 @@ export const configured = Effect.fn("os.project.configured")(
     const saved = yield* newest(ledger);
     if (!saved && !(yield* fs.exists(at.root))) return undefined;
     if (!saved?.revision) return yield* refuse(lines.unfinished)();
+    // Another trouble with Git is said by the step that needs it.
+    yield* newEnoughGit.pipe(Effect.catchTag(["GitUnavailable", "TimedOut"], () => Effect.void));
     const { revision } = saved;
     const other = refuse(lines.otherCopy(revision));
     if (!(yield* fs.exists(at.git))) return yield* other();
@@ -237,22 +265,6 @@ export const approved = Effect.fn("os.project.approved")(
 );
 
 const rules = SettingGroup.make("kalfa", RefRuleSettings.rules);
-/** A look for a branch asks Git for one ref name. It reads no commit and writes none. */
-const look: GitSettings = {
-  limits: {
-    commits: 1_000,
-    refs: 1_000,
-    bytes: 1_000_000,
-    files: 1_000,
-    diff: 1_000_000,
-    blob: 1_000_000,
-    time: "10 seconds",
-    remote: "10 minutes",
-    kill: "5 seconds",
-    stale: "1 day",
-  },
-  committer: { name: "kalfa", email: "kalfa@localhost" },
-};
 
 /** The target branches that the project's file has a rule for and its Git repository does not hold. */
 export const missingBranches = Effect.fn("os.project.missingBranches")(function* ({

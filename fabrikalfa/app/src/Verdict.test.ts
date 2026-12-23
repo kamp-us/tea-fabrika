@@ -141,10 +141,19 @@ it.prop(
         jobs: [{ name: lint, counts: true }],
         bytes: 1000,
       });
-    for (const note of [
-      { _tag: "NotStarted", job: lint, reason },
-      { _tag: "ResultLost", job: lint },
-    ])
+    const waits = (note: object) => ({ ...running, note });
+    const dead = {
+      ...running,
+      actual: commit,
+      outcomes: { [lint]: { _tag: "Signaled", signal: "SIGKILL" } },
+    };
+    for (const [noted, plain] of [
+      [waits({ _tag: "NotStarted", job: lint, reason }), running],
+      [waits({ _tag: "NoAnswer", job: lint, reason }), running],
+      [waits({ _tag: "NoCommand", job: lint }), running],
+      [waits({ _tag: "ResultLost", job: lint }), running],
+      [{ ...dead, note: { _tag: "Killed", job: lint, signal: "SIGKILL" } }, dead],
+    ] as const)
       for (const [of, expected] of [
         [new Build.Waiting(base), { _tag: "Pending" }],
         [new Build.Running(base), { _tag: "Pending" }],
@@ -154,8 +163,8 @@ it.prop(
           { _tag: "Unreadable", reason: "disagrees" },
         ],
       ] as const) {
-        expect(judged({ ...running, note }, of)).toEqual(expected);
-        expect(judged(running, of)).toEqual(expected);
+        expect(judged(noted, of)).toEqual(expected);
+        expect(judged(plain, of)).toEqual(expected);
       }
   },
   { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } },

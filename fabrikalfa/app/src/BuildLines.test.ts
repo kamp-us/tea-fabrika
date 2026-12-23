@@ -34,22 +34,27 @@ it.prop(
   ({ note, build }) => {
     const { state, say } = noteLine(build, note);
     expect(say).toContain(note.job);
-    if (note._tag === "ResultLost") {
-      expect(state).toBe("unknown");
+    expect(state).toBe(["ResultLost", "Killed"].includes(note._tag) ? "unknown" : "waiting");
+    // What does not go on by itself says what a person can do.
+    if (note._tag !== "NotStarted" && note._tag !== "NoAnswer") {
       expect(say.endsWith(" run: kalfa project cancel build " + build)).toBe(true);
+      if (note._tag === "Killed") expect(say).toContain(note.signal);
       return;
     }
-    expect(state).toBe("waiting");
-    expect(say.startsWith(note.job + " has not started. ")).toBe(true);
-    expect(say.endsWith(again)).toBe(true);
-    const middle = say.slice((note.job + " has not started. ").length, -again.length);
+    const [first, last] = {
+      NotStarted: [" has not started. ", again],
+      NoAnswer: [" has not answered for a while. ", "It is asked again by itself."],
+    }[note._tag] as [string, string];
+    expect(say).toContain(first);
+    expect(say.endsWith(last)).toBe(true);
+    const middle = say.slice(say.indexOf(first, note.job.length) + first.length, -last.length);
     expect(middle).toMatch(/^[A-Z][^\n]+\. $/u);
-    expect(middle).not.toMatch(/NotStarted|ResultLost|undefined|unproven|rights:/u);
+    expect(middle).not.toMatch(/NotStarted|NoAnswer|undefined|unproven|rights:/u);
     for (const other of Trouble.literals)
       if (other !== note.reason) {
         const theirs = noteLine(
           build,
-          Note.cases.NotStarted.make({ job: note.job, reason: other }),
+          Note.cases[note._tag].make({ job: note.job, reason: other }),
         );
         expect(theirs.say).not.toBe(say);
       }

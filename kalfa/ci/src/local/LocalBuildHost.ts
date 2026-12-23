@@ -96,8 +96,9 @@ export const running = Effect.fn("ci.local.running")(function* ({
     if (_tag !== "HostRunning") continue;
     const found = Option.getOrUndefined(yield* store.read(build));
     const at = found && (yield* store.standing(found.request));
-    // One with a note has not started, or nobody can say what became of it.
-    if (at?.job && at.launch?.start && !at.noted) keys.push({ build, job: at.job });
+    // One that waits for a try has not started, and nobody can say what became of a lost one. One with no answer may well go on.
+    const stands = found?.note && ["NotStarted", "ResultLost"].includes(found.note._tag);
+    if (at?.launch?.start && !stands) keys.push({ build, job: at.job });
   }
   return keys;
 });
@@ -172,9 +173,8 @@ const telling = (store: Store, tell?: Tell): Store => {
     ...store,
     note: Effect.fnUntraced(function* (request, note) {
       yield* store.note(request, note);
-      if (!note || Equal.equals(last, note)) return;
+      if (note && !Equal.equals(last, note)) yield* tell.note(request.build, note);
       last = note;
-      yield* tell.note(request.build, note);
     }),
   };
 };

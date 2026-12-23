@@ -39,8 +39,10 @@ import {
   versionText,
   isNewEnough,
   MERGE_PINS,
+  PINNED,
   startConfigs,
-  START,
+  startOf,
+  GIT_DIR,
   encoder,
   treeIdFrom,
 } from "./ProcessRepository.test-support.ts";
@@ -50,6 +52,7 @@ import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
+import { settle } from "./Settle.test-support.ts";
 import { gitTable, standIn, type Call, type Reply, type Table } from "./StandIn.test-support.ts";
 
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<E, never, R> =>
@@ -525,16 +528,16 @@ it.effect(
     }),
 );
 
-// Plant: compare the version as text: `2.100.0` reads as older than `2.38.0`.
+// Plant: compare the version as text: `2.100.0` reads as older than `2.39.0`.
 it.effect.prop(
-  "P4 git's version: 2.38 and newer opens, older fails with GitTooOld, versions compare as numbers, no version is GitUnavailable",
+  "P4 git's version: 2.39 and newer opens, older fails with GitTooOld, versions compare as numbers, no version is GitUnavailable",
   { major: int(0, 12), minor: int(0, 150), patch: int(0, 20), junk: wordArb },
   ({ major, minor, patch, junk }) =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<readonly [number, number, number]> = [
         [major, minor, patch],
-        [2, 38, 0],
-        [2, 37, 9],
+        [2, 39, 0],
+        [2, 38, 9],
         [2, 100, 0],
         [2, 9, 0],
         [10, 0, 0],
@@ -550,7 +553,7 @@ it.effect.prop(
 
           const result = yield* Effect.result(layer);
           const found = `${label} ${ma}.${mi}.${pa}`;
-          expect(Result.isSuccess(result), `${found} opens exactly when it is 2.38 or newer`).toBe(
+          expect(Result.isSuccess(result), `${found} opens exactly when it is 2.39 or newer`).toBe(
             isNewEnough(ma, mi),
           );
 
@@ -558,7 +561,7 @@ it.effect.prop(
             expectFailure(
               result.failure,
               Repository.GitTooOld,
-              { needs: "2.38" },
+              { needs: "2.39" },
               `${found} is too old`,
             );
             expect(JSON.stringify(result.failure), `${found}: names what it found`).toContain(
@@ -579,17 +582,92 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: 119120 } },
 );
 
-const PINNED = {
-  GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_SYSTEM: "/dev/null",
-  GIT_ATTR_NOSYSTEM: "1",
-  GIT_TERMINAL_PROMPT: "0",
-  GIT_OPTIONAL_LOCKS: "0",
-  GIT_NO_REPLACE_OBJECTS: "1",
-  LC_ALL: "C",
-};
+// Plant: a second oldest version in `check`, 2.40 or 2.38; ask `rev-parse` too; give `check` no time limit.
+it.effect.prop(
+  "P28 check and the open give the same answer for every version, and check runs git version and nothing else",
+  { major: int(0, 12), minor: int(0, 150), patch: int(0, 20), junk: wordArb },
+  ({ major, minor, patch, junk }) =>
+    Effect.gen(function* () {
+      const versions: ReadonlyArray<readonly [number, number, number]> = [
+        [major, minor, patch],
+        [2, 38, 9],
+        [2, 39, 0],
+        [2, 39, 3],
+        [2, 40, 0],
+        [2, 100, 0],
+        [1, 99, 0],
+      ];
+
+      const replies: ReadonlyArray<readonly [string, Reply]> = [
+        ...versions.flatMap(([ma, mi, pa]) =>
+          LABELS.map((label): readonly [string, Reply] => [
+            `${label} ${ma}.${mi}.${pa}`,
+            { code: 0, stdout: versionText(label, ma, mi, pa) },
+          ]),
+        ),
+        ["text with no version", { code: 0, stdout: `${junk}\n` }],
+        ["an exit", { code: 1, stderr: junk }],
+        ["a git that cannot start", "cannot start"],
+        ["a git that never answers", "hang"],
+      ];
+
+      for (const [label, reply] of replies) {
+        const answer = (call: Call): Reply =>
+          call.verb === "version" ? reply : script([], 1)(call);
+
+        // Only a call that hangs needs the clock: both have the same limit.
+        const ended = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+          Effect.gen(function* () {
+            const asking = Effect.result(call);
+
+            if (reply !== "hang") {
+              return yield* asking;
+            }
+
+            const fiber = yield* Effect.forkChild(asking);
+            yield* settle;
+            yield* TestClock.adjust("10 seconds");
+            yield* settle;
+            expect(fiber.pollUnsafe(), `${label}: it ends at the time limit`).toBeDefined();
+
+            return yield* Fiber.join(fiber);
+          });
+
+        const opened = yield* ended(open(answer));
+        const stand = yield* standIn(answer);
+        const checked = yield* ended(
+          ProcessRepository.check({ limits: settings().limits }).pipe(
+            Effect.provide(
+              Layer.merge(
+                stand.layer,
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/usr/bin:/bin" } })),
+              ),
+            ),
+          ),
+        );
+
+        expect(Result.isSuccess(checked), `${label}: check passes when the open does`).toBe(
+          Result.isSuccess(opened),
+        );
+
+        if (Result.isFailure(opened) && Result.isFailure(checked)) {
+          expect(checked.failure, `${label}: the same failure`).toEqual(opened.failure);
+        }
+
+        const calls = yield* stand.calls;
+        expect(
+          calls.map((call) => [call.verb, ...call.rest]),
+          `${label}: check asks one question`,
+        ).toEqual([["version"]]);
+        expect(calls[0]?.env, `${label}: check runs git as every call does`).toEqual({
+          PATH: "/usr/bin:/bin",
+          ...PINNED,
+        });
+        expect(calls[0]?.extendEnv, `${label}: nothing inherited`).toBe(false);
+      }
+    }),
+  { arbitrary: { runs: 100, seed: 119120 } },
+);
 
 const upper = Arbitrary.array(
   Arbitrary.schema(Schema.Literals([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"])),
@@ -601,7 +679,7 @@ const upper = Arbitrary.array(
 
 // Plant: `extendEnv: true`; drop `--no-replace-objects`; drop `merge.renames=true` from the start of the commands.
 it.effect.prop(
-  "P5 git's environment: every command has the same arguments' start with the three merge pins, extendEnv false, and only PATH and the pinned set",
+  "P5 git's environment: every command has the same arguments' start with the three merge pins, a merge on the full path git printed and every other command on the path given, extendEnv false, and only PATH and the pinned set",
   {
     a: commitIdArb,
     path: wordArb,
@@ -648,7 +726,7 @@ it.effect.prop(
       for (const call of seen) {
         expect(call.args.slice(0, 2), `${call.verb}: the start`).toEqual([
           "--no-replace-objects",
-          `--git-dir=${PATH}`,
+          `--git-dir=${call.verb === "merge-tree" ? GIT_DIR : PATH}`,
         ]);
         expect(startConfigs(call.args), `${call.verb}: the merge pins`).toEqual(
           expect.arrayContaining(MERGE_PINS),
@@ -811,7 +889,7 @@ it.effect.prop(
         expect(
           (yield* stand.calls).map((seen) => seen.args),
           `${name}: every command, in order`,
-        ).toEqual([...OPEN, ...expected].map((rest) => [...START, ...rest]));
+        ).toEqual([...OPEN, ...expected].map((rest) => [...startOf(rest[0]), ...rest]));
       }
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
