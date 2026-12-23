@@ -5,6 +5,7 @@ import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 
+import * as approve from "./approve.fab.ts";
 import * as changerequest from "./changerequest.fab.ts";
 import * as ci from "./ci.fab.ts";
 import * as deliver from "./deliver.fab.ts";
@@ -120,6 +121,18 @@ const owed = {
     "the provider has something else. The ticket stays as it is here, and its later changes are not sent",
   unknown: "nobody can say whether it was applied",
 } as const;
+/** The words for each reason `approve` has, from the plan of ticket 4193 and its first amendment. */
+const unapproved = {
+  untyped: "a person must type this line in a room, from their own laptop",
+  account: "this project lists no code host account for you",
+  denied: "you may no longer use this room",
+  short: "give all 40 characters of the commit",
+  none: "no open change has this commit as its newest",
+  many: "more than one open change ends at this commit",
+  unclear: "more than one commit starts with these characters",
+  unavailable:
+    "the code host did not answer. Nothing is known to be saved, so type the line again.",
+} as const;
 const sentences = [
   "There is no recorded plan.",
   "The plan no longer fits the work.",
@@ -152,7 +165,45 @@ const by = (account: string | null) =>
       : "canceled by " + account,
   );
 
+/** The counts a look shows: files and how many of them are CI, then the checks, where a count of none is left out. */
+const filesOf = (patch: { readonly changed: number; readonly ci: number } | null) => {
+  if (patch === null) return "the changed files are not known";
+  const ci = patch.ci === 0 ? "none is CI" : patch.ci === 1 ? "1 is CI" : patch.ci + " are CI";
+  return patch.changed + (patch.changed === 1 ? " file, " : " files, ") + ci;
+};
+const checksOf = (counts: {
+  readonly passed: number;
+  readonly failed: number;
+  readonly waiting: number;
+  readonly none: number;
+}) =>
+  [
+    [counts.passed, "passed"],
+    [counts.failed, "failed"],
+    [counts.waiting, "waiting"],
+    [counts.none, "without a result"],
+  ]
+    .filter(([count]) => count !== 0)
+    .map((words) => words.join(" "))
+    .join(", ") || "none";
+
 const tables: Readonly<Record<string, Table>> = {
+  approve: table(approve.declaration, {
+    looked: ({ commit, patchSet, change, target, patch, checks }) =>
+      notice(
+        `not approved yet · ${short(commit)}, patch set ${patchSet} of change ${change}, into ${target}` +
+          ` · ${filesOf(patch)} · checks: ${checksOf(checks)}`,
+      ),
+    patch: ({ base, commit }) => notice("read it: git diff " + base + " " + commit),
+    next: ({ commit }) => notice("then type: approve --commit " + commit + " --yes"),
+    approved: ({ commit, patchSet, change, account }) =>
+      notice(`approved ${short(commit)}, patch set ${patchSet} of change ${change}, as ${account}`),
+    refused: ({ why }) =>
+      failed(
+        "failed to approve: " +
+          (Object.entries(unapproved).find(([reason]) => reason === why)?.[1] ?? hidden),
+      ),
+  }),
   ci: table(ci.declaration, {
     passed: ({ commit }) => passed("passed " + short(commit)),
     // A `why` drawn as any text has no names. The laws of W5 below draw the ones that have.
@@ -363,6 +414,89 @@ const watch = {
 };
 /** The closed lists, one case for each, and the examples of the table word for word. */
 const vectors: readonly (readonly [path: string, name: string, data: Schema.Json, Said])[] = [
+  ...(
+    [
+      [{ changed: 4, ci: 1 }, "4 files, 1 is CI"],
+      [{ changed: 1, ci: 0 }, "1 file, none is CI"],
+      [{ changed: 9, ci: 2 }, "9 files, 2 are CI"],
+      [{ changed: 0, ci: 0 }, "0 files, none is CI"],
+      [null, "the changed files are not known"],
+    ] as const
+  ).map(
+    ([patch, files]) =>
+      [
+        "approve",
+        "looked",
+        {
+          commit,
+          patchSet: 2,
+          change: 3,
+          target: "main",
+          patch: patch && { ...patch, base: "9c1b2aa".padEnd(40, "0") },
+          checks: { passed: 2, failed: 0, waiting: 0, none: 0 },
+        },
+        notice(
+          `not approved yet · 3f2a9c1, patch set 2 of change 3, into main · ${files} · checks: 2 passed`,
+        ),
+      ] as const,
+  ),
+  ...(
+    [
+      [[0, 0, 0, 0], "none"],
+      [[2, 1, 3, 0], "2 passed, 1 failed, 3 waiting"],
+      [[0, 0, 0, 1], "1 without a result"],
+    ] as const
+  ).map(
+    ([[passed, failed, waiting, none], checks]) =>
+      [
+        "approve",
+        "looked",
+        {
+          commit,
+          patchSet: 1,
+          change: 12,
+          target: "releases/next",
+          patch: null,
+          checks: { passed, failed, waiting, none },
+        },
+        notice(
+          `not approved yet · 3f2a9c1, patch set 1 of change 12, into releases/next · the changed files are not known · checks: ${checks}`,
+        ),
+      ] as const,
+  ),
+  [
+    "approve",
+    "patch",
+    { base: "9c1b2aa".padEnd(40, "0"), commit },
+    notice(
+      "read it: git diff 9c1b2aa000000000000000000000000000000000 3f2a9c1000000000000000000000000000000000",
+    ),
+  ],
+  [
+    "approve",
+    "next",
+    { commit },
+    notice("then type: approve --commit 3f2a9c1000000000000000000000000000000000 --yes"),
+  ],
+  [
+    "approve",
+    "approved",
+    { commit, patchSet: 2, change: 3, account: "ada" },
+    notice("approved 3f2a9c1, patch set 2 of change 3, as ada"),
+  ],
+  ...Object.entries(unapproved).map(
+    ([why, words]) =>
+      ["approve", "refused", { why }, failed("failed to approve: " + words)] as const,
+  ),
+  ...["untyped.", "constructor", "someone's own words"].map(
+    (why) =>
+      [
+        "approve",
+        "refused",
+        { why },
+        failed("failed to approve: the reason is not shown here"),
+      ] as const,
+  ),
   ["ci", "passed", { commit }, passed("passed 3f2a9c1")],
   ["ci", "unchecked", { commit }, notice("no check found for 3f2a9c1")],
   ["ci", "failed", { why: "tests exit 1, lint exit 2" }, failed("failed tests, lint")],
@@ -556,6 +690,7 @@ const planned = (data: Schema.Json, recorded: Schema.Json) => {
 
 /** The free texts the law must have reached in each program, from the plan's list of what stays out. */
 const kept: Readonly<Record<string, readonly string[]>> = {
+  approve: ["why"],
   ci: ["why"],
   changerequest: ["job", "turn", "request", "repository", "account"],
   deliver: ["why"],
@@ -585,8 +720,10 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
-/** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */
+/** The free texts that may show: the branch a change goes into, the account that approved or canceled, and a planner's question with its choices, which W7 limits. */
 const shown = new Set([
+  "approve looked target",
+  "approve approved account",
   "ci canceled account",
   "deliver withdrawn account",
   "work/plan_work asks id",
