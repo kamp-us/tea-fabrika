@@ -2,7 +2,7 @@ import { Program } from "@kalfa/program";
 
 const { Schema } = Program;
 /** What this program asks, which the small project beside this pack has no host for. */
-export const post = {
+const post = {
   role: "mail",
   operation: "post",
   path: [],
@@ -11,7 +11,7 @@ export const post = {
   answer: Schema.Void,
   events: {},
 } as const;
-export class Mail extends Program.Service<Mail, Program.Provider<typeof post>>()(
+class Mail extends Program.Service<Mail, Program.Provider<typeof post>>()(
   "test/sample/Mail",
 ) {}
 export const declaration = Program.make("mail", {

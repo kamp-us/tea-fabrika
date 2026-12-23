@@ -20,6 +20,10 @@ export type Published =
    */
   | { readonly _tag: "files"; readonly parent: CommitId; readonly trees: readonly TreeId[] };
 
+/**
+ * It looks at the project's folder and the Git repository in it. A file beside that folder, elsewhere in the session's volume,
+ * goes with the home, and nobody looks at it. So do the files that Git ignores.
+ */
 export const judging = Effect.fnUntraced(function* <E>({
   published,
   limit,
@@ -42,7 +46,9 @@ export const judging = Effect.fnUntraced(function* <E>({
       const { commits, index, files } = yield* Worktree.check({ bundle, parent, limit });
       const base = (yield* git.readCommit(parent)).tree;
       const last = commits.at(-1)?.tree ?? base;
-      if (last !== base && !trees.includes(last)) return "commits";
+      // Back at the start counts for a session that made no commit, and where there is no publish to undo.
+      const start = last === base && (commits.length === 0 || trees.length === 0);
+      if (!start && !trees.includes(last)) return "commits";
       if (index !== last || files !== last) return "changes";
       return (yield* Worktree.strays(read, { folder, limit })) ? "branches" : undefined;
     }).pipe(

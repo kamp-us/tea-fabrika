@@ -27,6 +27,8 @@ export interface ContainerOptions extends Pick<
   readonly stopWait: Duration.Duration;
   /** The container tool's name or path. */
   readonly tool?: string;
+  /** The folder the container service keeps its data in, where that is not the tool's own default. */
+  readonly data?: string;
 }
 
 /** The checkout is one folder down, since the container keeps the job's temporary files beside it. */
@@ -185,10 +187,11 @@ export const containerRunner = (
   Layer.effect(
     JobRunner,
     Effect.gen(function* () {
-      const { tool, stopWait } = options;
+      const { tool, data, stopWait } = options;
       const containers = yield* Container.make({
         stopWait,
         ...(tool === undefined ? {} : { tool }),
+        ...(data === undefined ? {} : { data }),
       });
       return yield* runnerOver(containers, options);
     }),

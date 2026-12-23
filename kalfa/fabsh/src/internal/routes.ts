@@ -76,14 +76,7 @@ export const get = (fields: Program.Declaration["args"] | undefined, key: string
 // Plain readonly arrays have a single repeated item. NonEmptyArray adds one required
 // copy of that same item. Fixed tuples must match in every position.
 function plain(ast: SchemaAST.Arrays) {
-  return (
-    !ast.isMutable &&
-    !ast.checks &&
-    !ast.annotations &&
-    !ast.encoding &&
-    !ast.encodingChecks &&
-    !ast.context
-  );
+  return !ast.isMutable && !ast.checks && !ast.annotations && !ast.encoding && !ast.encodingChecks;
 }
 
 function listItem(ast: SchemaAST.Arrays) {
@@ -93,10 +86,27 @@ function listItem(ast: SchemaAST.Arrays) {
     return item;
 }
 
+// `optionalKey` marks a type by copying it, with the mark in the copy's context. The mark says when a field may be left out and nothing
+// about the values it takes, so a type is compared without it. All else a context holds still counts.
+const UNMARKED = new SchemaAST.Context(false, false);
+function sameBut(key: string, a: object, b: object) {
+  const own = new Map(Object.entries(a));
+  const other = new Map(Object.entries(b));
+  own.delete(key);
+  other.delete(key);
+  return own.size === other.size && [...own].every(([name, value]) => other.get(name) === value);
+}
+const sameContext = (a = UNMARKED, b = UNMARKED) => sameBut("isOptional", a, b);
+const isCopy = (marked: SchemaAST.AST, own: SchemaAST.AST) =>
+  SchemaAST.isOptional(marked) &&
+  marked._tag === own._tag &&
+  sameBut("context", marked, own) &&
+  sameContext(marked.context, own.context);
+
 // A matching label alone cannot establish a shared type or prove a refinement.
 function includes(target: SchemaAST.AST, source: SchemaAST.AST, work: Purse): boolean {
   spend(work);
-  if (target === source) return true;
+  if (target === source || isCopy(target, source)) return true;
   if (SchemaAST.isOptional(source) && !SchemaAST.isOptional(target)) return false;
   if (SchemaAST.isUnion(source) && !source.annotations?.identifier)
     return source.types.every((child) => includes(target, child, work));
@@ -105,6 +115,7 @@ function includes(target: SchemaAST.AST, source: SchemaAST.AST, work: Purse): bo
   if (source.annotations?.identifier || source.annotations?.brands) return false;
   if (SchemaAST.isArrays(target) && SchemaAST.isArrays(source)) {
     if (!plain(source) || !plain(target)) return false;
+    if (source.context || !sameContext(target.context)) return false;
     if (!source.rest.length && !target.rest.length) {
       return (
         source.elements.length === target.elements.length &&
@@ -167,8 +178,15 @@ function needsIdentity(value: unknown, work: Purse): boolean {
   if ("members" in value && Array.isArray(value.members) && value.members.some(inside)) return true;
   return "elements" in value && Array.isArray(value.elements) && value.elements.some(inside);
 }
+/** Whether `target` is `source` with only the mark that the field may be left out. A brand is another type, so it is not. */
+const marks = (target: Field, source: Field) =>
+  "schema" in target &&
+  target.schema === source &&
+  !("identifier" in target) &&
+  isCopy(target.ast, source.ast);
 export const fits = (source: Field, target: Field, work: Purse) =>
   source === target ||
+  marks(target, source) ||
   (!needsIdentity(source, work) &&
     !needsIdentity(target, work) &&
     includes(SchemaAST.toType(target.ast), SchemaAST.toType(source.ast), work));
