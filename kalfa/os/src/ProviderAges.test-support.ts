@@ -7,6 +7,7 @@ import { blank, served, type Way, type world } from "./Bindings.test-support.ts"
 import { maxAge } from "./Defaults.test-support.ts";
 import { native } from "./Pack.test-support.ts";
 import { deadlines, each, type Scene, scene } from "./ProviderCalls.test-support.ts";
+import { still } from "./Still.test-support.ts";
 
 type Draw = Parameters<typeof world>[0];
 type Options = NonNullable<Parameters<typeof scene>[2]>;
@@ -121,11 +122,12 @@ export const bed = Effect.fnUntraced(function* (
     changed = Deferred.await(done);
     s.before((n) => Effect.ensuring(run(n), Deferred.succeed(done, undefined)));
   };
-  const ask = (...given: Parameters<typeof s.ask>) =>
-    Effect.andThen(
-      s.ask(...given),
-      Effect.suspend(() => changed),
-    );
+  const ask = Effect.fnUntraced(function* (...given: Parameters<typeof s.ask>) {
+    // A runner looks once by itself after its first turn. That look must not fall in a change.
+    yield* still;
+    yield* s.ask(...given);
+    yield* changed;
+  });
   /** Another process takes the provider's name, and checks this often at most. */
   const swap = (shortest: number, program = keeper) =>
     Effect.andThen(s.leave, s.come(program, { shortest: seconds(shortest) }));
