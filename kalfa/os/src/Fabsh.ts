@@ -837,12 +837,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             for (const part of [node.from, node.to, node.cap?.refill, node.cap?.otherwise]) {
               if (!part || !("actor" in part) || endpoints.has(part.actor.text)) continue;
               const name = part.actor.text;
-              // A source that is gone still has its declaration, so its sender hears why nothing will come from it.
-              const binding =
-                (yield* lookup(name)) ??
-                (part === node.from
+              // A source that is gone still has its declaration, so its sender hears why nothing will come from it. That comes
+              // before the asker's own agent of the name, which can be no end of a connection.
+              const gone =
+                part === node.from
                   ? yield* admission.rooms?.last(read.room, name) ?? none
-                  : undefined);
+                  : undefined;
+              const binding = gone ?? (yield* lookup(name));
               if (!binding) return refuse("unknown-actor", part.actor.range, noJob);
               endpoints.set(name, binding);
             }
