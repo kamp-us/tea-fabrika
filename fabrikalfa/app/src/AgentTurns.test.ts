@@ -85,9 +85,9 @@ const Built = [
   "a row that does not read",
 ] as const;
 /** What can change between the asking and the yes, each alone and with each other. */
-const meanwhile = [
+const meanwhile =
   /** Null is a turn that names no commit: a plan's or an edit's, also one that was saved before a turn could name one. */
-  ...[commit, null].flatMap((commit) =>
+  [commit, null].flatMap((commit) =>
     /** A person takes the ticket, which changes no word, or a criterion is added. */
     (["same", "assigned", "added"] as const).flatMap((words) =>
       (["same", "another", "part", "correction"] as const).map((planned) => ({
@@ -96,8 +96,7 @@ const meanwhile = [
         planned,
       })),
     ),
-  ),
-];
+  );
 // Plants: leave the plan out; compare its parts alone; leave the builders out; count a builder of any ticket; find a builder by its name;
 // count only accepted edits; hold a turn without a commit to the same; take a failed read for nobody.
 it.effect.each(Built.flatMap((built) => [true, false].map((earlier) => ({ built, earlier }))))(
