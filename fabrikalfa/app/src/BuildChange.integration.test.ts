@@ -157,7 +157,7 @@ it.effect(
   180_000,
 );
 
-// Law V5 of ticket 4730. Plants: let the check of an edit want the worktree as that edit left it; let each check go on by itself.
+// Law V5 of ticket 4730. Plant: let the check of an edit want the worktree as that edit left it. The order of the checks is held by V3.
 it.effect(
   "V5 two fixes sent at once are two verified requests and two right pushes, in the order they were sent",
   () =>
