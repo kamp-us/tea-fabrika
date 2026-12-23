@@ -8,7 +8,7 @@ import type { TurnId } from "./index.ts";
 import { memory, zero } from "./Ledger.test-support.ts";
 import { AgentsUnavailable } from "./ledger.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { all, reach, settle } from "./ProgramTurn.test-support.ts";
+import { all, reach, idle } from "./ProgramTurn.test-support.ts";
 import {
   away,
   copy,
@@ -109,7 +109,7 @@ it.effect.prop(
       const paid = usd(cost(draw.n));
       const wire = yield* w.next;
       w.spend(wire, paid.amount);
-      yield* settle;
+      yield* idle;
       yield* w.answer(wire);
       yield* w.hears(reference);
       yield* quiet;
@@ -139,7 +139,7 @@ it.effect.prop(
           ? Effect.gen(function* () {
               yield* (yield* w.life()).again;
               // The first life took nothing back. This row is the second one's.
-              yield* draw.yesFirst ? settle : w.landed("retired");
+              yield* draw.yesFirst ? idle : w.landed("retired");
             })
           : Effect.gen(function* () {
               const call = w.calls[0]!;
@@ -179,6 +179,46 @@ it.effect.prop(
   runs,
 );
 
+for (const at of ["answer on its way", "before dispatch"] as const) {
+  // The third order, after the two above: the yes lands once the new life has begun, before that life
+  // does anything else. A law of its own, so every run of the suite meets it.
+  it.effect.prop(
+    "A2 a late yes to a retired attempt starts nothing: the new life has only begun, " + at,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const first = yield* w.life({ at, only: true });
+        const reference = yield* w.send();
+        yield* first.reached;
+        const second = yield* w.life({ at: "after life", only: true });
+        yield* Effect.forkScoped(second.again);
+        yield* second.reached;
+        const used = all(w.local).pipe(
+          Effect.map((rows) =>
+            rows.filter((r) => r.type === "dispatch").map((r) => Object(r.body).attempt as unknown),
+          ),
+        );
+        yield* first.letGo;
+        yield* quiet;
+        // The turn is the second life's now, and that one has not started it yet.
+        expect(yield* used).toEqual([]);
+        expect(w.prompts()).toHaveLength(0);
+        expect(w.told(reference)).toEqual([]);
+        yield* second.letGo;
+        yield* w.answer(yield* w.next);
+        yield* w.hears(reference);
+        yield* quiet;
+        expect(w.prompts()).toHaveLength(1);
+        const [attempt, ...more] = yield* used;
+        expect(more).toEqual([]);
+        expect(attempt).not.toBe(w.paid.asks[0]!.attempt);
+        expect(w.told(reference)).toEqual(["end_turn"]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
 for (const kind of ["a crash before the claim", "no session", "a no"] as const) {
   it.effect.prop(
     "A3 a turn that never started never hangs: " + kind,
@@ -203,7 +243,7 @@ for (const kind of ["a crash before the claim", "no session", "a no"] as const) 
         if (kind === "no session") {
           yield* first.reached;
           yield* w.hangUp;
-          yield* settle;
+          yield* idle;
           yield* first.letGo;
         }
         yield* w.hears(reference);
@@ -583,7 +623,7 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
         const wire = yield* w.next;
         const total = cost(draw.n);
         w.spend(wire, total);
-        yield* settle;
+        yield* idle;
         const stop = Effect.gen(function* () {
           if (act === "access") w.grants.access = false;
           if (act === "stop" || act === "kill") {
@@ -595,7 +635,7 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
                 Effect.sync(() => (done = true)),
               ),
             );
-            for (let i = 0; i < 10; i++) yield* settle;
+            for (let i = 0; i < 10; i++) yield* idle;
             expect(done).toBe(true);
           }
         });
