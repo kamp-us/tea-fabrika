@@ -124,10 +124,15 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         readonly hit: Deferred.Deferred<void>;
       }
     | undefined;
+  /** What happens in the project just before a call of this name, once. */
+  let met: { readonly name: string; readonly run: Effect.Effect<unknown, unknown> } | undefined;
   /** Runs one call of the host. At the chosen one the life ends: before it, or when it is done and nobody heard of it. */
-  const port = <A, E, R>(name: string, run: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  const port = <A, E, R>(name: string, call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       calls.push(name);
+      const first = met?.name === name ? met.run : undefined;
+      if (first) met = undefined;
+      const run = first ? Effect.andThen(Effect.orDie(first), call) : call;
       const here = stop && (calls.length === stop.at || name === stop.at) ? stop : undefined;
       if (!here) return run;
       const over = Effect.andThen(Deferred.succeed(here.hit, undefined), Effect.never);
@@ -153,6 +158,8 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     /** Whether the code host answers what check a commit has. */
     looks: true,
     asker: "Live" as "Live" | "Lost" | "Gone",
+    /** The requests whose own step has ended. */
+    gone: new Set<string>(),
     /** What happens while the turn runs. */
     during: Effect.void as Effect.Effect<unknown, unknown>,
     relationships: [checkRow()],
@@ -166,6 +173,31 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
   const turns = new Map<string, Turn>();
   /** The commit of each turn that was paid for. */
   const paid: CommitId[] = [];
+  /** The money's yes. It is free, and it can be asked for again. */
+  const agree = (reference: string) =>
+    port(
+      "take",
+      Effect.suspend(() => {
+        const { refuses } = script;
+        if (!refuses || turns.get(reference)!.sent) return Effect.void;
+        if (script.refusesOnce) script.refuses = undefined;
+        return Effect.fail({ _tag: "Refused", why: refuses } as const);
+      }),
+    );
+  /** The prompt leaves, once. */
+  const send = (reference: string) =>
+    port(
+      "send",
+      Effect.gen(function* () {
+        const turn = turns.get(reference)!;
+        if (turn.sent) return;
+        turn.sent = true;
+        paid.push(turn.basis.commit);
+        yield* Effect.orDie(script.during);
+        turn.said = script.says(turn.basis.commit);
+        if (script.sends.shift()) return yield* new SendFailed({ reason: "unavailable" });
+      }),
+    );
   const reviewers: Reviewers = {
     find: (by, _job) =>
       port(
@@ -188,22 +220,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
           return Effect.delay(Effect.succeed({ reference }), "1 second");
         }),
       ),
-    send: ({ reference }) =>
-      port(
-        "send",
-        Effect.gen(function* () {
-          const turn = turns.get(reference)!;
-          if (turn.sent) return;
-          const { refuses } = script;
-          if (script.refusesOnce) script.refuses = undefined;
-          if (refuses) return yield* Effect.fail({ _tag: "Refused", why: refuses } as const);
-          turn.sent = true;
-          paid.push(turn.basis.commit);
-          yield* Effect.orDie(script.during);
-          turn.said = script.says(turn.basis.commit);
-          if (script.sends.shift()) return yield* new SendFailed({ reason: "unavailable" });
-        }),
-      ),
+    send: ({ reference }) => Effect.andThen(agree(reference), send(reference)),
     said: (reference) =>
       port(
         "said",
@@ -287,7 +304,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         asker: (id) =>
           Effect.sync(() => {
             const message = messages.get(id);
-            return script.asker === "Gone" || !message
+            return script.asker === "Gone" || script.gone.has(id) || !message
               ? { _tag: "Gone" as const }
               : { _tag: script.asker, message };
           }),
@@ -318,13 +335,16 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         by = "scout",
         maxAge = "1 minute",
         step = job.deep.id,
+        saved = commit,
       }: {
         readonly by?: string;
         readonly maxAge?: Duration.Input;
         readonly step?: typeof Process.Id.Type;
+        /** The commit that its saved message names. */
+        readonly saved?: CommitId;
       } = {},
     ) {
-      messages.set(id, { _tag: "check", data: { commit } });
+      messages.set(id, { _tag: "check", data: { commit: saved } });
       if (!told.has(id)) told.set(id, yield* Deferred.make<Schema.Json>());
       yield* Context.get(services, review.Review)
         .call({
@@ -377,11 +397,20 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     /** A commit that is on no change of this ticket. */
     elsewhere: s.commit("work/elsewhere"),
     commitOn: (branch: string) => s.commit(branch),
-    /** Another program, or a person, writes the check. */
-    postByHand: (commit: CommitId) =>
+    /** The one process that writes this change. */
+    writing: writer,
+    /** Another program, or a person, writes the check. Without more it has no state and no words. */
+    postByHand: (
+      commit: CommitId,
+      {
+        state = "None",
+        summary,
+      }: { readonly state?: Check.CheckState; readonly summary?: string } = {},
+    ) =>
       Check.postCheck(repository, commit, {
         name: Check.CheckName.make("review"),
-        state: "None",
+        state,
+        ...(summary === undefined ? {} : { summary: Check.CheckSummary.make(summary) }),
       }).pipe(Effect.provideContext(s.local)),
     change: () => opened!,
     script,
@@ -404,6 +433,10 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
       stop = { at, when, hit };
       return Deferred.await(hit);
     }),
+    /** Runs this just before the next call of this name. */
+    meet: (name: string, run: Effect.Effect<unknown, unknown>) => {
+      met = { name, run };
+    },
     goOn: () => {
       stop = undefined;
       calls.length = 0;

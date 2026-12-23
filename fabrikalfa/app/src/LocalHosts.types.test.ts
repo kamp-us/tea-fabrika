@@ -43,20 +43,34 @@ it("R1 type: no process can be started with an account, since the project's file
   expectTypeOf<Place>().not.toHaveProperty("account");
 });
 
-type Services = ReturnType<Effect.Success<ReturnType<typeof localPrograms>>["services"]>;
+type Local = typeof localPrograms;
+type Reviewing = Parameters<Local>[3];
+/** What the programs of a project get, for what its caller says of the reviewer. */
+type Installed<R extends Reviewing> = Effect.Success<ReturnType<typeof localPrograms<R>>>;
+type Services<R extends Reviewing> = ReturnType<Installed<R>["services"]>;
 type Ports<A> = A extends Context.Context<infer R> ? R : never;
+type Reviewed = Exclude<Reviewing, undefined>;
+type Four =
+  | ci.Observe
+  | ci.Check
+  | changerequest.Publish
+  | changerequest.Outcome
+  | deliver.Follow
+  | reader.Follow;
 // Plant: add the hosts to what the runner is given.
 it("T1 type: a runner gets the ports of the five programs and no host, and needs no host to get them", () => {
-  expectTypeOf<Ports<Effect.Success<Services>>>().toEqualTypeOf<
-    | ci.Observe
-    | ci.Check
-    | changerequest.Publish
-    | changerequest.Outcome
-    | deliver.Follow
-    | reader.Follow
-    | review.Review
-  >();
-  expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
+  expectTypeOf<Ports<Effect.Success<Services<Reviewed>>>>().toEqualTypeOf<Four | review.Review>();
+  expectTypeOf<Effect.Services<Services<Reviewed>>>().toEqualTypeOf<Scope.Scope>();
+});
+
+// Plants: make `reviewing` optional; give `review` a port for a project without a reviewer.
+it("T1 type: a project without a reviewer says so, and gets the four other programs and their ports alone", () => {
+  expectTypeOf<Parameters<Local>["length"]>().toEqualTypeOf<4>();
+  expectTypeOf<Extract<Reviewing, undefined>>().toEqualTypeOf<undefined>();
+  expectTypeOf<Ports<Effect.Success<Services<undefined>>>>().toEqualTypeOf<Four>();
+  expectTypeOf<Effect.Services<Services<undefined>>>().toEqualTypeOf<Scope.Scope>();
+  expectTypeOf<Installed<undefined>["programs"]["length"]>().toEqualTypeOf<4>();
+  expectTypeOf<Installed<Reviewed>["programs"]["length"]>().toEqualTypeOf<5>();
 });
 
 // Plant: provide `AcceptedEdits` inside `localPrograms`.
