@@ -1,4 +1,4 @@
-// P1, P15, P17, P18, P20, P21, P26 and P27: what internal/parse.ts reads out of git's own output. The files under fixtures/ were recorded from
+// P1, P15, P17, P18, P20, P21, P26, P27 and P29: what internal/parse.ts reads out of git's own output. The files under fixtures/ were recorded from
 // real git runs (each names the git version and the command), one row per case with the value its note gives.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Option, Predicate, Result, Schema } from "effect";
@@ -1281,6 +1281,76 @@ it.prop(
           read.success.map((entry) => entry.commit.id),
           `${label}: the ids`,
         ).toEqual(made.map(({ id }) => id));
+      }
+    }
+  },
+  { arbitrary: { runs: 300, seed: 119120 } },
+);
+
+// Plant (P29): keep the line end after each file in its bytes; cut a file at its first line break; look for the next header line in the bytes and
+// not after them, so a file that holds one reads as two; answer what was read before a cut; take an object that is no file.
+it.prop(
+  "P29 parse.blobs: any files back to back read back in order, each with its id and its bytes, whatever the bytes hold, a header line of git's included; output cut at any byte that is not the end of a file, or that holds an object that is missing or no file, is Unreadable, and it never throws",
+  {
+    ids: Arbitrary.array(commitIdArb, { minLength: 5, maxLength: 5 }),
+    octets: Arbitrary.array(int(0, 255), { maxLength: 40 }),
+    place: int(0, 4),
+  },
+  ({ ids, octets, place }) => {
+    const encoder = new TextEncoder();
+    const [first = "", second = ""] = ids;
+
+    const bodies = [
+      Uint8Array.from(octets),
+      encoder.encode(`${second} blob 3\nabc\n`),
+      new Uint8Array(),
+      encoder.encode(`\n${first} missing\n`),
+      Uint8Array.of(0x0a, 0x0a, ...octets, 0x0a),
+    ];
+
+    const framed = (id: string, body: Uint8Array, type = "blob") => [
+      encoder.encode(`${id} ${type} ${body.length}\n`),
+      body,
+      NEWLINE_BYTE,
+    ];
+
+    const parts = ids.map((id, i) => framed(id, bodies[i] ?? new Uint8Array()));
+    const output = joined(parts.flat());
+    const read = Parse.blobs(output);
+    expect(Result.isSuccess(read), "reads").toBe(true);
+
+    if (Result.isSuccess(read)) {
+      expect(read.success.map(({ id, body }) => [id, [...body]])).toEqual(
+        ids.map((id, i) => [id, [...(bodies[i] ?? [])]]),
+      );
+    }
+
+    // The bytes after which a whole number of files has been printed.
+    const ends = parts.map((_, i) => joined(parts.slice(0, i).flat()).length);
+
+    for (let cut = 0; cut < output.length; cut++) {
+      const some = Parse.blobs(output.subarray(0, cut));
+      const whole = ends.indexOf(cut);
+      expect(Result.isSuccess(some), `cut at ${cut}`).toBe(whole !== -1);
+
+      if (Result.isSuccess(some)) {
+        expect(some.success.length, `cut at ${cut}: the files before it`).toBe(whole);
+      }
+    }
+
+    const bent = [
+      ["a missing one", [encoder.encode(`${ids[place]} missing\n`)]],
+      ["a commit", framed(ids[place] ?? "", bodies[place] ?? new Uint8Array(), "commit")],
+      ["a folder", framed(ids[place] ?? "", bodies[place] ?? new Uint8Array(), "tree")],
+      ["an id that is none", framed("abc", new Uint8Array())],
+    ] as const;
+
+    for (const [label, part] of bent) {
+      const some = Parse.blobs(joined(parts.map((each, i) => (i === place ? part : each)).flat()));
+      expect(Result.isFailure(some), `${label}: fails`).toBe(true);
+
+      if (Result.isFailure(some)) {
+        expectFailure(some.failure, Repository.GitUnavailable, {}, label);
       }
     }
   },

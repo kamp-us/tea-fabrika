@@ -30,7 +30,7 @@ works, and takes the exact contents of that worktree back out.
 | `seed`  | where your store is    | 2.38 | One commit and its files as a pack, `Uint8Array`, with none of the history before. |
 | `open`  | where the worktree is  | 2.41 | Nothing: the folder is then a worktree on that commit.                             |
 | `take`  | where the worktree is  | 2.41 | The bundle, `Uint8Array`.                                                          |
-| `check` | in your own repository | 2.38 | The `Snapshot`.                                                                    |
+| `check` | in your own repository | 2.39 | The `Snapshot`.                                                                    |
 
 `Git` is the oldest version a call works with. The two sides can have different ones: a bundle or a pack of a newer git
 reads on an older one. The image of `@kalfa/container` brings Debian 13's git, 2.47. Where the worktree is, a git older
