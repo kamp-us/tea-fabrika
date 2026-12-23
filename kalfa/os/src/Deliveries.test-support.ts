@@ -26,6 +26,7 @@ import { Path } from "@kalfa/git/Tree";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process } from "@kalfa/program";
+import { InboxLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
@@ -40,6 +41,7 @@ import { read } from "./Send.test-support.ts";
 export const depth = { arbitrary: { seed: 3840, runs: runsFor({ fast: 3, full: 6 }) } };
 export const draws = cases;
 export const stream = "os/deliveries";
+const outcomes = "os/branch-outcomes";
 type Draw = Parameters<typeof lab>[0];
 
 export const gitSettings = Schema.decodeUnknownSync(GitSettings.Settings)({
@@ -99,7 +101,10 @@ type Call =
   | "reviews"
   | "checks"
   | "writer"
-  | "send";
+  | "send"
+  | "withdrawn"
+  | "withdrawer"
+  | "take out";
 type Local = QueueHosts["Service"];
 /** What the next look meets. A point is one call of the host or the Ledger, counted from 0. */
 interface Plan {
@@ -107,6 +112,8 @@ interface Plan {
   readonly kill?: number;
   /** What becomes of the next send: it lands and its reply is lost, or it never arrives. */
   readonly lose?: "landed" | "never";
+  /** The same for each withdrawal. */
+  readonly loseOut?: "landed" | "never";
   /** The host answers the send with this and does nothing. */
   readonly say?: Errors.QueueError;
   readonly before?: (call: Call, nth: number) => Effect.Effect<void>;
@@ -164,15 +171,30 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
   const rules = Context.get(local, Local.RefRules);
   const reviews = Context.get(local, Local.Reviews);
   const patchSets = Context.get(local, Local.PatchSets);
+  const withdrawWriter = Context.get(local, CodeHost.WithdrawWriter);
   const queueWriter = Context.get(local, CodeHost.QueueWriter);
+  /** The same host as another account's process, or over another Git. */
+  const hostOf = (writer: HostAccount.HostAccount, over = git) =>
+    Layer.build(
+      Local.layer({
+        database: Sqlite.fromNodeSqlite(db),
+        repositories: new Map([[repository, over]]),
+        writer,
+        settings: { most: Settings.Most.make(1000), pollInterval: "1 second" },
+      }),
+    ).pipe(Effect.orDie);
 
   let plan: Plan = {};
   let calls: Call[] = [];
   let sent: string[] = [];
+  let outs = 0;
+  /** Each request that was sent and never arrived. */
+  const adrift: Write.Write<"queue">[] = [];
   const meet = (next: Plan) => {
     plan = next;
     calls = [];
     sent = [];
+    outs = 0;
   };
   const around = <A, E, R>(call: Call, effect: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
@@ -213,6 +235,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
       queue: {
         read: (id) => around("entry", queue.read(id)),
         merged: (id) => around("merged", queue.merged(id)),
+        withdrawn: (id) => around("withdrawn", queue.withdrawn(id)),
       },
       rules: { read: (path, target) => around("rule", rules.read(path, target)) },
       writer: around(
@@ -225,9 +248,29 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
                 Effect.gen(function* () {
                   sent.push(write.name);
                   if (plan.say) return yield* Effect.fail(plan.say);
-                  if (plan.lose === "never") return yield* lost;
+                  if (plan.lose === "never") {
+                    adrift.push(write);
+                    return yield* lost;
+                  }
                   const answer = yield* queueWriter.write(write);
                   return plan.lose === "landed" ? yield* lost : answer;
+                }),
+              ),
+          }),
+        ),
+      ),
+      withdrawer: around(
+        "withdrawer",
+        Effect.succeed(
+          CodeHost.WithdrawWriter.of({
+            write: (write) =>
+              around(
+                "take out",
+                Effect.gen(function* () {
+                  outs++;
+                  if (plan.loseOut === "never") return yield* lost;
+                  const answer = yield* withdrawWriter.write(write);
+                  return plan.loseOut === "landed" ? yield* lost : answer;
                 }),
               ),
           }),
@@ -327,6 +370,48 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
   });
   type Site = Effect.Success<ReturnType<typeof site>>;
   type Binding = Parameters<typeof Deliveries.bind>[0];
+  /** Which processes sit inside each job. */
+  const inside = new Map<string, ReadonlySet<string>>();
+  /** What a publish of one job leaves in the rows, written by hand: its request, the commit it made, and its answer unless that is still open. */
+  const publish = Effect.fnUntraced(function* (
+    { change, source, job }: Site,
+    commit: CommitId,
+    answer?: { readonly patchSet: number } | "moved",
+  ) {
+    const n = ++serial;
+    const owner = f.issuer;
+    inside.set(owner, new Set([owner, job.id]));
+    const writer = Process.Name.make("writer" + n);
+    const id = Process.Id.make("00000000-0000-4000-a000-" + String(n).padStart(12, "0"));
+    const request = "push" + n;
+    const at = { project: f.project, repository, branch: source, name: writer, id, request };
+    const append = (to: string, type: string, body: Schema.JsonObject) =>
+      f.runner.append(to, EntryId.make(type + n), { type, body: { _tag: type, ...at, ...body } });
+    yield* f.runner.append(InboxLedger.streamOf(writer), EntryId.make(request), {
+      type: "addressed",
+      body: {
+        to: { name: writer, id, computer: f.computer, room: f.room },
+        send: { issuer: owner, local: request },
+        senders: [{ ...f.guest }],
+        message: { _tag: "push" },
+      },
+    });
+    const asked = { content: "content", program: "changerequest", version: "v", job: owner };
+    const rest = { target: "main", title: null, branchIs: "held", parent: root.id, edit: null };
+    yield* append(outcomes, "asked", { ...asked, turn: "t", senders: [], ...rest, commits: [] });
+    yield* append(outcomes, "settled", { step: 1, commit, recovered: false });
+    const answering = (said: Exclude<typeof answer, undefined>) =>
+      append(outcomes, "answered", {
+        content: "content",
+        answer:
+          said === "moved"
+            ? { _tag: said, expected: commit, found: null, head: null }
+            : { _tag: "pushed", change: change.number, ...said, commit, account: "bot" },
+        cause: null,
+      });
+    if (answer) yield* answering(answer);
+    return { answer: (said: Exclude<typeof answer, undefined>) => Effect.orDie(answering(said)) };
+  }, Effect.orDie);
   const row = {
     subject: "program:fabrika/deliver",
     relation: "queuer",
@@ -349,6 +434,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
     relationships: [row],
     message: { _tag: kind, data: { commit: c1 } },
     ci: [],
+    within: (_view, job, process) => Result.succeed(inside.get(job)?.has(process) ?? false),
     ...over,
   });
   /** One look of a fresh binding over a fresh host, as a computer that just started makes it. */
@@ -378,6 +464,9 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
     calls: () => calls,
     /** How many requests the last plan's looks sent. */
     sends: () => sent.length,
+    /** How many withdrawals the last plan's looks sent. */
+    outs: () => outs,
+    publish,
     commit,
     push,
     headOf,
@@ -397,6 +486,47 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
       Effect.orDie,
       Effect.map((made) => Option.getOrUndefined(made)?.mergedAs),
     ),
+    /**
+     * The host's merge of the next entry, whose process dies as it moves `main`: before the move, or just after it. The move itself may
+     * land later.
+     */
+    mergeHalf: Effect.fnUntraced(function* (moves: boolean) {
+      let late: Effect.Effect<unknown, unknown> = Effect.die("no merge began");
+      const dying = {
+        ...git,
+        moveRef: (move: Parameters<typeof git.moveRef>[0]) => {
+          if (move.ref !== Ref.toRef(main)) return git.moveRef(move);
+          late = git.moveRef(move);
+          return Effect.andThen(moves ? git.moveRef(move) : Effect.void, Effect.die("killed"));
+        },
+      };
+      const half = Context.get(yield* hostOf(account(7, "bot"), dying), Local.Queue);
+      expect(Exit.isFailure(yield* Effect.exit(half.merge(repository)))).toBe(true);
+      return { late: Effect.suspend(() => Effect.exit(late)) };
+    }),
+    /** Every request that was sent and never arrived reaches the host now. Answers what the host said to each. */
+    arrive: Effect.suspend(() =>
+      Effect.forEach(adrift.splice(0), (write) => Effect.exit(queueWriter.write(write))),
+    ),
+    /** Takes the entry of a request out past `Deliveries`, by this account. */
+    takeOut: (change: Id, commit: CommitId, entry: string, by: HostAccount.HostAccount) =>
+      hostOf(by).pipe(
+        Effect.flatMap((made) =>
+          Context.get(made, CodeHost.WithdrawWriter).write(
+            Write.Write.withdraw({ request: "by hand " + ++serial, change, commit, entry }),
+          ),
+        ),
+        Effect.orDie,
+      ),
+    /** From now on the host cannot say who took the entry of this request out. */
+    forget: (request: string) => {
+      const made = db
+        .prepare(
+          "UPDATE queue_entries SET row = json_set(row, '$.request', NULL, '$.account', NULL) WHERE row ->> '$.entry.request' = ?",
+        )
+        .run(request);
+      expect(made.changes).toBe(1);
+    },
     /** Queues a commit past `Deliveries`, as a person does on the host's own page. */
     enqueue: (change: Id, expected: CommitId, request = "by hand " + ++serial) =>
       queueWriter

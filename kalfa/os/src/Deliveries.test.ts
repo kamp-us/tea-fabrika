@@ -31,6 +31,8 @@ import { Deliveries, type Look, Publications } from "./index.ts";
 
 const other = (commit: CommitId, merged: boolean) => ({ _tag: "other", commit, merged });
 const permission = { _tag: "permission" };
+const replaced = (commit: CommitId) => ({ _tag: "replaced", commit });
+const conflict = { _tag: "failed", why: "conflict" };
 type World = Effect.Success<ReturnType<typeof world>>;
 type Site = Effect.Success<ReturnType<World["site"]>>;
 const allowed = Effect.fnUntraced(function* (w: World, ...files: Parameters<World["site"]>) {
@@ -647,13 +649,14 @@ it.effect.prop(
             w.meet({});
             yield* w.look(b);
             if (!late) yield* w.enqueue(at.change, queue);
-            if (!ours) {
-              yield* w.push(at.source, queue);
-              yield* w.check(queue);
-              yield* w.approve(at.change, queue);
-            }
             let m1: CommitId | undefined;
             const step = Effect.gen(function* () {
+              // The push comes with its merge: one that a look sees first has ended this delivery already.
+              if (!ours) {
+                yield* w.push(at.source, queue);
+                yield* w.check(queue);
+                yield* w.approve(at.change, queue);
+              }
               if (late) yield* w.enqueue(at.change, queue);
               m1 = yield* w.merge;
             });
@@ -664,14 +667,17 @@ it.effect.prop(
                 call === read && nth === 1 ? step : Effect.void,
             });
             const name = `${side} ${read}, ${late ? "late" : "early"}, ${ours ? "ours" : "other"}`;
-            const after = ours ? landed : () => waiting(other(queue, true));
+            const after = ours ? landed : () => replaced(queue);
             const shown = yield* w.look(b);
             expect(m1, name).toBeDefined();
             // A look that read the change before its merge shows what was true then.
             const past = read === "change" && side === "after";
             expect(shown, name).toEqual(past ? before : after(m1));
             expect(yield* w.look(b), name).toEqual(after(m1));
-            expect(yield* w.look(w.bindingOf(at)), name).toEqual(after(m1));
+            // One that never followed this change shows the merge and waits: another change may still hold c1.
+            expect(yield* w.look(w.bindingOf(at)), name).toEqual(
+              ours ? landed(m1) : waiting(other(queue, true)),
+            );
             expect(w.sends(), name).toBe(0);
           }
     }),
@@ -694,7 +700,7 @@ it.effect.prop(
       yield* w.push(w.main, yield* w.commit([w.root], { README: "theirs\n" }));
       expect(w.sends()).toBe(0);
       w.meet({});
-      expect(yield* w.look(w.bindingOf(clash))).toEqual(waiting({ _tag: "merge" }));
+      expect(yield* w.look(w.bindingOf(clash))).toEqual(conflict);
       expect(w.sends()).toBe(0);
       expect(yield* w.look(w.bindingOf(at))).toEqual(queued(at.c1));
     }),
@@ -857,9 +863,9 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
-// Plant: show an entry for c1 as queued whatever the change's newest commit is.
+// Plants: show an entry for c1 as queued whatever the change's newest commit is; leave the entry in the queue.
 it.effect.prop(
-  "D9 a push after our own entry shows that c1 is no longer the change's commit, and undone it is queued again",
+  "D9 a push after our own entry shows that c1 was replaced and takes the entry out, and undone it is not queued again",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -868,12 +874,16 @@ it.effect.prop(
       const b = w.bindingOf(at);
       w.meet({});
       expect(yield* w.look(b)).toEqual(queued(at.c1));
-      yield* w.push(at.source, yield* w.commit([at.c1], { next: "next\n" }));
-      expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+      const next = yield* w.commit([at.c1], { next: "next\n" });
+      yield* w.push(at.source, next);
+      // Decision 3514, ruling 2: a new commit after `ready` takes the change out, and only a new `ready` puts it back.
+      expect(yield* w.look(b)).toEqual(replaced(next));
       expect(yield* w.merge).toBeUndefined();
-      expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+      expect(yield* w.look(b)).toEqual(replaced(next));
       yield* w.push(at.source, at.c1);
-      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      expect(yield* w.look(b)).toEqual(replaced(next));
+      expect(yield* w.requestOf(at.change)).toBeUndefined();
+      expect(yield* w.merge).toBeUndefined();
       expect(w.sends()).toBe(1);
     }),
   depth,
@@ -894,7 +904,9 @@ it.effect.prop(
         expect(yield* w.look(b, b.message, kept)).toEqual(waiting(review));
       yield* w.push(w.main, yield* w.commit([w.root], { README: "theirs\n" }));
       yield* w.approve(at.change, at.c1);
-      expect(yield* w.look(b, b.message, kept)).toEqual(waiting({ _tag: "merge" }));
+      // The end is told at the first look that finds the conflict, and a later move of the target does not take it back. The repair starts
+      // from it (decision 3514, `failed { why }`).
+      expect(yield* w.look(b, b.message, kept)).toEqual(conflict);
       expect(w.sends()).toBe(0);
     }),
   depth,
