@@ -232,7 +232,8 @@ for (const [step, hows, after] of silences)
               }),
             );
             const asked = f.calls.length;
-            // A project is open only once the calls its steps were in have come back, so this waits beside it.
+            // Known fault: a project does not finish opening while a restarted step waits for its host, so this law opens it beside the
+            // moving clock. It shows only that no planner is asked meanwhile: https://github.com/kamp-us/tea-fabrika/issues/4493
             const opening = yield* Effect.forkScoped(f.open);
             yield* nothing(asked);
             f.speak();
@@ -409,6 +410,7 @@ it.effect(
       }),
     ),
 );
+// It stops at the wait. Once such a push goes on, it leaves a branch that no job can finish: https://github.com/kamp-us/tea-fabrika/issues/4595
 it.effect(
   "P4 scenario: a push of a stopped job that the code host has nothing of yet buys no plan",
   () =>
