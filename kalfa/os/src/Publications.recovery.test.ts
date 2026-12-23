@@ -490,6 +490,183 @@ it.effect.prop(
   depth,
 );
 
+/** A branch that a person pushed: 1 to 4 commits with plain Git, none of them through a publish. */
+const byHand = Effect.fnUntraced(function* (w: World, at: Site) {
+  const chain = w.chain();
+  const base = (yield* w.make(chain.commits, w.root)).at(-1)!;
+  yield* w.point(at.branch, base);
+  return { chain, base };
+});
+/** The rows of one kind that name this branch. */
+const rowsAt = (w: World, { branch }: Pick<Site, "branch">, kind: string) =>
+  Effect.map(w.rowsOf(outcomes), (rows) =>
+    rows.filter(
+      ({ type, body }) =>
+        type === kind && Schema.is(Schema.Struct({ branch: Schema.Literal(branch) }))(body),
+    ),
+  );
+
+// https://github.com/kamp-us/tea-fabrika/issues/4307. Plants: save `asked` with no `claimed` row beside it; open again with no look at the host.
+it.effect.prop(
+  "P2 takeover: one killed at any point or losing any reply ends with one change and one claim, and moves nothing; when a person pushes again before it goes on, their commit stays, it answers `moved`, and there is one change at most",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const dry = yield* w.site();
+      const { base: at0 } = yield* byHand(w, dry);
+      w.meet({});
+      yield* w.publish(w.bindingOf(dry, w.request()), yield* w.propose([], at0));
+      const points = w.calls().length;
+      const plans = [
+        ...Array.from({ length: points }, (_, at) => ({ kill: at })),
+        ...(["landed", "never", "late"] as const).map((how) => ({ lose: { at: 0, how } })),
+      ];
+      for (const plan of plans)
+        for (const again of [false, true]) {
+          const label = JSON.stringify([plan, again]);
+          const at = yield* w.site();
+          const { chain, base } = yield* byHand(w, at);
+          const b = w.bindingOf(at, w.request());
+          const asked = yield* w.propose([], base);
+          w.meet(plan);
+          expect(pending(yield* Effect.exit(w.publish(b, asked))), label).toBe(true);
+          // Nobody else can come in between a saved request and its claim.
+          const saved = yield* rowsAt(w, at, "asked");
+          expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(saved.length);
+          const answered = yield* rowsAt(w, at, "answered");
+          const theirs = again ? yield* w.foreign([base], write("made", "x"), "theirs") : base;
+          yield* w.point(at.branch, theirs);
+          const answer = yield* w.settle(b, asked);
+          expect(w.movesOf(at.branch), label).toEqual([]);
+          expect(yield* w.headOf(at.branch), label).toBe(theirs);
+          const changes = yield* w.changesOf(at.branch);
+          if (!again || answered.length > 0) {
+            expect(changes, label).toHaveLength(1);
+            expect(answer, label).toMatchObject({
+              _tag: "pushed",
+              change: changes[0]!.id.number,
+              commit: base,
+            });
+            expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(1);
+            if (!again) yield* w.holds(at.branch, chain);
+            continue;
+          }
+          // Before the takeover was saved the branch is nobody's, so the answer names no commit of this writer.
+          const taken = saved.length > 0;
+          expect(answer, label).toEqual({
+            _tag: "moved",
+            expected: base,
+            found: theirs,
+            head: taken ? base : null,
+          });
+          expect(changes, label).toHaveLength(taken ? 1 : 0);
+          expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(taken ? 1 : 0);
+        }
+    }),
+  depth,
+);
+
+// Plant: claim in a second transaction, after the one that saves the request.
+it.effect.prop(
+  "P3 takeover: of two processes that take the same pushed branch over, in any order of their steps, one opens the one change and the other is refused",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const dry = yield* w.site();
+      const { base: at0 } = yield* byHand(w, dry);
+      w.meet({});
+      yield* w.publish(w.bindingOf(dry, w.request()), yield* w.propose([], at0));
+      const points = w.calls().length;
+      for (let first = 0; first < points; first++)
+        // The second one goes on to its end, or stops at one of its own steps and ends after the first.
+        for (const stop of [
+          undefined,
+          (first + draw.pick) % points,
+          (3 * first + draw.pick) % points,
+        ]) {
+          const label = JSON.stringify({ first, stop });
+          const at = yield* w.site();
+          const { chain, base } = yield* byHand(w, at);
+          const a = w.bindingOf(at, w.request());
+          const b = w.bindingOf({ ...(yield* w.site()), branch: at.branch }, w.request());
+          const askedA = yield* w.propose([], base);
+          const askedB = yield* w.propose([], base);
+          let step = 0;
+          let inner: number | undefined;
+          let opened = 0;
+          w.meet({
+            before: () =>
+              Effect.gen(function* () {
+                if (inner !== undefined) {
+                  if (inner++ === stop) return yield* Effect.die("killed");
+                  return;
+                }
+                if (step++ !== first) return;
+                inner = 0;
+                yield* Effect.exit(w.publish(b, askedB));
+                opened = (yield* w.changesOf(at.branch)).length;
+                // From here on only the first one's own steps are left.
+                inner = Number.NEGATIVE_INFINITY;
+              }),
+          });
+          yield* Effect.exit(w.publish(a, askedA));
+          const answers = [yield* w.settle(a, askedA), yield* w.settle(b, askedB)];
+          const won = answers.filter(({ _tag }) => _tag === "pushed");
+          const lost = answers.filter(({ _tag }) => _tag !== "pushed");
+          const changes = yield* w.changesOf(at.branch);
+          expect(changes, label).toHaveLength(1);
+          expect(won, label).toMatchObject([{ change: changes[0]!.id.number, commit: base }]);
+          expect(lost, label).toMatchObject([{ _tag: "refused" }]);
+          // One that asked before the claim and looks after the open is told of the change, which is as true.
+          const whys = opened > 0 ? ["denied", "exists"] : ["denied"];
+          expect(whys, label).toContain(lost[0]?._tag === "refused" && lost[0].why);
+          expect(yield* rowsAt(w, at, "claimed"), label).toHaveLength(1);
+          expect(w.movesOf(at.branch), label).toEqual([]);
+          yield* w.holds(at.branch, chain);
+        }
+    }),
+  depth,
+);
+
+// Plant: answer a moved head as our own commit, and go on from it.
+it.effect.prop(
+  "P4 takeover: what a person pushes after it is found by the next write, which answers `moved` and leaves their commits as they are",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (let count = 1; count <= 3; count++) {
+        const at = yield* w.site();
+        const { chain, base } = yield* byHand(w, at);
+        w.meet({});
+        expect(
+          yield* w.publish(w.bindingOf(at, w.request()), yield* w.propose([], base)),
+        ).toMatchObject({ _tag: "pushed", commit: base });
+        const [change] = yield* w.changesOf(at.branch);
+        const theirs = [base];
+        for (let n = 0; n < count; n++)
+          theirs.push(yield* w.foreign([theirs.at(-1)!], write("made", "x" + n), "theirs " + n));
+        const found = theirs.at(-1)!;
+        yield* w.point(at.branch, found);
+        const fix = w.chain(chain.after.at(-1)).commits;
+        w.meet({});
+        const push = yield* w.push(fix, change!.id.number, base);
+        expect(yield* w.publish(w.bindingOf(at, w.request()), push)).toEqual({
+          _tag: "moved",
+          expected: base,
+          found,
+          head: base,
+        });
+        expect((yield* w.history(at.branch, base)).map(({ id }) => id)).toEqual(theirs.slice(1));
+        expect(w.movesOf(at.branch)).toEqual([]);
+        expect(yield* w.changesOf(at.branch)).toHaveLength(1);
+      }
+    }),
+  depth,
+);
+
 /** The tries to open a change that this request saved. */
 const openings = (w: World, b: { readonly request: string }) =>
   Effect.map(w.rowsOf(outcomes), (rows) =>
