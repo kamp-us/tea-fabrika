@@ -79,6 +79,8 @@ export interface Hooks {
    * step had started, so its outside work repeats. */
   readonly again?: (pid: Pid, cause: Cause.Cause<unknown>, ran: boolean) => Effect.Effect<boolean>;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
+  /** All that the process keeps for this body was read and checked, and the program's own code runs next. That code may wait for others. */
+  readonly entered?: Effect.Effect<void> | undefined;
   /** The program's own code died, on an input or in its init, with this `Cause`. A tool that cannot save its answer dies there too. */
   readonly broke?: (cause: Cause.Cause<unknown>) => void;
   /** Whether this death was the host's trouble. A process that only died of it is saved no end, also when its restarts run out. */

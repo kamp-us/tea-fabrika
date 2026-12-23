@@ -26,6 +26,7 @@ import {
   scene,
   sourceOf,
 } from "./Planning.test-support.ts";
+import { texts, versionOf } from "./RoleBriefs.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 // Node loads the reviewed pack itself, so the host that runs it is loaded the same way.
@@ -176,7 +177,9 @@ it.effect(
         prompt: { _tag: "prompt" },
       });
       // The turn is counted for the job that the person started, and the session is named after it too.
-      const { job } = turns[0]!.body as { job: string };
+      const { job, about } = turns[0]!.body as { job: string; about: string };
+      // A8 on a real project: the saved turn names the planner's brief of this build.
+      expect(JSON.parse(about)).toMatchObject({ ticket: 1, roleBrief: versionOf(texts.planner) });
       expect(session!.origin.work.job).toBe(job + "/1");
       // The person first reads what the answer does. The planner was paid once already, so this pays nobody.
       const line = "@p1 answer --choice support";

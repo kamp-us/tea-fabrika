@@ -108,7 +108,7 @@ const publish = {
   exists: "the branch already has a change request",
   none: "there is no change request yet",
   busy: "another publish is still running",
-  stale: "it builds on an older commit of the branch",
+  stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
   gone: "the accepted edit can no longer be read",
@@ -133,6 +133,12 @@ const stuck = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  no_planner_brief:
+    "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 } as const;
 const unverified = {
   other: "this is not an edit of this job",
@@ -158,7 +164,10 @@ const sentences = [
   "Verify the plan and its inputs before continuing.",
   "Choose which plan to check.",
 ];
-/** Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment last. */
+/**
+ * Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment and then the
+ * three of ticket 4442 last.
+ */
 const unplanned = [
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
@@ -175,6 +184,9 @@ const unplanned = [
   "The agent could not start. Look at its computer, then run plan again.",
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
+  "The planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
 /** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
 const undecided = [
