@@ -95,7 +95,7 @@ RepositoryTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 })
 
 MergeCommitTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 });
 
-// I1 for the commit edit helper (S34, S35), the same laws as on `/memory`, over real bare repositories.
+// I1 for the commit edit helper (S34, S35, S49 to S51), the same laws as on `/memory`, over real bare repositories.
 CommitEditTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 });
 
 // I1 for fetch (F1 to F9), the same laws as on `/memory`, over two real bare repositories each, a remote and a local one, at 3 runs. This file is
