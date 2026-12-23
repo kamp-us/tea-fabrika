@@ -1,4 +1,4 @@
-// A reviewer's conversation over several commits, in a real container: the real session code, our real fill, real Git, and a scripted agent that
+// F5 and V12 of ticket 3842: a reviewer's conversation over several commits, in a real container: the real session code, our real fill, real Git, and a scripted agent that
 // keeps each conversation in a file. Without `KALFA_CONTAINER_TOOL` the container command is a stand-in over Docker, so a pass there says nothing
 // about Apple's command. No model runs.
 import { execFile } from "node:child_process";
@@ -9,7 +9,9 @@ import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import { NoSession } from "@kalfa/agents";
 import type { SessionHome } from "@kalfa/agents/mac";
+import * as Agent from "@kalfa/agents/program";
 import { bash, side } from "@kalfa/agents/test/home";
 import { make, Refused, Spec } from "@kalfa/container";
 import { able, build, tool } from "@kalfa/container/test/image";
@@ -18,20 +20,23 @@ import * as GitProcess from "@kalfa/git/process";
 import { Repository } from "@kalfa/git/Repository";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { Process, Program } from "@kalfa/program";
+import { Program } from "@kalfa/program";
 import { Context, Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { gitSettings } from "./Changes.test-support.ts";
 import { database, project } from "./CI.test-support.ts";
+import { job, worldOn } from "./Reviewer.test-support.ts";
+import type { ReviewAgents } from "./Reviewer.ts";
+import { turn } from "./ReviewRows.test-support.ts";
 import { filling, refilling } from "./SessionFill.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 const exec = promisify(execFile);
 const image = await build("kalfa-app-review-test:1");
 const LIMIT = { bytes: 64 * 1024 * 1024, time: Duration.seconds(60) };
-const job = Process.Id.make("00000000-0000-4000-8000-000000000007");
+type Origin = Agent.Origin;
 const session = { role: "reviewer", job };
 
 /** Our repository with three commits, and a way to run a program beside it. */
@@ -85,6 +90,31 @@ const repository = Effect.fnUntraced(function* (root: string) {
     ),
   };
 });
+type Commits = Effect.Success<ReturnType<typeof repository>>["commits"];
+/** Removes the container of this session when the law ends. */
+const cleaned = Effect.fnUntraced(function* (root: string) {
+  const { name, digest } = yield* Effect.scoped(
+    Effect.map(side(root, { image, tool }), ({ homeName }) => homeName(session)),
+  );
+  const containers = yield* make({ tool });
+  yield* Effect.addFinalizer(() =>
+    Effect.orDie(
+      containers.remove(
+        Spec.make({ name, image, labels: { "kalfa.session": digest, "kalfa.project": "p1" } }),
+      ),
+    ),
+  );
+  return digest;
+});
+const temporary = Effect.acquireRelease(
+  Effect.promise(() => mkdtemp(join(tmpdir(), "kalfa-app-review-"))),
+  (dir) => Effect.promise(() => rm(dir, { recursive: true })),
+);
+/** What `look` finds in a folder that holds this commit alone. */
+const alone = (digest: string, inode: string, commits: Commits, n: 0 | 1 | 2) => {
+  const word = ["one", "two", "three"][n]!;
+  return `/session/${digest}\n${inode} .\n${commits[n]}\n${word}\na.txt\nonly-${word}.txt\n`;
+};
 
 /** What the reviewer sees where it stands, as it starts, one line each. */
 const look = (n: number) =>
@@ -100,10 +130,7 @@ it.live.runIf(able)(
   "F5 one reviewer reads each new commit in the same folder and the same conversation, with its session open and after a restart",
   () =>
     Effect.gen(function* () {
-      const root = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "kalfa-app-review-"))),
-        (dir) => Effect.promise(() => rm(dir, { recursive: true })),
-      );
+      const root = yield* temporary;
       const { commits, ours, git } = yield* repository(root);
       /** The reference of each turn that was sent, by its name here. */
       const sent = new Map<string, string>();
@@ -155,23 +182,9 @@ it.live.runIf(able)(
           Effect.flatMap(now.home(session), (home) => bash(home, script));
         return { ...now, files, ready, send, inside, own };
       });
-      const { name, digest } = yield* Effect.scoped(
-        Effect.map(side(root, { image, tool }), ({ homeName }) => homeName(session)),
-      );
-      const containers = yield* make({ tool });
-      yield* Effect.addFinalizer(() =>
-        Effect.orDie(
-          containers.remove(
-            Spec.make({ name, image, labels: { "kalfa.session": digest, "kalfa.project": "p1" } }),
-          ),
-        ),
-      );
+      const digest = yield* cleaned(root);
       const saw = (n: number) => `cat /session/saw-${n}`;
-      const [folder] = [`/session/${digest}`];
-      const expected = (inode: string, n: 0 | 1 | 2) => {
-        const word = ["one", "two", "three"][n]!;
-        return `${folder}\n${inode} .\n${commits[n]}\n${word}\na.txt\nonly-${word}.txt\n`;
-      };
+      const expected = (inode: string, n: 0 | 1 | 2) => alone(digest, inode, commits, n);
 
       const last = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -218,6 +231,151 @@ it.live.runIf(able)(
           expect(now.refusals).toEqual([]);
         }),
       );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  120_000,
+);
+
+// Plants: skip the fill; give each commit a conversation of its own; never open a closed one again.
+it.live.runIf(able)(
+  "V12 the real reviewer has one agent judge three commits in one conversation, with a restart before the third",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporary;
+      const { commits, ours, git } = yield* repository(root);
+      const digest = yield* cleaned(root);
+      const nowhere = () => Effect.die("a stand-in's folder");
+      const w = yield* worldOn(
+        {
+          git,
+          commits,
+          home: () => {
+            throw new Error("a stand-in's folder");
+          },
+          begin: nowhere,
+          reads: nowhere,
+          refill: () => nowhere,
+        },
+        Effect.sleep("50 millis"),
+      );
+      w.script.room = "room";
+      /** The agent's own book: each turn, and the reference its container knows it by once it was sent. */
+      const turns = new Map<string, { origin: Origin; text: string; sent?: string; n?: number }>();
+      const known = (reference: string) =>
+        Effect.suspend(() => {
+          const turn = turns.get(reference);
+          return turn ? Effect.succeed(turn) : Effect.fail(new NoSession());
+        });
+      let asked = 0;
+      const life = Effect.gen(function* () {
+        const own = yield* Layer.build(Digest.layerWebCrypto);
+        const fill = yield* filling(w.files, ours, LIMIT).pipe(
+          Effect.provideContext(own),
+          Effect.provideService(Ledger, w.ledger),
+        );
+        const now = yield* side(root, { image, tool, fill });
+        w.script.start = now.originOf(session).start;
+        /** Every review of the law is in the one session whose container is cleaned up. */
+        const here = (origin: Origin) => {
+          expect(Agent.key(origin)).toBe(Agent.key(now.originOf(session)));
+          return session;
+        };
+        let isOpen = false;
+        const outcome = (reference: string) =>
+          Effect.flatMap(known(reference), ({ sent }) =>
+            sent ? now.host.outcome(sent) : Effect.succeed(undefined),
+          );
+        const inside = (script: string) =>
+          Effect.flatMap(now.home(session), (home) => bash(home, script));
+        const agents: ReviewAgents<Effect.Error<ReturnType<SessionHome["read"]>>> = {
+          find: () =>
+            Effect.succeed({
+              agent: turn("any", {
+                agent: { ...turn("any").agent, id: now.originOf(session).work.agent },
+              }).agent,
+              origin: now.originOf(session),
+            }),
+          issue: (origin, prompt) =>
+            Effect.sync(() => {
+              const reference = crypto.randomUUID();
+              turns.set(reference, { origin, text: prompt._tag === "prompt" ? prompt.text : "" });
+              return { reference };
+            }),
+          origin: (reference) => Effect.map(known(reference), ({ origin }) => origin),
+          send: (_, reference) =>
+            Effect.gen(function* () {
+              const one = yield* Effect.orDie(known(reference));
+              if (one.sent) return;
+              one.n = ++asked;
+              // The scripted agent reads no prompt of ours. It looks around, and leaves a mess.
+              one.sent = yield* now.send(here(one.origin), `run ${look(one.n)}; ${leave}`);
+              isOpen = true;
+            }).pipe(Effect.orDie),
+          outcome,
+          said: (reference) =>
+            Effect.gen(function* () {
+              const how = yield* outcome(reference);
+              if (how?.how !== "ended") return how;
+              // It judges what it found, and not what we asked about.
+              const { n } = yield* known(reference);
+              const saw = yield* inside(`cat /session/saw-${n}`).pipe(Effect.orDie);
+              const text = saw.includes(commits[0])
+                ? "# Verdict: changes\n\n## Note\n\nSay which tea."
+                : "# Verdict: approved";
+              return { ...how, text, whole: true };
+            }).pipe(Effect.catchTag("AgentsRefused", Effect.die)),
+          // The container's side refuses to open one that is open.
+          resume: (reference) =>
+            Effect.gen(function* () {
+              const { origin, sent } = yield* known(reference);
+              if (!sent) return yield* new NoSession();
+              if (isOpen) return true;
+              yield* Effect.orDie(now.reopen(here(origin), sent));
+              isOpen = true;
+              return true;
+            }),
+          home: (origin) => now.home(here(origin)),
+        };
+        const reviewer = yield* w.lifeWith(agents, refilling(ours, LIMIT));
+        const review = (id: string, commit: CommitId) =>
+          w.review(reviewer, id, commit, { people: [now.asker] });
+        return { ...now, review, inside };
+      });
+      const saw = (n: number) => `cat /session/saw-${n}`;
+      const inode = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const now = yield* life;
+          expect(yield* now.review("r1", commits[0])).toMatchObject({
+            _tag: "verdict",
+            answer: { _tag: "changes", notes: ["Say which tea."] },
+          });
+          const inode = (yield* now.inside("ls -id .")).split(" ")[0]!;
+          expect(yield* now.review("r2", commits[1])).toMatchObject({
+            _tag: "verdict",
+            answer: { _tag: "approved" },
+          });
+          expect(yield* now.inside(saw(1))).toBe(alone(digest, inode, commits, 0));
+          expect(yield* now.inside(saw(2))).toBe(alone(digest, inode, commits, 1));
+          expect(now.refusals).toEqual([]);
+          return inode;
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const now = yield* life;
+          expect(yield* now.review("r3", commits[2])).toMatchObject({
+            _tag: "verdict",
+            answer: { _tag: "approved" },
+          });
+          expect(yield* now.inside(saw(3))).toBe(alone(digest, inode, commits, 2));
+          expect(yield* now.inside("ls /session/conversations | wc -l")).toBe("1\n");
+          expect(yield* now.inside("grep -c saw- /session/conversations/*")).toBe("3\n");
+          expect(yield* now.inside("[ ! -e /session/ran ] && echo none")).toBe("none\n");
+          expect(now.refusals).toEqual([]);
+        }),
+      );
+      expect(turns.size).toBe(3);
+      for (const [n, { text }] of [...turns.values()].entries())
+        expect(text).toContain("Judge commit " + commits[n]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   120_000,
 );

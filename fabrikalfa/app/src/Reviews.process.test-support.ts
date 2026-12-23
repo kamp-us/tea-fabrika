@@ -1,11 +1,21 @@
 // The project's own process in the whole-run laws of `review`. Node runs this file directly: a fresh runner over the reviewed programs, with
-// every host coming from `localPrograms`. The reviewer is a stand-in that keeps its book in files, so it outlives the process: a turn that was paid is a line, and its answer is there
-// once the law has written it. The process
-// ends itself at the point it is told, as one does that lost its power, and never by a signal.
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+// every host coming from `localPrograms`, and two `review` processes in the job. The reviewer's agent is a stand-in that keeps its book in files, so
+// it outlives the process: a turn that was paid is a line with the commit it found in its folder, and its answer is there once the law has
+// written it. Its folders are real, and it is as strict as the real side: it knows an agent by its process alone, a closed conversation refuses
+// a prompt, and it writes down each fill that meets a running turn. The process ends itself at the point it is told, as one does that lost its
+// power, and never by a signal.
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
-import type { Origin } from "@kalfa/agents/program";
+import { NoSession } from "@kalfa/agents";
+import * as Agent from "@kalfa/agents/program";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
@@ -39,11 +49,12 @@ import {
   read,
   Target,
 } from "./CI.test-support.ts";
+import type { Closed } from "./Edits.test-support.ts";
 import { Place } from "./LocalHosts.ts";
 import { localPrograms } from "./LocalPrograms.ts";
+import type { ReviewAgents } from "./Reviewer.ts";
+import { homes, LEAVE } from "./ReviewHomes.test-support.ts";
 import { agentOf } from "./ReviewRows.test-support.ts";
-import type { Said } from "./ReviewRows.ts";
-import type { Reviewers } from "./Reviews.ts";
 import { history } from "./TicketHistory.ts";
 import { plan, request } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
@@ -59,25 +70,30 @@ const Living = Schema.Struct({
   may: Schema.Boolean,
 });
 export const Life = Schema.fromJsonString(Living);
+/** The reference of the nth turn the agent was asked for. */
+export const turnId = (n: number) => "00000000-0000-4000-9000-" + String(n).padStart(12, "0");
 const BRANCH = "fabrikalfa/tea";
 const version = ProgramVersion.make("c".repeat(64));
-const agents = { forge: agentOf("a-forge", "forge"), scout: agentOf("a-scout", "scout") };
+const people = { forge: agentOf("a-forge", "forge"), scout: agentOf("a-scout", "scout") };
 
-const job = (repository: string, by: string) => `from . use changerequest, ci, review
+const job = (repository: string) => `from . use changerequest, ci, review
 from ./work use reserve
 
+args    --by
 inputs  take slot.take
         propose writer.propose
         push writer.push
         build builds.check
         check reviewer.check
+        again second.check
 outputs busy { why }
         failed { why }
 
 reserve --work land as slot
 changerequest --repository ${repository} --branch ${BRANCH} --target main as writer
 ci as builds
-review --by @${by} --reviewMaxAge 60sec as reviewer
+review --by $by --reviewMaxAge 60sec as reviewer
+review --by $by --reviewMaxAge 60sec as second
 
 @slot: held         -> held
 @slot: busy         -> busy!
@@ -92,8 +108,11 @@ review --by @${by} --reviewMaxAge 60sec as reviewer
 @reviewer: approved -> approved
 @reviewer: changes  -> changes
 @reviewer: stuck    -> stuck
+@second: approved   -> approved
+@second: changes    -> changes
+@second: stuck      -> stuck
 `;
-const packed = (repository: string, by: string) =>
+const packed = (repository: string) =>
   assemble("fabrika", [
     ...Object.entries({
       changerequest,
@@ -107,19 +126,31 @@ const packed = (repository: string, by: string) =>
       version,
       load: Effect.succeed({ ...module, version }),
     })),
-    { path: "job.fab", bytes: new TextEncoder().encode(job(repository, by)) },
+    { path: "job.fab", bytes: new TextEncoder().encode(job(repository)) },
   ]);
+const nobody = () => Effect.die("no reviewer");
 /** For a process whose laws are about other programs. Nobody may ask it for a review. */
 export const unreviewed: NonNullable<Parameters<typeof localPrograms>[3]> = {
   tracker: tracker(),
-  reviewers: {
+  agents: {
     find: () => Effect.fail({ _tag: "NoReviewer" }),
-    issue: () => Effect.die("no reviewer"),
-    take: () => Effect.die("no reviewer"),
-    send: () => Effect.die("no reviewer"),
-    said: () => Effect.die("no reviewer"),
+    issue: nobody,
+    origin: nobody,
+    send: nobody,
+    outcome: nobody,
+    said: nobody,
+    resume: nobody,
+    home: nobody,
   },
+  refill: nobody,
+  budget: 0,
 };
+/** A turn as the agent's book has it. */
+interface Issued {
+  readonly reference: string;
+  readonly origin: Agent.Origin;
+  readonly text: string;
+}
 
 const run = Effect.fnUntraced(function* (
   root: string,
@@ -135,7 +166,7 @@ const run = Effect.fnUntraced(function* (
   const has = (name: string) => existsSync(inside(name));
   const crash = Effect.sync(() => process.exit(0));
   const { repository } = hosts;
-  const pack = yield* packed(repository, by);
+  const pack = yield* packed(repository);
   const file = inside("project.db");
   const { caller } = yield* mounted(file, pack, first);
   const senders = [caller] as const;
@@ -156,41 +187,123 @@ const run = Effect.fnUntraced(function* (
     check: (...args) => reading((at) => at.check(...args)),
   });
 
-  // ---- the reviewer
-  const reviewers: Reviewers = {
-    find: ({ name }) =>
-      Object.hasOwn(agents, name)
-        ? Effect.succeed({
-            agent: agents[name as keyof typeof agents],
-            origin: {} as Origin,
-            brief: null,
-          })
-        : Effect.fail({ _tag: "NoReviewer" }),
-    issue: () =>
-      Effect.sync(() => {
-        appendFileSync(inside("issued"), "turn\n");
-        return {
-          reference: `turn-${readFileSync(inside("issued"), "utf8").split("\n").length - 1}`,
-        };
+  // ---- the reviewer's agent
+  mkdirSync(inside("homes"), { recursive: true });
+  const folders = yield* homes(inside("homes"), hosts.git);
+  const own = tracker();
+  const lines = (name: string) =>
+    has(name) ? readFileSync(inside(name), "utf8").split("\n").filter(Boolean) : [];
+  const add = (name: string, line: string) => appendFileSync(inside(name), line + "\n");
+  const issued = () => lines("issued").map((line) => JSON.parse(line) as Issued);
+  /** The start of an agent is the process it was summoned as. */
+  const summoned = () =>
+    has("summoned")
+      ? (JSON.parse(readFileSync(inside("summoned"), "utf8")) as { name: string; id: string })
+      : undefined;
+  type Heard = Effect.Success<ReturnType<ReviewAgents<Closed>["said"]>>;
+  const heard = (reference: string): Heard => {
+    if (has("refused-" + reference)) return { how: "refused" };
+    return has(reference) && has("says-" + reference)
+      ? (JSON.parse(readFileSync(inside("says-" + reference), "utf8")) as Heard)
+      : undefined;
+  };
+  /** The turns that ran in a conversation, oldest first. */
+  const ranIn = (origin: Agent.Origin) =>
+    issued().filter(
+      (one) =>
+        Agent.key(one.origin) === Agent.key(origin) &&
+        has(one.reference) &&
+        !has("refused-" + one.reference),
+    );
+  const isRunning = (origin: Agent.Origin) =>
+    ranIn(origin).some(({ reference }) => !heard(reference));
+  const isCut = (origin: Agent.Origin) =>
+    ranIn(origin).some(({ reference }) => heard(reference)?.how === "stuck");
+  /** The conversations this life has open. One whose turn still runs never closed. */
+  const opened = new Set<string>();
+  const turnOf = (reference: string) =>
+    Effect.suspend(() => {
+      const one = issued().find((other) => other.reference === reference);
+      return one ? Effect.succeed(one) : Effect.fail(new NoSession());
+    });
+  const agents: ReviewAgents<Closed> = {
+    find: ({ name, to }) =>
+      Effect.suspend(() => {
+        const now = summoned();
+        return now?.id === to.id && now.name === name && Object.hasOwn(people, name)
+          ? Effect.succeed({
+              agent: people[name as keyof typeof people],
+              origin: { start: Process.Id.make(to.id), caller: "caller" },
+            })
+          : Effect.fail({ _tag: "NoReviewer" } as const);
       }),
-    take: () => (stop === "take" ? crash : Effect.void),
-    send: ({ reference, basis }) =>
+    issue: (origin, prompt) =>
+      Effect.suspend(() => {
+        if (origin.start !== summoned()?.id) return Effect.fail(new NoSession());
+        if (prompt._tag !== "prompt") return Effect.die("no prompt");
+        const reference = turnId(issued().length + 1);
+        add("issued", JSON.stringify({ reference, origin, text: prompt.text } satisfies Issued));
+        return Effect.succeed({ reference });
+      }),
+    // The first thing that is asked about a turn, once its money is asked for.
+    origin: (reference) =>
+      stop === "take" ? crash : Effect.map(turnOf(reference), ({ origin }) => origin),
+    send: (agent, reference) =>
       Effect.gen(function* () {
         if (stop === "send") return yield* crash;
+        const { origin } = yield* turnOf(reference);
+        if (agent !== origin.work.agent) add("faults", "sent to another agent");
         if (!has(reference)) {
-          appendFileSync(inside("paid"), basis.commit + "\n");
+          const isFirst = !ranIn(origin).length;
+          const key = Agent.key(origin);
+          if (isRunning(origin)) add("faults", "two turns at once in one conversation");
+          if (isCut(origin) || (!isFirst && !opened.has(key))) {
+            writeFileSync(inside("refused-" + reference), "");
+            return undefined;
+          }
+          if (isFirst) {
+            const files = yield* own
+              .files({ project, jobOf: () => Effect.die("a session asks for no job") })
+              .of(origin)
+              .pipe(Effect.provideService(Ledger, ledger!));
+            if (files._tag === "None") return yield* Effect.die("a session without files");
+            yield* folders.make(origin);
+            yield* folders.refill(files.value.commit, folders.home(origin));
+            opened.add(key);
+          }
+          add("paid", yield* folders.reads(origin));
+          yield* folders.inside(origin, LEAVE);
           writeFileSync(inside(reference), "");
         }
         if (stop === "sent") return yield* crash;
         return undefined;
+      }).pipe(Effect.orDie, Effect.provide(Digest.layerWebCrypto)),
+    outcome: (reference) =>
+      Effect.map(turnOf(reference), () => {
+        const end = heard(reference);
+        return end?.how === "ended" ? { how: end.how, reason: end.reason } : end;
       }),
-    said: ({ reference }) =>
-      Effect.sync(() =>
-        has(reference) && has("says-" + reference)
-          ? (JSON.parse(readFileSync(inside("says-" + reference), "utf8")) as Said)
-          : undefined,
+    said: (reference) => Effect.map(turnOf(reference), () => heard(reference)),
+    resume: (reference) =>
+      Effect.gen(function* () {
+        const { origin } = yield* turnOf(reference);
+        if (!ranIn(origin).some((one) => one.reference === reference))
+          return yield* new NoSession();
+        if (isCut(origin) || origin.start !== summoned()?.id) return false;
+        opened.add(Agent.key(origin));
+        return true;
+      }),
+    home: (origin) =>
+      Effect.suspend(() =>
+        ranIn(origin).length ? Effect.succeed(folders.home(origin)) : Effect.fail(new NoSession()),
       ),
   };
+  const refill: typeof folders.refill = (commit, home) =>
+    Effect.suspend(() => {
+      const one = issued().find(({ origin }) => folders.home(origin).folder === home.folder);
+      if (one && isRunning(one.origin)) add("faults", "a fill in a running turn");
+      return folders.refill(commit, home);
+    });
 
   const { id, entry } = filing(caller.actsFor);
   // The guard refuses this row once the runner has the file.
@@ -208,7 +321,6 @@ const run = Effect.fnUntraced(function* (
   );
   // A later life starts with none: only the start of a publish looks one up.
   const edits = editsOf(git);
-  const own = tracker();
   const { installed, script } = yield* Effect.gen(function* () {
     return {
       installed: yield* localPrograms(
@@ -230,7 +342,7 @@ const run = Effect.fnUntraced(function* (
               ]
             : []),
         ],
-        { tracker: own, reviewers },
+        { tracker: own, agents, refill, budget: 20 },
       ),
       script: yield* Script.prepare(pack, "/packs/fabrika", "job"),
     };
@@ -246,6 +358,8 @@ const run = Effect.fnUntraced(function* (
       programs: [...known.values()].map(([program]) => program),
       versions: new Map(known.values()),
       senders,
+      // Whoever may write in the room may ask for a turn.
+      authority: { verify: () => Result.fail("denied"), policy: () => ({ project: "allow" }) },
       admissions: [
         {
           tag: TicketAdmission,
@@ -331,15 +445,23 @@ const run = Effect.fnUntraced(function* (
               script: () => Effect.succeed(script.declaration),
             })
             .prompt("/public");
-          const imported = yield* prompt.line("from /packs/fabrika use job");
+          const imported = yield* prompt.line("from /packs/fabrika use ci, job");
           if (imported._tag !== "local") return yield* Effect.die(imported);
-          const reply = yield* prompt.line("job as land");
-          if (reply._tag !== "accepted") return yield* Effect.die(reply);
-          const sent = (yield* runner.find()).find(
-            ({ decision }) => decision._tag === "accepted" && decision.entry === reply.entry,
-          )!;
-          const step = yield* eventually("the start", runner.step(sent.send));
-          if (step.result._tag !== "started") return yield* Effect.die(step.result);
+          /** Types a line that starts a process, and waits until it has started. */
+          const started = Effect.fnUntraced(function* (line: string) {
+            const reply = yield* prompt.line(line);
+            if (reply._tag !== "accepted") return yield* Effect.die(reply);
+            const sent = (yield* runner.find()).find(
+              ({ decision }) => decision._tag === "accepted" && decision.entry === reply.entry,
+            )!;
+            const step = yield* eventually("the start", runner.step(sent.send));
+            const { result } = step;
+            return result._tag === "started" ? { ...step, result } : yield* Effect.die(result);
+          });
+          // `--by` must name somebody in the room. The agent's side knows it by its process alone, so any program will do.
+          const { result: agent } = yield* started("ci as " + by);
+          tell("summoned", { name: by, id: agent.to.id });
+          const step = yield* started(`job --by @${by} as land`);
           writeFileSync(
             inside("target"),
             Schema.encodeSync(target)({
@@ -370,12 +492,17 @@ const run = Effect.fnUntraced(function* (
       project,
     );
     /** One commit of a builder of this job, on `parent`, pushed by its writer and built. */
-    const publish = Effect.fnUntraced(function* (n: number, parent: CommitId, message: string) {
+    const publish = Effect.fnUntraced(function* (
+      n: number,
+      parent: CommitId,
+      message: string,
+      isBoth = false,
+    ) {
       const asker = { job: to.id, turn: String(n) };
       const drawn = [{ message, edit: write("tea", asker.turn) }];
       const commits = yield* edits.accept(asker, parent, drawn);
       yield* edit(
-        agents.forge,
+        people.forge,
         1,
         parent,
         edits.all()[n - 1]!.commits.map(({ tree }) => tree),
@@ -396,13 +523,16 @@ const run = Effect.fnUntraced(function* (
       );
       tell("pushed" + n, commit);
       yield* send("build" + n, { _tag: "build", data: { commit } });
-      yield* send("check" + n, { _tag: "check", data: { commit } });
+      // The second commit is for the second one, and the first one too when the law wants both.
+      if (n === 1 || isBoth) yield* send("check" + n, { _tag: "check", data: { commit } });
+      if (n === 2) yield* send("again" + n, { _tag: "again", data: { commit } });
       return commit;
     });
     const parent = yield* publish(1, CommitId.make(base), "Add tea");
     if (stop === "never") {
       yield* wait("next", "stop");
-      if (has("next")) yield* publish(2, parent, "More tea");
+      if (has("next"))
+        yield* publish(2, parent, "More tea", readFileSync(inside("next"), "utf8") === "both");
     }
   }
   if (!first) yield* telling;

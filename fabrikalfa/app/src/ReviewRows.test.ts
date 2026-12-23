@@ -327,13 +327,20 @@ it.effect(
       const lines = {
         cut: "No verdict. The reviewer's turn was cut off.",
         stopped: "No verdict. The reviewer stopped before it was done.",
-        unclear: "No verdict. The reviewer gave no clear verdict.",
+        unclear:
+          "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
       } as const;
       for (const why of ["cut", "stopped", "unclear"] as const)
         expect(yield* of(why, { _tag: "none", why }, {})).toEqual({
           state: "Failed",
           summary: lines[why],
         });
+      const began = "# Verdict: approved, and `well` done";
+      // Plants: leave the beginning out of the row; print it with no words before it.
+      expect(yield* of("began", { _tag: "none", why: "unclear", began }, {})).toEqual({
+        state: "Failed",
+        summary: lines.unclear + "\nIt began with: " + began,
+      });
       for (const why of unpaid) expect(yield* of(why, { _tag: "none", why }, {})).toBeUndefined();
     }),
 );

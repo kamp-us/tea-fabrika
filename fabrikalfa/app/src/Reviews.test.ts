@@ -451,7 +451,7 @@ const unclear = { _tag: "none", why: "unclear" } as const;
 const line = {
   cut: "No verdict. The reviewer's turn was cut off.",
   stopped: "No verdict. The reviewer stopped before it was done.",
-  unclear: "No verdict. The reviewer gave no clear verdict.",
+  unclear: "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
 } as const;
 // Plants: take "not yet" for a failed turn; publish a turn that nobody paid for.
 it.effect.each([
@@ -460,6 +460,7 @@ it.effect.each([
   { what: "cut", says: { _tag: "none", why: "cut" } as const },
   { what: "stopped", says: { _tag: "none", why: "stopped" } as const },
   { what: "unclear", says: unclear },
+  { what: "another form", says: { ...unclear, began: "It looks good" } },
   { what: "a blank note", says: { _tag: "changes", notes: [" "] } as const },
   {
     what: "too many words",
@@ -493,7 +494,10 @@ it.effect.each([
         }
         const why = what === "cut" || what === "stopped" ? what : "unclear";
         expect(answer).toEqual(stuck(why));
-        expect(check?.summary).toBe(line[why]);
+        // How it began is on the check alone. The answer goes to the room, and names no more than the kind.
+        expect(check?.summary).toBe(
+          line[why] + (what === "another form" ? "\nIt began with: It looks good" : ""),
+        );
       }),
     ),
 );

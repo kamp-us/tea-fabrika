@@ -77,5 +77,8 @@ export const texts = {
       read +
       "\n\n## Note\n\nToo cold.\n\n## Note\n\nNo cup.",
   },
-  unclear: { state: "Failed", summary: "No verdict. The reviewer gave no clear verdict." },
+  unclear: {
+    state: "Failed",
+    summary: "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
+  },
 } as const;
