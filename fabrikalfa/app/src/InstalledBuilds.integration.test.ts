@@ -569,12 +569,16 @@ it.runIf(able)(
     await move(b, home, "answer");
     await step(a, "project finish answer.json");
     await move(a, home, "members");
-    // The job counts its own runs in its container, and goes on until this law lets it end.
+    // The job counts its own runs in its container, goes on until this law lets it end, and says how many programs it may have.
     const script =
-      "cd ..; echo ran >> runs; : > began; while [ ! -e go ]; do sleep 0.1; done; cat runs; cat work/file";
+      "cd ..; echo ran >> runs; : > began; while [ ! -e go ]; do sleep 0.1; done; cat runs; ulimit -u; cat work/file";
     await configure(
       home,
-      settings({ image, commands: `lint = ["/usr/bin/bash", "-c", "${script}"]` }),
+      settings({
+        image,
+        commands: `lint = ["/usr/bin/bash", "-c", "${script}"]`,
+        more: "processes = 300",
+      }),
       "from /packs/fabrika use ci\nsummon ci as ci\n",
     );
     const store = join(home, ".kalfa-mini", ".kalfa", "repository.git");
@@ -756,7 +760,7 @@ it.runIf(able)(
         request: { build, commit: one },
         actual: one,
         outcomes: { lint: { _tag: "Exited", code: 0 } },
-        logs: { lint: "ran\nfirst\n" },
+        logs: { lint: "ran\n300\nfirst\n" },
         state: { _tag: "HostEnded" },
       });
       expect(made(), "containers").toBe(1);
