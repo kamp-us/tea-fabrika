@@ -4,7 +4,7 @@ The integration tests start real processes, builds and servers, and take minutes
 
 ## Considered Options
 
-- **The queue runs the integration tests a change reaches.** We did this for an hour on 23 December ([4365](https://github.com/kamp-us/tea-fabrika/pull/4365)) and dropped it ([4523](https://github.com/kamp-us/tea-fabrika/pull/4523)). It was tried because the queue alone tests each change on top of the ones before it, so it sees a break that only two changes together make ([4350](https://github.com/kamp-us/tea-fabrika/issues/4350)). [The first build that ran them](https://github.com/kamp-us/tea-fabrika/actions/runs/51244046148) took 21.5 minutes. [A later one](https://github.com/kamp-us/tea-fabrika/actions/runs/51247468238) dropped a good change, 4510, on time limits alone.
+- **The queue runs the integration tests a change reaches.** We did this for a little over an hour on 23 December ([4365](https://github.com/kamp-us/tea-fabrika/pull/4365)) and dropped it ([4523](https://github.com/kamp-us/tea-fabrika/pull/4523)). It was tried because the queue alone tests each change on top of the ones before it, so it sees a break that only two changes together make ([4350](https://github.com/kamp-us/tea-fabrika/issues/4350)). [The first build that ran them](https://github.com/kamp-us/tea-fabrika/actions/runs/51244046148) took 21.5 minutes. [A later one](https://github.com/kamp-us/tea-fabrika/actions/runs/51247468238) dropped a good change, 4510, on time limits alone.
 - **Make them faster and keep them in the queue.** They are being made faster, since main's full run needs it too: it [failed on the same limits](https://github.com/kamp-us/tea-fabrika/actions/runs/51239579544) at 537d9e6e8. Faster tests alone do not put them back.
 
 ## Consequences
