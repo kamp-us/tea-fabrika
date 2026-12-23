@@ -83,7 +83,7 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
 });
 const calm = { stop: "never", by: "scout", may: true } as const;
 
-// Plants: save the request after the send; take a new reference after a restart; post again without a look.
+// Plants: save the request after the send; take a new reference after a restart.
 for (const stop of ["send", "sent", "verdict", "looked"] as const)
   it.live(
     `V10 a project that dies at "${stop}" comes back to the same request: one paid turn, one check, one answer`,
@@ -92,6 +92,8 @@ for (const stop of ["send", "sent", "verdict", "looked"] as const)
         Effect.gen(function* () {
           const s = yield* starting({ ...calm, stop });
           s.says(1, no);
+          // A second turn would get its answer too.
+          s.says(2, no);
           const commit = yield* s.pushed(1);
           expect(yield* s.first.exitCode).toBe(0);
           yield* s.life({ first: false, ...calm });
@@ -107,7 +109,7 @@ for (const stop of ["send", "sent", "verdict", "looked"] as const)
     120_000,
   );
 
-// Plants: compare the names of the agents; drop the authors' check.
+// Plant: leave the authors out.
 it.live(
   "V5 the agent that built the commit is refused, with nothing paid and nothing published",
   () =>
