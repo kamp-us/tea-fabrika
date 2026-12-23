@@ -554,6 +554,12 @@ const answers = (
     }),
     "all",
   ],
+  EntryWithdrawn: [
+    new Errors.EntryWithdrawn({
+      entry: new ChangeRequest.QueueEntry({ change: at.change, commit: at.c1, request: "gone" }),
+    }),
+    "all",
+  ],
   ChangeRequestEnded: [new Errors.ChangeRequestEnded({ id: at.change }), "all"],
   HostRefused: [refused, "one"],
   NoSuchChangeRequest: [new Errors.NoSuchChangeRequest({ id: at.change }), "one"],
