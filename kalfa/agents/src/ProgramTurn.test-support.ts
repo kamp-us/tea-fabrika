@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { getActiveResourcesInfo } from "node:process";
 
 import { expect } from "@effect/vitest";
@@ -6,7 +5,6 @@ import { Ledger, StorageFailed } from "@kalfa/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Cause, Deferred, Effect, Layer, Option, Redacted, Schema, Scope, Stream } from "effect";
-import { McpProtocol, McpTest } from "effect/ai";
 import { TestClock } from "effect/testing";
 
 import { Agents, NoSession, SessionId, type Open, type Permissions } from "./index.ts";
@@ -23,6 +21,7 @@ import {
   type TurnOperation,
 } from "./program.ts";
 import type { Prompt } from "./program/turn.ts";
+import { client } from "./Share.test-support.ts";
 
 type Draw = { [K in keyof typeof inputs]: (typeof inputs)[K]["Type"] };
 type Key = typeof Work.Type;
@@ -41,22 +40,10 @@ const target = (valid: boolean) =>
     needs: [],
   });
 
-/** Node answers a hash from another thread, after a time no law can count. Here it is computed in
- * the call, so all of a worker's work is on the event loop and `idle` can see the end of it. */
-crypto.subtle.digest = (algorithm, data) =>
-  Promise.resolve(
-    Uint8Array.from(
-      createHash(
-        (typeof algorithm === "string" ? algorithm : algorithm.name).replace("-", "").toLowerCase(),
-      )
-        .update(data as Uint8Array)
-        .digest(),
-    ).buffer,
-  );
-
 let waiting = 0;
 /** Resolves once the event loop has nothing left that was put off, so whatever can happen without
- * the clock has happened, however busy the machine is. */
+ * the clock has happened, however busy the machine is. It cannot see a hash Node computes on
+ * another thread, so a law that waits on it runs on `services`, which hash in the call. */
 export const idle = Effect.promise(
   () =>
     new Promise<void>((done) => {
@@ -83,12 +70,6 @@ export const reach = Effect.fnUntraced(function* (what: string, ready: () => boo
     yield* idle;
   }
 });
-
-export const client = (server: Parameters<Parameters<typeof makeTurns>[1]["transport"]>[0]) =>
-  McpTest.makeClient(server.registrations, {
-    name: server.name,
-    protocols: [McpProtocol.v2025_11_25],
-  }).pipe(Effect.orDie);
 
 export const until = (ready: () => boolean) =>
   Effect.gen(function* () {
@@ -133,7 +114,7 @@ export const fixture = Effect.fnUntraced(function* (
     answers: true,
   };
   const messages: unknown[] = [];
-  const clients: Effect.Success<ReturnType<typeof McpTest.makeClient>>[] = [];
+  const clients: Effect.Success<ReturnType<typeof client>>[] = [];
   const released: number[] = [];
   const calls: TurnOperation[] = [];
   const heard: (typeof Prompt.answer.Type)["result"][] = [];
