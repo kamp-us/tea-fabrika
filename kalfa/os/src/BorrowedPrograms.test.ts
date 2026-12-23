@@ -91,7 +91,7 @@ it.effect.prop(
 
 /** What the room says of a job that is held for a process whose program this host does not have. */
 const why =
-  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back.";
+  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back, or stop it.";
 const lines = (f: World, job: To) =>
   Effect.gen(function* () {
     const rows = yield* (yield* f.as(f.guest)).rows();
