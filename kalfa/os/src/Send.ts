@@ -252,6 +252,26 @@ const resolve = (tx: Transaction, name: typeof Process.Name.Type, id?: typeof Pr
   return read.success;
 };
 
+/**
+ * Whether the sender is the flow that started the holder of a job, in the job's room and on its computer. What such a
+ * flow sends the job is the job's own work. Only the saved facts of both say so.
+ */
+export function fromItsFlow(
+  tx: Transaction,
+  issuer: typeof Process.Id.Type,
+  { parent }: NonNullable<ReturnType<typeof resolve>["holder"]>,
+  to: typeof To.Type,
+) {
+  if (!parent || parent.id !== issuer) return false;
+  const flow = resolve(tx, Process.Name.make(parent.process)).holder;
+  return (
+    flow?.id === issuer &&
+    flow.role === "flow" &&
+    flow.room === to.room &&
+    flow.place === to.computer
+  );
+}
+
 export function current(tx: Transaction, to: Destination) {
   const { holder, life, first } = resolve(tx, to.name);
   if (
@@ -349,18 +369,7 @@ function decide(
   }
   const { holder, life, to } = recipient;
   if (to.name.startsWith("rooms/") !== shared) return refuse("denied");
-  if (owned) {
-    const parent = holder.parent;
-    if (!parent || parent.id !== send.issuer) return refuse("denied");
-    const flow = resolve(tx, Process.Name.make(parent.process)).holder;
-    if (
-      flow?.id !== send.issuer ||
-      flow.role !== "flow" ||
-      flow.room !== to.room ||
-      flow.place !== to.computer
-    )
-      return refuse("denied");
-  }
+  if (owned && !fromItsFlow(tx, send.issuer, holder, to)) return refuse("denied");
   const canUse = Result.isSuccess(gate.check(to.room, "use"));
   // Use may come back, and the program still waits for this one answer. A saved refusal would stand for good.
   const deny = () => (mode === "answer" ? Result.fail(failure("denied")) : refuse("denied"));

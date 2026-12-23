@@ -144,7 +144,7 @@ class MayResume extends Permission<MayResume>()("@kalfa/os/MayResume", {
 }) {}
 const controls = { stop: MayStop, kill: MayKill, pause: MayPause, resume: MayResume };
 const checks = { read: MayRead, write: MayWrite, use: MayUse };
-type Right = Access | "run";
+export type Right = Access | "run";
 export const permissions = Permissions.replay(model);
 export type Grants = typeof permissions.empty;
 
@@ -285,7 +285,7 @@ function selected(grants: Grants, subject: string, rules: ControlRules) {
   return override(allowed, rules.individuals?.get(subject));
 }
 
-/** Each subject needs both its own action grant and ordinary use on this draft. */
+/** Each subject needs both its own action grant and the right to start in the room on this draft. */
 export function permits(
   view: Directory,
   grants: Grants,

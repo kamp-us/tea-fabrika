@@ -46,6 +46,7 @@ import {
   evidence,
   isWakeUp,
   failure,
+  fromItsFlow,
   keyOf,
   refusals,
   type SendFailed,
@@ -158,8 +159,17 @@ export function guardFor(
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
     Option.exists(projectOf(metadata), ({ project }) => project === computer.project);
-  /** Whether the sender may use the job's room, or `at`, another one, for the job. */
-  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
+  /**
+   * Whether the sender may use the job's room, or `at`, another one, for the job. With `work`, what is asked is the job's
+   * own work, which takes the right to start there.
+   */
+  function allowed(
+    tx: Transaction,
+    job: Job,
+    metadata: Program.Metadata,
+    at?: string,
+    work = false,
+  ) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
     // Nobody sends a signal. The operation behind it names whom its step acts for.
@@ -181,14 +191,15 @@ export function guardFor(
       if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
       if (!door) return doors.wait();
     }
-    // A room's flow takes a line to start something there, which `use` alone does not give. A message to a process carries
-    // no such mark, and a script's own job is not the flow the mark names. A standalone host has no project's rooms.
+    // Starting something takes more than `use`: a line that a room's flow takes, and what a job's flow sends the job. The
+    // line's mark names that flow, so a job it started still asks only `use` of a room it calls into. A message from
+    // anybody else carries neither. A standalone host has no project's rooms.
     const line = Option.exists(Taken(metadata.flow), ({ to }) => to.id === job.id);
     const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
       standalone && door
         ? authenticate(tx, door, computer, senders)
         : Result.map(access(tx, computer.project, senders), ({ gate }) =>
-            line ? { check: gate.run } : gate,
+            work || line ? { check: gate.run } : gate,
           );
     if (Result.isFailure(current)) {
       if (current.failure.reason === "unavailable") throw current.failure;
@@ -375,7 +386,9 @@ export function guardFor(
         const after = waiting(tx, job, scope, root);
         if (!reply && typeof after === "number") return after;
         if (after === false) return false;
-        const permit = allowed(tx, job, metadata);
+        const { holder } = registration(tx, job);
+        const own = !!holder && fromItsFlow(tx, send.issuer, holder, to);
+        const permit = allowed(tx, job, metadata, undefined, own);
         if (permit === true)
           Result.getOrThrow(
             tx.append("os/takes", receipt, {

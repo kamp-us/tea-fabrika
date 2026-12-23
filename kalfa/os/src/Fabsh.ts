@@ -30,7 +30,7 @@ import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
-import { Read } from "./Read.ts";
+import { Read, type reader } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import type { JobQuery, Picked } from "./RoutingLedger.ts";
@@ -309,7 +309,11 @@ interface Admission {
   ) => Effect.Effect<Reply, SendFailed, SendDoor>;
 }
 
-export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
+export function fabsh(
+  options: Fabsh,
+  tree: Tree["Service"] & Pick<ReturnType<typeof reader>, "run">,
+  admission: Admission,
+) {
   /** The process that holds a name in a room now. One that its asker may neither read nor use is no such name to them. */
   const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
     if (admission.rooms) {
@@ -731,7 +735,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             );
             const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
             if (lacking) {
-              yield* tree.check(read.room, "use");
+              yield* tree.run(read.room);
               // Only a person who may read the room of that process hears that it has the name.
               const seen =
                 lacking.lacking.why === "no-line" ||

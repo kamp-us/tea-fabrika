@@ -1,11 +1,11 @@
 import { type KeyId, type ProjectId } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { type Access, type Directory } from "@kalfa/kernel";
+import { type Directory } from "@kalfa/kernel";
 import { type LedgerAdmission } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
-import { allows, type Grants, model } from "./Access.ts";
+import { allows, type Grants, model, type Right } from "./Access.ts";
 import { Approved } from "./AccessFile.ts";
 import {
   accessStream,
@@ -23,16 +23,17 @@ class Admission extends Context.Service<Admission, LedgerAdmission.LedgerAdmissi
   "@kalfa/os/TreeAdmission",
 ) {}
 
-const access = new Map<string, Access>([
+/** The right that a row gives, which its writer needs too. A `user` row lets its holder start jobs, so it is `run`. */
+const access = new Map<string, Right>([
   ["agentReader", "read"],
   ["agentWriter", "write"],
-  ["agentUser", "use"],
+  ["agentUser", "run"],
   ["reader", "read"],
   ["writer", "write"],
-  ["user", "use"],
+  ["user", "run"],
   ["readRole", "read"],
   ["writeRole", "write"],
-  ["useRole", "use"],
+  ["useRole", "run"],
 ]);
 const decode = Schema.decodeUnknownOption(Permissions.Change, strict);
 type Human = `human:${string}`;
