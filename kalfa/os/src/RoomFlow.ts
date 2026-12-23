@@ -225,7 +225,7 @@ interface Installation<P extends readonly Program.Any[]> {
   /** The wait before each life the project gives a room's flow that gets nothing done. No wait: it stays down. */
   readonly recover?: readonly Duration.Input[];
   /** The version of the runner that is open. A new one gives a flow that stayed down its lives again. */
-  readonly build?: string;
+  readonly build: string | undefined;
 }
 
 export function roomHost<P extends readonly Program.Any[]>(

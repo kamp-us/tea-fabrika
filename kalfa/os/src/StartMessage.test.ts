@@ -105,11 +105,7 @@ plain as second
     const raw = Context.make(Ledger, ledger);
     const { runner } = yield* stamped(raw, senders);
     const rooms = roomHost(
-      {
-        computer: place,
-        programs: plan.programs,
-        versions: plan.versions,
-      },
+      { build: undefined, computer: place, programs: plan.programs, versions: plan.versions },
       runner,
       owner,
       raw,

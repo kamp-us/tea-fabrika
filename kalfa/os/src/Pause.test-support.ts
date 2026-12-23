@@ -61,7 +61,12 @@ export const lab = Effect.fnUntraced(function* (
     const inspect = (to: To, name = to.name) => bound.inspect(runner, root, { to, name });
     const control = (to: To, action: Action, name = to.name) =>
       act(request(to, action, "choice-" + ++serial, name));
-    const rooms = roomHost({ computer: home, programs, versions }, runner, root, raw);
+    const rooms = roomHost(
+      { build: undefined, computer: home, programs, versions },
+      runner,
+      root,
+      raw,
+    );
     const p = commands(runner, home, chain, rooms.programs, root, raw, rooms);
     const { sendDoor } = yield* f.bind(chain);
     const send = (to: To, key: string, body: Schema.Json) =>

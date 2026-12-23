@@ -325,7 +325,7 @@ it.effect.prop(
       const raw = Context.make(Ledger, f.ledger);
       const open = (programs: Program.Any[]) => {
         const rooms = roomHost(
-          { computer: home, programs, versions: new Map([[child, version(1)]]) },
+          { build: undefined, computer: home, programs, versions: new Map([[child, version(1)]]) },
           f.runner,
           f.root,
           raw,
@@ -413,7 +413,12 @@ it.effect.prop(
             const { sendDoor } = yield* f.bind([f.guest]);
             const versions = new Map<Program.Any, string>(programs.map((p) => [p, v]));
             const open = Effect.gen(function* () {
-              const rooms = roomHost({ computer: home, programs, versions }, f.runner, f.root, raw);
+              const rooms = roomHost(
+                { build: undefined, computer: home, programs, versions },
+                f.runner,
+                f.root,
+                raw,
+              );
               const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
               const registry = yield* rooms
                 .recover(p.sendFrom, p.scripts, nothing)

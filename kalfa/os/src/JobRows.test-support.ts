@@ -134,6 +134,7 @@ export const setup = Effect.fnUntraced(function* (
     const rooms = {
       ...roomHost(
         {
+          build: undefined,
           computer,
           flow: shared,
           programs: f.plan.programs,

@@ -63,6 +63,7 @@ export const setup = Effect.fnUntraced(function* (
   const operator = installer === "owner" ? yield* f.install([f.host]) : f;
   const rooms = roomHost(
     {
+      build: undefined,
       computer,
       programs,
       mentions,

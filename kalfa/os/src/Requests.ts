@@ -35,6 +35,8 @@ import {
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
+/** What `ps` says of a held service where no page can approve a restart. The old name stays stopped for good. */
+export const noWayBack = "stop, then start it under a new name";
 export const Query = Schema.Struct({ read: Read, job: Schema.optionalKey(Schema.NonEmptyString) });
 export type Query = typeof Query.Type;
 const { send, to } = ProcessLedger.Addressed.fields;
@@ -480,10 +482,13 @@ function details(
       ? "resume"
       : state === "ended"
         ? "none"
-        : // A held job, or one that was taken over, has no life here and refuses input.
-          state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
-          ? "send input"
-          : "wait";
+        : // No deadline and no new version moves a held service: only a stop, or a member where the host has a page.
+          state === "exhausted" && start.role === "root"
+          ? noWayBack
+          : // A held job, or one that was taken over, has no life here and refuses input.
+            state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
+            ? "send input"
+            : "wait";
   return {
     id,
     name: source.label,
