@@ -1,9 +1,8 @@
 /** Ties a paid turn to the reserved ticket work it is for, and answers the computer that runs it. */
 import type { brief } from "@kalfa/fabrika/tickets/read_ticket";
 import { Positive } from "@kalfa/fabrika/tickets/read_ticket";
-import type { Sender } from "@kalfa/identity";
 import type { TurnHosts, TurnRefused } from "@kalfa/os";
-import type { PayingHost } from "@kalfa/os/node";
+import type { ListedHost } from "@kalfa/os/command";
 import { Effect, Option, Result, Schema } from "effect";
 
 import { sameBrief } from "./Plans.ts";
@@ -51,13 +50,18 @@ export const turnHosts = (
     }),
 });
 
-/** The project's side of one paying computer's worker. `failed` turns a refusal into that worker's own "ask again". */
+/**
+ * The project's side of the worker for the agents summoned on its own computer. It answers once the whole project is open, and never says
+ * no because it is not. `failed` turns a refusal into that worker's own "ask again".
+ */
 export const agentTurns = <E>(
-  turns: ReturnType<PayingHost["turns"]>,
-  owner: Sender,
+  {
+    opened,
+    turns: { own },
+  }: Pick<ListedHost, "opened"> & { readonly turns: Pick<ListedHost["turns"], "own"> },
   failed: (cause: TurnRefused) => E,
 ) => ({
-  admit: (ask: unknown) => Effect.mapError(turns.admit(owner, ask), failed),
-  changed: turns.changed,
-  record: (report: unknown) => Effect.mapError(turns.record(owner, report), failed),
+  admit: (ask: unknown) => Effect.andThen(opened, Effect.mapError(own.admit(ask), failed)),
+  changed: (after: Parameters<typeof own.changed>[0]) => Effect.andThen(opened, own.changed(after)),
+  record: (report: unknown) => Effect.andThen(opened, Effect.mapError(own.record(report), failed)),
 });

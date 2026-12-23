@@ -10,7 +10,7 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Duration, Effect, Schema, Stream } from "effect";
+import { Context, Duration, Effect, Schema, type Scope, Stream } from "effect";
 
 import {
   computer,
@@ -23,16 +23,23 @@ import {
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
 import { ticketHosts } from "./Tickets.ts";
+import { tracker } from "./Tracker.ts";
 
-const tickets = "/packs/fabrika/tickets";
+const folder = "/packs/fabrika/tickets";
 
 export const scene = Effect.fnUntraced(function* (
   path: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   /** What `read_ticket` hears instead of Tracker's answer. */
   refusal?: Program.Refused["reason"],
+  /** What answers `reserve`. Who gets the work is not every law's: a free slot is enough to see that the brief came through. */
+  reserving: (
+    host: Node.PayingHost,
+    tickets: ReturnType<typeof tracker>,
+  ) => Effect.Effect<Reserve["Service"]["call"], never, Scope.Scope> = () =>
+    Effect.succeed(({ brief }) => Effect.succeed({ _tag: "held", brief })),
 ) {
-  const { caller } = yield* mounted(path, pack, true);
+  const { caller, device } = yield* mounted(path, pack, true);
   const senders = [caller] as const;
   /**
    * The tree a script reads its sources from, over one Ledger. A prepared script keeps the tree it was prepared with, and the host alone
@@ -54,7 +61,7 @@ export const scene = Effect.fnUntraced(function* (
     const db = Sqlite.fromNodeSqlite(yield* database(path));
     yield* readBy(yield* Ledger.pipe(Effect.provide(Sqlite.layer(db))));
     return {
-      filing: yield* pack.resolve(yield* pack.inspect(tickets, "file_ticket")),
+      filing: yield* pack.resolve(yield* pack.inspect(folder, "file_ticket")),
       pickup: yield* Script.prepare(pack, "/packs/fabrika/work", "pickup"),
     };
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
@@ -66,14 +73,17 @@ export const scene = Effect.fnUntraced(function* (
   const installed = (name: string) =>
     [...versions].find(([program]) => Program.binding(program).name === name)!;
 
-  const hosts = ticketHosts((path) =>
-    Effect.succeed(ProgramVersion.make(installed("/packs/fabrika/" + path)[1])),
+  const tickets = tracker();
+  const hosts = ticketHosts(
+    (path) => Effect.succeed(ProgramVersion.make(installed("/packs/fabrika/" + path)[1])),
+    tickets,
   );
   const services = Effect.fnUntraced(function* (opened: Node.PayingHost) {
     const given = yield* hosts.install({ project, computer: place }, opened);
     // SAFETY: these are the two services the host is for.
     const own = given as Context.Context<FileTicket | ReadTicket>;
     const reading = Context.get(own, ReadTicket);
+    const call = yield* reserving(opened, tickets);
     return own.pipe(
       Context.add(ReadTicket, {
         ...reading,
@@ -86,16 +96,7 @@ export const scene = Effect.fnUntraced(function* (
       Context.add(Tree, tree),
       // How long it is asked is not this law's either.
       Context.add(Program.AskWait, Duration.seconds(1)),
-      // Who gets the work is not this law's: a free slot is enough to see that the brief came through.
-      Context.add(
-        Reserve,
-        Reserve.of({
-          contract: reserve,
-          call: ({ brief }) => Effect.succeed({ _tag: "held", brief }),
-        }),
-      ),
-      // The runner of `pickup` reads its files again.
-      Context.add(Tree, tree),
+      Context.add(Reserve, Reserve.of({ contract: reserve, call })),
     );
   });
 
@@ -183,5 +184,5 @@ export const scene = Effect.fnUntraced(function* (
           return yield* Effect.flatMap(Ledger, count).pipe(Effect.provide(Sqlite.layer(db)));
         }).pipe(Effect.scoped),
   );
-  return { open, filed };
+  return { open, filed, caller, device };
 });

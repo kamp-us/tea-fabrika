@@ -95,6 +95,11 @@ What a program says in the room about one of its events: a step's result, a noti
 them on the event, and a host reads them with `wordsFrom`. An event can also be **quiet**, which leaves no row.
 _Avoid_: Publication, output, row text
 
+**Wait words**:
+What a program says it waits for, a list of one-line texts that each follow "Waiting for". `sayWait` puts them on one of
+its outputs, and a host reads them with `waitsFrom` for its job list. An empty list waits for nothing.
+_Avoid_: Room words (those are about an event, and leave a row), status, blocker
+
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
 keeps going.

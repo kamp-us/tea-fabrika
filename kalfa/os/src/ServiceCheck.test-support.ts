@@ -1,19 +1,29 @@
 import { EntryId, type Ledger } from "@kalfa/ledger";
-import type { Process } from "@kalfa/program";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Result } from "effect";
 
 import { version } from "./Pack.test-support.ts";
 import type { lab } from "./PromptBinding.test-support.ts";
+import { type Answers, book } from "./StartLedger.ts";
+import { rows } from "./TreeLedger.ts";
 import { projectWriter, startup } from "./Writers.ts";
 
-/** What a person reads when a script needs a project process the start file does not name, and when another process has it. */
+type Lab = Effect.Success<ReturnType<typeof lab>>;
+/** What a person reads when a script cannot count on a project process. */
 export const words = {
   missing: (name: string) =>
     `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`,
   taken: (name: string) => `A different process holds @${name}.`,
+  down: (name: string) =>
+    `@${name} is not running, so this cannot start. Its line is in /etc/start.fab.`,
+  differs: (name: string, what: "program" | "version" | "room") =>
+    `Role "${name}" of this script means one program, and @${name} is not it. What differs: ${what}.`,
+  unserved: (name: string, step = "p") =>
+    `Step ${step} needs operation "watch_reviews" version 1 from role "${name}", and @${name} does not serve it. What differs: operation.`,
 };
 interface Project {
-  readonly project: Effect.Success<ReturnType<typeof lab>>["project"];
+  readonly project: Lab["project"];
   readonly root: typeof Process.Id.Type;
   readonly place: typeof Process.Place.Type;
 }
@@ -44,3 +54,52 @@ export const activate = (
       ),
     );
   });
+/**
+ * Accept a start file with one line for each of these services, start each one as the project does and save that its line started it. The
+ * project's own reading of its start history checks every row. Each service comes back as `serve` answers it.
+ */
+export const summon = Effect.fnUntraced(function* (
+  f: Lab,
+  request: string,
+  services: Readonly<Record<string, readonly [kind?: Parameters<Lab["serve"]>[1], room?: string]>>,
+  answers?: Answers,
+) {
+  const build = { registration: "/bin/runner", version: version(1) };
+  const writer = yield* projectWriter(f.ledger, f.project, build);
+  const host = { root: f.root, computer: { project: f.project, place: f.computer } };
+  const save = (record: Parameters<ReturnType<typeof book>["write"]>[0]) =>
+    writer.transaction((tx) => void book(tx, host).write(record));
+  const names = Object.keys(services);
+  const lines = names.map((name) => "summon listener as " + name);
+  const file = { request: EntryId.make(request), deploy: request, source: lines.join("\n") };
+  yield* save({ _tag: "activated", file, ...(answers && { answers }) });
+  const started: Record<string, Effect.Success<ReturnType<Lab["serve"]>>> = {};
+  for (const [i, name] of names.entries()) {
+    const [kind = "listener", room = "public"] = services[name]!;
+    const { registration, version } = f.kindOf(kind);
+    const own = EntryId.make(request + "-" + name);
+    const choice = {
+      line: lines[i]!,
+      number: i + 1,
+      name: Process.Name.make(name),
+      program: registration,
+      version,
+      room,
+      activation: file.request,
+      deploy: request,
+      request: own,
+      bindings: [],
+    };
+    yield* save({ _tag: "requested", choice });
+    const service = yield* f.serve(name, kind, room, undefined, own);
+    const { pid, at } = yield* f.ledger.transaction((tx) => {
+      const { life } = Result.getOrThrow(ProcessLedger.registration(tx, choice.name));
+      const { pid } = life.started!;
+      const facts = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(choice.name)));
+      return { pid, at: facts.find((row) => row.id === "started:" + pid)!.arrivedAt };
+    });
+    yield* save({ _tag: "confirmed", start: { ...choice, id: service.to.id, pid, at } });
+    started[name] = service;
+  }
+  return started;
+});
