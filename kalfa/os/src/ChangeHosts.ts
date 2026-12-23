@@ -21,6 +21,11 @@ export class Gone extends Schema.TaggedError<Gone>()("Gone", {
   commit: Schema.NullOr(CommitId),
 }) {}
 
+/** The host has the commit, and its text can never be read: it is too long, or it is not text as we write it. So no request made it here. */
+export class NoText extends Schema.TaggedError<NoText>()("NoText", {
+  commit: CommitId,
+}) {}
+
 /** Why a commit of an accepted edit cannot be taken. `NeedsMode` comes from `check` and `files` alone, and `NotAFile` from `check`. */
 export type TakeError =
   | Gone
@@ -104,6 +109,14 @@ const fits = (changed: Diff.Diff) => {
   return folder ? Effect.fail(new NotAFile({ path: folder.path, holds: "folder" })) : Effect.void;
 };
 
+/** One newest commit that the host recorded of a change, numbered in the order it recorded them. */
+export interface PatchSet {
+  readonly patchSet: number;
+  readonly commit: CommitId;
+  /** The account the host says pushed it, or null when it does not say. Never the commit's author, whose name anybody can write. */
+  readonly account: string | null;
+}
+
 /** What publishing a change needs from its host beside the branch writes in `BranchHosts`. */
 export class ChangeHosts extends Context.Service<
   ChangeHosts,
@@ -115,7 +128,7 @@ export class ChangeHosts extends Context.Service<
       id: CommitId,
     ) => Effect.Effect<
       Pick<Commit.Commit, "parents" | "tree" | "message">,
-      Errors.HostUnavailable | Errors.HostUnreadable | Errors.HostRefused
+      NoText | Errors.HostUnavailable | Errors.HostUnreadable | Errors.HostRefused
     >;
     /** One commit of an accepted edit, seen from the commit `before` it. */
     readonly edit: (
@@ -129,6 +142,10 @@ export class ChangeHosts extends Context.Service<
       change: ChangeRequest.ChangeRequestId,
       commit: CommitId,
     ) => Effect.Effect<Option.Option<number>, Errors.ReadError>;
+    /** Every patch set of a change, oldest first. None means the host has no such change, and never a change without patch sets. */
+    readonly patchSets: (
+      change: ChangeRequest.ChangeRequestId,
+    ) => Effect.Effect<Option.Option<readonly PatchSet[]>, Errors.ReadError>;
     readonly opener: (repository: Path) => Opener;
   }
 >()("@kalfa/os/ChangeHosts") {
@@ -149,8 +166,8 @@ export class ChangeHosts extends Context.Service<
           ? git.readCommit(id).pipe(
               Effect.catchTags({
                 NoSuchCommit: unreadable,
-                TooLarge: unreadable,
-                UnreadableCommit: unreadable,
+                TooLarge: () => Effect.fail(new NoText({ commit: id })),
+                UnreadableCommit: () => Effect.fail(new NoText({ commit: id })),
                 GitUnavailable: unavailable,
                 TimedOut: unavailable,
               }),
@@ -175,6 +192,14 @@ export class ChangeHosts extends Context.Service<
         Effect.map(given.patchSets.read(change), (sets) =>
           Option.flatMap(sets, (all) =>
             Option.fromUndefinedOr(all.findLast((set) => set.commit === commit)?.number),
+          ),
+        ),
+      // This host keeps no record of who pushed.
+      patchSets: (change) =>
+        Effect.map(
+          given.patchSets.read(change),
+          Option.map((sets) =>
+            sets.map(({ number, commit }) => ({ patchSet: number, commit, account: null })),
           ),
         ),
       opener: (path) => (path === repository ? given.opener : missing),
