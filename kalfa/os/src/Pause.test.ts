@@ -729,6 +729,37 @@ it.effect.prop(
   depth,
 );
 
+// Plant: let a send go on when its owner is closing, and it is red. The change read of the app counts a closing job as over for this reason.
+it.effect.prop(
+  "P4 a step whose job is closing has every new send refused, with nothing saved of it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const owner = yield* f.fake();
+      const { to: step } = yield* f.fake(nameOf("child"), "public", owner.to);
+      const { to: sink } = yield* f.fake(nameOf("sink"));
+      const metadata = { identity: { _tag: "stamped", senders: [f.guest] } };
+      const offer = (key: string) =>
+        Effect.exit(
+          f.commands.sendFrom(step.id, sink.name, key, draw.word, metadata, false, step.name),
+        );
+      const saved = Effect.gen(function* () {
+        const [sent, held] = [
+          yield* read(f.ledger, "os/sends"),
+          yield* read(f.ledger, "os/pending"),
+        ];
+        return sent.length + held.length;
+      });
+      yield* offer("before");
+      expect(yield* saved).toBe(1);
+      yield* owner.fact({ _tag: "closing", process: owner.to.name, id: owner.to.id });
+      expect(Exit.isFailure(yield* offer("after"))).toBe(true);
+      expect(yield* saved).toBe(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "P6 an installed init timer keeps its original authority through pause and reopen",
   draws,
