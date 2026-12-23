@@ -325,8 +325,8 @@ const waitsForAnswer: readonly Beat[] = [
 ];
 
 // L4 and the long row of L3 run over a stand-in with the declaration of the real `build_change`, since the script itself is too slow for them
-// until https://github.com/kamp-us/tea-fabrika/issues/4608 is done. This row holds the two together: `land` gets the same events from both, in the same order, and asks the same. Plants: a
-// stand-in that says `stuck` once more; one that says its second `pushed` with the commit of the first.
+// until https://github.com/kamp-us/tea-fabrika/issues/4608 is done. This row holds the two together: `land` gets the same events from both, in
+// the same order, and asks the same. Plants: a stand-in that says `stuck` once more; one whose second `pushed` has the commit of the first.
 for (const builder of ["real", "declared"] as const)
   it.effect(
     `L3 scenario: \`land\` hears and asks the same with ${builder === "real" ? "the real `build_change`" : "the stand-in for it"}`,

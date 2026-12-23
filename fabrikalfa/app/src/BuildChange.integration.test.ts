@@ -232,7 +232,8 @@ it.effect(
   60_000,
 );
 
-// L10 of https://github.com/kamp-us/tea-fabrika/issues/3848: `land` over the same real builder, writer and hosts.
+// L10 of https://github.com/kamp-us/tea-fabrika/issues/3848: `land` over the same real builder, writer and hosts. Plants: a reader that calls an
+// open change `absent`; a writer that does not know its own commit on the branch.
 for (const [what, stops] of [
   ["the job goes on", undefined],
   ["the job is stopped once its change is open, and `land` is typed again", "open"],
@@ -261,10 +262,8 @@ for (const [what, stops] of [
             yield* life.ends(first);
             job = yield* f.start(life, "again");
           }
-          yield* until(
-            "the review",
-            Effect.sync(() => f.reviews[0]),
-          );
+          // The jobs that get there need 40 and 81 seconds of the test's clock.
+          for (let n = 0; n < 300 && f.reviews.length === 0; n++) yield* passes(1);
           yield* rests;
 
           const [, c1] = left.commits[0]!;
