@@ -342,6 +342,46 @@ it("C7 a second build host refuses, also by another path to the folder, and has 
   expect(await third.stop()).toEqual({ state: "stopped" });
 }, 120_000);
 
+// Plants: read the setting and leave it out of what the containers get.
+// Not on a Mac: the host asks `/bin/ps` too, and that shows the real service of the person's computer, which runs.
+it.skipIf(process.platform === "darwin")(
+  "the installed build host starts a down container service over the folder in the person's own file, and says so",
+  async () => {
+    const home = await computer("data-folder");
+    const folder = join(home, "one disk");
+    await mkdir(folder);
+    await mkdir(join(home, ".kalfa"), { mode: 0o700 });
+    await writeFile(join(home, ".kalfa", "kalfa.toml"), `[containers]\ndata = "${folder}"\n`, {
+      mode: 0o600,
+    });
+    const asked = join(home, "asked");
+    const down = await programs("down-service", {
+      container: `case "$1 $2" in
+  "system status") echo '{"status":"unregistered"}'; exit 1 ;;
+  "system start") printf '%s\\n' "$@" >> "${asked}"; exit 0 ;;
+esac
+[ -f "${asked}" ] || { echo "Connection invalid" >&2; exit 1; }
+echo "[]"`,
+    });
+    // Apple's own command is in neither of the other folders.
+    const PATH = `${down.PATH.split(":")[0]}:/usr/bin:/bin`;
+    const host = run(home, "project serve builds", { PATH });
+    await host.sees("ready");
+    expect((await host.sees("waiting"))["say"]).toBe(
+      "The container service did not run, so it was started.",
+    );
+    await host.stop();
+    expect(readFileSync(asked, "utf8").trimEnd().split("\n")).toEqual([
+      "system",
+      "start",
+      "--disable-kernel-install",
+      "--app-root",
+      folder,
+    ]);
+  },
+  120_000,
+);
+
 const MISSING =
   "lint has not started. The container tool did not start. Check that it is installed. It is tried again by itself.";
 // Plants: leave out a table of the README's step 2.
@@ -370,12 +410,12 @@ it("the README's own rows for the builds make a build host ready", async () => {
   expect(await host.stop()).toEqual({ state: "stopped" });
 }, 120_000);
 
-// Plants: say it at each try; say it once for good; let the tool's words, a path or a stack trace through.
-it("a build host with no container tool starts, says why a job waits when that changes, and stops as it was asked", async () => {
-  const home = await computer("no-tool");
-  const own = join(temp, "tool");
+/** A build host with one build to run, and a `container` command that each law writes. Apple's own is in neither of the other folders. */
+const withTool = async (label: string) => {
+  const home = await computer(label);
+  const own = join(temp, label + "-tool");
   await mkdir(own);
-  const host = run(home, "project serve builds", { PATH: `${own}:${process.env["PATH"]}` });
+  const host = run(home, "project serve builds", { PATH: `${own}:/usr/bin:/bin` });
   await host.sees("ready");
   const git = join(home, ".kalfa-mini", ".kalfa", "repository.git");
   const commit = execFileSync(
@@ -397,46 +437,64 @@ it("a build host with no container tool starts, says why a job waits when that c
   ).trim();
   execFileSync("git", ["-C", git, "update-ref", "refs/heads/main", commit]);
   ask(home, "build:none", commit);
-  const waiting = { state: "waiting", build: "build:none" };
-  await until("the first reason", () => host.said.some(({ say }) => say === MISSING));
+  const waiting = (say: string) => ({ state: "waiting", build: "build:none", say });
+  const says = (what: string, words: string) =>
+    until(what, () => host.said.some(({ say }) => say === words));
+  await says("the first reason", MISSING);
+  return {
+    host,
+    waiting,
+    says,
+    /** What the command does from now on. */
+    tool: (text: string) =>
+      writeFile(join(own, "container"), "#!/bin/sh\n" + text + "\n", { mode: 0o755 }),
+    about: () => host.said.filter(({ state }) => state === "waiting"),
+  };
+};
+
+// Plants: say it at each try; say it once for good; let the tool's words, a path or a stack trace through.
+it("a build host with no container tool starts, says why a job waits when that changes, and stops as it was asked", async () => {
+  const { host, waiting, says, tool, about } = await withTool("no-tool");
   await setTimeout(1_500);
-  await writeFile(join(own, "container"), "#!/bin/sh\necho a secret of the tool >&2\nexit 9\n", {
-    mode: 0o755,
-  });
+  await tool("echo a secret of the tool >&2\nexit 9");
   const failed =
     "lint has not started. The container tool failed or took too long, or its answer was not understood. It is tried again by itself.";
-  await until("the next reason", () => host.said.some(({ say }) => say === failed));
+  await says("the next reason", failed);
   await setTimeout(1_000);
-  // A service that is down: what the container package says to do comes through, before the line of the build.
-  await writeFile(
-    join(own, "container"),
-    `#!/bin/sh
-case "$1" in
-  list) echo "Connection invalid" >&2; exit 1 ;;
-  system) [ "$2" = status ] && echo '{"status":"unregistered"}'; exit 1 ;;
-esac
-exit 9
-`,
-    { mode: 0o755 },
-  );
-  const down =
-    "lint has not started. The container service on this computer is not running. Kalfa keeps trying to start it.";
-  await until("the service", () => host.said.some(({ say }) => say === down));
-  await setTimeout(1_000);
-  const about = host.said.filter(({ state }) => state === "waiting");
-  const advice = "The container service does not run";
-  expect(about.map((line) => (String(line["say"]).startsWith(advice) ? advice : line))).toEqual([
-    { ...waiting, say: MISSING },
-    { ...waiting, say: failed },
-    advice,
-    { ...waiting, say: down },
-  ]);
-  const told = about.map(({ say }) => String(say)).find((say) => say.startsWith(advice));
-  expect(told, "a command for a person").toMatch(/ run: container system start/u);
+  expect(about()).toEqual([waiting(MISSING), waiting(failed)]);
   // No job of it runs, so nothing goes on.
   expect(await host.stop()).toEqual({ state: "stopped" });
   expect(JSON.stringify(host.said)).not.toMatch(/secret|\.ts:|Error|"at /u);
 }, 120_000);
+
+// Plants: say the build's line alone; leave out the command to type.
+// Not on a Mac: the host asks `/bin/ps` too, and that shows the real service of the person's computer, which runs.
+it.skipIf(process.platform === "darwin")(
+  "a build host whose container service is down says so once, after what a person can type",
+  async () => {
+    const { host, waiting, says, tool, about } = await withTool("no-service");
+    await tool(`case "$1" in
+  list) echo "Connection invalid" >&2; exit 1 ;;
+  system) [ "$2" = status ] && echo '{"status":"unregistered"}'; exit 1 ;;
+esac
+exit 9`);
+    const down =
+      "lint has not started. The container service on this computer is not running. Kalfa keeps trying to start it.";
+    await says("the service", down);
+    await setTimeout(1_000);
+    const advice = "The container service does not run";
+    expect(about().map((line) => (String(line["say"]).startsWith(advice) ? advice : line))).toEqual(
+      [waiting(MISSING), advice, waiting(down)],
+    );
+    const told = about()
+      .map(({ say }) => String(say))
+      .find((say) => say.startsWith(advice));
+    expect(told, "a command for a person").toMatch(/ run: container system start/u);
+    expect(await host.stop()).toEqual({ state: "stopped" });
+    expect(JSON.stringify(host.said)).not.toMatch(/\.ts:|Error|"at /u);
+  },
+  120_000,
+);
 
 // Plants: call it a clean stop; show the error; go on without the file.
 it("a build host whose file another one took, or that is no such file, ends with a reason and not as a stop", async () => {
@@ -569,12 +627,16 @@ it.runIf(able)(
     await move(b, home, "answer");
     await step(a, "project finish answer.json");
     await move(a, home, "members");
-    // The job counts its own runs in its container, and goes on until this law lets it end.
+    // The job counts its own runs in its container, goes on until this law lets it end, and says how many programs it may have.
     const script =
-      "cd ..; echo ran >> runs; : > began; while [ ! -e go ]; do sleep 0.1; done; cat runs; cat work/file";
+      "cd ..; echo ran >> runs; : > began; while [ ! -e go ]; do sleep 0.1; done; cat runs; ulimit -u; cat work/file";
     await configure(
       home,
-      settings({ image, commands: `lint = ["/usr/bin/bash", "-c", "${script}"]` }),
+      settings({
+        image,
+        commands: `lint = ["/usr/bin/bash", "-c", "${script}"]`,
+        more: "processes = 300",
+      }),
       "from /packs/fabrika use ci\nsummon ci as ci\n",
     );
     const store = join(home, ".kalfa-mini", ".kalfa", "repository.git");
@@ -756,7 +818,7 @@ it.runIf(able)(
         request: { build, commit: one },
         actual: one,
         outcomes: { lint: { _tag: "Exited", code: 0 } },
-        logs: { lint: "ran\nfirst\n" },
+        logs: { lint: "ran\n300\nfirst\n" },
         state: { _tag: "HostEnded" },
       });
       expect(made(), "containers").toBe(1);

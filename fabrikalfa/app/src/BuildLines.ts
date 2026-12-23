@@ -12,7 +12,7 @@ const TROUBLES: Readonly<Record<Trouble, string>> = {
   missing: "The container tool did not start. Check that it is installed.",
   service: "The container service on this computer is not running. Kalfa keeps trying to start it.",
   image:
-    "The image in ci.local.image is not on this computer, or it is another one. Build it as the README says.",
+    "The image in ci.local.image is not in the container service. If you built it before, the service may run over another data folder: check that first, as the README says. Else build it.",
   foreign: "Something else on this computer has its container's name, so it was left alone.",
   lost: "The files of its container are gone.",
   mounted: "Its container could see more than its own files, or was on another network.",

@@ -261,7 +261,18 @@ const step = Schema.decodeUnknownResult(
     }),
   }),
 );
-export const runWithJournal = Effect.fnUntraced(function* <A, E, R>(
+const isRefusal = Schema.is(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Struct({
+        _tag: Schema.Literal("step_err"),
+        cmd: Schema.Struct({ _tag: Schema.Literal("step") }),
+      }),
+    }),
+  }),
+);
+/** Runs a program on a journal of its own: what it gave, the events it saved, and how many of its messages it refused. */
+export const journalOf = Effect.fnUntraced(function* <A, E, R>(
   program: string,
   run: Effect.Effect<A, E, R>,
 ) {
@@ -273,5 +284,8 @@ export const runWithJournal = Effect.fnUntraced(function* <A, E, R>(
     const saved = step(body);
     return Result.isSuccess(saved) ? (saved.success.record.msg.value.events ?? []) : [];
   });
-  return { outputs, events };
+  return { outputs, events, refused: rows.filter(({ body }) => isRefusal(body)).length };
 });
+/** The same, without the count. */
+export const runWithJournal = <A, E, R>(program: string, run: Effect.Effect<A, E, R>) =>
+  Effect.map(journalOf(program, run), ({ outputs, events }) => ({ outputs, events }));

@@ -4,6 +4,7 @@ import { matchesGlob } from "node:path";
 import { NoSession } from "@kalfa/agents";
 import { type AgentsRefused, type AgentsUnavailable } from "@kalfa/agents/ledger";
 import type { make as makeMac } from "@kalfa/agents/mac";
+import * as Agent from "@kalfa/agents/program";
 import { Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as edit from "@kalfa/fabrika/work/edit";
@@ -85,6 +86,10 @@ export const EditSettings = {
       "The most commits of a builder's worktree that are read and counted. An edit with more is too large to read.",
     ),
   ),
+  fix: Setting.make("edit.commits.fix", Count).pipe(
+    Setting.withDefault(4),
+    Setting.withDescription("The most commits a builder may add to an accepted edit in one fix."),
+  ),
   tries: Setting.make("edit.tries", Schema.Natural).pipe(
     Setting.withDefault(3),
     Setting.withDescription(
@@ -128,6 +133,11 @@ export interface Builders<E> {
   readonly send: (agent: AgentId, reference: string) => Effect.Effect<void, Fault>;
   readonly origin: Mac["origin"];
   readonly outcome: Mac["outcome"];
+  /**
+   * Whether the session of this turn takes another prompt. One whose connection is gone is opened again first. It pays for nothing. A no and no
+   * such session both ask for a fresh one.
+   */
+  readonly resume: (reference: string) => Effect.Effect<boolean, Fault | NoSession>;
   /** The home stays after its session closed, and no reader is asked about. */
   readonly home: (origin: Origin) => Effect.Effect<Home<E | NoSession>, NoSession>;
 }
@@ -142,8 +152,9 @@ interface Options<E> {
   readonly target: Parameters<Files["pin"]>[1];
   /** The role briefs of this build. A job takes them at its first step. */
   readonly briefs: RoleBriefs;
-  readonly rules: ReturnType<typeof rulesOf>;
-  /** The values of `EditSettings`, but the tests, which are in the rules. */
+  /** For a job's first edit, and for a fix on an accepted one. */
+  readonly rules: Readonly<Record<"first" | "fix", ReturnType<typeof rulesOf>>>;
+  /** The values of `EditSettings`, but the tests and the commits of a fix, which are in the rules. */
   readonly limit: Worktree.Limit & { readonly commits: number };
   readonly tries: number;
   readonly pause: Duration.Duration;
@@ -151,26 +162,39 @@ interface Options<E> {
 }
 
 const list = (words: readonly string[]) => words.map((word) => "`" + word + "`").join(" or ");
+const numberOf = ({ least, most }: { readonly least: number; readonly most: number }) =>
+  (least === most ? `exactly ${most}` : `${least} to ${most}`) +
+  (most === 1 ? " commit" : " commits");
 /**
  * What a builder must leave, as one value: the turn's text is printed from it, and the same value judges the commits. `tests` are patterns of
  * test files. With none, the first commit may change any file.
  */
-export const rulesOf = (asks: { readonly commits: number; readonly tests: readonly string[] }) => ({
-  text: [
-    "Leave your work as commits on the branch you start on:",
-    `- Make exactly ${asks.commits} commit${asks.commits === 1 ? "" : "s"}, one after the other. Each changes a file.`,
-    ...(asks.tests.length
-      ? [`- The first commit changes a test file: one that matches ${list(asks.tests)}.`]
-      : []),
-    "- Give each commit a message.",
-    "- Leave nothing over: every change is in a commit.",
-    "- Add no executable file and no symlink, and do not change a file's mode.",
-  ].join("\n"),
+export const rulesOf = (asks: {
+  readonly commits: Parameters<typeof numberOf>[0];
+  readonly tests: readonly string[];
+}) => ({
+  text: (parent: CommitId) =>
+    [
+      `Leave your work as commits on the branch you start on, on top of commit \`${parent}\`:`,
+      `- Make ${numberOf(asks.commits)}, one after the other. Each changes a file.`,
+      "- Every commit after that one counts, also one that an earlier turn left. You may write those again, but not that one or any before it.",
+      ...(asks.tests.length
+        ? [`- The first commit changes a test file: one that matches ${list(asks.tests)}.`]
+        : []),
+      "- Give each commit a message.",
+      "- Leave nothing over: every change is in a commit.",
+      "- Add no executable file and no symlink, and do not change a file's mode.",
+    ].join("\n"),
   /** The commits when they keep every rule, else the first rule they break. */
   judge: Effect.fnUntraced(
     function* ({ commits, index, files }: Worktree.Snapshot, parent: CommitId) {
       const git = yield* Repository.Repository;
-      if (commits.length !== asks.commits || !Array.isReadonlyArrayNonEmpty(commits))
+      const { least, most } = asks.commits;
+      if (
+        commits.length < least ||
+        commits.length > most ||
+        !Array.isReadonlyArrayNonEmpty(commits)
+      )
         return Result.fail("commits" as const);
       const changes = yield* Effect.forEach(commits, ({ id }, at) =>
         git.diff(commits[at - 1]?.id ?? parent, id),
@@ -204,6 +228,7 @@ const Row = Schema.TaggedUnion({
     version: Program.PositiveInt,
     /** Of the paid turn. */
     reference: Schema.NonEmptyString,
+    /** The commit this turn's own commits stand on. */
     parent: CommitId,
     /** What the session was asked for with, so that a repeat after a restart asks to be paid for the same. */
     roleBrief: Version,
@@ -224,10 +249,16 @@ const decode = Schema.decodeUnknownResult(Row, strict);
 const isSame = Schema.toEquivalence(edit.Edit);
 /** The requests as they are saved, to hold against the ones this use carries. */
 const SentWrite = Schema.TaggedStruct("write", { data: edit.declaration.inputs.write });
+const SentFix = Schema.TaggedStruct("fix", { data: edit.declaration.inputs.fix });
+const SentAsk = Schema.Union([SentWrite, SentFix]);
 const SentCheck = Schema.TaggedStruct("check", { data: verify.declaration.inputs.check });
-const readWrite = Schema.decodeUnknownOption(Schema.toCodecJson(SentWrite));
+const readAsk = Schema.decodeUnknownOption(Schema.toCodecJson(SentAsk));
 const readCheck = Schema.decodeUnknownOption(Schema.toCodecJson(SentCheck));
-const sameWrite = Schema.toEquivalence(SentWrite);
+const sameAsk = Schema.toEquivalence(SentAsk);
+const sentAs = edit.write.input.fields.ask.match({
+  write: ({ brief, plan }) => SentWrite.make({ data: { brief, plan } }),
+  fix: ({ notes }) => SentFix.make({ data: { notes } }),
+});
 const sameCheck = Schema.toEquivalence(SentCheck);
 
 const stream = (project: Checked["project"]) => "edits/" + project;
@@ -247,11 +278,36 @@ const saved = (tx: View, project: Checked["project"]) =>
     }
     return { asked, taken, ended, verified };
   });
-/** An earlier write of the job that has no end. A job has one worktree, so nothing else may begin in it. */
-const openIn = (
-  { asked, ended }: Result.Result.Success<ReturnType<typeof saved>>,
+/** What the rows say of one job. It has one builder at work, so its turns come one after the other. */
+const jobIn = (
+  { asked, taken, ended }: Result.Result.Success<ReturnType<typeof saved>>,
   job: typeof Process.Id.Type,
-) => asked.find((row) => row.job === job && !ended.has(row.request));
+) => {
+  const all = asked.filter((row) => row.job === job);
+  const ends = all.flatMap((row) => {
+    const end = ended.get(row.request);
+    return end ? [{ ...row, end }] : [];
+  });
+  return {
+    /** How many turns it asked for. */
+    count: all.length,
+    /** How many of them the project took. Any other one never touched the session it asked for, so that one is still unused. */
+    taken: all.filter((row) => taken.has(row.request)).length,
+    /** An earlier one that has no end. Nothing else may begin beside it. */
+    open: all.find((row) => !ended.has(row.request)),
+    /** The words on its ticket that it was last asked to work by. */
+    revision: all.at(-1)?.revision,
+    /** Its last turn that ran. A refused one was sent no prompt. */
+    last: ends.findLast(({ end }) => Row.guards.accepted(end) || end.why !== "refused"),
+    /** Its accepted edits, oldest first. */
+    edits: ends.flatMap(({ end }) => (Row.guards.accepted(end) ? [end.edit] : [])),
+  };
+};
+type Job = ReturnType<typeof jobIn>;
+const lastOf = ({ commits }: edit.Edit) => CommitId.make(Array.lastNonEmpty(commits).commit);
+/** The commits of an edit that come after this one: all of them, when it stands before the first. */
+const after = ({ commits }: edit.Edit, parent: string | undefined) =>
+  commits.slice(commits.findIndex(({ commit }) => commit === parent) + 1);
 /** A request has one row of each kind here, so accepted and stuck share theirs. */
 const save = <R extends Row>(tx: Transaction, project: Checked["project"], row: R) =>
   Result.map(
@@ -319,8 +375,12 @@ const cutBy = (outcome: NonNullable<Outcome>): Why | undefined => {
   return outcome.how === "ended" && outcome.reason === "end_turn" ? undefined : "stopped";
 };
 
-/** All the builder is told, in private: the work, and what it must leave. */
-const promptOf = ({ brief, plan }: Write, rules: string) =>
+/** All the builder is told, in private: the work, what it must leave, and for a fix what to put right. */
+const promptOf = (
+  { brief, plan }: typeof edit.declaration.inputs.write.Type,
+  rules: string,
+  { notes, why }: { readonly notes?: string; readonly why?: Why },
+) =>
   [
     "# " + brief.title,
     brief.body,
@@ -330,6 +390,8 @@ const promptOf = ({ brief, plan }: Write, rules: string) =>
     ...[...plan.parts, ...plan.corrections].map(({ text }) => text),
     "## What to leave",
     rules,
+    ...(notes === undefined ? [] : ["## What to fix", notes]),
+    ...(why ? [`Your last turn was not accepted: ${edit.reasons[why]}.`] : []),
   ].join("\n\n");
 
 /** The project's side of an installed program: what it reads, pays with and answers through. */
@@ -401,44 +463,92 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       if (from !== to) yield* git.moveRef({ ref, from: Option.fromUndefinedOr(from), to });
     }, Effect.withTracerEnabled(false));
 
-    /** Saves what a write asked for, or gives the job's earlier write that has to end first. */
+    /**
+     * The session of the job's last turn, when this one can go on in it: that turn was not cut off, it was this same start of this agent, its
+     * home has the commit to stand on, and its connection is there or was opened again.
+     */
+    const sessionOf = Effect.fnUntraced(
+      function* (now: Origin, { last, edits }: Job, parent: CommitId) {
+        if (!last || (Row.guards.stuck(last.end) && last.end.why === "cut")) return undefined;
+        const before = yield* builders.origin(last.reference);
+        const origin = { ...now, work: { ...now.work, job: before.work.job } };
+        /** Two builders of one job can each have a session with the same job in its name, so a home goes by its whole name. */
+        const isHere = (other: Origin) => Agent.key(other) === Agent.key(origin);
+        if (!isHere(before)) return undefined;
+        const session = Option.getOrUndefined(yield* files.of(origin));
+        if (!session) return undefined;
+        const edit = edits.at(-1);
+        const hasIt =
+          session.commit === parent ||
+          (edit && lastOf(edit) === parent && isHere(yield* builders.origin(edit.turn)));
+        return hasIt && (yield* builders.resume(last.reference))
+          ? { origin, commit: session.commit }
+          : undefined;
+      },
+      Effect.catchTag("NoSession", () => Effect.succeed(undefined)),
+    );
+
+    /** Saves what a request asked for. Else it gives the job's open turn, which has to end first, or nothing when it must begin again. */
     const begin = Effect.fnUntraced(function* (
-      input: Write,
+      { id, args, ask }: Write,
       step: typeof Process.Id.Type,
       bound: Request,
     ) {
-      const { args, brief, plan } = input;
       const { ticket } = args;
       const held = yield* on((tx) =>
         Result.gen(function* () {
           const slot = yield* holder(tx, ticket);
+          if (!slot || !(yield* isWithin(tx, slot.holder, step))) return undefined;
           const { revisions } = yield* history(tx, { project, computer });
+          const before = jobIn(yield* saved(tx, project), slot.holder);
+          const revision = ask._tag === "write" ? ask.brief.revision : before.revision;
+          const brief = revision === undefined ? undefined : revisions.get(ticket)?.get(revision);
+          if (!brief?.plan) return undefined;
           // A turn is paid for the words that are on the ticket, and for the plan that was accepted with them.
-          const words = revisions.get(ticket)?.get(brief.revision);
-          return slot &&
-            Equal.equals(brief, words) &&
-            Equal.equals(plan, brief.plan) &&
-            (yield* isWithin(tx, slot.holder, step))
-            ? { ...slot, earlier: openIn(yield* saved(tx, project), slot.holder) }
+          const { plan } = brief;
+          return ask._tag === "fix" ||
+            (Equal.equals(ask.brief, brief) && Equal.equals(ask.plan, plan))
+            ? { ...slot, brief, plan, before }
             : undefined;
         }),
       );
       if (!held) return yield* new NoBuilder();
-      const { holder: job, version, earlier } = held;
-      // Before the prompt is made. Each one is saved whole, and a write that waits comes here at every look.
-      if (earlier) return earlier;
+      const { holder: job, version, brief, plan, before } = held;
+      // Before the prompt is made. Each one is saved whole, and a request that waits comes here at every look.
+      if (before.open) return before.open;
       const { agent, origin } = yield* builders.find(args.by, job);
-      const text = promptOf(input, rules.text);
       const { parent, roleBrief, reference } = yield* Effect.gen(function* () {
         const outermost = yield* desk.jobOf(bound);
+        // The one that the job took at its first step, for each turn of it, whatever is built later.
         const { version: roleBrief } = yield* files.brief(outermost, "builder", briefs);
-        // One commit for the outermost job, so every edit of it stands on the same one.
-        const parent = yield* files.pin(outermost, target);
+        const edit = ask._tag === "fix" ? before.edits.at(-1) : undefined;
+        // One commit for the outermost job, so each edit of it stands on the same one.
+        const parent = edit ? lastOf(edit) : yield* files.pin(outermost, target);
+        // One that the project took may have left its session closed, so its place is not given again. The name holds the
+        // commit too: a write and a fix that start together ask for the same place with other files.
+        const { work } = origin;
+        const name = before.taken === 0 ? work.job : [work.job, before.taken + 1, parent].join("/");
+        const session = (yield* sessionOf(origin, before, parent)) ?? {
+          origin: { ...origin, work: { ...work, job: name } },
+          commit: parent,
+        };
+        const text = promptOf(
+          { brief, plan },
+          (edit ? rules.fix : rules.first).text(parent),
+          ask._tag === "fix"
+            ? {
+                notes: ask.notes,
+                ...(before.last && Row.guards.stuck(before.last.end)
+                  ? { why: before.last.end.why }
+                  : {}),
+              }
+            : {},
+        );
         const { reference } = yield* files.ask(
           bound,
-          origin,
+          session.origin,
           { _tag: "prompt", text },
-          { commit: parent, edits: true, roleBrief },
+          { commit: session.commit, edits: true, roleBrief },
           builders.issue,
         );
         return { parent, roleBrief, reference };
@@ -462,22 +572,26 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       return yield* on((tx) =>
         Result.gen(function* () {
           // Again here, for two that started together. The prompt of this one has no row then, and is never sent.
-          const other = openIn(yield* saved(tx, project), job);
-          if (other) return other;
-          const row = Row.cases.asked.make({
-            request: EntryId.make(input.id),
-            job,
-            step,
-            agent,
-            ticket,
-            revision: brief.revision,
-            version,
-            reference,
-            parent,
-            roleBrief,
-          });
-          yield* save(tx, project, row);
-          return row;
+          const now = jobIn(yield* saved(tx, project), job);
+          if (now.open) return now.open;
+          // Another one began and ended meanwhile, so the commit to stand on may be an old one.
+          if (now.count !== before.count) return undefined;
+          return yield* save(
+            tx,
+            project,
+            Row.cases.asked.make({
+              request: EntryId.make(id),
+              job,
+              step,
+              agent,
+              ticket,
+              revision: brief.revision,
+              version,
+              reference,
+              parent,
+              roleBrief,
+            }),
+          );
         }),
       );
     });
@@ -512,16 +626,18 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
     const finish = Effect.fnUntraced(
       function* (asked: Asked) {
         const { job, reference, parent, request } = asked;
-        const over = yield* on((tx) =>
+        const { over, before } = yield* on((tx) =>
           Result.gen(function* () {
-            const { taken, ended } = yield* saved(tx, project);
+            const rows = yield* saved(tx, project);
             // Its process has ended for good, so it never asks again. If the project took the ask after all, that turn has no yes and holds no money.
-            return (
-              ended.get(request) ??
-              (taken.has(request)
+            const over =
+              rows.ended.get(request) ??
+              (rows.taken.has(request)
                 ? undefined
-                : yield* save(tx, project, Row.cases.stuck.make({ request, why: "refused" })))
-            );
+                : yield* save(tx, project, Row.cases.stuck.make({ request, why: "refused" })));
+            // The accepted edit this turn stands on, if it stands on one.
+            const before = jobIn(rows, job).edits.find((edit) => lastOf(edit) === parent);
+            return { over, before };
           }),
         );
         if (over) return over;
@@ -531,7 +647,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           if (cut) return yield* stuck(cut);
           const found = yield* look(reference, parent);
           if (Result.isFailure(found)) return yield* stuck(unfit[found.failure]);
-          const judged = yield* rules
+          const judged = yield* (before ? rules.fix : rules.first)
             .judge(found.success, parent)
             .pipe(Effect.provideContext(hosts));
           if (Result.isFailure(judged)) return yield* stuck(judged.failure);
@@ -539,7 +655,15 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           const last = Array.lastNonEmpty(judged.success);
           // Before the row, so no accepted edit is ever one that git may clean away.
           yield* keep(request, last.id);
-          const accepted = { job, turn: reference, request, parent, commits, tree: last.tree };
+          const accepted = {
+            job,
+            turn: reference,
+            request,
+            // The job's whole line, from its starting commit on.
+            parent: before?.parent ?? parent,
+            commits: before ? Array.appendAll(before.commits, commits) : commits,
+            tree: last.tree,
+          };
           return yield* end(Row.cases.accepted.make({ request, edit: accepted }));
         }).pipe(Effect.catchTag("NoSession", () => stuck("worktree")));
       },
@@ -561,7 +685,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       yield* asker._tag === "Gone" ? finish(earlier) : Effect.sleep(poll);
     });
 
-    /** The end of one write, saved. A request that has one already is not worked on again. */
+    /** What one request is answered: how its turn ended, as it is saved. A request that has an end already is not worked on again. */
     const write = Effect.fnUntraced(function* (
       input: Write,
       step: typeof Process.Id.Type,
@@ -569,32 +693,39 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
     ) {
       const request = EntryId.make(input.id);
       const before = yield* on((tx) => saved(tx, project));
-      const prior = before.ended.get(request);
-      if (prior) return prior;
+      let asked = before.asked.find((row) => row.request === request);
       const stuck = (why: Why) => end(Row.cases.stuck.make({ request, why }));
-      return yield* Effect.gen(function* () {
-        let asked = before.asked.find((row) => row.request === request);
-        while (!asked) {
-          const row = yield* begin(input, step, bound);
-          if (row.request === request) asked = row;
-          else yield* wait(row, bound);
-        }
-        // The same ask again changes nothing and is never refused. Nobody looks the builder up here: its turn may be paid for already.
-        yield* desk.turns.ask(bound, {
-          reference: asked.reference,
-          agent: asked.agent,
-          ...turnFor(input.brief, { work: "land", version: asked.version }, asked.roleBrief),
-        });
-        yield* on((tx) => save(tx, project, Row.cases.taken.make({ request })));
-        return yield* finish(asked);
-      }).pipe(
-        Effect.catchTags({
-          NoBuilder: () => stuck("refused"),
-          NoRoleBrief: ({ role }) => stuck(noBrief(role)),
-          TurnRefused: (error) =>
-            error.reason === "unavailable" ? Effect.fail(error) : stuck("refused"),
-        }),
-      );
+      const over =
+        before.ended.get(request) ??
+        (yield* Effect.gen(function* () {
+          while (!asked) {
+            const row = yield* begin(input, step, bound);
+            if (row?.request === request) asked = row;
+            else if (row) yield* wait(row, bound);
+          }
+          // The same ask again changes nothing and is never refused. Nobody looks the builder up here: its turn may be paid for already.
+          yield* desk.turns.ask(bound, {
+            reference: asked.reference,
+            agent: asked.agent,
+            ...turnFor(asked, { work: "land", version: asked.version }, asked.roleBrief),
+          });
+          yield* on((tx) => save(tx, project, Row.cases.taken.make({ request })));
+          return yield* finish(asked);
+        }).pipe(
+          Effect.catchTags({
+            NoBuilder: () => stuck("refused"),
+            NoRoleBrief: ({ role }) => stuck(noBrief(role)),
+            TurnRefused: (error) =>
+              error.reason === "unavailable" ? Effect.fail(error) : stuck("refused"),
+          }),
+        ));
+      return Row.guards.accepted(over)
+        ? ({
+            _tag: "edited",
+            edit: over.edit,
+            made: after(over.edit, asked?.parent).length,
+          } as const)
+        : ({ _tag: "stuck", why: over.why } as const);
     });
 
     /** Why the edit is not verified, or nothing once its check is saved. No row is written for a no: the next request looks again. */
@@ -635,11 +766,13 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       const now = yield* look(found.reference, found.parent);
       if (Result.isFailure(now)) return unread.has(now.failure) ? "worktree" : "changed";
       const { commits, index, files } = now.success;
+      // The worktree is looked at from the commit its turn stood on. The ones before that are held by the row.
+      const own = after(claimed, found.parent);
       if (
         index !== claimed.tree ||
         files !== claimed.tree ||
-        commits.length !== claimed.commits.length ||
-        claimed.commits.some(({ commit }, at) => commits[at]?.id !== commit)
+        commits.length !== own.length ||
+        own.some(({ commit }, at) => commits[at]?.id !== commit)
       )
         return "changed";
       // The look takes time, and the ticket can change meanwhile. So the row is saved only with the ticket as it is then.
@@ -717,19 +850,11 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
     return Effect.fnUntraced(function* (programs: Record<"edit" | "verify", Installed>) {
       const writing = yield* serve<Write, Effect.Error<ReturnType<typeof write>>>(
         programs.edit,
-        (message, { brief, plan }) =>
-          Option.exists(readWrite(message), (sent) =>
-            sameWrite(sent, { _tag: "write", data: { brief, plan } }),
-          ),
+        (message, { ask }) => Option.exists(readAsk(message), (sent) => sameAsk(sent, sentAs(ask))),
         (input, step, bound) =>
-          Effect.map(write(input, step, bound), (end) => ({
+          Effect.map(write(input, step, bound), (outcome) => ({
             _tag: "@edited",
-            data: Tool.succeed(
-              input.token,
-              end._tag === "accepted"
-                ? { _tag: "edited", edit: end.edit }
-                : { _tag: "stuck", why: end.why },
-            ),
+            data: Tool.succeed(input.token, outcome),
           })),
       );
       const checking = yield* serve<Check, Effect.Error<ReturnType<typeof check>>>(

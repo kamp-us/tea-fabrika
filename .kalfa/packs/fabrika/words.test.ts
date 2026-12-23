@@ -23,8 +23,10 @@ import * as sync from "./tickets/sync_log.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
+import * as pushed from "./work/check_push.fab.ts";
 import * as edit from "./work/edit.fab.ts";
 import * as work from "./work/plan_work.fab.ts";
+import * as push from "./work/push.fab.ts";
 import * as reader from "./work/read_change_request.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
 import * as verify from "./work/verify.fab.ts";
@@ -118,6 +120,11 @@ const publish = {
   target: "a change cannot go from a branch to itself",
   host: "the code host refused it",
 } as const;
+/** The two ways a delivery ends that a repair can answer. */
+const undelivered = {
+  conflict: "it conflicts with the target branch",
+  checks: "a required check failed after it was queued",
+} as const;
 /** The approved sentence for each way a builder's edit is not taken. */
 const stuck = {
   cut: "the builder's turn was cut off",
@@ -133,6 +140,7 @@ const stuck = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  nothing: "there is no edit to fix yet",
   no_planner_brief:
     "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
   no_builder_brief:
@@ -145,6 +153,12 @@ const unverified = {
   changed: "the worktree changed after the edit",
   moved: "the work moved to another job",
   worktree: "the worktree could not be read",
+} as const;
+/** The approved sentence for each way nothing is pushed. */
+const unpushed = {
+  edit: "this is not a verified edit of this job",
+  empty: "there is nothing new to push",
+  moved: "someone else moved the branch, so a person has to decide first",
 } as const;
 /** The words for each way a provider can leave a change owed. */
 const owed = {
@@ -163,6 +177,7 @@ const sentences = [
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
   "Choose which plan to check.",
+  "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
 ];
 /**
  * Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment and then the
@@ -251,7 +266,7 @@ const tables: Readonly<Record<string, Table>> = {
   }),
   deliver: table(deliver.declaration, {
     landed: ({ commit }) => notice("landed as " + short(commit)),
-    failed: () => failed("failed to deliver"),
+    failed: ({ why }) => failed("failed to deliver: " + undelivered[why]),
     replaced: ({ commit }) =>
       notice("another commit took its place in the queue: " + short(commit)),
     withdrawn: ({ account }) => by(account),
@@ -373,13 +388,22 @@ const tables: Readonly<Record<string, Table>> = {
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
   }),
   "work/edit": table(edit.declaration, {
-    edited: ({ edit: { commits } }) =>
-      notice("edited: " + commits.length + (commits.length === 1 ? " commit" : " commits")),
+    edited: ({ made }) => notice("edited: " + made + (made === 1 ? " commit" : " commits")),
     stuck: ({ why }) => notice("stuck: " + stuck[why]),
   }),
   "work/verify": table(verify.declaration, {
     verified: () => notice("verified the edit"),
     failed: ({ why }) => failed("failed to verify: " + unverified[why]),
+  }),
+  // The writer tells the room what it pushed, and why it did not.
+  "work/push": table(push.declaration, {
+    propose: () => "quiet",
+    push: () => "quiet",
+    stuck: ({ why }) => notice("stuck: " + unpushed[why]),
+  }),
+  "work/check_push": table(pushed.declaration, {
+    pushed: ({ commit }) => notice("checked the push of " + short(commit)),
+    stuck: () => "quiet",
   }),
   "work/plan_work": table(work.declaration, {
     needs_plan: ({ brief }) => notice("ticket " + brief.ticket + " needs a plan"),
@@ -529,7 +553,18 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
       ] as const,
   ),
   ["deliver", "landed", { commit }, notice("landed as 3f2a9c1")],
-  ["deliver", "failed", { why: "the queue refused it" }, failed("failed to deliver")],
+  [
+    "deliver",
+    "failed",
+    { why: "conflict" },
+    failed("failed to deliver: it conflicts with the target branch"),
+  ],
+  [
+    "deliver",
+    "failed",
+    { why: "checks" },
+    failed("failed to deliver: a required check failed after it was queued"),
+  ],
   ["deliver", "withdrawn", { account: "octocat" }, canceled("canceled by octocat")],
   [
     "deliver",
@@ -595,10 +630,16 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   [
     "work/edit",
     "edited",
-    { edit: { ...edited, commits: [made, made] } },
+    { edit: { ...edited, commits: [made, made] }, made: 2 },
     notice("edited: 2 commits"),
   ],
-  ["work/edit", "edited", { edit: { ...edited, commits: [made] } }, notice("edited: 1 commit")],
+  // A fix: the edit is the job's whole line, and the room hears of the turn's own commits alone.
+  [
+    "work/edit",
+    "edited",
+    { edit: { ...edited, commits: [made, made, made] }, made: 1 },
+    notice("edited: 1 commit"),
+  ],
   ...Object.entries(stuck).map(
     ([why, words]) => ["work/edit", "stuck", { why }, notice("stuck: " + words)] as const,
   ),
@@ -612,6 +653,11 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     ([why, words]) =>
       ["work/verify", "failed", { why }, failed("failed to verify: " + words)] as const,
   ),
+  ...Object.entries(unpushed).map(
+    ([why, words]) => ["work/push", "stuck", { why }, notice("stuck: " + words)] as const,
+  ),
+  ["work/check_push", "pushed", { commit }, notice("checked the push of 3f2a9c1")],
+  ["work/check_push", "stuck", { why: "host" }, "quiet"],
   ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
   ...(
     [
@@ -707,12 +753,13 @@ it("W4 vector: each listed reason and each example of the table has its own line
 
 // Plant (P1): show `why` as free text, so any reason fits.
 it.prop(
-  "P1 a reason that is not in the list of edit or verify is no reason at all",
+  "P1 a reason that is not in the list of edit, verify or deliver is no reason at all",
   { drawn: Schema.String },
   ({ drawn }) => {
     const lists = [
       [edit.declaration.events.stuck, stuck],
       [verify.declaration.events.failed, unverified],
+      [deliver.declaration.events.failed, undelivered],
     ] as const;
     for (const [event, list] of lists) {
       for (const why of [drawn, "", "constructor", ...Object.values(list)])
@@ -759,7 +806,6 @@ const planned = (data: Schema.Json, recorded: Schema.Json) => {
 const kept: Readonly<Record<string, readonly string[]>> = {
   ci: ["why"],
   changerequest: ["job", "turn", "request", "repository", "account"],
-  deliver: ["why"],
   review: ["notes", "why"],
   listener: ["why", "watch", "answer", "name"],
   "tickets/file_ticket": ["why"],
@@ -796,8 +842,11 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
   // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  deliver: [],
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
+  "work/push": ["job", "turn"],
+  "work/check_push": ["why"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
 /** The free texts that may show: the account of whoever canceled or of whoever pushed what no job asked for, and a planner's question with its choices, which W7 limits. */
@@ -926,7 +975,12 @@ it("W6 each input that can buy a paid turn says so, and no other", () => {
       ([name, { actions }]) => (actions.includes("turn") ? [path + " " + name] : []),
     ),
   );
-  expect(paid.toSorted()).toEqual(["review check", "work/edit write", "work/plan_work prepare"]);
+  expect(paid.toSorted()).toEqual([
+    "review check",
+    "work/edit fix",
+    "work/edit write",
+    "work/plan_work prepare",
+  ]);
 });
 /** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
 const unseen = [
@@ -1098,3 +1152,41 @@ it("W3 every answer that is no wait has no line", () => {
   for (const [_tag, rest] of Object.entries(answers))
     expect(waitsOf({ _tag, ...rest }), _tag).toEqual([]);
 });
+
+// Plant (W3): say the first sentence for both.
+it.prop(
+  "W3 a push that is not proven yet, and one that the records tell in another way, each has its own sentence, with no more of a commit than its start",
+  {
+    both: Schema.Array(
+      Schema.Struct({ other: Schema.Boolean, hex: Schema.Literals(["a", "3", "f"]) }),
+    ),
+  },
+  ({ both }) => {
+    const said = Program.waitsFrom(pushed.declaration, {
+      waiting: both.map(({ other, hex }) => ({
+        commit: hex.repeat(40),
+        records: other ? "other" : "none",
+      })),
+    });
+    const lines = both.map(({ other, hex }) =>
+      other
+        ? "the project's records name another push than " + hex.repeat(7)
+        : "proof that " + hex.repeat(7) + " is this job's push",
+    );
+    expect(said).toEqual([...new Set(lines)]);
+  },
+  depth,
+);
+
+// Plant (W3): let push give any text as its reason, as check_push does.
+it.prop(
+  "W3 a reason that is not in the list of push is no reason at all",
+  { drawn: Schema.String },
+  ({ drawn }) => {
+    const is = Schema.is(push.declaration.events.stuck);
+    for (const why of [drawn, "", "constructor", ...Object.values(unpushed)])
+      expect(is({ why }), why).toBe(Object.hasOwn(unpushed, why));
+    for (const why of Object.keys(unpushed)) expect(is({ why }), why).toBe(true);
+  },
+  depth,
+);
