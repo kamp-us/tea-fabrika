@@ -138,17 +138,120 @@ it("joint scenario: what an open line says of this script's own steps is still c
     [`@w: edited -> ${send} max 1 per @x: ended then -> done!`, "ended"],
     [`@w: edited -> ${send} max 0 then -> done!`, "0", "count"],
     ["@w: edited -> @s.absent max 1 per @x: edited then -> done!", "absent"],
+    ["@x: edited -> @s.edit { nope: commit }", "nope"],
+    ["@x: edited -> @s.edit { notes: commit, nope: commit }", "nope"],
+    ["@x: edited -> @s.edit { notes: commit, notes: commit }", "notes", "duplicate"],
+    ["@x: edited -> @t.two { n: commit }", "n: commit"],
+    ["@x: edited -> ? -> @s.edit { notes: commit }", "{ notes: commit }"],
+    ["@x: edited -> @s.edit max 1 then -> @t.two { n: commit }", "n: commit"],
+    ["@x: edited -> @x.edit { notes: commit, notes: commit }", "notes", "duplicate"],
   ] as const) {
     const file = script(
       "reader",
-      `from . use worker, sink\nuse @x\noutputs done { commit }\nworker as w\nsink as s\n@w: edited -> heard\n@w: edited -> done! max 1 then -> heard\n${source}`,
-      [pick(worker), pick(sink)],
+      `from . use worker, sink, taker\nuse @x\noutputs done { commit }\nworker as w\nsink as s\ntaker as t\n@w: edited -> heard\n@w: edited -> done! max 1 then -> heard\n${source}`,
+      [pick(worker), pick(sink), pick(taker)],
     );
     const fault = refusal(inspectScript(file));
     expect(fault.code, source).toBe(code);
     expect(text(file, fault.range), source).toContain(wrong);
   }
 });
+const names = ["notes", "n", "commit", "nope"] as const;
+const texts = (fields: readonly string[]) =>
+  Schema.Struct(Object.fromEntries(fields.map((field) => [field, Schema.String])));
+const noActions = { actions: [] };
+/** The script's own step, with an input for each way to ask for fields. */
+const taker = Program.make("taker", {
+  ...blank,
+  inputs: {
+    edit: texts(["notes"]).annotate(noActions),
+    two: texts(["notes", "n"]).annotate(noActions),
+    maybe: Schema.Struct({ notes: Schema.optionalKey(Schema.String) }).annotate(noActions),
+    ping: texts([]).annotate(noActions),
+    whole: Schema.String.annotate(noActions),
+    checked: texts(["notes"])
+      .check(Schema.makeFilter(() => true))
+      .annotate(noActions),
+  },
+  events: {},
+});
+/** The best program a role can get: it says every field that a line reads, and takes every field that a line names. */
+const ready = Program.make("ready", {
+  ...blank,
+  inputs: {
+    any: Schema.Struct(
+      Object.fromEntries(names.map((name) => [name, Schema.optionalKey(Schema.String)])),
+    ).annotate(noActions),
+  },
+  events: { edited: texts(names), more: texts(names) },
+});
+const End = Schema.Struct({
+  to: Schema.Literals([
+    "@s.edit",
+    "@s.two",
+    "@s.maybe",
+    "@s.ping",
+    "@s.whole",
+    "@s.checked",
+    "@y.any",
+  ]),
+  /** What `{ ... }` says. An empty one is not written. */
+  map: Schema.Array(
+    Schema.Struct({ field: Schema.Literals(names), value: Schema.Literals(names) }),
+  ).check(Schema.isMaxLength(3)),
+  asks: Schema.Literals(["", "", "? -> "]),
+});
+const lineTo = ({ to, map, asks }: typeof End.Type) => {
+  const pairs = map.map(({ field, value }) => `${field}: ${value}`).join(", ");
+  return asks + to + (pairs && ` { ${pairs} }`);
+};
+// Plants: read no map of a line from a role; read it only before `then`; leave out the required fields, the unknown ones, the same field
+// twice, or a map on a question; refuse a line with no map; refuse one that only fills optional fields.
+it.prop(
+  "joint what every program of a role would make wrong is refused while the role has none, with the same fault, and what some program makes right loads",
+  {
+    // Many lines for each draw, each in a script of its own.
+    drawn: Arbitrary.array(
+      Arbitrary.schema(
+        Schema.Struct({
+          source: Schema.Literals(["@x: edited", "@x: ended", "@w: edited"]),
+          to: End,
+          after: End,
+          cap: Schema.Literals([
+            "",
+            " max 2",
+            " max 2 per @x: more",
+            " max 2 per @y: more",
+            " max 2 per @w: edited",
+          ]),
+        }),
+      ),
+      { minLength: 1, maxLength: 40 },
+    ),
+  },
+  ({ drawn }) => {
+    for (const { source, to, after, cap } of drawn) {
+      const line = `${source} -> ${lineTo(to)}${cap && `${cap} then -> ${lineTo(after)}`}`;
+      const file = script(
+        "reader",
+        `from . use worker, taker\nuse @x\nuse @y\nworker as w\ntaker as s\n@w: edited -> heard\n${line}`,
+        [pick(worker), pick(taker)],
+      );
+      const known = inspectScript({
+        ...file,
+        actors: new Map(["x", "y"].map((role) => [role, pick(ready)])),
+      });
+      const open = inspectScript(file);
+      if (Result.isSuccess(known))
+        expect(success(open).open, line).toHaveLength(/@[xy]/u.test(line) ? 1 : 0);
+      else {
+        expect(refusal(open).code, line).toBe(known.failure.code);
+        expect(refusal(open).range, line).toEqual(known.failure.range);
+      }
+    }
+  },
+  checks,
+);
 const talker = Program.make("worker", {
   ...blank,
   inputs: { ...blank.inputs, ping: Schema.Struct({}).annotate({ actions: [] }) },
