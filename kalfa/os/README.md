@@ -384,6 +384,8 @@ A second agents process for the same project is refused. So is a file that lacks
 
 Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
 
+The process reads its rows only when it starts. After a change to `kalfa.toml`, stop it with the others, run `kalfa project configure`, and start it again.
+
 Every agent is started by its command alone, and speaks the Agent Client Protocol over its standard input and output. The process gives it no login yet.
 
 ## Name the rooms and who may use them
