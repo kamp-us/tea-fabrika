@@ -821,11 +821,11 @@ export const scene = Effect.fnUntraced(function* ({
         plans: (yield* tickets.rows).filter(({ type }) => type === "recordPlan").length,
       };
     }).pipe(Effect.orDie);
-    /** Everything the project holds and says, for a law that looks for private words. A role brief is saved whole, and is no secret. */
+    /** Everything the project holds and says, for a law that looks for private words. */
     const everything = Effect.gen(function* () {
       const all: unknown[] = [...told];
       for (const stream of yield* Stream.runCollect(raw.streams("")))
-        all.push(...(yield* readAll(raw, stream)).filter(({ type }) => type !== "role-brief"));
+        all.push(...(yield* readAll(raw, stream)));
       return JSON.stringify(all);
     }).pipe(Effect.orDie);
     /** What each paid turn was asked for, oldest first. */

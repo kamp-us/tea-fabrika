@@ -74,7 +74,7 @@ it.effect.prop(
   depth,
 );
 
-// Plant: write the set that was read from the build without a look at the one that is there.
+// Plants: write the set that was read from the build without a look at the one that is there; save the texts of both builds.
 it.effect.prop(
   "A4 two first steps of one job on two builds get the same three briefs",
   { x: Texts, y: Texts, order: Order },
@@ -98,6 +98,12 @@ it.effect.prop(
         expect(sets).toContainEqual(one);
         const rows = yield* w.rowsOf();
         expect(rows.filter(({ type }) => type === "role-briefs")).toHaveLength(1);
+        // The build that came second leaves none of its texts behind.
+        const saved = rows.flatMap(({ type, body }) => (type === "role-brief" ? [body] : []));
+        const kept = new Map(one!.map(({ version, text }) => [version, text]));
+        expect(saved).toHaveLength(kept.size);
+        for (const [version, text] of kept)
+          expect(saved).toContainEqual({ _tag: "role-brief", version, text });
       }),
     ),
   depth,
