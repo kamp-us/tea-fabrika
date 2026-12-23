@@ -1,8 +1,8 @@
 // The laws of ticket 4561: a script loads with no program for its roles, and a job uses only the programs its own start saved.
 import { expect, it } from "@effect/vitest";
-import { type Entry, type Transaction } from "@kalfa/ledger";
+import { type Entry, StorageFailed, type Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Exit, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { Answers } from "./Defaults.ts";
@@ -10,6 +10,7 @@ import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { drive, type Job } from "./ServiceBinding.test-support.ts";
+import { StartupFailed } from "./Start.ts";
 import { until } from "./StartActs.test-support.ts";
 import { key, lab, name, type Part } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -448,3 +449,107 @@ for (const part of [...parts, "two or more"] as const)
       }).pipe(Effect.scoped),
     depth,
   );
+
+/** The same row, with a field that no kalfa knows in the states of a script's runner that it holds: in all, or in those that a step wrote. */
+const damaged = (value: unknown, here: boolean): unknown =>
+  Array.isArray(value)
+    ? value.map((item) => damaged(item, here))
+    : value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [
+            key,
+            here && key === "script" && Schema.is(Schema.Struct({ progress: Schema.Unknown }))(item)
+              ? { ...item, damaged: true }
+              : damaged(item, here || key === "writes"),
+          ]),
+        )
+      : value;
+// Plants: let one record that cannot be read end the open; go on with its job; hold only the runner whose record it is; take a storage
+// failure for a damaged record.
+it.effect.prop(
+  "R6 property: after an update a job whose saved record cannot be read waits and says so on its line, the other jobs and the project go on, and a storage failure at that read still ends the open",
+  {
+    ...draws,
+    /** The job, and which of its runners: its own, or the one of the script it calls. */
+    broken: Arbitrary.schema(Schema.Literals(["begun", "both", "deep", "deep inside"])),
+    /** With only the states a step answered damaged, they do not fit those the next step began with. With all, only the state cannot be read. */
+    states: Arbitrary.schema(Schema.Literals(["answered", "all"])),
+    // Each is a helper of other jobs, and none of these still needs it.
+    updated: Arbitrary.schema(Schema.Literals(["config", "urgent", "listener"])),
+  },
+  ({ id, broken, states, updated }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(id, 0, "default");
+      const d = yield* drive(f);
+      const answers = [answer("/etc/config", 1, 10 + id), answer(urgent, 3, 200 + id)];
+      const jobs = ["asleep", "begun", "both", "deep", "asks"];
+      const text = [
+        imports + "summon config as config",
+        "summon urgent as spare",
+        'summon listener --repo "r" --min-watch-interval 10sec --catch-up-every 5min as changes',
+        ...jobs.map((job) => `summon ${held[job]!.line} as ${job}`),
+      ].join("\n");
+      const first = yield* d.deploy(text, answers);
+      const starts = new Map(first.map((report) => [String(report.name), report.actual!]));
+      for (const job of ["begun", "both", "deep"])
+        expect(yield* d.woken(starts.get(job)!), job).toBe("started");
+      const inner = Script.childName(starts.get("deep")!.id, 0);
+      yield* until(Effect.map(d.project().registry.whereis(inner), Option.isSome));
+      const called = yield* f.ledger.transaction((tx) => ProcessLedger.registration(tx, inner));
+      const within = { name: inner, id: Result.getOrThrow(called).holder!.id };
+      expect(yield* d.woken(within)).toBe("started");
+
+      const [victim] = broken.split(" ") as [string];
+      const { name, id: runner } = broken.endsWith("inside") ? within : starts.get(victim)!;
+      const journal = "journal/" + name + "#" + runner;
+      const before = yield* read(f.ledger, journal);
+      const later = yield* lab(id, 0, "default", false, { updated: [updated] });
+      // The storage fails at that very read.
+      let met = 0;
+      f.state.change = (tx) => ({
+        ...tx,
+        read: (stream, ...rest) => {
+          if (stream === journal) {
+            met++;
+            f.state.ack = Effect.fail(new StorageFailed({ cause: Redacted.make("down") })) as never;
+          }
+          return tx.read(stream, ...rest);
+        },
+      });
+      const failed = yield* Effect.flip(d.renamed(later));
+      expect(met).toBeGreaterThan(0);
+      if (!Schema.is(StartupFailed)(failed) || !failed.cause) throw failed;
+      expect(Redacted.value(failed.cause)).toMatchObject({ _tag: "OpenFailed", reason: "storage" });
+
+      f.state.ack = Effect.void;
+      f.state.change = (tx) => ({
+        ...tx,
+        read: (stream, ...rest) => {
+          const page = tx.read(stream, ...rest);
+          if (stream !== journal) return page;
+          const entries = page.entries.map((row) => ({
+            ...row,
+            body: damaged(row.body, states === "all") as Entry["body"],
+          }));
+          return { ...page, entries };
+        },
+      });
+      yield* d.renamed(later);
+      const reports = yield* d.deploy(text, answers);
+      const of = (job: string) => {
+        const { status, reason } = reports.find((report) => report.name === job)!;
+        return { status, reason };
+      };
+      for (const job of jobs) {
+        const reason =
+          job === victim
+            ? `${job} is not running: this kalfa cannot read its saved state. ${back}`
+            : reasonOf(job, [updated]);
+        expect(of(job), job).toEqual({ status: reason ? "waiting" : "running", reason });
+        const process = yield* d.project().registry.whereis(starts.get(job)!.name);
+        expect(Option.isNone(process), job).toBe(reason !== undefined);
+      }
+      expect(yield* read(f.ledger, journal)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);
