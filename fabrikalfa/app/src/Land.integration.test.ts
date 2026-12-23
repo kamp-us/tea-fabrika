@@ -173,6 +173,9 @@ const plays = ({ beats, told }: Row, { reopens }: { readonly reopens: boolean })
     ),
   );
 
+// Each row also shows that `land` passes the check of its file and of its start under the product's own limit: the stage prepares and types it
+// as the product does, and passes no limit. Here the builder is a stand-in. Plants: a limit that the file, or only the start, is over.
+//
 // By hand, from the resume table of the plan. Plants, all of which the checker takes: `open` to `follow`, `check` or `done!`; `delivering` to
 // `observe`, `check` or `done!`; `pushed` to `observe`, `follow` or `done!`; the planner and the builder swapped.
 const resumes: readonly Row[] = [
