@@ -5,11 +5,22 @@ import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Deferred, Duration, Effect, Logger, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Logger,
+  Result,
+  Schema,
+} from "effect";
 
 import { blank, endedAs, room, world } from "./Bindings.test-support.ts";
 import { accepting, answer, maxAge, wake } from "./Defaults.test-support.ts";
 import { native } from "./Pack.test-support.ts";
+import { until } from "./ProviderCalls.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
@@ -390,7 +401,7 @@ it.effect.prop(
 // M2, a job that has started. Plants: check on every input; check again although the steps have started; let a called script check what its caller
 // already checked.
 it.effect.prop(
-  "M2 property: a job whose steps have started goes on when a slower process takes the name, also after a crash before its first state was saved and in a script it had yet to start",
+  "M2 property: a job whose steps have started does not end for its age when a slower process takes the name, also after a crash before its first state was saved and in a script it had yet to start: its step's call waits, and goes to a process that is fast enough",
   { ...draws, age: upTo(59) },
   ({ age, ...draw }) =>
     Effect.forEach(
@@ -428,17 +439,22 @@ it.effect.prop(
                   yield* cut === "saved" ? f.restart : f.up;
                 }
                 yield* job.submit({ _tag: "go", data: 7 });
-                const answered = yield* Effect.raceFirst(
+                const heard = Effect.raceFirst(
                   Effect.as(f.called(1), "answered"),
                   Effect.raceFirst(
                     Effect.as(f.released(job.to.name), "ended"),
                     Effect.as(f.pause, "stuck"),
                   ),
                 );
-                expect(answered, cut).toBe("answered");
+                const waits = Effect.as(f.stalled, "waits");
+                expect(yield* Effect.raceFirst(waits, heard), cut).toBe("waits");
+                expect(f.calls).toEqual([]);
+                yield* f.replace({ shortest: seconds(age) });
+                yield* until((yield* Clock.currentTimeMillis) + 9000);
+                expect(yield* heard, cut).toBe("answered");
                 expect(f.calls.map(({ n }) => n)).toEqual([7]);
                 expect(yield* f.steps(job)).toBe(1);
-                expect(told).toEqual([]);
+                expect(told).toEqual([rarer("v", age, 60)]);
               }),
             {
               afterFact: (name, type) =>

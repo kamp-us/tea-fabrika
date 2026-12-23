@@ -218,7 +218,7 @@ export const world = Effect.fnUntraced(function* (
   /** What each call answered its leaf, in order: the number of the call that reached a provider. */
   const answers: unknown[] = [];
   const { way = "call", before = () => Effect.void, twice, around, age } = options.asks ?? {};
-  const contract = { ...watch, ...(age && { age }) };
+  const contract = age ? { ...watch, age } : watch;
   /** How each failed provider call ended for its leaf: the tag of its failure or defect. */
   const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
