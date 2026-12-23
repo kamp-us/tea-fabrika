@@ -119,6 +119,23 @@ const publishedBy = Effect.fnUntraced(function* (process: string) {
 
 const published = publishedBy("plan_work");
 
+const Used = Schema.Struct({
+  record: Schema.Struct({
+    msg: Schema.Struct({ _tag: Schema.Literal("answered"), tool: Schema.String }),
+  }),
+});
+/** Each tool use whose answer the process saved. All tries of one use are one request, to one saved host. */
+const used = Effect.gen(function* () {
+  const ledger = yield* Ledger;
+  const rows = yield* Stream.runCollect(ledger.read("journal/plan_work", Revision.make(0)));
+  return rows.flatMap(({ body }) =>
+    Option.match(Schema.decodeUnknownOption(Used)(body), {
+      onNone: () => [],
+      onSome: ({ record }) => [record.msg.tool],
+    }),
+  );
+});
+
 const saved = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S["Type"]) =>
   Schema.decodeUnknownSync(Schema.Json)(
     Schema.encodeUnknownSync(Schema.toCodecJson(schema))(value),
@@ -169,7 +186,7 @@ const reasons = {
 
 // Plants: `needs_plan` for `unavailable`; for `ambiguous`; keep the old brief beside a found plan; give a new question the old id; leave the
 // question open after its plan, or close it after a refusal; ask the host when no question is open; show the typed choice, not the saved one; ask
-// under a new id at each try; drop the metadata of a request.
+// under a new id at each try, or outside a tool, so that each try is a new request; drop the metadata of a request.
 it.effect.prop(
   "B2 each input ends in the one event its host's answer has in the table, and a host that is away gives none and is asked again",
   draws,
@@ -245,6 +262,7 @@ it.effect.prop(
           expect(Exit.isSuccess((yield* run(host, [check]))!), answer._tag).toBe(true);
           expect(yield* published, answer._tag).toEqual([event]);
           expect(host.calls).toEqual(Array.from({ length: away + 1 }, () => checkCall));
+          expect(yield* used).toEqual(["plan_work.check"]);
         }).pipe(inLedger);
       yield* Effect.gen(function* () {
         const host = hosts();
@@ -347,6 +365,7 @@ it.effect.prop(
           expect(host.calls, label).toEqual(
             Array.from({ length: away + 1 }, () => answerCall(choosing, preparing, offered)),
           );
+          expect((yield* used).filter((tool) => tool === "plan_work.answer")).toHaveLength(1);
           host.calls.length = 0;
           const later = Program.DeliveryId.make("later");
           yield* run(host, [choose("late", later)]);
