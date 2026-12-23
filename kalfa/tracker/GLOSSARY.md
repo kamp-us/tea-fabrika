@@ -32,6 +32,18 @@ A link between Tracker and a place where people see and change **Tickets**. The 
 an issue and brings edits back for Tracker to check.
 _Avoid_: backend, adapter, store, source
 
+**Provider link**:
+The outside ticket that shows one project **Ticket** at one **Provider**.
+_Avoid_: address, issue number
+
+**Sync receipt**:
+The **Provider**'s own record that it applied one **Pending update**, with the outside ticket it changed.
+_Avoid_: receipt alone (Program's word for an accepted send), confirmation
+
+**Outstanding**:
+Said of a **Pending update** that no matching **Sync receipt** has cleared, whatever the last answer was.
+_Avoid_: failed, open
+
 **Close**:
 A fact in a **Ticket**'s history that records when it closed. The ticket may since have reopened, and the
 **Provider** may still be catching up.
