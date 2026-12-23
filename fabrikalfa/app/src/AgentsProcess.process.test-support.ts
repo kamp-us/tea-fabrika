@@ -76,7 +76,8 @@ export const Order = Schema.fromJsonString(
     restarts: Schema.Array(Schema.Int),
     /**
      * No step of a job asks for the turn, but a person's post that names the agent, in the agent's own room. Then `dies` is about the
-     * step that posts the answer.
+     * step that posts the answer. With an `until`, whatever it is, the agent is somebody
+     * else's, who let the person who asks use it, and the post is in the project's public room.
      */
     mention: Schema.Boolean,
   }),
@@ -249,6 +250,7 @@ const agentsSide = Effect.fnUntraced(function* (
   put(join(folder, "listens"), String(Math.round(performance.now() - before)));
 });
 
+type Top = NonNullable<NonNullable<Parameters<typeof Node.openWith>[0]["shell"]>["top"]>;
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
   { hold, gate, restarts, dies, until, mention }: typeof Order.Type,
@@ -308,8 +310,11 @@ const projectSide = Effect.fnUntraced(function* (
   const tickets = tracker();
   const code = yield* sources;
   const before = performance.now();
+  /** The name of somebody else's agent, as the installer gives it. The project finds only a person's own by itself. */
+  let installed: ReturnType<Top>;
   const runner = yield* Node.openWith(
     {
+      shell: { top: (name) => (name === agent.name ? installed : undefined) },
       file,
       computer,
       programs: [step, program],
@@ -423,8 +428,9 @@ const projectSide = Effect.fnUntraced(function* (
     Effect.forever,
     Effect.forkScoped,
   );
-  /** The agent's own room, as the person who asks sees it: each post, and how the turn that it asks for stands. */
-  const path = "/users/" + agent.actsFor + "/agents/" + agent.name;
+  /** The room of the post, as the person who asks sees it: each post, and how the turn that it asks for stands. */
+  const shared = "public";
+  const path = until === null ? "/users/" + agent.actsFor + "/agents/" + agent.name : "/" + shared;
   const door = SendDoor.bound(project, place, [caller]);
   const look = Effect.gen(function* () {
     const posts = runner.posts!;
@@ -532,17 +538,28 @@ const projectSide = Effect.fnUntraced(function* (
   );
   yield* Deferred.succeed(started, summoned.id);
   const room = yield* home.room(agent.id);
-  const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-    Effect.provide(Identity.stamp),
-    Effect.provideService(Identity.Senders, Effect.succeed([owner.sender])),
-  );
+  if (until !== null)
+    installed = {
+      to: { name: summoned.name, id: summoned.id, computer: place, room },
+      registration: "agent",
+      version,
+      declaration: Program.binding(program).declaration!,
+    };
+  const stampOf = (sender: typeof caller) =>
+    LedgerMiddleware.stamp(Identity.Stamp).pipe(
+      Effect.provide(Identity.stamp),
+      Effect.provideService(Identity.Senders, Effect.succeed([sender])),
+    );
+  const stamps = { own: yield* stampOf(owner.sender), shared: yield* stampOf(caller) };
   /** The agent's owner says whether whoever asks may use it. */
   const right = (
     type: "Write" | "Delete",
     relation = "user",
     subject = "human:" + caller.actsFor,
+    of = room,
   ) => {
-    const body = { object: "room:" + room, relation, subject };
+    const body = { object: "room:" + of, relation, subject };
+    const stamp = of === room ? stamps.own : stamps.shared;
     return host!.ledger.append(
       Permissions.STREAM,
       EntryId.make(crypto.randomUUID()),
@@ -552,7 +569,9 @@ const projectSide = Effect.fnUntraced(function* (
   if (mention) {
     // The project gives an agent these three when it makes its room. That code comes with pull request 4592, so this setup does it.
     for (const relation of ["agentReader", "agentWriter", "agentUser"])
-      yield* right("Write", relation, "agent:" + agent.id);
+      for (const where of until === null ? [room] : [room, shared])
+        yield* right("Write", relation, "agent:" + agent.id, where);
+    if (until !== null) yield* right("Write");
     const posts = runner.posts!;
     yield* posts.open(path).pipe(
       Effect.flatMap((pin) =>

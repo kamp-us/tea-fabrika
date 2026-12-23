@@ -326,6 +326,27 @@ for (const [what, cut] of Object.entries(cuts))
     90_000,
   );
 
+it.live(
+  "Q1 a person whom an agent's owner let in mentions it in a shared room, and gets its one answer there",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project", { mention: true, until: 2 });
+      yield* w.prompted;
+      yield* w.answer;
+      const said = () => w.room().filter(([author]: string[]) => author === "agent");
+      yield* w.until("the answer in the room", () => said().length > 0);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(said()).toEqual([["agent", SAYS]]);
+      expect(w.prompts()).toBe(1);
+      expect(yield* w.saved).toEqual(whole);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
 /** How the agents process is while a project opens that was killed in the middle of a hand-over. */
 const states = {
   "it is there": undefined,
