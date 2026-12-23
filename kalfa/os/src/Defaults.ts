@@ -165,9 +165,9 @@ export function readDefaults(
 }
 
 /**
- * Why a program that a start line's `with` chose for a role cannot answer the defaults asked of it, or none when it can. The project accepts
- * answers of its own programs, so a job would find nothing there. A default the line or a called script's own call gives a value for asks
- * nobody, and the program the script means by itself is asked by the job. Ask this only for a sender who may use the chosen process.
+ * Why the program a start gets for a role cannot answer the defaults asked of it, or none when it can. The project accepts answers of its
+ * own programs, so a job of another one would find nothing. A default the line or a called script's own call gives a value for asks nobody.
+ * Ask this only for a sender who may use that process.
  */
 export function unaccepted(
   tx: Transaction,
@@ -179,7 +179,6 @@ export function unaccepted(
 ): string | undefined {
   for (const use of uses) {
     if ("need" in use || use.role !== role || use.choice._tag !== "outstanding") continue;
-    if (use.requirement.program === registration) continue;
     const step = use.path.at(-1);
     for (const { arg, operation, given } of use.defaults ?? []) {
       if (given || (use.path.length === 0 && Object.hasOwn(args, arg))) continue;

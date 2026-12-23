@@ -169,7 +169,7 @@ const published = (
 ];
 
 const age = ProgramVersion.make("c".repeat(64));
-/** What a project's own `/etc/config` brings to its installation and to the scripts that borrow it. */
+/** What a project's own `/etc/config` brings to its installation. */
 const etc = {
   changes: [
     { _tag: "added", parent: "etc", entry: { kind: "program", name: "config", id: age } },
@@ -182,17 +182,6 @@ const etc = {
       load: Effect.succeed({ ...config, version: age }),
     },
   ],
-  actors: new Map([
-    [
-      "config",
-      {
-        declaration: config.declaration,
-        version: age,
-        room: "etc",
-        registration: "/etc/config",
-      },
-    ],
-  ]),
   restart: ProcessLedger.restartAfter([0]),
 };
 const answers: Answers = [
@@ -205,8 +194,6 @@ const answers: Answers = [
   },
 ];
 
-/** The project programs that a script may borrow here. */
-export const borrowed = etc.actors;
 /** A start file with nothing but `@config`. */
 export const configured = Effect.map(
   prepareStartup({ ...etc, packs: [] }),
@@ -214,7 +201,6 @@ export const configured = Effect.map(
     installation,
     source: "from . use config\nsummon config as config",
     answers,
-    actors: etc.actors,
   }),
 );
 
@@ -386,7 +372,7 @@ export const withoutBuilder = Effect.fnUntraced(function* (file: string, compile
       packs: [pack],
       script: ({ path }) => {
         const at = path.lastIndexOf("/");
-        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1), etc.actors).pipe(
+        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1)).pipe(
           Effect.provideContext(context),
           Effect.tapError((why) => Effect.sync(() => void (unloaded[path] = why))),
           Effect.mapError(() => new PackRefused({ reason: "missing" })),

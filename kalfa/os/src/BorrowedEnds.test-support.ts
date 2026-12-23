@@ -126,8 +126,7 @@ const table = Effect.fnUntraced(function* (
   from: Holder,
   rows: readonly Row[],
 ) {
-  const roles = { provider: "provider", x: "provider", y: "provider" };
-  const f = yield* world(draw, scripts, [], roles);
+  const f = yield* world(draw, scripts);
   const shut = yield* roomFor(f, "shut" + draw.id, f.me);
   let count = 0;
   const name = (what: string) => {

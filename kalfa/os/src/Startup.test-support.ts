@@ -10,17 +10,17 @@ import { type Declarations, KnownPrograms } from "./Bindings.ts";
 import { assemble } from "./build-pack.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
-import { bare, none } from "./Given.test-support.ts";
+import { none } from "./Given.test-support.ts";
 import { contextOf } from "./Given.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
+import { contractOf } from "./Script.ts";
 import { id } from "./Send.test-support.ts";
-import { ScriptHost } from "./Send.ts";
+import { ScriptHost, standingOf } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
-import type { ProgramVersion } from "./version.ts";
 import { installation as installed } from "./Versions.ts";
 import { watcher } from "./Watcher.ts";
 import { rules, stamped } from "./Writers.ts";
@@ -57,6 +57,26 @@ const maxAge = {
   answer: Schema.Duration,
   events: {},
 };
+const land = "use @config\nfrom . use build\nargs --age = @config.maxAge\nbuild --age $age as b";
+/** The scripts of `default`. */
+const asking = {
+  land,
+  // Two roles, each asked for an argument of its own.
+  split: `use @config
+use @quota
+from . use build
+args --age = @config.maxAge
+     --limit = @quota.maxAge
+build --age $age as b
+build --age $limit as c`,
+  over: "use @config\nfrom . use land\nland as l",
+  follow: "from . use watcher\nargs --age\nwatcher --every $age as w",
+  // A line that needs the role's program, in a script and in one that it calls.
+  hears: "use @config\nfrom . use build\nbuild --age 1sec as b\n@config: ended -> alone",
+  calls: "use @config\nfrom . use hears\nhears as h\n@h: alone -> alone",
+};
+/** What an update of kalfa can change in `default`: the text of `land`, or a program's version. */
+export type Part = "land" | "build" | "config" | "urgent" | "listener";
 export const flow = Program.make("shared-flow").pipe(
   Program.inputs(Schema.String, () => Effect.void),
 );
@@ -104,18 +124,23 @@ export const lab = Effect.fnUntraced(function* (
   retries = 0,
   mode = "",
   reverse = false,
-  /** Later builds of a service, installed beside the first, and the build the project names for the script's role. */
+  /**
+   * Later builds of a service, installed beside the first, the version of `/etc/config` this kalfa installs, and in `default` the parts that
+   * another kalfa has another version of.
+   */
   later: {
     readonly builds?: readonly Entry[];
-    readonly named?: typeof ProgramVersion.Type;
-    /** Scripts of the law itself, by name, with the programs they use. The project names one of those for every role in `roles`. */
+    readonly config?: number;
+    readonly updated?: readonly Part[];
+    /** Scripts of the law itself, by name, with the programs they use. */
     readonly own?: {
       readonly scripts: Readonly<Record<string, string>>;
       readonly programs: Readonly<Record<string, Parameters<typeof native>[1]>>;
-      readonly roles: Readonly<Record<string, string>>;
     };
   } = {},
 ) {
+  const at = (part: Part, n: number) => version(later.updated?.includes(part) ? n + 40 : n);
+  const configured = at("config", later.config ?? 1);
   const project = ProjectId.make("p" + n);
   const root = id();
   const computer = { _tag: "project", project, place: Process.Place.make("place" + n) } as const;
@@ -208,7 +233,7 @@ export const lab = Effect.fnUntraced(function* (
   // In `default`, a script asks `@config` for the argument its line leaves out.
   const defaults = mode === "default";
   const { own } = later;
-  const scripts = !!own || defaults || ["script", "imports", "relay", "unmapped"].includes(mode);
+  const scripts = !!own || defaults || ["script", "imports", "relay"].includes(mode);
   const build = Program.make("build", {
     ...common,
     args: { age: Schema.Duration },
@@ -222,18 +247,20 @@ export const lab = Effect.fnUntraced(function* (
   });
   const programs = defaults
     ? [
-        script(
-          "land",
-          "use @config\nfrom . use build\nargs --age = @config.maxAge\nbuild --age $age as b",
+        ...Object.entries(asking).map(([name, text]) =>
+          script(name, name === "land" && later.updated?.includes("land") ? text + "\n" : text),
         ),
-        native("build", {
-          declaration: build,
-          implementation: Program.implement(build, {
-            init: ({ args }) => Effect.sync(() => void calls.push(["build", args.age])),
-            inputs: { crash: () => Effect.void },
-          }),
-        }),
-        script("follow", "from . use watcher\nargs --age\nwatcher --every $age as w"),
+        native(
+          "build",
+          {
+            declaration: build,
+            implementation: Program.implement(build, {
+              init: ({ args }) => Effect.sync(() => void calls.push(["build", args.age])),
+              inputs: { crash: () => Effect.void },
+            }),
+          },
+          at("build", 1),
+        ),
         native("watcher", {
           declaration: follower,
           implementation: Program.implement(follower, {
@@ -242,7 +269,11 @@ export const lab = Effect.fnUntraced(function* (
           }),
         }),
         // Another program that answers what `@config` answers.
-        native("tickets/providers/urgent", source("urgent", "urgent", calls, [maxAge]), version(3)),
+        native(
+          "tickets/providers/urgent",
+          source("urgent", "urgent", calls, [maxAge]),
+          at("urgent", 3),
+        ),
       ]
     : mode === "relay"
       ? [
@@ -287,7 +318,7 @@ export const lab = Effect.fnUntraced(function* (
     mode === "relay" ? [contract] : defaults ? [maxAge] : [],
   );
   const pack = yield* assemble("fabrika", [
-    native("listener", { declaration, implementation }, version(n)),
+    native("listener", { declaration, implementation }, at("listener", n)),
     // In `relay` it serves nothing, or only another version of the operation.
     native(
       "tickets/providers/local",
@@ -316,74 +347,24 @@ export const lab = Effect.fnUntraced(function* (
   const scriptSetup = yield* Effect.gen(function* () {
     if (!scripts) return;
     const tree = yield* f.browser();
-    const selected = yield* pack
-      .inspect("/packs/fabrika/tickets/providers", "local")
-      .pipe(Effect.provideService(Tree, tree));
-    const provider = yield* pack.resolve(selected).pipe(Effect.provideService(Tree, tree));
-    const prepare = (name: string) =>
-      Script.prepare(
-        pack,
-        "/packs/fabrika",
-        name,
-        // In `unmapped` the project names no program for the role.
-        new Map(
-          mode === "unmapped"
-            ? []
-            : later.named || defaults
-              ? [
-                  [
-                    defaults ? "config" : "provider",
-                    {
-                      registration: "/etc/config",
-                      version: later.named ?? version(1),
-                      room: "etc",
-                      declaration: config.declaration,
-                    },
-                  ],
-                ]
-              : [
-                  [
-                    "provider",
-                    {
-                      registration: provider.name,
-                      version: provider.version,
-                      room: selected.room,
-                      declaration: provider.declaration,
-                    },
-                  ],
-                ],
-        ),
-      ).pipe(Effect.provideService(Tree, tree));
-    const plans = new Map<string, Effect.Success<ReturnType<typeof prepare>>>();
-    if (own) {
-      const actors = new Map(
-        yield* Effect.forEach(Object.entries(own.roles), ([role, name]) =>
-          Effect.gen(function* () {
-            const found = yield* pack.inspect("/packs/fabrika", name);
-            const { room } = found;
-            const { declaration, version, name: registration } = yield* pack.resolve(found);
-            return [role, { registration, version, room, declaration }] as const;
-          }).pipe(Effect.provideService(Tree, tree)),
-        ),
+    const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
+    const base = defaults
+      ? Object.keys(asking)
+      : mode === "relay"
+        ? ["relay"]
+        : ["sync_tickets", ...(mode === "script" ? ["outer"] : [])];
+    for (const name of [...base, ...Object.keys(own?.scripts ?? {})])
+      plans.set(
+        "/packs/fabrika/" + name,
+        yield* Script.prepare(pack, "/packs/fabrika", name).pipe(Effect.provideService(Tree, tree)),
       );
-      for (const name of Object.keys(own.scripts))
-        plans.set(
-          "/packs/fabrika/" + name,
-          yield* Script.prepare(pack, "/packs/fabrika", name, actors).pipe(
-            Effect.provideService(Tree, tree),
-          ),
-        );
-    }
-    const plan = yield* prepare(defaults ? "land" : mode === "relay" ? "relay" : "sync_tickets");
-    const outer =
-      mode === "script" ? yield* prepare("outer") : defaults ? yield* prepare("follow") : undefined;
-    return { plan, tree, outer, plans };
+    return { plans, tree };
   });
   const local = {
     room: "etc",
     path: "/etc/config",
-    version: version(1),
-    load: Effect.succeed({ ...config, version: version(1) }),
+    version: configured,
+    load: Effect.succeed({ ...config, version: configured }),
   };
   const installation = yield* prepareStartup({
     packs: [pack],
@@ -391,7 +372,7 @@ export const lab = Effect.fnUntraced(function* (
     changes: ["config", "stale", "other"].map((name) => ({
       _tag: "added",
       parent: "etc",
-      entry: { kind: "program", name, id: version(1) },
+      entry: { kind: "program", name, id: name === "config" ? configured : version(1) },
     })),
     direct: [
       local,
@@ -410,14 +391,7 @@ export const lab = Effect.fnUntraced(function* (
     ],
     ...(scriptSetup
       ? {
-          script: ({ path }) =>
-            Effect.succeed(
-              scriptSetup.plans.get(path) ??
-                (["/packs/fabrika/outer", "/packs/fabrika/follow"].includes(path) &&
-                scriptSetup.outer
-                  ? scriptSetup.outer
-                  : scriptSetup.plan),
-            ),
+          script: ({ path }) => Effect.succeed(scriptSetup.plans.get(path)!),
         }
       : {}),
   });
@@ -475,11 +449,11 @@ export const lab = Effect.fnUntraced(function* (
             Context.add(ScriptHost, {
               ledger: runner,
               place: computer.place,
-              // No script here has a line on a process it borrowed.
+              // As the real host reads a job's lines. No room here has a line of its own.
               reading: {
-                executable: bare(() => undefined),
-                contractOf: () => undefined,
-                standingOf: () => "live",
+                executable: installation.executable,
+                contractOf,
+                standingOf,
                 linesOf: () => ({ lines: [], connections: () => ({ read: [], unread: false }) }),
               },
               verify: () => Effect.succeed(true),

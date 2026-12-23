@@ -384,7 +384,10 @@ function decide(
     return mode === "normal" || mode === "answer"
       ? Result.fail(tooLarge(large))
       : refuse("invalid");
-  const target = rooms?.executable(holder);
+  // A room may have stopped between the start of a job and its first message. A job that is held for a helper has its own program, so it gets that
+  // message now and reads it later. Without this the room would try again until it ran out of restarts.
+  const early = owned && rooms?.executable.lacksHelper(holder.id);
+  const target = rooms?.executable(holder, early ? { waiting: true } : undefined);
   if (life.fate._tag === "down" || (rooms && !target)) {
     // A send that already waits keeps waiting. Its use is checked again once the job can take it.
     if (!original && !canUse) return deny();

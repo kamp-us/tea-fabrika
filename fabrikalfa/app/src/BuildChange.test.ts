@@ -29,7 +29,6 @@ import { Digest } from "effect/crypto";
 import * as FileSystem from "effect/FileSystem";
 
 import { database, mounted, place, project } from "./CI.test-support.ts";
-import { borrowed } from "./Land.test-support.ts";
 
 const programs = {
   changerequest,
@@ -104,7 +103,7 @@ const checker = Effect.fnUntraced(function* (change?: Change) {
       .replace(/\.fab$/u, "")
       .split("/")
       .toReversed();
-    return Script.prepare(pack, ["/packs/fabrika", ...room].join("/"), name!, borrowed).pipe(
+    return Script.prepare(pack, ["/packs/fabrika", ...room].join("/"), name!).pipe(
       Effect.provide(tree),
     );
   };
