@@ -37,7 +37,7 @@ const Code = Schema.TaggedUnion({
   "code.failed": { ...Selection.fields, reason: Schema.NonEmptyString },
   "code.refused": { ...Required.fields, reason: Schema.NonEmptyString },
 });
-const loadedOf = Schema.decodeUnknownSync(Code.cases["code.loaded"]);
+const loadedOf = Schema.decodeUnknownOption(Code.cases["code.loaded"]);
 const launchOf = Schema.decodeUnknownOption(Launch, strict);
 const decodeSelection = Schema.decodeUnknownOption(Selection);
 const decodeChoice = Schema.decodeUnknownOption(Choice, strict);
@@ -149,16 +149,21 @@ export function installation(
       const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
-      /** What was here at any open. It is the project's own record: a bad row in it refuses the open, whichever job asked. */
-      const everLoaded = yield* Effect.cached(
+      /** Whether a version may have been here at any open. A row that does not read could name any version. */
+      const mayHaveLoaded = yield* Effect.cached(
         Stream.runCollect(
           ledger.read("os/code", Revision.make(0), { types: ["code.loaded"] }),
         ).pipe(
           Effect.map((rows) => {
             const builds = rows.map(({ body }) => loadedOf(body));
-            return new Set(builds.map((build) => key(build.registration, build.version)));
+            const unsure = builds.some(Option.isNone);
+            const loaded = new Set(
+              builds.flatMap(Option.toArray).map((build) => key(build.registration, build.version)),
+            );
+            return ({ registration, version }: typeof Selection.Type) =>
+              unsure || loaded.has(key(registration, version));
           }),
-          Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
+          Effect.catchTag("BadRow", () => Effect.succeed(() => true)),
         ),
       );
       const unreadable: Unread[] = [];
@@ -320,10 +325,9 @@ export function installation(
             const gone = unmet.filter(
               ({ item }) => candidates(item.registration, item.version).length === 0,
             );
-            const loaded = gone.length ? yield* everLoaded : undefined;
-            const may = gone.every(({ item }) => loaded?.has(key(item.registration, item.version)));
+            const may = gone.length ? yield* mayHaveLoaded : undefined;
             // With every version here and the start still not possible, nothing that comes back would help.
-            if (!unmet.length || (gone.length && may)) require(needs);
+            if (!unmet.length || (may && gone.every(({ item }) => may(item)))) require(needs);
           }
           mail.delete(id);
         }
@@ -361,7 +365,7 @@ export function installation(
             });
       return { report, blocked, changed, unreadable };
     },
-    Effect.mapError((cause) => (cause._tag === "OpenFailed" ? cause : failed("storage")(cause))),
+    Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
   );
   const record = (ledger: Ledger["Service"], body: typeof Code.Type) =>
