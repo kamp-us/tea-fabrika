@@ -1,15 +1,21 @@
 // A publish names the commits of an accepted edit. Here: who may name which, what is published of them, and what happens when they are gone.
 import { expect, it } from "@effect/vitest";
-import type { CommitId } from "@kalfa/git/CommitId";
+import { CommitId } from "@kalfa/git/CommitId";
 import {
+  DiffTooLarge,
   Exited,
+  FileTooLarge,
   GitUnavailable,
   NoSuchCommit,
   NotStarted,
+  NotUtf8,
   TimedOut,
+  TooLarge,
+  TooMany,
   Unreadable,
+  UnreadableCommit,
 } from "@kalfa/git/Repository";
-import type { Mode } from "@kalfa/git/Tree";
+import { type Mode, Path } from "@kalfa/git/Tree";
 import { ProjectId } from "@kalfa/identity";
 import { Arbitrary, Cause, Duration, Effect, Exit, Schema, Tracer } from "effect";
 import { isReadonlyArrayNonEmpty } from "effect/Array";
@@ -275,7 +281,8 @@ it.effect.prop(
   depth,
 );
 
-// Plants: compare ids where the branch has a head already. Compare trees for a new branch.
+// Plants: compare ids where the branch has a head already. Compare trees for a new branch. Take the last ones for a new branch. Say
+// that the edit is lost when the head is nowhere.
 it.effect.prop(
   "N5 the commits go only on the files their edit was made on, and a new branch starts at that very commit",
   draws,
@@ -321,6 +328,18 @@ it.effect.prop(
       yield* stays("another commit", null, yield* w.site(), ids, w.other);
       yield* stays("a commit of the edit", null, yield* w.site(), ids, ids[0]);
       yield* stays("its last ones", null, yield* w.site(), ids.slice(1), ids[0]);
+      // Its last commit starts from the same files as the whole edit, and would leave out the two before it.
+      const redone = yield* w.make(
+        [write("made", "x"), remove("made"), write("made", "x")].map((edit, n) => ({
+          message: "redone " + n,
+          edit,
+        })),
+        w.root,
+      );
+      const again = { job: "job", turn: "again" };
+      if (isReadonlyArrayNonEmpty(redone)) yield* w.accept(redone, w.root, again);
+      const last = redone.slice(-1);
+      yield* stays("a last one", null, yield* w.site(), last, w.root, undefined, again);
 
       // A branch that holds the first ones: the rest go on the bot's commit, which has the same files and another id.
       const at = yield* w.site();
@@ -341,6 +360,13 @@ it.effect.prop(
 
       // The same edit again, or one made on other files, does not fit on the head.
       yield* stays("the same edit twice", head, at, ids, head, number);
+      // A head that nobody has is the request's own mistake, so it is not told that its edit is lost.
+      const nowhere = CommitId.make("d".repeat(40));
+      const lost = yield* goes(at, ids, nowhere, number);
+      expect(lost.answer).toEqual(refused("host", nowhere));
+      expect(yield* w.causeOf(lost.b)).toEqual({ tag: "NoSuchCommit", path: null });
+      expect(w.sends()).toBe(0);
+      expect(yield* w.headOf(at.branch)).toBe(head);
       yield* stays("its last ones twice", head, at, ids.slice(-1), head, number);
       const others = yield* w.make([{ message: "x", edit: write("made", "x") }], w.root);
       const older = { job: "job", turn: "older" };
@@ -360,7 +386,42 @@ it.effect.prop(
 );
 
 const cutsReached = new Set<string>();
-// Plants: take the last ones on any head. Judge them by the files the whole edit was made on. Judge them one commit too early.
+/** The accepted edit that a saved request holds. */
+const editOf = (w: World, request: string) =>
+  Effect.map(
+    w.rowsOf(outcomes),
+    (rows) =>
+      rows
+        .filter(({ type }) => type === "asked")
+        .map(({ body }) => Schema.decodeUnknownSync(Saved)(body))
+        .find((row) => row.request === request)?.edit,
+  );
+const Saved = Schema.Struct({ request: Schema.String, edit: Schema.NullOr(Schema.String) });
+it.effect.prop(
+  "N5 the saved request holds no edit when it names no commits, and only then",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site();
+      const first = w.bindingOf(at, w.request());
+      const ask = yield* w.propose(w.chain().commits);
+      w.meet({ before: (name) => (name === "opener" ? Effect.die("killed") : Effect.void) });
+      yield* Effect.exit(w.publish(first, ask));
+      // The commits landed, and the host refuses the open. Then a request with no commits opens it.
+      w.meet({ refuse: { at: 0 } });
+      const head = yield* w.headOf(at.branch);
+      expect(yield* w.publish(first, ask)).toEqual(refused("host", head));
+      expect(yield* editOf(w, first.request)).toMatch(/^edit/u);
+      const second = w.bindingOf(at, w.request());
+      w.meet({});
+      const open = { ...ask, turn: "open", base: head, commits: [] };
+      expect(yield* w.publish(second, open)).toMatchObject({ _tag: "pushed", commit: head });
+      expect(yield* editOf(w, second.request)).toBe(null);
+    }),
+  depth,
+);
+// Plants: save no edit in the row. Take the last ones on any head. Judge them by the files the whole edit was made on. Judge them one commit too early.
 it.effect.prop(
   "N5 after a fix the edit is the job's whole line from its first commit, and its new commits alone go on what the branch holds",
   draws,
@@ -419,7 +480,8 @@ it.effect.prop(
           for (const [round, end] of ends.entries()) {
             const of = turnOf(round);
             const line = ids.slice(0, end);
-            if (isReadonlyArrayNonEmpty(line)) yield* w.accept(line, w.root, of);
+            if (!isReadonlyArrayNonEmpty(line)) continue;
+            const { edit } = yield* w.accept(line, w.root, of);
             const fresh = line.slice(from);
             if (round > 0) {
               const on = [head, change, of] as const;
@@ -431,8 +493,10 @@ it.effect.prop(
                 yield* stays("one too few at the end", "edit", at, fresh.slice(0, -1), ...on);
               }
             }
-            const { answer } = yield* sends(at, fresh, head, change, of);
+            const { b, answer } = yield* sends(at, fresh, head, change, of);
             expect(answer).toMatchObject({ _tag: "pushed" });
+            // The saved request leads back to the edit that this turn made, and so to its ticket.
+            expect(yield* editOf(w, b.request)).toBe(edit);
             yield* w.holds(
               at.branch,
               { commits: commits.slice(from, end), after: after.slice(from, end) },
@@ -729,6 +793,267 @@ it.effect.prop(
   depth,
 );
 
+/** Each way that Git reads a commit and cannot hand it over, by the call that says so. The first commit's files come after no write. */
+const limits = {
+  "a commit past the size limit": ["readCommit", (id: CommitId) => new TooLarge({ id, most: 1 })],
+  "a commit it cannot read as one": [
+    "readCommit",
+    (id: CommitId) => new UnreadableCommit({ id, reason: "message" }),
+  ],
+  "text that is not UTF-8": ["diff", () => new NotUtf8({ path: Path.make("a") })],
+  "too many files": ["diff", () => new TooMany({ limit: "files", most: 1 })],
+  "a change past the size limit": ["diff", () => new DiffTooLarge({ most: 1 })],
+  "a file past the size limit": [
+    "readFiles",
+    () => new FileTooLarge({ path: Path.make("a"), most: 1 }),
+  ],
+} as const;
+// Plant: wait on each of these.
+it.effect.prop(
+  "N7 a commit that Git holds and cannot hand over ends the publish as `host` with what landed, wherever it stands",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const start of starts)
+        for (const [name, [call, failure]] of Object.entries(limits))
+          for (const n of [1, 2, 3])
+            for (let bad = 0; bad < n; bad++) {
+              const to = yield* ready(w, start);
+              const label = [start, name, `${bad + 1} of ${n}`].join(", ");
+              const chain = w.chain(
+                to.files,
+                Array.from({ length: n }, (_, at) => [{ slot: at + 1, remove: false }]),
+              );
+              const ids = yield* w.make(chain.commits, to.base);
+              const of = { job: "job", turn: label };
+              if (isReadonlyArrayNonEmpty(ids)) yield* w.accept(ids, to.base, of);
+              const before = w.movesOf(to.at.branch).length;
+              const id = ids[bad]!;
+              w.meet({
+                git: (asked, commits) =>
+                  asked === call && commits.at(-1) === id ? failure(id) : undefined,
+              });
+              const b = w.bindingOf(to.at, w.request());
+              const ask = naming(to, ids, of);
+              const answer = yield* w.publish(b, ask);
+              // Files are read for their own commit, so the ones before it have landed. All else is read before the first write.
+              const landed = call === "readFiles" ? bad : 0;
+              const moves = w.movesOf(to.at.branch).slice(before);
+              expect(moves, label).toHaveLength(landed);
+              expect(answer, label).toEqual(refused("host", moves.at(-1) ?? to.head));
+              expect(yield* w.causeOf(b), label).toEqual({ tag: "HostRefused", path: null });
+              expect(yield* w.settle(b, ask), label).toEqual(answer);
+              yield* w.holds(
+                to.at.branch,
+                { commits: chain.commits.slice(0, landed), after: chain.after.slice(0, landed) },
+                to.base,
+              );
+            }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "N7 a real file past the limit in the second of two commits ends the publish as `host` on the first one",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const start of starts) {
+        const to = yield* ready(w, start);
+        const first = yield* w.make([{ message: "one", edit: write("made", "1") }], to.base);
+        const large = { mode: "100644" as const, content: new Uint8Array(1_000_001) };
+        const ids = [...first, yield* w.plain(first[0]!, new Map([["large", large]]), "two")];
+        const of = { job: "job", turn: start };
+        if (isReadonlyArrayNonEmpty(ids)) yield* w.accept(ids, to.base, of);
+        w.meet({});
+        const answer = yield* w.publish(w.bindingOf(to.at, w.request()), naming(to, ids, of));
+        const [one, ...more] = yield* w.history(to.at.branch, to.base);
+        expect(one?.message).toBe("one");
+        expect(more).toEqual([]);
+        expect(answer).toEqual(refused("host", one!.id));
+      }
+    }),
+  depth,
+);
+
+/** The most bytes a Ledger entry holds. */
+const MOST = 2_000_000;
+/** How a request fills the row that is saved for it. Each gives the messages of its commits for this many bytes, and may give a title. */
+const fills: Record<
+  string,
+  (bytes: number) => {
+    readonly messages: readonly [string, ...string[]];
+    readonly title?: string;
+    readonly description?: string;
+  }
+> = {
+  "a few long messages": (bytes) => ({
+    messages: [
+      "one " + "a".repeat(700_000),
+      "two " + "b".repeat(700_000),
+      "c".repeat(bytes - 1_400_008),
+    ],
+  }),
+  "many short messages": (bytes) => ({
+    messages: [
+      "first",
+      ...Array.from({ length: 12 }, () => "d".repeat(Math.floor((bytes - 5) / 12))),
+    ],
+  }),
+  "messages of four bytes a letter": (bytes) => ({
+    messages: [
+      "\u{1f600}".repeat(200_000),
+      "\u{1f600}".repeat(200_000),
+      "e".repeat(bytes - 1_600_000),
+    ],
+  }),
+  "messages that JSON writes longer": (bytes) => ({
+    messages: ['"'.repeat(800_000), "\n" + "f".repeat(bytes - 1_600_002)],
+  }),
+  // The title is saved beside the message it comes from.
+  "a first line that is the title too": (bytes) => ({
+    messages: ["g".repeat(600_000), "h".repeat(bytes - 1_200_000)],
+  }),
+  "a long title": (bytes) => ({
+    title: "t".repeat(400_000),
+    messages: ["i".repeat(800_000), "j".repeat(bytes - 1_200_000)],
+  }),
+  // A description goes to the host and is not saved, so it takes no room.
+  "a long description": (bytes) => ({
+    description: "k".repeat(1_500_000),
+    messages: ["l".repeat(900_000), "m".repeat(900_000), "n".repeat(bytes - 1_800_000)],
+  }),
+};
+const rowStarts = ["propose", "push", "last ones"] as const;
+const stops = ["no", "before", "after"] as const;
+const rowsReached = new Set<string>();
+let turns = 0;
+// Plant: take a row that is too big for one the Ledger could not save yet.
+it.effect.prop(
+  "N8 a request whose saved row would not fit is refused as `host` before the first write, once and for good, and the next one goes on",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      // These rows are big, so the ways to start and to stop take turns: three runs reach each way to start with each fill.
+      turns += 1;
+      for (const [n, [name, fill]] of Object.entries(fills).entries()) {
+        const own = name.includes("title") || name.includes("description");
+        const start = own ? "propose" : rowStarts[(turns + n) % 3]!;
+        const stop = stops[(turns + (n >> 1)) % 3]!;
+        for (const over of [false, true]) {
+          // Each publish reads every row of its project, so each big one has its own.
+          const w = yield* world(draw);
+          const first = { job: "job", turn: "first" };
+          const small = yield* w.make([{ message: "small", edit: write("made", "0") }], w.root);
+          if (!isReadonlyArrayNonEmpty(small)) continue;
+          const at = yield* w.site();
+          let to: Ready = { at, head: null, base: w.root, change: 0 };
+          if (start !== "propose") {
+            yield* w.accept(small, w.root, first);
+            w.meet({});
+            yield* w.publish(w.bindingOf(at, w.request()), naming(to, small, first));
+            const head = (yield* w.headOf(at.branch))!;
+            to = { at, head, base: head, change: (yield* w.changesOf(at.branch))[0]!.id.number };
+          }
+          const label = [name, start, over, stop].join(", ");
+          /** Makes the commits for this many bytes and gives the request that names them. */
+          const asks = Effect.fnUntraced(function* (bytes: number, of: typeof first) {
+            const { messages, title, description = "" } = fill(bytes);
+            const line = start === "last ones" ? small : [];
+            const on = line.at(-1) ?? to.base;
+            const ids = yield* w.make(
+              messages.map((message, n) => ({ message, edit: write("made", of.turn + n) })),
+              on,
+            );
+            const all = [...line, ...ids];
+            if (isReadonlyArrayNonEmpty(all)) yield* w.accept(all, line.length ? w.root : on, of);
+            const titled = title ? { title } : name.includes("first line") ? {} : undefined;
+            const ask = {
+              ...naming(to, ids, of, titled),
+              ...(start === "propose" ? { description } : {}),
+            };
+            return { ask, messages, ids };
+          });
+          // Everything in the row but the text is a few hundred bytes. It is measured on a row the project saved.
+          const probe = yield* w.site();
+          const little = yield* w.propose(
+            fill(1_990_000).messages.map((_, n) => ({
+              message: "p",
+              edit: write("made", "probe" + n),
+            })),
+            w.root,
+            { title: "p" },
+          );
+          w.meet({ refuse: { at: 0 } });
+          yield* w.publish(w.bindingOf(probe, w.request()), little);
+          rowsReached.add(over ? `${name}, ${start}` : "fits, " + name);
+          if (over) rowsReached.add("stops " + stop);
+          const saved = (yield* w.rowsOf(outcomes)).findLast(({ type }) => type === "asked");
+          const rest = JSON.stringify(saved).length;
+          const { ask, messages } = yield* asks(MOST - rest + (over ? 1000 : -1000), {
+            job: "job",
+            turn: "big",
+          });
+          const b = w.bindingOf(at, w.request());
+          // The fourth step on the Ledger saves the request, and the fifth the answer. The host can die after each.
+          const nth = { no: 0, before: 4, after: 5 }[stop];
+          w.meet({
+            after: (seen, count) =>
+              over && seen === "ledger" && count === nth ? Effect.die("killed") : Effect.void,
+          });
+          const exit = yield* Effect.exit(w.publish(b, ask));
+          expect(Exit.isSuccess(exit), label).toBe(!over || nth === 0);
+          if (over) {
+            for (let tries = 0; tries < 2; tries++) {
+              w.meet({});
+              expect(yield* w.publish(b, ask), label).toEqual(refused("host", to.head));
+              expect(w.sends(), label).toBe(0);
+            }
+            expect(yield* w.causeOf(b), label).toEqual({ tag: "TooBig", path: null });
+            expect(yield* answers(w, b.request), label).toHaveLength(1);
+            expect(yield* editOf(w, b.request), label).toBe(undefined);
+            expect(yield* w.headOf(at.branch), label).toBe(to.head ?? undefined);
+          } else {
+            expect(Exit.isSuccess(exit) && exit.value, label).toMatchObject({ _tag: "pushed" });
+            const found = yield* w.history(at.branch, to.base);
+            expect(
+              found.map(({ message }) => message.length),
+              label,
+            ).toEqual(messages.map((message) => message.length));
+          }
+          const head = (yield* w.headOf(at.branch)) ?? null;
+          const change = (yield* w.changesOf(at.branch))[0]?.id.number ?? 0;
+          const next = { at, head, base: head ?? w.root, change };
+          const more = yield* w.make([{ message: "next", edit: write("a", "next") }], next.base);
+          const of = { job: "job", turn: "next" };
+          if (isReadonlyArrayNonEmpty(more)) yield* w.accept(more, next.base, of);
+          w.meet({});
+          expect(
+            yield* w.publish(w.bindingOf(at, w.request()), naming(next, more, of)),
+            label,
+          ).toMatchObject({ _tag: "pushed" });
+        }
+      }
+    }),
+  depth,
+);
+
+it("N8 reached every way to fill the row, with each way to start, and each point where the host died", () => {
+  const all = Object.keys(fills);
+  const own = all.filter((name) => name.includes("title") || name.includes("description"));
+  const shared = all.filter((name) => !own.includes(name));
+  expect([...rowsReached].toSorted()).toEqual(
+    [
+      ...all.map((name) => "fits, " + name),
+      ...own.map((name) => name + ", propose"),
+      ...shared.flatMap((name) => rowStarts.map((start) => name + ", " + start)),
+      ...stops.map((stop) => "stops " + stop),
+    ].toSorted(),
+  );
+});
+
 const plain = (mode: Mode, text: string) => ({ mode, content: texts.encode(text) });
 /** What an edit of ours cannot write. Each is a file of the commit before, and the same path in the bad commit. The last has a folder there. */
 const modes = {
@@ -799,6 +1124,43 @@ it.effect.prop(
               expect(w.calls(), of.turn).not.toContain("files");
             }
       }
+    }),
+  depth,
+);
+
+// Plant: save the path of a refusal whatever its length.
+it.effect.prop(
+  "N9 a refusal keeps the path it is about, and leaves out one that no file can have, so its answer always fits",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const start of starts)
+        for (const [long, kept] of [
+          [4096, true],
+          [4097, false],
+          [2_000_001, false],
+        ] as const) {
+          const to = yield* ready(w, start);
+          const path = "p".repeat(long);
+          const base = yield* w.plain(to.base, new Map([[path + "/x", plain("100644", "x")]]), "a");
+          const bad = yield* w.plain(
+            base,
+            new Map([
+              [path + "/x", undefined],
+              [path, plain("100644", "x")],
+            ]),
+            "b",
+          );
+          const of = { job: "job", turn: start + long };
+          yield* w.accept([base, bad], to.base, of);
+          w.meet({});
+          const b = w.bindingOf(to.at, w.request());
+          const answer = yield* w.publish(b, naming(to, [base, bad], of));
+          expect(answer, `${start} ${long}`).toEqual(refused("path", to.head));
+          expect(w.sends()).toBe(0);
+          expect(yield* w.causeOf(b)).toEqual({ tag: "NotAFile", path: kept ? path : null });
+        }
     }),
   depth,
 );

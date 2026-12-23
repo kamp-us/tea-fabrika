@@ -18,12 +18,18 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import {
+  type DiffTooLarge,
   type Edit,
+  type FileTooLarge,
   type GitUnavailable,
   type NoSuchCommit,
   NotAFile,
+  type NotUtf8,
   Repository,
   type TimedOut,
+  type TooLarge,
+  type TooMany,
+  type UnreadableCommit,
 } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { type Mode, Path } from "@kalfa/git/Tree";
@@ -151,7 +157,16 @@ const reads: readonly Name[] = [
 ];
 export type Failing = "unavailable" | "unreadable" | "many" | "refused";
 
-type GitFailure = GitUnavailable | TimedOut | NoSuchCommit;
+type GitFailure =
+  | GitUnavailable
+  | TimedOut
+  | NoSuchCommit
+  | TooLarge
+  | UnreadableCommit
+  | NotUtf8
+  | TooMany
+  | DiffTooLarge
+  | FileTooLarge;
 /** What the next publish meets. A point is one call of the host or the Ledger, counted from 0, and `kill` dies just after it. */
 interface Plan {
   readonly kill?: number;
@@ -337,10 +352,11 @@ export const world = Effect.fnUntraced(function* (
     commits: readonly CommitId[],
     real: Effect.Effect<A, E, R>,
   ) =>
-    Effect.suspend((): Effect.Effect<A, E | GitFailure, R> => {
+    Effect.suspend(() => {
       looked.push(...commits);
       const failure = plan.git?.(call, commits);
-      return failure ? Effect.fail(failure) : real;
+      // A law gives a call only a failure that this call has.
+      return failure ? Effect.fail(failure as E) : real;
     });
   const seen = Repository.of({
     ...watched,
