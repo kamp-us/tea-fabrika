@@ -76,7 +76,7 @@
     "build": "node src/build-host.ts",
     "prepack": "node src/build-host.ts",
     "test:one": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*' --exclude '**/[!A-N]*.test.*' --outputFile.json=.turbo/test-report-one.json",
-    "test:two": "vitest run --exclude '**/*.visual.test.*' --exclude '**/[A-N]*.test.*' --outputFile.json=.turbo/test-report-two.json",
+    "test:two": "node -e \"import('./src/InstalledVersions.test-support.ts').then(({ setup }) => setup())\" && vitest run --exclude '**/*.visual.test.*' --exclude '**/[A-N]*.test.*' --outputFile.json=.turbo/test-report-two.json",
     "typecheck": "tsc --noEmit -p .",
     "test:integration": "node src/build-host.ts && vitest run --config vitest.integration.config.ts"
   },

@@ -127,22 +127,37 @@ it("W3: a pull request that reaches @kalfa/os runs its plain and its integration
   ]);
 });
 
-it("W4: @kalfa/os's two test tasks run the same command, and every plain test file name is in exactly one of them", () => {
+it("W4: @kalfa/os's two test tasks prepare the installed versions, then run the same command, and every plain test file name is in exactly one of them", () => {
   // A file's part must follow from its name alone. Turbo's hash leaves out the base a run compares with, so the two
   // parts can come from runs that selected different files. Vitest's `--shard` cuts the selected list: a file could
-  // be in part two of one run and part one of the other, and never run. Plant: change A-N in one of the two patterns.
+  // be in part two of one run and part one of the other, and never run. Plant: change A-N in one of the two patterns;
+  // or drop what comes before `vitest`, which works out the installed versions outside every law's own time (ticket
+  // 4476); or drop `transit` from one half in kalfa/os/turbo.json, so its hash leaves out the packages it uses.
   const { scripts }: { scripts: Record<string, string> } = JSON.parse(
     readFileSync(join(repo, "kalfa", "os", "package.json"), "utf8"),
   );
+  const { tasks }: { tasks: Record<string, { dependsOn: string[] }> } = JSON.parse(
+    readFileSync(join(repo, "kalfa", "os", "turbo.json"), "utf8"),
+  );
   const part = (name: string) => {
-    const command = scripts[`test:${name}`]?.replace("node src/build-host.ts && ", "") ?? "";
+    const [before = "", command = ""] = scripts[`test:${name}`]?.split(" && ") ?? [];
     const own = /--exclude '(\*\*\/\[[^']+)' /.exec(command)?.[1] ?? "";
 
-    return { own, rest: command.replace(`--exclude '${own}' `, "").replace(`-${name}.json`, "") };
+    return {
+      before,
+      own,
+      rest: command.replace(`--exclude '${own}' `, "").replace(`-${name}.json`, ""),
+    };
   };
   const one = part("one");
   const two = part("two");
 
+  expect(one.before).toBe("node src/build-host.ts");
+  expect(two.before).toContain("src/InstalledVersions.test-support.ts");
+  expect([tasks["test:one"]?.dependsOn, tasks["test:two"]?.dependsOn]).toEqual([
+    ["transit"],
+    ["transit"],
+  ]);
   expect(one.rest).toBe(
     "vitest run --exclude '**/*.visual.test.*' --outputFile.json=.turbo/test-report",
   );
