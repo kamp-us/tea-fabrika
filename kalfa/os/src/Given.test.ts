@@ -16,6 +16,7 @@ import {
   Schedule,
   Schema,
   SchemaGetter,
+  SchemaTransformation,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -659,22 +660,28 @@ it.effect.prop(
 /** A word whose own code notes what is around it, and whose step that is, each time it is written or read. */
 const noting = () => {
   const reads: { readonly keys: readonly string[]; readonly step: string | undefined }[] = [];
-  const through = SchemaGetter.transformEffect((text: string) =>
+  const noted = <A>(value: A) =>
     Effect.contextWith((context: Context.Context<never>) =>
       Effect.sync(() => {
         const step = context.mapUnsafe.get("@kalfa/program/Self") as { name: string } | undefined;
         reads.push({ keys: [...context.mapUnsafe.keys()], step: step?.name });
-        return text;
+        return value;
       }),
-    ),
-  );
+    );
+  const through = SchemaGetter.transformEffect((text: string) => noted(text));
   const Word = Schema.String.pipe(
     Schema.decodeTo(Schema.String, { decode: through, encode: through }),
   );
+  /** A type of its own. A script's own events keep it, and so its code, where they keep only the plain text of a word. */
+  const Mark = Schema.declareConstructor<"mark", "mark">()([], () => () => noted("mark" as const), {
+    toCodecJson: () =>
+      Schema.link<"mark">()(Schema.Literal("mark"), SchemaTransformation.passthrough()),
+  });
   const heard: string[] = [];
   /** Takes a word at its start and in its input, and tells it on: once as an event and once as its end. */
   const pair = (name: string) => {
     const word = Schema.Struct({ word: Word });
+    const told = Schema.Struct({ word: Word, mark: Mark });
     const declaration = Program.make(name, {
       args: { said: Word },
       inputs: {
@@ -682,7 +689,7 @@ const noting = () => {
         end: word.annotate({ actions: [] }),
       },
       outputs: {},
-      events: { told: word, over: word },
+      events: { told, over: told },
       startup: { actions: [] },
       needs: [],
     });
@@ -691,9 +698,9 @@ const noting = () => {
         go: ({ word }) =>
           Effect.andThen(
             Effect.sync(() => heard.push(name + ":" + word)),
-            Program.emit(declaration, "told", { word }),
+            Program.emit(declaration, "told", { word, mark: "mark" }),
           ),
-        end: ({ word }) => Program.emit(declaration, "over", { word }),
+        end: ({ word }) => Program.emit(declaration, "over", { word, mark: "mark" }),
       },
     });
     return { declaration, implementation };
@@ -777,10 +784,10 @@ it.effect.prop(
             "args    --said",
             "inputs  go left.go",
             "        end left.end",
-            "outputs finished { word }",
+            "outputs finished { word, mark }",
             "worker --said $said as left",
             "worker --said $said as right",
-            "@left: told -> @right.go",
+            "@left: told -> @right.go { word: word }",
             "@left: over -> finished!",
             "@right: told -> passed",
             "@right: over -> passed",
