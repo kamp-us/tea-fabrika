@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { read } from "@kalfa/fabsh";
 import { TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Deferred, Effect, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
@@ -642,6 +643,50 @@ it.effect.prop(
         }
       }
       expect(sent).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const word = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,8}$/u)));
+it.effect.prop(
+  "S12 an import goes to the project from an agent's own room, and never from this person's own files",
+  { ...inputs, name: word, program: word },
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, session, run } = yield* personalHost(draw);
+      const home = "/users/" + f.member;
+      const agents = home + "/agents/";
+      const source = "from /bin use " + draw.program;
+      const node = read(source, "prompt").nodes[0]!;
+      const ask = (path: string) =>
+        run(
+          session.select().prepare(
+            id(),
+            path,
+            {
+              id: delivery("sent"),
+              entry: "prompt",
+              source,
+              choices: [{ room: "/bin", name: draw.program, origin: node.range }],
+            },
+            node,
+          ),
+          session.door,
+        );
+      for (const path of ["/public", agents + draw.name, agents + draw.name + "/below"])
+        expect(yield* ask(path), path).toMatchObject({
+          line: { source, choices: [{ room: "/bin", name: draw.program }] },
+        });
+      for (const path of [
+        home,
+        home + "/bin",
+        home + "/computers/" + draw.name,
+        home + "/agents",
+        home + "/agentsx/" + draw.name,
+        agents + "../bin",
+        agents + draw.name + "/../../bin",
+      ])
+        expect(yield* ask(path), path).toEqual({ _tag: "pending" });
     }).pipe(Effect.scoped),
   depth,
 );
