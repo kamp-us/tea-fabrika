@@ -10,8 +10,15 @@ import { BranchSettings, ciPaths, TurnSettings } from "@kalfa/os";
 import { Array as Arr, Effect, Equal, Option, Schema } from "effect";
 
 const file = ".kalfa/kalfa.toml";
-/** These files say what a merge needs and who has which power, so a change to one needs what a change to CI does. */
-export const powers = [file, "fabrikalfa/app/.fabrikalfa/**"] as const;
+/**
+ * These files say what a merge needs, who has which power and what each agent of a job is told to be, so a change to one needs what a change to
+ * CI does. With an agent's approval alone, a builder could change what its own reviewer is told.
+ */
+export const powers = [
+  file,
+  "fabrikalfa/app/.fabrikalfa/**",
+  ".kalfa/packs/fabrika/role-briefs/**",
+] as const;
 
 /** The local hosts do not say the same as the project's file, or the file does not agree with itself. */
 class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefused", {
