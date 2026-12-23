@@ -160,7 +160,7 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
         new Map(path === root + "/aged" ? [["own", own]] : []),
       ).pipe(
         Effect.provideService(Tree, tree),
-        Effect.mapError(() => new PackRefused({ reason: "missing" })),
+        Effect.mapError(() => ({ _tag: "code" }) as const),
       ),
     changes: [],
     direct: [],

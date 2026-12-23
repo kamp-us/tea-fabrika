@@ -1,12 +1,28 @@
-import { Program } from "@kalfa/program";
+import { ProjectId } from "@kalfa/identity";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, FileSystem, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
+import type { Limits } from "./Project.ts";
+import { runner } from "./ScriptRunner.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { ProgramVersion } from "./version.ts";
 
 export const version = (n: number) => ProgramVersion.make(n.toString(16).padStart(64, "0"));
+
+/** What a host of a project gives `prepare`. A test whose packs have no scripts needs no place of its own. */
+export const limits = (
+  waits: Parameters<typeof ProcessLedger.restartAfter>[0] = [10],
+  at: Omit<Limits["scripts"], "interpreter"> = {
+    project: ProjectId.make("p"),
+    computer: Process.Place.make("place"),
+  },
+): Limits => ({
+  restart: ProcessLedger.restartAfter(waits),
+  scripts: { ...at, interpreter: { version: version(91), implementation: runner } },
+});
 
 export const source = (
   name: string,

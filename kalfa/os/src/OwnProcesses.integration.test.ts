@@ -40,7 +40,7 @@ import { settings } from "./HostSettings.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, fileOf, loopback, scratch, seed, waitFor } from "./node.test-support.ts";
 import { Computer, openWith, prepare as personal, setUp } from "./node.ts";
-import { build, native, script, version } from "./Pack.test-support.ts";
+import { build, limits, native, script, version } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { prepare, withoutActions } from "./Project.ts";
@@ -253,7 +253,7 @@ const project = Effect.fnUntraced(function* (
   } else if (!scripted) {
     ready = yield* prepare(
       { packs: [{ name: "sample", files: [native1], documents: [] }], hosts: [] },
-      { restart },
+      limits(),
     );
     for (const change of ready.changes) yield* f.change(change);
   } else {

@@ -28,8 +28,9 @@ const use = "from /packs/fabrika/tickets use file_ticket";
 const file = (title: string, alias: string) =>
   `file_ticket --title "${title}" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as ${alias}`;
 
-// Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts.
-it("N8 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks", async () => {
+// Plants: leave the packs out of `shell` in kalfa/os; leave the ticket host out of Programs.ts. S5 (ticket 4561): leave the scripts out of
+// `prepare` in kalfa/os.
+it("N8 S5 scenario: a member files tickets from the installed room prompt, reads them again after a close and a kill, and hears what this kalfa lacks, with every script of the pack loaded", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "tickets-")));
   const install = join(temp, "install");
   const [mini, a, b] = [join(temp, "mini"), join(temp, "a"), join(temp, "b")];
@@ -48,14 +49,26 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     expect([build.status, build.stderr]).toEqual([0, ""]);
     await setUp(mini, a, b);
     const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
-    await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
+    const starts = [
+      "from /packs/fabrika use ci",
+      "from /packs/fabrika/work use settle",
+      "summon ci as ci",
+      "summon settle --ticket 1 --criterion 1 --opening 1 as settling",
+    ];
+    await give("start.fab", starts.join("\n") + "\n");
     await give("kalfa.toml", access);
     const digest = createHash("sha256").update(access).digest("hex");
     await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The first word is about the pack's own `ci`. Then the project is ready.
+    // The first words are about the start file, since every program of the pack loads. Then the project is ready.
     const open = async (args: string) => {
       const project = await service(mini, args, "program");
-      expect(await project.ask("")).toBe("ready");
+      expect([await project.ask(""), await project.ask("")]).toEqual(["program", "ready"]);
+      expect(project.said[1]).toMatchObject({
+        name: "settling",
+        status: "refused",
+        reason:
+          'settle is a script. This kalfa starts scripts only at a prompt. Open a room, type "from /packs/fabrika/work use settle", then settle.',
+      });
       return project;
     };
     let project = await open("project serve invitation.json answer.json members.json");
@@ -89,6 +102,12 @@ it("N8 scenario: a member files tickets from the installed room prompt, reads th
     mine.type("deliver as landing");
     await mine.see(
       'deliver needs "codehost", and this project does not supply it. Nothing was started.',
+    );
+    // The pack's script is there, and says which service it lacks.
+    mine.type("from /packs/fabrika/work use settle");
+    mine.type("settle --ticket 1 --criterion 1 --opening 1 as settled");
+    await mine.see(
+      'settle needs "tracker", and this project does not supply it. Nothing was started.',
     );
     mine.type(file("Third link", "third"));
     await mine.see("filed ticket 3");
