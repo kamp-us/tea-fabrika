@@ -263,6 +263,13 @@ const spoken = Schema.is(
     messageId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
+/** A file inside a message has words of its own, and they are not among the text. */
+const embedded = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literal("agent_message_chunk"),
+    content: Schema.Struct({ type: Schema.Literal("resource") }),
+  }),
+);
 const thought = Schema.is(Schema.Struct({ sessionUpdate: Schema.Literal("agent_thought_chunk") }));
 const called = Schema.is(Schema.Struct({ toolCallId: Schema.String }));
 /** Collect what the agent says after its last tool call. Two messages get a paragraph break
@@ -273,8 +280,10 @@ const listen = () => {
   let text = "";
   let id: string | undefined;
   let paused = false;
+  let whole = true;
   return (update: unknown) => {
     if (thought(update)) paused = true;
+    else if (embedded(update)) whole = false;
     else if (spoken(update)) {
       const next = update.messageId ?? undefined;
       const apart = id !== undefined && next !== undefined ? next !== id : paused;
@@ -286,14 +295,16 @@ const listen = () => {
       calls.add(update.toolCallId);
       text = "";
       id = undefined;
+      whole = true;
     }
-    return text;
+    return { text, whole };
   };
 };
 interface Turn {
   readonly claim: Claim;
-  /** What the agent said after its last tool call, from the updates the book holds. */
-  text: string;
+  /** What the agent said after its last tool call, from the updates the book holds. It is not
+   * whole when a file was part of it. */
+  last: { readonly text: string; readonly whole: boolean };
   end?: Ended;
   over?: Over["how"];
 }
@@ -364,7 +375,12 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
         row.id !== claimed(parent)
       )
         return yield* bad(row);
-      active = { parent, turn: { claim: body, text: "" }, index: 0, listen: listen() };
+      active = {
+        parent,
+        turn: { claim: body, last: { text: "", whole: true } },
+        index: 0,
+        listen: listen(),
+      };
       turns.set(body.turn, active.turn);
       continue;
     }
@@ -375,7 +391,7 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
       const item = yield* Schema.decodeUnknownEffect(forFold)(body.item).pipe(Effect.mapError(bad));
       if (item.turn !== body.turn) return yield* bad(row);
       session = applyUpdate(session, item);
-      active.turn.text = active.listen(
+      active.turn.last = active.listen(
         item._tag === "permission_request" ? item.toolCall : "update" in item && item.update,
       );
     } else if (Schema.is(Over)(body)) {
