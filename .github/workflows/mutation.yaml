@@ -13,9 +13,9 @@ name: mutation
 # survivor still exits 0. Undetected mutants are warnings on the diff; each package's report is the `mutation` artifact.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
 
-# A newer push to the same pull request stops the run it replaces.
+# A newer push to the same pull request, or its merge or close, stops the run it replaces (ticket 4252).
 concurrency:
   group: mutation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -25,6 +25,19 @@ permissions:
 
 jobs:
   mutator:
+    # A close only stops the run before it, and a draft waits until it is marked ready.
+    if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
+    # At most 5 at once, one per slot, since 20 jobs is all GitHub runs for us and merges wait for the same machines. A
+    # slot is the last digit of the pull request's number (expressions have no arithmetic). `queue: max` keeps up to 100
+    # waiting in order, where the default drops all but the newest. A waiting job holds no machine.
+    concurrency:
+      group: >-
+        mutation-slot-${{ (endsWith(github.event.number, '1') || endsWith(github.event.number, '6')) && '1'
+        || (endsWith(github.event.number, '2') || endsWith(github.event.number, '7')) && '2'
+        || (endsWith(github.event.number, '3') || endsWith(github.event.number, '8')) && '3'
+        || (endsWith(github.event.number, '4') || endsWith(github.event.number, '9')) && '4'
+        || '5' }}
+      queue: max
     runs-on: ubuntu-latest
     # The line passes no list of files or ranges, so a diff of any size starts. One over many packages, such as a
     # whole-repo reformat, runs long and stops here (ticket 3680).
