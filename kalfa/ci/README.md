@@ -398,6 +398,7 @@ const runner = containerRunner({
   size: "20G",
   cpus: 2,
   memory: "2G",
+  processes: 1024,
   tmp: "256M",
   stopWait: Duration.seconds(5),
 });
@@ -455,12 +456,18 @@ cannot read.
 | `ci.local.size`           | `20G`        | how large one job's volume may grow                                                |
 | `ci.local.cpus`           | `2`          | how many processors one job gets                                                   |
 | `ci.local.memory`         | `2G`         | how much memory one job gets                                                       |
+| `ci.local.processes`      | `1024`       | how many processes and threads one job may have at once                            |
 | `ci.local.tmp`            | `256M`       | how much `/tmp` may hold, which is part of the memory and has to be below it       |
 | `ci.local.poll-interval`  | `1 second`   | how often the host looks for new builds and at each running job                    |
 | `ci.local.log-bytes`      | `8192`       | how much of the end of a job's output is kept                                      |
 | `ci.local.log-wait`       | `1 second`   | how long the host waits for the rest of the output, once the job exited            |
 | `ci.local.stop-wait`      | `5 seconds`  | how long a canceled job has to end by itself                                       |
 | `ci.local.retry-interval` | `30 seconds` | how long the host waits before it tries again to start a job or remove a container |
+
+Raise `ci.local.processes` when you raise `ci.local.cpus`, or when a job's log says that it could start no more programs:
+[these are the words](../container/README.md#how-many-programs-may-run). With a number above what the container's
+machine allows, no job starts: each waits with the reason `failed`. Set a lower one and start the host again. With the
+installed `kalfa`, run `kalfa project configure` in between: its host reads only the approved file.
 
 A project's own file, `.kalfa/kalfa.toml`, names what each job runs:
 

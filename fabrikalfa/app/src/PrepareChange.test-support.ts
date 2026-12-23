@@ -43,6 +43,7 @@ import type { buildPacks } from "./Packs.ts";
 import { joined, planning } from "./PlanningHost.test-support.ts";
 import { type Installed, type Life, stage, until } from "./ScriptStage.test-support.ts";
 import { history, idOf } from "./TicketHistory.ts";
+import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 const ROOM = "/packs/fabrika/work/";
@@ -456,7 +457,6 @@ export const world = Effect.fnUntraced(function* (
       }),
     ),
   );
-  // The ticket hosts and the rule on what may be saved belong together. No installed host answers `reserve` or `assign_ticket` yet (4320).
   const tickets = tracker();
   const file = s.root + "/project.db";
   const install = Effect.fnUntraced(function* ({
@@ -494,86 +494,16 @@ export const world = Effect.fnUntraced(function* (
     const services: Installed["services"] = (host, versionOf) =>
       Effect.gen(function* () {
         opened = host;
-        /** The saved request of the step that asks, as the project itself checks and names it. */
-        const origin = Effect.fnUntraced(function* (path: string, id: Program.DeliveryId) {
-          const step = yield* ProcessLedger.currentDelivery;
-          if (!step) return yield* Effect.die("no delivery");
-          const row = yield* host.ledger.transaction((tx) =>
-            Option.getOrThrow(tx.get(InboxLedger.streamOf(step.name), EntryId.make(id))),
-          );
-          const { send, to, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
-          const writer = versionOf(path);
-          const { recipient, senders } = yield* host.bind(path, writer, id, message);
-          const request = { issuer: send.issuer, local: EntryId.make(send.local) };
-          const scope = {
-            project,
-            computer: place,
-            room: to.room,
-            recipient,
-            writer,
-            sentAt: row.arrivedAt,
-            request,
-          };
-          const operation = path.slice(path.lastIndexOf("/") + 1);
-          return {
-            bound: { ...scope, senders },
-            asked: {
-              id: Program.DeliveryId.make(idOf(request)),
-              metadata: {
-                identity: { _tag: "stamped", senders },
-                tickets: { ...scope, operation },
-              },
-            },
-            /** The outermost script the step belongs to, as this request saw the ticket. */
-            jobFor: ({ ticket, revision }: Brief) =>
-              Effect.map(host.jobOf([path, writer, id, message]), (job) => ({
-                id: job,
-                step: step.name,
-                project,
-                ticket,
-                revision,
-              })),
-            live: Context.make(Ledger, host.ledger).pipe(
-              Context.add(SendDoor, SendDoor.bound(project, place, senders)),
-            ),
-          } as const;
-        });
-        return Context.make(ReadTicket, {
-          contract: read,
-          call: ({ args, id }) =>
-            Effect.gen(function* () {
-              const { bound, asked, live } = yield* origin(TICKETS + "read_ticket", id);
-              const { reading } = yield* tickets
-                .bind({ ...bound, _tag: "read_ticket", args })
-                .pipe(Effect.provideContext(live));
-              return yield* reading.call({ args, ...asked });
-            }).pipe(Effect.orDie),
-        }).pipe(
-          Context.add(Reserve, {
-            contract: reserve,
-            call: ({ args, brief, id }) =>
-              Effect.gen(function* () {
-                const { bound, asked, jobFor, live } = yield* origin(ROOM + "reserve", id);
-                const { reserving } = yield* tickets
-                  .bind({ ...bound, _tag: "reserve", args, brief, job: yield* jobFor(brief) })
-                  .pipe(Effect.provideContext(live));
-                return yield* reserving.call({ args, brief, ...asked });
-              }).pipe(Effect.orDie),
-          }),
-          Context.add(AssignTicket, {
-            contract: assign,
-            call: ({ change, id }) =>
-              Effect.gen(function* () {
-                const { bound, asked, jobFor, live } = yield* origin(TICKETS + "assign_ticket", id);
-                const job = change._tag === "if_empty" ? { job: yield* jobFor(change.brief) } : {};
-                const { assigning } = yield* tickets
-                  .bind({ ...bound, _tag: "assign_ticket", change, ...job })
-                  .pipe(Effect.provideContext(live));
-                return yield* assigning.call({ change, ...asked });
-              }).pipe(Effect.orDie),
-          }),
-          Context.merge(yield* planner.services(host)),
-          Context.merge(Context.merge(yield* changes.services(host), yield* reads.services(host))),
+        const at = { project, computer: place, repository };
+        const { install } = ticketHosts(
+          (path) => Effect.succeed(versionOf("/packs/fabrika/" + path)),
+          tickets,
+        );
+        return Context.mergeAll(
+          yield* install(at, host),
+          yield* planner.services(host),
+          yield* changes.services(host),
+          yield* reads.services(host),
         );
       }).pipe(Effect.orDie);
     return {

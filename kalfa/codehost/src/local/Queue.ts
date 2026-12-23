@@ -11,9 +11,11 @@
  * What is judged is what the merge changes: the change's own paths and those that differ between the target branch's commit and the merge
  * made on that very commit, since Git's merge follows a rename. The ask makes a trial merge to see them, and no ref ever holds it.
  *
- * A merge makes its commit first, saves it in the entry, then moves the target branch, then saves the change request as merged. The first of
- * those rows is the point of no return. After a crash behind it, the next merge looks whether the target branch holds the commit: if so it
- * finishes, and if not it judges again. No ref holds that commit until the target branch moves, so it can be lost: then it has not landed.
+ * A merge makes its commit first, saves it in the entry, looks at the change again, then moves the target branch, then saves the change request
+ * as merged. That second look is the point of no return. A push that it sees puts the entry back, so whoever saw the push and then an entry
+ * that only waits knows that no merge of the older commit lands. After a crash behind the first of those rows, the next merge looks whether the
+ * target branch holds the commit: if so it finishes, and if not it judges again. No ref holds that commit until the target branch moves, so it
+ * can be lost: then it has not landed.
  *
  * An entry that waits is taken out at once: a merge that has read it finds its row changed and stops. Behind that row it may be too late, and
  * a Git move can outlive the process that started it. So a withdrawal is only noted there, and the next merge settles it: merged when the
@@ -365,6 +367,13 @@ export const queue = (held: Held) => {
       : Option.none();
   });
 
+  /** Whether the entry's commit is still the newest of an open change request. */
+  const isNewest = Effect.fnUntraced(function* (git: Git, { change, commit }: EntryRow["entry"]) {
+    const row = Option.getOrUndefined(yield* held.store.change(change));
+
+    return row?._tag === "Open" && (yield* catchUp(git, row)).sets.at(-1)?.commit === commit;
+  });
+
   /** Merges one waiting entry, or nothing when it may not merge now or another merge got there first. */
   const mergeEntry = Effect.fnUntraced(function* (git: Git, waiting: WaitingRow) {
     const { entry, terms } = waiting;
@@ -414,9 +423,11 @@ export const queue = (held: Held) => {
       return Option.none();
     }
 
+    // A move that may still land starts from this very target, or another turn is on its way with it.
+    const isAgain = waiting._tag === "Merging" && waiting.onto === onto;
     // A commit already made on this very target, and still there, is used again, so two merges at once can land only one.
     const trial: Trial =
-      waiting._tag === "Merging" && waiting.onto === onto && Option.isSome(landed)
+      isAgain && Option.isSome(landed)
         ? Result.succeed(waiting.as)
         : yield* mergeOf(git, entry, onto);
 
@@ -432,13 +443,42 @@ export const queue = (held: Held) => {
         return false;
       }
 
-      rows.putEntry({ _tag: "Merging", entry, terms, as, onto, ...(leaving && { leaving }) });
+      rows.putEntry({
+        _tag: "Merging",
+        entry,
+        terms,
+        as,
+        onto,
+        ...(leaving && { leaving }),
+        ...(isAgain && { again: true }),
+      });
 
       return true;
     });
 
     if (!saved) {
       return Option.none();
+    }
+
+    // Git and the rows share no transaction, so a push since the first look is seen here, after the row says that the merge has begun.
+    const seen = yield* Effect.result(isNewest(git, entry));
+
+    if (Result.isFailure(seen) || !seen.success) {
+      yield* held.store.atomically((rows) => {
+        const now = Option.getOrUndefined(rows.entry(entry.request));
+
+        if (now?._tag !== "Merging" || now.again || now.as !== as || now.onto !== onto) {
+          return;
+        }
+
+        rows.putEntry(
+          now.leaving
+            ? { _tag: "Withdrawn", entry, ...now.leaving }
+            : { _tag: "Queued", entry, terms },
+        );
+      });
+
+      return Result.isFailure(seen) ? yield* seen.failure : Option.none();
     }
 
     const moved = yield* git
@@ -510,9 +550,45 @@ export const queue = (held: Held) => {
       ),
     );
 
+  /**
+   * Whether a merge of this commit has begun that landed or can still land. The entries are read before the target branch: a move starts from
+   * the commit its entry saw, so once the branch is elsewhere without the merge, that merge is lost. While the branch is gone, it is not.
+   */
+  const begun = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId, commit: CommitId) {
+    const entries = (yield* entriesOf(id)).filter((each) => each.entry.commit === commit);
+
+    if (entries.some((each) => each._tag === "Merged")) {
+      return true;
+    }
+
+    const under = entries.filter((each) => each._tag === "Merging");
+    const row = under.length > 0 ? yield* held.store.change(id) : Option.none();
+
+    if (Option.isNone(row)) {
+      return false;
+    }
+
+    const git = yield* repositoryOf(held, id.repository);
+    const target = yield* headOf(git, row.value.target);
+
+    // The branch can come back where it was, and then the move still lands.
+    if (Option.isNone(target)) {
+      return true;
+    }
+
+    for (const { as, onto } of under) {
+      if (onto === target.value || Option.contains(yield* holds(git, target.value, as), true)) {
+        return true;
+      }
+    }
+
+    return false;
+  });
+
   return {
     enter,
     withdraw,
+    begun,
     read: entryOf(isWaiting),
     merged: entryOf((each) => each._tag === "Merged"),
     withdrawn,

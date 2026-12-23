@@ -258,6 +258,8 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     paint,
     retains,
     look,
+    /** Whether the last frame wrote every line that was appended. */
+    written: () => shown === log.length,
     append: (selection: Selection, display: string, question = false, transient = false) =>
       log.push({ selection, display, question, transient }),
     historyRows: (...args: Parameters<typeof header>) => args[0].rows - header(...args).length,

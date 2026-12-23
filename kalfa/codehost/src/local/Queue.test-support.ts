@@ -246,6 +246,10 @@ export const withdrawalOf = (at: Allowed, entry = "ask-1"): Ask<"withdraw"> => (
 export const withdrawn = (id: ChangeRequest.ChangeRequestId) =>
   Local.Queue.use((queue) => queue.withdrawn(id)).pipe(Effect.orDie);
 
+/** Whether the host says that a merge of the scene's reviewed commit has begun that landed or can still land. */
+export const begun = (at: Allowed) =>
+  Local.Queue.use((queue) => queue.begun(at.id, at.c1)).pipe(Effect.orDie);
+
 /** The merges of a commit that the target branch holds, newest first, read off the store. */
 export const mergesOf = Effect.fnUntraced(function* (world: ChangeWorld, commit: CommitId) {
   const found: Array<CommitId> = [];
