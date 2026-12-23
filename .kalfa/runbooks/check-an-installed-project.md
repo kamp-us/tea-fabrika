@@ -22,7 +22,8 @@ Today it covers a room, a ticket and a restart of the project. The conversation 
 - A clean checkout of the commit, after `pnpm install --frozen-lockfile`.
 
 It needs no login and no model, and it costs nothing. If Apple's `container` is installed on the project computer, its
-service has to be up. The check refuses if it is down, and it never starts it: that service is one for the whole Mac.
+service has to be up. The check refuses if it is down, and it never starts it: that service is one for the whole Mac. It
+looks for the tool where a login shell there finds it, and in `/usr/local/bin`. A tool in another place is not seen.
 
 ## Start
 

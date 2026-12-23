@@ -85,7 +85,8 @@ export const prompts = ({ tmux, shell, clock, wait }: Options) => {
     const own = room.slice(room.lastIndexOf("/") + 1) + ">";
     await type(name, "kalfa program fabsh --room " + room);
     let screen: readonly string[] = [];
-    const opens = async () => (screen = await screenOf(name)).at(-1)!.startsWith(own);
+    // A screen is empty for a moment while it is drawn again.
+    const opens = async () => !!(screen = await screenOf(name)).at(-1)?.startsWith(own);
     const refuses = () => screen.length > 2 && screen.at(-1) === "$";
     if (!(await until(async () => (await opens()) || refuses(), quick)))
       throw new ProductWrong(`${room} did not open.\n${screen.join("\n")}`);
