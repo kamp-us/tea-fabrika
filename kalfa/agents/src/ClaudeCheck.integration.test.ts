@@ -1,7 +1,10 @@
 // The Claude Code row and its check as they are, in a real Linux container, with a scripted agent at the adapter's path.
 // No model is asked. Without `KALFA_CONTAINER_TOOL` the command is a stand-in over Docker, so a pass there says nothing
 // about Apple's command, and none says anything about Claude.
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -23,7 +26,12 @@ const image = able
   ? await buildClaude("kalfa-agents-claude-scripted:1", path("./ClaudeAgent.test-support.ts"))
   : "";
 const law = it.live.runIf(able);
-const loginOf = (scripted: Script) => JSON.stringify({ scripted });
+const loginOf = (scripted: Script) =>
+  JSON.stringify({
+    claudeAiOauth: { scripted, refreshToken: "refresh", expiresAt: Date.now() + 3_600_000 },
+    mcpOAuth: { other: "token" },
+  });
+const root = path("../../..");
 
 /** The command itself, past the package. */
 const by = (...args: ReadonlyArray<string>) =>
@@ -47,24 +55,44 @@ const run = (login: Script, suite: typeof Test.suite) =>
     return { passed, said: lines.join("\n") };
   }).pipe(Effect.provide(NodeServices.layer));
 
-/** The check as a person starts it, up to its end. */
+/** The command as it is documented, from the root of the checkout and in a process group of its own, up to its end. */
 const program = (
   input: string | undefined,
   hear: (said: string, stop: () => void) => void = () => {},
+  env: Record<string, string> = {},
 ) =>
   Effect.gen(function* () {
     const ended = yield* Effect.promise(
       () =>
-        new Promise<{ code: number | null; said: string }>((resolve) => {
-          const child = spawn(process.execPath, [path("./ClaudeCheck.test-support.ts"), image], {
-            stdio: ["pipe", "pipe", "inherit"],
+        new Promise<{ code: number | null; said: string; all: string }>((resolve, reject) => {
+          const child = spawn("node", ["kalfa/agents/src/ClaudeCheck.test-support.ts", image], {
+            cwd: root,
+            env: { ...process.env, ...env },
+            detached: true,
+            stdio: ["pipe", "pipe", "pipe"],
           });
+          child.on("error", reject);
+          /** Ctrl-C at a terminal, which goes to the whole group. */
+          const stop = () => {
+            const { pid = 0 } = child;
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            const group = Number(
+              execFileSync("ps", ["-o", "pgid=", "-p", `${pid}`], { encoding: "utf8" }),
+            );
+            if (pid <= 1 || group !== pid) return reject(new Error("not a group of its own"));
+            process.kill(-group, "SIGINT");
+          };
           let said = "";
+          let all = "";
           child.stdout.setEncoding("utf8").on("data", (text: string) => {
             said += text;
-            hear(said, () => child.kill("SIGINT"));
+            all += text;
+            hear(said, stop);
           });
-          child.on("close", (code) => resolve({ code, said }));
+          child.stderr.setEncoding("utf8").on("data", (text: string) => {
+            all += text;
+          });
+          child.on("close", (code) => resolve({ code, said, all }));
           child.stdin.end(input ?? "");
         }),
     );
@@ -100,14 +128,47 @@ law("I1 an agent that dies half way fails the check, with the turns before it wr
   }),
 );
 
-law("I1 a person who stops the check in the middle of a turn gets a container that is gone", () =>
+law("I1 a person who stops the check four times in a turn gets a container that is gone", () =>
   Effect.gen(function* () {
+    let sent = 0;
     const { code, said } = yield* program(loginOf({ hangs: 2 }), (said, stop) => {
-      if (said.includes("turn 1 of 8")) stop();
+      if (sent > 0 || !said.includes("turn 1 of 8")) return;
+      for (; sent < 4; sent++) setTimeout(stop, sent * 700);
     });
     expect(code).not.toBe(0);
-    expect(said).toMatch(/^FAILED: .*interrupted/m);
+    expect(said).toMatch(/^FAILED: .*interrupted.* 2 of 8 turns were taken\n$/m);
   }),
+);
+
+law("R3 all that the process prints is safe to show, also when the container tool fails", () =>
+  Effect.gen(function* () {
+    const folder = yield* Effect.acquireRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "kalfa-leaked-"))),
+      (folder) => Effect.promise(() => rm(folder, { recursive: true })),
+    );
+    const failing = join(folder, "tool");
+    // The first `stop` is a step of the start. Each later one works, and then says that it did not.
+    yield* Effect.promise(() =>
+      writeFile(
+        failing,
+        `#!/bin/sh
+[ "$1" = stop ] || exec "$REAL_TOOL" "$@"
+"$REAL_TOOL" "$@" || exit
+echo >>'${folder}/stops'
+[ "$(wc -l <'${folder}/stops')" -eq 1 ] || { echo "leaked by ${homedir()}/tool" >&2; exit 1; }
+`,
+        { mode: 0o755 },
+      ),
+    );
+    const env = { KALFA_CONTAINER_TOOL: failing, REAL_TOOL: tool };
+    const { code, said, all } = yield* program(loginOf({ dies: 1 }), undefined, env);
+    expect(code).toBe(1);
+    expect(all).toBe(said);
+    for (const word of ["leaked", folder, homedir() + "/", root, 'refresh"', "ContainerRefused"])
+      expect(all).not.toContain(word);
+    expect(all).toContain("stop ended with 1");
+    expect(all).toMatch(/^FAILED: .*1 of 8 turns/m);
+  }).pipe(Effect.scoped),
 );
 
 law("I1 the ninth turn is not sent, and the agent counted eight", () =>

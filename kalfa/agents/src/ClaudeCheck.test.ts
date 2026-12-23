@@ -1,7 +1,10 @@
+import { fileURLToPath } from "node:url";
+
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { expect, it } from "@effect/vitest";
 import { type Containers, type Guest, Refused } from "@kalfa/container";
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import { scripted } from "./Claude.test-support.ts";
 import { check, EFFORT, type Given, MODEL, NAME, TURNS } from "./ClaudeCheck.test-support.ts";
@@ -181,8 +184,14 @@ const adapter = (n: number, faults: Faults = {}) => {
   };
 };
 
+/** What goes wrong with the container tool, and what it then says. */
+interface Box {
+  readonly stays?: boolean | "from the start";
+  readonly refuses?: string;
+  readonly words?: string;
+}
 /** One name on a computer, where an earlier run left its container. */
-const computer = (row: Harness, stays = false) => {
+const computer = (row: Harness, { stays = false, refuses = "", words = "no" }: Box = {}) => {
   const { spawner, commands } = scripted(undefined, () => row);
   const failed = (detail: string) => new Refused({ reason: "failed", detail });
   let there = true;
@@ -192,10 +201,12 @@ const computer = (row: Harness, stays = false) => {
   const containers = {
     find: () => Effect.sync(() => (there ? [{ name: NAME, labels: {} }] : [])),
     make: ({ name }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         expect(name).toBe(NAME);
         expect(there, "what an earlier run left is still there").toBe(false);
+        if (refuses) return failed("create ended with 1: " + refuses);
         there = true;
+        return Effect.void;
       }),
     open: () =>
       Effect.acquireRelease(
@@ -217,7 +228,8 @@ const computer = (row: Harness, stays = false) => {
     remove: () =>
       Effect.suspend(() => {
         expect(open, "removed while it is open").toBe(0);
-        if (stays && removals > 0) return failed("no");
+        if (stays === "from the start" || (stays && removals > 0))
+          return failed("volume ended with 1: " + words);
         removals++;
         there = false;
         return Effect.void;
@@ -230,11 +242,11 @@ const computer = (row: Harness, stays = false) => {
   return { containers, commands, reads, left: () => there, removals: () => removals };
 };
 
-const LOGIN = '{"some":"login"}';
-const start = (n: number, faults: Faults = {}, more: Partial<Given> & { stays?: boolean } = {}) => {
+const LOGIN = '{"claudeAiOauth":{"some":"login"}}';
+const start = (n: number, faults: Faults = {}, more: Partial<Given> & Box = {}) => {
   const harness = adapter(n, faults);
-  const { stays, ...given } = more;
-  const box = computer(harness.row, stays);
+  const { stays = false, refuses = "", words = "no", ...given } = more;
+  const box = computer(harness.row, { stays, refuses, words });
   const lines: string[] = [];
   const run = check({
     containers: box.containers,
@@ -347,6 +359,24 @@ it.effect.prop("R1 fewer turns than eight are no pass either", inputs, ({ n }) =
   }),
 );
 
+it.effect.prop("R2 a turn that never ends is no pass", inputs, ({ n, at }) =>
+  Effect.gen(function* () {
+    // It does not wait for its last prompt.
+    const drops: typeof Test.suite = ({ open, choose }) =>
+      Effect.gen(function* () {
+        const agents = yield* Agents;
+        const { id } = yield* agents.open({ ...open, ...choose, permissions: { _tag: "reject" } });
+        for (let turn = 1; turn < at; turn++) yield* Effect.exit(agents.prompt(id, { text: "on" }));
+        yield* Effect.forkDetach(agents.prompt(id, { text: "last" }));
+        yield* run.harness.waiting;
+        return [];
+      }).pipe(Effect.orDie);
+    const run: Run = start(n, { at, how: "waits" }, { suite: drops });
+    failed(run, yield* run.run, at);
+    expect(run.last()).toContain("a turn did not end");
+    expect(run.turns()[at - 1]).toContain("not ended");
+  }),
+);
 for (const how of ["dies", "refuses", "changes", "says no model"] as const) {
   it.effect.prop(
     "R2 a run that goes wrong half way has written every turn before, sends no later one and leaves nothing: " +
@@ -407,6 +437,15 @@ it.effect.prop(
       expect(yield* run.run).toBe(false);
       expect(run.last()).toMatch(/^FAILED/);
       expect(run.said()).toContain(`delete --force ${NAME}`);
+
+      // What an earlier run left may have a login on its volume too.
+      const early = start(n, {}, { stays: "from the start" });
+      expect(yield* early.run).toBe(false);
+      expect(early.last()).toMatch(/^FAILED/);
+      expect(early.said()).toContain("may hold a login");
+      for (const kind of ["delete --force", "volume delete", "network delete"])
+        expect(early.said()).toContain(`${kind} ${NAME}`);
+      expect(early.harness.prompts).toBe(0);
     }),
 );
 
@@ -416,7 +455,8 @@ it.effect.prop(
   ({ n, at }) =>
     Effect.gen(function* () {
       const secret = `leaked${n}`;
-      const login = JSON.stringify({ token: secret });
+      const login = JSON.stringify({ claudeAiOauth: { accessToken: secret, [secret]: secret } });
+      const root = fileURLToPath(new URL("../../..", import.meta.url));
       const throws: typeof Test.suite = () => Effect.die(new Error(secret));
       const fails: typeof Test.suite = ({ open: { harness } }) =>
         Effect.fail(
@@ -436,15 +476,22 @@ it.effect.prop(
         start(n, { secret, mode: { option: secret + " x" } }, { login }),
         start(n, {}, { login: secret }),
         start(n, {}, { login: "{" + secret }),
+        start(n, {}, { login: JSON.stringify({ claudeAiOauth: secret }) }),
+        start(n, {}, { login: JSON.stringify({ [secret]: { claudeAiOauth: {} } }) }),
+        start(n, {}, { login: JSON.stringify({ claudeAiOauth: { [secret]: 1, expiresAt: n } }) }),
         start(n, {}, { login, suite: throws }),
         start(n, {}, { login, suite: fails }),
+        start(n, {}, { login, refuses: secret }),
+        start(n, {}, { login, stays: true, words: secret }),
+        start(n, {}, { login, stays: "from the start", words: secret }),
       ]) {
         expect(yield* run.run).toBe(false);
         expect(run.said()).not.toContain(secret);
+        expect(run.said()).not.toContain(root);
         for (const text of [subject!.permission, ...subject!.next])
           expect(run.said()).not.toContain(text);
         // A run that was refused before it began has touched nothing.
-        expect(run.box.left()).toBe(run.box.removals() === 0);
+        if (run.box.removals() === 0) expect(run.box.left()).toBe(true);
       }
     }),
 );
@@ -496,6 +543,78 @@ it.effect.prop(
       const silent = start(n, { mode: {} });
       failed(silent, yield* silent.run, 0);
       expect(silent.last()).toContain("mode");
+    }),
+);
+
+const minutes = Schema.Int.check(Schema.isBetween({ minimum: -100_000, maximum: 100_000 }));
+const values = Schema.Record(
+  Schema.String,
+  Schema.Union([
+    Schema.String,
+    Schema.Int,
+    Schema.Boolean,
+    Schema.Null,
+    Schema.Array(Schema.String),
+  ]),
+);
+it.effect.prop(
+  "R6 the container gets only the part of the login that a turn needs",
+  { ...inputs, values, others: values, refreshToken: Schema.String },
+  ({ n, values, others, refreshToken }) =>
+    Effect.gen(function* () {
+      const { expiresAt: _, refreshToken: __, ...kept } = values;
+      for (const end of [{}, { expiresAt: null }, { expiresAt: 30 * 60_000 }]) {
+        const claudeAiOauth = { ...kept, ...end };
+        const login = JSON.stringify({
+          ...others,
+          claudeAiOauth: { refreshToken, ...claudeAiOauth },
+        });
+        const run = start(n, {}, { login: ` ${login}\n`, suite: () => Effect.succeed([]) });
+        failed(run, yield* run.run, 0);
+        expect(run.said()).toContain("login: given, without its refresh token");
+        const files = run.box.reads.filter(({ stdin }) => stdin !== undefined);
+        expect(files.map(({ stdin }) => JSON.parse(stdin!))).toStrictEqual([
+          JSON.parse(JSON.stringify({ claudeAiOauth })),
+        ]);
+      }
+    }),
+);
+it.effect.prop(
+  "R6 a login that ends within half an hour, or has another shape, starts nothing",
+  { ...inputs, minutes, word: Schema.String },
+  ({ n, minutes, word }) =>
+    Effect.gen(function* () {
+      const now = 1_700_000_000_000 + n;
+      yield* TestClock.setTime(now);
+      const suite: typeof Test.suite = () => Effect.succeed([]);
+      const ending = (after: number) =>
+        start(
+          n,
+          {},
+          { login: JSON.stringify({ claudeAiOauth: { expiresAt: now + after } }), suite },
+        );
+      const half = 30 * 60_000;
+      for (const after of [half - 1, half, minutes * 60_000]) {
+        const run = ending(after);
+        expect(yield* run.run).toBe(false);
+        expect(run.box.removals() > 0).toBe(after >= half);
+        if (after < half) expect(run.last()).toMatch(/^FAILED: .*30 minutes.* 0 of 8 turns/);
+      }
+      for (const other of [
+        {},
+        [],
+        { claudeAiOauth: null },
+        { claudeAiOauth: [] },
+        { claudeAiOauth: word },
+        { claudeAiOauth: { expiresAt: word } },
+        { claudeAiOauth: { expiresAt: `${now * 2}` } },
+        { claudeaioauth: {} },
+      ]) {
+        const run = start(n, {}, { login: JSON.stringify(other), suite });
+        expect(yield* run.run).toBe(false);
+        expect(run.last()).toMatch(/^FAILED: the login/);
+        expect(run.box.removals(), JSON.stringify(other)).toBe(0);
+      }
     }),
 );
 

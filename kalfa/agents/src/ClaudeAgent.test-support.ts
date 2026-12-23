@@ -2,7 +2,8 @@
 /**
  * Test code only: a scripted agent that stands at the adapter's own path in a test image. It speaks the protocol as
  * Claude Code's adapter 0.109.1 does, asks no model, and is strict about what the runner promises: a wrong word gets an
- * error or ends it. Its login says what it does: `{"scripted":{"dies":3}}` ends it at the third turn of the run.
+ * error or ends it. Its login says what it does: `{"claudeAiOauth":{"scripted":{"dies":3}}}` ends it at the third turn of
+ * the run.
  */
 import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,7 +25,12 @@ const login = join(home, ".claude", ".credentials.json");
 const signedIn = existsSync(login);
 if (signedIn && (statSync(login).mode & 0o777) !== 0o600) end("others may read the login");
 if (existsSync(join(home, ".claude", "settings.json"))) end("the home has settings");
-const script: Script = signedIn ? JSON.parse(readFileSync(login, "utf8")).scripted : {};
+const { claudeAiOauth, ...others } = signedIn
+  ? JSON.parse(readFileSync(login, "utf8"))
+  : { claudeAiOauth: { scripted: {} } };
+if (Object.keys(others).length > 0 || "refreshToken" in claudeAiOauth)
+  end("more of the login than a turn needs");
+const script: Script = claudeAiOauth.scripted;
 /** Every prompt of every session, one byte each. */
 const PROMPTS = join(home, "prompts");
 

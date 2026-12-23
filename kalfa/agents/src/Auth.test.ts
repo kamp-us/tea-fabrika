@@ -7,8 +7,15 @@ import { draw, handshake, layer, options, peer, type Wire } from "./Peer.test-su
 
 const SIGNED_OUT = -32000;
 const input = { ...draw, code: Schema.Int, word: Schema.String };
+const drawn = Schema.Union([
+  Schema.Null,
+  Schema.Boolean,
+  Schema.Int,
+  Schema.String,
+  Schema.Array(Schema.Int),
+]);
 const resume = { sessionCapabilities: { resume: {} } };
-const init = (auth?: object | null) => ({
+const init = (auth?: unknown) => ({
   protocolVersion: 1,
   agentCapabilities: { ...resume, ...(auth === undefined ? {} : { auth }) },
 });
@@ -17,8 +24,8 @@ const lost = { _tag: "HarnessFailed", operation: "prompt" };
 
 it.effect.prop(
   "A1 a harness that offers its sign-in state is asked first, and only unauthenticated is signed out",
-  input,
-  ({ n, code, word }) =>
+  { ...input, odd: drawn, rest: Schema.Record(Schema.String, drawn) },
+  ({ n, code, word, odd, rest }) =>
     Effect.gen(function* () {
       const saved = yield* Agents.use((a) => a.open(options(n))).pipe(
         Effect.provide(layer({ first: peer(n, handshake(n)).row })),
@@ -33,7 +40,9 @@ it.effect.prop(
         [offered, {}, false],
         [offered, (wire: Wire) => wire.reject(SIGNED_OUT), false],
         [offered, (wire: Wire) => wire.reject(code), false],
-        ...[undefined, null, {}, { status: null }, { logout: {} }].map(
+        [{ ...rest, status: rest }, { state: "unauthenticated" }, true],
+        // Any other shape is no offer, and the session opens.
+        ...[undefined, null, {}, { logout: {} }, odd, { ...rest, status: odd }].map(
           (auth) => [auth, undefined, false] as const,
         ),
       ] as const;
