@@ -1,34 +1,45 @@
-import {
-  type ChangeRequest,
-  type CodeHost,
-  Errors,
-  type HostCommit,
-  type RepositoryPath,
-} from "@kalfa/codehost";
+import { type ChangeRequest, type CodeHost, Errors, type RepositoryPath } from "@kalfa/codehost";
 import type { PatchSets } from "@kalfa/codehost/local";
 import * as Commit from "@kalfa/git/Commit";
 import * as CommitEdit from "@kalfa/git/CommitEdit";
-import type { CommitId } from "@kalfa/git/CommitId";
-import {
-  type Edit,
-  type NoSuchCommit,
-  type NotAFile,
-  type PathInTheWay,
-  Repository,
-} from "@kalfa/git/Repository";
+import { CommitId } from "@kalfa/git/CommitId";
+import type * as Diff from "@kalfa/git/Diff";
+import * as Ref from "@kalfa/git/Ref";
+import { type Edit, type GitUnavailable, NotAFile, Repository } from "@kalfa/git/Repository";
 import type { TreeId } from "@kalfa/git/Tree";
-import { Context, Effect, Option, Redacted } from "effect";
+import { Context, Effect, Option, Redacted, Schema } from "effect";
 
 import { unavailable, unreadable } from "./BranchHosts.ts";
 
 type Path = RepositoryPath.RepositoryPath;
 type AcquireError = Errors.HostUnavailable | Errors.HostRefused;
 type Opener = Effect.Effect<CodeHost.OpenWriter["Service"], AcquireError>;
-/** Every way an edit of the chain can be one Git refuses. */
-type EditError = NoSuchCommit | NotAFile | PathInTheWay | CommitEdit.NoChange;
-interface Step {
-  readonly changes: Edit;
-  readonly message: typeof HostCommit.Message.Type;
+
+/** The repository can no longer read a commit, or a file or folder in it. Asking again does not bring it back. */
+export class Gone extends Schema.TaggedError<Gone>()("Gone", {
+  /** The commit that is not there, when it is a whole commit that is missing. */
+  commit: Schema.NullOr(CommitId),
+}) {}
+
+/** Why a commit of an accepted edit cannot be taken. `NeedsMode` comes from `check` and `files` alone, and `NotAFile` from `check`. */
+export type TakeError =
+  | Gone
+  | CommitEdit.NeedsMode
+  | NotAFile
+  | Errors.HostUnavailable
+  | Errors.HostUnreadable
+  | Errors.HostRefused;
+
+/** What one commit makes of the one before it. */
+export interface CommitView {
+  readonly message: string;
+  readonly tree: TreeId;
+  /** The tree of the commit before it. */
+  readonly from: TreeId;
+  /** Fails when the host could not make this commit from its files, so nothing before it is written either. It hands over no file. */
+  readonly check: Effect.Effect<void, TakeError>;
+  /** The files it changes, with their bytes. */
+  readonly files: Effect.Effect<Edit, TakeError>;
 }
 
 const denied = (error: unknown) =>
@@ -40,6 +51,58 @@ export const trial = new Commit.Signature({
   email: "trial@local.invalid",
   at: { seconds: 0, offset: "+0000" },
 });
+
+/** Nothing is ever kept under this name, so Git answers with no refs whenever it can open the repository. */
+const nothing = Ref.RefName.make("refs/kalfa/nothing");
+/** Every way that reading a commit or its edit can fail. */
+type GitError =
+  | Effect.Error<ReturnType<Repository["Service"]["readCommit"]>>
+  | Effect.Error<ReturnType<typeof CommitEdit.readEdit>>;
+/** Git ran and could not read what it was asked for. One that did not start, or ran out of time, says nothing of that. */
+const couldNotRead = (error: GitError): error is GitUnavailable =>
+  error._tag === "GitUnavailable" &&
+  (error.reason._tag === "Exited" || error.reason._tag === "Unreadable");
+
+/**
+ * Reads something of an accepted commit, and tells what is lost from a Git that is down. A failed read is tried twice more. When it still
+ * fails, and Git can open the repository, what it was asked for is gone.
+ */
+const reading = <A>(git: Repository["Service"], read: Effect.Effect<A, GitError, Repository>) =>
+  read.pipe(
+    Effect.provideService(Repository, git),
+    Effect.retry({ times: 2, while: couldNotRead }),
+    Effect.catchIf(couldNotRead, () =>
+      git.readRefs(nothing).pipe(
+        // Either one is an answer.
+        Effect.catchTag(["TooMany", "RefNotCommit"], () => Effect.void),
+        Effect.andThen(Effect.fail(new Gone({ commit: null }))),
+      ),
+    ),
+    Effect.catchTags({
+      NoSuchCommit: ({ id }) => Effect.fail(new Gone({ commit: id })),
+      GitUnavailable: unavailable,
+      TimedOut: unavailable,
+      // The commit stays as it is, so a later try would end the same way.
+      TooLarge: denied,
+      UnreadableCommit: denied,
+      NotUtf8: denied,
+      // A submodule is no file, and no edit of ours can make one.
+      NotAFile: (error) =>
+        error.holds === "submodule" ? Effect.fail(new CommitEdit.NeedsMode()) : denied(error),
+      TooMany: denied,
+      DiffTooLarge: denied,
+      FileTooLarge: denied,
+    }),
+  );
+
+/** A code host refuses a file where the commit before has a folder, even when the same commit empties that folder. */
+const fits = (changed: Diff.Diff) => {
+  const gone = changed.filter(({ _tag }) => _tag === "Deleted").map(({ path }) => path);
+  const folder = changed.find(
+    ({ _tag, path }) => _tag === "New" && gone.some((was) => was.startsWith(path + "/")),
+  );
+  return folder ? Effect.fail(new NotAFile({ path: folder.path, holds: "folder" })) : Effect.void;
+};
 
 /** What publishing a change needs from its host beside the branch writes in `BranchHosts`. */
 export class ChangeHosts extends Context.Service<
@@ -54,12 +117,12 @@ export class ChangeHosts extends Context.Service<
       Pick<Commit.Commit, "parents" | "tree" | "message">,
       Errors.HostUnavailable | Errors.HostUnreadable | Errors.HostRefused
     >;
-    /** The tree of each commit of the chain, the first one made on `base`. It moves no branch. */
-    readonly trees: (
+    /** One commit of an accepted edit, seen from the commit `before` it. */
+    readonly edit: (
       repository: Path,
-      base: CommitId,
-      chain: readonly Step[],
-    ) => Effect.Effect<readonly TreeId[], Errors.ReadError | EditError>;
+      before: CommitId,
+      commit: CommitId,
+    ) => Effect.Effect<CommitView, TakeError>;
     readonly host: CodeHost.CodeHost["Service"];
     /** The number the host gave the patch set that holds this commit, or none. */
     readonly patchSet: (
@@ -93,36 +156,19 @@ export class ChangeHosts extends Context.Service<
               }),
             )
           : missing,
-      // Each trial commit is made on the one before, as the host will make the real ones. Edits merged
-      // onto the base would miss a file that one commit removes and a later one adds: it loses its mode.
-      trees: Effect.fnUntraced(function* (path, base, chain) {
+      edit: Effect.fnUntraced(function* (path, before, commit) {
         if (path !== repository) return yield* missing;
-        const trees: TreeId[] = [];
-        let parent = base;
-        for (const { changes, message } of chain) {
-          const made = yield* CommitEdit.commitEdit({
-            parent,
-            changes,
-            message,
-            author: trial,
-          }).pipe(
-            Effect.provideService(Repository, git),
-            Effect.catchTags({
-              TooLarge: unreadable,
-              UnreadableCommit: unreadable,
-              FileTooLarge: denied,
-              NulInMessage: denied,
-              TooLargeToWrite: denied,
-              // The tree was just made from a commit the repository holds.
-              NoSuchTree: (error) => Effect.die(error),
-              GitUnavailable: unavailable,
-              TimedOut: unavailable,
-            }),
-          );
-          trees.push(made.tree);
-          parent = made.id;
-        }
-        return trees;
+        const parent = yield* reading(git, git.readCommit(before));
+        const { message, tree } = yield* reading(git, git.readCommit(commit));
+        return {
+          message,
+          tree,
+          from: parent.tree,
+          check: reading(git, CommitEdit.readChanges({ before, commit })).pipe(
+            Effect.flatMap(fits),
+          ),
+          files: reading(git, CommitEdit.readEdit({ before, commit })),
+        };
       }),
       host: given.host,
       patchSet: (change, commit) =>
