@@ -75,7 +75,8 @@
     "build:mini": "node src/build-mini.ts",
     "build": "node src/build-host.ts",
     "prepack": "node src/build-host.ts",
-    "test": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*'",
+    "test:one": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*' --shard=1/2 --outputFile.json=.turbo/test-report-one.json",
+    "test:two": "vitest run --exclude '**/*.visual.test.*' --shard=2/2 --outputFile.json=.turbo/test-report-two.json",
     "typecheck": "tsc --noEmit -p .",
     "test:integration": "node src/build-host.ts && vitest run --config vitest.integration.config.ts"
   },

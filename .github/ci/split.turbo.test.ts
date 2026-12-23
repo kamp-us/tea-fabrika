@@ -122,6 +122,6 @@ it("W3: a pull request that reaches @kalfa/os runs its plain and its integration
 
   expect(jobs).toEqual([
     ["@kalfa/os#test:integration"],
-    ["@kalfa/os#test", "@kampus/etc#test", "@kampus/fabrikalfa#test"],
+    ["@kalfa/os#test:one", "@kalfa/os#test:two", "@kampus/etc#test", "@kampus/fabrikalfa#test"],
   ]);
 });
