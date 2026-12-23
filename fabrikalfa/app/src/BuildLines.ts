@@ -18,8 +18,8 @@ const TROUBLES: Readonly<Record<Trouble, string>> = {
   unproven: "Nothing showed that its container is cut off from this computer.",
   rules: "The firewall of its container was not in place.",
   reachable: "Its container could still reach this computer.",
-  failed: "The container tool failed, or its answer was not understood.",
-  checkout: "The files of its commit could not be put into its container.",
+  failed: "The container tool failed or took too long, or its answer was not understood.",
+  checkout: "The files of its commit could not be put into its container, or that took too long.",
 };
 
 type NoteLine = { readonly state: "waiting" | "unknown"; readonly say: string };

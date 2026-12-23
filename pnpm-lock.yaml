@@ -642,6 +642,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 'catalog:'
         version: 2.15.0(zod@4.0.0)
+      '@kalfa/container':
+        specifier: workspace:^
+        version: link:../container
       '@kalfa/identity':
         specifier: workspace:^
         version: link:../identity
@@ -652,6 +655,9 @@ importers:
         specifier: workspace:^
         version: link:../program
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))

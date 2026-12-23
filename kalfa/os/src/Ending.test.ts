@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing";
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
 import { signals } from "./Control.test-support.ts";
 import { ends } from "./EndingRestart.test-support.ts";
+import { none as nothing } from "./Given.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -331,7 +332,7 @@ it.effect.prop(
         );
         const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
         return rooms
-          .recover(p.sendFrom, p.scripts)
+          .recover(p.sendFrom, p.scripts, nothing)
           .pipe(
             Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
             Effect.provideService(RemoteLedger, f.runner),
@@ -420,7 +421,7 @@ it.effect.prop(
               );
               const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
               const registry = yield* rooms
-                .recover(p.sendFrom, p.scripts)
+                .recover(p.sendFrom, p.scripts, nothing)
                 .pipe(
                   Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
                   Effect.provideService(RemoteLedger, f.runner),

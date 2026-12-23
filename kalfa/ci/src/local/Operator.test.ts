@@ -253,7 +253,10 @@ it.effect.prop(
             const kind = key && kindOf(key.build);
             return (moment === "before prepare" && kind === "cannot be made") ||
               (moment === "before run" && kind === "cannot start") ||
-              (moment === "before look" && kind === "silent" && world.starts.has(nameOf(key)))
+              (moment === "before look" &&
+                kind === "silent" &&
+                key &&
+                world.starts.has(nameOf(key)))
               ? refusal("failed")
               : Effect.void;
           }),
