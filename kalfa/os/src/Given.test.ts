@@ -33,6 +33,7 @@ import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { FlowSteps } from "./programs/Flow.ts";
 import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
 import { setup } from "./RoomFlow.test-support.ts";
+import { scriptStart } from "./Script.ts";
 import { packOf, send } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
@@ -855,8 +856,9 @@ it.effect.prop(
       );
       const file = yield* fileOf;
       // A list like this one keeps no word of what its programs need, so the types let every open below through.
-      const steps = plan.programs.filter((program) => program !== plan.program);
-      const all = last ? [...steps, plan.program] : [plan.program, ...steps];
+      const scripts = plan.programs.filter((program) => scriptStart(program));
+      const steps = plan.programs.filter((program) => !scriptStart(program));
+      const all = last ? [...steps, ...scripts] : [...scripts, ...steps];
       const open = (programs: readonly Program.Any[], given: Context.Context<never>) =>
         openWith({ ...f.installed, file, programs, versions: plan.versions }, () =>
           Effect.succeed(given),
@@ -880,7 +882,7 @@ it.effect.prop(
         expect(error).toMatchObject({ _tag: "OpenFailed", reason: "program" });
         expect(Redacted.value(error.cause!)).toMatchObject({
           reason: "service",
-          path: [root + "/task", Tree.key],
+          path: [Program.binding(scripts[0]!).name, Tree.key],
         });
         expect(yield* saved).toEqual(before);
       });

@@ -31,6 +31,7 @@ import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
+import { withoutTree } from "./Given.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
@@ -53,6 +54,7 @@ import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost } from "./Send.ts";
 import type { StartupHost } from "./Start.ts";
+import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
 
@@ -576,6 +578,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       observer,
     ),
   };
+  const lost = withoutTree(installed, supplies);
+  if (lost) {
+    const path = [Program.binding(lost).name, Tree.key];
+    return yield* failed("program")(new Program.InvalidProgram({ reason: "service", path }));
+  }
   // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
   const services = Context.mergeAll(
     Context.make(Scope.Scope, yield* Effect.scope),

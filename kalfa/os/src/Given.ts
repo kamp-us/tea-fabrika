@@ -1,6 +1,6 @@
 import { Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
-import { Context } from "effect";
+import { Context, Option } from "effect";
 
 import { scriptStart } from "./Script.ts";
 import { Tree } from "./Tree.ts";
@@ -47,3 +47,9 @@ export const contextOf = (
     return scriptStart(program) ? Context.mergeAll(named, runner, tree) : named;
   };
 };
+
+/** The first script among these whose runner would find no project tree, as the installer returned none. A list of programs can hide this need. */
+export const withoutTree = (programs: readonly Program.Any[], { installer }: Supplies) =>
+  Option.isSome(Context.getOption(installer, Tree))
+    ? undefined
+    : programs.find((program) => scriptStart(program));
