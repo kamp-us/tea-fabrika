@@ -61,6 +61,7 @@ const text = (role: string) =>
  * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them. With `bound`, a step's
  * call goes to the process its script borrowed, or else to the project's own service. `bound` gets the id of that process, or `project`.
  * `push` and `pull` call once for each `go`. With `served` false, no service here serves what the steps need: each has another version of it.
+ * `pull` calls the role it needs `asks`.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -76,6 +77,7 @@ export const lab = Effect.fnUntraced(function* (
     switches = false,
     supplies = true,
     served = true,
+    asks = watch.role,
     bound,
     services,
     hold = (host: ScriptHost["Service"]): ScriptHost["Service"] => host,
@@ -84,6 +86,7 @@ export const lab = Effect.fnUntraced(function* (
     switches?: boolean;
     supplies?: boolean;
     served?: boolean;
+    asks?: string;
     bound?: string[];
     /** The project's own services, beside its folders, in place of its `Watch`. */
     services?: Context.Context<never>;
@@ -92,12 +95,14 @@ export const lab = Effect.fnUntraced(function* (
 ) {
   const ages = named?.ages ?? false;
   // A step for each script, so the two plans share no program.
-  const step = (name: string, aged = false) => {
+  const step = (name: string, aged = false, role: string = watch.role) => {
+    // The project's own service is looked up by this very contract, so a step without a role of its own keeps it.
+    const contract = role === watch.role ? watch : { ...watch, role: role as typeof watch.role };
     const declaration = Program.make(name, {
       ...blank,
       ...(aged
         ? { args: { age: Schema.Duration } }
-        : { needs: [{ service: Watch, contract: watch }] as const }),
+        : { needs: [{ service: Watch, contract }] as const }),
     });
     const go = Effect.gen(function* () {
       if (bound && !aged) yield* (yield* Watch).call(1);
@@ -107,7 +112,7 @@ export const lab = Effect.fnUntraced(function* (
   };
   const { pack, tree } = yield* install(draw, [
     script("task", text(role)),
-    ...(named ? [script("named", named.source), step("pull", ages)] : []),
+    ...(named ? [script("named", named.source), step("pull", ages, asks)] : []),
     ...Object.entries(named?.called ?? {}).map(([name, source]) => script(name, source)),
     step("push"),
   ]);

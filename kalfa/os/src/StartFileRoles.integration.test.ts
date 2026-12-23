@@ -41,6 +41,9 @@ class Feed extends Context.Service<Feed, Program.Provider<typeof feed>>()(
   "start-file-roles-test/feed",
 ) {}
 const reads = (role: string) => ({ ...watch, role, path: [role], operation: "read_" + role });
+/** This host's own service for it has a part that nobody knows. */
+const parted = reads("parted");
+const Parted = Context.Service<Program.Provider<typeof parted>>("start-file-roles-test/parted");
 class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "start-file-roles-test/watch",
 ) {}
@@ -53,10 +56,12 @@ const Step = Schema.Struct({
 
 // Nothing is handed to a prompt here, as the installed product hands nothing over: the scripts are those of the project's installation.
 // Plants: give the prompt no way to the start file (main); fill the role with the process of the first open by a remembered id; give the
-// prompts of the project, or the laptop's, no scripts (main); tell everybody that an installed program serves a step, also in a closed pack.
+// prompts of the project, or the laptop's, no scripts (main); tell everybody that an installed program serves a step, also in a closed pack;
+// ask the caller's reader, or the caller's pack, before the installation; find a script by its name alone; lend a step the start file's
+// process where the project's own service has a part nobody knows.
 // Live: the real host waits for its clock now and then, and nothing here moves a test clock.
 it.live.prop(
-  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself, one that nobody supplies names a start line only when the person may read a program that serves it, all also after the file is closed and opened again, and a joined laptop gets the same for the same line",
+  "R11 property: on an installed host a typed line and a role nobody chose get the process the real start file started, by its saved id, a role that only a step names is left to the project when it answers that itself, one it answers with a part nobody knows is refused in the start file's words, one that nobody supplies names a start line only when the person may read a program that serves it, all also after the file is closed and opened again, a joined laptop gets the same for the same line, and no reader or pack that the caller hands in stands in for the project's own",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -84,7 +89,13 @@ it.live.prop(
           native("ask-" + role, { declaration: ask, implementation }),
         ];
       });
+      const part = Program.make("part", {
+        ...spec,
+        needs: [{ service: Parted, contract: parted }],
+      });
       const pack = yield* build([
+        script("parts", "from . use part\npart as a"),
+        native("part", { declaration: part, implementation: Program.implement(part, inputs) }),
         script("fills", "use @own\nfrom . use pull\npull with { changes: @own } as p"),
         script("picks", "use @any\nfrom . use pull\npull with { changes: @any } as p"),
         // Roles that no script names: this host answers the first one itself, and has nothing for the second.
@@ -104,10 +115,17 @@ it.live.prop(
         native("pull", { declaration: pull, implementation: Program.implement(pull, inputs) }),
         native("sip", { declaration: sip, implementation: Program.implement(sip, inputs) }),
       ]);
-      const listener = source("listener", "listener", [], [watch, feed, reads("shown"), maxAge]);
-      const services = yield* assemble("services", [native("listener", listener, version(7))]).pipe(
-        Effect.provide(Digest.layerWebCrypto),
+      const listener = source(
+        "listener",
+        "listener",
+        [],
+        [watch, feed, reads("shown"), parted, maxAge],
       );
+      const services = yield* assemble("services", [
+        native("listener", listener, version(7)),
+        // It shares its name with a script of the other pack, and nothing else.
+        script("given", "from . use listener\nlistener as l"),
+      ]).pipe(Effect.provide(Digest.layerWebCrypto));
       const closed = yield* assemble("closed", [
         native("holder", source("holder", "holder", [], [reads("secret")])),
       ]).pipe(Effect.provide(Digest.layerWebCrypto));
@@ -128,9 +146,9 @@ it.live.prop(
         packs: [pack, services, closed],
         script: ({ path }) =>
           Script.prepare(
-            pack,
-            root,
-            path.slice(root.length + 1),
+            path.startsWith(root) ? pack : services,
+            path.slice(0, path.lastIndexOf("/")),
+            path.slice(path.lastIndexOf("/") + 1),
             // Only a script that asks the role for an age is checked with the program that answers.
             new Map(path === root + "/aged" ? [["own", own]] : []),
           ).pipe(
@@ -163,7 +181,13 @@ it.live.prop(
           ledger = active.ledger;
           // A project with scripts opens only when its installer gives them the tree.
           const own = Context.make(Watch, { contract: watch, call: Effect.succeed });
-          return Effect.succeed(Context.add(own, Tree, tree));
+          const more = { contract: parted, call: Effect.succeed<number> };
+          return Effect.succeed(
+            own.pipe(
+              Context.add(Tree, tree),
+              Context.add(Parted, Object.assign({ more: { ...more } }, more)),
+            ),
+          );
         },
       );
       const session = <A, E, R>(work: Effect.Effect<A, E, R>) =>
@@ -204,32 +228,51 @@ it.live.prop(
         ["fills as one", ["own", "own"]],
         ["picks with { any: @own } as two", ["any", "own"]],
         ["given as three"],
+        ["given as seven", undefined, "/packs/services"],
         ["needy as four", ["feed", "feed"]],
         ["aged as five", ["own", "own"]],
         ["filled as six"],
       ] as const;
       const ids: Record<string, string> = {};
-      const names = ["own", "changes", "feed"];
+      const names = ["own", "changes", "feed", "parted"];
+      const foreign = yield* build([script("fills", "from . use listener\nlistener as a")]);
       for (const open of ["first", "again"])
         yield* session(
           Effect.gen(function* () {
             const p = yield* host;
             const reports = yield* p.startup!.deploySource(
               "from /packs/services use listener" +
-                names.map((name) => "\nsummon listener as " + name).join(""),
+                names.map((name) => "\nsummon listener as " + name).join("") +
+                `\nfrom ${root} use parts\nsummon parts as parts`,
               [accepted],
             );
             for (const [i, name] of names.entries()) {
               const { id } = reports[i]!.actual!;
               expect((ids[name] ??= id)).toBe(id);
             }
-            const own = yield* p.fabsh({}).prompt(f.path);
+            const refusal = reports.at(-1)!;
+            expect(refusal).toMatchObject({ status: "refused", reason: words.parted("parted") });
+            const asked: string[] = [];
+            // The caller may hand in a reader and a pack of its own, which know no script of this project.
+            const shell = () =>
+              p.fabsh(
+                open === "first"
+                  ? {}
+                  : {
+                      packs: new Map([["sample", foreign]]),
+                      script: ({ name }) => {
+                        asked.push(name);
+                        return Effect.fail(new PackRefused({ reason: "missing" }));
+                      },
+                    },
+              );
+            const own = yield* shell().prompt(f.path);
             const offered = yield* (yield* own.display).refresh([]);
             expect(offered?.imports.get(root)).toContain("fills");
             expect(offered?.imports.get(root)).not.toContain("wrong");
             const laptop = yield* joined(p);
             const project = Effect.fnUntraced(function* (path: string) {
-              return (yield* p.fabsh({}).prompt(path)).line;
+              return (yield* shell().prompt(path)).line;
             });
             for (const [place, at] of Object.entries({ project, laptop })) {
               const type = yield* at(f.path);
@@ -254,6 +297,11 @@ it.live.prop(
                   explanation: "No @Odd here. Choose a process for it: with { Odd: @name }.",
                 },
               });
+              status(yield* type(use("parts")), "local");
+              expect(yield* type("parts as no")).toMatchObject({
+                _tag: "refused",
+                fault: { explanation: refusal.reason },
+              });
               for (const [name, explanation] of [
                 ["shown", words.missing("shown")],
                 ["secret", words.nobody("needs-secret", "secret")],
@@ -269,12 +317,12 @@ it.live.prop(
               for (const name of ["fills", "ghost"]) yield* reader(use(name));
               yield* answers(reader, (name) => name + " as no", ["fills", "ghost"]);
               expect(yield* count).toBe(steps);
-              for (const [line, lent] of draw.order ? lines : lines.toReversed()) {
+              for (const [line, lent, from = root] of draw.order ? lines : lines.toReversed()) {
                 const typed = `${line}_${open}_${place}`;
                 const script = line.split(" ")[0]!;
-                status(yield* type("from /packs/sample use " + script), "local");
+                status(yield* type(`from ${from} use ${script}`), "local");
                 const before = (yield* read(ledger, "os/steps")).length;
-                status(yield* type(typed, delivery([script, open, place].join("-"))), "accepted");
+                status(yield* type(typed, delivery(typed.replaceAll(/\W+/gu, "-"))), "accepted");
                 const { result } = Schema.decodeUnknownSync(Step)(
                   (yield* decisions(ledger, before + 1)).at(-1),
                 );
@@ -292,6 +340,8 @@ it.live.prop(
                 expect(step!.body, typed).toMatchObject({ args: { age: saved(seconds) } });
               }
             }
+            // The installation lacks this one script, so the caller's reader may have it.
+            expect(asked.filter((name) => name !== "wrong")).toEqual([]);
           }).pipe(Effect.provide(ConnectWait.layer((yield* settings).connectWait))),
         );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

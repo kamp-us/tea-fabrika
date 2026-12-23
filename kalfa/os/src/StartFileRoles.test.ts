@@ -690,26 +690,36 @@ for (const which of [
     depth,
   );
 
-// Plants: ask only whether the project has the service, and not its parts; leave every role that no script names to the project.
-for (const which of ["serves it", "does not serve it", "does not run", "has no line"] as const)
+// Plants: ask only whether the project has the service, and not its parts; ask the start file's process when the project's own service has
+// such a part (main); send a name that no process can have to a laptop that would end its connection over it.
+for (const which of [
+  "serves it",
+  "does not serve it",
+  "does not run",
+  "has no line",
+  "cannot be, by its name",
+] as const)
   it.effect.prop(
-    `R15 property: a role that only a step's operation needs is not left to a project whose own service has a part nobody here knows, where the start file's process ${which}`,
+    `R15 property: a role that only a step's operation needs is the project's own to answer, and a service of its own with a part nobody here knows is refused in the start file's words, the same on a laptop, where the start file's process ${which}`,
     { ...draws, called: one(true, false) },
     ({ called, ...draw }) =>
       Effect.gen(function* () {
         const inner = "from . use pull\npull as p";
-        const own = { contract: watch, call: Effect.succeed<number> };
+        const role = which.startsWith("cannot") ? "Odd" : "changes";
+        const contract = { ...watch, role: role as typeof watch.role };
+        const own = { contract, call: Effect.succeed<number> };
         const f = yield* lab(
           draw,
           called ? { ...calls, called: { inner }, roles: [] } : { source: inner, roles: [] },
           {
             switches: true,
+            asks: role,
             // Without the part, the project answers the step itself and nobody is asked.
             services: Context.make(Watch, { ...own, ...(draw.order && { more: { ...own } }) }),
           },
         );
         const { changes } =
-          which === "has no line"
+          which === "has no line" || role === "Odd"
             ? {}
             : yield* summon(f, "first", {
                 changes: [which === "does not serve it" ? "other" : "listener"],
@@ -717,18 +727,24 @@ for (const which of ["serves it", "does not serve it", "does not run", "has no l
         if (which === "does not run") yield* f.stop(changes!.to.name);
         const p = yield* f.prompt({});
         const line = p.line("named as job");
-        if (draw.order && which !== "serves it") {
-          const why = {
-            "does not serve it": words.unserved("changes", called ? "i > p" : "p"),
-            "does not run": words.down("changes"),
-            "has no line": words.missing("changes"),
-          }[which];
-          expect(yield* nothing(f, line)).toMatchObject(fault(why));
+        if (!draw.order) {
+          status(yield* line, "accepted");
+          expect((yield* f.accepted(1)).bindings).toEqual([]);
           return;
         }
-        status(yield* line, "accepted");
-        const to = { role: "changes", to: changes?.to, project: true };
-        expect((yield* f.accepted(1)).bindings).toEqual(draw.order ? [to] : []);
+        const says = words.parted(role);
+        expect(yield* nothing(f, line)).toMatchObject(fault(says));
+        const { typed, older } = yield* onLaptop(f);
+        expect(typed).toMatchObject(fault(says));
+        const plain = { _tag: "launchRefused", reason: "invalid" };
+        expect(yield* older({ reasons: true, waits: true, names: true })).toEqual(plain);
+        // One that knows this reason still reads no name but a process's.
+        expect(yield* older({ reasons: true, waits: true, names: true, services: true })).toEqual(
+          role === "Odd"
+            ? plain
+            : { _tag: "launchRefused", lacking: { name: role, why: "unfit", says } },
+        );
+        expect(yield* older({ reasons: true, waits: true })).toEqual(plain);
       }).pipe(Effect.scoped),
     depth,
   );
@@ -818,12 +834,13 @@ for (const which of [
   );
 
 // Plants: name a start line in both cases (main); say in both that this project does not supply it; compare the operation's name alone; drop
-// the reason on the way; send it to a laptop that does not know it.
+// the reason on the way; send it to a laptop that does not know it; give a `with` that does not parse.
 for (const which of [
   "that an installed program serves",
   "that none serves",
   "that an installed program serves, for a name no process can have",
   "that none serves, for a name no process can have",
+  "that an installed program serves, for a name nobody can type",
   "that no step needs, only the script",
 ] as const)
   it.effect.prop(
@@ -832,21 +849,22 @@ for (const which of [
     ({ own, called, ...draw }) =>
       Effect.gen(function* () {
         const served = which.startsWith("that an");
+        const untyped = which.endsWith("type");
         const lone = which.startsWith("that no step");
         // Only a script's own name for the role can be one that no process can have.
         const odd = which.endsWith("have");
-        const role = odd ? "Own" : own || lone ? "own" : "changes";
+        const role = untyped ? "own watch" : odd ? "Own" : own || lone ? "own" : "changes";
         const source = lone
           ? holds
-          : role === "changes"
+          : role === "changes" || untyped
             ? "from . use pull\npull as p"
             : direct.replaceAll("@own", "@" + role);
         const f = yield* lab(
           draw,
           called ? { ...calls, called: { inner: source }, roles: [] } : { source, roles: [] },
-          { switches: true, supplies: lone, served },
+          { switches: true, supplies: lone, served, ...(untyped && { asks: role }) },
         );
-        const helps = served || lone;
+        const helps = (served && !untyped) || lone;
         const why = !helps
           ? words.nobody("named", role)
           : odd

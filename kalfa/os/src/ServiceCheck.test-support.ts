@@ -21,6 +21,9 @@ export const words = {
     `Role "${name}" of this script means one program, and @${name} is not it. What differs: ${what}.`,
   unserved: (name: string, step = "p") =>
     `Step ${step} needs operation "watch_reviews" version 1 from role "${name}", and @${name} does not serve it. What differs: operation.`,
+  /** What the start file says of the project's own service for a role, when it has more than anybody here knows. */
+  parted: (role: string) =>
+    `The provider for "${role}" has a part this project does not know: "more".`,
   /** A step needs what no program here serves, so there is nothing that a start line could name. */
   nobody: (script: string, role: string) =>
     `${script} needs "${role}", and this project does not supply it. Nothing was started.`,
