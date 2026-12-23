@@ -22,7 +22,9 @@ import {
   lentOf,
   loops,
   scriptsOf,
+  shortOf,
   show,
+  widest,
   type Job,
 } from "./WalkJobs.test-support.ts";
 
@@ -114,11 +116,15 @@ function waysOf({ roles }: Job): readonly (readonly [string, ReadonlyMap<string,
 }
 /**
  * Check every script of a job from the inside out, up to the first one refused, and each start of it right after its file. Each
- * check has a purse of its own.
+ * check has a purse of its own. With `rest`, a script has one start instead, on what its file left.
  */
 function check(
   job: Job,
-  { walks, purse = PURSE, starts = true }: { walks?: Walks; purse?: number; starts?: boolean } = {},
+  {
+    walks,
+    purse = PURSE,
+    starts = true,
+  }: { walks?: Walks | undefined; purse?: number; starts?: boolean | "rest" } = {},
 ) {
   using.walks = walks;
   const done = new Map<Job, Choice>();
@@ -159,8 +165,9 @@ function check(
     const answer = { worstCase, outcomes: [...outcomes], caps, questions };
     steps.push({ ...step, answer });
     done.set(one, { ...native(declaration), paths, uses });
-    for (const [way, bindings] of starts ? waysOf(one) : []) {
-      const own = { ...allWork(), left: purse };
+    const onRest = [["rest", new Map<string, string>()]] as const;
+    for (const [way, bindings] of starts === "rest" ? onRest : starts ? waysOf(one) : []) {
+      const own = way === "rest" ? { ...paths.rest } : { ...allWork(), left: purse };
       const { result: start, ...rest } = checked(() => checkWithin(paths, { bindings }, own));
       steps.push({
         job: one,
@@ -227,6 +234,8 @@ const floors = {
   "a start with two roles apart": 500,
   "refused, a start with two roles on one process": 150,
   "lent, a fix that only one process for two roles ends": 120,
+  "short, one walk": 50,
+  "short, more walks": 180,
   "refused, a start with its roles: first missing": 600,
   "refused, a start with its roles: last missing": 600,
   "refused, a start with its roles: none": 600,
@@ -236,12 +245,14 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
   const count = (kind: string, is = true) => seen.set(kind, (seen.get(kind) ?? 0) + Number(is));
   const each = Array.from({ length: jobs }, (_, seed) => ({ seed, ...jobOf(seed) }));
   // These come on top, so they take no draw from another shape.
-  const more = Array.from({ length: jobs / 8 }, (_, i) => ({
-    seed: jobs + i,
-    ...lentOf(jobs + i),
-  }));
-  for (const { seed, shape, job } of [...each, ...more]) {
-    const why = `job ${seed}\n${show(job)}`;
+  const more = Array.from({ length: jobs / 8 }, (_, i) => jobs + i).flatMap((seed) => [
+    { seed, ...lentOf(seed) },
+    { seed, ...shortOf(seed) },
+  ]);
+  // Here a second event makes a script say an ending one, and the answer needs both. Draws rarely meet that.
+  const fixed = { seed: 102_192, shape: "fixed", job: jobOf(102_192).job } as const;
+  for (const { seed, shape, job } of [...each, ...more, fixed]) {
+    const why = `job ${seed}, ${shape}\n${show(job)}`;
     const old = check(job, { walks: before });
     // Only here may the two differ: the old walk ran out of work, so it had no full answer.
     if (old.some(ranOut)) {
@@ -278,11 +289,12 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
     }
     const refuses = (way: string, code: string, two = false) =>
       old.some((s) => s.way === way && s.fault?.code === code && (!two || s.job.roles.length > 1));
-    // It counts for its own kind alone, so it cannot hide that another shape has lost one.
-    if (shape === "lent") {
+    // These count for their own kind alone, so they cannot hide that another shape has lost one.
+    if (shape === "lent")
       count("lent, a fix that only one process for two roles ends", refuses("shared", "fix", true));
-      continue;
-    }
+    if (shape === "short" && old.every(({ fault }) => !fault))
+      count(job.inputs.length > 1 ? "short, more walks" : "short, one walk");
+    if (shape === "lent" || shape === "short" || shape === "fixed") continue;
     count("refused for its size by both", sizes.both);
     count("refused for its size by the old walk alone", sizes.old);
 
@@ -346,3 +358,16 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
   for (const [kind, least] of Object.entries(floors))
     expect(seen.get(kind) ?? 0, kind).toBeGreaterThanOrEqual((least * jobs) / 2_400);
 }, 120_000);
+
+it.each([
+  ["before", before],
+  ["now", undefined],
+])(
+  "a script with many endings and 190 public inputs passes its file and its start: %s",
+  (_, walks) => {
+    const steps = check(widest, { walks, purse: allWork().left, starts: "rest" });
+    expect(steps.map(({ way, fault }) => [way, fault?.explanation])).toEqual(
+      ["file", "rest", "file", "rest"].map((way) => [way, undefined]),
+    );
+  },
+);

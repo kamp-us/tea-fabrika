@@ -2,10 +2,16 @@ import { Program } from "@kalfa/program";
 import { Schema } from "effect";
 
 const commit = Schema.Struct({ commit: Schema.String });
-const native = (name: string, ordinary: readonly string[], final: readonly string[] = []) =>
+const go = { go: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) };
+const native = (
+  name: string,
+  ordinary: readonly string[],
+  final: readonly string[] = [],
+  inputs: Partial<typeof go> = go,
+) =>
   Program.make(name, {
     args: {},
-    inputs: { go: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) },
+    inputs,
     events: Object.fromEntries([
       ...ordinary.map((event) => [event, commit]),
       ...final.map((event) => [event, commit.annotate({ final: true })]),
@@ -370,6 +376,26 @@ function lent({ chance, int, shuffle }: Dice): Job {
   });
 }
 
+/**
+ * Each line ends a script, and each public input goes to a step that says nothing. So a walk is over at once, and it must not
+ * pay for all those endings. With no `children` the script hears the many events itself.
+ */
+function short(children: number, endings: number, inputs: number): Job {
+  const words = Array.from({ length: endings }, (_, i) => "a" + i);
+  // It takes no input, so the lines are few and an old walk was cheap.
+  const many = native("many", words, [], {});
+  const all = (as: string, output: string) => words.map((word) => `@${as}: ${word} -> ${output}!`);
+  const child = script("kid", { steps: [["w", many]], lines: all("w", "done") });
+  const kids = Array.from({ length: children }, (_, i): Step => ["k" + i, child]);
+  return script("s0", {
+    steps: [...(children ? kids : [["k", many] as const]), ["s", sink]],
+    inputs: Array.from({ length: inputs }, (_, i) => ["go" + i, "s.go"] as const),
+    lines: children ? kids.map(([as]) => `@${as}: done -> fin!`) : all("k", "fin"),
+  });
+}
+/** The most called scripts and public inputs that the check before this change let start: about 5 KB of text. */
+export const widest = short(60, 10, 190);
+
 const special = [
   ["meet", meet],
   ["asked", asked],
@@ -385,3 +411,7 @@ export function jobOf(seed: number) {
 /** The same for a shape that takes no seed of the others. */
 export const lentOf = (seed: number) =>
   ({ shape: "lent", job: lent(dice(77 + seed * 7919)) }) as const;
+export const shortOf = (seed: number) => {
+  const { int } = dice(77 + seed * 7919);
+  return { shape: "short", job: short(int(5), 4 + int(7), 1 + int(4)) } as const;
+};
