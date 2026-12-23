@@ -296,6 +296,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
                 workers.find((w) => w.agent.id === origin.work.agent)!,
               );
             }),
+          unpublished: () => Effect.succeed("unread"),
           harnesses: {
             first: {
               harness: {

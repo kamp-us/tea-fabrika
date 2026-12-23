@@ -541,6 +541,9 @@ importers:
       '@kalfa/config':
         specifier: workspace:*
         version: link:../../kalfa/config
+      '@kalfa/container':
+        specifier: workspace:*
+        version: link:../../kalfa/container
       '@kalfa/fabrika':
         specifier: workspace:*
         version: link:../../.kalfa/packs/fabrika

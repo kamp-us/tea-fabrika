@@ -974,6 +974,36 @@ it.effect.prop(
   few,
 );
 
+const wrong = [
+  { memory: "256M" },
+  { memory: "1M" },
+  { memory: "256m" },
+  { memory: "2 G" },
+  { size: "1g" },
+  { cpus: 0 },
+  { image: "kalfa-test:1" },
+];
+it.effect.prop(
+  "session home S10 a spec that no container could be made from fails at once, and not in each turn",
+  { ...inputs, wrong: Schema.Literals(wrong.keys().toArray()) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const given = wrong[draw.wrong]!;
+      const { spec } = f.sessions;
+      const made = yield* Effect.exit(f.connect(f.local, { spec: { ...spec, ...given } }));
+      expect(Exit.isFailure(made), inspect(given)).toBe(true);
+      // Whoever starts the project reads what is wrong.
+      expect(inspect(made, { depth: null })).toContain(
+        "memory" in given && given.memory.endsWith("M")
+          ? "a tmp that is below the memory"
+          : `["${Object.keys(given)[0]}"]`,
+      );
+      yield* f.connect(f.local, { spec: { ...spec, memory: "257M" } });
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 12 } },
+);
+
 it.effect.prop(
   "session home: a home is nobody's to read until the project's files are in it",
   inputs,

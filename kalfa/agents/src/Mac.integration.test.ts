@@ -536,6 +536,53 @@ law(
   120_000,
 );
 
+law(
+  "session home S1 S7 a removal that the tool refused goes on by itself, and nothing of the home is left",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { dir, start } = yield* desk;
+        const session = { role: "builder", job: "finished" };
+        const other = { role: "planner", job: "finished" };
+        const first = yield* start();
+        expect(yield* first.prompt(session, "first")).toBe("ended");
+        expect(yield* first.prompt(other, "first")).toBe("ended");
+        const { name } = first.homeName(session);
+        yield* first.close;
+        // The tool, which will not delete a container.
+        const stuck = join(dir, "tool");
+        yield* Effect.promise(async () => {
+          await writeFile(stuck, `#!/bin/bash\n[ "$1" = delete ] && exit 1\nexec '${tool}' "$@"\n`);
+          await chmod(stuck, 0o755);
+        });
+        const old = yield* start({ tool: stuck });
+        const origin = old.originOf(session);
+        expect(yield* old.host.finish(origin)).toEqual({ _tag: "kept", why: "failed" });
+        expect(yield* old.host.kept).toHaveLength(2);
+        const listed = (what: string) =>
+          Effect.map(by(what, "list", "--format", "json"), ({ out }) => out.includes(name));
+        expect((yield* by("inspect", name)).ok).toBe(true);
+        expect(yield* listed("volume")).toBe(true);
+        expect(yield* listed("network")).toBe(true);
+        yield* old.close;
+        const now = yield* start();
+        // Its row is saved a moment after the container went.
+        yield* eventually(
+          "the end of the removal",
+          Effect.map(now.host.kept, (kept) => kept.length === 1),
+        );
+        expect(yield* now.host.kept).toEqual([now.originOf(other)]);
+        expect((yield* by("inspect", name)).ok).toBe(false);
+        expect(yield* listed("volume")).toBe(false);
+        expect(yield* listed("network")).toBe(false);
+        expect(yield* now.host.finish(origin)).toEqual({ _tag: "removed" });
+        expect(now.failures).toEqual([]);
+        expect((yield* by("inspect", now.homeName(other).name)).ok).toBe(true);
+      }),
+    ),
+  120_000,
+);
+
 const roles = ["planner", "builder", "reviewer"];
 const jobs = ["first job", "second job"];
 
