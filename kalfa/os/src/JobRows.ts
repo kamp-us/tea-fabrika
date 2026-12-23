@@ -28,7 +28,7 @@ const missing =
   "Some of this job's steps are missing from the project's record. Later steps are not shown.";
 /** Said of a job that is held for a process it was given. It names no process, since one of another room may be none of the reader's business. */
 const lacking =
-  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back.";
+  "This job waits: a process it was given has a program version that is not installed now. It goes on when that version is back, or stop it.";
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
