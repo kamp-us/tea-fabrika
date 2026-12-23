@@ -5,7 +5,6 @@ import {
   inspectScript,
   type Default,
   type Fault,
-  type ScriptFile,
 } from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
@@ -47,21 +46,18 @@ const undelivered = (lost: Lost) =>
     ...lost,
   });
 /**
- * The first line on a lent process, in this script or in any script it calls. Borrowed publications need their own delivery
+ * The first open line, in this script or in any script it calls. Borrowed publications need their own delivery
  * path. Never poll them as owned children or silently ignore an installed connection.
  */
-function findLent(paths: Plan["paths"], seen = new Set<Plan["paths"]>()): Lost | undefined {
+function findOpen(paths: Plan["paths"], seen = new Set<Plan["paths"]>()): Lost | undefined {
   // Two starts of one script share its lines.
   if (seen.has(paths)) return;
   seen.add(paths);
-  const { routes, slots } = paths;
-  const lent = (slot: number | undefined) => slot !== undefined && slot >= slots.length;
-  const own = routes.find(
-    (r) => lent(r.source) || lent(r.send?.slot) || lent(r.limit?.refill?.source),
-  );
-  if (own) return { range: own.range, related: [] };
+  const { open, slots } = paths;
+  const [own] = open;
+  if (own) return { range: own, related: [] };
   for (const slot of slots) {
-    const found = slot.paths && findLent(slot.paths, seen);
+    const found = slot.paths && findOpen(slot.paths, seen);
     if (found) return { ...found, related: [...found.related, slot.start.range] };
   }
 }
@@ -82,7 +78,6 @@ interface Plan extends Child {
   /** What the script asks for when a start leaves an argument out. */
   readonly defaults: readonly Default[];
   readonly choice: typeof Choice.Type;
-  readonly actors: ScriptFile["actors"];
   readonly source: string;
   readonly imports: ReadonlyMap<string, Child | Plan>;
   readonly bind: (children: readonly Child[], versions: Map<Program.Any, string>) => Plan;
@@ -94,7 +89,7 @@ interface Plan extends Child {
     room: string,
     args: unknown,
     borrowed: readonly Lent[],
-    /** The roles whose program an explicit `with` chose over the project's. */
+    /** The roles an explicit `with` chose. The launch only keeps them: nothing reads them. */
     chosen?: readonly string[],
   ) => Result.Result<Spec, Fault>;
 }
@@ -137,7 +132,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
   pack: Mount,
   path: string,
   name: string,
-  actors: ScriptFile["actors"] = new Map(),
 ): Effect.fn.Return<Plan, Failure, Tree> {
   const preparedTree = yield* Tree;
   const versions = new Map<Program.Any, string>();
@@ -178,7 +172,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       versions.set(choice.program, choice.version);
       programs.set(local, { ...choice, registration: key, room: inspection.room });
     }
-    const file = { source: reading.source, handle, name, programs, actors: new Map(actors) };
+    // Each job brings the programs of its roles, so a script loads with none.
+    const file = { source: reading.source, handle, name, programs, actors: new Map() };
     const contract = yield* Effect.fromResult(inspectScript(file));
     const children = contract.slots.map((slot) => programs.get(slot.start.program.text)!);
     const choice = {
@@ -232,7 +227,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (nested) yield* nested.fresh;
       }
     }).pipe(Effect.provideService(Tree, preparedTree));
-    const lentRoute = findLent(contract.paths);
+    const open = findOpen(contract.paths);
     // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
     // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
     let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
@@ -241,7 +236,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const roles = JSON.stringify([...bindings]);
       if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
       return Result.flatMap(last.paths, () =>
-        lentRoute ? undelivered(lentRoute) : checkGiven(contract, args),
+        open ? undelivered(open) : checkGiven(contract, args),
       );
     };
     const validate = Effect.fnUntraced(function* (
@@ -323,15 +318,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
-      const program = implementation(
-        registration,
-        contract,
-        children,
-        checkLaunch,
-        (program, at) =>
-          [...actors.values()].find((a) => a.registration === program && a.version === at)
-            ?.declaration,
-      );
+      const program = implementation(registration, contract, children, checkLaunch);
       catalogVersions.set(program, version);
       launches.set(program, {
         contract,
@@ -351,7 +338,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           worstCase: contract.worstCase,
           caps: contract.caps,
         },
-        actors: contract.actors,
         uses: contract.uses,
         defaults: contract.defaults,
         shape: shapeOf(contract, children),
@@ -382,5 +368,5 @@ const prepare = Effect.fn("os.script.prepare")(function* (
 /** Capture the trusted interpreter and its version before a caller selects a pack. */
 export const prepareWithInterpreter =
   ({ version, implementation }: Interpreter) =>
-  (pack: Mount, path: string, name: string, actors: ScriptFile["actors"] = new Map()) =>
-    prepare({ version, implementation }, pack, path, name, actors);
+  (pack: Mount, path: string, name: string) =>
+    prepare({ version, implementation }, pack, path, name);

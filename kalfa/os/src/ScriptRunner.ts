@@ -115,7 +115,7 @@ export const Launch = Schema.Struct({
     }),
   ),
   borrowed: BorrowedList,
-  /** The roles whose program the start line's `with` chose, also when it is the project's. Their operations were checked at the start. */
+  /** The roles an explicit `with` chose. Earlier launches have it, so they still open. Every role is resolved the same way now. */
   chosen: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 });
 /** A runner's wait for a provider to come back, and what is left of an earlier one. */
@@ -273,7 +273,7 @@ const checkedInput = (contract: Inspected) =>
       );
     }),
   );
-/** Who answers a role's defaults: the process that holds the role, and the program and version its script was checked with. */
+/** Who answers a role's defaults: the process that holds the role, and the program and version this launch chose. */
 type Answerer = Pick<Asked, "to" | "program" | "version">;
 interface Served {
   readonly use: OperationUse;
@@ -295,13 +295,12 @@ type Verdict =
       readonly cause: RefusedCause | "access";
     };
 
-/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. A nested script's caller chose its programs. */
+/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. Every program is the one the launch saved. */
 const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
   declarations: Declarations,
-  nested: boolean,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
@@ -314,7 +313,7 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation. Nobody chose it, so its calls go to the host's own service.
       if (!entry && "need" in use) return [];
-      const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
+      const asked = chosen(tx, entry, use);
       const { program, version } = "need" in asked ? {} : asked.requirement;
       if ("defaults" in use && program !== undefined && version !== undefined)
         asking.set(use.role, { program, version: ProgramVersion.make(version) });
@@ -356,7 +355,6 @@ const check = Effect.fnUntraced(function* (
 type Services = (
   launch: typeof Launch.Type,
   metadata: Program.Metadata,
-  nested: boolean,
   started: boolean,
 ) => Effect.Effect<Verdict, Failure | Refusal, ScriptHost | Process>;
 
@@ -618,11 +616,7 @@ const committed = (
         if (ended || shut(valid.failure)) return { blocked: "access " + id };
         return { id: local("news-over", turn) };
       }
-      const nested = yield* host.ledger.transaction((tx) => {
-        const { original } = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
-        return !!original && rootOf(tx, original) !== undefined;
-      });
-      const verdict = yield* services(taken, activation, nested, true);
+      const verdict = yield* services(taken, activation, true);
       if (verdict._tag === "refused" && verdict.cause === "access")
         return { blocked: "access " + verdict.role };
       if (verdict._tag !== "ready") return { id: local("news-service", turn) };
@@ -648,7 +642,6 @@ export function runner(
   contract: Inspected,
   steps: readonly Child[],
   validate: Validate,
-  declarations: Declarations = () => undefined,
 ) {
   const shape = shapeOf(contract, steps);
   /** Whether an answer from the ledger is one its argument takes. */
@@ -660,14 +653,13 @@ export function runner(
     return (answer: Schema.Json) => Result.isSuccess(decode(answer));
   };
   /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
-  const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started) {
+  const services: Services = Effect.fnUntraced(function* (launch, metadata, started) {
     const known = yield* KnownPrograms;
     return yield* check(
       launch,
       started ? contract.uses.filter((use) => !("once" in use)) : contract.uses,
       metadata,
-      (program, at) => declarations(program, at) ?? known(program, at),
-      nested,
+      known,
     );
   });
   const send = committed(contract, steps, validate, services);
@@ -794,7 +786,7 @@ export function runner(
             held = blocked?.held ?? [];
             return yield* without();
           });
-          const verdict = yield* services(launch, metadata, holder.root !== undefined, !!prior);
+          const verdict = yield* services(launch, metadata, !!prior);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
             // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.

@@ -49,6 +49,15 @@ export interface Route {
 }
 export const invalid = (at: Range, related: readonly Range[] = []) =>
   Result.fail(fault("contract", "The declaration does not cover this use.", at, { related }));
+/** A script has one declaration, whoever starts it. The fields of an event would come from the program of this job alone. */
+const borrowedWord = (word: Text, role: Text) =>
+  Result.fail(
+    fault(
+      "contract",
+      `"${word.text}" cannot be a word of this script, because what @${role.text} says with it is known only when a job starts. Send it to a step, and let the step say it.`,
+      word.range,
+    ),
+  );
 export const unsupported = (at: Range) =>
   Result.fail(fault("unsupported", "This script needs a feature the runner cannot execute.", at));
 export function unique(names: readonly Text[]) {
@@ -240,6 +249,8 @@ export function connections(
   slots: readonly Slot[],
   outputs: readonly Output[],
   roles: readonly Endpoint[],
+  /** The roles whose program is not known yet. */
+  unfilled: readonly string[],
   work: Purse,
 ) {
   return Result.gen(function* () {
@@ -268,39 +279,57 @@ export function connections(
       return JSON.stringify(names.sort(([a], [b]) => (a < b ? -1 : 1)));
     };
     const routes: Route[] = [];
+    // The place in the file of each line that names a role with no program yet.
+    const open = new Map<number, Range>();
+    // Roles with no program yet come after every endpoint, each with a number of its own.
+    const names = [...endpoints.map(({ alias }) => alias?.text), ...unfilled];
+    const placeOf = ({ actor }: { readonly actor: Text }) => names.indexOf(actor.text);
+    const waits = (end: { readonly actor: Text }) => placeOf(end) >= endpoints.length;
 
     for (const [line, { from, to, cap, range }] of reading.nodes.filter(isEdge).entries()) {
       spend(work, 1 + 2 * endpoints.length);
-      const source = endpoints.findIndex((s) => s.alias?.text === from.actor.text);
+      const source = placeOf(from);
+      if (source < 0) return yield* invalid(from.actor.range);
       const origin = endpoints[source];
-      if (!origin) return yield* invalid(from.actor.range);
       const event = from.event.text;
-      const schema = event === "ended" ? ended : get(origin.declaration.events, event);
+      const schema = event === "ended" ? ended : get(origin?.declaration.events, event);
       const variants = schema && routesFor(schema, work);
-      if (!schema || !variants) return yield* invalid(from.event.range);
+      if (origin && !(schema && variants)) return yield* invalid(from.event.range);
+      if ([from, to, cap?.refill, cap?.otherwise].some((e) => e && "actor" in e && waits(e)))
+        open.set(line, range);
       let limit: Limit | undefined;
       if (cap) {
         const count = Number(cap.count.text);
         const per = cap.refill;
         if (per) {
-          const slot = endpoints.findIndex((s) => s.alias?.text === per.actor.text);
+          const slot = placeOf(per);
           if (slot < 0) return yield* invalid(per.actor.range);
-          const field = get(endpoints[slot]!.declaration.events, per.event.text);
-          if (!field) return yield* invalid(per.event.range);
+          const field = get(endpoints[slot]?.declaration.events, per.event.text);
+          if (!field && (!waits(per) || per.event.text === "ended"))
+            return yield* invalid(per.event.range);
           limit = {
             count,
             remaining: count,
             refill: {
               source: slot,
               event: per.event.text,
-              final: Schema.resolveAnnotations(field)?.final === true,
+              final: !!field && Schema.resolveAnnotations(field)?.final === true,
             },
           };
         } else limit = { count, remaining: count };
       }
-      for (const target of cap ? [to, cap.otherwise] : [to]) {
+      const targets = cap ? [to, cap.otherwise] : [to];
+      if (!schema || !variants) {
+        // The role's program says whether it has the event and what it carries. Until then only the other ends are checked.
+        for (const target of targets) {
+          if ("event" in target) return yield* borrowedWord(target.event, from.actor);
+          if (!waits(target)) yield* destination(endpoints, target.actor, target.input, work);
+        }
+        continue;
+      }
+      for (const target of targets) {
         const send =
-          "actor" in target
+          "actor" in target && !waits(target)
             ? yield* destination(endpoints, target.actor, target.input, work)
             : undefined;
         const name = "event" in target ? target.event : undefined;
@@ -322,13 +351,13 @@ export function connections(
         const earlier = conflict(routes, branch, work);
         if (earlier) return yield* invalid(target.range, [earlier.target.range]);
         if (Target.guards.question(target)) {
-          if (target.map || !send) return yield* invalid(target.range);
+          if (target.map || !(send || waits(target))) return yield* invalid(target.range);
           if (
-            source === send.slot &&
+            source === placeOf(target) &&
             (event === "ended" || Schema.resolveAnnotations(schema)?.final === true)
           )
             return yield* invalid(target.range, [from.range]);
-          routes.push({ ...branch, answer: send, mapping: new Map() });
+          routes.push({ ...branch, mapping: new Map(), ...(send ? { answer: send } : {}) });
           continue;
         }
         const fields = send && inputFields(send.schema);
@@ -394,6 +423,12 @@ export function connections(
       const contract = combine(variants.map((fields) => Schema.Struct(Object.fromEntries(fields))));
       emitted.set(name, final ? contract.annotate({ final: true }) : contract);
     }
-    return { inputs, routes, events: Object.fromEntries(emitted) };
+    // An open line says its own events above, and has no way to run or be followed until its role has a program.
+    return {
+      inputs,
+      routes: routes.filter(({ line }) => !open.has(line)),
+      open: [...open.values()],
+      events: Object.fromEntries(emitted),
+    };
   });
 }

@@ -34,6 +34,8 @@ interface Script {
   readonly roles: readonly (Selection & { readonly alias: Text })[];
   readonly inputs: ReadonlyMap<string, Send>;
   readonly routes: readonly Route[];
+  /** Where each line stands that names a role with no program yet. No route stands for it. */
+  readonly open: readonly Range[];
 }
 type Path = readonly number[];
 interface Question {
@@ -1360,8 +1362,17 @@ function proved(work: Work, flows: readonly Flow[], triggers: readonly Trigger[]
 export const checkPaths = (paths: Paths, options: Options = {}) =>
   checkWithin(paths, options, { ...paths.rest });
 
+/** Whether this script, or one it calls, has a line whose role has no program yet. */
+const hasOpen = once(
+  (paths: Paths): boolean =>
+    paths.open.length > 0 || paths.slots.some((slot) => !!slot.paths && hasOpen(slot.paths)),
+);
+
 /** The same, drawing on the work it is given. */
-export function checkWithin(paths: Paths, options: Options, work: Work) {
+export function checkWithin(paths: Paths, options: Options, work: Work): ReturnType<typeof check> {
+  // An open line can close a loop, stop one, or bring a fix to its result. What the other lines do alone would be a guess.
+  if (hasOpen(paths))
+    return Result.succeed({ worstCase: { _tag: "unknown" }, outcomes: new Map(), caps: [] });
   return within(
     work,
     () => check(paths, options, work),

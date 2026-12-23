@@ -65,6 +65,10 @@ It catches up on matching events saved from the moment the project saves the lin
 an explicit request. A removed edge never returns.
 _Avoid_: pipe, wire, rule, handler
 
+**Open line**:
+A **line** of a **script** that names a **role** whose **program** is not known until a job starts.
+_Avoid_: unbound edge, dangling route
+
 **Cap**:
 How many times an edge may fire, written `max 3`, which counts for the whole flow. Every automatic loop has one.
 A used-up cap stays used up, even after an answer. Only `per` refills it. `per @reviewer: changes` names the

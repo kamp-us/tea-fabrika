@@ -298,8 +298,18 @@ watch_request --request 42 as normal
   a nested script already chose keeps its choice.
 - A `use @changes` that the project names no program for stays open: a caller's `with`, or one further out, supplies it. It
   refuses only when nobody does. A start file's `with` follows the same rule: it chooses the program, and the
-  operations the script needs are checked. A start line with no `with` takes the project's `@changes`, exactly the
-  program and version the script was checked with.
+  operations the script needs are checked. A start line with no `with` takes the project's `@changes`, whichever
+  program holds that name when the line is read. The job saves the programs its own start chose and uses only those, so
+  two jobs of one script can have different ones.
+- A script loads before any job has named a program for its roles. A line that names such a role is an
+  [open line](../../../kalfa/fabsh/GLOSSARY.md#language): what it says of the script's own steps is checked at load, and
+  the rest is not. While a script has an open line, or calls one that has, its start is refused.
+- What a role says cannot be the script's own word, because its fields are known only when a job starts. The script does
+  not load with `@changes: synced -> synced`, nor with that word after `then`. Send it to a step, and let the step say it.
+  `@changes: ended -> alone` is fine: every program ends the same way.
+- After an update of Kalfa, a job keeps its record and waits when its own script, a step of it or a helper it still needs
+  has another version. Its line says which, and the earlier Kalfa goes on with it. The time a job may wait for a helper
+  does not run out meanwhile.
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
@@ -383,10 +393,11 @@ one value for both passes it.
   reviewMaxAge, so --reviewMaxAge cannot ask it. Supply --reviewMaxAge.` A line that gives the value is not refused
   for this. When a called script left the argument out, the line names that step instead: `so --reviewMaxAge of land cannot
   ask it.`
-- If the project has accepted no answer, or none for the version the script was checked with, the job ends with
-  `DefaultRefused` before any step starts. It never fills in a value of its own. The log says to supply the argument.
-- If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its script was
-  checked with. It does not wait for that version to come back.
+- If the project has accepted no answer, or none for the version that runs, the start line is refused as above. A job
+  whose answer is gone when it asks ends with `DefaultRefused` before any step starts. It never fills in a value of its
+  own. The log says to supply the argument.
+- If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its own start
+  saved. It does not wait for that version to come back.
 - `help --program land` says whom an omitted argument asks. `help --process @land` shows it as pending until the job's
   first step starts, then the value and one of four sources: start flag, project environment, project file or declared
   default. It names no file, line, activation or person.

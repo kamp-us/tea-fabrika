@@ -4,6 +4,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { savedOf } from "./Connections.ts";
 import { declaration as Launch } from "./InterpreterBuild.ts";
 import { failed } from "./OpenFailed.ts";
 import { Input } from "./programs/Flow.ts";
@@ -68,6 +69,8 @@ export function installation(
   const byName = new Map<string, Entry[]>();
   const builds = new Map<object, typeof Build.Type>();
   const waiting = new Set<typeof Process.Id.Type>();
+  /** Which process a job in `waiting` still needs, when that is all that is missing. */
+  const waitsFor = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
   const where = deployment === undefined ? {} : { deployment };
   const candidates = (name: string, version?: string) => byName.get(key(name, version)) ?? [];
   for (const item of entries) {
@@ -134,6 +137,21 @@ export function installation(
   const executable = (start: Start, options?: { readonly waiting: true }) =>
     !options?.waiting && waiting.has(start.id) ? undefined : resolve(start);
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
+  /** The processes a script's runner still needs for the roles its start gave it. A job that has begun asked for its defaults already. */
+  const needed = Effect.fnUntraced(function* (ledger: Ledger["Service"], start: Start) {
+    const program = resolve(start);
+    const uses = (program && scriptStart(program)?.contract.uses) ?? [];
+    const open = uses.filter((use) => use.choice._tag === "outstanding");
+    if (!program || open.length === 0) return [];
+    const once = open.some((use) => "once" in use);
+    const saved =
+      once && (yield* ledger.transaction((tx) => ({ is: savedOf(tx, start, program) })));
+    const begun = saved && Option.getOrUndefined(yield* saved.is) !== undefined;
+    const roles = new Set(open.filter((use) => !(begun && "once" in use)).map((use) => use.role));
+    return (readChoice(start)?.borrowed ?? []).flatMap((entry) =>
+      entry._tag === "process" && roles.has(entry.role) ? [entry.to.name] : [],
+    );
+  });
   const inspect = Effect.fnUntraced(
     function* (ledger: Ledger["Service"], held: ReadonlySet<typeof Process.Id.Type> = new Set()) {
       const histories = yield* ProcessLedger.registrationsOn(ledger);
@@ -143,11 +161,13 @@ export function installation(
       const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
+      const holders = new Map<typeof Process.Name.Type, typeof Process.Id.Type>();
       for (const { holder: start, life, selections } of histories) {
         for (const { fact } of selections.values()) changed.add(fact.process);
         if (!start || life.stopping || foreign?.has(start.id)) continue;
         const { process, id, program, version, parent } = start;
         owners.set(id, start);
+        holders.set(process, id);
         const owner = parent?.id && owners.get(parent.id);
         if (
           (start.role === "flow" || start.role === "root") &&
@@ -296,6 +316,32 @@ export function installation(
           if (!match || !complete(match)) return yield* Effect.die("invalid saved program choice");
         }
       }
+      // Nothing brings a held process back in this kalfa, so a job that still needs one waits as it does: nothing of it runs, and no deadline
+      // of its own ends it.
+      const helpers = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+      const needing = yield* Effect.forEach(
+        blocked.size ? [...owners.values()].filter(({ id }) => !blocked.has(id)) : [],
+        (start) => Effect.map(needed(ledger, start), (names) => ({ start, names })),
+      );
+      for (let more = true; more;) {
+        more = false;
+        for (const { start, names } of needing) {
+          if (blocked.has(start.id)) continue;
+          const helper = names.find((name) => blocked.has(holders.get(name)!));
+          if (helper === undefined) continue;
+          more = true;
+          let top = start;
+          for (let up: Start | undefined = start; up && readChoice(up);) {
+            top = up;
+            up = up.parent?.id && owners.get(up.parent.id);
+          }
+          blocked.add(top.id);
+          helpers.set(top.id, helper);
+          // A start is always saved after the one above it.
+          for (const { id, parent } of owners.values())
+            if (parent?.id && blocked.has(parent.id)) blocked.add(id);
+        }
+      }
       const report =
         missing.length === 0
           ? Availability.cases.ready.make({ required })
@@ -303,7 +349,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked, changed };
+      return { report, blocked, changed, helpers };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -352,8 +398,9 @@ export function installation(
     held?: ReadonlySet<typeof Process.Id.Type>,
   ) {
     yield* announce(ledger);
-    const { report, blocked, changed } = yield* inspect(ledger, held);
+    const { report, blocked, changed, helpers } = yield* inspect(ledger, held);
     for (const id of blocked) waiting.add(id);
+    for (const [id, name] of helpers) waitsFor.set(id, name);
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });
@@ -365,6 +412,7 @@ export function installation(
     resolveChild,
     build,
     waiting,
+    waitsFor,
     accepts,
     select,
     candidates,
