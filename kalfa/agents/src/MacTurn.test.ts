@@ -282,6 +282,59 @@ for (const [name, lose] of Object.entries(lost))
     runs,
   );
 
+/** Issues a prompt, lets something happen, and only then sends it to its agent. */
+const between = Effect.fnUntraced(function* (
+  f: Effect.Success<ReturnType<typeof fixture>>,
+  happens: Effect.Effect<unknown>,
+) {
+  const data = yield* f.host.issue(f.origin, f.prompt);
+  f.origins.set(data.reference, f.origin);
+  yield* happens;
+  yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
+  return data.reference;
+});
+// Plant: drop a prompt nobody may send without a word.
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "A24 a prompt that nobody may send by the time it is delivered is refused, and its end is saved: " +
+      name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const reference = yield* between(f, lose(f as World));
+        yield* looks;
+        expect(yield* f.host.outcome(reference)).toEqual({ how: "refused" });
+        expect(f.replies.map((r) => r.outcome)).toEqual(["refused"]);
+        expect(f.refusals).toEqual(["access"]);
+        expect(f.p.started).toEqual([]);
+        expect(f.paid.asks).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+// Plant: refuse for good what a later look can pass.
+it.effect.prop(
+  "A24 a prompt delivered while its worker is not ready waits, and runs once the worker is",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const { uid } = f.job.disk;
+      const reference = yield* between(
+        f,
+        Effect.sync(() => Object.assign(f.job.disk, { uid: () => 0 })),
+      );
+      yield* looks;
+      expect(yield* f.host.outcome(reference)).toBeUndefined();
+      expect(f.replies).toEqual([]);
+      expect(f.refusals).toEqual(["separation"]);
+      Object.assign(f.job.disk, { uid });
+      yield* looks;
+      expect(yield* f.host.outcome(reference)).toMatchObject({ how: "ended" });
+      expect(f.refusals).toEqual(["separation"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 for (const [name, lose] of Object.entries(lost))
   it.effect.prop(
     "C5 the last message needs the access its turn had: " + name,
