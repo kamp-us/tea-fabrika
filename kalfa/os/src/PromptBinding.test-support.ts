@@ -7,6 +7,7 @@ import {
   type Array,
   Context,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -27,12 +28,15 @@ import { Script, SendDoor, Tree } from "./index.ts";
 import { ownAnswer } from "./NeedParts.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
 import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import type { Rooming } from "./RoomTurn.ts";
-import { id, read } from "./Send.test-support.ts";
+import { aliasOf } from "./ScriptDecision.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
 import { commands, type ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
 import { LineClaim } from "./Start.ts";
@@ -82,10 +86,6 @@ export interface More {
   readonly steps: Readonly<Record<string, unknown>>;
   /** Services, by the kind `serve` starts them as. */
   readonly services: Readonly<Record<string, Kind>>;
-  /** The kind the project names for each role. */
-  readonly roles: Readonly<Record<string, string>>;
-  /** The room that those kinds run in, when it is not the public one. */
-  readonly roleRoom?: string;
   /** What stands between the jobs and their host, for a law that stops the host at a point. */
   readonly scriptHost?: (scripts: Rooming) => Rooming;
   /** The same for what the registry says of a process. */
@@ -95,8 +95,7 @@ export interface More {
 
 /**
  * A room host with a script, its native step, a service that serves the step and one that does not. With `named`, a second
- * script of that source with a step named `pull`, whose project names the serving service for the roles. `called` has the
- * scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
+ * script of that source with a step named `pull`. `called` has the scripts it calls. With `switches`, its ledger is one the project's runner may switch a service on, as a project's host has one.
  * Without `supplies`, the project's own service is another version of what the steps need, so it cannot answer them. With `bound`, a step's
  * call goes to the process its script borrowed, or else to the project's own service. `bound` gets the id of that process, or `project`.
  * `push` and `pull` call once for each `go`. With `served` false, no service here serves what the steps need: each has another version of it.
@@ -106,10 +105,11 @@ export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   named?: {
     readonly source: string;
-    readonly roles: readonly string[];
     readonly called?: Readonly<Record<string, string>>;
     /** `pull` takes an age, the serving service answers one too, as `/etc/config` would, and so does a third kind, `urgent`. */
     readonly ages?: boolean;
+    /** The steps need updates that go on, or take `--every`, the oldest answer they accept. A service then takes `shortest`. */
+    readonly wants?: "updates" | "freshness";
   },
   {
     role = draw.order ? "changes" : "own",
@@ -135,15 +135,34 @@ export const lab = Effect.fnUntraced(function* (
   } = {},
 ) {
   const ages = named?.ages ?? false;
+  const fresh = named?.wants === "freshness";
+  /** What a service offers, and what a step needs of it. The types are those of the plain operation. */
+  const offered = {
+    ...watch,
+    ...(!served && { version: "2" }),
+    ...(named?.wants === "updates" && { events: { moved: Schema.Struct({}) } }),
+    ...(fresh && { minimum: { argument: "shortest" } }),
+  } as typeof watch;
+  // A project answers a step only with the very contract that step lists, so a plain need is that one and no copy.
+  const needed = (
+    fresh
+      ? { ...watch, age: { _tag: "argument", name: "every" } }
+      : named?.wants === "updates"
+        ? { ...watch, events: { moved: Schema.Struct({}) } }
+        : watch
+  ) as typeof watch;
   // A step for each script, so the two plans share no program.
   const step = (name: string, aged = false, role: string = watch.role) => {
     // The project's own service is looked up by this very contract, so a step without a role of its own keeps it.
-    const contract = role === watch.role ? watch : { ...watch, role: role as typeof watch.role };
+    const contract = role === watch.role ? needed : { ...needed, role: role as typeof watch.role };
     const declaration = Program.make(name, {
       ...blank,
       ...(aged
         ? { args: { age: Schema.Duration } }
-        : { needs: [{ service: Watch, contract }] as const }),
+        : {
+            args: fresh ? { every: Schema.optionalKey(Schema.Duration) } : {},
+            needs: [{ service: Watch, contract }] as const,
+          }),
     });
     const go = Effect.gen(function* () {
       if (bound && !aged) yield* (yield* Watch).call(1);
@@ -168,6 +187,7 @@ export const lab = Effect.fnUntraced(function* (
   ) => {
     const declaration = Program.make(name, {
       ...blank,
+      args: fresh ? { shortest: Schema.optionalKey(Schema.Duration) } : {},
       events: { told: Schema.Struct({}) },
       provides,
     });
@@ -179,30 +199,29 @@ export const lab = Effect.fnUntraced(function* (
       }),
     };
   };
-  const offer = served ? watch : { ...watch, version: "2" };
   const builds = {
-    listener: { ...service("listener", ages ? [offer, maxAge] : [offer]), version: version(7) },
+    listener: { ...service("listener", ages ? [offered, maxAge] : [offered]), version: version(7) },
     // A later build of the listener.
-    newer: { ...service("listener", ages ? [offer, maxAge] : [offer]), version: version(9) },
+    newer: { ...service("listener", ages ? [offered, maxAge] : [offered]), version: version(9) },
     other: { ...service("other", []), version: version(8) },
     urgent: { ...service("urgent", [maxAge]), version: version(9) },
+    // Another program that serves the same, and three that offer the operation in another shape.
+    rival: { ...service("rival", ages ? [offered, maxAge] : [offered]), version: version(11) },
+    input: { ...service("input", [{ ...offered, input: Schema.String }]), version: version(12) },
+    answer: { ...service("answer", [{ ...offered, answer: Schema.String }]), version: version(13) },
+    events: { ...service("events", [{ ...offered, events: {} }]), version: version(14) },
     // It dies of an input and starts again an hour later.
-    frail: { ...service("frail", [offer], Effect.die("frail"), [3_600_000]), version: version(10) },
+    frail: {
+      ...service("frail", [offered], Effect.die("frail"), [3_600_000]),
+      version: version(10),
+    },
   };
   const kinds: Readonly<Record<string, Kind>> = { ...builds, ...more?.services };
-  const listening = (named?.roles ?? []).map((role) => [role, "listener"] as const);
-  const actors: NonNullable<Parameters<typeof Script.prepare>[3]> = new Map(
-    [...listening, ...Object.entries(more?.roles ?? {})].map(([role, kind]) => {
-      const { declaration, program, version } = kinds[kind]!;
-      const { name: registration } = Program.binding(program);
-      return [role, { declaration, registration, version, room: more?.roleRoom ?? "public" }];
-    }),
-  );
   const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
   for (const name of ["task", ...(named ? ["named"] : []), ...(more ? ["catalog"] : [])])
     plans.set(
       name,
-      yield* Script.prepare(pack, root, name, actors).pipe(Effect.provideService(Tree, tree)),
+      yield* Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree)),
     );
   /** What the prompt reads of a script. Those of `more` are imported by one plan. */
   const declared = (name: string) =>
@@ -276,7 +295,7 @@ export const lab = Effect.fnUntraced(function* (
       ),
   };
   const own = Context.make(Watch, {
-    contract: supplies ? watch : { ...watch, version: "0" as "1" },
+    contract: supplies ? needed : { ...needed, version: "0" as "1" },
     call: (n) => Effect.sync(() => (bound?.push("project"), n)),
   });
   const shapes = new Map(
@@ -297,7 +316,7 @@ export const lab = Effect.fnUntraced(function* (
           Object.values(kinds).find(
             (kind) => Program.binding(kind.program).name === program && kind.version === at,
           )?.declaration,
-        needs: [{ service: Watch, contract: watch }],
+        needs: [{ service: Watch, contract: needed }],
         services: base,
         end: ProcessLedger.endFlow,
       });
@@ -342,7 +361,7 @@ export const lab = Effect.fnUntraced(function* (
       executable: Object.assign(
         (...of: Parameters<typeof rooms.executable>) =>
           held.room ? undefined : rooms.executable(...of),
-        { given: rooms.executable.given },
+        { given: rooms.executable.given, lacksHelper: rooms.executable.lacksHelper },
       ),
     });
     const some = programs.filter((program) => Program.binding(program).name !== root + "/push");
@@ -389,6 +408,8 @@ export const lab = Effect.fnUntraced(function* (
     room = "public",
     parent = top,
     request = name + count++,
+    /** How often it checks at most, in seconds. */
+    shortest?: number,
   ) {
     const { program, declaration, version } = kinds[kind]!;
     const child = {
@@ -398,10 +419,13 @@ export const lab = Effect.fnUntraced(function* (
       room,
       role: "root" as const,
     };
+    // Only a service that takes an interval has arguments.
+    const args = shortest === undefined ? undefined : { shortest: Duration.seconds(shortest) };
+    const timed = (args ? { ...child, args } : child) as typeof child;
     const caller = { name: "root", pid: Process.Pid.make("root") };
     const answer = started(
       yield* live.registry
-        .start(child, { root: parent, caller, id: request })
+        .start(timed, { root: parent, caller, id: request })
         .pipe(Effect.provideService(LineClaim, ProcessLedger.streamOf(child.name))),
     );
     const to = { name: child.name, id: answer.id!, room, computer: f.computer };
@@ -430,11 +454,15 @@ export const lab = Effect.fnUntraced(function* (
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   /** The commands of somebody else, or of a person and an agent together, on the host that is open now. */
-  const as = Effect.fnUntraced(function* (chain: Array.NonEmptyReadonlyArray<Sender>) {
+  const as = Effect.fnUntraced(function* (
+    chain: Array.NonEmptyReadonlyArray<Sender>,
+    /** What this person's commands read, for a law that changes a saved row. */
+    alter: Parameters<typeof wrap>[1] = (tx) => tx,
+  ) {
     const { runner } = yield* stamped(raw, chain);
     const { sendDoor, tree } = yield* f.bind(chain, ledger);
     const { rooms } = live;
-    const p = commands(runner, place, chain, rooms.programs, top, raw, rooms);
+    const p = commands(wrap(runner, alter), place, chain, rooms.programs, top, raw, rooms);
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
     return {
@@ -448,6 +476,17 @@ export const lab = Effect.fnUntraced(function* (
           Effect.flatMap(tree.open(path), ({ read }) =>
             Effect.map(p.inspect({ read }), ({ jobs }) => jobs),
           ),
+        ),
+      /** What a room says of its jobs, as this person reads it there. */
+      rows: (path = "/public") =>
+        run(
+          Effect.flatMap(tree.open(path), ({ read }) => {
+            const follow = Program.DeliveryId.make("rows" + count++);
+            const origin = { _tag: "project", project: f.project, root: top } as const;
+            const stored = memoryContent();
+            const posts = projectPosts(runner, f.computer, origin, chain, stored, {}, rooms);
+            return Effect.map(posts.client.followJobs({ read, follow }), ({ rows }) => rows);
+          }),
         ),
     };
   });
@@ -561,7 +600,7 @@ export const lab = Effect.fnUntraced(function* (
     live.registry.terminateChild(name, {
       root: top,
       caller: { name: "root", pid: Process.Pid.make("root") },
-      id: "stop-" + name,
+      id: "stop-" + name + count++,
     });
   const control = yield* controls(place, [f.host], {
     verify: () => Result.fail("denied"),
@@ -569,12 +608,14 @@ export const lab = Effect.fnUntraced(function* (
   });
   mayStop = control.mayStop;
   const saving = (yield* stamped(raw, [f.host])).runner;
-  /** End a service as its owner does, with a saved stop or kill that the host reads. */
+  /** End a service or a job as its owner does, with a saved stop or kill that the host reads. */
   const act = (
     { name, id, computer, room }: Binding["to"],
     action: Parameters<typeof ending>[1],
   ) => {
-    const ask = ending({ name, id, computer, room }, action, action + count++);
+    const asked = ending({ name, id, computer, room }, action, action + count++);
+    // A person names a job of the room by the name they gave it.
+    const ask = { ...asked, name: Process.Name.make(aliasOf(name)) };
     return control.forRunner(saving, top)(typed(ask), "prompt", ask);
   };
   /** End a job of the room, as its flow does. */
@@ -589,7 +630,7 @@ export const lab = Effect.fnUntraced(function* (
   /** Wait for an entry of a stream, the first one or one that `is` it. */
   const appended = Effect.fnUntraced(function* (
     stream: string,
-    is: (row: { readonly body: Schema.Json }) => boolean = () => true,
+    is: (row: { readonly type: string; readonly body: Schema.Json }) => boolean = () => true,
   ) {
     for (;;) {
       const after = yield* ledger.transaction((tx) => tx.head(stream).revision);

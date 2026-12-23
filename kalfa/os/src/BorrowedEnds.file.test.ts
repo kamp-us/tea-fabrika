@@ -18,7 +18,6 @@ it.effect(
       const made = programs();
       const own = {
         scripts,
-        roles: { provider: "provider", x: "provider", y: "provider" },
         programs: {
           "tickets/relay": made.says("relay", "pass", "passed"),
           "tickets/sync_log": made.steps.sync_log,

@@ -332,7 +332,7 @@ it("C8 a person cancels a build with the host up or down, and an id that is unkn
   };
   await refused("build:one", unknown("build:one"));
   expect(await refusal(home, "project serve builds twice")).toBe(
-    "Use: kalfa project serve builds, kalfa project serve queue, or kalfa project cancel build BUILD",
+    "Use: kalfa project serve builds, kalfa project serve queue, kalfa project serve agents, or kalfa project cancel build BUILD",
   );
 
   // Without a container tool a build stays open.

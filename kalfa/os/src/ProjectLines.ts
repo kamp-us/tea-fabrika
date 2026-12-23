@@ -1,4 +1,5 @@
 /** The words a person types and the lines they read about the project computer. They change here alone. */
+import type { Unloaded } from "./StartFile.ts";
 
 /** The word of the commands that set up and open the project computer. */
 export const computer = "project";
@@ -19,6 +20,7 @@ const absent = {
   version: "this kalfa has another version of it",
   part: "this kalfa has another version of a program it runs",
   gone: "this kalfa does not have its program",
+  unread: "this kalfa cannot read its saved state",
 } as const;
 export type Absent = keyof typeof absent;
 const again = ', or give the line a new name after "as"';
@@ -30,6 +32,35 @@ export const down = (name: string, why: Absent, inFile = true) =>
 /** A program that a line uses has ended or changed. */
 export const lost =
   'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".';
+/** A start line names a script. */
+export const atPrompt = (program: string) => {
+  const cut = program.lastIndexOf("/");
+  const name = program.slice(cut + 1);
+  return `${name} is a script. This kalfa starts scripts only at a prompt. Open a room, type "from ${program.slice(0, cut)} use ${name}", then ${name}.`;
+};
+const mend = "Correct the script, then build this kalfa again.";
+const later = "This kalfa cannot start such a script. It needs a later kalfa.";
+/** Why a program of a pack did not load, and what would load it. */
+export const unloaded = (why: Unloaded): string => {
+  switch (why._tag) {
+    case "role":
+      return `It names a role with "use @${why.role}". ${later}`;
+    case "borrows":
+      return `Its step needs "${why.operation}" from another process. ${later}`;
+    case "fault":
+      return `Line ${why.line}: ${why.problem} ${mend}`;
+    case "text":
+      return `It is not UTF-8 text. ${mend}`;
+    case "calls":
+      return `It uses ${why.program}, which did not load. It loads once ${why.program} does.`;
+    case "circle":
+      return `It uses ${why.program}, which uses it too. ${mend}`;
+    case "missing":
+      return `It uses ${why.program}, which its pack does not have. ${mend}`;
+    case "code":
+      return "Its code could not be loaded. Install this kalfa again.";
+  }
+};
 
 const say = (words: readonly string[]) =>
   words.length > 1 ? `${words.slice(0, -1).join(", ")}, or ${words.at(-1)}` : words.join("");

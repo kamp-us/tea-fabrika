@@ -19,9 +19,10 @@ import { buildsOf, values } from "./Builds.test-support.ts";
 import { world as changeWorld } from "./ChangeReads.test-support.ts";
 import { ReviewHost } from "./LocalHosts.ts";
 import { repository } from "./Merges.test-support.ts";
-import { agentOf } from "./ReviewRows.test-support.ts";
+import { agentOf, basis } from "./ReviewRows.test-support.ts";
 import type { Asked, Said } from "./ReviewRows.ts";
 import { type Reviewers, reviewing } from "./Reviews.ts";
+import type { Role } from "./RoleBriefs.ts";
 import { plan, project, request } from "./Tracker.test-support.ts";
 
 const BRANCH = "work/1";
@@ -150,7 +151,9 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
       Object.values(agents).map((agent) => [agent.name, agent]),
     ),
     /** The version of the reviewer's brief. */
-    brief: null as string | null,
+    brief: basis.brief,
+    /** The role whose brief this build cannot use. */
+    noBrief: undefined as Role | undefined,
     large: false,
     /** What the next turns say, or nothing yet. */
     says: (() => ({ _tag: "approved" })) as (commit: CommitId) => Said | undefined,
@@ -188,9 +191,11 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         "find",
         Effect.suspend(() => {
           const agent = script.names.get(by.name);
-          return agent
-            ? Effect.succeed({ agent, brief: script.brief, origin: {} as never })
-            : Effect.fail({ _tag: "NoReviewer" } as const);
+          const { noBrief: role, brief } = script;
+          type No = Effect.Error<ReturnType<Reviewers["find"]>>;
+          if (!agent) return Effect.fail<No>({ _tag: "NoReviewer" });
+          if (role) return Effect.fail<No>({ _tag: "NoRoleBrief", role });
+          return Effect.succeed({ agent, brief, told: "", origin: {} as never });
         }),
       ),
     issue: (_request, _origin, { basis }) =>

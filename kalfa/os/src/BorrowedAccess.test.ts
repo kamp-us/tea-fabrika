@@ -30,7 +30,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, {}, [], { provider: "showing" });
+      const f = yield* world(draw, {});
       const ends = yield* f.tracker(yield* f.serve("board", "showing"));
       yield* f.tell(ends.provider, "synced", 1);
       yield* f.still;
@@ -152,7 +152,6 @@ const behind = (f: World, to: To) =>
       );
     }),
   );
-const clocks = { provider: "provider", clock: "ticker" };
 const timed = `from ./tickets use sync_log
 use @clock
 sync_log as log
@@ -164,7 +163,7 @@ it.effect.prop(
   { ...draws, turn: Arbitrary.schema(Schema.Literals([0, 1, 2, 3, 4])) },
   ({ turn, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { timed }, [], clocks);
+      const f = yield* world(draw, { timed });
       const { path, room } = yield* roomFor(f, "in" + draw.id, f.me, f.them);
       const board = yield* f.serve("board", "ticker");
       const job = yield* f.start("timed with { clock: @board } as job", { board }, { path });
@@ -210,20 +209,15 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        {
-          both: `from ./tickets use sync_log, ticker
+      const f = yield* world(draw, {
+        both: `from ./tickets use sync_log, ticker
 use @clock
 inputs later own.later
 ticker as own
 sync_log as log
 @own: synced -> @log.confirm
 @clock: synced -> @log.record_failure`,
-        },
-        [],
-        clocks,
-      );
+      });
       const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
       const there = yield* roomFor(f, "there" + draw.id, f.them);
       const board = yield* f.serve("board", "ticker", there.room);
@@ -379,7 +373,6 @@ mine as i${line ? "\n@i: alone -> alone" : ""}`,
               ),
             },
             [],
-            undefined,
             end === "version",
           );
           const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
@@ -589,7 +582,7 @@ for (const back of [true, false])
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* world(draw, {}, [], undefined, true);
+        const f = yield* world(draw, {}, [], true);
         const board = yield* provider(f);
         const ends = yield* f.tracker(board);
         const since = yield* f.typed;

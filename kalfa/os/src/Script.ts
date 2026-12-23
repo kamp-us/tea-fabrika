@@ -5,7 +5,6 @@ import {
   inspectScript,
   type Default,
   type Fault,
-  type ScriptFile,
 } from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
@@ -57,7 +56,6 @@ interface Plan extends Child {
   /** What the script asks for when a start leaves an argument out. */
   readonly defaults: readonly Default[];
   readonly choice: typeof Choice.Type;
-  readonly actors: ScriptFile["actors"];
   readonly source: string;
   readonly imports: ReadonlyMap<string, Child | Plan>;
   readonly bind: (children: readonly Child[], versions: Map<Program.Any, string>) => Plan;
@@ -69,7 +67,7 @@ interface Plan extends Child {
     room: string,
     args: unknown,
     borrowed: readonly Lent[],
-    /** The roles whose program an explicit `with` chose over the project's. */
+    /** The roles an explicit `with` chose. The launch only keeps them: nothing reads them. */
     chosen?: readonly string[],
     judged?: boolean,
   ) => Result.Result<Spec, Fault>;
@@ -119,7 +117,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
   pack: Mount,
   path: string,
   name: string,
-  actors: ScriptFile["actors"] = new Map(),
 ): Effect.fn.Return<Plan, Failure, Tree> {
   const preparedTree = yield* Tree;
   const versions = new Map<Program.Any, string>();
@@ -160,7 +157,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       versions.set(choice.program, choice.version);
       programs.set(local, { ...choice, registration: key, room: inspection.room });
     }
-    const file = { source: reading.source, handle, name, programs, actors: new Map(actors) };
+    // Each job brings the programs of its roles, so a script loads with none.
+    const file = { source: reading.source, handle, name, programs, actors: new Map() };
     const contract = yield* Effect.fromResult(inspectScript(file));
     const children = contract.slots.map((slot) => programs.get(slot.start.program.text)!);
     const choice = {
@@ -284,6 +282,9 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const spec: Plan["spec"] = (name, room, args, borrowed, chosen = [], judged = false) =>
         Result.gen(function* () {
           const checked = yield* check(args, borrowed, judged);
+          // Only the programs of the job's own processes show a loop over them, and nothing here has those.
+          if (!judged && borrows(contract.paths))
+            throw new Error("nobody checked this script's lines on its roles");
           return {
             name,
             room,
@@ -305,15 +306,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
-      const program = implementation(
-        registration,
-        contract,
-        children,
-        checkLaunch,
-        (program, at) =>
-          [...actors.values()].find((a) => a.registration === program && a.version === at)
-            ?.declaration,
-      );
+      const program = implementation(registration, contract, children, checkLaunch);
       catalogVersions.set(program, version);
       launches.set(program, {
         contract,
@@ -333,7 +326,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           worstCase: contract.worstCase,
           caps: contract.caps,
         },
-        actors: contract.actors,
         uses: contract.uses,
         defaults: contract.defaults,
         shape: shapeOf(contract, children),
@@ -364,5 +356,5 @@ const prepare = Effect.fn("os.script.prepare")(function* (
 /** Capture the trusted interpreter and its version before a caller selects a pack. */
 export const prepareWithInterpreter =
   ({ version, implementation }: Interpreter) =>
-  (pack: Mount, path: string, name: string, actors: ScriptFile["actors"] = new Map()) =>
-    prepare({ version, implementation }, pack, path, name, actors);
+  (pack: Mount, path: string, name: string) =>
+    prepare({ version, implementation }, pack, path, name);

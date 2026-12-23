@@ -7,6 +7,7 @@ import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 
 import { Asked, type Basis } from "./ReviewRows.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 
 export const commitOf = (digit: string) => CommitId.make(digit.repeat(40));
 export const agentOf = (id: string, name = "scout") =>
@@ -47,7 +48,7 @@ export const basis: Basis = {
   jobs: [Build.JobName.make("test"), Build.JobName.make("lint")],
   build: Build.buildFor(Build.RequestId.make("build")),
   outside: 0,
-  brief: null,
+  brief: versionOf("You review."),
 };
 export const turn = (request: string, more: Partial<Asked> = {}) =>
   Asked.make({
@@ -77,5 +78,8 @@ export const texts = {
       read +
       "\n\n## Note\n\nToo cold.\n\n## Note\n\nNo cup.",
   },
-  unclear: { state: "Failed", summary: "No verdict. The reviewer gave no clear verdict." },
+  unclear: {
+    state: "Failed",
+    summary: "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
+  },
 } as const;

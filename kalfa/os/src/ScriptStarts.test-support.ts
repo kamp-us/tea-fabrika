@@ -107,6 +107,27 @@ export const startsPack = Effect.fnUntraced(function* (
       (event) => `@${event} -> fresh`,
     ),
   ].join("\n");
+  // Its role has no program when it loads, so only a caller's own step says what its limit counts.
+  const passes = [
+    "from /packs/sample/private use worker",
+    "use @from",
+    "worker as to",
+    ...events("to", "failed").slice(0, 2),
+    "@to: done -> fresh",
+    `@from: failed -> @to.fail max ${own} then -> @to.stop`,
+  ].join("\n");
+  const lends = [
+    "from . use passes",
+    "from /packs/sample/private use worker",
+    "inputs fail left.fail",
+    "worker as left",
+    ...["failed", "fresh", "done"].map((event) => `@left: ${event} -> fresh`),
+    "passes with { from: @left } as a",
+    "passes with { from: @left } as b",
+    ...["a", "b"].flatMap((name) =>
+      ["failed", "fresh"].map((event) => `@${name}: ${event} -> fresh`),
+    ),
+  ].join("\n");
   // It lends a step of its own to a script that has a line on that role.
   const borrower = [
     "from /packs/sample/private use worker",
@@ -127,7 +148,7 @@ export const startsPack = Effect.fnUntraced(function* (
       (event) => `@${event} -> fresh`,
     ),
   ].join("\n");
-  const names = "once, task, repeat, unlimited, plain, told, lender";
+  const names = "once, task, repeat, unlimited, plain, told, passes, lends, lender";
   const pack = yield* runtime
     .assemble("sample", [
       native("private/worker", { declaration, implementation }),
@@ -138,6 +159,8 @@ export const startsPack = Effect.fnUntraced(function* (
       script("plain", task()),
       script("teller", teller),
       script("told", told),
+      script("passes", passes),
+      script("lends", lends),
       script("borrower", borrower),
       script("lender", lender),
       script("catalog", "from . use " + names),
@@ -146,10 +169,8 @@ export const startsPack = Effect.fnUntraced(function* (
   // The plan saves which rooms its reader opened, so it is prepared for the caller that starts it.
   const view = installed ?? (yield* fixture(draw));
   for (const change of pack.changes) yield* view.change(change);
-  const registration = root + "/private/worker";
-  const side = { declaration, registration, version: version(1), room: "public" };
   const plan = yield* runtime
-    .prepare(pack, root, "catalog", new Map([["side", side]]))
+    .prepare(pack, root, "catalog")
     .pipe(Effect.provideService(Tree, yield* view.browser()));
   const options: Fabsh = {
     packs: new Map([["sample", pack]]),
@@ -163,6 +184,8 @@ export const startsPack = Effect.fnUntraced(function* (
     own,
     /** The root's own cap, and one whole cap for each of its two tasks. */
     repeated: own + 2 * count,
+    /** One whole limit in each of the two calls. */
+    lent: 2 * own,
     calls,
     use: "from /packs/sample use " + names,
   };

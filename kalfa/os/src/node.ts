@@ -402,6 +402,7 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
   readonly sender: typeof Sender.cases.command.Type;
   readonly approved: Parameters<typeof applyAccess>[1]["file"];
   readonly installed: Parameters<typeof applyAccess>[1]["installed"];
+  readonly faulty?: NonNullable<Parameters<typeof applyAccess>[1]["faulty"]>;
 }) {
   const store = Sqlite.fromNodeSqlite(yield* acquire(file));
   const tree = treeAdmissions(project, sender.key);
@@ -409,8 +410,8 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
     Effect.provide(Sqlite.layer(store, defaults, tree.list).pipe(Layer.provide(tree.layer))),
     Effect.mapError(failed("storage")),
   );
-  const { approved, installed } = given;
-  return yield* applyAccess(ledger, { file: approved, project, sender, installed });
+  const { approved, ...programs } = given;
+  return yield* applyAccess(ledger, { file: approved, project, sender, ...programs });
 }, Effect.scoped);
 
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
