@@ -277,8 +277,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
           yield* now.more;
           return false;
         }
-        // A process that was started with nothing at all may have saved no arguments.
-        const args = yield* Schema.decodeUnknownEffect(Args)(now.args ?? {});
+        const args = yield* Schema.decodeUnknownEffect(Args)(now.args);
         const { branch, ...place } = yield* placed({ args, id: own.request }, process, recipient);
         // Its push was for these, so only a project that publishes another repository since then has none of them.
         if (place.repository !== repository || !Schema.is(Ref.BranchName)(branch)) {

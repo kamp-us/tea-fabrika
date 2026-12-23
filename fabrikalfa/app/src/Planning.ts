@@ -43,13 +43,12 @@ import type { buildPacks } from "./Packs.ts";
 import { answerRules, answerVersion, type Limits, readAnswer } from "./PlanAnswer.ts";
 import { type Files, planSource, type TurnRow, type Turned } from "./PlanRows.ts";
 import { PlanSource, type Reads, sameBrief } from "./Plans.ts";
+import { noBrief, type RoleBriefs } from "./RoleBriefs.ts";
 import { type Checked, history, idOf, TicketFailure, unavailable } from "./TicketHistory.ts";
 import type { tracker } from "./Tracker.ts";
 
 /** The name after `--by` is no agent that this asker may use for planning. It never says which of these it is. */
 export class NoPlanner extends Schema.TaggedError<NoPlanner>()("NoPlanner", {}) {}
-/** The project has no brief for its planner. */
-export class NoBrief extends Schema.TaggedError<NoBrief>()("NoBrief", {}) {}
 
 type Refused = NoSession | AgentsUnavailable | AgentsRefused;
 type By = Input["args"]["by"];
@@ -118,13 +117,8 @@ interface Options {
     Pick<Reads, "settings" | "harness" | "model" | "effort">,
     TicketFailure | SendFailed
   >;
-  /** What the planner is told to be, and the version of those words. */
-  readonly role: (
-    job: Job,
-  ) => Effect.Effect<
-    { readonly text: string; readonly version: string },
-    TicketFailure | SendFailed | NoBrief
-  >;
+  /** The role briefs of this build. A job takes them at its first step. */
+  readonly briefs: RoleBriefs;
   /** `poll` is how often to look for the end of a turn. */
   readonly settings: Limits & { readonly poll: Duration.Duration };
 }
@@ -170,10 +164,9 @@ const isAnswer = Schema.is(
 );
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-/** All that the planner is told. It stays in the private book: the project's rows never hold it. */
-const promptOf = (role: string, brief: Brief, { answers }: Reads, limits: Limits) =>
+/** All the work that the planner is told. What it is told to be comes with its session. It stays in the private book: the project's rows never hold it. */
+const promptOf = (brief: Brief, { answers }: Reads, limits: Limits) =>
   [
-    role.trim(),
     `# Ticket ${brief.ticket}: ${brief.title}`,
     brief.body.trim(),
     ...(brief.criteria.length ? ["## Criteria"] : []),
@@ -193,7 +186,7 @@ const promptOf = (role: string, brief: Brief, { answers }: Reads, limits: Limits
 export const plannerHost = Effect.fnUntraced(function* (
   desk: Desk,
   { name, version }: { readonly name: string; readonly version: string },
-  { tracker, target, planners, inputs, role, settings }: Options,
+  { tracker, target, planners, inputs, briefs, settings }: Options,
 ) {
   const scope = yield* Effect.scope;
   const git = yield* Repository;
@@ -260,12 +253,13 @@ export const plannerHost = Effect.fnUntraced(function* (
 
   /** What the project's planner reads today for this ticket, in this job. */
   const readsFor = Effect.fnUntraced(function* (from: From, job: Job, ticket: number) {
-    const { text, version: planning } = yield* role(job);
-    const given = yield* inputs(job);
-    const commit = yield* tracker
-      .files({ project: from.project, jobOf: desk.jobOf })
-      .pin(job, target)
+    const files = tracker.files({ project: from.project, jobOf: desk.jobOf });
+    // Before anything is saved for the job, so that a build with a bad role brief leaves nothing behind.
+    const { version: roleBrief } = yield* files
+      .brief(job, ROLE, briefs)
       .pipe(Effect.provideContext(hosts));
+    const given = yield* inputs(job);
+    const commit = yield* files.pin(job, target).pipe(Effect.provideContext(hosts));
     const { chosen } = yield* step((tx) => turns.all(tx, from.project));
     // The latest answer to a question counts.
     const answers = new Map(
@@ -280,10 +274,10 @@ export const plannerHost = Effect.fnUntraced(function* (
       // The planner reads both from the starting commit, so that names their versions.
       instructions: commit,
       records: commit,
-      planning: planning + "/" + answerVersion,
+      planning: roleBrief + "/" + answerVersion,
       answers: [...answers].map(([question, answer]) => ({ question, answer })),
     };
-    return { commit, reads, text };
+    return { commit, reads, roleBrief };
   });
   /** The comparison of `check_plan`, as this asker. */
   const compare = Effect.fnUntraced(function* (from: From, brief: Brief, reads: Reads) {
@@ -362,7 +356,7 @@ export const plannerHost = Effect.fnUntraced(function* (
       });
     if (args.ticket !== ticket) return yield* end("changed");
     yield* step(may);
-    const { commit, reads, text } = yield* readsFor(from, job, ticket);
+    const { commit, reads, roleBrief } = yield* readsFor(from, job, ticket);
     const found = yield* compare(from, brief, reads);
     if (found._tag === "unavailable") return yield* later("the plan check");
     if (found._tag === "wait") return yield* end(found.reason);
@@ -388,8 +382,8 @@ export const plannerHost = Effect.fnUntraced(function* (
       .ask(
         requestOf(id, message),
         { ...session, caller: origin.caller },
-        { _tag: "prompt", text: promptOf(text, brief, reads, settings) },
-        { commit, edits: false },
+        { _tag: "prompt", text: promptOf(brief, reads, settings) },
+        { commit, edits: false, roleBrief },
         planners.issue,
       )
       .pipe(
@@ -416,6 +410,7 @@ export const plannerHost = Effect.fnUntraced(function* (
           agent,
           session,
           reservation: { work: WORK, version: reserved },
+          roleBrief,
           reference,
         });
       }),
@@ -573,7 +568,7 @@ export const plannerHost = Effect.fnUntraced(function* (
       const bought = yield* checked(id, ask(input, from, message)).pipe(
         Effect.catchTags({
           NoPlanner: () => end("agent"),
-          NoBrief: () => end("start"),
+          NoRoleBrief: ({ role }) => end(noBrief(role)),
         }),
         Effect.catchTag("Ended", ({ why }) => Effect.succeed({ _tag: "ended", why } as const)),
       );
@@ -585,7 +580,11 @@ export const plannerHost = Effect.fnUntraced(function* (
       if (!sent.has(id)) {
         if (!isLive) return undefined;
         const why = yield* desk.turns
-          .ask(requestOf(id, message), { reference, agent, ...turnFor(asked, asked.reservation) })
+          .ask(requestOf(id, message), {
+            reference,
+            agent,
+            ...turnFor(asked, asked.reservation, asked.roleBrief),
+          })
           .pipe(
             Effect.as(undefined),
             Effect.catchTag("TurnRefused", (error) =>
@@ -621,7 +620,7 @@ export const plannerHost = Effect.fnUntraced(function* (
           : later("a plan without its turn");
     return yield* checked(id, plan).pipe(
       Effect.catchTags({
-        NoBrief: () => Effect.succeed({ _tag: "blocked", why: "start" } as const),
+        NoRoleBrief: ({ role }) => Effect.succeed({ _tag: "blocked", why: noBrief(role) } as const),
         Ended: ({ why }) => Effect.succeed({ _tag: "blocked", why } as const),
       }),
     );
@@ -695,7 +694,7 @@ export const plannerHost = Effect.fnUntraced(function* (
       return yield* compare(from, brief, reads);
     }).pipe(
       Effect.catchTags({
-        NoBrief: () => Effect.succeed({ _tag: "wait", reason: "unverified" } as const),
+        NoRoleBrief: ({ role }) => Effect.succeed({ _tag: "wait", reason: noBrief(role) } as const),
         TicketFailure: (error) =>
           error.reason === "unavailable"
             ? Effect.fail(error)

@@ -113,7 +113,7 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
     const files = [native("worker", source("worker", "v1", []), version(1))];
     const prepared = yield* prepare<ProjectPlace>(
       {
-        packs: [{ name: "sample", files }],
+        packs: [{ name: "sample", files, documents: [] }],
         hosts: [
           {
             admissions: [],
@@ -520,7 +520,7 @@ it.effect.prop(
       const f = yield* lab(drawn);
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const { changes } = yield* prepare(
-        { packs: [{ name: "sample", files }], hosts: [] },
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
         { restart: ProcessLedger.restartAfter([10]) },
       );
       const set = (text: string, n: number) => f.set(text, n, changes);
@@ -603,7 +603,7 @@ it.effect.prop(
       const build = Effect.fnUntraced(function* (n: number) {
         const files = [native("worker", source("worker", "v" + n, calls), version(n))];
         const ready = yield* prepare(
-          { packs: [{ name: "sample", files }], hosts: [] },
+          { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
           { restart: ProcessLedger.restartAfter([10]) },
         );
         const access = yield* f.set(text, 1, ready.changes);
@@ -737,7 +737,7 @@ it.live(
       const pair = { ...one, setup, implementation: Program.implement(one.declaration, setup) };
       const { changes, installation } = yield* prepare(
         {
-          packs: [{ name: "sample", files: [native("worker", pair, version(1))] }],
+          packs: [{ name: "sample", files: [native("worker", pair, version(1))], documents: [] }],
           hosts: [],
         },
         { restart: ProcessLedger.restartAfter([10]) },
@@ -812,7 +812,7 @@ it.live(
       };
       const files = [native("worker", pair, version(1))];
       const { changes, installation } = yield* prepare(
-        { packs: [{ name: "sample", files }], hosts: [] },
+        { packs: [{ name: "sample", files, documents: [] }], hosts: [] },
         { restart: ProcessLedger.restartAfter([10]) },
       );
       const access = yield* f.set(smallest, 1, changes);
