@@ -24,6 +24,15 @@ const moves = [
   "back by hand",
   "back to the first of two",
 ] as const;
+/** A person puts back a commit that our own push made, whether that push ended well or not. */
+const returns = [
+  "push",
+  "by hand",
+  "back by hand",
+  "push cut short",
+  "by hand",
+  "back by hand",
+] as const;
 const move = Arbitrary.schema(Schema.Literals(moves));
 
 // Plants: compare the commit alone; read the account; take the job at its word; judge while our own request is open; let another job's open
@@ -73,7 +82,7 @@ it.effect.prop(
       let open:
         | { readonly request: string; readonly commit: string; readonly set: number }
         | undefined;
-      for (const kind of [...drawn, ...moves]) {
+      for (const kind of [...drawn, ...moves, ...returns]) {
         const commit = commitOf(++made);
         const set = sets.length + 1;
         const answer = { _tag: "pushed", change, patchSet: set, commit, account: "bot" };

@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { ChangeRequest, Check, Read } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { EntryId } from "@kalfa/ledger";
-import { Arbitrary, Effect, Exit, Option, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Option, Result, Schema } from "effect";
 
 import {
   account,
@@ -185,7 +185,8 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
-// Plants: let `admit` pass over a saved `leaving`; save `leaving` though a new try came; save it on what `madeBy` said before.
+// Plants: let `admit` pass over a saved `leaving`; save `leaving` though a new try came; save it on what `madeBy` said before; save `left` beside a
+// `landed`.
 it.effect.prop(
   "RP2 of two looks at once, no request follows an end, no end forgets a request, and none is told on rows that changed",
   draws,
@@ -253,6 +254,25 @@ it.effect.prop(
       expect(yield* w.look(b3)).toEqual(waiting({ _tag: "commit" }));
       yield* own!.answer("moved");
       expect(yield* w.look(b3)).toEqual(replaced(theirs));
+
+      // The outer look has seen that nothing merged, and then the push is undone and somebody else's entry merges c1.
+      const four = yield* allowed(w);
+      const b4 = w.bindingOf(four, "observe");
+      w.meet({});
+      yield* w.look(b4);
+      yield* pushOn(w, four);
+      let m4: Effect.Success<World["merge"]>;
+      const lands = Effect.gen(function* () {
+        yield* w.push(four.source, four.c1);
+        yield* w.enqueue(four.change, four.c1);
+        m4 = yield* w.merge;
+        expect(yield* Effect.orDie(w.look(b4))).toEqual(landed(m4));
+      });
+      once("ledger", lands, 5);
+      const slower = yield* w.look(b4);
+      expect(m4).toBeDefined();
+      expect(slower).toEqual(landed(m4));
+      expect(yield* rowsOf(w, b4)).toEqual(["found", "leaving", "landed"]);
     }),
   depth,
 );
@@ -446,7 +466,7 @@ it.effect.prop(
 
 // Plants: judge the first of several; wait for a change whose newest commit is c1; end a delivery that never followed the change.
 it.effect.prop(
-  "RP5 a `ready` that comes after the push is replaced when one open change held its commit, and waits when two did",
+  "RP5 a `ready` or an `observe` that comes after the push is replaced when one open change held its commit, or ends as our own, and waits when two did",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -467,13 +487,26 @@ it.effect.prop(
         yield* w.enqueue(second.change, other);
         expect(yield* w.merge).toBeDefined();
         expect(yield* w.look(w.bindingOf(at, kind))).toEqual(replaced(next));
-        expect(w.sends()).toBe(0);
+        expect([w.sends(), w.outs()]).toEqual([0, 0]);
+        // The same when our own job pushed. While that push has no answer, nobody can say whose it is.
+        const mine = yield* allowed(w);
+        const later = yield* w.commit([mine.c1], { own: "own\n" });
+        const push = yield* w.publish(mine, later);
+        yield* w.push(mine.source, later);
+        // The host records it at its next read, and c1 is an older patch set by the first look.
+        yield* Effect.orDie(w.host.get(Read.Read.changeRequest(mine.change)));
+        w.meet({});
+        const b = w.bindingOf(mine, kind);
+        for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+        yield* push.answer({ patchSet: 2 });
+        expect(yield* w.look(b)).toEqual({ _tag: "own", commit: later });
+        expect([w.sends(), w.outs()]).toEqual([0, 0]);
       }
     }),
   depth,
 );
 
-// Plant: judge while our own request is open.
+// Plants: judge while our own request is open; take a push at its word, for its sender or for this very process.
 it.effect.prop(
   "RP1 a push of our own job ends the delivery without a word once it is answered, and the entry of c1 comes out",
   { ...draws, moved: Arbitrary.schema(Schema.Boolean) },
@@ -495,6 +528,19 @@ it.effect.prop(
       expect(yield* w.look(b)).toEqual({ _tag: "own", commit: next });
       expect(yield* w.requestOf(at.change)).toBeUndefined();
       expect(w.outs()).toBe(1);
+
+      // A push that names a job is that job's only when its sender sits inside, and ours only when this process does too.
+      for (const isUs of [true, false]) {
+        const other = yield* allowed(w);
+        const c = w.bindingOf(other, "ready", {
+          within: (_view, _job, process) => Result.succeed((process === other.job.id) === isUs),
+        });
+        w.meet({});
+        expect(yield* w.look(c)).toEqual(queued(other.c1));
+        const taken = yield* pushOn(w, other);
+        yield* w.publish(other, taken, { patchSet: 2 });
+        expect(yield* w.look(c)).toEqual(replaced(taken));
+      }
     }),
   depth,
 );
