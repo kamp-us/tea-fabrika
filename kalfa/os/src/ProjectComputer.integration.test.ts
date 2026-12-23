@@ -4,7 +4,17 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -28,8 +38,8 @@ const decode = Schema.decodeUnknownSync(Line);
 let temp = "";
 let kalfa = "";
 
-/** Builds the small project's own command from `root`, a checkout's `kalfa/os`. */
-const build = async (root: string, output: string) => {
+/** Builds the small project's own command from `root`, a checkout's `kalfa/os`, with this pack and the repo's own config. */
+const build = async (root: string, output: string, pack = "src/fixtures/sample") => {
   const child = spawn(
     process.execPath,
     [
@@ -37,8 +47,10 @@ const build = async (root: string, output: string) => {
       output,
       "--entry",
       "src/fixtures/entry.ts",
+      "--config",
+      "../../.kalfa/etc/config.fab.ts",
       "--pack",
-      "src/fixtures/sample",
+      pack,
     ],
     { cwd: root, stdio: "inherit" },
   );
@@ -172,21 +184,20 @@ const paired = async (label: string) => {
   await first.stop();
   return project;
 };
-/** The names that a project's saved tree adds to one of its first rooms. */
-const namesIn = (home: string, parent: string) =>
+/** What a stopped project's history holds in one stream. */
+const rowsIn = (home: string, stream: string) =>
   Effect.runPromise(
     Effect.flatMap(disk(join(home, ".kalfa-mini", "history.db")), (ledger) =>
-      Stream.runCollect(ledger.read(Tree.stream, Revision.make(0))),
-    ).pipe(
-      Effect.scoped,
-      Effect.map((rows) =>
-        rows.flatMap(({ body }) =>
-          Option.toArray(Option.filter(added(body), (row) => row.parent === parent)),
-        ),
-      ),
-      Effect.map((rows) => rows.map(({ entry }) => entry.name)),
-    ),
+      Stream.runCollect(ledger.read(stream, Revision.make(0))),
+    ).pipe(Effect.scoped),
   );
+/** The names that a project's saved tree adds to one of its first rooms. */
+const namesIn = async (home: string, parent: string) =>
+  (await rowsIn(home, Tree.stream))
+    .flatMap(({ body }) =>
+      Option.toArray(Option.filter(added(body), (row) => row.parent === parent)),
+    )
+    .map(({ entry }) => entry.name);
 const added = Schema.decodeUnknownOption(
   Schema.Struct({ parent: Schema.String, entry: Schema.Struct({ name: Schema.String }) }),
 );
@@ -420,6 +431,127 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
   ]);
   expect(plain(...serve)).toEqual([1, said({ state: "refused", reason: lines.noPrograms })]);
 }, 120_000);
+
+const aged = [
+  "from . use config",
+  "summon config as config",
+  "from /packs/sample use land",
+  "summon land as job",
+].join("\n");
+const age = (text: string) => `[delivery]\nreview-max-age = "${text}"\n`;
+const told = (said: readonly (typeof Line.Type)[]) =>
+  said
+    .filter(({ state }) => state === "program")
+    .map(({ name, line, status }) => [name ?? line, status]);
+/** The answers that the newest accepted start file was saved with. */
+const accepted = async (home: string) => {
+  const rows = await rowsIn(home, "os/startup");
+  return rows.findLast(({ type }) => type === "activated")?.body;
+};
+
+// Plant for C5: read the settings after the rooms are made; pass the person's home on. For C7: take a new version each time.
+it("C5 C7 the project's own setting alone reaches its start file, a broken one stops serve and changes nothing, and a second serve repeats nothing", async () => {
+  const home = await paired("aged");
+  const theirs = join(home, ".kalfa");
+  await mkdir(theirs, { mode: 0o700 });
+  const person = (text: string) =>
+    writeFile(join(theirs, "kalfa.toml"), age(text), { mode: 0o600 });
+  await person("7 seconds");
+  await give(home, {
+    "start.fab": aged + "\n",
+    "kalfa.toml": settings("sample/one", jobs + age("40 seconds")),
+  });
+  await run(home, ...configure(home)).all(0);
+  const first = run(home, ...serve);
+  expect(told(await first.upTo("ready"))).toEqual([
+    ["config", "started"],
+    ["job", "started"],
+  ]);
+  await first.kill();
+  const answers = [
+    {
+      program: "/etc/config",
+      operation: "reviewMaxAge",
+      version: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      answer: { _tag: "Millis", value: 40_000 },
+      source: "project file",
+    },
+  ];
+  const saved = await accepted(home);
+  expect(saved).toMatchObject({ record: { answers } });
+  await person("soon");
+  const second = run(home, ...serve);
+  expect(told(await second.upTo("ready"))).toEqual([
+    ["config", "running"],
+    ["job", "running"],
+  ]);
+  await second.stop();
+  expect(await accepted(home)).toMatchObject({ record: { answers } });
+  // The refused file would also make a room and start another job.
+  const before = await Promise.all(["os/startup", Tree.stream].map((name) => rowsIn(home, name)));
+  const broken = settings("sample/one", jobs + age("soon"), room("hall", "follows = true"));
+  await give(home, {
+    "start.fab": aged + "\nsummon land as late\n",
+    "kalfa.toml": broken,
+  });
+  printed(home, ...configure(home, "d".repeat(40)));
+  const [refused] = await run(home, ...serve).all(1);
+  const line = broken.split("\n").findIndex((text) => text.startsWith("review-max-age")) + 1;
+  expect(refused!["reason"]).toMatch(
+    new RegExp(`kalfa\\.toml, line ${line}: delivery\\.review-max-age `, "u"),
+  );
+  expect(await Promise.all(["os/startup", Tree.stream].map((name) => rowsIn(home, name)))).toEqual(
+    before,
+  );
+}, 120_000);
+
+// Plant: fail the whole load for one script.
+it("C9 a script that cannot be read is refused on its own line and the project opens, also after a newer kalfa changed the script", async () => {
+  // The next kalfa: the same project, with one script of the pack changed.
+  const pack = join(temp, "next", "sample");
+  await cp(join(os, "src/fixtures/sample"), pack, { recursive: true });
+  await copyFile(join(os, "package.json"), join(temp, "next", "package.json"));
+  await symlink(join(os, "node_modules"), join(temp, "next", "node_modules"));
+  const script = join(pack, "land.fab");
+  await writeFile(script, (await readFile(script, "utf8")).replace("as step", "as renamed"));
+  await build(os, join(temp, "newer"), pack);
+
+  const home = await paired("scripts");
+  await give(home, {
+    "start.fab": aged + "\nfrom /packs/sample use broken\nsummon broken as lost\n" + start("one"),
+    "kalfa.toml": settings("sample/one"),
+  });
+  await run(home, ...configure(home)).all(0);
+  const first = run(home, ...serve);
+  expect(told(await first.upTo("ready"))).toEqual([
+    ["config", "started"],
+    ["job", "started"],
+    ["from /packs/sample use broken", "refused"],
+    ["summon broken as lost", "refused"],
+    ["one", "started"],
+  ]);
+  await first.stop();
+  const older = kalfa;
+  kalfa = join(temp, "newer");
+  try {
+    const next = run(home, ...serve);
+    const said = await next.upTo("ready");
+    // The project's tree still lists the script as the older kalfa had it.
+    expect(said).toContainEqual({ state: "outdated", program: "/packs/sample/land" });
+    expect(told(said)).toEqual([
+      ["config", "running"],
+      ["from /packs/sample use land", "refused"],
+      ["summon land as job", "refused"],
+      ["from /packs/sample use broken", "refused"],
+      ["summon broken as lost", "refused"],
+      ["one", "changed"],
+      ["job", "removed"],
+    ]);
+    await next.stop();
+  } finally {
+    kalfa = older;
+  }
+}, 180_000);
 
 // Fixed: one line, whose own words show which command took it.
 it("a project's own command opens a room prompt too", async () => {

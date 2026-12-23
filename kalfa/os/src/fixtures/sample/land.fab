@@ -1,0 +1,5 @@
+// Leaves its age to the project's own config.
+use @config
+from . use review
+args --reviewMaxAge = @config.reviewMaxAge
+review --age $reviewMaxAge as step

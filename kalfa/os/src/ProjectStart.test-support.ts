@@ -19,9 +19,9 @@ import {
   Stream,
 } from "effect";
 
-import { SendDoor } from "./index.ts";
+import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
-import { build, native, version } from "./Pack.test-support.ts";
+import { build, native, root as folder, script, version } from "./Pack.test-support.ts";
 import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -117,6 +117,8 @@ const files = (
   mine: readonly Need[] = [],
   own?: Own,
   apart = false,
+  offering: readonly string[] = [],
+  eager = false,
 ) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
@@ -169,6 +171,7 @@ const files = (
       ...common,
       inputs: { work: Work.annotate({ actions: [] }) },
       outputs: { seen: Schema.Int },
+      ...(offering.includes(name) && { provides: mine.map(({ contract }) => contract) }),
       needs:
         index === 0
           ? [...mine]
@@ -190,8 +193,9 @@ const files = (
           }),
       },
     };
-    const began = Effect.sync(() => {
+    const began = Effect.gen(function* () {
       seen.inits.push(name);
+      if (eager && index === 0) for (const need of mine) yield* (yield* need.service).call(0);
     });
     const implementation =
       acting && acting.by !== "init"
@@ -223,20 +227,50 @@ export const lab = Effect.fnUntraced(function* (
     readonly serving?: readonly string[];
     /** The other programs have the same needs under another version of each contract. */
     readonly apart?: boolean;
+    /** The programs that serve what the first one needs, by their own declaration. */
+    readonly offering?: readonly string[];
+    /** The pack's scripts by name, and the program that the project names for each role of theirs. */
+    readonly scripts?: Readonly<Record<string, string>>;
+    readonly roles?: Readonly<Record<string, string>>;
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
   },
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
   const mine = options.needs ?? [];
-  const made = files(seen, options.names, mine, options.own, options.apart);
-  const pack = yield* build(made.files);
-  const installation = yield* prepareStartup({
+  const scripts = Object.entries(options.scripts ?? {});
+  // A step of a script uses what it needs as it starts.
+  const eager = scripts.length > 0 && !!options.supplied?.length;
+  const { names, own, apart, offering } = options;
+  const made = files(seen, names, mine, own, apart, offering, eager);
+  const pack = yield* build([...made.files, ...scripts.map(([name, text]) => script(name, text))]);
+  const parts = {
     packs: [pack],
     changes: [],
     direct: [],
     restart: ProcessLedger.restartAfter([0, 0]),
-  });
+  };
+  const natives = yield* prepareStartup(parts);
+  // A script is read through the project's rooms, so the rooms come first.
+  const rooms = scripts.length ? yield* fixture(draw) : undefined;
+  for (const change of rooms ? pack.changes : []) yield* rooms!.change(change);
+  const tree = yield* rooms?.browser() ?? Effect.succeed(undefined);
+  const roles = new Map(
+    Object.entries(options.roles ?? {}).map(([role, name]) => {
+      const { version, declaration, source } = natives.entries.get(packed + name)!;
+      return [role, { ...source, version, declaration }];
+    }),
+  );
+  const installation = tree
+    ? yield* prepareStartup({
+        ...parts,
+        script: ({ path }) =>
+          Script.prepare(pack, folder, path.slice(packed.length), roles).pipe(
+            Effect.provideService(Tree, tree),
+            Effect.orDie,
+          ),
+      })
+    : natives;
   made.installed.leaf = installation.entries.get(packed + "leaf")!.program;
   const packs = new Map([["sample", installation.packs[0]!]]);
   const all = [...installation.programs, shared.program];
@@ -317,15 +351,12 @@ export const lab = Effect.fnUntraced(function* (
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
         return yield* prompt.line(text, delivery(key)).pipe(allow);
       });
-      const work = (to: { name: typeof Process.Name.Type; id: Id; room: string }, n: number) =>
-        p
-          .submit(
-            { name: to.name, id: to.id, room: to.room, computer: f.computer },
-            delivery("work" + n),
-            { _tag: "work", data: { n } },
-          )
-          .pipe(allow);
-      return { p, line, work };
+      type To = { name: typeof Process.Name.Type; id: Id; room: string };
+      const send = ({ name, id, room }: To, key: string, message: Schema.Json) =>
+        p.submit({ name, id, room, computer: f.computer }, delivery(key), message).pipe(allow);
+      const work = (to: To, n: number) => send(to, "work" + n, { _tag: "work", data: { n } });
+      const wake = (to: To) => send(to, "wake", { _tag: "@wake" });
+      return { p, line, work, wake };
     });
     const caller = yield* connect(opener);
     const provided = yield* Layer.build(
@@ -337,6 +368,7 @@ export const lab = Effect.fnUntraced(function* (
       Context.add(Scope.Scope, yield* Effect.scope),
       Context.add(ScriptHost, caller.p.scripts),
       Context.add(Program.Follow, caller.p.observer),
+      tree ? Context.add(Tree, tree) : (services) => services,
     );
     /** The services every process of this project is given. */
     let given = Context.empty() as Context.Context<never>;
@@ -415,9 +447,11 @@ export const lab = Effect.fnUntraced(function* (
   const file = (request: string, lines: readonly string[]) => ({
     request: EntryId.make(request),
     deploy: request,
-    source: ["from /packs/sample use " + [...options.names, "leaf"].join(", "), ...lines].join(
-      "\n",
-    ),
+    source: [
+      "from /packs/sample use " +
+        [...options.names, "leaf", ...scripts.map(([name]) => name)].join(", "),
+      ...lines,
+    ].join("\n"),
   });
   const rowsOf = (name: string, source = ledger) =>
     read(source, ProcessLedger.streamOf(nameOf(name)));

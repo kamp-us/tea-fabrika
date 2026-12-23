@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -134,6 +135,66 @@ it.effect.prop(
       );
     }).pipe(Effect.scoped),
   depth,
+);
+
+// C8. Plant: skip a role that the project supplies also when the script names it, as main did before 4371.
+it.effect.prop(
+  "C8 property: a line whose script lacks a process for a role is refused at once, and a line that says started has a job that lives and runs its step",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const [need] = needs;
+      const { role } = need.contract;
+      // `ci` is the step, which needs the role. `board` serves it and `notes` does not.
+      const yes = [true, false];
+      const cases = ["board", "notes", undefined].flatMap((provider) =>
+        yes.flatMap((supplied) => yes.map((named) => ({ provider, supplied, named }))),
+      );
+      for (const { provider, supplied, named } of cases) {
+        const f = yield* lab(draw, {
+          names: programNames,
+          needs: [need],
+          supplied: supplied ? [role] : [],
+          offering: ["board"],
+          serving: [role],
+          scripts: {
+            job: `${named ? `use @${role}\n` : ""}from . use ci\nci as step`,
+          },
+          roles: provider ? { [role]: provider } : {},
+          limited: true,
+        });
+        const p = yield* f.open([f.host]);
+        const summons = provider ? [`summon ${provider} as ${role}`] : [];
+        const report = statuses(
+          yield* p.deploy(f.file("first", [...summons, "summon job as job"])),
+        );
+        const { status, reason, actual } = report.get(nameOf("job")) ?? report.get(nameOf(role))!;
+        const claims = (yield* f.rowsOf("job")).filter((row) => row.type === "starting");
+        // The project answers a step alone. A role that the script names is a process, whoever else could answer.
+        const asks = named || !supplied;
+        if (asks && provider !== "board") {
+          expect(claims).toEqual([]);
+          expect([status, reason]).toEqual([
+            "refused",
+            provider
+              ? `Step step needs operation "check" version 1 from role "${role}", and @${role} does not serve it. What differs: operation.`
+              : `Nobody supplies the role "${role}". Add a summon line for @${role} or bind it with "with".`,
+          ]);
+          continue;
+        }
+        expect([status, claims.length]).toEqual(["started", 1]);
+        expect((yield* p.wake(actual!))._tag).toBe("accepted");
+        const ended = Effect.map(f.rowsOf("job"), (rows) =>
+          rows.some(({ type }) => type === "exited" || type === "released"),
+        );
+        const settled = Effect.map(ended, (over) => over || f.seen.inits.includes("ci"));
+        yield* Effect.repeat(settled, { until: (done) => done });
+        expect(yield* ended, "the job ended").toBe(false);
+        if (supplied) expect(f.seen.calls).toMatchObject([{ by: "project", role }]);
+      }
+    }).pipe(Effect.scoped),
+  // Each run goes through every case.
+  { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } },
 );
 
 it.effect.prop(

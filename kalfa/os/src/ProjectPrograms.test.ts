@@ -4,11 +4,13 @@ import * as path from "node:path";
 
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect } from "effect";
+import { Arbitrary, Effect, Schema } from "effect";
 import * as esbuild from "esbuild";
 
-import { native, script } from "./Pack.test-support.ts";
-import { prepare, type ProjectPrograms } from "./Project.ts";
+import * as config from "../../../.kalfa/etc/config.fab.ts";
+import { native, script, version } from "./Pack.test-support.ts";
+import type { PackRefused } from "./Pack.ts";
+import { type Pack, prepare, type ProjectPrograms } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
 
 const root = path.dirname(import.meta.dirname);
@@ -38,6 +40,8 @@ const bundled = async (code: string) => {
 it("L10 the shared part carries no Node module but node:crypto, and no compiler", async () => {
   const { left, files } = await bundled('export * from "./src/Project.ts";');
   expect(files).toContain("src/ProjectStart.ts");
+  // The part that turns a pack's scripts into programs too. A host brings the runner that it installs.
+  expect(files).toContain("src/Script.ts");
   expect(left.filter((name) => name !== "node:crypto" && name !== "crypto")).toEqual([]);
   expect(files.filter((file) => /esbuild|\/typescript\/|src\/build-(?!pack)/u.test(file))).toEqual(
     [],
@@ -67,20 +71,77 @@ it("L11 a project's packs and the hosts they need arrive as one value", () => {
   expect([bare, hosts, named]).toHaveLength(3);
 });
 
-// Fixed: one pack per way a program can fail to load, and every one gives the same line.
-it.effect.each([
-  { why: "text that is no program", file: script("broken", "))") },
-  { why: "a module without a program", file: native("broken", {}) },
+const limits = { restart: ProcessLedger.restartAfter([0]) };
+const install = () => Effect.die("unused");
+const sha = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 })));
+// C2. Plant: hand over a fixed version.
+it.effect.prop(
+  "C2 property: a project's settings are read for the version of /etc/config that it installed, and the host's place",
   {
-    why: "a module that does not start",
+    first: sha,
+    apart: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
+  },
+  ({ first, apart }) =>
+    Effect.gen(function* () {
+      for (const own of [version(first), version(first + apart)]) {
+        const { answers, changes, installation } = yield* prepare<string>(
+          {
+            packs: [],
+            install,
+            config: {
+              file: { version: own, load: Effect.succeed({ ...config, version: own }) },
+              answers: (place, version) =>
+                Effect.succeed([
+                  {
+                    program: "/etc/config",
+                    operation: "reviewMaxAge",
+                    version,
+                    answer: place,
+                    source: "project file",
+                  },
+                ]),
+            },
+          },
+          limits,
+        );
+        expect(installation.entries.get("/etc/config")!.version).toBe(own);
+        // The project's tree lists the same version, so that a start file may name it.
+        expect(changes).toMatchObject([
+          { parent: "etc", entry: { kind: "program", name: "config", id: own } },
+        ]);
+        expect(yield* answers("here")).toMatchObject([{ version: own, answer: "here" }]);
+      }
+    }),
+);
+
+const wrong = version(1);
+// Fixed: one pack or config per way a program can fail to load, and every one gives the same line.
+it.effect.each<{
+  why: string;
+  file?: Pack["files"][number];
+  own?: Effect.Effect<unknown, PackRefused>;
+}>([
+  { why: "a pack with text that is no program", file: script("broken", "))") },
+  { why: "a pack with a module without a program", file: native("broken", {}) },
+  {
+    why: "a pack with a module that does not start",
     file: native("broken", Effect.die("absent"), undefined, Effect.die("absent")),
   },
-])("a pack with $why is refused with what to do next", ({ file }) =>
+  { why: "a config without a program", own: Effect.succeed({ version: wrong }) },
+  { why: "a config of another version", own: Effect.succeed({ ...config, version: version(2) }) },
+  { why: "a config that does not start", own: Effect.die("absent") },
+])("$why is refused with what to do next", ({ file, own }) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
       prepare(
-        { packs: [{ name: "sample", files: [file] }], install: () => Effect.die("unused") },
-        { restart: ProcessLedger.restartAfter([0]) },
+        {
+          packs: [{ name: "sample", files: file ? [file] : [] }],
+          install,
+          ...(own && {
+            config: { file: { version: wrong, load: own }, answers: () => Effect.succeed([]) },
+          }),
+        },
+        limits,
       ),
     );
     expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notLoaded });
