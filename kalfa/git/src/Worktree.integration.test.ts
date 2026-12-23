@@ -1560,8 +1560,8 @@ it.live(
   LONG,
 );
 
-/** What an agent did in its worktree beside the branch `work`. */
-type Beside = readonly [label: string, script: string];
+/** What an agent did in its worktree beside the branch `work`, and what the snapshot is when it is not a clean one. */
+type Beside = readonly [label: string, script: string, snapshot?: Verdict];
 
 /** What git itself packs of the refs, so no loose one is left to be found. */
 const PACKED = `git pack-refs --all --prune; [ -z "$(find .git/refs -type f)" ]`;
@@ -1581,7 +1581,7 @@ const besides = (arms: ReadonlyArray<Beside>, says: (typeof LINES)[keyof typeof 
 
     yield* Effect.forEach(
       arms,
-      ([label, script]) =>
+      ([label, script, snapshot]) =>
         Effect.gen(function* () {
           const at = yield* opened(from);
           yield* agent(at.folder, script, { ROOT: at.outside });
@@ -1600,7 +1600,8 @@ const besides = (arms: ReadonlyArray<Beside>, says: (typeof LINES)[keyof typeof 
             yield* agent(at.folder, "chmod -R u+rwX .git");
           } else {
             const { result } = yield* judged(from, at);
-            expect(yield* verdict(from, result), `${label}: the snapshot`).toMatch(/^\d+$/);
+            const said = yield* verdict(from, result);
+            expect(said, `${label}: the snapshot`).toMatch(snapshot ?? /^\d+$/);
           }
         }).pipe(Effect.scoped),
       { concurrency: 4 },
@@ -1697,7 +1698,7 @@ const REFS: ReadonlyArray<Beside> = [
   ["a remote ref", "git update-ref refs/remotes/origin/main HEAD"],
 ];
 
-// Plant (W14b): leave out the packed refs; look at `refs/heads` alone; leave out `worktrees`, or `modules`; look for plain files alone; take any packed ref whose name starts or ends like `work` for it; pass over every line that starts with `#`.
+// Plant (W14b): leave out the packed refs; look at `refs/heads` alone; leave out `worktrees`, or `modules`; look for plain files alone; take a link for the ref `work`; take any packed ref whose name starts or ends like `work` for it; pass over every line that starts with `#`.
 it.live(
   "W14b anything beside `work` is a stray and no snapshot shows it: a branch, a tag, a stash or any other ref, loose or packed, a second worktree on no branch, and the repository of a submodule",
   () =>
@@ -1719,6 +1720,11 @@ it.live(
           ],
           ["a ref of this worktree alone", `${TWO} git update-ref refs/worktree/own HEAD`],
           ["a link to a ref", `${TWO} ln -s work .git/refs/heads/side`],
+          [
+            "a link in the place of the ref work, which a take refuses",
+            `${TWO} mv .git/refs/heads/work "$ROOT/work"; ln -s "$ROOT/work" .git/refs/heads/work`,
+            "refused worktree",
+          ],
           ["a link to a folder", `${TWO} ln -s "$ROOT" .git/refs/tags/out`],
           [
             "a branch in a folder that ends with .lock",
@@ -1825,6 +1831,73 @@ it.live(
               "refused worktree",
             );
           }
+        }
+      }),
+    ),
+  LONG,
+);
+
+/** A folder of programs, `bin`, that write down each call in `calls`. The nth one does `meanwhile` in the worktree once it has done its own work, as another program could. */
+const joined = (own: string, at: Place, step: number, meanwhile: string) => `
+mkdir -p "${own}/bin" "${own}/calls"
+cat > "${own}/tool" <<'END'
+#!/bin/sh
+n=$(($(ls "${own}/calls" | wc -l) + 1))
+: > "${own}/calls/$n"
+"\${0##*/}" "$@"
+code=$?
+[ $n -ne ${step} ] || (cd "${at.folder}" && ${meanwhile}) >&2 || exit 99
+exit $code
+END
+sed "2i PATH='$PATH'" "${own}/tool" > "${own}/bin/cat"
+chmod +x "${own}/bin/cat"
+for tool in ${TOOLS.filter((tool) => tool !== "cat").join(" ")}; do ln "${own}/bin/cat" "${own}/bin/$tool"; done
+`;
+
+// Plant (W14e): read the packed refs before the loose ones; look for a `reftable` before the refs are read.
+it.live(
+  "W14e a branch that git moves while the script looks is never lost between two places: loose refs that are packed, and packed refs that go to another store, after each program call in turn",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const read = yield* local;
+        const fs = yield* FileSystem.FileSystem;
+
+        for (const [label, script, meanwhile, says] of [
+          ["packed for the first time", "git branch side", "git pack-refs --all --prune", "strays"],
+          [
+            "packed beside older ones",
+            `${PACKED}; git branch side`,
+            "git pack-refs --all --prune",
+            "strays",
+          ],
+          [
+            "moved to a reftable",
+            `git branch side; ${PACKED}`,
+            "mkdir .git/reftable && mv .git/packed-refs .git/reftable",
+            "refused worktree",
+          ],
+        ] as const) {
+          let reached = true;
+          let step = 0;
+
+          // A new worktree for each call, until a run ends before the call that would be next.
+          while (reached) {
+            step += 1;
+            const at = yield* opened(from);
+            const own = `${at.outside}/own`;
+            yield* agent(at.folder, `${TWO} ${script}`);
+            yield* agent(at.outside, joined(own, at, step, meanwhile));
+            const said = yield* strayed(shimmed(read, `${own}/bin`, "alone"), at);
+            reached = (yield* fs.readDirectory(`${own}/calls`)).length >= step;
+
+            if (reached) {
+              expect(said, `${label} after call ${step}`).toBe(says);
+            }
+          }
+
+          expect(step, `${label}: the calls are counted`).toBeGreaterThan(2);
         }
       }),
     ),
