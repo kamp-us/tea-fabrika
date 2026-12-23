@@ -941,7 +941,9 @@ export function commands(
     );
   };
   const reading: Reading = {
-    executable: (start) => executable?.(start),
+    executable: Object.assign((start: ProcessLedger.Starting) => executable?.(start), {
+      given: (program: object) => executable?.given(program) ?? Context.empty(),
+    }),
     contractOf: (program) => scriptStart(program)?.contract,
     standingOf,
     linesOf: (tx, flow) => rooms?.linesOf(tx, flow) ?? { lines: [], connections: () => [] },

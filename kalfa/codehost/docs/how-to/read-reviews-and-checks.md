@@ -48,6 +48,9 @@ const gate = Effect.gen(function* () {
 ```
 
 - `checks.checks` holds the newest check of each exact name on that commit, sorted by name.
+- `check.summary` is the text on a check, never cut, whoever wrote it. There is no key when the check has none. Another
+  program's text may be longer than one you may post, so it is a plain string. On GitHub it comes without
+  [the invisible characters](../reference/github.md#open-close-and-post-checks) that break a mention, whoever put them there.
 - `tally(names)` sorts only the names you ask for into `passed`, `failed`, `pending`, `none` and `missing`, keeping your
   order and repeats.
 - `none` is a check the host gave up on (on GitHub: neutral, skipped, canceled or stale). `missing` is a name with no

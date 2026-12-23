@@ -12,6 +12,7 @@ import { connect, type Link } from "./Connection.ts";
 import { controls } from "./Control.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
+import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { appendChecked } from "./JobAdmission.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
@@ -29,7 +30,7 @@ import { place as laptopPlace, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { PostAttempt } from "./RoutingLedger.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
@@ -221,14 +222,19 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     };
   });
   const host = yield* connected([f.host]);
-  const registry = yield* rooms.recover(host.p.sendFrom, host.p.scripts).pipe(
-    Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-    Effect.provideService(RemoteLedger, runner),
+  const supplies = {
+    ...none,
     // A script reads its file as one person, and here the scripts are started by this one.
-    Effect.provideService(Tree, yield* f.browser([f.guest])),
-    Effect.provideService(ScriptHost, host.p.scripts),
-    Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
-  );
+    installer: Context.make(Tree, yield* f.browser([f.guest])).pipe(
+      Context.add(Watch, { contract: watch, call: Effect.succeed }),
+    ),
+  };
+  const registry = yield* rooms
+    .recover(host.p.sendFrom, host.p.scripts, supplies)
+    .pipe(
+      Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+      Effect.provideService(RemoteLedger, runner),
+    );
   const caller = { name: "root", pid: Process.Pid.make("root") };
   const place = Effect.fnUntraced(function* (name: string, room: string) {
     const child = { name: Process.Name.make(name), program, version, room, args: {} };

@@ -12,6 +12,8 @@ import {
   split,
   writeError,
 } from "./Client.ts";
+import { withoutMentions } from "./Mentions.ts";
+import { heldSummary } from "./ReviewChecks.ts";
 import { CreateCheckRun, ListNamedCheckRuns, UpdateCheckRun } from "./Routes.ts";
 
 const statePayload = {
@@ -21,9 +23,13 @@ const statePayload = {
   None: { status: "completed", conclusion: "neutral" },
 } as const;
 
+/** The characters GitHub takes in a summary, by its docs. */
+const MOST_CHARACTERS = 65_535;
+
 interface PostCheck {
   readonly name: string;
   readonly state: keyof typeof statePayload;
+  readonly summary?: string;
 }
 
 interface MissingCommit {
@@ -42,7 +48,8 @@ const hasKey = (
   name: string,
 ): boolean => run.head_sha === commit && run.name === name;
 
-const checkRunId = Effect.fnUntraced(function* (
+/** The one run to update, and whether it holds a text. None when the name has no run yet. */
+const runToUpdate = Effect.fnUntraced(function* (
   params: ReturnType<typeof split>,
   commit: CommitId,
   name: string,
@@ -51,17 +58,30 @@ const checkRunId = Effect.fnUntraced(function* (
   const pages = yield* pagesInOrder(
     GitHub.pages(ListNamedCheckRuns, { params: { ...params, ref: commit }, query }),
     query,
-  ).pipe(Stream.runCollect, Effect.mapError(lookupError));
+  ).pipe(
+    // A page may hold a hundred long texts. None is kept past its page.
+    Stream.map(({ total_count, check_runs }) => ({
+      total_count,
+      runs: check_runs.map(({ output, ...run }) => ({
+        ...run,
+        noted: heldSummary(output) !== undefined,
+      })),
+    })),
+    Stream.runCollect,
+    Effect.mapError(lookupError),
+  );
 
-  const runs = pages.flatMap((page) => page.check_runs);
+  const runs = pages.flatMap((page) => page.runs);
   // A repeated ID does not prove that the whole list was visible.
   const visible = new Set(runs.map(({ id }) => id)).size;
-  const matches = new Set(runs.filter((run) => hasKey(run, commit, name)).map(({ id }) => id));
+  const matching = runs.filter((run) => hasKey(run, commit, name));
+  const matches = new Set(matching.map(({ id }) => id));
   if (matches.size > 1 || pages.some((page) => page.total_count > visible)) {
     return yield* new HostRefused({ reason: "denied" });
   }
 
-  return matches.values().next().value;
+  const [run] = matching;
+  return run && { id: run.id, noted: matching.some(({ noted }) => noted) };
 });
 
 const postCheck = Effect.fnUntraced(function* (
@@ -69,9 +89,21 @@ const postCheck = Effect.fnUntraced(function* (
   commit: CommitId,
   post: PostCheck,
 ) {
+  const summary = post.summary === undefined ? undefined : withoutMentions(post.summary);
+  if (summary !== undefined && [...summary].length > MOST_CHARACTERS) {
+    return yield* new HostRefused({ reason: "denied" });
+  }
+
   const params = split(repository);
-  const id = yield* checkRunId(params, commit, post.name);
-  const state = statePayload[post.state];
+  const run = yield* runToUpdate(params, commit, post.name);
+  const id = run?.id;
+  const state = {
+    ...statePayload[post.state],
+    // GitHub keeps the text that an update leaves out, so one that is there is cleared by name.
+    ...(summary !== undefined || run?.noted === true
+      ? { output: { title: withoutMentions(post.name), summary: summary ?? "" } }
+      : {}),
+  };
   const answer = yield* (
     id === undefined
       ? GitHub.call(CreateCheckRun, {
@@ -81,7 +113,12 @@ const postCheck = Effect.fnUntraced(function* (
       : GitHub.call(UpdateCheckRun, { params: { ...params, check_run_id: id }, payload: state })
   ).pipe(Effect.mapError(writeError));
 
-  if (!hasKey(answer, commit, post.name) || (id !== undefined && answer.id !== id)) {
+  if (
+    !hasKey(answer, commit, post.name) ||
+    (id !== undefined && answer.id !== id) ||
+    // As GitHub has it: a text that lost its invisible characters calls people.
+    heldSummary(answer.output) !== summary
+  ) {
     return yield* new WriteMayHaveApplied({ cause: Redacted.make(answer) });
   }
 

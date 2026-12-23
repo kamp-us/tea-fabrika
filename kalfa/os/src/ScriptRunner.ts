@@ -209,6 +209,8 @@ export interface Child {
   readonly choice?: typeof Choice.Type;
   readonly registration: string;
   readonly declaration: Program.Declaration;
+  /** What the program is given, for whoever reads what it shows. */
+  readonly given?: () => Context.Context<never>;
   /** A nested script's uses, so its caller can give it only the roles it leaves outstanding. */
   readonly uses?: ReadonlyArray<Traced>;
   readonly nested?: (
@@ -524,7 +526,7 @@ const lastWords = (program: Program.Any | undefined) => [
  * no line hears that. A script that has started first handles what the process still said.
  */
 const missed = Effect.fnUntraced(function* (
-  { ledger }: ScriptHost["Service"],
+  { ledger, reading }: ScriptHost["Service"],
   contract: Inspected,
   lent: Lent,
   started: boolean,
@@ -533,7 +535,9 @@ const missed = Effect.fnUntraced(function* (
     if (end.standing === "lost") return { role: end.role, reason: end.standing };
     if (end.standing !== "gone" || started) continue;
     const source = end.to.id;
-    const { read } = yield* ledger.transaction((tx) => ({ read: heard(tx, end, lent.since) }));
+    const { read } = yield* ledger.transaction((tx) => ({
+      read: heard(tx, reading, end, lent.since),
+    }));
     const said = Option.getOrUndefined(yield* read)?.at(-1)?.event;
     if (said && !ProcessLedger.Event.guards.event(said)) {
       const last = lastWord(contract, [], lent, { source, event: said });
@@ -587,8 +591,16 @@ const search = Effect.fnUntraced(function* (
   const lent = [...new Map(ends.map((end) => [end.to.id, end])).values()];
   const reads = yield* host.ledger.transaction((tx) => [
     ...state.children.map(({ name, id: source }, i) => {
-      const { version, program } = steps[i]!;
-      const from = { name, id: source, owner: id, version, program };
+      const step = steps[i]!;
+      const { version, program, given } = host.resolveChild?.(step) ?? step;
+      const from = {
+        name,
+        id: source,
+        owner: id,
+        version,
+        program,
+        ...(given && { given: given() }),
+      };
       const read = ProcessLedger.publications(tx, from, before);
       return {
         source,
@@ -598,7 +610,10 @@ const search = Effect.fnUntraced(function* (
         ),
       };
     }),
-    ...lent.map((end) => ({ source: end.to.id, read: heard(tx, end, since, before) })),
+    ...lent.map((end) => ({
+      source: end.to.id,
+      read: heard(tx, host.reading, end, since, before),
+    })),
   ]);
   const events: Occurrence[] = [];
   for (const { source, read } of reads) {

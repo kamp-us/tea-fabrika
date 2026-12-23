@@ -3,7 +3,7 @@ import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type Borrowed, BorrowedList, versionOf } from "./Bindings.ts";
 import { flowOf, roomName } from "./Pause.ts";
@@ -43,7 +43,10 @@ interface RoomLines {
 }
 /** What the host knows of a saved process. */
 export interface Reading {
-  readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+  /** The program of a start, and what that program is given: whoever reads what it says runs its code. */
+  readonly executable: ((start: ProcessLedger.Starting) => Program.Any | undefined) & {
+    readonly given: (program: object) => Context.Context<never>;
+  };
   readonly contractOf: (program: Program.Any) => Inspected | undefined;
   /** Whether a process can still act under its registration. */
   readonly standingOf: (
@@ -171,11 +174,18 @@ export const joined = (contract: Inspected, slots: readonly (To | undefined)[]):
  * What a borrowed process said after the script began to listen, up to `before`. Its last word always counts, or a script would wait for a
  * process that was over by then. None when it cannot be read now.
  */
-export const heard = (tx: Transaction, end: End, since: number, before?: Position) => {
+export const heard = (
+  tx: Transaction,
+  host: Reading,
+  end: End,
+  since: number,
+  before?: Position,
+) => {
   const { start, program, to } = end;
   if (!program || start.version === undefined) return Effect.succeedNone;
   const { id: owner } = start.parent ?? {};
-  const source = { name: to.name, id: to.id, version: start.version, program };
+  const given = host.executable.given(program);
+  const source = { name: to.name, id: to.id, version: start.version, program, given };
   return Effect.map(
     ProcessLedger.publications(tx, { ...source, ...(owner !== undefined && { owner }) }, before),
     Option.map(({ events }) =>
@@ -237,7 +247,12 @@ interface Job extends Connection {
 }
 /** A running script as a check reads it, or none when the process is no script this host has. */
 export const jobOf = (
-  { executable, contractOf }: Pick<Reading, "executable" | "contractOf">,
+  {
+    executable,
+    contractOf,
+  }: Pick<Reading, "contractOf"> & {
+    readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+  },
   start: ProcessLedger.Starting,
 ): Job | undefined => {
   const program = executable(start);

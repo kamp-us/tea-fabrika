@@ -419,7 +419,7 @@ const scene = Effect.gen(function* () {
           return Context.merge(
             yield* changes.services(opened),
             yield* delivery.services(opened),
-          ).pipe(Context.merge(ticketServices(opened)));
+          ).pipe(Context.merge(ticketServices(opened)), Context.add(Tree, tree));
         }),
     ).pipe(Effect.provideService(Tree, tree));
     yield* Effect.addFinalizer(() => Effect.sync(() => void (holder = undefined)));

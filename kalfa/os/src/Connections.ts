@@ -12,7 +12,7 @@ import {
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
 import {
   beside,
@@ -80,11 +80,18 @@ const readDecision = Schema.decodeUnknownSync(Decision, strict);
 const readRemoved = Schema.decodeUnknownSync(Removed, strict);
 export const connectionsOf = (flow: Id) => "os/connections/" + flow;
 
+/** What finds the program of a saved start. */
+interface Known {
+  readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+}
 /** What a room's flow needs to read its connections. */
-export interface Room {
+export interface Room extends Known {
   readonly ledger: Ledger["Service"];
   readonly project: ProjectId;
-  readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+  /** The program of a start, and what that program is given: whoever reads its events runs its code. */
+  readonly executable: ((start: ProcessLedger.Starting) => Program.Any | undefined) & {
+    readonly given: (program: object) => Context.Context<never>;
+  };
 }
 
 /** Every line a flow answered, by its number, and the numbers that were removed. Rows are never changed. */
@@ -105,13 +112,7 @@ function recordOf(tx: Transaction, flow: Id) {
   return { decided, removed };
 }
 /** What the sender of one line reads of its saved answer, and when it was saved. */
-export function toldOf(
-  tx: Transaction,
-  room: Pick<Room, "executable">,
-  flow: To,
-  key: EntryId,
-  line: Edge,
-) {
+export function toldOf(tx: Transaction, room: Known, flow: To, key: EntryId, line: Edge) {
   const edge = plain(line);
   const row = Option.getOrUndefined(tx.get(connectionsOf(flow.id), key));
   const { decided } = recordOf(tx, flow.id);
@@ -158,7 +159,7 @@ export type Live = ReturnType<typeof liveOf>[number];
 /** One step of this room, by the id a line saved, with the program this host has for it. */
 export function endOf(
   tx: Transaction,
-  { executable }: Pick<Room, "executable">,
+  { executable }: Known,
   flow: To,
   { actor, id }: Pick<Edge["from"], "actor" | "id">,
 ) {
@@ -272,7 +273,7 @@ export function savedOf(tx: Transaction, start: ProcessLedger.Starting, program:
 /** What is left of each cap of a running script, and of every script it started. */
 function countsIn(
   tx: Transaction,
-  room: Pick<Room, "executable">,
+  room: Known,
   start: ProcessLedger.Starting,
   path: readonly number[],
 ): Seen<Counts>[] {
@@ -431,7 +432,13 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Posit
     source?.found
       ? ProcessLedger.publications(
           tx,
-          { ...source.found, name: source.to.name, id: source.to.id, owner: flow.id },
+          {
+            ...source.found,
+            name: source.to.name,
+            id: source.to.id,
+            owner: flow.id,
+            given: room.executable.given(source.found.program),
+          },
           before,
         )
       : Effect.succeedNone;

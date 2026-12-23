@@ -8,6 +8,7 @@ import { type Array, Context, Effect, Exit, Fiber, Layer, Result, Schema, Scope 
 import { job as ending, line as typed } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
 import { maxAge } from "./Defaults.test-support.ts";
+import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
@@ -17,7 +18,7 @@ import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import type { Rooming } from "./RoomTurn.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands, type ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
 import { LineClaim } from "./Start.ts";
 import { joined } from "./Startup.test-support.ts";
@@ -224,7 +225,11 @@ export const lab = Effect.fnUntraced(function* (
     /** The same commands, where the room waits for its own program for as long as `held` says so. */
     const down = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
-      executable: (...of) => (held.room ? undefined : rooms.executable(...of)),
+      executable: Object.assign(
+        (...of: Parameters<typeof rooms.executable>) =>
+          held.room ? undefined : rooms.executable(...of),
+        { given: rooms.executable.given },
+      ),
     });
     const some = programs.filter((program) => Program.binding(program).name !== root + "/push");
     /** The same commands on a host that lacks the step of the script. */
@@ -237,13 +242,15 @@ export const lab = Effect.fnUntraced(function* (
     const sending = more?.scriptHost?.(p.scripts) ?? p.scripts;
     const scripts = { ...sending, ...hold(sending) };
     const registry = yield* rooms
-      .recover(p.sendFrom, scripts)
+      .recover(p.sendFrom, scripts, {
+        ...none,
+        installer: Context.make(Tree, sources).pipe(
+          Context.add(Watch, { contract: watch, call: Effect.succeed }),
+        ),
+      })
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, more?.remote?.(runner) ?? runner),
-        Effect.provideService(Tree, sources),
-        Effect.provideService(ScriptHost, scripts),
-        Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
     return { p, unchecked, down, lacking, registry, rooms, scope };
