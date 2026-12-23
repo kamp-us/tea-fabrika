@@ -91,7 +91,7 @@ it.live.prop(
       const opened: Parameters<ReturnType<ProjectAgents<ProjectPlace>["make"]>["desk"]>[1][] = [];
       const files = [native("worker", source("worker", "v1", []), version(1))];
       const programs: ProjectPrograms<ProjectPlace> = {
-        packs: [{ name: "sample", files }],
+        packs: [{ name: "sample", files, documents: [] }],
         hosts: [],
         ...(slot
           ? {

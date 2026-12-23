@@ -13,7 +13,7 @@ import * as Node from "@kalfa/os/node";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Context, Effect, Exit, FileSystem, Layer, Option, Schedule, Schema } from "effect";
+import { Context, Effect, Exit, FileSystem, Layer, Option, Result, Schedule, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { asked } from "./Agents.test-support.ts";
@@ -44,7 +44,14 @@ const open = Effect.fnUntraced(function* (
     (host) =>
       Effect.gen(function* () {
         given = host;
-        const services = yield* slot.turns.install(nowhere, host as Parameters<Install>[1]);
+        // Each host of the list gets the project's paid turns ready made. An agent here pays for none.
+        const made = host.turns({
+          budget: () => Result.succeed(undefined),
+          current: () => Result.fail("An agent takes no turn yet."),
+        });
+        const { own } = made;
+        if (!own) return yield* Effect.die("the project was not opened with one key");
+        const services = yield* slot.turns.install(nowhere, { ...host, turns: { ...made, own } });
         const turns = Context.getUnsafe(services, Agent.Turns);
         // It passes every question on, and keeps what was asked.
         return Context.make(
