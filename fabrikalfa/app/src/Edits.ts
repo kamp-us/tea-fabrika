@@ -366,12 +366,14 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             Equal.equals(brief, words) &&
             Equal.equals(plan, brief.plan) &&
             (yield* isWithin(tx, slot.holder, step))
-            ? slot
+            ? { ...slot, earlier: openIn(yield* saved(tx, project), slot.holder) }
             : undefined;
         }),
       );
       if (!held) return yield* new NoBuilder();
-      const { holder: job, version } = held;
+      const { holder: job, version, earlier } = held;
+      // Before the prompt is made. Each one is saved whole, and a write that waits comes here at every look.
+      if (earlier) return earlier;
       const { agent, origin } = yield* builders.find(args.by, job);
       const text = promptOf(input, rules.text);
       const { parent, reference } = yield* Effect.gen(function* () {
@@ -404,7 +406,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       );
       return yield* on((tx) =>
         Result.gen(function* () {
-          // Here and not before, so that two can never slip in together. The prompt of this one waits without a row.
+          // Again here, for two that started together. The prompt of this one has no row then, and is never sent.
           const other = openIn(yield* saved(tx, project), job);
           if (other) return other;
           const row = Row.cases.asked.make({
