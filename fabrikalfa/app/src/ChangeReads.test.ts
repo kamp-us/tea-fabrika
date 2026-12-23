@@ -327,6 +327,56 @@ it.effect.prop(
   depth(30, 300),
 );
 
+/** How far a push of the ticket got, and what a look must then say. The writer lives on. */
+const pushes = {
+  "no push": "absent",
+  "a push that waits": "waiting",
+  "a push just accepted": "waiting",
+  "a push under way": "waiting",
+  "a push that is over": "open",
+} as const;
+type Push = keyof typeof pushes;
+// Plants: count every message again; count each accepted wake, or each waiting one; leave out every message of a writer that got a wake.
+it.effect.prop(
+  "R2 property: a wake of the writer is never waited for, saved before a push or after it, and a push beside it still is",
+  {
+    push: oneOf(...(Object.keys(pushes) as [Push, ...Push[]])),
+    /** The start message, or its host's news later, and each one accepted or still waiting. */
+    before: Arbitrary.array(oneOf("accepted", "held"), { maxLength: 2 }),
+    after: Arbitrary.array(oneOf("accepted", "held"), { maxLength: 2 }),
+    by: oneOf(...senders),
+    /** Whether the writer was told where to publish. If not, only its requests say it. */
+    told: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ push, before, after, by, told }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const at = yield* held(w);
+      const { now } = at;
+      const writer = yield* w.writer("work/wakes", told ? {} : { args: {} });
+      for (const how of before) yield* w.wake(writer, now.owner.id)[how];
+      const request = w.ask(writer, now[by].id, now.owner.id);
+      let commit: CommitId | undefined;
+      if (push === "a push that waits") yield* request.held;
+      else if (push !== "no push") yield* request.accepted;
+      if (push === "a push under way" || push === "a push that is over") {
+        yield* request.asked;
+        commit = yield* w.commit("work/wakes");
+        yield* request.settled(commit);
+        const { number } = yield* w.open("work/wakes");
+        yield* request.opened(number);
+        if (push === "a push that is over") yield* request.pushed(number, commit);
+      }
+      for (const how of after) yield* w.wake(writer, now.owner.id)[how];
+      const found = yield* w.looks(at.ticket, at.asker);
+      expect(found._tag).toBe(pushes[push]);
+      if (found._tag === "waiting")
+        expect(found.why).toEqual([{ _tag: "publishing", writer: writer.name }]);
+      if (found._tag === "open") expect(found.commit).toBe(commit);
+    }).pipe(local),
+  depth(60, 400),
+);
+
 const moves = ["held", "accepted", "asked", "committed", "opened", "answered"] as const;
 interface Moves {
   readonly by: "the job that asks" | "an earlier job";

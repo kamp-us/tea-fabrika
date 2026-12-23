@@ -1,11 +1,14 @@
 /** Which build answers for a commit, what its evidence proves, and the words of a failure. */
 import { stripVTControlCharacters } from "node:util";
 
-import { type Build, BuildHost, type Errors, type Fact, type Slots } from "@kalfa/ci";
+import { type Build, BuildHost, type Errors, Fact, type Settings, Slots } from "@kalfa/ci";
 import type * as Local from "@kalfa/ci/local";
 import type * as ci from "@kalfa/fabrika/ci";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Array as Arr, Data, Equal, Option, Predicate, Result } from "effect";
+import type { Ledger } from "@kalfa/ledger";
+import { Array as Arr, Data, Effect, Equal, Option, Predicate, Result } from "effect";
+
+import { entriesOf, type View } from "./TicketHistory.ts";
 
 type Outcome = typeof ci.checked.success.Type;
 type Asked = Slots.Slots["builds"][number]["asked"];
@@ -184,3 +187,42 @@ export const select = (
     })),
   );
 };
+
+/** CI's record of a repository's builds, read here and not asked of a second CI, which would start work of its own. */
+const slotsIn = (view: View, { repository, values }: Record) =>
+  Result.gen(function* () {
+    let slots = Slots.Slots.empty(values);
+    for (const entry of yield* entriesOf(view, "ci/" + repository))
+      slots = (yield* slots.apply(yield* Fact.fromEntry(entry))).slots;
+    return slots;
+  });
+interface Record {
+  readonly repository: Build.Repository;
+  readonly values: Settings.Values;
+}
+
+/**
+ * The build that proves a commit for every job that counts today. `none`: the newest such build did not pass, or there is none. `waiting`:
+ * its end is not proven yet. A read that fails is a failure.
+ */
+export const provenBuild = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  builds: Pick<Local.Builds["Service"], "read">,
+  record: Record,
+  commit: CommitId,
+) {
+  const { found } = yield* ledger.transaction((tx) => ({ found: slotsIn(tx, record) }));
+  const slots = yield* Effect.fromResult(found);
+  const asked = Option.getOrUndefined(select(slots, commit, record.values.jobs));
+  if (!asked) return { _tag: "none" } as const;
+  const { build, jobs } = asked;
+  const now = yield* Effect.fromOption(slots.build(build));
+  const work = new Slots.Start({ build, commit, jobs: Arr.map(jobs, ({ name }) => name) });
+  const evidence = yield* Effect.result(builds.read(work));
+  // Nobody reads the why of a failure here.
+  const judged = judge({ build: now, evidence, jobs, bytes: 256 });
+  if (!Judged.$is("Settled")(judged)) return { _tag: "waiting" } as const;
+  if (judged.outcome._tag !== "passed") return { _tag: "none" } as const;
+  const required = jobs.filter(({ counts }) => counts).map(({ name }) => name);
+  return { _tag: "passed", build, jobs: required } as const;
+});
