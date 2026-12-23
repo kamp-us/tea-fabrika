@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 import { AgentsUnavailable } from "./ledger.ts";
 import { reasons } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { reach, settle } from "./ProgramTurn.test-support.ts";
+import { reach, idle } from "./ProgramTurn.test-support.ts";
 import { quiet, rest, world } from "./ProgramTurnStart.test-support.ts";
 
 const cost = (n: number) => (n % 4096) / 8 + 0.125;
@@ -52,7 +52,7 @@ for (const [kind, how] of [
         const wire = yield* w.next;
         const amount = cost(draw.n);
         w.spend(wire, amount);
-        yield* settle;
+        yield* idle;
         if (kind === "a closed connection") yield* w.hangUp;
         else yield* w.answer(wire, kind === "an error answer" ? "reject" : shapes[draw.shape]!);
         if (how) yield* reach("how the turn went", () => w.told(reference).length > 0);
@@ -174,7 +174,7 @@ for (const [name, turns] of Object.entries(accounts)) {
           const last = references.at(-1);
           if (turn.reopened && last) {
             yield* w.hangUp;
-            yield* settle;
+            yield* idle;
             yield* host.reopen(w.origin, last);
           }
           const say = (totals: readonly Total[] = []) =>
@@ -183,7 +183,7 @@ for (const [name, turns] of Object.entries(accounts)) {
                 const [n, currency] = typeof total === "object" && total ? total : [total, "USD"];
                 w.spend(w.connection(), n === null ? null : n * unit, currency);
               }
-              yield* settle;
+              yield* idle;
             });
           yield* say(turn.before);
           const reference = yield* w.send();
@@ -262,7 +262,7 @@ it.effect.prop(
       const say = Effect.fnUntraced(function* (all: readonly Said[]) {
         for (const { units, currency } of all) {
           w.spend(wire, units * unit, currency);
-          yield* settle;
+          yield* idle;
         }
       });
       yield* say(draw.during);
