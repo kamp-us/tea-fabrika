@@ -267,37 +267,77 @@ it.live.prop(
 
 // Plant: ask the agents process in `install`.
 it.live(
-  "S14 with approved harnesses and no agents process, a project whose prompt was cut in the hand-over opens again in under ten seconds",
+  "S14 with approved harnesses and no agents process, a project whose prompt was cut in the hand-over opens again in under ten seconds, and the same agent runs once that process answers, or ends when it is stopped",
   () =>
     Effect.gen(function* () {
-      const folder = yield* approved(harness);
-      const at = yield* summoned({ model: "fast-one" });
-      const id = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const first = yield* open(at.file, at.caller, { settings: folder });
-          expect(yield* first.desk.summon(first.members, at.given, at.ask)).toBe("runs");
-          const id = yield* prompt(first, at, reference);
-          yield* Effect.repeat(
-            Effect.sync(() => first.asks.length),
-            { until: (count) => count > 0, schedule: Schedule.spaced("10 millis") },
-          );
-          return id;
-        }),
-      );
-      for (const _ of [1, 2])
+      for (const then of ["answered", "stopped"] as const)
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const { runner } = yield* open(at.file, at.caller, { settings: folder }).pipe(
+            const folder = yield* approved(harness);
+            const at = yield* summoned({ model: "fast-one" });
+            const id = yield* Effect.scoped(
+              Effect.gen(function* () {
+                const first = yield* open(at.file, at.caller, { settings: folder });
+                expect(yield* first.desk.summon(first.members, at.given, at.ask)).toBe("runs");
+                const id = yield* prompt(first, at, reference);
+                yield* Effect.repeat(
+                  Effect.sync(() => first.asks.length),
+                  { until: (count) => count > 0, schedule: Schedule.spaced("10 millis") },
+                );
+                return id;
+              }),
+            );
+            const again = open(at.file, at.caller, { settings: folder }).pipe(
               Effect.timeoutOrElse({
                 duration: "10 seconds",
                 orElse: () => Effect.die(new Error("the project did not open")),
               }),
             );
-            expect(Option.getOrUndefined(yield* runner.whereis(at.name))?.id).toBe(id);
+            // Nobody answers this one at all.
+            yield* Effect.scoped(again);
+            const { runner, desk, members } = yield* again;
+            if (then === "stopped") {
+              const ended = desk.end(members, at.given, at.ask, "stop").pipe(
+                Effect.timeoutOrElse({
+                  duration: "10 seconds",
+                  orElse: () => Effect.die(new Error("the stop waited")),
+                }),
+              );
+              expect(yield* ended).toBe("ended");
+              return expect(yield* runner.whereis(at.name)).toEqual(Option.none());
+            }
+            const heard: unknown[] = [];
+            const never = () => Effect.die("not asked");
+            yield* serveAgents(
+              {
+                call: ({ _tag, reference }) => {
+                  heard.push([_tag, reference]);
+                  return Effect.succeed(true);
+                },
+                retire: never,
+                issue: never,
+                resume: never,
+              },
+              () => Effect.void,
+            ).pipe(
+              Effect.provideServiceEffect(
+                SocketServer.SocketServer,
+                listen(folder, sockets.agents),
+              ),
+            );
+            const live = yield* runner
+              .whereis(at.name)
+              .pipe(
+                Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("10 millis") }),
+                Effect.timeout("10 seconds"),
+              );
+            expect(Option.getOrThrow(live).id).toBe(id);
+            // The cut step is not done twice: it hands over the prompt that it was cut in.
+            expect(heard).toEqual([["prompt", reference]]);
           }),
         );
-    }).pipe(Effect.scoped, Effect.provide(services)),
-  60_000,
+    }).pipe(Effect.provide(services)),
+  90_000,
 );
 
 // Plant: serve the socket also without harnesses.
@@ -325,7 +365,6 @@ it.live(
       const refused = yield* Effect.flip(slot.turns.install(place, {} as Parameters<Install>[1]));
       expect(refused._tag).toBe("ProjectRefused");
       const { reason } = refused as ProjectRefused;
-      for (const part of [".kalfa/kalfa.toml", "line 2", "agents.harnesses"])
-        expect(reason).toContain(part);
+      for (const part of ["kalfa.toml, line 2", "agents.harnesses"]) expect(reason).toContain(part);
     }).pipe(Effect.scoped, Effect.provide(services)),
 );
