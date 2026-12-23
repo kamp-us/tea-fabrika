@@ -23,6 +23,7 @@ import { TestClock } from "effect/testing";
 import { readersOf } from "./Access.ts";
 import { keyOf as controlKey } from "./ControlAdmission.ts";
 import { type Fabsh, Script, SendDoor, Tree } from "./index.ts";
+import { installed } from "./Installed.ts";
 import { appendChecked } from "./JobAdmission.ts";
 import { delivery } from "./node.test-support.ts";
 import { build, native, root as packs, script } from "./Pack.test-support.ts";
@@ -37,6 +38,9 @@ import { commands, digest, keyOf, placeMail, ScriptHost } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
+
+// Reading the build that is installed takes seconds, once in each process. It is no law's work, so it is done before the first one starts.
+await Effect.runPromise(installed);
 
 type Draw = Parameters<typeof fixture>[0];
 type Chain = Array.NonEmptyReadonlyArray<Sender>;
@@ -318,9 +322,20 @@ export const world = Effect.fnUntraced(function* (
   type Who = keyof typeof people;
   let scope = yield* Scope.fork(outer);
   let rooms = yield* start().pipe(Scope.provide(scope));
-  const close = Effect.suspend(() => {
+  /**
+   * The host stops where it stands. A write that waits at a pause is never made: it breaks off once the host is closing. Without that the
+   * host gives it five real seconds to end first.
+   */
+  const close = Effect.gen(function* () {
+    const reached = yield* Effect.filter(pauses, (one) => Deferred.isDone(one.reached));
+    pauses = reached;
+    const closing = yield* Effect.forkIn(Scope.close(scope, Exit.void), outer);
+    if (reached.length) {
+      for (let n = 0; n < 200; n++) yield* Effect.yieldNow;
+      for (const { gate } of reached) yield* Deferred.interrupt(gate);
+    }
+    yield* Fiber.join(closing);
     pauses = [];
-    return Scope.close(scope, Exit.void);
   });
   const open = Effect.gen(function* () {
     scope = yield* Scope.fork(outer);

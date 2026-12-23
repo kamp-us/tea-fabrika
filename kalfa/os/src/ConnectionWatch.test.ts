@@ -174,6 +174,12 @@ for (const when of ["before the question", "while it waits", "during the turn"] 
         if (turn) {
           yield* f.rest(1);
           yield* turn.reached;
+          // The flow may stand still for the other line already, and the host signs its question in real time.
+          yield* f.until(
+            "the question",
+            Effect.map(f.asked, (all) => all.length || undefined),
+            true,
+          );
           expect(yield* f.asked).toHaveLength(1);
         }
         yield* f.lose;
@@ -327,7 +333,7 @@ for (const how of ["it is busy with its next word", "the host lost its program"]
         const journal = `journal/${a[0].name}#${a[0].id}`;
         let back: Effect.Effect<unknown> = Effect.void;
         // When nothing else saves the room's state, only a new question can bring the word. That is always so the last time a busy source is
-        // away. A host that closes on a held flow waits five real seconds, so it loses its program once.
+        // away.
         const times = busy ? [...first, false] : [first.includes(true)];
         for (const meanwhile of times) {
           const turn = yield* f.pause(turns);
