@@ -74,6 +74,11 @@ need. `inspect` describes each offer under `provides`. An absent list means the 
 can choose it. An offer with an empty name or version, a value that is not a schema, events that are not a plain map,
 or a repeated operation and version refuses the declaration at `["provides", index, ...]`.
 
+An offer may also have a `minimum`: `{ argument: "min-watch-interval" }`. It names the program's own argument that says how
+often a process of it checks at most. The argument must be declared in `args` and take a duration, or the declaration is
+refused at `["provides", index, "minimum", "argument"]`. `inspect` shows it with the offer. A host compares it with a need's
+`age`, so a program that leaves it out promises no age.
+
 ### `say`
 
 ```ts

@@ -1,7 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { roomAt, type RoomDoor } from "@kalfa/kernel";
-import type { Transaction } from "@kalfa/ledger";
+import type { Prefix, Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, FileSystem, Layer, Option, Path, Result, Schema } from "effect";
 
@@ -15,7 +15,7 @@ import { Input } from "./programs/Flow.ts";
 import type { Read } from "./Read.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
-import { Choice } from "./ScriptRunner.ts";
+import { Selected } from "./ScriptRunner.ts";
 import { Decision, evidence, failure, type SendFailed, verify } from "./Send.ts";
 import { ownSends, sendRows, type Sends } from "./SendExport.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -24,7 +24,7 @@ import { rows, strict } from "./TreeLedger.ts";
 type Gate = RoomDoor["Service"];
 type Host = {
   check: <A>(
-    f: (tx: Transaction, gate: Gate) => Result.Result<A, SendFailed>,
+    f: (tx: Transaction, gate: Gate, prefix?: Prefix) => Result.Result<A, SendFailed>,
   ) => Effect.Effect<A, SendFailed, SendDoor>;
   verify: (tx: Transaction, read: Read) => Result.Result<void, SendFailed>;
   origin: Owner;
@@ -40,11 +40,6 @@ type Job = {
   step: ReturnType<typeof stepDecision>;
   record: ReturnType<typeof evidence>;
 };
-const Selected = Schema.Struct({
-  registration: Schema.String,
-  room: Schema.String,
-  choice: Schema.optionalKey(Choice),
-});
 /** What the room saved when it started a job: its program, and every folder that a reader of a gap needs. */
 export function launchOf(message: Schema.Json | undefined) {
   const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(message);
@@ -180,6 +175,7 @@ function snapshot(
   read: Read,
   choice: typeof ExportChoice.Type,
   issuer: typeof ProcessLedger.Recipient.Service,
+  prefix: Prefix | undefined,
   previous?: Cut,
 ) {
   const stream = Result.getOrThrow(roomAt(read.room, gate).read((name) => name));
@@ -193,8 +189,9 @@ function snapshot(
     (posts.revision < previous.posts.revision || decisions.revision < previous.decisions.revision)
   )
     throw unavailable();
-  const items = records(tx, host.origin);
-  const visible = projectRoom(tx, stream, items, host.content, host.origin).visible;
+  const all = records(tx, prefix, host.origin);
+  const { items } = all;
+  const visible = projectRoom(tx, prefix, stream, all, host.content, host.origin).all();
   const bound = previous?.decisions ?? decisions;
   const trace = postRows(items, visible, read, choice.includeMine, bound.position);
   const replies = choice.includeMine
@@ -244,9 +241,9 @@ export const exportRoom = Effect.fnUntraced(
   function* (host: Host, read: Read, choice: typeof ExportChoice.Type) {
     const issuer = yield* ProcessLedger.Recipient;
     const inspect = (cut?: Cut) =>
-      host.check((tx, gate) =>
+      host.check((tx, gate, prefix) =>
         Result.map(host.verify(tx, read), () =>
-          snapshot(tx, gate, host, read, choice, issuer, cut),
+          snapshot(tx, gate, host, read, choice, issuer, prefix, cut),
         ),
       );
     const first = yield* inspect();

@@ -687,7 +687,8 @@ it.effect.prop(
   depth,
 );
 
-// The join with 4324. Plant: look at the roles that only defaults use, and each look finds news in a stopped `@config`.
+// The join with 4324. Plants: look at the roles that only defaults use, and each look finds news in a stopped `@config`; or save the state after a
+// second wake-up without what the job took.
 it.effect.prop(
   "D9 a waiting job that took its default is told nothing of `@config`: once it stopped, no look adds a row",
   draws,
@@ -716,8 +717,22 @@ it.effect.prop(
         const before = yield* rows;
         yield* rounds;
         expect(yield* rows).toEqual(before);
-        yield* job.submit({ _tag: "go", data: { n: 1 } });
+        yield* job.submit(wake);
         yield* f.saved(job.to, 2);
+        yield* job.submit({ _tag: "go", data: { n: 1 } });
+        yield* f.saved(job.to, 3);
+        // Every state the job saved still has what it took.
+        const journal = yield* read(f.ledger, "journal/" + job.to.name + "#" + job.to.id);
+        const kept = journal.flatMap(({ body }) => {
+          const { record } = body as {
+            record?: { msg?: { value?: { writes?: { script?: { defaults?: unknown } } } } };
+          };
+          const state = record?.msg?.value?.writes?.script;
+          return state ? [state.defaults] : [];
+        });
+        expect(kept.length).toBeGreaterThanOrEqual(3);
+        for (const defaults of kept)
+          expect(defaults).toMatchObject([{ arg: "age", answer: answer(30).answer }]);
         yield* started(f, job, 30, [row(f, job, 30, "one")]);
       }),
     ),

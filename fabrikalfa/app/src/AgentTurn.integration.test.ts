@@ -314,7 +314,16 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
       );
       mac = yield* make.pipe(Effect.provideContext(services));
       yield* Deferred.succeed(ready, undefined);
-      const calls = Agent.make({ signer: device, error: Schema.Never, program });
+      const calls = Agent.make({
+        signer: device,
+        error: Schema.Never,
+        program,
+        home: {
+          caller: { name: "root", pid: Process.Pid.make(crypto.randomUUID()) },
+          root: host!.root,
+          room: () => Effect.succeed("team"),
+        },
+      });
       const starts = yield* Effect.forEach(workers, ({ agent }) =>
         calls
           .summon(

@@ -41,6 +41,9 @@ export const progress = (law: string, limit: number, margin = 10_000) => {
   /** Runs one draw. */
   const watch = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
+      // After a failure the law tries smaller draws, and prints the last one that fails. Once the time is up none of them
+      // runs, so none may fail: the law then keeps the draw and the message that it has.
+      if (out) return undefined as A;
       draw++;
       at("begin");
       const left = limit - margin - (performance.now() - steps[0]!.at);
@@ -54,8 +57,7 @@ export const progress = (law: string, limit: number, margin = 10_000) => {
       });
       return yield* Effect.raceFirst(Fiber.join(running), late);
     }).pipe(
-      // After a failure the law tries smaller draws, and shows only the last one that fails. When the time runs out among
-      // them, that must be the first failure again and not the time.
+      // A smaller draw that runs out of time says the first failure again, and not the time.
       Effect.catchCause((cause) => {
         const shown = out && first ? (first as Cause.Cause<E>) : cause;
         first ??= cause;

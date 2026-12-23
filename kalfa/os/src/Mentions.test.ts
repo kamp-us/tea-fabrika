@@ -1,11 +1,12 @@
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@kalfa/identity";
+import { Change, ProjectId, Signed } from "@kalfa/identity";
 import { EntryId, Position, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { agentRooms } from "./AgentRoom.ts";
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import { mentionRows } from "./MentionRows.ts";
@@ -782,3 +783,70 @@ for (const path of ["local", "connected"])
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "R8 a mention gets into an agent's own room as far as its person lets it, and never across a gap in that person's stay",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const agent = yield* f.summon;
+      const room = yield* agentRooms(f.ledger, { project: f.project, sender: f.host })(agent.id);
+      const { binding, inbox } = yield* f.start(agent.actsFor + "/" + agent.name, room);
+      f.targets.set("scout", binding);
+      const mine = yield* f.session([f.guest]);
+      const theirs = yield* f.session([f.host]);
+      const say = (from: typeof mine) =>
+        Effect.map(from.post("@scout " + draw.text), ({ request }) => request);
+      expect(yield* f.settle(yield* say(mine))).toMatchObject([received]);
+      expect(yield* f.settle(yield* say(theirs))).toMatchObject([refused("denied")]);
+      yield* f.grant(room, "user", f.me, "Write", f.guest);
+      expect(yield* f.settle(yield* say(theirs))).toMatchObject([received]);
+      expect(yield* read(f.ledger, inbox)).toHaveLength(2);
+      // The other one also posts in the room itself, by its path.
+      const home = (yield* mine.run(mine.client.open("/users/" + agent.actsFor))).room;
+      for (const [at, relation] of [
+        [home, "reader"],
+        [room, "reader"],
+        [room, "writer"],
+      ] as const)
+        yield* f.grant(at, relation, f.me, "Write", f.guest);
+      const inside = yield* theirs.post(
+        "hello",
+        "/users/" + agent.actsFor + "/agents/" + agent.name,
+      );
+      // The person loses their last device while a mention from another waits, and one device brings them back.
+      const [during, after] = [yield* say(theirs), yield* say(theirs)];
+      yield* f.submit(Change.Revoked.make({ project: f.project, key: f.other.key }));
+      expect(yield* f.settle(during)).toMatchObject([refused("denied")]);
+      expect(yield* Effect.flip(inside.remove)).toMatchObject({ reason: "denied" });
+      const [device, link, sheet] = yield* Effect.forEach(["again", "link", "page"], f.key);
+      yield* f.submit(
+        Change.Invited.make({
+          project: f.project,
+          human: agent.actsFor,
+          invite: link!.key,
+          brings: { _tag: "sameHuman" },
+        }),
+      );
+      yield* f.members.submit(
+        yield* Signed.accept(
+          { project: f.project, kind: "human", sheet: sheet!.key },
+          device!,
+          link!,
+        ),
+      );
+      yield* f.submit(
+        Change.Granted.make({
+          project: f.project,
+          key: device!.key,
+          kind: "human",
+          invite: link!.key,
+        }),
+      );
+      expect(yield* f.settle(after)).toMatchObject([refused("denied")]);
+      expect(yield* f.settle(yield* say(theirs))).toMatchObject([received]);
+      expect(yield* read(f.ledger, inbox)).toHaveLength(3);
+    }),
+  depth,
+);

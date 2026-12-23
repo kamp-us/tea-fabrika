@@ -383,6 +383,8 @@ function decide(
   if (!canUse) return deny();
   const line = shared ? Option.getOrUndefined(readLine(message)) : undefined;
   if (shared && !line) return refuse("invalid");
+  // The room could only refuse this start later, so its sender hears it now.
+  if (line && Input.guards.start(line) && rooms && !rooms.canStart(line)) return refuse("invalid");
   if (
     send.local.startsWith("timer:") ||
     !ProcessLedger.acceptsInput(

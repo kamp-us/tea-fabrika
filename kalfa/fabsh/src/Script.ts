@@ -158,6 +158,12 @@ const sameMembers = ({ optional: one = {} }: Need, { optional: two = {} }: Need)
   Object.keys(one).length === Object.keys(two).length &&
   Object.entries(one).every(([name, member]) => two[name] === member);
 
+/** A step's need as the script's own. An age from an argument names that step's argument, which nobody who starts this script can give. */
+const asOwn = (need: Need): Need => {
+  const { age, ...contract } = need.contract;
+  return age?._tag === "argument" ? { ...need, contract } : need;
+};
+
 /** Inspect the entire original file without starting any step or needing concrete argument values. */
 export const inspectScript = (file: ScriptFile) => inspectWithin(file, allWork());
 
@@ -335,7 +341,7 @@ function inspectFile(file: ScriptFile, range: Range, work: Work) {
       events: routes.events,
       outputs,
       startup: { actions: [...new Set(slots.flatMap((s) => s.declaration.startup.actions))] },
-      needs: [...needs.values()],
+      needs: [...needs.values()].map(asOwn),
     });
     if (Result.isFailure(derived)) return yield* invalid(range);
     const declaration = derived.success;

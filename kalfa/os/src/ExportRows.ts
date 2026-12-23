@@ -12,7 +12,7 @@ import { deliveries, observations } from "./FollowSteps.ts";
 import { resources, scopeOf } from "./MentionAccess.ts";
 import { mentionRows } from "./MentionRows.ts";
 import { projectMentions } from "./Mentions.ts";
-import { unavailable, type projectRoom, type records } from "./PostLedger.ts";
+import { type projectRoom, type Records, unavailable } from "./PostLedger.ts";
 import { access, proof, type Read } from "./Read.ts";
 import {
   fingerprint,
@@ -66,10 +66,10 @@ type Occurrence = { position: number; index: number; row: Row; accepted?: number
 export const author = (s: Sender) =>
   Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
 const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
-type Posts = ReturnType<typeof projectRoom>["visible"];
+type Posts = ReturnType<ReturnType<typeof projectRoom>["all"]>;
 
 export function postRows(
-  items: ReturnType<typeof records>,
+  items: Records["items"],
   visible: Posts,
   read: Read,
   includeMine: boolean,
@@ -106,7 +106,7 @@ export function privateReplies(
   gate: RoomDoor["Service"],
   senders: PostAttempt["senders"],
   read: Read,
-  items: ReturnType<typeof records>,
+  items: Records["items"],
   visible: Posts,
   decisions: number,
   through: number,
