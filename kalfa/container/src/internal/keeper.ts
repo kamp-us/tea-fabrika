@@ -211,12 +211,9 @@ export const kept = (
       if (!(yield* found)) return yield* no("no container has this name");
       const job = asAgent(spec, cwd, [`TMPDIR=${TEMPORARY}`, ...command]);
       const keeper = perl(KEEPER, start, String(bytes), String(Duration.toSeconds(wait)), ...job);
+      const tried = ["/usr/bin/bash", "-c", TRIED, ...limited(spec)];
       const ended = yield* run(
-        asRoot(name, [
-          ...["/usr/bin/bash", "-c", TOLD, start],
-          ...["/usr/bin/bash", "-c", TRIED, ...limited(spec)],
-          ...keeper,
-        ]),
+        asRoot(name, ["/usr/bin/bash", "-c", TOLD, start, ...tried, ...keeper]),
       );
       if (gone(ended))
         return yield* new Refused({ reason: "rules", detail: "gone when the job was to start" });
