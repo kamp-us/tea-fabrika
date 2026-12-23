@@ -48,17 +48,13 @@ import * as Options from "./options.ts";
 import * as Permission from "./permissions.ts";
 import type * as Servers from "./servers.ts";
 
+// The one shape that offers `auth/status`. Any other one offers nothing, and the session opens as before.
+const OffersStatus = Schema.Struct({ status: Schema.Record(Schema.String, Schema.Unknown) });
 const Initialized = Schema.Struct({
   protocolVersion: Schema.Literal(PROTOCOL_VERSION),
   agentCapabilities: Schema.optionalKey(
     Schema.Struct({
-      auth: Schema.optionalKey(
-        Schema.NullOr(
-          Schema.Struct({
-            status: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
-          }),
-        ),
-      ),
+      auth: Schema.optionalKey(Schema.Unknown),
       loadSession: Schema.optionalKey(Schema.Boolean),
       sessionCapabilities: Schema.optionalKey(
         Schema.Struct({
@@ -270,7 +266,7 @@ export const connect = Effect.fnUntraced(function* (
     agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION }),
   );
   // A harness may open a session for someone who is signed out, and fail only at the prompt. So one that can say is asked.
-  if (agentCapabilities?.auth?.status) {
+  if (Schema.is(OffersStatus)(agentCapabilities?.auth)) {
     // Any other word and any error says nothing, and the open itself will tell.
     const state = yield* Effect.promise(() =>
       agent.request(methods.agent.auth.status, {}).then(
