@@ -7,7 +7,14 @@ import { expect, it } from "@effect/vitest";
 import { NoSession } from "@kalfa/agents";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
-import { client, handshake, hold, peer } from "@kalfa/agents/test/peer";
+import {
+  client,
+  computer as containers,
+  handshake,
+  hold,
+  image,
+  peer,
+} from "@kalfa/agents/test/peer";
 import {
   AgentId,
   AgentName,
@@ -46,7 +53,6 @@ import { TerminalCapabilities } from "effect/cli";
 import { vi } from "vitest";
 import { WebSocket } from "ws";
 
-const folder = (n: number) => ({ device: "1", inode: String(n), path: "/worker-" + n });
 const fire = (name: string, input?: string, shift = false): Terminal.UserInput => ({
   input: Option.fromUndefinedOr(input),
   key: { name, shift, ctrl: false, meta: false },
@@ -205,35 +211,37 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
       name: AgentName.make(name),
       actsFor: f.owner,
     });
-    const place: Mac.Place = {
-      project: f.project,
-      owner: f.owner,
-      harness: "first",
-      uid: 501 + n,
-      setup: name,
-      folder: folder(n),
-      objects: folder(n + 1),
-      home: folder(n + 2),
-    };
     const first = hold(),
       second = hold();
     const p = peer(n, [...handshake(n), first.receive, second.receive]);
-    return { agent, place, first, second, p };
+    return { agent, first, second, p };
   });
   const clients = new Map<string, Effect.Success<ReturnType<typeof client>>>();
-  const pool: Mac.Workers = {
-    rows: workers.map(({ place, p }) => ({
-      place,
-      harness: p.row,
-      inspect: () => Effect.succeed({ place, clean: true }),
-    })),
-    storage: Effect.succeed({ service: folder(1), book: folder(2) }),
+  /** Whose session works in which folder. */
+  const folders = new Map<string, (typeof workers)[number]>();
+  const pool: Mac.Sessions = {
+    containers: containers().process(),
+    spec: { image },
+    fill: (o, { folder }) =>
+      Effect.sync(() => {
+        folders.set(
+          folder,
+          workers.find((w) => w.agent.id === o.work.agent)!,
+        );
+      }),
+    unpublished: () => Effect.succeed("unread"),
+    harnesses: {
+      first: {
+        harness: {
+          start: (folder) => Effect.suspend(() => folders.get(folder)!.p.row.start(folder)),
+        },
+      },
+    },
     current: (o) =>
       Effect.succeed({
         origin: o,
         owner: f.owner,
         payer: f.owner,
-        place: workers.find((w) => w.agent.id === o.work.agent)!.place,
         senders: [binding.sender],
         refuse: () => Effect.void,
       }),
@@ -251,7 +259,6 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
       authorize: (o) => Effect.succeed(o.work),
       look: (o) => Effect.succeed(o.work),
       open: (o) => ({
-        folder: workers.find((w) => w.agent.id === o.work.agent)!.place.folder.path,
         permissions: { _tag: "reject" },
         declaration: Program.make(o.work.role, {
           args: {},

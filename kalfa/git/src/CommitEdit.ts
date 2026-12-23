@@ -116,6 +116,48 @@ const keepsModes = (file: FileChange): boolean => {
   return before === after && before !== "120000";
 };
 
+const changesOf = Effect.fnUntraced(function* (range: {
+  readonly before: CommitId;
+  readonly commit: CommitId;
+}) {
+  yield* Effect.annotateCurrentSpan({
+    "vcs.ref.base.revision": range.before,
+    "vcs.ref.head.revision": range.commit,
+  });
+  const repo = yield* Repository.Repository;
+  const changed = yield* repo.diff(range.before, range.commit);
+
+  if (!changed.every(keepsModes)) {
+    return yield* new NeedsMode();
+  }
+
+  return changed;
+});
+
+/**
+ * Reads which files `commit` changes on `before`, when an edit can carry them all.
+ *
+ * **When to use**
+ *
+ * Use to learn that an edit cannot carry a commit before any of its files is read, such as when several commits must all go or none.
+ *
+ * **Details**
+ *
+ * It asks for `diff` alone and answers what that does. It fails `NeedsMode` exactly when `readEdit` does, and with the failures of `diff`, `NotAFile` for a submodule among them. It cannot tell that a file is too large to read, or that `before` holds a folder where `commit` has a file.
+ *
+ * @category constructors
+ */
+export const readChanges = Effect.fn("git.readChanges")(function* (range: {
+  readonly before: CommitId;
+  readonly commit: CommitId;
+}) {
+  const changed = yield* changesOf(range);
+
+  yield* Effect.annotateCurrentSpan({ "kalfa.git.changes": changed.length });
+
+  return changed;
+});
+
 /**
  * Reads what `commit` changes on `before` as an edit: each file that differs, with its bytes in `commit`, or `"absent"` when `commit` does not hold it.
  *
@@ -135,17 +177,8 @@ export const readEdit = Effect.fn("git.readEdit")(function* (range: {
   readonly before: CommitId;
   readonly commit: CommitId;
 }) {
-  yield* Effect.annotateCurrentSpan({
-    "vcs.ref.base.revision": range.before,
-    "vcs.ref.head.revision": range.commit,
-  });
   const repo = yield* Repository.Repository;
-  const changed = yield* repo.diff(range.before, range.commit);
-
-  if (!changed.every(keepsModes)) {
-    return yield* new NeedsMode();
-  }
-
+  const changed = yield* changesOf(range);
   const kept = changed.filter((file) => !Predicate.isTagged(file, "Deleted"));
   const files = yield* repo.readFiles(
     range.commit,

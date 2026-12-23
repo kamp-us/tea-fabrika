@@ -1,5 +1,6 @@
 // W3 to W5: what each program of this pack says in the room. The lines below are written by hand, from the ticket's approved table. They are
-// never worked out by a program's own words, so a changed line fails here first.
+// never worked out by a program's own words, so a changed line fails here first. The same holds for what a step waits for, which a person
+// reads in the job list after "Waiting for".
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -9,6 +10,7 @@ import * as changerequest from "./changerequest.fab.ts";
 import * as ci from "./ci.fab.ts";
 import * as deliver from "./deliver.fab.ts";
 import * as listener from "./listener.fab.ts";
+import * as review from "./review.fab.ts";
 import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
@@ -21,9 +23,11 @@ import * as sync from "./tickets/sync_log.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
+import * as edit from "./work/edit.fab.ts";
 import * as work from "./work/plan_work.fab.ts";
 import * as reader from "./work/read_change_request.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
+import * as verify from "./work/verify.fab.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
 
@@ -105,10 +109,34 @@ const publish = {
   busy: "another publish is still running",
   stale: "it builds on an older commit of the branch",
   moved: "the branch was moved, and nobody has answered that yet",
+  edit: "this is not a verified edit of this job",
+  gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
   host: "the code host refused it",
+} as const;
+/** The approved sentence for each way a builder's edit is not taken. */
+const stuck = {
+  cut: "the builder's turn was cut off",
+  stopped: "the builder stopped before it was done",
+  refused: "the turn was not allowed",
+  commits: "the builder left the wrong number of commits",
+  tests: "the first commit changes no test",
+  line: "the commits are not in one line on the accepted commit",
+  left: "there are changes that are in no commit",
+  mode: "an edit needs an executable file or a symlink",
+  path: "a file path is not allowed",
+  text: "a text file is not UTF-8",
+  message: "a commit has no message",
+  size: "the change is too large to read",
+  worktree: "the worktree could not be read",
+} as const;
+const unverified = {
+  other: "this is not an edit of this job",
+  changed: "the worktree changed after the edit",
+  moved: "the work moved to another job",
+  worktree: "the worktree could not be read",
 } as const;
 /** The words for each way a provider can leave a change owed. */
 const owed = {
@@ -146,6 +174,25 @@ const unplanned = [
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
 ];
+/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
+const undecided = [
+  "the reviewer wrote part of this change",
+  "could not tell who wrote this change",
+  "the reviewer is no longer here",
+  "no ticket is reserved for this work",
+  "the ticket has no plan that fits",
+  "a newer commit is on this change",
+  "this commit has no passing build",
+  "the change is too large to review",
+  "the person who asked may not use this agent here. Ask someone who may",
+  "nobody pays for this agent here. Its owner is not in this project, or may not use this room",
+  "the agent could not start. Look at its computer, then run review again",
+  "the reviewer's turn was cut off",
+  "the reviewer stopped before it was done",
+  "the reviewer gave no clear verdict",
+  "the ticket, plan or required jobs changed during the review",
+  "the verdict could not be published",
+];
 const by = (account: string | null) =>
   canceled(
     account === null
@@ -178,6 +225,15 @@ const tables: Readonly<Record<string, Table>> = {
     replaced: ({ commit }) =>
       notice("another commit took its place in the queue: " + short(commit)),
     withdrawn: ({ account }) => by(account),
+  }),
+  review: table(review.declaration, {
+    approved: ({ commit }) => notice("approved " + short(commit)),
+    // The notes open with their number and an empty line.
+    changes: ({ commit, notes }) =>
+      notice(
+        "asked for changes on " + short(commit) + ": " + /^\d+ notes?(?=\n\n)/u.exec(notes)![0],
+      ),
+    stuck: ({ why }) => notice("stuck: " + (undecided.includes(why) ? why : hidden)),
   }),
   listener: table(listener.declaration, {
     answered: () => "quiet",
@@ -286,6 +342,15 @@ const tables: Readonly<Record<string, Table>> = {
     blocked: ({ why }) =>
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
   }),
+  "work/edit": table(edit.declaration, {
+    edited: ({ edit: { commits } }) =>
+      notice("edited: " + commits.length + (commits.length === 1 ? " commit" : " commits")),
+    stuck: ({ why }) => notice("stuck: " + stuck[why]),
+  }),
+  "work/verify": table(verify.declaration, {
+    verified: () => notice("verified the edit"),
+    failed: ({ why }) => failed("failed to verify: " + unverified[why]),
+  }),
   "work/plan_work": table(work.declaration, {
     needs_plan: ({ brief }) => notice("ticket " + brief.ticket + " needs a plan"),
     asks: ({ id, question, choices }) => ({
@@ -369,6 +434,8 @@ const watch = {
   most: 30,
   why: "free text",
 };
+const made = { commit, tree: commit };
+const edited = { ...asker, parent: commit, tree: commit };
 /** The closed lists, one case for each, and the examples of the table word for word. */
 const vectors: readonly (readonly [path: string, name: string, data: Schema.Json, Said])[] = [
   ["ci", "passed", { commit }, passed("passed 3f2a9c1")],
@@ -451,6 +518,49 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     { ...watch, reason: "full" },
     failed("failed to watch: this listener already has 30 watches, the most it keeps"),
   ],
+  ["review", "approved", { commit }, notice("approved 3f2a9c1")],
+  [
+    "review",
+    "changes",
+    { commit, notes: "1 note\n\n## Note\n\n9 notes" },
+    notice("asked for changes on 3f2a9c1: 1 note"),
+  ],
+  [
+    "review",
+    "changes",
+    { commit, notes: "2 notes\n\n## Note\n\na\n\n## Note\n\nb" },
+    notice("asked for changes on 3f2a9c1: 2 notes"),
+  ],
+  ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
+  // The first is near a reason, and the second was dropped for lines that name a cause.
+  ...[
+    "the reviewer's turn was cut off.",
+    "the turn was not allowed",
+    "constructor",
+    "someone's own words",
+  ].map(
+    (why) => ["review", "stuck", { why }, notice("stuck: the reason is not shown here")] as const,
+  ),
+  [
+    "work/edit",
+    "edited",
+    { edit: { ...edited, commits: [made, made] } },
+    notice("edited: 2 commits"),
+  ],
+  ["work/edit", "edited", { edit: { ...edited, commits: [made] } }, notice("edited: 1 commit")],
+  ...Object.entries(stuck).map(
+    ([why, words]) => ["work/edit", "stuck", { why }, notice("stuck: " + words)] as const,
+  ),
+  [
+    "work/verify",
+    "verified",
+    { check: "r2", edit: { ...edited, commits: [made] } },
+    notice("verified the edit"),
+  ],
+  ...Object.entries(unverified).map(
+    ([why, words]) =>
+      ["work/verify", "failed", { why }, failed("failed to verify: " + words)] as const,
+  ),
   ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
   ...(
     [
@@ -544,6 +654,24 @@ it("W4 vector: each listed reason and each example of the table has its own line
     ).toEqual(line);
 });
 
+// Plant (P1): show `why` as free text, so any reason fits.
+it.prop(
+  "P1 a reason that is not in the list of edit or verify is no reason at all",
+  { drawn: Schema.String },
+  ({ drawn }) => {
+    const lists = [
+      [edit.declaration.events.stuck, stuck],
+      [verify.declaration.events.failed, unverified],
+    ] as const;
+    for (const [event, list] of lists) {
+      for (const why of [drawn, "", "constructor", ...Object.values(list)])
+        expect(Schema.is(event)({ why }), why).toBe(Object.hasOwn(list, why));
+      for (const why of Object.keys(list)) expect(Schema.is(event)({ why }), why).toBe(true);
+    }
+  },
+  depth,
+);
+
 /** Seven characters of it may show, since a commit's first seven do. Eight never may. */
 const secret = "PRIVATE-SENTINEL";
 const leaked = (words: unknown) => JSON.stringify(words).includes(secret.slice(0, 8));
@@ -581,6 +709,7 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   ci: ["why"],
   changerequest: ["job", "turn", "request", "repository", "account"],
   deliver: ["why"],
+  review: ["notes", "why"],
   listener: ["why", "watch", "answer", "name"],
   "tickets/file_ticket": ["why"],
   "tickets/read_ticket": [
@@ -615,6 +744,9 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
+  // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  "work/edit": ["job", "turn", "request", "tree"],
+  "work/verify": ["job", "turn", "request", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
 /** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */
@@ -817,3 +949,76 @@ it.prop(
   },
   depth,
 );
+
+/** Each reason to wait, as a person reads it. */
+const waits = {
+  publishing: "a push to finish",
+  ending: "an earlier job on this ticket to close",
+  records: "the project's own records, which cannot be read right now",
+  branch:
+    "someone to open a change request from this ticket's branch, or to delete that branch if nobody needs it",
+  missing: "change request 14, which the code host cannot find",
+  host: "the code host to answer in full",
+} as const;
+const reasonsToWait = Object.keys(waits) as (keyof typeof waits)[];
+/** One reason with its details. A person sees none of them but the number of a change. */
+const reasonWith = (
+  tag: keyof typeof waits,
+  { hidden, change }: { readonly hidden: string; readonly change: number },
+) =>
+  ({
+    publishing: { _tag: tag, writer: hidden },
+    ending: { _tag: tag, job: hidden },
+    records: { _tag: tag },
+    branch: { _tag: tag, branch: hidden },
+    missing: { _tag: tag, change },
+    host: { _tag: tag },
+  })[tag];
+const waitsOf = (answer: Schema.Json) => Program.waitsFrom(reader.declaration, { answer });
+const Why = Schema.NonEmptyArray(
+  Schema.Struct({
+    tag: Schema.Literals(reasonsToWait),
+    change: Schema.Literals([14, 15, 3]),
+    hidden: Schema.Union([
+      Schema.Literals(["fabrikalfa/tea", "14", "a push to finish", "PRIVATE\nline", "constructor"]),
+      Schema.String.check(Schema.isPattern(/\S/u)),
+    ]),
+  }),
+);
+
+it("W3 each reason to wait has its line in the table, and no answer yet has none", () => {
+  for (const tag of reasonsToWait)
+    expect(
+      waitsOf({ _tag: "waiting", why: [reasonWith(tag, { hidden: "x", change: 14 })] }),
+    ).toEqual([waits[tag]]);
+  expect(waitsOf(null)).toEqual([]);
+});
+
+// Plants: swap two texts; print the branch; print the writer; keep repeats.
+it.prop(
+  "W3 and W4 a waiting reader says each line of the table once, in order, and no writer, job or branch, whatever its name",
+  { why: Why },
+  ({ why }) => {
+    const lines = why.map(({ tag, change }) =>
+      tag === "missing" ? waits.missing.replace("14", String(change)) : waits[tag],
+    );
+    const said = waitsOf({ _tag: "waiting", why: why.map((one) => reasonWith(one.tag, one)) });
+    expect(said).toEqual([...new Set(lines)]);
+  },
+  depth,
+);
+
+// Plant: give a line for `absent`.
+it("W3 every answer that is no wait has no line", () => {
+  const at = { change: 14, patchSet: 1, commit: "a".repeat(40), others: [15] };
+  const answers = {
+    refused: { reason: "denied" },
+    absent: {},
+    open: at,
+    queued: at,
+    merged: at,
+    closed: at,
+  };
+  for (const [_tag, rest] of Object.entries(answers))
+    expect(waitsOf({ _tag, ...rest }), _tag).toEqual([]);
+});

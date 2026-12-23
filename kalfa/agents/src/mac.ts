@@ -1,33 +1,32 @@
+import type { Refused } from "@kalfa/container";
 import type { Ledger } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
 import { Effect, Layer } from "effect";
 
 import { Agents } from "./Agents.ts";
-import { guard, type Workers } from "./mac/guard.ts";
+import type { AgentsUnavailable } from "./ledger/history.ts";
+import { digestOf } from "./mac/binding.ts";
+import { guard, type Host, type Sessions } from "./mac/guard.ts";
+import type { Finished, SessionHome } from "./mac/homes.ts";
 import { makeTurns } from "./program/host.ts";
 import { type Origin, type PrivateRequest, prepareIssue } from "./program/work.ts";
+import type { NoSession } from "./values.ts";
 
-export type { Workers } from "./mac/guard.ts";
-export {
-  type Configuration,
-  type Excluded,
-  type Folder,
-  inspect,
-  Place,
-  storage,
-} from "./mac/worker.ts";
+export type { Host, Sessions } from "./mac/guard.ts";
+export type { Finished, Leftover, SessionHome } from "./mac/homes.ts";
+export { keptWords } from "./mac/words.ts";
+export type { Origin } from "./program/work.ts";
 
-/** Install once on the service account, with a private book and a complete
- * inventory of prepared workers. Each row must inspect and start in the same
- * account with the same adapter configuration. No default harness is used. */
+/** Install once for the process that starts the agents, with a private book. Each job gets a home of its own when its first
+ * session starts, in a container that nobody prepares. No default harness is used. */
 export const make = Effect.fnUntraced(function* <D extends Program.Declaration, S>(
   book: Ledger["Service"],
-  host: Parameters<typeof makeTurns<D, S>>[1],
-  workers: Workers,
+  host: Host<D, S>,
+  sessions: Sessions,
 ) {
-  const checked = yield* guard(book, host, workers);
+  const checked = yield* guard(book, host, sessions);
   const agents = yield* Effect.provide(Agents, yield* Layer.build(Agents.layer(checked.rows)));
-  const turns = yield* makeTurns<D, S>(book, checked.callbacks).pipe(
+  const { release, ...turns } = yield* makeTurns<D, S>(book, checked.callbacks).pipe(
     Effect.provideService(Agents, checked.protect(agents)),
   );
   const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
@@ -35,5 +34,44 @@ export const make = Effect.fnUntraced(function* <D extends Program.Declaration, 
     yield* checked.verify(origin, "accept", prepared);
     return { reference: prepared.reference };
   }, Effect.withTracerEnabled(false));
-  return { ...turns, issue };
+  /**
+   * This job's home, with its session open or closed. With it closed, each `read` starts the container, tests it, reads and
+   * stops it: a few seconds each. A session that closes during a `read` fails it with `Refused`: read again. `NoSession` until
+   * `fill` answered, and for another caller. It does not ask who may: that is the calling program's to know.
+   */
+  const home = (origin: Origin): Effect.Effect<SessionHome<Refused | NoSession>, NoSession> =>
+    checked
+      .home(origin)
+      .pipe(
+        Effect.catchTag(["AgentsUnavailable", "AgentsRefused"], Effect.die),
+        Effect.withTracerEnabled(false),
+      );
+  /** A home that is going away has no session to open again. Without this its start would fail with a reason that says less. */
+  const reopen: typeof turns.reopen = (origin, reference) =>
+    Effect.flatMap(digestOf(origin), (digest) =>
+      checked.homes.standing(digest, turns.reopen(origin, reference)),
+    ).pipe(Effect.withTracerEnabled(false));
+  /**
+   * The end of a job: removes its container and its files once all its work is published, and else says why they stay. It
+   * closes a session that has nothing to do, so a kept job needs `reopen` before its next prompt. Right after a turn that
+   * takes up to a minute, for a cost that comes late. Ask again whenever you like: a removal that was cut goes on, and a home
+   * that is `lost` stays on the list, since nobody can prove what was in it. Jobs may finish at the same time, but each opens
+   * a container for a moment, so limit how many do. `NoSession` for a job without a home, and for another caller. Like `home`,
+   * it does not ask who may, and it tells nobody.
+   */
+  const finish = (origin: Origin): Effect.Effect<Finished, NoSession | AgentsUnavailable> =>
+    checked.homes
+      .finish(origin, release(origin))
+      .pipe(Effect.catchTag("AgentsRefused", Effect.die), Effect.withTracerEnabled(false));
+  /**
+   * The jobs whose home was saved here and is not removed yet, each as `finish` takes it. Why one stays only `finish` can say. A
+   * container that was made just before a crash, before its home was saved, is not in it. No agent ran there, so it holds no work.
+   */
+  const kept: Effect.Effect<readonly Origin[], AgentsUnavailable> = checked.homes.kept.pipe(
+    // A read asks the book to keep nothing, so there is nothing to refuse.
+    Effect.catchTag("AgentsRefused", Effect.die),
+    Effect.withTracerEnabled(false),
+  );
+  yield* checked.homes.goOn(host.failure).pipe(Effect.withTracerEnabled(false), Effect.forkScoped);
+  return { ...turns, reopen, issue, home, finish, kept };
 });

@@ -54,13 +54,15 @@ export type Source = {
   start: ProcessLedger.Starting;
   label: string;
   program: Program.Any;
+  /** Answers what the program is given: its outputs run with that. Two reads compare their sources, so this never holds the services. */
+  given: Rooms["executable"]["given"];
   previous?: Point;
   facts: readonly Entry[];
   journal: readonly Entry[];
   inbox: ReadonlyMap<string, Delivery>;
 };
 /** A permitted job whose recorded version is not installed. Damage never makes one. */
-export type Gap = Omit<Source, "program" | "previous">;
+export type Gap = Omit<Source, "program" | "given" | "previous">;
 export class Lost extends Error {}
 export class Revoked extends Error {}
 
@@ -357,7 +359,12 @@ export function capture(
         gaps.push(found);
         continue;
       }
-      sources.push({ ...found, program, ...(from ? { previous: from } : {}) });
+      sources.push({
+        ...found,
+        program,
+        given: executable!.given,
+        ...(from ? { previous: from } : {}),
+      });
       if (!script) continue;
       for (const [slot, child] of script.children.entries()) {
         const chosen = script.selections.find((s) => s.registration === child.registration);

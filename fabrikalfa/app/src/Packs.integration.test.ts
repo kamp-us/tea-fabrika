@@ -10,6 +10,7 @@ import { Effect, FileSystem, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import type * as PlanWork from "./PlanWork.test-support.ts";
+import type * as PrepareChange from "./PrepareChange.test-support.ts";
 
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
@@ -141,6 +142,21 @@ it.effect(
       expect(lander.declaration).toBe(
         load(fileURLToPath(new URL("deliver.fab.ts", source))).declaration,
       );
+      const reviewer = yield* inspect(root, "review");
+      expect(reviewer).toMatchObject({
+        _tag: "native",
+        description: {
+          name: "review",
+          args: { by: { type: "ActorName" }, reviewMaxAge: { type: "Duration" } },
+          inputs: { check: {} },
+          events: { approved: {}, changes: {}, stuck: {} },
+        },
+      });
+      const judge = yield* pack.resolve(reviewer).pipe(Effect.provideService(Tree, tree));
+      expect(judge.name).toBe(root + "/review");
+      expect(judge.declaration).toBe(
+        load(fileURLToPath(new URL("review.fab.ts", source))).declaration,
+      );
       const actual = yield* pack.resolve(ci).pipe(Effect.provideService(Tree, tree));
       expect(actual.name).toBe(root + "/ci");
       expect(actual.version).toBe(ci.version);
@@ -182,5 +198,43 @@ it.effect(
       expect(ready.filter((data) => "answered" in Object(data))).toMatchObject([
         { answered: { question: f.asked[0]!.id, choice: "support" } },
       ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
+const { desk }: typeof PrepareChange = load("./PrepareChange.test-support.ts");
+// Plants: drop `inputs answer`; send `closed` to the planner. The build of the pack refuses both.
+it.effect(
+  "P0 scenario: the decided prepare_change script has its four steps, its four endings and its one input, and takes a name only as @scribe",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const f = yield* desk(dir + "/project.db", pack, {
+        ticket: "missing",
+        slot: "held",
+        owner: "kept",
+        change: "absent",
+        plan: "none",
+        turn: "ready",
+      });
+      const { children, declaration } = f.script;
+      expect(children.map((child) => child.registration)).toEqual([
+        "/packs/fabrika/work/pickup",
+        "/packs/fabrika/tickets/assign_ticket",
+        "/packs/fabrika/work/read_change_request",
+        "/packs/fabrika/work/plan",
+      ]);
+      expect(Object.keys(declaration.args)).toEqual(["ticket", "by"]);
+      expect(Object.keys(declaration.inputs)).toEqual(["answer"]);
+      expect(Object.keys(declaration.events).sort()).toEqual([
+        "delivering",
+        "open",
+        "ready",
+        "stopped",
+      ]);
+      const life = yield* f.open;
+      yield* f.start(life);
+      expect(
+        yield* life.type("prepare_change --ticket 12 --by scribe as other", "text"),
+      ).toMatchObject({ _tag: "refused" });
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
