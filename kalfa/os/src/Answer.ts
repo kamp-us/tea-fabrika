@@ -234,6 +234,9 @@ function roomOf(on: Machines, job: To): Level["parent"] {
 }
 const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 
+const left = ({ state }: Level, { line }: Route) =>
+  state.counts.find((count) => count.line === line)?.remaining ?? 0;
+
 /**
  * Every step this answer can start before a person is asked again, by the script's checked lines and by nothing else. An input where another
  * question waits only holds what comes to it, and that question can be answered first. So the walk goes on through it. A step that is gone
@@ -242,6 +245,8 @@ const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 function reach(on: Machines, start: Place) {
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
   const caps: (Omit<Place, "input"> & { route: Route })[] = [];
+  /** Lines with no try left. They start nothing, unless this answer can lead to the word that fills them. */
+  const spent = new Set<{ readonly level: Level; readonly route: Route }>();
   /** The connections it goes through, by their numbers. */
   const wires = new Set<number>();
   let top = start.level;
@@ -261,11 +266,17 @@ function reach(on: Machines, start: Place) {
     for (const route of lines) {
       if (level === room?.level) wires.add(route.line);
       if (route.send && ended(on, { level, slot: route.send.slot })) continue;
-      if (route.limit && !route.otherwise) caps.push({ level, slot, route });
-      if (route.send) takes({ level, ...route.send });
-      else if (route.target && "event" in route.target && parent)
-        says(parent.level, parent.slot, route.target.event.text);
+      const capped = route.limit && !route.otherwise;
+      if (capped) caps.push({ level, slot, route });
+      if (capped && !left(level, route)) spent.add({ level, route });
+      else goes(level, route);
     }
+  };
+  const goes = (level: Level, { send, target }: Route) => {
+    const parent = around(level);
+    if (send) takes({ level, ...send });
+    else if (target && "event" in target && parent)
+      says(parent.level, parent.slot, target.event.text);
   };
   const takes = (place: Place, typed = false): void => {
     const { level, slot, input } = place;
@@ -279,6 +290,11 @@ function reach(on: Machines, start: Place) {
   takes(start, true);
   const refilled = (level: Level, { limit }: Route) =>
     !!limit?.refill && done.has(heard(level, limit.refill.source, limit.refill.event));
+  // Filling one line can lead to the word that fills another, so a line that goes on starts the search again.
+  for (let next; (next = [...spent].find(({ level, route }) => refilled(level, route)));) {
+    spent.delete(next);
+    goes(next.level, next.route);
+  }
   return {
     steps,
     caps: caps.map((cap) => ({ ...cap, unknown: refilled(cap.level, cap.route) })),
@@ -439,8 +455,8 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     : `Then ${called(place)} also gets ${messages}: ${waiting.map((h) => markOf(h.metadata)?.origin.words).join(", ")}.` +
       (costs.length ? " It may start another paid turn." : "");
   const rounds = caps.map(({ level, slot, route, unknown }) => {
-    const left = level.state.counts.find((c) => c.line === route.line)?.remaining ?? 0;
-    const known = `up to ${left} more ${left === 1 ? "try" : "tries"} without asking.`;
+    const more = left(level, route);
+    const known = `up to ${more} more ${more === 1 ? "try" : "tries"} without asking.`;
     const tries = unknown ? "how many more tries is not known." : known;
     return `After ${called({ level, slot })} ${route.event}: ${tries}`;
   });

@@ -142,11 +142,9 @@ it.effect.prop(
       delete absent.program;
       // The connection spends a try of its own, and a step that is gone takes nothing more.
       expect(yield* ada.exec("@one go --commit c5")).toMatchObject({ _tag: "accepted" });
-      const spent = yield* f.settle(
-        ada.question(fix),
-        ({ details }) => !details.includes("After one paid: up to 2 more tries without asking."),
-        "the spent try",
-      );
+      // Until the script inside says its word, the line to it has no try left, so the room must come to rest first.
+      yield* f.quiet;
+      const spent = yield* ada.question(fix);
       expect(new Set(spent.details)).toEqual(
         new Set(deep.details.map((text) => text.replace("up to 2 more tries", "up to 1 more try"))),
       );
