@@ -1,6 +1,6 @@
 /** The project's yes to a paid turn, and what each turn came to. One Ledger step reads every fact and saves the answer. */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
-import { type ProjectId, Sender } from "@kalfa/identity";
+import { type KeyId, type ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, type Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
@@ -10,7 +10,6 @@ import { type Array, Clock, Effect, Equal, Redacted, Result, Schema } from "effe
 
 import { barred, standing } from "./BranchWrites.ts";
 import { pauses, registration, roomName, waiting } from "./Pause.ts";
-import { access } from "./Read.ts";
 import { roomStarter } from "./RoomFlow.ts";
 import { stamp } from "./Send.ts";
 import { rows, strict, stream as tree } from "./TreeLedger.ts";
@@ -24,6 +23,7 @@ import {
   budgets,
   type Evidence,
   facts,
+  gateOf,
   micros,
   open,
   outside,
@@ -74,9 +74,11 @@ export interface Scope {
   readonly project: ProjectId;
   readonly computer: typeof Process.Place.Type;
   readonly root: typeof Process.Id.Type;
+  /** The command key the project was opened with, when it was opened with one. It asks for the agents summoned here. */
+  readonly own?: KeyId;
 }
 /** The process and the people behind one saved request, as the host finds them. */
-export interface Binding extends Omit<Scope, "root"> {
+export interface Binding extends Omit<Scope, "root" | "own"> {
   readonly room: string;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly name: typeof Process.Name.Type;
@@ -294,13 +296,15 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
   });
 }
 
-/** The paying computer is one of the payer's own, and it is still a member. */
-const pays = (tx: Transaction, { project }: Scope, owner: Sender, { payer }: Asked) =>
-  Result.match(access(tx, project, [owner]), {
-    onSuccess: () => Result.succeed(!Sender.guards.agent(owner) && owner.actsFor === payer),
-    onFailure: (error) =>
-      error.reason === "unavailable" ? Result.fail(unavailable(error)) : Result.succeed(false),
-  });
+/** A turn is asked for and reported by a computer of its payer, or by the project's own for an agent without a key: such an
+ * agent was summoned there and runs there. An agent never asks. */
+const runs = (
+  { own }: Scope,
+  owner: Sender,
+  { payer, agent }: Asked,
+): owner is Exclude<Sender, { readonly _tag: "agent" }> =>
+  !Sender.guards.agent(owner) &&
+  (owner.actsFor === payer || (owner.key === own && agent.key === undefined));
 const tiedTo = ({ tied }: Book, turn: Turn, id: string) =>
   (turn.turn ?? id) === id && (tied.get(id) ?? turn.asked.reference) === turn.asked.reference;
 
@@ -376,11 +380,16 @@ function make(scope: Scope, hosts: TurnHosts) {
       Result.gen(function* () {
         const { reference, turn: id, attempt } = asking;
         const found = yield* known(tx, reference);
-        // These ids belong to another request, or this computer does not pay. Nothing is saved for it.
+        // These ids belong to another request, or this computer may not ask. Nothing is saved for it.
         const other = { _tag: "no", why: "changed" } as const;
         if (!found) return other;
         const { read, turn } = found;
-        if (!(yield* pays(tx, scope, owner, turn.asked)))
+        // The first yes tied the turn to one computer. Another one hears no answer that was saved for it either.
+        if (
+          !runs(scope, owner, turn.asked) ||
+          (turn.computer ?? owner.key) !== owner.key ||
+          !(yield* gateOf(tx, scope.project, [owner]))
+        )
           return { _tag: "no", why: "payer" } as const;
         const prior = read.attempts.get(attempt);
         if (prior) {
@@ -390,7 +399,8 @@ function make(scope: Scope, hosts: TurnHosts) {
         if (!tiedTo(read, turn, id)) return other;
         const { evidence, answer } = yield* look(tx, scope, hosts, read.all, turn);
         if (answer._tag === "wait") return answer;
-        yield* put(tx, turns, EntryId.make(attempt), { ...asking, ...answer, evidence, at });
+        const by = answer._tag === "yes" ? { computer: owner.key } : {};
+        yield* put(tx, turns, EntryId.make(attempt), { ...asking, ...answer, ...by, evidence, at });
         const { budget } = evidence;
         const { key } = turn.asked.budget;
         if (answer._tag === "yes" && budget && !budget.row)
@@ -400,15 +410,18 @@ function make(scope: Scope, hosts: TurnHosts) {
     );
   });
 
-  /** How a requested turn stands, for the step that shows it. Nothing is saved. A yes may be on its way, lost or running, and
-   * the project cannot tell which. So it also says what the turn would hear if it was asked for again. */
-  const status = (reference: string) =>
+  /** How a requested turn stands, for a step of the same room that shows it there. Nothing is saved. A yes may be on its way,
+   * lost or running, and the project cannot tell which. So it also says what the turn would hear if it was asked for again.
+   * Someone who may not read the room hears nothing, as for a turn that does not exist. */
+  const status = ({ room, senders }: Pick<Binding, "room" | "senders">, reference: string) =>
     step((tx): Result.Result<Status | undefined, unknown> =>
       Result.gen(function* () {
+        const gate = yield* gateOf(tx, scope.project, senders);
         const found = yield* known(tx, reference);
-        if (!found) return undefined;
+        if (!found || found.turn.asked.room !== room) return undefined;
+        if (!gate || Result.isFailure(gate.check(room, "read"))) return undefined;
         const { answer } = yield* look(tx, scope, hosts, found.read.all, found.turn);
-        return found.turn.yes && !found.turn.no
+        return found.turn.computer !== undefined && !found.turn.no
           ? ({ _tag: "started", again: answer } as const)
           : answer._tag === "yes"
             ? ({ _tag: "ready" } as const)
@@ -424,11 +437,17 @@ function make(scope: Scope, hosts: TurnHosts) {
         const found = yield* known(tx, report.reference);
         if (
           !found ||
-          Sender.guards.agent(owner) ||
-          owner.actsFor !== found.turn.asked.payer ||
+          !runs(scope, owner, found.turn.asked) ||
           !tiedTo(found.read, found.turn, report.turn)
         )
           return yield* Result.fail(refused("denied"));
+        const { computer } = found.turn;
+        if (computer !== owner.key) {
+          // Without a yes of its own nothing ran there, so `refused` is all such a computer can say.
+          if (report._tag !== "refused") return yield* Result.fail(refused("denied"));
+          // It does not end the turn of the computer that heard yes. It is taken, since a worker repeats a failed report.
+          if (computer !== undefined) return undefined;
+        }
         const id = reportId(report);
         // The first one counts. A report that comes again changes nothing.
         if (tx.get(turns, id)._tag === "Some") return undefined;
@@ -503,7 +522,8 @@ function make(scope: Scope, hosts: TurnHosts) {
     record,
     raise,
     changed,
-    facts: (job: typeof Process.Id.Type) => step((tx) => facts(job, tx)),
+    facts: (senders: Binding["senders"], job: typeof Process.Id.Type) =>
+      step((tx) => facts({ project: scope.project, senders }, job, tx)),
   };
 }
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
