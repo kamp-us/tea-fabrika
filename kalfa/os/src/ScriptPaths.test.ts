@@ -196,7 +196,7 @@ it.effect.prop(
       expect(saves(yield* f.ready("stable")).at(-1)?.state).toMatchObject({
         questions,
         counts: [{ line: 0, remaining: 0 }],
-        held: [{ message: { _tag: "check" }, origin: { words: "right passed" } }],
+        held: [{ message: { _tag: "check" }, metadata: { origin: { words: "right passed" } } }],
       });
       // The question takes only its saved answer, so the typed line is set aside.
       expect(yield* f.inbox(2)).toHaveLength(count);
@@ -224,10 +224,9 @@ it.effect.prop(
       expect(yield* f.inbox(2)).toHaveLength(count);
       yield* f.publish(1, "finish", value, 1, "cancel");
       yield* f.submit("close");
-      expect(saves(yield* f.ready("close")).at(-1)?.state).toMatchObject({
-        questions: [],
-        held: [],
-      });
+      const last = saves(yield* f.ready("close")).at(-1)?.state;
+      expect(last).toMatchObject({ questions: [] });
+      expect(last).not.toHaveProperty("held");
       expect(yield* f.inbox(2)).toHaveLength(count);
     }).pipe(Effect.scoped),
   depth,

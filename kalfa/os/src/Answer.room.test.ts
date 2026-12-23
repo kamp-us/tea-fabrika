@@ -1,9 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Schema } from "effect";
 
 import { answers, asks, type Cost, costs } from "./Answer.test-support.ts";
+import { Pinned } from "./Defaults.ts";
 import { native, version } from "./Pack.test-support.ts";
+import { roomName } from "./Pause.ts";
+import { stream } from "./ScriptOrder.test-support.ts";
+import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const commit = Schema.Struct({ commit: Schema.String });
@@ -123,7 +128,7 @@ it.effect.prop(
       );
       book.set({ payer: "ada", amount: 20, room: "vault" });
       expect((yield* noor.question(fix)).details).toEqual([
-        "This answer can do something you may not see, so you cannot give it.",
+        "You can't answer this. It can do something you may not see.",
       ]);
       book.set(undefined);
       expect((yield* ada.question(fix)).details.slice(3)).toEqual([
@@ -253,7 +258,7 @@ payer as ${deep}
         expect(JSON.stringify(reply)).toContain("ada pays · $77");
         price(usual.with(i, { ...usual[i]!, room: "vault" }));
         expect((yield* noor.question(fix)).details).toEqual([
-          "This answer can do something you may not see, so you cannot give it.",
+          "You can't answer this. It can do something you may not see.",
         ]);
         price(usual.with(i, undefined));
         expect((yield* ada.question(fix)).details.slice(3)).toEqual([
@@ -287,7 +292,9 @@ it.effect.prop(
       });
       yield* says(noor, "first");
       yield* says(ada, "second");
-      const held = Effect.map(f.latest(to), ({ held = [] }) => held.map(({ origin }) => origin));
+      const held = Effect.map(f.latest(to), ({ held = [] }) =>
+        held.map(({ metadata }) => (metadata as { origin?: unknown }).origin),
+      );
       const mark = { by: "line", words: "one paid" };
       expect(yield* held).toEqual([mark, mark]);
       // Its limit holds here too, so a round of the room cannot fill the job's state.
@@ -325,6 +332,129 @@ it.effect.prop(
           expect(yield* unsent).toHaveLength(count);
         }
         expect(f.calls).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+/** What a script and a room saved before anything could be held, copied by hand. The build that wrote it reads a room's row strictly. */
+const older = (() => {
+  const Action = Schema.Struct({
+    to: ProcessLedger.Addressed.fields.to,
+    local: Program.DeliveryId,
+    message: Schema.Json,
+    metadata: Program.Metadata,
+    since: Schema.optionalKey(Schema.Natural),
+  });
+  const point = {
+    source: Process.Id,
+    revision: Schema.Natural,
+    index: Schema.Natural,
+    position: Schema.Natural,
+  };
+  const trigger = Schema.TaggedUnion({
+    event: { ...point, turn: Program.DeliveryId, event: ProcessLedger.Event },
+    input: { turn: Program.DeliveryId, input: Schema.NonEmptyString },
+  });
+  const Question = Schema.Struct({
+    owner: Process.Id,
+    trigger: trigger.cases.event,
+    line: Schema.Natural,
+    branch: Schema.Literals(["take", "otherwise"]),
+    slot: Schema.Natural,
+    input: Schema.NonEmptyString,
+    recipient: Process.Id,
+    publicInputs: Schema.NonEmptyArray(Schema.NonEmptyString),
+  });
+  const Branch = Schema.Struct({
+    line: Schema.Natural,
+    branch: Schema.Literals(["take", "otherwise", "refill"]),
+    reason: Schema.Literals(["matched", "remaining", "exhausted", "refill"]),
+    before: Schema.optionalKey(Schema.Natural),
+    after: Schema.optionalKey(Schema.Natural),
+  });
+  const line = Schema.optionalKey(Schema.Natural);
+  return Schema.Struct({
+    defaults: Schema.optionalKey(Schema.Array(Pinned)),
+    questions: Schema.optionalKey(Schema.Array(Question)),
+    children: Schema.Array(ProcessLedger.Addressed.fields.to),
+    activation: Program.Metadata,
+    progress: Schema.Array(Schema.Struct({ ...point, line })),
+    actions: Schema.Array(Action),
+    answer: Schema.optionalKey(ProcessLedger.Event),
+    timer: Schema.optionalKey(Process.Ref),
+    turn: Schema.optionalKey(Program.DeliveryId),
+    waiting: Schema.optionalKey(
+      Schema.Struct({
+        source: Process.Id,
+        reason: Schema.Literals(["unverified", "unavailable", "request", "access"]),
+      }),
+    ),
+    counts: Schema.Array(Schema.Struct({ line: Schema.Natural, remaining: Schema.Natural })),
+    reviews: Schema.Array(Schema.Struct({ step: Program.DeliveryId, action: Action })),
+    choice: Schema.optionalKey(
+      Schema.Struct({
+        owner: Process.Id,
+        trigger,
+        branches: Schema.Array(Branch),
+        sends: Schema.Array(Action),
+        skipped: Schema.Array(Program.DeliveryId),
+      }),
+    ),
+  });
+})();
+const Wrote = Schema.Struct({
+  record: Schema.Struct({
+    msg: Schema.Struct({
+      value: Schema.Struct({ writes: Schema.Struct({ script: Schema.JsonObject }) }),
+    }),
+  }),
+});
+
+it.effect.prop(
+  "Q3 a script or a room where nothing was ever held saves only what the build before this one reads, also when a question was answered",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const line = "@checks: changes -> changed";
+      const land = file
+        .replace(", box", "")
+        .replace(line, "@checks: changes -> @builder.fix { notes: notes }");
+      const f = yield* answers(draw, { files: { land }, extra: [payer] });
+      const { ada, noor, to } = f;
+      const { line: type } = yield* f.beside("payer");
+      yield* type("payer as one");
+      yield* type("payer as two");
+      yield* type("@one: paid -> @two.note max 2 then -> @two.end");
+      // The room's connection, a line of the script, an answer, and a line that somebody typed.
+      expect((yield* noor.exec("@one go --commit c1"))._tag).toBe("accepted");
+      yield* f.report(to, 1, "changes", "c3", "first");
+      yield* f.quiet;
+      yield* f.report(to, 1, "failed", "c4");
+      const { id } = yield* ada.question(fix);
+      expect((yield* ada.answer(fix, id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect((yield* ada.exec(fix))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["first", "rename the flag", "rename the flag"]);
+      const one = (yield* f.rooms.local("public", "one"))!.to;
+      const flow = yield* f.ledger.transaction((tx) => {
+        const found = ProcessLedger.registration(tx, one.name);
+        return found._tag === "Success" ? found.success.holder?.parent : undefined;
+      });
+      expect(flow!.process).toBe(roomName("public"));
+      for (const job of [to, { name: flow!.process, id: flow!.id! }]) {
+        const states = (yield* read(f.ledger, stream(job))).flatMap(({ body }) =>
+          Schema.is(Wrote)(body) ? [body.record.msg.value.writes.script] : [],
+        );
+        expect(
+          states.some(({ choice }) => choice),
+          job.name,
+        ).toBe(true);
+        for (const state of states) {
+          const old = Schema.decodeUnknownResult(older, { onExcessProperty: "error" })(state);
+          expect(old._tag === "Success" || String(old.failure), job.name).toBe(true);
+        }
       }
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },

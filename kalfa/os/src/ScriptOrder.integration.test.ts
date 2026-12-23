@@ -315,11 +315,12 @@ it.effect.prop(
             const last = saves(rows).at(-1)!;
             return !!last.applied && !last.state.questions?.length;
           });
-          expect(saves(rows).at(-1)?.state).toMatchObject({
+          const last = saves(rows).at(-1)?.state;
+          expect(last).toMatchObject({
             questions: [],
             counts: [{ line: 0, remaining: count - 1 }],
-            held: [],
           });
+          expect(last).not.toHaveProperty("held");
         }).pipe(
           Effect.provideService(Tree, person.tree),
           Effect.provideService(SendDoor, person.sendDoor),

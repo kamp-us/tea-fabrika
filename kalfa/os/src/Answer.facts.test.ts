@@ -321,7 +321,7 @@ it.effect.prop(
       );
       book.set({ payer: "ada", amount: 20, room: "vault" });
       expect((yield* noor.question(go)).details).toEqual([
-        "This answer can do something you may not see, so you cannot give it.",
+        "You can't answer this. It can do something you may not see.",
       ]);
       book.set({ payer: "ada", amount: 20 });
       // The other answer is saved and its job has not taken it.
@@ -711,7 +711,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const only = "This answer can do something you may not see, so you cannot give it.";
+      const only = "You can't answer this. It can do something you may not see.";
       const book = costs({ payer: "ada", amount: 20 });
       const f = yield* answers(draw, {
         files: {
@@ -904,6 +904,56 @@ for (const end of ["replaced", "stop", "kill", "over"])
         );
       }).pipe(Effect.scoped),
     depth,
+  );
+
+for (const kind of ["a step", "a script"])
+  it.effect.prop(
+    `Q5 ${kind} that ended is left out of the question, and the answer still goes to the one that waits`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const nested = kind === "a script";
+        const land = asks
+          .replace(
+            "use build, verify, deliver",
+            "use build, verify, deliver" + (nested ? ", shelf" : ""),
+          )
+          .replace(
+            "@builder: pushed -> @deliver.ready",
+            "@builder: pushed -> @deliver.ready\n@builder: pushed -> @book.fix { notes: commit }\n@book: pushed -> also\n@book: ended -> gone",
+          )
+          .replace(
+            "deliver as deliver",
+            `deliver as deliver\n${nested ? "shelf" : "build"} as book`,
+          );
+        const shelf = `from . use build
+inputs fix page.fix
+build as page
+@page: pushed -> pushed`;
+        const f = yield* answers(draw, { files: nested ? { land, shelf } : { land } });
+        const { ada, noor, to } = f;
+        yield* f.report(to, 1, "failed", "c4");
+        const before = yield* ada.question(fix);
+        const does = (nested ? "page" : "book") + " may push a commit.";
+        expect(before.details).toContain(does);
+        const book = yield* f.child(to, 3);
+        const how = draw.order ? "end" : "crash";
+        yield* ada.submit(nested ? yield* f.child(book, 0) : book, how, { _tag: how, data: {} });
+        yield* f.settle(f.released(book), Boolean, "the end of the book");
+        yield* f.quiet;
+        const after = yield* noor.question(fix);
+        expect(after.details.slice(3)).toEqual(before.details.slice(3).filter((d) => d !== does));
+        // The person read more than it can do now, so they are asked once more.
+        expect(yield* ada.answer(fix, before.id)).toMatchObject({
+          _tag: "confirmationRequired",
+          question: { id: after.id },
+        });
+        expect((yield* ada.answer(fix, after.id))._tag).toBe("accepted");
+        yield* f.quiet;
+        expect(f.calls).toEqual(["rename the flag"]);
+        expect((yield* f.latest(to)).questions).toEqual([]);
+      }).pipe(Effect.scoped),
+    { ...depth, timeout: 60_000 },
   );
 
 it.effect.prop(
@@ -1100,7 +1150,7 @@ it.effect.prop(
   "Q10 a service that a step borrows from a room its person cannot read blocks the answer",
   draws,
   Effect.fnUntraced(function* (draw) {
-    const hidden = ["This answer can do something you may not see, so you cannot give it."];
+    const hidden = ["You can't answer this. It can do something you may not see."];
     const line = "@builder: pushed -> @deliver.ready";
     const more = line + "\n@builder: pushed -> @watch.go";
     // In the last one no answer starts the step that borrows it. The job still takes nothing from a person who may not use the service.
@@ -1137,6 +1187,144 @@ it.effect.prop(
     expect((yield* f.noor.question(fix.replace("fix", "repair"))).details).toEqual(hidden);
   }, Effect.scoped),
   depth,
+);
+
+/** Where a service is borrowed: by a step that the answer starts, by one that it does not, or in the script around the question. */
+const lends = (place: number) => {
+  const line = "@builder: pushed -> @deliver.ready";
+  const more = line + "\n@builder: pushed -> @watch.go";
+  const outer = around(asks)
+    .replace("use land, verify", "use land, verify, watch")
+    .replace("verify as checks", "verify as checks\nwatch as watch");
+  const files: Record<string, string> =
+    place === 2
+      ? { land: asks, outer }
+      : { land: place ? borrows(asks) : borrows(asks).replace(line, more) };
+  const text = place === 2 ? fix.replace("fix", "repair") : fix;
+  return { files, text, start: place === 2 ? "outer" : "land" };
+};
+
+it.effect.prop(
+  "Q10 a person who may read a borrowed service and not use it is told so before Enter, and nobody says that they may answer",
+  { ...draws, place: between(0, 2) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { text, ...options } = lends(draw.place);
+      const f = yield* answers(draw, { ...options, service: "vault" });
+      const { ada, noor } = f;
+      yield* f.report(draw.place === 2 ? yield* f.child(f.to, 0) : f.to, 1, "failed", "c4");
+      const unseen = "You can't answer this. It can do something you may not see.";
+      const unusable = "You can't answer this. It needs something you may not use.";
+      const alone = yield* ada.question(text);
+      expect(alone.details).toContain("Only you may answer.");
+      const away = yield* noor.question(text);
+      expect(away.details).toEqual([unseen]);
+      yield* f.grant("vault", "reader");
+      const { id, details } = yield* noor.question(text);
+      expect((f.verdicts.at(-1) as { blocked: unknown }).blocked).toEqual({ _tag: "noUse" });
+      expect(details.at(-1)).toBe(unusable);
+      expect(details.filter((text) => text.includes("may answer"))).toEqual([]);
+      for (const question of [away.id, id, alone.id])
+        expect((yield* noor.answer(text, question))._tag).toBe("confirmationRequired");
+      expect((yield* ada.question(text)).details).toEqual(alone.details);
+      expect(yield* f.rows).toEqual([]);
+      // With use as well, both may.
+      yield* f.grant("vault", "user");
+      expect((yield* noor.question(text)).details).toContain(`You or ${f.owner} may answer.`);
+      const both = yield* ada.question(text);
+      expect(both.details).toContain(`You or ${f.member} may answer.`);
+      expect(yield* ada.answer(text, alone.id)).toMatchObject({ _tag: "accepted" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const rights = [[], ["reader"], ["user"], ["reader", "user"]] as const;
+it.effect.prop(
+  "Q10 no answer that is accepted is dropped afterwards: whatever its person may read or use, its step gets it once",
+  {
+    ...draws,
+    place: between(0, 2),
+    ended: Arbitrary.schema(Schema.Boolean),
+    /** What she may do in the job's own room, in the folder on the way to it, and with the borrowed service. */
+    home: between(0, 3),
+    way: between(0, 3),
+    vault: between(0, 3),
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const { text, files, start } = lends(draw.place);
+      const land = files["land"]!.replace(
+        "use build, verify, deliver",
+        "use build, verify, deliver, shelf",
+      )
+        .replace("deliver as deliver", "deliver as deliver\nshelf as book")
+        .replace(
+          "@builder: pushed -> @deliver.ready",
+          "@builder: pushed -> @deliver.ready\n@builder: pushed -> @book.fix { notes: commit }\n@book: pushed -> also\n@book: ended -> gone",
+        );
+      const shelf = `from . use build
+inputs fix page.fix
+build as page
+@page: pushed -> pushed`;
+      const outer = files["outer"]?.replace(
+        "@child: done -> done!",
+        "@child: also -> also\n@child: gone -> gone\n@child: done -> done!",
+      );
+      const f = yield* answers(draw, {
+        files: { land, shelf, ...(outer && { outer }) },
+        start,
+        service: "vault",
+        home: "own",
+      });
+      const { ada, noor, to } = f;
+      const grants = [
+        ["person", draw.way],
+        ["home", draw.home],
+        ["vault", draw.vault],
+      ] as const;
+      for (const [room, right] of grants)
+        for (const relation of rights[right]!) yield* f.grant(room, relation);
+      const owner = draw.place === 2 ? yield* f.child(to, 0) : to;
+      yield* f.report(owner, 1, "failed", "c4", "", ada);
+      if (draw.ended) {
+        const book = yield* f.child(owner, 3);
+        yield* ada.submit(yield* f.child(book, 0), "end", { _tag: "end", data: {} });
+        yield* f.settle(f.released(book), Boolean, "the end of the book");
+        yield* f.quiet;
+      }
+      const hers = text.replace("rename the flag", "hers");
+      const { id, details } = yield* ada.question(text);
+      // She tries what ada read, and then what she reads herself.
+      const own = yield* Effect.option(Effect.exit(noor.question(hers)));
+      const ids = [
+        id,
+        ...(own._tag === "Some" && own.value._tag === "Success" ? [own.value.value.id] : []),
+      ];
+      let accepted = 0;
+      for (const question of ids) {
+        const reply = yield* Effect.exit(noor.answer(hers, question));
+        if (reply._tag === "Success" && reply.value._tag === "accepted") accepted++;
+        yield* f.quiet;
+        if (accepted) break;
+      }
+      expect(f.calls).toEqual(accepted ? ["hers"] : []);
+      expect((yield* f.latest(owner)).questions).toHaveLength(accepted ? 0 : 1);
+      // Read on the whole way there, and use of the job and of the service.
+      const has = (right: string, one: number) =>
+        (rights[one] as readonly string[]).includes(right);
+      const may =
+        has("reader", draw.way) &&
+        [draw.home, draw.vault].every((one) => has("reader", one) && has("user", one));
+      expect(accepted, JSON.stringify(draw)).toBe(Number(may));
+      // What ada read of her was as true.
+      const who = may ? `You or ${f.member} may answer.` : "Only you may answer.";
+      expect(details, JSON.stringify(draw)).toContain(who);
+      if (may) return;
+      expect((yield* ada.answer(text, id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
 );
 
 const Hex = (length: number) =>

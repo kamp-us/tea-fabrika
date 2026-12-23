@@ -266,8 +266,8 @@ interface Options {
   readonly known?: ReadonlyMap<string, string>;
   /** The room of the project's service, for scripts that borrow it. */
   readonly service?: string;
-  /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. */
-  readonly home?: boolean;
+  /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. It can have access of its own. */
+  readonly home?: boolean | "own";
 }
 
 /** One project in memory with a started script, and a prompt for each person or chain that asks for one. */
@@ -344,8 +344,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   if (options.home) {
     yield* f.add("users", "person", f.owner, "own");
     yield* f.add("person", "computers", "computers");
-    yield* f.add("computers", room, room);
+    const own = options.home === "own";
+    yield* f.add("computers", room, room, ...(own ? (["own"] as const) : []));
     yield* f.setup("person");
+    if (own) yield* f.setup(room);
   }
   const raw = Context.make(Ledger, ledger);
   const computer = { project: f.project, place: f.computer };

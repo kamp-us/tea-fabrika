@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { Effect, Schema } from "effect";
 
-import { answers, asks, borrows, costs } from "./Answer.test-support.ts";
+import { answers, around, asks, borrows, costs } from "./Answer.test-support.ts";
 import { native, version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -82,7 +82,7 @@ it.effect.prop(
       book.set({ payer: "ada", amount: 20, room: "vault" });
       yield* blocks(
         { _tag: "hidden" },
-        "This answer can do something you may not see, so you cannot give it.",
+        "You can't answer this. It can do something you may not see.",
       );
       book.set({ payer: "ada", amount: 20 });
       const version = (step: string) =>
@@ -144,9 +144,45 @@ it.effect.prop(
       yield* f.settle(f.released(builder), Boolean, "the end of the builder");
       yield* f.quiet;
       yield* ended(id, "builder");
-      // An id that an earlier job of this name gave out. That job is what ended.
-      const earlier = "0".repeat(8) + id.slice(8);
-      yield* ended(earlier, "@t7");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q6 an id on a line that it does not belong to says that the line is not waiting, and never that something is restarting or over",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const outer = around(asks).replace("use land, verify", "use land, verify, build");
+      const f = yield* answers(draw, { files: { land: asks, outer }, start: "outer" });
+      const { ada, noor, to } = f;
+      const { line: type } = yield* f.beside("build");
+      yield* type("build as plain");
+      yield* f.report(yield* f.child(to, 0), 1, "failed", "c4");
+      const repair = '@t7 repair --notes "rename the flag"';
+      const { id } = yield* ada.question(repair);
+      const none = "0".repeat(32) + id.slice(32);
+      const plain = '@plain fix --notes "rename the flag"';
+      const again = "@t7 again --event failed --commit c --notes n";
+      for (const [text, question, line] of [
+        // A job that is no script, another input of the same script, and an id that nobody gave out.
+        [plain, id, "@plain fix"],
+        [again, id, "@t7 again"],
+        [repair, none, "@t7 repair"],
+        [repair, id.slice(0, 8) + none.slice(8), "@t7 repair"],
+      ] as const) {
+        expect(yield* noor.answer(text, question), text).toMatchObject({
+          _tag: "refused",
+          fault: {
+            explanation: `${line} is not waiting for an answer now. Open the prompt again to send to it.`,
+          },
+        });
+        expect(f.verdicts.at(-1), text).toMatchObject({ why: { _tag: "notWaiting", line } });
+      }
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      // Nothing of it closed the question.
+      expect((yield* noor.answer(repair, id))._tag).toBe("accepted");
     }).pipe(Effect.scoped),
   depth,
 );
