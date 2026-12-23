@@ -49,9 +49,13 @@ export const idle = Effect.promise(
     new Promise<void>((done) => {
       waiting++;
       const look = () => {
-        // Each other wait like this one has one call put off, and that is no work.
+        // Each other wait like this one has one call put off, and that is no work. The agent SDK puts
+        // work off with a message to itself, and keeps its port active only until that message lands.
         const others = waiting - 1;
-        if (getActiveResourcesInfo().filter((r) => r === "Immediate").length > others) {
+        const put = getActiveResourcesInfo().filter(
+          (r) => r === "Immediate" || r === "MessagePort",
+        );
+        if (put.length > others) {
           setImmediate(look);
           return;
         }
