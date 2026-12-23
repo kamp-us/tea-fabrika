@@ -33,10 +33,14 @@ import { stamped } from "./Writers.ts";
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 /** The digests that are out now. Each comes back from another thread, after a time that no number of turns can count. */
 const hashing = new Set<Promise<unknown>>();
+let returned = 0;
 const digest = crypto.subtle.digest.bind(crypto.subtle);
 crypto.subtle.digest = (...input) => {
   const out = digest(...input);
-  const back = () => void hashing.delete(out);
+  const back = () => {
+    returned++;
+    hashing.delete(out);
+  };
   hashing.add(out);
   out.then(back, back);
   return out;
@@ -557,11 +561,12 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     yield* f.setup(options.service);
   }
   if (options.service) yield* serve;
-  /** Wait until nothing can move before the clock does: a whole round of turns went by, and no digest was out at its end. */
+  /** Wait until nothing can move before the clock does: a whole round of turns went by, and in it no digest was out or came back. */
   const rest = Effect.gen(function* () {
     for (;;) {
+      const before = returned;
       yield* Effect.repeat(Effect.yieldNow, { times: 300 });
-      if (!hashing.size) return;
+      if (!hashing.size && returned === before) return;
       yield* Effect.promise(() => Promise.allSettled(hashing));
     }
   });
@@ -594,7 +599,9 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     expect((yield* prompt.line("from /packs/sample use " + program))._tag).toBe("local");
     const reply = yield* prompt.line(program + given + " as " + alias);
     expect(reply, JSON.stringify(reply)).toMatchObject({ _tag: "accepted" });
-    return (yield* settle(rooms.local(there, alias), Boolean, "the start of " + alias))!.to;
+    // A job has its name before it has started, and a look in between is refused. That is not started yet, so it waits on.
+    const live = Effect.orElseSucceed(rooms.local(there, alias), () => undefined);
+    return (yield* settle(live, Boolean, "the start of " + alias))!.to;
   });
   const lending = new Map<string, To>();
   for (const one of lend) {
