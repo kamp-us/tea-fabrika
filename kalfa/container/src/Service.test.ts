@@ -438,10 +438,14 @@ it.effect.prop(
  * current folder.
  */
 const typed = (text: string) =>
-  execFileSync("/bin/bash", ["-r", "-c", `enable -n kill\ncontainer() { printf '%s\\0' "$@"; }\n${text}`], {
-    encoding: "utf8",
-    env: { PATH: "/nowhere" },
-  })
+  execFileSync(
+    "/bin/bash",
+    ["-r", "-c", `enable -n kill\ncontainer() { printf '%s\\0' "$@"; }\n${text}`],
+    {
+      encoding: "utf8",
+      env: { PATH: "/nowhere" },
+    },
+  )
     .split("\0")
     .slice(0, -1);
 /** Whether the command is the same text in a line of JSON. A single quote is no such case: the command holds a backslash for it. */
