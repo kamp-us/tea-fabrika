@@ -623,6 +623,44 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "Q6 a look at an input where no question waits any more says so, sends nothing, and tells a person without access nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, noor, to } = f;
+      const look = Effect.fnUntraced(function* (who: typeof ada, line = fix) {
+        return yield* (yield* who.prompt).submit({ source: line, look: true });
+      });
+      const over = (line: string) => ({
+        _tag: "refused",
+        fault: {
+          explanation:
+            line + " is not waiting for an answer now. Open the prompt again to send to it.",
+        },
+      });
+      yield* f.report(to, 1, "failed", "c4");
+      const shown = yield* ada.question(fix);
+      expect(yield* look(ada)).toEqual({ _tag: "confirmationRequired", question: shown });
+      // An input that nobody asked about gets the same words.
+      expect(yield* look(ada, "@t7 end")).toMatchObject(over("@t7 end"));
+      expect((yield* noor.answer(fix, shown.id))._tag).toBe("accepted");
+      if (draw.order) yield* f.quiet;
+      expect(yield* look(ada)).toMatchObject(over("@t7 fix"));
+      const leaver = yield* f.as([f.guest]);
+      const open = yield* leaver.prompt;
+      yield* f.evict;
+      const reply = yield* open.submit({ source: fix, look: true });
+      expect(reply._tag).toBe("refused");
+      expect(JSON.stringify(reply)).not.toContain("waiting for");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+      expect(yield* f.rows).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "Q10 what an answer can do in a room its person cannot read blocks it, and nothing sent to that person tells which",
   draws,
   (draw) =>

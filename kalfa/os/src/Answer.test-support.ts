@@ -263,6 +263,8 @@ interface Options {
   readonly known?: ReadonlyMap<string, string>;
   /** The room of the project's service, for scripts that borrow it. */
   readonly service?: string;
+  /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. */
+  readonly home?: boolean;
 }
 
 /** One project in memory with a started script, and a prompt for each person or chain that asks for one. */
@@ -334,6 +336,14 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const f = { ...base, runner };
   for (const change of pack.changes) yield* f.change(change);
   const agent = yield* f.summon;
+  const at = options.home ? `/users/${f.owner}/computers/home` : "/public";
+  const room = options.home ? "home" : "public";
+  if (options.home) {
+    yield* f.add("users", "person", f.owner, "own");
+    yield* f.add("person", "computers", "computers");
+    yield* f.add("computers", room, room);
+    yield* f.setup("person");
+  }
   const raw = Context.make(Ledger, ledger);
   const computer = { project: f.project, place: f.computer };
   const rooms = roomHost({ build: undefined, programs, versions, computer }, f.runner, f.root, raw);
@@ -383,7 +393,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const client = p.fabsh(shell);
     /** Ask what an answer would do. Nothing is sent while a question waits. */
     const ask = Effect.fnUntraced(function* (line: string) {
-      return yield* (yield* run(client.prompt("/public"))).line(line);
+      return yield* (yield* run(client.prompt(at))).line(line);
     });
     const question = Effect.fnUntraced(function* (line: string) {
       const reply = yield* ask(line);
@@ -391,7 +401,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       return yield* Effect.die("not asked: " + JSON.stringify(reply));
     });
     const answer = Effect.fnUntraced(function* (line: string, question: string) {
-      return yield* (yield* run(client.prompt("/public"))).submit({ source: line, question });
+      return yield* (yield* run(client.prompt(at))).submit({ source: line, question });
     });
     return {
       p,
@@ -400,13 +410,13 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       question,
       answer,
       client,
-      prompt: run(client.prompt("/public")),
-      exec: (line: string) => run(client.exec("/public", line)),
+      prompt: run(client.prompt(at)),
+      exec: (line: string) => run(client.exec(at, line)),
       submit: (to: To, key: string, message: Schema.Json) =>
         run(p.submit(to, delivery(key), message)),
       /** Every private line this person can read now. */
       told: Effect.gen(function* () {
-        const { pin } = yield* (yield* run(client.prompt("/public"))).display;
+        const { pin } = yield* (yield* run(client.prompt(at))).display;
         return (yield* run(p.notices(pin))).map(({ text }) => text);
       }),
     };
@@ -486,7 +496,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     (yield* prompt.line(start + (options.service ? " with { changes: @svc }" : "") + " as t7"))
       ._tag,
   ).toBe("accepted");
-  const { to } = (yield* settle(rooms.local("public", "t7"), Boolean, "the start"))!;
+  const { to } = (yield* settle(rooms.local(room, "t7"), Boolean, "the start"))!;
   const child = (owner: Pick<To, "id">, slot: number) =>
     settle(
       f.ledger.transaction((tx) => {
@@ -604,6 +614,9 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     agent,
     as,
     plan,
+    /** A prompt of a joined computer in the same room. */
+    joined: (remote: Partial<NonNullable<Fabsh["remote"]>>) =>
+      ada.run(ada.p.fabsh({ ...shell, remote: remote as NonNullable<Fabsh["remote"]> }).prompt(at)),
     rooms,
     calls,
     to,
