@@ -1,6 +1,8 @@
 // Ticket 4432 on an opened project: real SQLite, `setUp` and then `openWith`, as `kalfa project serve` joins them. Every
 // member may use the project's own processes in `/etc` and `/packs`. Using one gives no control of it and starts no job there.
 // The expected answers are the tables below, written from the owner's decision. The permission model is never asked.
+import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Change, HumanId, ProjectId, Sender } from "@kalfa/identity";
@@ -169,6 +171,8 @@ const project = Effect.fnUntraced(function* (
         versions: new Map([[ci.program, release]]),
         authority: book.authority,
         authorityHome: home,
+        // What a joined laptop's prompt may import.
+        shell: { direct },
         startup: { installation: ready.installation, grants: withoutActions },
       },
       (host) => {
@@ -544,6 +548,7 @@ it.live.prop(
           opened.runner.submit(service, delivery("yes"), { _tag: "accept", data: 1 }),
         );
         expect(receipt).toMatchObject({ _tag: "accepted" });
+        yield* waitFor(() => f.got.length > 0);
         const other = Sender.cases.command.make({
           key: invite.key,
           actsFor: HumanId.make("late" + draw.id),
@@ -693,13 +698,14 @@ it.live.prop(
             fault: { code: "denied", explanation: words(action) },
           });
       });
-      const missing = {
-        _tag: "refused",
-        fault: {
-          code: "NoProcess",
-          explanation: "No such job in this room. Check the name and try again.",
-        },
-      };
+      // From another room the name is not known: a stop and a kill say so, and a pause and a resume say what they did before.
+      const far = (action: Action) =>
+        allowed[action] === "ending"
+          ? {
+              code: "NoProcess",
+              explanation: "No such job in this room. Check the name and try again.",
+            }
+          : { code: "unknown-actor", explanation: "The computer cannot accept this line." };
       // At the project's computer.
       for (const who of f.who)
         yield* Effect.gen(function* () {
@@ -712,11 +718,11 @@ it.live.prop(
             belongs(action, "one"),
           );
           const say = yield* opened.prompt("/public");
-          // From another room the name is not known.
           for (const action of actions)
-            expect(yield* say(lineFor(action, "one")), `${who} far ${action}`).toMatchObject(
-              missing,
-            );
+            expect(yield* say(lineFor(action, "one")), `${who} far ${action}`).toMatchObject({
+              _tag: "refused",
+              fault: far(action),
+            });
           status(yield* say("from /bin use ci"), "local");
           yield* f.job(opened, say, who);
           yield* told(say, who, who + " public", () => "The computer cannot accept this line.");
@@ -739,7 +745,7 @@ it.live.prop(
               place: Process.Place.make("personal"),
               owner: registered.sender.actsFor,
             }),
-            file: yield* fileOf,
+            file: join(home, "history.db"),
             programs: [],
             senders: [registered.sender],
           },
