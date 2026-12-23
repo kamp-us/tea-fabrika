@@ -39,12 +39,14 @@ const seenBy = { repeated: false, twice: false };
 const before: Walks = {
   start: Before.start,
   tracesFrom: (work, first, hops, certain, followAnswers) => {
-    const { reached, related } = Before.tracesFrom(work, first, hops, certain, followAnswers);
-    for (const traces of reached.values()) {
+    const from = { ...first, ended: [...first.ended] };
+    const { reached, related } = Before.tracesFrom(work, from, hops, certain, followAnswers);
+    const places = Array.from(reached, ([at, traces]) => {
       seenBy.twice ||= traces.length > 1;
       seenBy.repeated ||= traces.some(({ ended }) => new Set(ended).size < ended.length);
-    }
-    return { reached, related };
+      return [at, traces.map((trace) => ({ ...trace, ended: new Set(trace.ended) }))] as const;
+    });
+    return { reached: new Map(places), related };
   },
 };
 // It goes one hop at a time and takes each place once, whatever had ended or been said on another way there.

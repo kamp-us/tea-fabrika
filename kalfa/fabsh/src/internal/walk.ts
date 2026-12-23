@@ -40,7 +40,7 @@ export interface Trace {
   readonly turn: Said;
   // Scripts that said this event, or an event behind it, in a turn that cannot be their last.
   readonly spared: readonly string[];
-  readonly ended: readonly string[];
+  readonly ended: ReadonlySet<string>;
   readonly via: readonly Range[];
   readonly unverified: readonly Range[];
 }
@@ -113,7 +113,7 @@ export function tracesFrom(
       if (
         hop.from !== prior.at ||
         (hop.question && !followAnswers) ||
-        prior.ended.includes(hop.owner) ||
+        prior.ended.has(hop.owner) ||
         // This branch waits until a script has said its last, and that script has not.
         hop.closed?.some((c) => c.always && prior.spared.includes(c.owner))
       )
@@ -121,19 +121,18 @@ export function tracesFrom(
       related.push(hop.range);
       spend(
         work,
-        10 + 2 * prior.ended.length + prior.spared.length + prior.via.length + prior.said.size,
+        10 + 2 * prior.ended.size + prior.spared.length + prior.via.length + prior.said.size,
       );
-      const ended = [
-        ...prior.ended,
-        ...(hop.closed ?? []).filter((c) => c.always).map((c) => c.owner),
-      ];
-      if (hop.terminal) ended.push(hop.owner);
+      // Many events of one turn can report the same ending.
+      const ended = new Set(prior.ended);
+      for (const c of hop.closed ?? []) if (c.always) ended.add(c.owner);
+      if (hop.terminal) ended.add(hop.owner);
       const order = follow(work, certain, prior, hop);
       for (const [event, n] of order.said) {
         spend(work, 1 + (certain.ends.get(event)?.length ?? 0));
         for (const { owner, by } of certain.ends.get(event) ?? [])
           // Its own listener still takes the turn that hears this one.
-          if (n - (event === hop.to ? 1 : 0) >= by) ended.push(owner);
+          if (n - (event === hop.to ? 1 : 0) >= by) ended.add(owner);
       }
       const spared = hop.notice ? [...prior.spared, ...(hop.spares ? [hop.owner] : [])] : [];
       const seen = reached.get(hop.to) ?? [];
@@ -141,9 +140,9 @@ export function tracesFrom(
       // A prior visit covers this one only if it could take every remaining step.
       if (
         seen.some((t) => {
-          spend(work, 1 + t.ended.length * ended.length + t.spared.length * spared.length);
+          spend(work, 1 + t.ended.size * ended.size + t.spared.length * spared.length);
           return (
-            t.ended.every((id) => ended.includes(id)) &&
+            [...t.ended].every((id) => ended.has(id)) &&
             covers(work, t.said, order.said) &&
             covers(work, t.turn, order.turn) &&
             t.spared.every((id) => spared.includes(id))

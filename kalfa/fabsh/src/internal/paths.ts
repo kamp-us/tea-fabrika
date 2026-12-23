@@ -1095,13 +1095,13 @@ function liveAnswers(work: Purse, hops: readonly Hop[], certain: Certain) {
     for (const { owner, range } of closed ?? []) {
       spend(work, answers.length);
       if (!answers.some((a) => a.needed.has(owner))) continue;
-      const first = { ...start(end.to), ended: [owner], via: [range], unverified: [] };
+      const first = { ...start(end.to), ended: new Set([owner]), via: [range], unverified: [] };
       const { reached } = tracesFrom(work, first, hops, certain, true);
       for (const { hop, needed } of answers) {
         if (!needed.has(owner)) continue;
         spend(work, reached.get(hop.from)?.length);
         if (hop === end) return invalid(hop.range, [range]);
-        const path = reached.get(hop.from)?.find((t) => !t.ended.includes(hop.owner));
+        const path = reached.get(hop.from)?.find((t) => !t.ended.has(hop.owner));
         if (path) return invalid(hop.range, path.via);
       }
     }
@@ -1121,7 +1121,12 @@ function outcomesOf(
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
     for (const [name, send] of paths.inputs) {
-      const first: Trace = { ...start(input(root(0), name)), via: [], unverified: [], ended: [] };
+      const first: Trace = {
+        ...start(input(root(0), name)),
+        via: [],
+        unverified: [],
+        ended: new Set(),
+      };
       const { reached, related } = tracesFrom(work, first, hops, certain);
       const possible = Object.keys(events).flatMap((out) => {
         const trace = reached.get(event(root(0), out))?.[0];
@@ -1138,7 +1143,7 @@ function outcomesOf(
       const required = recipients(work, first.at, hops);
       const pushed = reached
         .get(event(root(0), "pushed"))
-        ?.find((t) => t.ended.every((id) => !required.has(id)));
+        ?.find((t) => [...t.ended].every((id) => !required.has(id)));
       const keeps =
         pushed &&
         fits(Schema.Struct({ notes: Schema.String }), send.schema, work) &&
