@@ -81,6 +81,9 @@ export type Decision = typeof Decision.Type;
 /** How a request that never started is checked. One that is handed over, or waits its turn, asks only who may: "queued". A prompt
  * that starts and a change of the settings that is made get the full check, and can be asked for again. */
 export type Unstarted = "queued" | "starting" | "setting";
+/** "taking": the agent's own step takes its answer. It gets the full check, but the agent need not be up: a step that runs again
+ * after a restart is over before its agent is up, so one that waited for that would wait for itself. */
+type As = Unstarted | "taking";
 interface Host<D extends Program.Declaration, S> {
   readonly contributors?: (origin: Requested) => Required<readonly Sender[]>;
   /** Authenticate the original delivery, including on an empty wake. A prompt it does not know is
@@ -111,7 +114,7 @@ interface Host<D extends Program.Declaration, S> {
   readonly authorize: (
     origin: Requested,
     action: Action,
-    prompt?: Unstarted,
+    as?: As,
   ) => Effect.Effect<typeof Work.Type, NoSession>;
   /** Who may read an answer, asked by somebody who only looks, as often as once a second. So it
    * tells nobody anything. NoSession is final. AgentsUnavailable is trouble that can pass. */
@@ -343,6 +346,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       }
       yield* wake;
     },
+    // Whoever asks may go away meanwhile. By then nobody else knows these sessions, so the rest would run for good.
+    Effect.uninterruptible,
     gate.withPermit,
     hidden,
   );
@@ -355,9 +360,10 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!Schema.is(Work)(work) || !same(work, origin.work)) return yield* new NoSession();
     return work;
   });
-  type May = (origin: Requested, action: Action, as?: Unstarted) => Required<typeof Work.Type>;
-  const verify = (origin: Requested, action: Action, as?: Unstarted) =>
+  type May = (origin: Requested, action: Action, as?: As) => Required<typeof Work.Type>;
+  const verify = (origin: Requested, action: Action, as?: As) =>
     guarded(origin, host.authorize(origin, action, as));
+  const taking: May = (origin, action) => verify(origin, action, "taking");
   const look: May = (origin) => guarded(origin, host.look(origin));
   /** The request this delivery was issued for. It does not say who may run it now. */
   const known = Effect.fnUntraced(function* (input: Delivery) {
@@ -553,14 +559,11 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     // An older row can stand alone. Then the turn stopped before its prompt.
     return session ? yield* Reports.fateOf(book, session, b.turn) : { how: "refused" };
   }, hidden);
-  const configured = Effect.fnUntraced(function* (b: Binding) {
+  const configured = Effect.fnUntraced(function* (b: Binding, may: May = verify) {
     const session = yield* log.session(b);
     if (!session || b.request._tag !== "config") return yield* new UnknownTurn();
     const saved = yield* read(book, session);
-    const expected = yield* checkWork(() => verify(b, "session"))({
-      operation: "session",
-      id: session,
-    });
+    const expected = seat(yield* may(b, "session"));
     const choice = saved.settings.get(b.reference);
     if (
       !choice ||
@@ -589,7 +592,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     )
       return yield* new NoSession();
     if (receipt.outcome === "ended") yield* ended(b, may);
-    if (receipt.outcome === "set") yield* configured(b);
+    if (receipt.outcome === "set") yield* configured(b, may);
     if (!bare) yield* may(b, "deliver");
     return receipt;
   });
@@ -1132,7 +1135,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     if (Exit.isFailure(check)) {
       if (away(check.cause)) return yield* Effect.failCause(check.cause);
       yield* report(check.cause);
-      return live.session ? ("refused" as const) : ("denied" as const);
+      return "denied" as const;
     }
     const id =
       live.session ??
@@ -1157,18 +1160,25 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     if (yield* agents.closed(id)) return "refused" as const;
     if (b.request._tag !== "config") return yield* new NoSession();
     const { _tag, ...to } = b.request;
+    let claimed = false;
     // Every check of `set` comes before this call, so one that waits leaves no claim behind.
     const claiming = Agents.of({
       ...agents,
       set: (...asked) =>
         Effect.gen(function* () {
+          claimed = true;
           if (!(yield* log.claim(b))) return yield* new UnknownTurn();
           yield* log.attach(b, id);
         }).pipe(Effect.orDie, Effect.andThen(agents.set(...asked))),
     });
     const h = yield* history(b, live.scope, "setting", claiming);
-    yield* h.set(id, to, b.reference);
-    return "set" as const;
+    return yield* h.set(id, to, b.reference).pipe(
+      Effect.as("set" as const),
+      // A no before the harness heard of it leaves the job as it was, also when this very change opened the session.
+      Effect.catchTag("NoSession", (error) =>
+        claimed ? Effect.fail(error) : Effect.as(report(Cause.fail(error)), "denied" as const),
+      ),
+    );
   });
   /** What a claimed prompt came to. Nothing is known without a saved ending or proof. */
   const outcome = Effect.fnUntraced(function* (b: Binding, attempt: string | undefined) {
@@ -1473,7 +1483,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
   ) {
     const { agent, delivery, reference } = input;
     if (input._tag === "consume") {
-      const receipt = yield* validated(reference);
+      const receipt = yield* validated(reference, taking);
       return (
         agent === receipt.work.agent &&
         delivery === receipt.delivery &&
@@ -1588,9 +1598,10 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       Effect.catchCause(report),
       hidden,
     );
-  /** What a new process does once it can be reached. It goes on at once with every request that has no answer yet, in its job's
-   * session, which is opened again for it. And it tells every saved answer again, since no row says which one was heard. Each keeps its id, so its step takes it once. A new worker that is
-   * not told to do this begins at its first request. */
+  /** What a new process does before it takes any request. It goes on at once with every request that has no answer yet, in its job's
+   * session, which is opened again for it. A request that came first would begin the worker without that, and what waits behind an
+   * earlier turn would be refused for good. It also tells every saved answer again, since no row says which one was heard. Each keeps
+   * its id, so its step takes it once. It waits for this book alone, and everything it asks the project goes on beside. */
   const takeUp = each(
     Effect.fnUntraced(function* (start) {
       const state = yield* group(start);

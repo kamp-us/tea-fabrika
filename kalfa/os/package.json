@@ -28,6 +28,7 @@
     "./inspect": "./src/Inspect.ts",
     "./startup": "./src/startup.ts",
     "./node": "./src/node.ts",
+    "./socket": "./src/PrivateSocket.ts",
     "./version": "./src/version.ts",
     "./package.json": "./package.json"
   },
@@ -64,6 +65,10 @@
         "types": "./src/node.ts",
         "default": "./dist/host/node.js"
       },
+      "./socket": {
+        "types": "./src/PrivateSocket.ts",
+        "default": "./dist/host/PrivateSocket.js"
+      },
       "./version": {
         "types": "./src/version.ts",
         "default": "./dist/host/version.js"
@@ -75,7 +80,8 @@
     "build:mini": "node src/build-mini.ts",
     "build": "node src/build-host.ts",
     "prepack": "node src/build-host.ts",
-    "test": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*'",
+    "test:one": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*' --exclude '**/[!A-F]*.test.*' --outputFile.json=.turbo/test-report-one.json",
+    "test:two": "node -e \"import('./src/InstalledVersions.test-support.ts').then(({ setup }) => setup())\" && vitest run --exclude '**/*.visual.test.*' --exclude '**/[A-F]*.test.*' --outputFile.json=.turbo/test-report-two.json",
     "typecheck": "tsc --noEmit -p .",
     "test:integration": "node src/build-host.ts && vitest run --config vitest.integration.config.ts"
   },

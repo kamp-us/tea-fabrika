@@ -206,11 +206,14 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
   Result.map(rowsOf(view), (all) => {
     const requests = new Map<
       string,
-      Pick<Place, "name" | "id" | "branch"> & {
+      Pick<Place, "name" | "id" | "repository" | "branch"> & {
         readonly request: EntryId;
         /** The job it names, which is only its sender's word, or none before it was `asked`. */
         job: string | undefined;
-        answered: boolean;
+        /** The branch its change goes to, or none before it was `asked`. */
+        target: typeof Ref.BranchName.Type | undefined;
+        /** How it ended, or none while it goes on. */
+        answer: Answer | undefined;
         /** Every change it opened or pushed to. */
         readonly changes: Set<typeof ChangeRequest.ChangeNumber.Type>;
       }
@@ -218,27 +221,104 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
     for (const row of all) {
       if (Row.guards.claimed(row)) continue;
       if (row.project !== project) continue;
-      const { name, id, branch, request } = row;
+      const { name, id, repository, branch, request } = row;
       const key = JSON.stringify([name, id, request]);
       const one = requests.get(key) ?? {
         name,
         id,
+        repository,
         branch,
         request,
         job: undefined,
-        answered: false,
+        target: undefined,
+        answer: undefined,
         changes: new Set(),
       };
       requests.set(key, one);
-      if (Row.guards.asked(row)) one.job = row.job;
+      if (Row.guards.asked(row)) {
+        one.job = row.job;
+        one.target = row.target;
+      }
       if (Row.guards.opened(row)) one.changes.add(row.change);
       if (Row.guards.answered(row)) {
-        one.answered = true;
+        one.answer = row.answer;
         if (Answer.guards.pushed(row.answer)) one.changes.add(row.answer.change);
       }
     }
     return [...requests.values()];
   });
+
+/** The first branch that one writer claimed, with its repository, or none. A claim is for good. */
+export const claimedBy = (view: View, at: Pick<Place, "project" | "id">) =>
+  Result.map(rowsOf(view), (all) => {
+    const own = all.find(
+      (row) => Row.guards.claimed(row) && row.project === at.project && row.id === at.id,
+    );
+    return Option.map(Option.fromUndefinedOr(own), ({ repository, branch }) => ({
+      repository,
+      branch,
+    }));
+  });
+
+/** One accepted push, as the rows tell it so far. */
+interface Published
+  extends Pick<Place, "name" | "id" | "branch">, Pick<Asked, "request" | "job" | "turn" | "edit"> {
+  /** How it ended, or none while it goes on. */
+  readonly answer: Answer | undefined;
+  /** Oldest first. `commit` is the one the bot made of it, once a row says so. */
+  readonly commits: readonly (Pick<Asked["commits"][number], "accepted" | "tree"> & {
+    readonly commit: CommitId | undefined;
+  })[];
+}
+/**
+ * Each accepted push of a repository, whoever asked for it and whatever became of it, oldest first. Its commits are known before the first
+ * one can land, and by the ids they got once a row says so. A commit without its push is a failure.
+ */
+export const publishesOf = (view: View, at: Pick<Place, "project" | "repository">) =>
+  Result.gen(function* () {
+    const pushes = new Map<string, Published>();
+    for (const row of yield* rowsOf(view)) {
+      if (row.project !== at.project || row.repository !== at.repository) continue;
+      if (Row.guards.claimed(row)) continue;
+      const key = JSON.stringify([row.name, row.id, row.request]);
+      const push = pushes.get(key);
+      if (Row.guards.asked(row)) {
+        const { name, id, branch, request, job, turn, edit } = row;
+        const commits = row.commits.map(({ accepted, tree }) => ({
+          accepted,
+          tree,
+          commit: undefined,
+        }));
+        pushes.set(key, {
+          name,
+          id,
+          branch,
+          request,
+          job,
+          turn,
+          edit,
+          answer: undefined,
+          commits,
+        });
+      } else if (Row.guards.settled(row)) {
+        const { step, commit } = row;
+        const made = push?.commits[step - 1];
+        if (!push || !made) return yield* Result.fail("a saved commit has no saved push");
+        pushes.set(key, { ...push, commits: push.commits.with(step - 1, { ...made, commit }) });
+      } else if (push && Row.guards.answered(row)) pushes.set(key, { ...push, answer: row.answer });
+    }
+    return [...pushes.values()];
+  });
+
+/** The same pushes by their commits alone, for whoever asks what the bot made and not who asked for it. */
+export const commitsOf = (...at: Parameters<typeof publishesOf>) =>
+  Result.map(publishesOf(...at), (all) =>
+    all.map(({ branch, answer, commits }) => ({
+      branch,
+      answered: answer !== undefined,
+      commits: commits.map(({ tree, commit }) => ({ tree, commit })),
+    })),
+  );
 
 /** Each publish of a change that ended as pushed, with the commit the change had then, and where the first request that opened or published it was sent. */
 export const pushedTo = (

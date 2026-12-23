@@ -15,6 +15,7 @@ import {
   type Right,
 } from "./Access.ts";
 import { Approved } from "./AccessFile.ts";
+import { agentRoom } from "./Read.ts";
 import {
   accessStream,
   apply,
@@ -128,11 +129,7 @@ function welcomes(
   const agent = project.agents.find((one) => agentRef(one.id) === body.subject);
   if (type !== "Write" || !right || agent?._tag !== "summoned") return false;
   const person: Human = `human:${agent.human}`;
-  const names = [agent.human, "agents", agent.name];
-  const room = names.reduce<string | undefined>(
-    (at, name) => (at === undefined ? undefined : view.rooms.get(at)?.entries.get(name)?.id),
-    "users",
-  );
+  const room = agentRoom(view, agent.human, agent.name);
   return (
     room !== undefined &&
     body.object === "room:" + room &&

@@ -22,6 +22,15 @@ What an agent answered after it read one commit: approved, or changes with notes
 them is no verdict.
 _Avoid_: review (that is a person's), approval
 
+**Basis**:
+Everything a verdict was given on: the commit, criteria, plan, build, required jobs and the reviewer's brief.
+_Avoid_: context, snapshot
+
+**Author**:
+An agent that was asked to build for a change, also when its commit was never pushed. It is known by its id, never by a
+name.
+_Avoid_: committer, owner
+
 **Reservation**:
 The exclusive right of one job to hold a kind of work on a ticket until that job ends.
 _Avoid_: assignment, lease
@@ -58,6 +67,10 @@ _Avoid_: failed push, pending review
 **Push receipt**:
 The `pushed` event read as proof for one job, request and turn.
 _Avoid_: receipt alone (Program's word for an accepted message)
+
+**Checked push**:
+A push that the project's own records tie to one accepted edit of the job.
+_Avoid_: confirmed push, valid receipt
 
 **Confirmed absence**:
 Every place a ticket's work could be was read whole, and none has any. Only this lets a job open a new change request.

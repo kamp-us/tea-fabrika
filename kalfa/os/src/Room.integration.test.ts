@@ -18,7 +18,7 @@ import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
 
-import { installed } from "./InstalledRoom.test-support.ts";
+import { installed, sized } from "./InstalledRoom.test-support.ts";
 
 const preload = `
 import {existsSync,writeFileSync} from "node:fs";
@@ -46,13 +46,8 @@ for(const name of ["setTimeout","setInterval"]){
     return timer;
   };
 }
-// A window for the look-back screen, over the same pipes.
-if(process.env.WINDOW){
-  for(const [stream,rest] of [[process.stdin,{setRawMode(){}}],[process.stdout,{columns:100,rows:12}]])
-    Object.assign(stream,{isTTY:true,...rest});
-}
 `;
-const TTY = { WINDOW: "yes" };
+const TTY = sized(100, 12);
 const stopped =
   "Kalfa isn’t running on this computer. Run kalfa up in its own Terminal tab. [os.stopped]";
 

@@ -32,6 +32,8 @@ interface Options {
   readonly history: History;
   /** How long it waits when nothing merged. */
   readonly poll: Duration.Duration;
+  /** Says that it works: the build host has run by this file, and the file's rules are in place. */
+  readonly ready: Effect.Effect<void>;
 }
 
 /**
@@ -81,8 +83,7 @@ const turns = Effect.fnUntraced(function* ({ repository, rows, history }: Option
           // Such a commit is in no queue.
           () =>
             Effect.logWarning(
-              "A build's commit is not in the repository, so it gets no checks.",
-              commit,
+              `The commit ${commit} is not in the project's repository, so its build gives it no checks.`,
             ),
         ),
       );
@@ -115,17 +116,21 @@ export const retrying = (poll: Duration.Duration) => {
         return Effect.logWarning(`The queue hit an error and will try again: ${_tag}.`);
       }),
       Effect.retry(Schedule.spaced(poll)),
+      // That schedule has no end, so no error comes this far.
+      Effect.orDie,
     );
 };
 
 /** Puts the file's rules in place, then copies and merges until it is stopped. Only a host that disagrees with the file ends it. */
 export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options: Options) {
-  const { repository, rows, history, poll } = options;
+  const { repository, rows, history, poll, ready } = options;
   const rules = yield* RefRules;
   const again = retrying(poll);
   let runs = yield* again(history.commands);
   if (Option.isNone(runs))
-    yield* Effect.logInfo("The queue waits for the build host, which has not started yet.");
+    yield* Effect.logInfo(
+      "The queue waits for the build host, which has not started yet. Start it in another terminal: kalfa project serve builds",
+    );
   while (Option.isNone(runs)) {
     yield* Effect.sleep(poll);
     runs = yield* again(history.commands);
@@ -138,6 +143,7 @@ export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options
           yield* rules.set(repository, branch, rule);
       }),
     );
+  yield* ready;
 
   const turn = yield* turns(options);
   return yield* Effect.forever(

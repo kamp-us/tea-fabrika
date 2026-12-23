@@ -10,7 +10,7 @@ import { Arbitrary, Effect, Layer, Option, Result, Schema, Stream } from "effect
 import { saver } from "./AccessSetup.ts";
 import { agentRooms, free } from "./AgentRoom.ts";
 import { childName } from "./Bindings.ts";
-import { Tree, treeAdmissions } from "./index.ts";
+import { AgentRooms, Tree, treeAdmissions } from "./index.ts";
 import { roomName, stepName } from "./Pause.ts";
 import { depth, draws, ownerFixture, refused } from "./Tree.test-support.ts";
 
@@ -718,6 +718,72 @@ it.effect.prop(
           expect([near, free(near + "/" + name)]).toEqual([near, true]);
         expect(free(human + "-/" + prefix)).toBe(true);
       }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "R8 property: a turn of an agent needs use of the job's room and of the agent's own, as the grants stand at that moment, and its owner has both",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ada = yield* f.invite(HumanId.make("ada"), "newHuman");
+      const noor = yield* f.invite(HumanId.make("noor"), "newHuman");
+      const scout = yield* f.summon(ada, "scout");
+      const kite = yield* f.summon(ada, "kite");
+      const may = (sender: Sender, room = "public", agent = scout.id) =>
+        f.ledger
+          .transaction((tx) => AgentRooms.mayUse(tx, { project: f.project, room, agent }, sender))
+          .pipe(Effect.flatMap(Effect.fromResult));
+      // Nobody may use a room that is not there yet.
+      expect(yield* may(ada.sender)).toBe(false);
+      const own = yield* f.room(scout.id);
+      yield* f.room(kite.id);
+      expect(yield* may(ada.sender)).toBe(true);
+      expect(yield* may(noor.sender)).toBe(false);
+      const let_ = (type?: "Delete") =>
+        f.grant(own, "user", "human:noor", type ?? "Write", ada.sender);
+      yield* let_();
+      expect(yield* may(noor.sender)).toBe(true);
+      // Reading is not using, and one agent's room says nothing of another's.
+      expect(yield* may(noor.sender, "public", kite.id)).toBe(false);
+      expect(yield* may(noor.sender, "public", AgentId.make("nobody"))).toBe(false);
+      // An agent of the owner needs a yes of its own, as for a typed line.
+      expect(yield* may(kite)).toBe(false);
+      yield* f.add("public", "job", "job", "own");
+      yield* f.setup("job");
+      for (const { sender } of [ada, noor]) expect(yield* may(sender, "job")).toBe(false);
+      for (const who of ["human:ada", "human:noor"]) yield* f.grant("job", "user", who);
+      for (const { sender } of [ada, noor]) expect(yield* may(sender, "job")).toBe(true);
+      yield* let_("Delete");
+      expect(yield* may(noor.sender, "job")).toBe(false);
+      expect(yield* may(noor.sender)).toBe(false);
+      expect(yield* may(ada.sender, "job")).toBe(true);
+      yield* let_();
+      yield* f.grant("job", "user", "human:noor", "Delete");
+      expect(yield* may(noor.sender, "job")).toBe(false);
+      yield* f.submit(
+        Change.Revoked.make({ project: f.project, key: noor.sender.key }),
+        noor.device,
+      );
+      expect(yield* may(noor.sender)).toBe(false);
+      // Rows that cannot be read are no answer.
+      const broken = yield* f.ledger.transaction((tx) =>
+        AgentRooms.mayUse(
+          {
+            head: tx.head,
+            read: (stream, ...rest) => {
+              const page = tx.read(stream, ...rest);
+              if (stream !== Permissions.STREAM) return page;
+              return { ...page, entries: page.entries.map((row) => ({ ...row, body: "x" })) };
+            },
+          },
+          { project: f.project, room: "public", agent: scout.id },
+          ada.sender,
+        ),
+      );
+      expect(broken).toMatchObject({ failure: { reason: "unavailable" } });
     }),
   depth,
 );

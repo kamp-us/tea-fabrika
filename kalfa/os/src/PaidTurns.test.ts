@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { AgentId, AgentName, Change, ProjectId, Sender, Signed } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Context, Effect, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Context, Effect, Fiber, Option, Result, Schema } from "effect";
 
 import { PaidTurns } from "./index.ts";
 import { ids, lab, draws, type Lab, TEN, uuid } from "./PaidTurns.test-support.ts";
@@ -1571,6 +1571,46 @@ it.effect.prop(
         { ...same, step: { version: change.from } },
         { ...same, step: { version: change.to } },
       ]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B19 a turn's saved request is read back by its reference, with the people the project saved, and no other id finds one",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const asked = (reference: string, ledger = f.ledger) =>
+        ledger.transaction((tx) => PaidTurns.asked(tx, reference));
+      expect(yield* asked(uuid())).toEqual(Result.succeed(Option.none()));
+      const mine = yield* f.ask({}, f.binding(f.step, [f.guest, f.host]));
+      const other = yield* f.ask({ work: "side" }, f.binding(f.inner));
+      const saved = Option.getOrThrow(Result.getOrThrow(yield* asked(mine.reference)));
+      expect(saved).toMatchObject({
+        reference: mine.reference,
+        agent: f.agent,
+        job: f.job.id,
+        room: f.room,
+        senders: [f.guest, f.host],
+        payer: f.agent.actsFor,
+      });
+      expect(yield* f.admit(other)).toEqual(yes);
+      yield* f.end(other);
+      // An attempt has a row of its own beside the request, under an id of the same shape.
+      expect(yield* asked(other.attempt)).toEqual(Result.succeed(Option.none()));
+      expect(Option.getOrThrow(Result.getOrThrow(yield* asked(other.reference)))).toMatchObject({
+        job: f.job.id,
+        senders: [f.guest],
+      });
+      const broken = wrap(f.ledger, (tx) => ({
+        ...tx,
+        read: (stream, ...rest) => {
+          const page = tx.read(stream, ...rest);
+          return { ...page, entries: page.entries.map((row) => ({ ...row, body: "x" })) };
+        },
+      }));
+      expect(Result.isFailure(yield* asked(mine.reference, broken))).toBe(true);
     }),
   depth,
 );

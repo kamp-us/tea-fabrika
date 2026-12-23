@@ -2,10 +2,16 @@ import { Program } from "@kalfa/program";
 import { Schema } from "effect";
 
 const commit = Schema.Struct({ commit: Schema.String });
-const native = (name: string, ordinary: readonly string[], final: readonly string[] = []) =>
+const go = { go: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) };
+const native = (
+  name: string,
+  ordinary: readonly string[],
+  final: readonly string[] = [],
+  inputs: Partial<typeof go> = go,
+) =>
   Program.make(name, {
     args: {},
-    inputs: { go: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) },
+    inputs,
     events: Object.fromEntries([
       ...ordinary.map((event) => [event, commit]),
       ...final.map((event) => [event, commit.annotate({ final: true })]),
@@ -52,7 +58,10 @@ const matches = (lines: readonly string[], pattern: RegExp) =>
   unique(lines.flatMap((line) => Array.from(line.matchAll(pattern), (m) => m[1]!)));
 
 function script(name: string, { steps, inputs = [], hears = one, lines }: Parts): Job {
-  const roles = matches(lines, /@([rq]): /g);
+  const lent = steps
+    .flatMap(([, , lends = {}]) => Object.values(lends))
+    .filter((to) => /^[rq]$/.test(to));
+  const roles = unique([...matches(lines, /@([rq]): /g), ...lent]);
   const outputs = matches(lines, /-> (\w+)!/g);
   const text = [
     "from . use " + unique(steps.map(([, program]) => program.name)).join(", "),
@@ -100,6 +109,17 @@ export function loops({ text }: Job) {
   });
 }
 export const ends = ({ text }: Job) => /-> \w+!/.test(text);
+/** What all its endings hear: only scripts it calls, only steps it borrows, or something else. */
+export function endsBy({ text, starts }: Job) {
+  const called = new Set(starts.filter(isJob).map(({ name }) => name));
+  const steps = Array.from(text.matchAll(/^(\w+)(?: with .*)? as (\w+)$/gm), ([, name, as]) =>
+    called.has(name!) ? as : undefined,
+  );
+  const sources = matches(text.split("\n"), /^@(\w+): .*-> \w+!/g);
+  if (!sources.length) return "nothing";
+  if (sources.every((source) => steps.includes(source))) return "called";
+  return sources.every((source) => /^[rq]$/.test(source)) ? "borrowed" : "other";
+}
 /** It gives both roles of a script the same step. */
 export const lendsOneTwice = ({ text }: Job) => /with \{ \w: (@\w+), \w: \1 \}/.test(text);
 
@@ -337,6 +357,45 @@ function waits({ chance, pick, shuffle }: Dice): Job {
   });
 }
 
+/**
+ * The answer to a fix comes from one role, and a called script on the way of the fix ends by a word of the other. So only a start
+ * that gives both roles one process ends that script in the turn of the answer.
+ */
+function lent({ chance, int, shuffle }: Dice): Job {
+  const last = chance(0.7) ? "z!" : `seen max ${1 + int(2)} then -> z!`;
+  const child = script("s1", {
+    steps: [["w", one]],
+    inputs: [["begin", "w.go"]],
+    lines: shuffle(["@w: a -> x", `@q: a -> ${last}`]),
+  });
+  const way = relays("n", int(3), "@m: x", "@r.go");
+  return script("s0", {
+    steps: [["m", child, { q: "q" }], ...way.steps],
+    inputs: [["fix", "m.begin"]],
+    lines: shuffle([...way.lines, "@r: a -> pushed", "@m: z -> y"]),
+  });
+}
+
+/**
+ * Each line ends a script, and each public input goes to a step that says nothing. So a walk is over at once, and it must not
+ * pay for all those endings. With no `children` the script hears the many events itself.
+ */
+function short(children: number, endings: number, inputs: number): Job {
+  const words = Array.from({ length: endings }, (_, i) => "a" + i);
+  // It takes no input, so the lines are few and an old walk was cheap.
+  const many = native("many", words, [], {});
+  const all = (as: string, output: string) => words.map((word) => `@${as}: ${word} -> ${output}!`);
+  const child = script("kid", { steps: [["w", many]], lines: all("w", "done") });
+  const kids = Array.from({ length: children }, (_, i): Step => ["k" + i, child]);
+  return script("s0", {
+    steps: [...(children ? kids : [["k", many] as const]), ["s", sink]],
+    inputs: Array.from({ length: inputs }, (_, i) => ["go" + i, "s.go"] as const),
+    lines: children ? kids.map(([as]) => `@${as}: done -> fin!`) : all("k", "fin"),
+  });
+}
+/** About the largest script of this shape that still starts with the reference walk: 5 KB of text. */
+export const widest = short(60, 10, 190);
+
 const special = [
   ["meet", meet],
   ["asked", asked],
@@ -349,3 +408,10 @@ export function jobOf(seed: number) {
     seed % 2 ? special[(seed >> 1) % special.length]! : (["mixed", mixed] as const);
   return { shape, job: draw(dice(77 + seed * 7919)) };
 }
+/** The same for a shape that takes no seed of the others. */
+export const lentOf = (seed: number) =>
+  ({ shape: "lent", job: lent(dice(77 + seed * 7919)) }) as const;
+export const shortOf = (seed: number) => {
+  const { int } = dice(77 + seed * 7919);
+  return { shape: "short", job: short(int(5), 4 + int(7), 1 + int(4)) } as const;
+};

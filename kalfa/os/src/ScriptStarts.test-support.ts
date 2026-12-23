@@ -107,7 +107,27 @@ export const startsPack = Effect.fnUntraced(function* (
       (event) => `@${event} -> fresh`,
     ),
   ].join("\n");
-  const names = "once, task, repeat, unlimited, plain, told";
+  // It lends a step of its own to a script that has a line on that role.
+  const borrower = [
+    "from /packs/sample/private use worker",
+    "use @side",
+    "inputs fail own.fail",
+    "worker as own",
+    "@own: failed -> @side.retry max 2 then -> fresh",
+    "@own: fresh -> fresh",
+    "@own: done -> fresh",
+  ].join("\n");
+  const lender = [
+    "from . use borrower",
+    "from /packs/sample/private use worker",
+    "inputs fail child.fail",
+    "worker as mine",
+    "borrower with { side: @mine } as child",
+    ...["mine: failed", "mine: fresh", "mine: done", "child: fresh"].map(
+      (event) => `@${event} -> fresh`,
+    ),
+  ].join("\n");
+  const names = "once, task, repeat, unlimited, plain, told, lender";
   const pack = yield* runtime
     .assemble("sample", [
       native("private/worker", { declaration, implementation }),
@@ -118,14 +138,18 @@ export const startsPack = Effect.fnUntraced(function* (
       script("plain", task()),
       script("teller", teller),
       script("told", told),
+      script("borrower", borrower),
+      script("lender", lender),
       script("catalog", "from . use " + names),
     ])
     .pipe(Effect.provide(Digest.layerWebCrypto));
   // The plan saves which rooms its reader opened, so it is prepared for the caller that starts it.
   const view = installed ?? (yield* fixture(draw));
   for (const change of pack.changes) yield* view.change(change);
+  const registration = root + "/private/worker";
+  const side = { declaration, registration, version: version(1), room: "public" };
   const plan = yield* runtime
-    .prepare(pack, root, "catalog")
+    .prepare(pack, root, "catalog", new Map([["side", side]]))
     .pipe(Effect.provideService(Tree, yield* view.browser()));
   const options: Fabsh = {
     packs: new Map([["sample", pack]]),

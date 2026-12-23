@@ -21,12 +21,13 @@ const start = Result.getOrThrow(
 
 /** The room lines, by the reason a host gives. */
 const stuck = {
-  author: "stuck: the reviewer wrote part of this change",
+  author: "stuck: the reviewer worked on this ticket's code, so another agent has to review it",
   unknown: "stuck: could not tell who wrote this change",
   agent: "stuck: the reviewer is no longer here",
-  ticket: "stuck: no ticket is reserved for this work",
+  ticket: "stuck: a review needs exactly one ticket reserved for this work",
   plan: "stuck: the ticket has no plan that fits",
   newer: "stuck: a newer commit is on this change",
+  closed: "stuck: this commit is not on an open change of this ticket",
   build: "stuck: this commit has no passing build",
   large: "stuck: the change is too large to review",
   asker: "stuck: the person who asked may not use this agent here. Ask someone who may",

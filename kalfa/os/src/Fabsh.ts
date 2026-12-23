@@ -1027,7 +1027,7 @@ export function fabsh(
               const { refusal } = project;
               // The script's own check knows only that the role is empty. It speaks first where the start file has no line for it either.
               if (refusal?._tag === "refused" && refusal.fault.code !== "no-line") return refusal;
-              yield* Effect.fromResult(script.check(args, lent));
+              yield* Effect.fromResult(script.check(args, lent, !refusal));
               if (refusal) return refusal;
               filled = project.filled;
               const line = node._tag === "summon" ? node.start : node;

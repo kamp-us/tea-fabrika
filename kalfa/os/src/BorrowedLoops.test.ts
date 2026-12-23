@@ -22,7 +22,7 @@ relay as r
 @r: passed -> told`;
 /** A limit, with somewhere for the words above it. */
 const capped = " max 2 then -> @log.confirm";
-const roles = { x: "provider", y: "provider", provider: "provider" };
+const roles = { x: "provider", y: "provider", provider: "provider", source: "hearing" };
 const loops = "An automatic loop can run without a limit.";
 const advice = " A line typed in a room is part of it. There, disconnect takes a line out.";
 const listening = "os/borrowed-lines";
@@ -157,6 +157,24 @@ own_provider as p
   passes: pass(capped),
   tell: heard(),
   tells: heard(capped),
+  hears: `from ./tickets use relay
+use @provider
+relay as r
+@provider: synced -> @r.pass
+@r: passed -> heard`,
+  returns: `from ./tickets use sync_log
+use @source
+use @provider
+sync_log as log
+@source: heard -> @provider.synced`,
+  // It only writes down what the script it was lent says.
+  logs: `from ./tickets use sync_log
+use @source
+use @x
+use @y
+sync_log as log
+@source: heard -> @log.confirm
+@x: synced -> @y.synced`,
 };
 type Reply = Effect.Success<ReturnType<World["type"]>>;
 /** One line that carries each word from one process to the next. A `tell` is a script's line to its own event, which a typed line can hear. */
@@ -331,6 +349,91 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   times,
 );
+
+// B13. Plant: blame a typed line for a loop that the script's own lines make.
+it.effect.prop(
+  "B13 property: a script whose own lines make a loop is refused without a word of a typed line or another job, though both stand beside it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { put, stands } = yield* ring(draw, 2);
+      const beside = [
+        { kind: "tell", from: "p0", to: "job" },
+        { kind: "typed", from: "p0", to: "p1" },
+      ] as const;
+      for (const arc of draw.order ? beside : beside.toReversed())
+        yield* stands(arc, yield* put(arc));
+      // One process under both roles.
+      expect(yield* put({ kind: "pass", from: "p0", to: "p0" })).toMatchObject({
+        _tag: "refused",
+        fault: { code: "cycle", explanation: loops },
+      });
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B13. Plant: take any fault of the lines without one job for the loop.
+it.effect.prop(
+  "B13 property: a loop through a script that a start is lent is told by that script's name, and as one through a typed line only when one is in it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, path, room, put, stands } = yield* ring(draw, 2);
+      const at = { by: f.owner, path };
+      yield* f.start("hears with { provider: @p0 } as one", {}, at);
+      yield* f.still;
+      const line = { kind: "typed", from: "p0", to: "p1" } as const;
+      const other = { kind: "pass", from: "p1", to: "p0" } as const;
+      if (draw.order) yield* stands(line, yield* put(line));
+      expect(
+        yield* f.type("returns with { source: @one, provider: @p0 } as x", {}, at),
+      ).toMatchObject({
+        _tag: "refused",
+        fault: {
+          code: "cycle",
+          explanation: `${loops} Another running job shares @provider: @one in /public/${room}.`,
+        },
+      });
+      if (!draw.order) yield* stands(line, yield* put(line));
+      expect(yield* put(other)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "cycle", explanation: loops + advice },
+      });
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B13. Plants: keep a script that was lent out of the question who is in the loop; or read the lines without it as if it had none before.
+for (const kind of ["typed", "pass"] as const)
+  it.effect.prop(
+    `B13 property: a loop through ${kind === "typed" ? "a typed line" : "a running job"} is told as that, and not by a script that the start is lent and that has no part in it`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, path, room, put, stands } = yield* ring(draw, 3);
+        const at = { by: f.owner, path };
+        const innocent = Effect.andThen(
+          f.start("hears with { provider: @p2 } as innocent", {}, at),
+          f.still,
+        );
+        const closes = { kind, from: "p1", to: "p0" } as const;
+        if (draw.order) yield* innocent;
+        yield* stands(closes, yield* put(closes));
+        if (!draw.order) yield* innocent;
+        const line = "logs with { source: @innocent, x: @p0, y: @p1 } as mine";
+        expect(yield* f.type(line, {}, at)).toMatchObject({
+          _tag: "refused",
+          fault: {
+            code: "cycle",
+            explanation:
+              kind === "typed"
+                ? loops + advice
+                : `${loops} Another running job shares @x: @from_p1 in /public/${room}.`,
+          },
+        });
+      }).pipe(Effect.scoped),
+    times,
+  );
 
 // B13. Plant: count a line that was taken out, in a check or after the host opens again.
 it.effect.prop(

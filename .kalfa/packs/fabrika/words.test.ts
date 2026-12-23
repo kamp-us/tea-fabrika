@@ -23,8 +23,10 @@ import * as sync from "./tickets/sync_log.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
+import * as pushed from "./work/check_push.fab.ts";
 import * as edit from "./work/edit.fab.ts";
 import * as work from "./work/plan_work.fab.ts";
+import * as push from "./work/push.fab.ts";
 import * as reader from "./work/read_change_request.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
 import * as verify from "./work/verify.fab.ts";
@@ -111,6 +113,7 @@ const publish = {
   stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
+  ticket: "this job does not hold the ticket",
   gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
@@ -151,6 +154,12 @@ const unverified = {
   changed: "the worktree changed after the edit",
   moved: "the work moved to another job",
   worktree: "the worktree could not be read",
+} as const;
+/** The approved sentence for each way nothing is pushed. */
+const unpushed = {
+  edit: "this is not a verified edit of this job",
+  empty: "there is nothing new to push",
+  moved: "someone else moved the branch, so a person has to decide first",
 } as const;
 /** The words for each way a provider can leave a change owed. */
 const owed = {
@@ -195,14 +204,15 @@ const unplanned = [
   "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
   "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
+/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle, one of its fourth, and the line for `ticket` as approved later. */
 const undecided = [
-  "the reviewer wrote part of this change",
+  "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
   "the reviewer is no longer here",
-  "no ticket is reserved for this work",
+  "a review needs exactly one ticket reserved for this work",
   "the ticket has no plan that fits",
   "a newer commit is on this change",
+  "this commit is not on an open change of this ticket",
   "this commit has no passing build",
   "the change is too large to review",
   "the person who asked may not use this agent here. Ask someone who may",
@@ -386,6 +396,16 @@ const tables: Readonly<Record<string, Table>> = {
   "work/verify": table(verify.declaration, {
     verified: () => notice("verified the edit"),
     failed: ({ why }) => failed("failed to verify: " + unverified[why]),
+  }),
+  // The writer tells the room what it pushed, and why it did not.
+  "work/push": table(push.declaration, {
+    propose: () => "quiet",
+    push: () => "quiet",
+    stuck: ({ why }) => notice("stuck: " + unpushed[why]),
+  }),
+  "work/check_push": table(pushed.declaration, {
+    pushed: ({ commit }) => notice("checked the push of " + short(commit)),
+    stuck: () => "quiet",
   }),
   "work/plan_work": table(work.declaration, {
     needs_plan: ({ brief }) => notice("ticket " + brief.ticket + " needs a plan"),
@@ -602,6 +622,7 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
   // The first is near a reason, and the second was dropped for lines that name a cause.
   ...[
+    "the reviewer wrote part of this change",
     "the reviewer's turn was cut off.",
     "the turn was not allowed",
     "constructor",
@@ -635,6 +656,11 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     ([why, words]) =>
       ["work/verify", "failed", { why }, failed("failed to verify: " + words)] as const,
   ),
+  ...Object.entries(unpushed).map(
+    ([why, words]) => ["work/push", "stuck", { why }, notice("stuck: " + words)] as const,
+  ),
+  ["work/check_push", "pushed", { commit }, notice("checked the push of 3f2a9c1")],
+  ["work/check_push", "stuck", { why: "host" }, "quiet"],
   ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
   ...(
     [
@@ -818,10 +844,13 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
-  // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  // Their reasons are a closed list, so no `why` of theirs can hold a free text. A commit holds none either, by law P1 in `work/Edit.test.ts`.
+  // Only a secret that is itself 40 lowercase hex digits still fits there, and W4 keeps that one out of a line.
   deliver: [],
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
+  "work/push": ["job", "turn"],
+  "work/check_push": ["why"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
 /** The free texts that may show: the account of whoever canceled or of whoever pushed what no job asked for, and a planner's question with its choices, which W7 limits. */
@@ -1127,3 +1156,41 @@ it("W3 every answer that is no wait has no line", () => {
   for (const [_tag, rest] of Object.entries(answers))
     expect(waitsOf({ _tag, ...rest }), _tag).toEqual([]);
 });
+
+// Plant (W3): say the first sentence for both.
+it.prop(
+  "W3 a push that is not proven yet, and one that the records tell in another way, each has its own sentence, with no more of a commit than its start",
+  {
+    both: Schema.Array(
+      Schema.Struct({ other: Schema.Boolean, hex: Schema.Literals(["a", "3", "f"]) }),
+    ),
+  },
+  ({ both }) => {
+    const said = Program.waitsFrom(pushed.declaration, {
+      waiting: both.map(({ other, hex }) => ({
+        commit: hex.repeat(40),
+        records: other ? "other" : "none",
+      })),
+    });
+    const lines = both.map(({ other, hex }) =>
+      other
+        ? "the project's records name another push than " + hex.repeat(7)
+        : "proof that " + hex.repeat(7) + " is this job's push",
+    );
+    expect(said).toEqual([...new Set(lines)]);
+  },
+  depth,
+);
+
+// Plant (W3): let push give any text as its reason, as check_push does.
+it.prop(
+  "W3 a reason that is not in the list of push is no reason at all",
+  { drawn: Schema.String },
+  ({ drawn }) => {
+    const is = Schema.is(push.declaration.events.stuck);
+    for (const why of [drawn, "", "constructor", ...Object.values(unpushed)])
+      expect(is({ why }), why).toBe(Object.hasOwn(unpushed, why));
+    for (const why of Object.keys(unpushed)) expect(is({ why }), why).toBe(true);
+  },
+  depth,
+);

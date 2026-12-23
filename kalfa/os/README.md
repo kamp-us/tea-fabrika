@@ -220,7 +220,7 @@ This app's `kalfa` also holds the project's own config. The lines `from . use co
 1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.
 2. Bring the code. Run `kalfa project serve`. While the project has no code yet, it prints a line with state `missing` and a `git push`. Paste that push in a full clone on this computer.
 
-   It prints that line, for each branch the project does not have yet, only when `kalfa.toml` has a `[codehost.rules]` table for the branch, as in this smallest one, where `qualified` holds the account id of who reviews a change to CI:
+   It prints that line, for each branch the project does not have yet, only when `kalfa.toml` has a `[codehost.rules]` table for the branch, as in this smallest one. `qualified` holds the account id of who reviews a change to CI. Put your reviewer's id in place of `1`, and list that person [with the accounts](#run-the-builds):
 
    ```toml
    [codehost.rules.main]
@@ -277,8 +277,8 @@ A laptop on an older `kalfa` reads the second line for a missing host too. Updat
 
 The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
 
-1. Build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md).
-2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which every process of the project checks at its start. If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
+1. On a Mac where the container service never ran, run `container system start` once and answer its question. For a data folder of your own, add `--app-root '<your folder>'` and name that folder as "The data folder" below says. Then build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md). Keep that image: a second build of the same file gives another digest, and then `kalfa.toml` needs the new one. For the same reason each project computer has a digest of its own.
+2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files. It gets `HOME`, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG` and `TMPDIR`, and nothing of this computer's environment. The last two tables are for the merge rules, which the build host and the queue process check at their start. The project will too, once it can put a change in the queue ([4307](https://github.com/kamp-us/tea-fabrika/issues/4307)). If your file has one of these tables already, add only the rows it lacks: a table may stand there once. `qualified` holds the account ids of who reviews a change to CI. The accounts are the project's own: you pick each `id`, a whole number used once. The project writes as `project`, and `people` are the members who may review, each `member` written as in `[access]`.
 
    ```toml
    [ci.local]
@@ -296,9 +296,16 @@ The jobs of `ci` run in a process of their own, the build host. It starts and st
    people = [{ id = 1, name = "b", member = "human:b" }]
    ```
 
+   | Row         | What it says                                                                                                                                                     |
+   | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `qualified` | The account ids of who reviews a change to CI. Put your reviewer's id in place of `1`                                                                            |
+   | `project`   | The account the project and its queue process write as. It opens every change, so no rule may ask for its review                                                 |
+   | `people`    | The members who may review. `member` is written as in `[access]`, and one member has one account                                                                 |
+   | `id`        | A whole number you pick, used once. Never give an id to somebody else: saved reviews and rules know only the id, so the new person would take over the old one's |
+
 3. Run `kalfa project configure` again with the new file, as above. A setup from before this version has no record of its approval that the build host can read, so it needs this once too, also when nothing changed.
 4. Bring the code with the `git push` that `serve` prints.
-5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. Either may start first. A check that is asked for with no build host waits, and runs once when the host is there.
+5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. The project also starts without the build host: a check that is asked for then waits, and runs once when the host is there. To merge here too, start the queue process between the two, as [Merge the queue](#merge-the-queue) says.
 
 6. Ask for a check at a prompt in a room where you may start jobs, with the full id of a commit that the project's Git repository has. The room shows the result once.
 
@@ -314,13 +321,57 @@ Type `stop` to stop it. Its jobs go on in their containers, and the line says ho
 
 `kalfa project cancel build BUILD` ends one build, by the id in its line. It works with the project and the build host down. A build whose job runs ends once the build host has stopped that job. An id that is unknown or already over is refused, and nothing changes.
 
+**The data folder.** After a restart of the Mac the container service does not run, and the build host starts it. The service does not remember which folder its data is in. If that is not the container tool's own default, name it in `~/.kalfa/kalfa.toml` on the project computer:
+
+```toml
+[containers]
+data = "/Volumes/One Disk/containers"
+```
+
+- **To see the folder,** run `container system status` while the right service runs. It is at `paths.appRoot`.
+- **Without the setting** the build host starts the default folder, if there is one. Then the image and the containers seem to be gone. They are still in the other folder.
+- **It is about a computer and no project,** so the project's `kalfa.toml` may not hold it, and `serve builds` refuses one that does. The variable `KALFA_CONTAINERS_DATA` sets it too. The path starts at `/`.
+- **It is used only to start a service that is down.** One that runs stays over its folder. The build host reads the setting at its start, so start it again after a change.
+
+**`The image in ci.local.image is not in the container service`.** If you built it before, do not build it again yet: the service may run from another data folder. Look at `paths.appRoot` first, and go back to [the right folder](../container/README.md#the-container-service) if it is another one. If `containers.data` names the wrong folder or none, correct it too, or the next restart of the Mac brings the wrong folder back. Build the image only if the folder is right. A new build has a new digest, so this line comes back until you have done all of this:
+
+1. Put the digest that `container image inspect` shows into `kalfa.toml`. If somebody already built the image again, start here.
+2. Run `kalfa project configure` again with that file.
+3. Start the build host again, then the project.
+
+**`A start was asked for and has not answered yet`.** The build host looks again by itself, and jobs go on once the service is there. If it still is not after a few minutes, run the command at the end of the line in a terminal. It names your data folder if you set one, and shows what the tool says. The line is JSON: if the folder holds a `"`, a `\` or a `'`, the line has extra backslashes, so type the folder yourself.
+
 **`Do not build the image yet`.** The host started a job, and now finds neither its container nor its image. Most likely the container service runs from another data folder, and the job still goes on in the old one.
 
 1. Run `container system status`. The folder the service runs from is at `paths.appRoot`.
 2. If that is not the folder you built the image in, go back to that one, as [the wrong data folder](../container/README.md#the-container-service) says. Then the host finds the job again and reads its result.
-3. If it is the right folder, somebody deleted the container and the image, and the result is lost. Run `kalfa project cancel build BUILD`, build the image again, and ask for the check again.
+3. If it is the right folder, somebody deleted the container and the image, and the result is lost. Run `kalfa project cancel build BUILD`, build the image again, bring its new digest to the build host with the three steps above, and ask for the check again.
 
-Both commands take only the files that `configure` saved: a copy that somebody changed is refused.
+These commands take only the files that `configure` saved: a copy that somebody changed is refused.
+
+## Merge the queue
+
+The queue process copies each finished build to the project's code host as checks, and merges the changes that wait in its queue. It is a third process, in a terminal of its own, and it goes on while the project is down. It reads the same rows as the build host, so [the rows above](#run-the-builds) are all it needs. The installed project cannot put a change in that queue yet ([4307](https://github.com/kamp-us/tea-fabrika/issues/4307)). Until then the queue process copies checks and finds nothing to merge.
+
+Start the three in this order, each once the one before says `ready`:
+
+1. `kalfa project serve builds`
+2. `kalfa project serve queue`
+3. `kalfa project serve`
+
+| Line of the queue process                            | What it means                                                                                                                                                                |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`, the queue waits for the build host        | The build host has never run for this project. Start it. The queue process then goes on by itself                                                                            |
+| `waiting`, the queue hit an error and will try again | Another process holds a file, or Git did not answer. It says each new error once and goes on by itself. If it does not go on, a file is damaged, or a newer `kalfa` saved it |
+| `waiting`, a commit is not in the repository         | A build ran for a commit that the project's Git repository does not have, so it gets no checks. Nothing else waits for it                                                    |
+| `ready`, role `queue process`                        | The file's merge rules are in place, and it copies and merges                                                                                                                |
+| `refused`                                            | It ended, and the reason says what to do: a row is missing or wrong, the build host runs an older file, or another queue process runs for this project                       |
+
+Type `stop` to stop it. Nothing is lost: the next start copies what it missed, and a merge that was cut is finished once.
+
+- **After a change to `kalfa.toml`,** stop all three, run `kalfa project configure`, and start them again in the same order.
+- **After a change to the accounts,** see that the queue process was started again too. Nothing can tell you that it was not, and until then it writes as the account it began with.
+- **Run all three from the same copy of `kalfa`.** What the queue process saves can change from one version to the next.
 
 An app adds such a process in the third argument of `runCommand`, and such a cancel in the fourth, each under the word a person types. This package compares the approved files before the process opens and again before it runs, and says its lines.
 
@@ -335,7 +386,7 @@ The table `[access]` names every room under `/public` and every right in it.
 | `controls`                 | Whether people who may read and use a room may `pause`, `resume`, `stop` and `kill` its jobs                                                                                                                          |
 | `[[access.rooms]]`         | One room: an `id` that never changes, a `path` whose last name may change, and either `follows = true` or the lists `read`, `write` and `use`. A list holds `human:<id>`, `agent:<id>` and `role:<id>`                |
 | A control in a room        | That room's own rule, as `kill = { everyone = "deny", allow = ["human:b"], deny = ["agent:scout"] }`. `everyone` replaces the project's rule. Then the roles count, where an allow wins, and a rule for one name wins |
-| `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                       |
+| `[[access.relationships]]` | A program's right to push branches, to queue changes or to publish a check, with `subject`, `relation` and `object`                                                                                                   |
 
 - A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
 - The project's own rooms, `/etc` and `/packs`, are not this file's. Every member may read them and use what the start file runs there. Nobody starts a job there from a room, or pauses, resumes, stops or kills one of those processes, whatever `controls` says.

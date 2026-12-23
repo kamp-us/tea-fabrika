@@ -1,5 +1,11 @@
 import "#source-snapshot";
-import { type checkGiven, type OperationUse, tooRare, type Traced } from "@kalfa/fabsh";
+import {
+  type checkGiven,
+  type OperationUse,
+  rolesNeeded,
+  tooRare,
+  type Traced,
+} from "@kalfa/fabsh";
 import * as Identity from "@kalfa/identity/ledger";
 import { TreeRefused } from "@kalfa/kernel";
 import {
@@ -60,6 +66,7 @@ import {
   listen,
   type Reading,
   rolesIn,
+  scriptLines,
   slotsOf,
 } from "./BorrowedLines.ts";
 import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
@@ -219,6 +226,8 @@ export interface Child {
     room: string,
     args: unknown,
     borrowed: readonly Borrowed[],
+    chosen?: readonly string[],
+    judged?: boolean,
   ) => Result.Result<{ args: typeof Launch.Type }, unknown>;
 }
 
@@ -316,9 +325,9 @@ type Verdict =
     };
 
 /**
- * Resolve every role this launch's uses leave to its caller. The right to use a process that a line names comes first, also when that one is
- * away or over: without it the script does the same for all of them, and tells nothing of a room its person may not use. A replacement that serves them is ready. A
- * nested script's caller chose its programs.
+ * Resolve every role this launch's uses leave to its caller. The right to use a process that a line names, here or in a script it calls, comes
+ * first, also when that one is away or over: without it the script does the same for all of them, and tells nothing of a room its person may
+ * not use. A replacement that serves them is ready. A nested script's caller chose its programs.
  */
 const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
@@ -326,14 +335,17 @@ const check = Effect.fnUntraced(function* (
   metadata: Program.Metadata,
   declarations: Declarations,
   nested: boolean,
+  lined: ReadonlyMap<string, unknown>,
   { ends }: Lent,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
-  for (const { role, to } of ends)
-    if (!(yield* host.verify(metadata, to.room)))
-      return { _tag: "refused", role, cause: "access" } satisfies Verdict;
-  const lined = new Set(ends.map(({ role }) => role));
+  for (const one of launch.borrowed) {
+    // Another step of the enclosing script runs in the script's own room.
+    const lent = one._tag === "process" && lined.has(one.role) ? one.to : undefined;
+    if (lent && !(yield* host.verify(metadata, lent.room)))
+      return { _tag: "refused", role: one.role, cause: "access" } satisfies Verdict;
+  }
   const over = new Set(ends.filter(isOver).map(({ role }) => role));
   // A line stays on the process it was given. When that one is over, no other can stand in for it, so there is nothing to wait for.
   const open = uses.filter(
@@ -438,7 +450,9 @@ const activate = Effect.fnUntraced(function* (
     const { args, bindings } = step;
     const borrowed = sliceFor(child.uses ?? [], bindings, shape, id, launch.borrowed);
     const nested = child.nested
-      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed)).pipe(Effect.orDie)
+      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed, [], true)).pipe(
+          Effect.orDie,
+        )
       : undefined;
     const values = nested?.args ?? (Object.keys(child.declaration.args).length ? args : undefined);
     const base = { name, program: child.program, room: launch.room, version: child.version };
@@ -480,17 +494,28 @@ function continuing(prior: Saved): Saved {
   return { ...kept, actions: [] };
 }
 
-type Lent = ReturnType<typeof endsOf>;
+type Lent = ReturnType<typeof endsOf> & {
+  /** The lines of the script, read with this job's own processes. See `scriptLines`. */
+  readonly lines: ReturnType<typeof scriptLines>;
+};
 /** The borrowed processes a job has lines on, as they are now. A job without such a line reads nothing for it. */
 const lentTo = (
   { ledger, reading }: ScriptHost["Service"],
   job: Id,
   contract: Inspected,
   { borrowed }: typeof Launch.Type,
-) =>
-  rolesIn(contract.paths).length
-    ? ledger.transaction((tx) => endsOf(tx, reading, job, contract, borrowed))
-    : Effect.succeed({ since: 0, ends: [] });
+  started: boolean,
+): Effect.Effect<Lent, Failure | Refusal> =>
+  // A script checks the lines of those it calls before its first step starts. After that they read their own.
+  rolesIn(contract.paths).length || (!started && borrows(contract.paths))
+    ? ledger.transaction((tx) => ({
+        ...endsOf(tx, reading, job, contract, borrowed),
+        lines: scriptLines(tx, reading, contract, borrowed),
+      }))
+    : Effect.succeed({ since: 0, ends: [], lines: Result.succeed(contract) });
+/** Those lines when a turn can go by them. */
+const readable = ({ lines }: Lent) =>
+  lines && Result.isSuccess(lines) ? lines.success : undefined;
 /** Whether a borrowed process ended for good. */
 const isOver = ({ standing }: Lent["ends"][number]) => standing === "gone" || standing === "lost";
 const roleAt = ({ slots, paths }: Inspected, slot: number) =>
@@ -551,6 +576,13 @@ const missed = Effect.fnUntraced(function* (
       return { role, reason: "shutdown" };
   }
   return undefined;
+});
+/** End a script whose lines cannot run with the processes it was given, before any step starts. */
+const refuseLines = Effect.fnUntraced(function* (cause: string, explanation: string) {
+  yield* Effect.logWarning("Refused a borrowed service").pipe(
+    Effect.annotateLogs({ cause, explanation }),
+  );
+  return yield* ProcessLedger.propagate(BindingRefused);
 });
 /** Where the lines of one event send it: the slots, or -1 for a line that is no send. */
 const targets = ({ routes }: Inspected, slot: number, name: string) =>
@@ -773,7 +805,7 @@ const committed = (
     if (blocked?.waiting) return yield* host.watch(to, activation);
     // The guard skips a timer whose sender lost access, and it never comes again. So a job is watched beside its timer too.
     const turn = state.turn ?? Program.DeliveryId.make("timer:" + (timer ?? id));
-    const lentNow = lentTo(host, id, contract, launch);
+    const lentNow = lentTo(host, id, contract, launch, true);
     const { ends } = yield* lentNow.pipe(Effect.orDie);
     const streams = [
       ...[...state.children, ...ends.map(({ to }) => to)].flatMap((c) => [
@@ -807,11 +839,13 @@ const committed = (
       const verdict = yield* services(taken, activation, nested, true, lent);
       if (verdict._tag === "refused" && verdict.cause === "access")
         return { blocked: "access " + verdict.role };
-      if (yield* missed(host, contract, lent, true)) return { id: local("news-over", turn) };
-      if (verdict._tag !== "ready") return { id: local("news-service", turn) };
+      const lines = readable(lent);
+      if (lines && (yield* missed(host, lines, lent, true)))
+        return { id: local("news-over", turn) };
+      if (!lines || verdict._tag !== "ready") return { id: local("news-service", turn) };
       // A turn that could not read left an input held back.
       if (blocked?.held.length) return { id: local("news-held", turn) };
-      const found = yield* search(host, to, continuing(state), contract, steps, lent);
+      const found = yield* search(host, to, continuing(state), lines, steps, lent);
       if (found._tag === "nothing") return "nothing" as const;
       if (found._tag === "waiting") return { blocked: found.reason + " " + found.source };
       if (found._tag === "review") return { id: local("news-review", turn) };
@@ -851,6 +885,7 @@ export function runner(
       metadata,
       (program, at) => declarations(program, at) ?? known(program, at),
       nested,
+      rolesNeeded(contract.paths),
       lent,
     );
   });
@@ -979,7 +1014,7 @@ export function runner(
             held = blocked?.held ?? [];
             return yield* without();
           });
-          const lent = yield* lentTo(host, id, contract, args);
+          const lent = yield* lentTo(host, id, contract, args, !!prior);
           const verdict = yield* services(
             launch,
             metadata,
@@ -990,7 +1025,15 @@ export function runner(
           // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
           if (verdict._tag === "refused" && verdict.cause === "access")
             return yield* denied(missing.find((asked) => asked.role === verdict.role)?.arg);
-          const gone = yield* missed(host, contract, lent, !!prior);
+          if (lent.lines && Result.isFailure(lent.lines)) {
+            const { code: cause, explanation } = lent.lines.failure;
+            return yield* refuseLines(cause, explanation);
+          }
+          const lines = readable(lent);
+          const lost = lent.ends.find(({ standing }) => standing === "lost");
+          const gone = lines
+            ? yield* missed(host, lines, lent, !!prior)
+            : lost && { role: lost.role, reason: "lost" };
           if (gone) return yield* overBy(gone.role, gone.reason);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
@@ -999,8 +1042,9 @@ export function runner(
             );
             return yield* ProcessLedger.propagate(BindingRefused);
           }
-          if (verdict._tag === "waiting") {
-            const { opening } = verdict;
+          // Without the program behind one of its lines this host cannot read the line, and no other version stands in for it.
+          if (!lines || verdict._tag === "waiting") {
+            const opening = verdict._tag === "waiting" && verdict.opening;
             // A provider that was opening left after all: from this check on, the wait is the job's.
             const left = timer && paused?.opening && !opening && message.ref === paused.recheck;
             if (paused && !left) return yield* stay(paused);
@@ -1067,20 +1111,26 @@ export function runner(
           if (blocked) yield* Wait.set({ ...blocked, waiting: false, held });
           let state: Saved;
           if (!prior) {
+            // Whoever starts a script asks `wrongLines` or `loopBeside` first, so a person hears it at once. This asks once more, with what runs
+            // now: another job may have started since, and a room checks nothing for somebody who may not use the process.
             const listening = borrows(contract.paths)
               ? yield* host.ledger.transaction((tx) =>
                   listen(tx, host.reading, start, holder.root, contract, args.borrowed),
                 )
               : Result.void;
             if (Result.isFailure(listening)) {
-              const { code: cause } = listening.failure;
-              yield* Effect.logWarning("Refused a borrowed service").pipe(
-                Effect.annotateLogs({ cause }),
-              );
-              return yield* ProcessLedger.propagate(BindingRefused);
+              const { code: cause, explanation } = listening.failure;
+              return yield* refuseLines(cause, explanation);
             }
             const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
-            const begun = yield* activate(id, launch, validated, selected, shape, metadata);
+            const begun = yield* activate(
+              id,
+              launch,
+              { ...validated, routes: lines.routes },
+              selected,
+              shape,
+              metadata,
+            );
             if (!begun) return;
             const initial = { ...begun, ...(defaults.length > 0 && { defaults }) };
             if (waking && !held.length) return yield* save(initial, "idle");
@@ -1092,14 +1142,14 @@ export function runner(
             // This step checked its own sender or the wait's, not the oldest input's. The script's own timer, set at once, acts for that one.
             if (paused || !timer) return yield* save(state, "again");
             yield* Wait.set({ ...blocked, waiting: false, held: rest });
-            yield* forward(host, job, state, contract, next.input, next.data, next);
+            yield* forward(host, job, state, lines, next.input, next.data, next);
             // The script's own timer may have fired during the wait, so set it again.
             const after = yield* Current;
             if (after) yield* save(after, "again");
             return;
           }
-          if (waking) return yield* hear({ ...job, room: args.room }, state, contract, steps, lent);
-          return yield* forward(host, job, state, contract, String(message._tag), message.data!);
+          if (waking) return yield* hear({ ...job, room: args.room }, state, lines, steps, lent);
+          return yield* forward(host, job, state, lines, String(message._tag), message.data!);
         });
         return yield* run.pipe(
           // Only a step that ended the wait clears its timers. A failed read keeps them, under the first sender's authority.
