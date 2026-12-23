@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { Build } from "@kalfa/ci";
-import { HostAccount, RepositoryPath } from "@kalfa/codehost";
+import { RepositoryPath } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, FileSystem, Layer, Schedule, Schema, type Scope } from "effect";
@@ -67,7 +67,6 @@ export const scene = Effect.gen(function* () {
     builds: root + "/builds.db",
     changes: root + "/changes.db",
     repository,
-    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), name: "bot" }),
   });
   /** Another project, whose files lie in the same folder as this one's. */
   const beside = (text: string) => {
