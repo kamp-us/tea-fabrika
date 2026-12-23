@@ -9,7 +9,7 @@ import { type Context, Effect, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
-import type { ProjectHost } from "./node.ts";
+import type { PayingHost } from "./node.ts";
 import type { OpenFailed } from "./OpenFailed.ts";
 import { lines } from "./ProjectLines.ts";
 import { openStartup } from "./ProjectStart.ts";
@@ -35,7 +35,7 @@ export interface ProjectPrograms<in Place> {
   /** Opens the hosts these programs need, for one project. */
   readonly install: (
     place: Place,
-    host: ProjectHost,
+    host: PayingHost,
   ) => Effect.Effect<Context.Context<never>, OpenFailed | ProjectRefused, Scope.Scope>;
 }
 export interface Limits {
