@@ -66,7 +66,12 @@ export const programFor = Effect.fnUntraced(function* (
   once = false,
   /** Only events that end it, as a ticket program has. A refusal then ends it. */
   answersOnce = false,
+  /** It has first work of its own, so its job says `running`. Any other says nothing until it is asked. */
+  wakes = false,
 ) {
+  const wake = {
+    "@wake": Schema.Record(Schema.String, Schema.Never).annotate({ actions: [] }),
+  };
   const starts: number[] = [];
   const inputs: unknown[] = [];
   const outputs: number[] = [];
@@ -84,6 +89,7 @@ export const programFor = Effect.fnUntraced(function* (
   const declaration = runtime.Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
+      ...(wakes ? wake : ({} as typeof wake)),
       pause: Schema.Struct({}).annotate({ actions: [] }),
       finish: Schema.Struct({}).annotate({ actions: [] }),
       verify: Schema.Struct({}).annotate({ actions: [] }),
@@ -111,6 +117,7 @@ export const programFor = Effect.fnUntraced(function* (
         yield* init;
       }),
     inputs: {
+      ...(wakes ? { "@wake": () => Effect.void } : ({} as { "@wake": () => Effect.Effect<void> })),
       pause: () =>
         Effect.gen(function* () {
           inputs.push("ordinary pause");
@@ -287,7 +294,13 @@ export const setup = Effect.fnUntraced(function* (
     mayStop,
     once,
     answersOnce,
-  }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean; answersOnce?: boolean } = {},
+    wakes,
+  }: {
+    mayStop?: Parameters<typeof fixture>[2];
+    once?: boolean;
+    answersOnce?: boolean;
+    wakes?: boolean;
+  } = {},
 ) {
   const testProgram = yield* programFor(
     init,
@@ -295,6 +308,7 @@ export const setup = Effect.fnUntraced(function* (
     folder === undefined ? undefined : "/public/" + folder + "/ci",
     once,
     answersOnce,
+    wakes,
   );
   const f = yield* fixture(draw, [testProgram.program, flow.program], mayStop);
   const agent = yield* f.summon;

@@ -306,9 +306,15 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const attempt = attempts.get(key);
     return attempt?.post ? attempt.id : undefined;
   };
+  /** The id that a line's own send carries. */
+  const lineId = (key: Program.DeliveryId) => {
+    const attempt = attempts.get(key);
+    return attempt?.post === false ? attempt.id : undefined;
+  };
   return {
     submit,
     line: (source: string, key?: Program.DeliveryId) => submit({ source }, key),
     postId,
+    lineId,
   };
 });

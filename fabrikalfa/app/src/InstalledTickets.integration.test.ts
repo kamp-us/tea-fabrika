@@ -227,11 +227,12 @@ it("IN1 scenario: a person reads back the ticket they filed, after they closed t
   }
 }, 120_000);
 
-/** Laptops reach the project here, at another address of this machine. */
+/** Laptops reach the project here, at another address of this machine. A Mac has only `::1` for that, and Linux may lack it. */
+const relay = process.platform === "darwin" ? "::1" : "127.0.0.2";
 const wired = `
 if(process.argv.includes("up")){
   const here=dns.lookup;
-  dns.lookup=(host,...args)=>host==="mini.local"?lookup("127.0.0.2",...args):here(host,...args);
+  dns.lookup=(host,...args)=>host==="mini.local"?lookup("${relay}",...args):here(host,...args);
 }
 `;
 /** The wire between the laptops and the project. While `losing` says so, nothing more from the project arrives. */
@@ -256,7 +257,7 @@ const wire = async (port: number) => {
       one.on("close", () => other.destroy());
     }
   });
-  server.listen(port, "127.0.0.2");
+  server.listen(port, relay);
   await once(server, "listening");
   return { state, close: () => server.close() };
 };
