@@ -88,6 +88,8 @@ export const world = Effect.fnUntraced(function* (
     readonly work?: (n: number, build: number) => Effect.Effect<unknown, never, Process>;
     /** Keeps the project in this SQLite file, which each reopen opens again. */
     readonly file?: string;
+    /** The needs of the second program, who answers them, and what that program does first in its init. */
+    readonly asking?: Pick<Parameters<typeof lab>[1], "needs" | "serving" | "first">;
     /** Opens the project over another view of its Ledger. */
     readonly over?: (ledger: Ledger["Service"]) => Ledger["Service"];
   } = {},
@@ -97,6 +99,7 @@ export const world = Effect.fnUntraced(function* (
   const ran: number[] = [];
   const f = yield* lab(draw, {
     names: ["tracker", "board"],
+    ...(options.asking && { ...options.asking, asks: "board" }),
     work: (n, build) =>
       Effect.gen(function* () {
         ran.push(n);

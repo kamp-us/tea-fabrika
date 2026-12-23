@@ -17,6 +17,7 @@ import { publishedOn } from "./Published.test-support.ts";
 const brief = Schema.decodeUnknownSync(work.declaration.events.ready.fields.brief)({
   ticket: 7,
   revision: 1,
+  author: { _tag: "human", id: "a" },
   title: "Help link",
   titleVersion: 1,
   body: "",

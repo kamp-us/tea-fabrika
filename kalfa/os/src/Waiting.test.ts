@@ -530,7 +530,12 @@ it.effect.prop(
         const [first] = yield* s.remote.requests.list;
         const { prompt, path, line } = first!;
         const again = (change: object = {}, at = path) =>
-          s.remote.prepare(prompt, at, { ...line, ...change });
+          s.remote.prepare(
+            prompt,
+            at,
+            { ...line, ...change },
+            first!.room === "unknown" ? undefined : first!.room,
+          );
         const same = Effect.gen(function* () {
           const saved = (yield* rowsOf(s)).length;
           const choices = [{ ...line.choices[0]!, room: "/bin" }];
@@ -728,10 +733,10 @@ it.effect.prop(
         const p = yield* s.prompt();
         yield* p.line(w.use);
         const prompt = id();
-        const { line } = w.net.asked.find((op) => op._tag === "prepare")!;
+        const { line, pin } = w.net.asked.find((op) => op._tag === "prepare")!;
         const typed = { ...line, id: delivery("typed"), source: w.launch };
         const choices = [{ room: "/public/kit", name: "ci", origin: { start: 0, end: 2 } }];
-        const ask = s.remote.prepare(prompt, w.path, { ...typed, choices });
+        const ask = s.remote.prepare(prompt, w.path, { ...typed, choices }, pin);
         const first = yield* ask;
         if (first._tag !== "dispatch") throw new Error("not prepared");
         const { routed } = first.request as { routed: Schema.Json };

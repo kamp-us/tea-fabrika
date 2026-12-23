@@ -12,7 +12,14 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
+import {
+  EntryId,
+  Failure,
+  type Ledger,
+  RemoteLedger,
+  RevisionConflict,
+  TooBig,
+} from "@kalfa/ledger";
 import {
   Cause,
   Context,
@@ -275,6 +282,7 @@ export const readRegistry: Effect.Effect<
 
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
+export { hostWork } from "./internal/hostWork.ts";
 
 const ofStep = [SelfKey, Guard, InTool, Tracer.ParentSpan] as const;
 /**
@@ -444,6 +452,11 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      {
+        tooLarge: Schema.is(TooBig),
+        // A save that lost its race too often is in doubt as well.
+        failed: Schema.is(Schema.Union([Failure, RevisionConflict])),
+      },
       options.installation?.waiting.size
         ? (owner, join) => Effect.orDie(joinChildren(owner, join))
         : undefined,
