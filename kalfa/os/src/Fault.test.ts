@@ -1,9 +1,10 @@
-// OF1 to OF4: trouble of the host that a program's step meets is never the end of a job. A room's flow saves an end, and its host brings it back.
+// OF1 to OF5: trouble of the host that a program's step meets is never the end of a job. A room's flow that was
+// ready saves an end, and its host brings it back.
 import { expect, it } from "@effect/vitest";
-import { EntryId, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { facts as flowFacts, setup } from "./RoomFlow.test-support.ts";
@@ -156,6 +157,56 @@ for (const where of ["chooses the program", "records the start"] as const)
         yield* passing(20);
         expect(yield* recorded).toHaveLength(1);
         expect(yield* flow).not.toContain("released");
+        expect((yield* flow).at(-1)).toBe("started");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// OF5. Plant: count every death of a room's flow as its own, also before its first ready life, and the room never takes a line again.
+for (const fails of [1, 3, 4, 5, 8])
+  it.effect.prop(
+    `OF5 storage that fails ${fails} times while a room's flow starts for the first time refuses no start, and the room takes lines at the next open`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw);
+        let left = fails;
+        let opened = false;
+        // The journal opens. What the flow then writes to it fails, until the trouble is over.
+        const source: typeof f.ledger = {
+          ...f.ledger,
+          append: (stream, ...rest) =>
+            Effect.suspend(() => {
+              if (!stream.startsWith("journal/rooms/") || left === 0)
+                return f.ledger.append(stream, ...rest);
+              if (!opened) {
+                opened = true;
+                return f.ledger.append(stream, ...rest);
+              }
+              left -= 1;
+              return Effect.fail(new StorageFailed({ cause: Redacted.make("down") }));
+            }),
+        };
+        const flow = Effect.map(flowFacts(f.ledger), (rows) =>
+          rows.filter((row) => row.stream.includes("rooms/")).map((row) => row.type),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* f.memory(Effect.succeed(true), source);
+            yield* (yield* host.prompt()).line(f.first, f.key);
+            yield* passing(20);
+          }),
+        );
+        expect(left).toBeLessThan(fails);
+        expect(yield* flow).not.toContain("answered");
+        expect(yield* flow).not.toContain("released");
+        left = 0;
+        const host = yield* f.memory();
+        const again = yield* (yield* host.prompt()).line(f.second, f.key + "-again");
+        expect(again._tag).toBe("accepted");
+        const recorded = read(f.ledger, "os/steps");
+        yield* reached(Effect.map(recorded, (rows) => rows.length > 0));
+        expect((yield* recorded).length).toBeGreaterThan(0);
         expect((yield* flow).at(-1)).toBe("started");
       }).pipe(Effect.scoped),
     depth,
