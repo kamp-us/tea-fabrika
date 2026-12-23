@@ -348,11 +348,32 @@ function waits({ chance, pick, shuffle }: Dice): Job {
   });
 }
 
+/**
+ * A fix goes through a process that the script borrows, and another role ends the script. Only a start that gives both roles one
+ * process can end the script in the turn that answers the fix, or before it.
+ */
+function lent({ int, shuffle }: Dice): Job {
+  const way = relays("n", int(3), "@p: a", "@r.go");
+  return script("s0", {
+    steps: [["p", one], ...way.steps],
+    inputs: [["fix", "p.go"]],
+    lines: shuffle([
+      ...way.lines,
+      `@r: a -> seen max ${1 + int(3)} then -> pushed`,
+      `@q: a -> seen max ${1 + int(3)} then -> z!`,
+    ]),
+  });
+}
+
 const special = [
   ["meet", meet],
   ["asked", asked],
   ["said", said],
   ["waits", waits],
+  ["meet", meet],
+  ["asked", asked],
+  ["said", said],
+  ["lent", lent],
 ] as const;
 /** The job of one seed. Half are mixed, and the special shapes share the rest. */
 export function jobOf(seed: number) {

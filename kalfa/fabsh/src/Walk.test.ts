@@ -205,13 +205,14 @@ const floors = {
   "a fix without a way, and one line twice": 50,
   "a script ends only through a called one": 600,
   "a script ends only through a borrowed step, apart": 400,
-  "a script ends only through a borrowed step, shared": 200,
+  "a script ends only through a borrowed step, shared": 150,
   "a loop": 400,
   "a called script that never ends": 350,
   "refused for its size by both": 500,
   "refused for its size by the old walk alone": 90,
   "a start with two roles apart": 500,
   "refused, a start with two roles on one process": 150,
+  "refused, a fix that only one process for two roles ends": 60,
   "refused, a start with its roles: first missing": 600,
   "refused, a start with its roles: last missing": 600,
   "refused, a start with its roles: none": 600,
@@ -236,7 +237,7 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
     // The same with a purse that the old walk may use up at any point, for half of the jobs of each shape.
     const most = PURSE - Math.min(...old.map(({ left }) => left));
     const purse = Math.floor(1.2 * most * ((seed * 0.618034) % 1));
-    const halved = seed % 16 < 8;
+    const halved = seed % 32 < 16;
     const small = halved ? check(job, { walks: before, purse }) : [];
     const sizes = { both: false, old: false };
     for (const [i, step] of (halved ? check(job, { purse }) : []).entries()) {
@@ -301,6 +302,10 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
       some("apart", ({ roles }) => roles.length > 1),
     );
     count("refused, a start with two roles on one process", refuses("shared", "contract", true));
+    count(
+      "refused, a fix that only one process for two roles ends",
+      refuses("shared", "fix", true),
+    );
     for (const way of ["first missing", "last missing", "none"])
       count("refused, a start with its roles: " + way, refuses(way, "binding"));
     if (refused) continue;
