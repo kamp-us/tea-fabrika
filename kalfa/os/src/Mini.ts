@@ -67,7 +67,13 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
-import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
+import {
+  configure,
+  configured,
+  missingBranches,
+  type ProjectPlace,
+  settingsRefused,
+} from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
 import { restartLine } from "./RestartPrompt.ts";
@@ -145,6 +151,11 @@ const prepared = Effect.fnUntraced(function* (
   for (const row of access.idle) yield* say("idle", { ...row });
   if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
   for (const program of access.outdated) yield* say("outdated", { program });
+  for (const branch of yield* missingBranches(place).pipe(Effect.provide(NodeServices.layer)))
+    yield* say("missing", {
+      branch,
+      say: lines.noBranch(branch, place.repository, approved.revision, place.git),
+    });
   return {
     place: { ...place, project: computer.project, computer: computer.place },
     prepared: loaded,

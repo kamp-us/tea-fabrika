@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { source } from "@kalfa/fabrika";
 import { Listing, Tree } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -13,14 +13,12 @@ import type * as PlanWork from "./PlanWork.test-support.ts";
 
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 

@@ -14,6 +14,7 @@ import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
 import * as pending from "./tickets/pending_updates.fab.ts";
+import * as local from "./tickets/providers/local.fab.ts";
 import * as read from "./tickets/read_ticket.fab.ts";
 import * as evidence from "./tickets/record_evidence.fab.ts";
 import * as reopen from "./tickets/reopen_criterion.fab.ts";
@@ -22,6 +23,7 @@ import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
 import * as work from "./work/plan_work.fab.ts";
+import * as reader from "./work/read_change_request.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
@@ -273,10 +275,23 @@ const tables: Readonly<Record<string, Table>> = {
     rejected: ({ why }) =>
       failed("failed to reopen the criterion: " + because("reopen_criterion", why)),
   }),
+  "work/read_change_request": table(reader.declaration, {
+    absent: ({ brief }) => notice("no change request for ticket " + brief.ticket + " yet"),
+    open: ({ commit }) => notice("found an open change request at " + short(commit)),
+    queued: ({ commit }) => notice("found " + short(commit) + " in the merge queue"),
+    merged: ({ commit }) => notice("found " + short(commit) + " merged already"),
+    closed: () => notice("the change request was closed without a merge"),
+  }),
   "tickets/pending_updates": table(pending.declaration, {
     pending: () => "quiet",
     held: ({ ticket }) =>
       notice("ticket " + ticket + " waits for the provider it was first sent to"),
+  }),
+  // Quiet, since `sync_log` tells the room what became of a ticket.
+  "tickets/providers/local": table(local.declaration, {
+    synced: () => "quiet",
+    failed: () => "quiet",
+    answer: () => "quiet",
   }),
   "tickets/sync_log": table(sync.declaration, {
     confirmed: ({ ticket }) => notice("synced ticket " + ticket),
@@ -432,6 +447,20 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     "withdrawn",
     { account: null },
     canceled("canceled. The code host does not say who did it."),
+  ],
+  [
+    "work/read_change_request",
+    "open",
+    { commit },
+    notice("found an open change request at 3f2a9c1"),
+  ],
+  ["work/read_change_request", "queued", { commit }, notice("found 3f2a9c1 in the merge queue")],
+  ["work/read_change_request", "merged", { commit }, notice("found 3f2a9c1 merged already")],
+  [
+    "work/read_change_request",
+    "closed",
+    { why: "The change request was closed without a merge." },
+    notice("the change request was closed without a merge"),
   ],
   [
     "listener",
@@ -624,7 +653,18 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/verify_landing": ["project", "kind", "source", "reference", "why"],
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
+  "work/read_change_request": [
+    "title",
+    "body",
+    "words",
+    "reference",
+    "reason",
+    "id",
+    "text",
+    "why",
+  ],
   "tickets/pending_updates": ["id", "provider", "address"],
+  "tickets/providers/local": ["id", "provider", "address", "value", "account"],
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],

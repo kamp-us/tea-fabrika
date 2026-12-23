@@ -85,7 +85,8 @@ a checked commit only to an input with this very check, or to one that takes any
 written again is refused.
 
 Use `Program.ActorName` for an argument that takes a name with `@` in fabsh. `--by @scribe` gives
-`{ name: "scribe" }`, and plain `scribe` is refused.
+`{ name: "scribe" }`, and plain `scribe` is refused. A host that looked the name up adds `to`, the process it meant
+then: `{ name, id, computer, room }`. The name can move to another process later, and `to` does not.
 
 Use `Program.retryWhile(() => provider.call(request), isPending)` only when the provider can replay
 the same request safely. Keep the original delivery id. The interruptible wait uses exponential
