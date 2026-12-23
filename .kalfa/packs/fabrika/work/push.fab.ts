@@ -83,7 +83,10 @@ export const declaration = Program.make("push", {
   /** The callers of `build` give it already. Nothing here reads it yet: only `review` does. */
   args: { reviewMaxAge: Schema.Duration },
   inputs: {
-    submit: Verified.annotate({ actions: ["push"] }),
+    submit: Verified.annotate({
+      actions: ["push"],
+      description: "Pick the commits of a checked edit that are not pushed yet.",
+    }),
     "@submitted": submitted.answer.annotate({ actions: [] }),
   },
   events,
