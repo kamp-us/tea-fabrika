@@ -197,7 +197,7 @@ it.effect.prop(
       const theirs = draw.gone === "the first" ? first : second;
       f.door.people = ({ reference }, usual) => ({
         ...usual,
-        senders: reference === theirs ? [person, starter] : [starter],
+        senders: reference === theirs ? [starter, person] : [starter],
       });
       yield* f.deliver(first);
       yield* minute;

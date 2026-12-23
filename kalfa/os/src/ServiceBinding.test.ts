@@ -18,49 +18,44 @@ const direct = tickets + "summon sync_tickets with { provider: @board } as mine"
 const relay = board + "from /packs/fabrika use relay\n";
 const nested = relay + "summon relay with { provider: @board } as mine";
 
-// How the script's host names the role: the first version, no program, or the version the launch will choose.
-for (const role of ["first version", "no program", "chosen version"] as const) {
-  const world = Effect.fnUntraced(function* (n: number) {
-    const builds = [yield* build(2, true), yield* build(3, true)];
-    const f = yield* lab(n, 0, role === "no program" ? "unmapped" : "script", false, {
-      builds,
-      ...(role === "chosen version" ? { named: version(2) } : {}),
-    });
-    const driven = yield* drive(f);
-    const service = (yield* driven.deploy(tickets))[0]!.actual!;
-    yield* driven.change(service, 1, 2);
-    const report = yield* driven.launch(direct);
-    expect(report).toMatchObject({ status: "started" });
-    yield* driven.reopen;
-    return { ...driven, service, job: report.actual! };
-  });
+/** A job launched on the second version of its service. */
+const world = Effect.fnUntraced(function* (n: number) {
+  const builds = [yield* build(2, true), yield* build(3, true)];
+  const f = yield* lab(n, 0, "script", false, { builds });
+  const driven = yield* drive(f);
+  const service = (yield* driven.deploy(tickets))[0]!.actual!;
+  yield* driven.change(service, 1, 2);
+  const report = yield* driven.launch(direct);
+  expect(report).toMatchObject({ status: "started" });
+  yield* driven.reopen;
+  return { ...driven, service, job: report.actual! };
+});
 
-  // Plant: judge the launch by the project's version of the role, or by the version serving now.
-  it.effect.prop(
-    `J1 property: a job waits, also after a reopen, once its service leaves the version its launch chose (${role})`,
-    draws,
-    ({ id }) =>
-      Effect.gen(function* () {
-        const { change, job, reopen, service, woken } = yield* world(id);
-        yield* change(service, 2, 3);
-        expect(yield* woken(job)).toBe("waits");
-        yield* reopen;
-        expect(yield* woken(job)).toBe("waits");
-      }).pipe(Effect.scoped),
-    depth,
-  );
+// Plant: judge the launch by the version the service first ran, or by the version serving now.
+it.effect.prop(
+  "J1 property: a job waits, also after a reopen, once its service leaves the version its launch chose",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { change, job, reopen, service, woken } = yield* world(id);
+      yield* change(service, 2, 3);
+      expect(yield* woken(job)).toBe("waits");
+      yield* reopen;
+      expect(yield* woken(job)).toBe("waits");
+    }).pipe(Effect.scoped),
+  depth,
+);
 
-  it.effect.prop(
-    `J2 property: a job launched on the second version starts on it after a reopen (${role})`,
-    draws,
-    ({ id }) =>
-      Effect.gen(function* () {
-        const { job, woken } = yield* world(id);
-        expect(yield* woken(job)).toBe("started");
-      }).pipe(Effect.scoped),
-    depth,
-  );
-}
+it.effect.prop(
+  "J2 property: a job launched on the second version starts on it after a reopen",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { job, woken } = yield* world(id);
+      expect(yield* woken(job)).toBe("started");
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 const relayed = Effect.fnUntraced(function* (n: number) {
   const builds = [yield* build(2, false), yield* build(3, true)];
@@ -138,7 +133,7 @@ it.effect.prop(
 );
 
 const provider = "from . use config\nsummon config as provider\n";
-/** Start lines of one job. Without `with`, the role means the program the project names for it. */
+/** Start lines of one job. Without `with`, the role is the one its own name stands for. */
 const lines = {
   with: { service: board, job: direct },
   plain: {
@@ -147,11 +142,13 @@ const lines = {
   },
 } as const;
 const kinds = ["with", "plain"] as const;
-/** A project whose service runs, which names `named` for the script's role. */
-const bound = Effect.fnUntraced(function* (n: number, kind: keyof typeof lines, named = 1) {
+/** A project whose service runs. */
+const bound = Effect.fnUntraced(function* (n: number, kind: keyof typeof lines) {
   const builds = [yield* build(2, true), yield* build(3, true)];
-  const f = yield* lab(n, 0, "script", false, { builds, named: version(named) });
-  const other = lab(n, 0, "script", false, { builds, named: version(2) });
+  const f = yield* lab(n, 0, "script", false, { builds });
+  // A project that has version 2 of the service, and keeps the one it ran.
+  const kept = [yield* build(1, true), yield* build(3, true)];
+  const other = lab(n, 0, "script", false, { builds: kept, config: 2 });
   const driven = yield* drive(f);
   const service = (yield* driven.deploy(lines[kind].service))[0]!.actual!;
   /** Runs this once the job's choice is saved and before the job starts. */
@@ -206,10 +203,10 @@ for (const kind of kinds)
 
 for (const kind of kinds)
   for (const running of [false, true])
-    // Plants: save an explicit choice only when it is not the project's program; refuse a line with no `with` whatever its service did;
-    // let one through because its service had switched before it was launched.
+    // Plants: check a job against the program the project has now, not the one its launch saved; let one through because its service had
+    // switched before it was launched.
     it.effect.prop(
-      `J7 property: when the project names another version, a job whose service switched waits until its own version returns, and without a switch only an explicit choice stands (${kind}, ${running ? "running" : "not running"})`,
+      `J7 property: when the project names another version, a job whose service switched waits until its own version returns, and without a switch it goes on, chosen by with or not (${kind}, ${running ? "running" : "not running"})`,
       draws,
       ({ id }) =>
         Effect.forEach(
@@ -244,7 +241,7 @@ for (const kind of kinds)
               yield* w.renamed(yield* w.other);
               const first = yield* w.woken(job);
               if (!moved) {
-                expect(first, label).toBe(kind === "with" ? "started" : "refused");
+                expect(first, label).toBe("started");
                 return;
               }
               expect(first, label).toBe("waits");
@@ -266,7 +263,7 @@ for (const kind of kinds)
     draws,
     ({ id }) =>
       Effect.gen(function* () {
-        const w = yield* bound(id, kind, 2);
+        const w = yield* bound(id, kind);
         const start = kind === "with" ? "with { provider: @board } " : "";
         const text =
           lines[kind].service + `from /packs/fabrika use outer\nsummon outer ${start}as mine`;

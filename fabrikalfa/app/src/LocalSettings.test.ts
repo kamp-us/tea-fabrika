@@ -1,5 +1,7 @@
 // The rows of the project's own file that the build host, the queue process and the project all read (ticket 4192). Each law reads a whole
 // file's text through the real reader. The expected rule is written out here, never taken from the code.
+import { readFileSync } from "node:fs";
+
 import { expect, it } from "@effect/vitest";
 import { Author, Check, HostAccount, RefRule, Review } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
@@ -612,5 +614,63 @@ it.effect(
         ),
       );
       expect(Option.getOrUndefined(Exit.findErrorOption(exit))?.message).toContain("release/1");
+    }),
+);
+
+const FILE = readFileSync(new URL("../../../.kalfa/kalfa.toml", import.meta.url), "utf8");
+const anyPath = { paths: ["**"], approvals: 1, from: [1], person: true };
+
+// Plants: remove a table of the file; name another person in it; leave a path out of `delivery.ci`.
+it.effect.each([
+  { form: "with a review of every change", needs: [anyPath] },
+  { form: "without one, as ticket 4208 leaves it", needs: [] },
+])(
+  "R6: this repository's own file starts the queue process and the project $form: one check counts, and only the listed person's review does",
+  ({ needs }) =>
+    Effect.gen(function* () {
+      const row = needs.length
+        ? 'needs = [{ paths = ["**"], approvals = 1, from = [1], person = true }]'
+        : "needs = []";
+      expect(FILE.match(/^needs = .*$/gmu)).toHaveLength(1);
+      const { required, commands, rules, accounts } = yield* read(
+        FILE.replace(/^needs = .*$/mu, row),
+      );
+      expect([required, [...commands.keys()]]).toEqual([["clean"], ["clean"]]);
+      expect([...rules.keys()]).toEqual(["main"]);
+      const rule = rules.get(main)!;
+      expect(rule.checks).toEqual(["clean"]);
+      expect(rule.needs.slice(1)).toEqual(needs);
+      const { project, people } = accounts;
+      expect([project.id, project.kind]).toEqual([2, "bot"]);
+      expect([...people].map(([human, { id, kind }]) => [human, id, kind])).toEqual([
+        ["owner", 1, "person"],
+      ]);
+      const missing = (path: string, reviewer?: HostAccount.HostAccount) =>
+        RefRule.missing({
+          rule: Option.some(rule),
+          ci: [],
+          commit,
+          author: new Author.Account({ account: project }),
+          reviews: new Review.ReviewList({
+            reviews: reviewer ? [new Review.Approve({ reviewer, commit })] : [],
+          }),
+          checks: Check.CheckSet.from([
+            new Check.Check({ name: Check.CheckName.make("clean"), state: "Passed" }),
+          ]),
+          paths: Option.some([Schema.decodeUnknownSync(File)(path)]),
+        }).length > 0;
+      // What a check runs, who has which power, and the pipeline itself.
+      const ci = [
+        "package.json",
+        "turbo.json",
+        "pnpm-workspace.yaml",
+        "patches/one.patch",
+        ".github/workflows/check.yaml",
+        ".kalfa/kalfa.toml",
+      ];
+      for (const path of [...ci, "README.md"]) {
+        expect(missing(path), path).toBe(ci.includes(path) || needs.length > 0);
+        expect(missing(path, people.get(HumanId.make("owner"))), path).toBe(false);
+      }
     }),
 );

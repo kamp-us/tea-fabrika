@@ -5,6 +5,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Context, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
+import { KnownPrograms } from "./Bindings.ts";
 import { approvals, evidence } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { message, signalId } from "./ControlAdmission.ts";
@@ -160,14 +161,7 @@ task --ticket $ticket as job
     script("loop", "from . use loop\nloop"),
   ]);
   const select = (name: string) =>
-    Script.prepare(
-      pack,
-      root,
-      name,
-      new Map([
-        ["service", { room, version: "unmatched", registration: "unmatched", declaration: edit }],
-      ]),
-    ).pipe(Effect.provideService(Tree, tree));
+    Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
   yield* Effect.flip(select("broken"));
   yield* Effect.flip(select("loop"));
   const plan = yield* select(
@@ -220,7 +214,9 @@ task --ticket $ticket as job
   const open = ProcessLedger.recover({
     programs,
     place: computer,
-    versions: plan.versions,
+    // The lent process is another program, which this host knows and which does not serve the need.
+    versions:
+      mode === "nested-borrow" ? new Map([...plan.versions, [probe, version(7)]]) : plan.versions,
     sendFrom: p.sendFrom,
   }).pipe(
     Effect.provideService(ScriptHost, {
@@ -238,6 +234,9 @@ task --ticket $ticket as job
             )
           : p.scripts.verify(metadata, room),
     }),
+    Effect.provideService(KnownPrograms, (name) =>
+      name === "probe" ? Program.make("probe", blank) : undefined,
+    ),
     Effect.provideService(Review, {
       contract: mode === "provider" ? { ...lookup } : lookup,
       call: Effect.succeed,
@@ -250,7 +249,8 @@ task --ticket $ticket as job
   const registry = yield* open.pipe(Scope.provide(scope));
   const resume = Effect.andThen(Scope.close(scope, Exit.void), open);
   const start = Effect.fnUntraced(function* (name: string, program: typeof probe | typeof peer) {
-    const child = { name: Process.Name.make(name), room, program };
+    const known = mode === "nested-borrow" && program === probe && { version: version(7) };
+    const child = { name: Process.Name.make(name), room, program, ...known };
     const answer = started(yield* registry.start(child, { id: name }));
     return { name: child.name, room, id: answer.id, computer };
   });

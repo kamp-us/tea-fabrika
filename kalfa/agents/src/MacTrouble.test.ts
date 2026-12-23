@@ -1,5 +1,6 @@
 // What a job keeps while the project is away for one question, or a first start fails. The two halves run as in MacApart.test.ts.
 import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
 import { Effect, Schema } from "effect";
 
 import { NoSession } from "./index.ts";
@@ -7,7 +8,7 @@ import { normal } from "./Ledger.test-support.ts";
 import { apart, minute, type Question } from "./MacApart.test-support.ts";
 import type { Wire } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { reach } from "./ProgramTurn.test-support.ts";
+import { all, reach } from "./ProgramTurn.test-support.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof apart>>;
@@ -448,3 +449,140 @@ for (const kind of ["a prompt", "a change of the settings"] as const) {
     few,
   );
 }
+
+for (const how of [
+  "the agent is not up until the step is over",
+  "the project is away once",
+] as const)
+  it.effect.prop(
+    "A21 an agent's step that takes its answer keeps it: " + how,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const questions: Question[] = [];
+        // Each run begins the trouble one question later, until there is none left.
+        for (let nth = 0; nth <= questions.length; nth++) {
+          yield* Effect.gen(function* () {
+            const f = yield* apart(draw);
+            const steps = () => f.calls.filter((call) => call._tag === "consume");
+            questions.length = 0;
+            f.door.lost = (question) => {
+              if (!steps().length || questions.push(question) <= nth) return undefined;
+              // A step that runs again after a restart is over before its agent is up, so waiting for that would never end.
+              if (how !== "the project is away once") f.door.up = false;
+              else if (questions.length === nth + 1) return "away";
+              return undefined;
+            };
+            const reference = yield* f.send();
+            yield* reach("the step", () => steps().length > 0);
+            yield* rest;
+            yield* minute;
+            const why = `from ${nth}, ${JSON.stringify(questions[nth])}`;
+            expect(JSON.stringify(yield* all(f.book)), why).toContain(
+              JSON.stringify({ last: { reference, outcome: "ended" } }).slice(1, -1),
+            );
+            // Every question is answered again, but the agent stays as it is.
+            f.door.lost = undefined;
+            // It is no answer of this step under another delivery, or with another end.
+            const [taken] = steps();
+            if (taken?._tag !== "consume") return expect(taken, why).toBeDefined();
+            const { result } = taken.answer;
+            const other = { result: { ...result, value: { reference, outcome: "stuck" } } };
+            for (const wrong of [
+              { ...taken, delivery: Program.DeliveryId.make("another") },
+              { ...taken, answer: { ...taken.answer, ...other } as typeof taken.answer },
+            ])
+              expect(yield* f.provider.call(wrong), why).toBe(false);
+            expect(f.prompts(), why).toBe(1);
+          }).pipe(Effect.scoped, Effect.provide(services));
+        }
+        expect(questions.length).toBeGreaterThan(4);
+      }),
+    { arbitrary: { runs: 1 } },
+  );
+
+it.effect.prop(
+  "A22 a change of the settings that opened its session and was then refused leaves the job as it was, also after a restart",
+  {
+    ...inputs,
+    twice: Schema.Literals([false, "at the first check", "at the last check"]),
+    waits: Schema.Boolean,
+    restart: Schema.Boolean,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const h = harness(draw.n);
+      const f = h.in(yield* apart(draw, h.script));
+      const old = yield* f.life();
+      const changes = [yield* change(f, h.model)];
+      if (draw.twice) changes.push(yield* change(f, h.model));
+      const waiting = yield* f.issue();
+      // The first check of a change passes, the session opens, and the last check before the harness hears of it is a no.
+      const checks = new Map<string | null, number>();
+      f.door.people = ({ reference, action }, usual) => {
+        if (action !== "set") return usual;
+        const n = (checks.get(reference) ?? 0) + 1;
+        checks.set(reference, n);
+        const early = reference === changes[1]?.reference && draw.twice === "at the first check";
+        return early || n > 1 ? { ...usual, payer: f.other } : usual;
+      };
+      for (const { deliver } of changes) {
+        yield* deliver;
+        yield* minute;
+      }
+      expect(opened(f)).toEqual(["session/new"]);
+      if (draw.waits) {
+        f.door.up = false;
+        yield* f.deliver(waiting);
+        yield* minute;
+        expect(f.answers(waiting)).toEqual([]);
+      }
+      if (draw.restart) {
+        old.end();
+        const { host } = yield* f.life();
+        f.door.up = true;
+        yield* host.takeUp;
+      }
+      f.door.up = true;
+      if (!draw.waits) yield* f.deliver(waiting);
+      yield* minute;
+      const next = yield* f.send();
+      yield* minute;
+      for (const { reference } of changes)
+        expect(new Set(f.answers(reference))).toEqual(new Set(["refused"]));
+      expect(sets(f)).toBe(0);
+      expect(f.answers(waiting)).toEqual(["ended"]);
+      expect(f.answers(next)).toEqual(["ended"]);
+      expect(f.prompts()).toBe(2);
+      expect(opened(f)).toEqual(Array(draw.restart ? 2 : 1).fill("session/new"));
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 24 } },
+);
+
+it.effect.prop(
+  "A22 a change that the harness did hear of counts, also when its access goes right after: the job never gets a second new session",
+  { ...inputs, restart: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const h = harness(draw.n);
+      const f = h.in(yield* apart(draw, h.script));
+      const old = yield* f.life();
+      const { reference, deliver } = yield* change(f, h.model);
+      f.door.people = (_, usual) => (sets(f) > 0 ? { ...usual, payer: f.other } : usual);
+      yield* deliver;
+      yield* minute;
+      expect(sets(f)).toBe(1);
+      expect(new Set(f.answers(reference))).toEqual(new Set(["refused"]));
+      f.door.people = (_, usual) => usual;
+      if (draw.restart) {
+        old.end();
+        yield* (yield* f.life()).host.takeUp;
+      }
+      const next = yield* f.send();
+      yield* minute;
+      expect(f.answers(next)).toHaveLength(1);
+      expect(opened(f).filter((method) => method === "session/new")).toHaveLength(1);
+      if (!draw.restart) expect(f.answers(next)).toEqual(["ended"]);
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 12 } },
+);

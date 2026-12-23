@@ -162,7 +162,6 @@ it.effect.prop(
           scripts: {
             job: `${named ? `use @${role}\n` : ""}from . use ci\nci as step`,
           },
-          roles: provider ? { [role]: provider } : {},
           limited: true,
         });
         const p = yield* f.open([f.host]);
