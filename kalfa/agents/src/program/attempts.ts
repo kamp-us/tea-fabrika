@@ -113,6 +113,10 @@ let last = 0;
 /** The time, but never the same twice in one process, and never one that runs backwards there. */
 const stamp = (now: number) => (last = Math.max(last + 1, now));
 
+/** Whether this start was stopped for good. */
+export const stoppedIn = (book: Ledger["Service"]) => (start: Origin["start"]) =>
+  write(book.transaction((tx) => has(tx, stops, EntryId.make(start))));
+
 type Rows = Effect.Success<ReturnType<typeof rowsOf>>;
 export interface Attempt {
   readonly id: string;
@@ -268,7 +272,7 @@ export const store = (book: Ledger["Service"], now: number) => {
       if (ready) retire(tx, ready.id);
     });
   });
-  const stopped = (start: Origin["start"]) => step((tx) => has(tx, stops, EntryId.make(start)));
+  const stopped = stoppedIn(book);
   /** No attempt and no claim of this start can follow. */
   const stop = (start: Origin["start"]) =>
     step((tx) => {

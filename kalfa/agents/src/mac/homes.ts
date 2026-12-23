@@ -4,8 +4,8 @@ import { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Cause, Clock, Duration, Effect, Option, Schema, Semaphore } from "effect";
 
-import { bad, read, write } from "../ledger/history.ts";
-import { every } from "../program/attempts.ts";
+import { type AgentsUnavailable, bad, read, write } from "../ledger/history.ts";
+import { every, stoppedIn } from "../program/attempts.ts";
 import type { Origin } from "../program/work.ts";
 import { NoSession, type SessionId } from "../values.ts";
 import { digestOf, originOf, owns } from "./binding.ts";
@@ -25,6 +25,19 @@ export type Leftover = "commits" | "changes" | "branches" | "unread";
 export type Finished =
   | { readonly _tag: "removed" }
   | { readonly _tag: "kept"; readonly why: Leftover | Refused["reason"] | "open" };
+
+/** A home that a look left on this computer, by its container's name. `work` is work that may not be published. */
+export interface Left {
+  readonly name: string;
+  readonly why: "work" | Refused["reason"];
+}
+/** What a look at the homes asks and says. */
+export interface Looking {
+  /** Whether this session was asked for to make work that somebody publishes. A failure is no answer, so the home stays. */
+  readonly edits: (origin: Origin) => Effect.Effect<boolean, AgentsUnavailable>;
+  /** Hears once in this process that a home stays, and why. */
+  readonly say: (left: Left) => Effect.Effect<void>;
+}
 
 export interface Homes {
   /** From `@kalfa/container`, made once for the process by whoever calls this. */
@@ -111,8 +124,9 @@ export const makeHomes = Effect.fnUntraced(function* (
   const save = (kind: keyof typeof rows, digest: string, body: { project?: ProjectId }) =>
     write(book.append(streamOf(kind), EntryId.make(digest), { type: kind, body }));
 
+  const nameOf = (digest: string) => `kalfa-${digest.slice(0, 32)}`;
   const fields = (digest: string, project: ProjectId) => ({
-    name: `kalfa-${digest.slice(0, 32)}`,
+    name: nameOf(digest),
     labels: { "kalfa.session": digest, "kalfa.project": project },
     image,
     ...(size === undefined ? {} : { size }),
@@ -130,11 +144,12 @@ export const makeHomes = Effect.fnUntraced(function* (
   const locks = new Map<string, Semaphore.Semaphore>();
   /** An open guest holds its container's name, so a second open would wait for as long as the session lives. With this lock
    * and the guests below nobody but a session keeps one open. */
-  const alone = (digest: string) => {
+  const lockOf = (digest: string) => {
     const lock = locks.get(digest) ?? Semaphore.makeUnsafe(1);
     locks.set(digest, lock);
-    return Semaphore.withPermit(lock);
+    return lock;
   };
+  const alone = (digest: string) => Semaphore.withPermit(lockOf(digest));
   /** The guests that sessions hold. */
   const live = new Map<string, Guest>();
 
@@ -323,11 +338,15 @@ export const makeHomes = Effect.fnUntraced(function* (
       ),
     ),
   );
-  /** Goes on with every removal that was cut. One that fails holds up no other. The next `finish` or the next life tries again. */
-  const goOn = (failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>) => {
-    const quiet = Effect.catchCause((cause: Cause.Cause<unknown>) =>
+  type Failure = (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
+  const quietly = (failure: Failure) =>
+    Effect.catchCause((cause: Cause.Cause<unknown>) =>
       Cause.hasInterruptsOnly(cause) ? Effect.interrupt : failure(cause),
     );
+  /** Goes on with every removal that was cut. One that fails holds up no other. The next look or `finish`, or the next life, tries
+   * again. */
+  const goOn = (failure: Failure) => {
+    const quiet = quietly(failure);
     return left(["removing"], (_, digest) => digest.toString()).pipe(
       Effect.flatMap(
         Effect.forEach(
@@ -341,5 +360,73 @@ export const makeHomes = Effect.fnUntraced(function* (
       quiet,
     );
   };
-  return { standing, start, exited, home, finish, kept, goOn };
+  const stopped = stoppedIn(book);
+  /** The homes whose container an earlier process may have left running, and this one has stopped. From there our own code stops
+   * whatever it opens. */
+  const quieted = new Set<string>();
+  /** What was said of a home, so that a look each minute does not say it again. */
+  const told = new Set<string>();
+  /** One look at one home, under its lock. It answers why a home of a stopped agent stays, if somebody should know. */
+  const settle = Effect.fnUntraced(function* (
+    digest: string,
+    origin: Origin,
+    edits: Looking["edits"],
+  ) {
+    // The session's own end stops its container. The next look finds it closed.
+    if (live.has(digest)) return;
+    const { project } = (yield* placed(digest)) ?? (yield* bad("a home that was never made"));
+    if (!(yield* get("removing", digest))) {
+      if (!quieted.has(digest)) {
+        yield* containers.stop(specOf(digest, project));
+        quieted.add(digest);
+      }
+      if (!(yield* stopped(origin.start))) return;
+      // No agent program ran in a home that was never filled, so there is no work in it.
+      if (yield* get("filled", digest)) {
+        // Nobody can be asked now, and that is never a yes.
+        const work = yield* edits(origin).pipe(
+          Effect.catchTag("AgentsUnavailable", () => Effect.undefined),
+        );
+        if (work === undefined) return;
+        if (work) return "work" as const;
+      }
+      yield* save("removing", digest, {});
+    }
+    yield* remove(digest, project);
+  });
+  /**
+   * One look at every home in the book. It stops what an earlier process left running, and removes what a stopped agent left,
+   * unless that may hold work. It asks the container tool nothing about a home that needs neither. One that fails holds up no
+   * other, and a home that a turn or a removal is busy with is left to the next look, so nothing waits.
+   */
+  const clear = (failure: Failure, { edits, say }: Looking) => {
+    const quiet = quietly(failure);
+    const one = Effect.fnUntraced(function* (digest: EntryId, origin: Option.Option<Origin>) {
+      if (Option.isNone(origin)) return yield* bad("a home without its job");
+      const stays = yield* settle(digest, origin.value, edits).pipe(
+        Effect.catchTag("ContainerRefused", (refusal) => Effect.succeed(refusal)),
+        lockOf(digest).withPermitsIfAvailable(1),
+        Effect.map(Option.getOrUndefined),
+      );
+      if (!stays) return;
+      const why = stays === "work" ? stays : stays.reason;
+      const over = yield* stopped(origin.value.start);
+      const words = [digest, over, why].join();
+      if (told.has(words)) return;
+      told.add(words);
+      // A living agent's container is only not stopped yet. That is for the private log.
+      if (!over && stays !== "work") return yield* stays;
+      yield* say({ name: nameOf(digest), why });
+    });
+    return left(["began", "making"], (tx, digest) => ({
+      digest,
+      origin: originOf(tx, digest),
+    })).pipe(
+      Effect.flatMap(
+        Effect.forEach(({ digest, origin }) => quiet(one(digest, origin)), { discard: true }),
+      ),
+      quiet,
+    );
+  };
+  return { standing, start, exited, home, finish, kept, goOn, clear };
 });

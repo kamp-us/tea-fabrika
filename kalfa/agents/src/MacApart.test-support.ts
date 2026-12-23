@@ -8,7 +8,7 @@ import { fixture, type Install } from "./Mac.test-support.ts";
 import * as Mac from "./mac.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
-type Clear = Effect.Success<ReturnType<typeof Mac.makeApart>>["clear"];
+type Clear = Effect.Success<ReturnType<typeof Mac.makeApartClearing>>["clear"];
 type Draw = Parameters<typeof fixture>[0];
 type People = Omit<Effect.Success<ReturnType<Mac.Sessions["current"]>>, "refuse">;
 /** Time for one more look at every turn that waits. */
@@ -81,7 +81,7 @@ export const apart = Effect.fnUntraced(function* (
       lookup: (input) => through("lookup", host.lookup(input)),
       send: (receipt, message) => through("send", host.send(receipt, message)),
     };
-    const made = yield* Mac.makeApart(book, asked, local, {
+    const made = yield* Mac.makeApartClearing(book, asked, local, {
       allowed: (ask) =>
         through(
           "allowed",

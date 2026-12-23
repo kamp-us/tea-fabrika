@@ -238,7 +238,7 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         })),
       ),
   });
-  const host = yield* Mac.make(
+  const host = yield* Mac.makeClearing(
     seen(book, end),
     {
       lookup: (input) => {

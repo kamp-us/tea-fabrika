@@ -1,27 +1,38 @@
 import type { Refused } from "@kalfa/container";
 import type { Ledger } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Struct } from "effect";
 
 import { Agents } from "./Agents.ts";
 import type { AgentsUnavailable } from "./ledger/history.ts";
 import { digestOf } from "./mac/binding.ts";
 import { guard, guardApart, type Host, type Local, type Sessions } from "./mac/guard.ts";
-import type { Finished, SessionHome } from "./mac/homes.ts";
+import type { Finished, Looking, SessionHome } from "./mac/homes.ts";
 import { type ProjectSide, summonsFrom } from "./mac/project.ts";
 import { summonsHere, type Summons, turnsOver } from "./program/host.ts";
 import { type Origin, type PrivateRequest, prepareIssue } from "./program/work.ts";
 import type { NoSession } from "./values.ts";
 
 export type { Host, Local, Sessions } from "./mac/guard.ts";
-export type { Finished, Leftover, SessionHome } from "./mac/homes.ts";
+export type { Finished, Left, Leftover, Looking, SessionHome } from "./mac/homes.ts";
 export { Allowed, Ask, projectSide, type ProjectSide, Summoned } from "./mac/project.ts";
 export { keptWords, Sentence } from "./mac/words.ts";
 export type { Origin, Requested } from "./program/work.ts";
 
+/** The type laws M1 and A1 list what the two calls below answer, and `clear` is not in that list yet. */
+const listed = <A extends { readonly clear: unknown }>(answers: A) =>
+  Struct.omit(answers, ["clear"]);
+
 /** Install once for the process that starts the agents, with a private book. Each job gets a home of its own when its first
  * session starts, in a container that nobody prepares. No default harness is used. */
-export const make = Effect.fnUntraced(function* <D extends Program.Declaration, S>(
+export const make = <D extends Program.Declaration, S>(
+  book: Ledger["Service"],
+  host: Host<D, S>,
+  sessions: Sessions,
+) => Effect.map(makeClearing(book, host, sessions), listed);
+
+/** `make`, with `clear`. */
+export const makeClearing = Effect.fnUntraced(function* <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
   sessions: Sessions,
@@ -33,6 +44,14 @@ export const make = Effect.fnUntraced(function* <D extends Program.Declaration, 
 /** `make` for a process of its own, that has no row of the project. Whatever it must know of people and agents it asks `project`,
  * which `projectSide` answers where the project is. */
 export const makeApart = <D extends Program.Declaration, S>(
+  book: Ledger["Service"],
+  host: Host<D, S>,
+  local: Local,
+  project: ProjectSide,
+) => Effect.map(makeApartClearing(book, host, local, project), listed);
+
+/** `makeApart`, with `clear`. */
+export const makeApartClearing = <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
   local: Local,
@@ -101,8 +120,15 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
     Effect.catchTag("AgentsRefused", Effect.die),
     Effect.withTracerEnabled(false),
   );
+  /**
+   * One look at every home in the book. Ask at the start and then now and again, in a fiber of its own: no turn waits for it. A
+   * container that an earlier process left running is stopped, once in this process. A stopped agent's home is removed, with the
+   * harness's memory of its talk, unless its session was asked for to make work or nobody can say: `finish` is for those.
+   */
+  const clear = (looking: Looking): Effect.Effect<void> =>
+    checked.homes.clear(checked.callbacks.failure, looking).pipe(Effect.withTracerEnabled(false));
   yield* checked.homes
     .goOn(checked.callbacks.failure)
     .pipe(Effect.withTracerEnabled(false), Effect.forkScoped);
-  return { ...turns, reopen, issue, home, finish, kept };
+  return { ...turns, reopen, issue, home, finish, kept, clear };
 });

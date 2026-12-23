@@ -643,8 +643,16 @@ law(
           expect((yield* by("network", "create", ...flags, name)).ok).toBe(true);
           const made = yield* by(
             "create",
-            ...["--name", name, ...flags, "--volume", `${name}:/session`, "--network", name],
-            ...[local, "/usr/bin/sleep", "infinity"],
+            "--name",
+            name,
+            ...flags,
+            "--volume",
+            `${name}:/session`,
+            "--network",
+            name,
+            local,
+            "/usr/bin/sleep",
+            "infinity",
           );
           expect(made.ok).toBe(true);
           expect((yield* by("start", name)).ok).toBe(true);
