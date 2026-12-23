@@ -562,9 +562,9 @@ it.live(
         yield* f.grant("etc", "user", f.me, "Delete");
         yield* copy(f.ledger, opened.ledger);
         yield* Deferred.succeed(release, undefined);
-        // `b` was taken while the right was there. `c` comes after it.
+        // The flow asks again before it starts a child, so `b`, which it was on, starts no job. `c` is set aside on record.
         expect(yield* afterRoom(opened.ledger, 2)).toMatchObject({
-          starts: 2,
+          starts: 1,
           aside: [{ reason: "denied" }],
         });
         return running.to;
