@@ -69,7 +69,18 @@ const files = [
   pushAt("child/push"),
   listenerAt("other/listener", version(77)),
 ];
+/** The same role, filled by an earlier step of the script, so an answer names the program behind it. */
+const filled = [
+  script(
+    "task",
+    "from . use mid\nfrom ./other use listener\nlistener as sandbox\n@sandbox: told -> told\nmid with { watcher: @sandbox } as m",
+  ),
+  script("mid", "from ./child use push\n" + uses),
+  ...files.slice(1),
+];
 type Case = {
+  /** An earlier step of the script fills its role. */
+  readonly filled?: true;
   /** The one room somebody may not read: the inspected program's, its step's, or that of a program that could serve its role, which no answer names. */
   readonly hidden?: "task" | "push" | "listener";
   readonly reader?: "asker" | "other" | "both";
@@ -92,21 +103,32 @@ const cases: readonly Case[] = [
   { hidden: "listener", reader: "both", lands: "public", shown: true },
   { hidden: "listener", reader: "asker", lands: "public", shown: true },
   { hidden: "listener", reader: "other", lands: "mute", shown: true },
+  { filled: true, lands: "public", shown: true },
+  { filled: true, hidden: "listener", reader: "both", lands: "public", shown: true },
+  { filled: true, hidden: "listener", reader: "asker", lands: "public", shown: false },
+  { filled: true, hidden: "listener", reader: "other", lands: "mute", shown: false },
+  { filled: true, hidden: "listener", reader: "asker", lands: "mute", shown: true },
 ];
 
-// I6. Plants: check only the person who asks, leave agents out, or leave out the room of any one program it names, and this is red.
+// I6. Plants: check only the person who asks, leave agents out, or leave out the room of any one program it names, also of the
+// one an earlier step puts behind a role, and this is red.
 it.effect.prop(
   "I6 property: deps and help answer only when the asker and everyone who reads the room the answer lands in may read every program it names",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const source = yield* install(draw, files);
-      const plan = yield* Script.prepare(source.pack, root, "task").pipe(
-        Effect.provideService(Tree, source.tree),
-      );
-      for (const { hidden, reader, lands, agent, shown } of cases) {
+      const prepared = Effect.fnUntraced(function* (files: typeof filled) {
+        const { pack, tree } = yield* install(draw, files);
+        const plan = yield* Script.prepare(pack, root, "task").pipe(
+          Effect.provideService(Tree, tree),
+        );
+        return { pack, plan };
+      });
+      const [left, inside] = [yield* prepared(files), yield* prepared(filled)];
+      for (const { filled, hidden, reader, lands, agent, shown } of cases) {
+        const { pack, plan } = filled ? inside : left;
         const f = yield* lab(draw);
-        for (const change of (yield* build(files)).changes) yield* f.change(change);
+        for (const change of pack.changes) yield* f.change(change);
         const tree = yield* f.browser();
         const at = root + { task: "", push: "/child", listener: "/other" }[hidden ?? "task"];
         const secret = (yield* tree.open(at)).read.room;
@@ -145,10 +167,12 @@ it.effect.prop(
           expect(help).toMatchObject({
             _tag: "described",
             name: "task",
-            roles: [{ role: "watcher" }],
+            roles: filled ? [] : [{ role: "watcher" }],
           });
-          for (const behind of [root + "/other/listener", version(77), secret])
-            if (hidden === "listener") expect(JSON.stringify([deps, help])).not.toContain(behind);
+          for (const behind of [root + "/other/listener", version(77)])
+            if (filled) expect(JSON.stringify(deps)).toContain(behind);
+            else expect(JSON.stringify([deps, help])).not.toContain(behind);
+          if (hidden === "listener") expect(JSON.stringify([deps, help])).not.toContain(secret);
         } else {
           expect(deps).toEqual({ _tag: "refused", reason: "denied" });
           expect(help).toEqual({ _tag: "refused", reason: "denied" });

@@ -131,7 +131,7 @@ const refusals = [
     "@spare has no accepted answer for maxAge, so --age of l cannot ask it.",
   ],
 ] as const;
-// Plants: leave a default's check out of the start line; leave the accepted answer out; check only a program that differs from an earlier one.
+// Plants: check the needs only of a role that a `with` fills; leave a default's check out of the start line; leave the accepted answer out; check only a program that differs from an earlier one.
 it.effect.prop(
   "R2 property: a line whose program cannot answer, has no accepted answer or lacks a need is refused before it starts, by its role or its choice, and the lines beside it start",
   { ...draws, order },
@@ -146,8 +146,10 @@ it.effect.prop(
           "summon urgent as spare",
           "summon local as poor",
           "summon local as quota",
+          "summon local as provider",
           ...bad.map(([line], i) => `summon ${line} as bad${i}`),
           "summon follow --age 30sec with { provider: @config } as need",
+          "summon follow --age 30sec as unnamed",
           "summon land as good",
           "summon land --age 45sec with { config: @spare } as given",
           "summon split --limit 45sec with { quota: @spare } as half",
@@ -157,11 +159,18 @@ it.effect.prop(
       const of = (name: string) => reports.find((report) => report.name === name)!;
       for (const [i, [line, reason]] of bad.entries())
         expect(of("bad" + i), line).toMatchObject({ status: "refused", reason });
-      expect(of("need")).toMatchObject({ status: "refused" });
-      for (const word of ["provider", "watch", "config"]) expect(of("need").reason).toContain(word);
+      // By its choice, and by a role that its line does not name.
+      for (const [need, by] of [
+        ["need", "config"],
+        ["unnamed", "provider"],
+      ] as const) {
+        expect(of(need), need).toMatchObject({ status: "refused" });
+        for (const word of ["provider", "watch", "@" + by])
+          expect(of(need).reason, need).toContain(word);
+      }
       for (const good of ["good", "given", "half"])
         expect(of(good), good).toMatchObject({ status: "started" });
-      for (const refused of [...bad.keys()].map((i) => "bad" + i).concat("need"))
+      for (const refused of [...bad.keys()].map((i) => "bad" + i).concat("need", "unnamed"))
         expect(yield* read(f.ledger, ProcessLedger.streamOf(name(refused))), refused).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
@@ -308,7 +317,7 @@ const reasonOf = (job: string, updated: readonly Part[]) => {
   return down && other(services[down as keyof typeof services]);
 };
 // Plants: do not hold a job for a process that is held; hold it for a default it already asked; hold only the runner that asks and not
-// the job above it; say nothing on the line.
+// the job above it; say nothing on the line; say nothing once the line is gone.
 // Each part has a law of its own, because one draw opens the project three times.
 for (const part of [...parts, "two or more"] as const)
   it.effect.prop(
@@ -387,6 +396,23 @@ for (const part of [...parts, "two or more"] as const)
             expect(Option.isNone(yield* d.project().registry.whereis(name)), label).toBe(
               reason !== undefined,
             );
+        }
+        // The lines of the jobs go from the file, and what is left of each still says why it does not run.
+        const gone = yield* d.deploy(
+          text.replaceAll(/\nsummon (?:land|over|split|follow) .*/gu, ""),
+          settings,
+        );
+        for (const job of Object.keys(held)) {
+          const label = job + " removed after " + updated.join(" and ");
+          const { status, reason } = gone.find(({ name }) => name === job)!;
+          const why = reasonOf(job, updated);
+          expect({ status, reason }, label).toEqual({
+            status: "removed",
+            // The way out by a new name is for a line that is in the file.
+            reason: why?.startsWith(job + " ")
+              ? why.replace(back, "Go back to the earlier kalfa to run it.")
+              : why,
+          });
         }
         // A message comes meanwhile, and then longer than any job may wait for a helper that is away.
         for (const job of Object.keys(held))
