@@ -809,7 +809,7 @@ it.effect.prop(
         },
       });
       expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);
-      // With no `with`, a script's own `use @provider` is the program its own job names so, whichever that is.
+      // With no `with`, a script's own `use @provider` is the program its own job names so, which has to serve what its steps need.
       const own = yield* lab(id, 0, "script", order);
       const [, other] = yield* (yield* own.open).deploy(
         file(

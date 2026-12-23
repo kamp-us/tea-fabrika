@@ -472,12 +472,10 @@ it.effect.prop(
     ...draws,
     /** The job, and which of its runners: its own, or the one of the script it calls. */
     broken: Arbitrary.schema(Schema.Literals(["begun", "both", "deep", "deep inside"])),
-    /** With only the states a step answered damaged, they do not fit those the next step began with. With all, only the state cannot be read. */
-    states: Arbitrary.schema(Schema.Literals(["answered", "all"])),
     // Each is a helper of other jobs, and none of these still needs it.
     updated: Arbitrary.schema(Schema.Literals(["config", "urgent", "listener"])),
   },
-  ({ id, broken, states, updated }) =>
+  ({ id, broken, updated }) =>
     Effect.gen(function* () {
       const f = yield* lab(id, 0, "default");
       const d = yield* drive(f);
@@ -523,32 +521,35 @@ it.effect.prop(
       // Nothing runs now, so nothing writes.
       const before = yield* read(f.ledger, journal);
       f.state.ack = Effect.void;
-      f.state.change = (tx) => ({
-        ...tx,
-        read: (stream, ...rest) => {
-          const page = tx.read(stream, ...rest);
-          if (stream !== journal) return page;
-          const entries = page.entries.map((row) => ({
-            ...row,
-            body: damaged(row.body, states === "all") as Entry["body"],
-          }));
-          return { ...page, entries };
-        },
-      });
-      yield* d.renamed(later);
-      const reports = yield* d.deploy(text, answers);
-      const of = (job: string) => {
-        const { status, reason } = reports.find((report) => report.name === job)!;
-        return { status, reason };
-      };
-      for (const job of jobs) {
-        const reason =
-          job === victim
-            ? `${job} is not running: this kalfa cannot read its saved state. ${back}`
-            : reasonOf(job, [updated]);
-        expect(of(job), job).toEqual({ status: reason ? "waiting" : "running", reason });
-        const process = yield* d.project().registry.whereis(starts.get(job)!.name);
-        expect(Option.isNone(process), job).toBe(reason !== undefined);
+      // With only the states that a step wrote damaged, they do not fit those the next step began with. With all, only the state cannot be read.
+      for (const states of ["written", "all"]) {
+        f.state.change = (tx) => ({
+          ...tx,
+          read: (stream, ...rest) => {
+            const page = tx.read(stream, ...rest);
+            if (stream !== journal) return page;
+            const entries = page.entries.map((row) => ({
+              ...row,
+              body: damaged(row.body, states === "all") as Entry["body"],
+            }));
+            return { ...page, entries };
+          },
+        });
+        yield* d.renamed(later);
+        const reports = yield* d.deploy(text, answers);
+        const of = (job: string) => {
+          const { status, reason } = reports.find((report) => report.name === job)!;
+          return { status, reason };
+        };
+        for (const job of jobs) {
+          const reason =
+            job === victim
+              ? `${job} is not running: this kalfa cannot read its saved state. ${back}`
+              : reasonOf(job, [updated]);
+          expect(of(job), job + states).toEqual({ status: reason ? "waiting" : "running", reason });
+          const process = yield* d.project().registry.whereis(starts.get(job)!.name);
+          expect(Option.isNone(process), job + states).toBe(reason !== undefined);
+        }
       }
       expect(yield* read(f.ledger, journal)).toEqual(before);
     }).pipe(Effect.scoped),
