@@ -116,23 +116,26 @@ it.effect.prop(
 );
 
 // https://github.com/kamp-us/tea-fabrika/issues/4307. Plants: compare files, not ids; skip the claim check; skip the change check, and a change
-// that shows all we ask is taken for ours; drop the check of the target; answer a branch that is not there as moved.
+// that shows all we ask is taken for ours; drop the check of the target; answer a branch that is not there as moved;
+// drop the look at the target; name the base as this writer's commit before the claim is saved.
 it.effect.prop(
-  "P1 takeover: a propose with no commits takes a branch over only when nobody claimed it, it stands at the exact base and no change is on it; any other place is refused by the first reason that holds, and nothing is claimed",
+  "P1 takeover: a propose with no commits takes a branch over only when nobody claimed it, it stands at the exact base, no change is on it and its target is there; any other place is refused by the first reason that holds, and nothing is claimed",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const branchAt = ["nowhere", "base", "the same files", "another commit"] as const;
       const claimants = ["nobody", "this process", "another process"] as const;
       const changes = ["none", "open", "merged", "closed"] as const;
+      const targets = ["main", "itself", "not there"] as const;
       const places = cross({
         at: branchAt,
         claimant: claimants,
         change: changes,
         named: [false, true],
-        itself: [false, true],
+        target: targets,
         outside: [false, true],
-      });
+        // Named commits land before the open, which then finds that the target is not there. P13 of the recovery laws holds that.
+      }).filter(({ named, target }) => !named || target !== "not there");
       const worlds = 8;
       for (let part = 0; part < worlds; part++) {
         // Each publish reads every row of its project, so a few places share one world.
@@ -148,7 +151,7 @@ it.effect.prop(
         };
         for (const [n, place] of places.entries()) {
           if (n % worlds !== part) continue;
-          const { at, claimant, change, named, itself, outside } = place;
+          const { at, claimant, change, named, target, outside } = place;
           const label = JSON.stringify(place);
           const mine = yield* w.site();
           const other = yield* w.site();
@@ -173,7 +176,7 @@ it.effect.prop(
           const asked = {
             ...untitled,
             ...(titled ? { title } : {}),
-            target: itself ? mine.branch : "main",
+            target: { main: "main", itself: mine.branch, "not there": "no-such-branch" }[target],
           };
           const claims = Effect.map(w.rowsOf(outcomes), (rows) =>
             rows.filter(({ type }) => type === "claimed"),
@@ -194,9 +197,10 @@ it.effect.prop(
 
           const held = claimant === "this process";
           // A process that claimed the branch before may find its own change, opened without an answer that named it.
-          const own = held && change === "open" && titled;
+          const own = held && change === "open" && titled && target === "main";
           const expected = (() => {
-            if (outside || itself || claimant === "another process") return refused("denied");
+            if (outside || target === "itself" || claimant === "another process")
+              return refused("denied");
             if (named) {
               // Named commits are the way of an accepted edit. They make a branch, or go on one that was claimed before.
               if (held && found !== undefined && found !== base)
@@ -209,6 +213,7 @@ it.effect.prop(
             if (!found) return refused("empty");
             if (found !== base) return { _tag: "moved", expected: base, found, head: null };
             if (change !== "none" && !own) return refused("exists", held ? base : null);
+            if (target === "not there") return refused("host", held ? base : null);
             return "pushed";
           })();
           const after = yield* claims;
@@ -221,6 +226,15 @@ it.effect.prop(
             // Named commits claim the branch they were to make, before they find it there.
             const late = named && claimant === "nobody" && answer._tag === "moved";
             expect(after, label).toHaveLength(before.length + (late ? 1 : 0));
+            if (answer._tag !== "refused" || answer.why !== "host") continue;
+            expect(yield* w.causeOf(b), label).toEqual({ tag: "NoSuchBranch", path: null });
+            // A mistyped target uses up nothing: the branch is still anyone's, so another process opens the change with the right one.
+            const next = w.bindingOf(held ? mine : { ...other, branch: mine.branch }, w.request());
+            w.meet({});
+            expect(yield* w.publish(next, { ...asked, target: "main" }), label).toMatchObject({
+              _tag: "pushed",
+              commit: base,
+            });
             continue;
           }
           const head = (yield* w.headOf(mine.branch))!;
