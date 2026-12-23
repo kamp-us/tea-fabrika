@@ -42,6 +42,7 @@ on success.
 | `codehost.closeNote`  | `kalfa.codehost.repository`, `vcs.change.id`                                                                                                                                    | `kalfa.codehost.comment.id`, `kalfa.codehost.comment.link` |
 | `codehost.postCheck`  | `kalfa.codehost.repository`, `vcs.ref.head.revision` (the commit)                                                                                                               | `kalfa.codehost.check.state`                               |
 | `codehost.queue`      | `kalfa.codehost.repository`, `vcs.change.id`, `vcs.ref.head.revision` (the expected commit)                                                                                     | nothing more                                               |
+| `codehost.withdraw`   | `kalfa.codehost.repository`, `vcs.change.id`, `vcs.ref.head.revision` (the entry's commit)                                                                                      | `kalfa.codehost.withdrawal` (`out`, `pending` or `merged`) |
 | `codehost.openOrFind` | as `codehost.open`                                                                                                                                                              | as `codehost.open`, for the change request found or opened |
 
 ## `codehost.grant`

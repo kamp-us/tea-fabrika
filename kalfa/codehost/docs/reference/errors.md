@@ -55,7 +55,9 @@ has no failure under it, holds no cause.
 | `NotReady`      | `missing`, `cause?` | The host's rule or the ask's terms do not allow the commit now. `missing` is one [`Missing`](values.md#refrule) or more. |
 | `AlreadyQueued` | `entry`, `cause?`   | The change request already waits in the queue. `entry` says at which commit, and which request put it there.             |
 
-Both queued nothing.
+| `EntryWithdrawn` | `entry`, `cause?` | The entry this very request asked for was taken out of the queue, so the request makes none. |
+
+All three queued nothing.
 
 ## The access grant error
 
@@ -71,15 +73,16 @@ Both queued nothing.
 
 ## The unions
 
-| Type             | Is                                                                                     |
-| ---------------- | -------------------------------------------------------------------------------------- |
-| `ReadError`      | `HostUnavailable \| HostRefused \| HostUnreadable \| TooMany`                          |
-| `WriteError`     | `HostUnavailable \| HostRefused \| WriteMayHaveApplied`                                |
-| `OpenError`      | `WriteError \| AlreadyOpen \| NoSuchBranch`                                            |
-| `CloseError`     | `WriteError \| NoSuchChangeRequest \| ChangeRequestEnded`                              |
-| `PostCheckError` | `WriteError \| NoSuchCommit`                                                           |
-| `QueueError`     | `WriteError \| NotReady \| AlreadyQueued \| NoSuchChangeRequest \| ChangeRequestEnded` |
-| `GrantError`     | `GrantRefused \| HostUnavailable \| HostRefused \| HostUnreadable`                     |
+| Type             | Is                                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `ReadError`      | `HostUnavailable \| HostRefused \| HostUnreadable \| TooMany`                                            |
+| `WriteError`     | `HostUnavailable \| HostRefused \| WriteMayHaveApplied`                                                  |
+| `OpenError`      | `WriteError \| AlreadyOpen \| NoSuchBranch`                                                              |
+| `CloseError`     | `WriteError \| NoSuchChangeRequest \| ChangeRequestEnded`                                                |
+| `PostCheckError` | `WriteError \| NoSuchCommit`                                                                             |
+| `QueueError`     | `WriteError \| NotReady \| AlreadyQueued \| EntryWithdrawn \| NoSuchChangeRequest \| ChangeRequestEnded` |
+| `WithdrawError`  | `WriteError \| NoSuchChangeRequest`                                                                      |
+| `GrantError`     | `GrantRefused \| HostUnavailable \| HostRefused \| HostUnreadable`                                       |
 
 A grant reads no list, so it never fails `TooMany`. A grant made but never received opens nothing, so it never fails
 `WriteMayHaveApplied`.

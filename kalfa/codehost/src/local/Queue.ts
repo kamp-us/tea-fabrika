@@ -14,6 +14,11 @@
  * A merge makes its commit first, saves it in the entry, then moves the target branch, then saves the change request as merged. The first of
  * those rows is the point of no return. After a crash behind it, the next merge looks whether the target branch holds the commit: if so it
  * finishes, and if not it judges again. No ref holds that commit until the target branch moves, so it can be lost: then it has not landed.
+ *
+ * An entry that waits is taken out at once: a merge that has read it finds its row changed and stops. Behind that row it may be too late, and
+ * a Git move can outlive the process that started it. So a withdrawal is only noted there, and the next merge settles it: merged when the
+ * target branch holds the commit, out when the branch has moved on without it, since the move starts from the commit it saw and from no
+ * other, and still on its way while the branch stands where it stood.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as MergeCommit from "@kalfa/git/MergeCommit";
@@ -27,6 +32,7 @@ import { CheckSet } from "../Check.ts";
 import {
   AlreadyQueued,
   ChangeRequestEnded,
+  EntryWithdrawn,
   HostRefused,
   HostUnavailable,
   HostUnreadable,
@@ -39,7 +45,7 @@ import * as RefRule from "../RefRule.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { ReviewList } from "../Review.ts";
 import { catchUp, headOf } from "./PatchSets.ts";
-import { type EntryRow, isLive, type Row, type Rows } from "./Store.ts";
+import { type EntryRow, isLive, isWaiting, type Row, type Rows, type WaitingRow } from "./Store.ts";
 import { authorOf, denied, type Held, hidden, repositoryOf } from "./Writes.ts";
 
 type Git = Repository["Service"];
@@ -56,7 +62,9 @@ interface Look {
 }
 
 /** Why an ask adds no entry, as the transaction finds it. */
-type Refusal = HostRefused | ChangeRequestEnded | AlreadyQueued | NotReady;
+type Refusal = HostRefused | ChangeRequestEnded | AlreadyQueued | EntryWithdrawn | NotReady;
+
+const { Out, Pending, Merged } = ChangeRequest.Withdrawal.cases;
 
 const unavailable = (error: unknown) => Effect.fail(new HostUnavailable(hidden(error)));
 const unreadable = (error: unknown) => Effect.fail(new HostUnreadable(hidden(error)));
@@ -146,6 +154,13 @@ const lacking = (
   ];
 };
 
+/** Whether an entry is the one an ask names: its request holds for one change request at one commit. */
+const isEntryOf = (
+  entry: ChangeRequest.QueueEntry,
+  change: ChangeRequest.ChangeRequestId,
+  commit: CommitId,
+): boolean => Equal.equals(entry.change, change) && entry.commit === commit;
+
 /** The queue of a local host. */
 export const queue = (held: Held) => {
   /** Makes the commit that merges a change request's commit into its target branch's. No ref holds it yet. */
@@ -209,14 +224,20 @@ export const queue = (held: Held) => {
     }).pipe(Effect.mapError(denied));
     const entered = yield* held.store
       .atomically((rows): Result.Result<ChangeRequest.QueueEntry, Refusal> => {
-        const first = Option.map(rows.entry(request), (each) => each.entry);
+        const first = rows.entry(request);
 
-        // The same ask again gets its first entry, whatever became of it. Another ask under its name is a caller's mistake. A refused ask is
-        // not saved, so the same one sent again is judged anew.
+        // The same ask again gets its first entry, also when that one merged. Another ask under its name is a caller's mistake. A refused ask
+        // is not saved, so the same one sent again is judged anew.
         if (Option.isSome(first)) {
-          return Equal.equals(first.value.change, id) && first.value.commit === commit
-            ? Result.succeed(first.value)
-            : Result.fail(new HostRefused({ reason: "denied" }));
+          const { entry, _tag } = first.value;
+
+          if (!isEntryOf(entry, id, commit)) {
+            return Result.fail(new HostRefused({ reason: "denied" }));
+          }
+
+          return _tag === "Withdrawn"
+            ? Result.fail(new EntryWithdrawn({ entry }))
+            : Result.succeed(entry);
         }
 
         const now = Option.getOrElse(rows.change(id), () => row);
@@ -227,7 +248,7 @@ export const queue = (held: Held) => {
 
         const waiting = rows
           .entries(id.repository)
-          .find((each) => each._tag !== "Merged" && Equal.equals(each.entry.change, id));
+          .find((each) => isWaiting(each) && Equal.equals(each.entry.change, id));
 
         if (waiting !== undefined) {
           return Result.fail(new AlreadyQueued({ entry: waiting.entry }));
@@ -249,10 +270,74 @@ export const queue = (held: Held) => {
     return yield* Effect.fromResult(entered);
   });
 
+  /**
+   * Takes an entry out, and says what came of it. An entry nobody asked for yet is saved as taken out, so its ask makes none when it
+   * arrives. One on its way is only noted, before the look at Git: a merge that got there first says so in the row or on the target branch.
+   */
+  const withdraw = Effect.fnUntraced(function* (ask: Ask<"withdraw">) {
+    const { change: id, commit, entry: named, request } = ask;
+    const git = yield* repositoryOf(held, id.repository);
+    const account = held.writer;
+    const taken = yield* held.store
+      .atomically(
+        (
+          rows,
+        ): Result.Result<
+          ChangeRequest.Withdrawal | Extract<EntryRow, { readonly _tag: "Merging" }>,
+          HostRefused | NoSuchChangeRequest
+        > => {
+          const saved = Option.getOrUndefined(rows.entry(named));
+
+          if (saved === undefined && Option.isNone(rows.change(id))) {
+            return Result.fail(new NoSuchChangeRequest({ id }));
+          }
+
+          if (saved !== undefined && !isEntryOf(saved.entry, id, commit)) {
+            return Result.fail(new HostRefused({ reason: "denied" }));
+          }
+
+          switch (saved?._tag) {
+            case "Withdrawn":
+              return Result.succeed(Out.make({ account: Option.fromNullOr(saved.account) }));
+            case "Merged":
+              return Result.succeed(Merged.make({ as: saved.as }));
+            case "Merging": {
+              const leaving = saved.leaving ?? { request, account };
+              rows.putEntry({ ...saved, leaving });
+
+              return Result.succeed(saved);
+            }
+            default: {
+              const entry = new ChangeRequest.QueueEntry({ change: id, commit, request: named });
+              rows.putEntry({ _tag: "Withdrawn", entry, request, account });
+
+              return Result.succeed(Out.make({ account: Option.some(account) }));
+            }
+          }
+        },
+      )
+      .pipe(Effect.mapError(denied), Effect.flatMap(Effect.fromResult));
+
+    if (taken._tag !== "Merging") {
+      return taken;
+    }
+
+    // It is noted by now, whatever this look fails with.
+    return yield* Effect.gen(function* () {
+      const row = yield* held.store.change(id);
+      const target = Option.isSome(row) ? yield* headOf(git, row.value.target) : Option.none();
+      const landed = Option.isSome(target)
+        ? yield* holds(git, target.value, taken.as)
+        : Option.none();
+
+      return Option.contains(landed, true) ? Merged.make({ as: taken.as }) : Pending.make({});
+    }).pipe(Effect.mapError(mayHave));
+  });
+
   /** Saves a change request as merged and its entry with it: the target branch holds the commit. */
   const finish = Effect.fnUntraced(function* (
     row: Row,
-    { entry, terms }: EntryRow,
+    { entry, terms }: WaitingRow,
     as: CommitId,
     newest: CommitId,
   ) {
@@ -269,7 +354,7 @@ export const queue = (held: Held) => {
   });
 
   /** Merges one waiting entry, or nothing when it may not merge now or another merge got there first. */
-  const mergeEntry = Effect.fnUntraced(function* (git: Git, waiting: EntryRow) {
+  const mergeEntry = Effect.fnUntraced(function* (git: Git, waiting: WaitingRow) {
     const { entry, terms } = waiting;
     const row = yield* Effect.flatMap(
       held.store.change(entry.change),
@@ -290,6 +375,22 @@ export const queue = (held: Held) => {
 
     if (waiting._tag === "Merging" && Option.contains(landed, true)) {
       return yield* finish(row, waiting, waiting.as, newest);
+    }
+
+    const leaving = waiting._tag === "Merging" ? waiting.leaving : undefined;
+    const isMine = (rows: Rows) =>
+      Option.exists(rows.entry(entry.request), (now) => Equal.equals(now, waiting));
+
+    // Its Git move starts from the commit it saw, so it can no longer land once the target branch is elsewhere without it. While the branch
+    // is still there, a move whose process died may land yet, so the entry goes on as if nobody had asked, and out would be a guess.
+    if (waiting._tag === "Merging" && leaving !== undefined && waiting.onto !== onto) {
+      yield* held.store.atomically((rows) => {
+        if (isMine(rows)) {
+          rows.putEntry({ _tag: "Withdrawn", entry, ...leaving });
+        }
+      });
+
+      return Option.none();
     }
 
     const allows = (by: Look) => (rows: Rows) =>
@@ -315,13 +416,11 @@ export const queue = (held: Held) => {
     // Judged by this very commit on this very target: the move below lands it nowhere else.
     const allowsMerge = allows(yield* withMerge(git, look, entry.commit, trial));
     const saved = yield* held.store.atomically((rows) => {
-      const isMine = Option.exists(rows.entry(entry.request), (now) => Equal.equals(now, waiting));
-
-      if (!isMine || !allowsMerge(rows)) {
+      if (!isMine(rows) || !allowsMerge(rows)) {
         return false;
       }
 
-      rows.putEntry({ _tag: "Merging", entry, terms, as, onto });
+      rows.putEntry({ _tag: "Merging", entry, terms, as, onto, ...(leaving && { leaving }) });
 
       return true;
     });
@@ -353,7 +452,7 @@ export const queue = (held: Held) => {
     const entries = yield* held.store.entries(repository);
     let failed = Option.none<HostUnavailable | HostUnreadable>();
 
-    for (const waiting of entries.filter((each) => each._tag !== "Merged")) {
+    for (const waiting of entries.filter(isWaiting)) {
       const merged = yield* mergeEntry(git, waiting).pipe(
         // One lost object fails every look at its own entry, so it keeps no later one waiting either.
         Effect.catchTag(["HostUnavailable", "HostUnreadable"], (error) => {
@@ -371,20 +470,40 @@ export const queue = (held: Held) => {
     return Option.isSome(failed) ? yield* failed.value : Option.none();
   });
 
-  /** The change request's entry that is, or is not, merged. */
-  const entryOf = (isMerged: boolean) =>
-    Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId) {
-      yield* repositoryOf(held, id.repository);
-      const entries = yield* held.store.entries(id.repository);
+  const entriesOf = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId) {
+    yield* repositoryOf(held, id.repository);
+    const entries = yield* held.store.entries(id.repository);
 
-      return Option.map(
-        Arr.findLast(
-          entries,
-          (each) => (each._tag === "Merged") === isMerged && Equal.equals(each.entry.change, id),
-        ),
-        (each) => each.entry,
-      );
-    });
+    return entries.filter((each) => Equal.equals(each.entry.change, id));
+  });
 
-  return { enter, read: entryOf(false), merged: entryOf(true), merge };
+  /** The change request's newest entry of one kind, or none. */
+  const entryOf = (isOne: (row: EntryRow) => boolean) => (id: ChangeRequest.ChangeRequestId) =>
+    Effect.map(entriesOf(id), (entries) =>
+      Option.map(Arr.findLast(entries, isOne), (each) => each.entry),
+    );
+
+  const withdrawn = (id: ChangeRequest.ChangeRequestId) =>
+    Effect.map(entriesOf(id), (entries) =>
+      entries.flatMap((each) =>
+        each._tag === "Withdrawn"
+          ? [
+              {
+                entry: each.entry,
+                request: Option.fromNullOr(each.request),
+                account: Option.fromNullOr(each.account),
+              },
+            ]
+          : [],
+      ),
+    );
+
+  return {
+    enter,
+    withdraw,
+    read: entryOf(isWaiting),
+    merged: entryOf((each) => each._tag === "Merged"),
+    withdrawn,
+    merge,
+  };
 };
