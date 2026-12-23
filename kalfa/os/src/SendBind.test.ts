@@ -167,7 +167,7 @@ it.effect.prop(
 );
 
 /** One accepted send by the guest to a job in a room of its own, which the guest may use until `lose`. */
-const teamed = Effect.fnUntraced(function* (draw: Draw) {
+const teamed = Effect.fnUntraced(function* (draw: Draw, message?: Schema.Json) {
   const f = yield* lab(draw);
   const room = "team" + draw.word;
   yield* f.add("public", room, room, "own");
@@ -175,7 +175,7 @@ const teamed = Effect.fnUntraced(function* (draw: Draw) {
   yield* f.grant(room, "reader");
   yield* f.grant(room, "user");
   const { to, pid } = yield* f.start(room, "text", "version");
-  const stored = { _tag: "work", id: draw.id };
+  const stored = message === undefined ? { _tag: "work", id: draw.id } : message;
   const sender = yield* f.install([f.guest]);
   const answer = yield* sender.run(sender.p.submit(to, f.local, stored));
   if (!Decision.guards.accepted(answer)) return yield* Effect.die(new Error("not accepted"));
@@ -526,14 +526,34 @@ it.effect.prop(
   depth,
 );
 
+/** What a message to a program is, by hand: a wake holds nothing, and one with anything in it, or under another name, is a request. */
+const messages: Readonly<Record<string, readonly [Schema.Json, "wake" | "request"]>> = {
+  work: [{ _tag: "work", id: 1 }, "request"],
+  "what a script is started with": [{ _tag: "@wake" }, "wake"],
+  "what a program is started with": [{ _tag: "@wake", data: {} }, "wake"],
+  "a wake that holds something": [{ _tag: "@wake", data: { id: 1 } }, "request"],
+  "a wake with one more key": [{ _tag: "@wake", data: {}, more: null }, "request"],
+  "another name": [{ _tag: "wake", data: {} }, "request"],
+  nothing: [null, "request"],
+};
+const which = Arbitrary.schema(Schema.Literals(Object.keys(messages) as [string, ...string[]]));
+
 // Plants: compare the version again, as `acceptedOn` does; leave out a process that is gone; name the recipient as the sender; skip
-// `os/refusals`, or `os/pending`; list an answer that the process got from its own host; keep a wait that is decided.
+// `os/refusals`, or `os/pending`; list an answer that the process got from its own host; keep a wait that is decided; leave the wakes out;
+// call every message a request, or every waiting one; judge a wake by its name alone.
 it.effect.prop(
-  "R9 `sentTo` has every message to a program, of any version and in any life, with who sent it, and each one still to be accepted",
-  { ...draws, installed: draws.order, turned: draws.order, life: draws.id },
-  ({ installed, turned, life, ...draw }) =>
+  "R9 `sentTo` has every message to a program, of any version and in any life, with who sent it and whether it is a wake, and each one still to be accepted",
+  {
+    ...draws,
+    installed: draws.order,
+    turned: draws.order,
+    life: draws.id,
+    first: which,
+    next: which,
+  },
+  ({ installed, turned, life, first, next, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* teamed(draw);
+      const f = yield* teamed(draw, messages[first]![0]);
       const { ledger, to, steps, p, run, stored, local } = f;
       const program = f.programs[0]!;
       const version = installed ? "version" : "another";
@@ -560,23 +580,30 @@ it.effect.prop(
       expect(whole.sent).toHaveLength(1);
       const [one] = whole.sent;
       expect(one).toMatchObject({ issuer: send.issuer, id: f.entry, refused: turned });
+      expect(yield* one!.kind, first).toBe(messages[first]![1]);
       expect(one!.to).toMatchObject({ name: to.name, id: to.id, standing });
       expect(one!.to.args).toBeUndefined();
       expect(yield* all("other")).toEqual({ sent: [], held: [] });
       if (path.length !== 1) return;
       // The process is down and may come back, so the next message waits in a place of its own until the process is back.
-      const later = yield* Effect.forkChild(run(p.submit(to, delivery(local + "later"), stored)));
+      const later = yield* Effect.forkChild(
+        run(p.submit(to, delivery(local + "later"), messages[next]![0])),
+      );
       yield* Stream.runHead(ledger.follow("os/pending", Revision.make(0)));
       const waits = yield* all();
       expect(waits.sent).toHaveLength(1);
       expect(waits.held.map((each) => [each.issuer, each.to.id])).toEqual([[send.issuer, to.id]]);
+      expect(yield* waits.held[0]!.kind, next).toBe(messages[next]![1]);
       yield* steps.back;
       yield* Fiber.join(later);
       const back = yield* all();
+      expect(yield* Effect.forEach(back.sent, ({ kind }) => kind)).toEqual(
+        [first, next].map((each) => messages[each]![1]),
+      );
       expect(back.held).toEqual([]);
       expect(back.sent.map((each) => each.to.standing)).toEqual(["live", "live"]);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: runsFor({ fast: 15, full: 60 }) } },
+  { arbitrary: { runs: runsFor({ fast: 60, full: 240 }) } },
 );
 
 // Plants: look again on a clock while it is held; leave a held asker for ended.
