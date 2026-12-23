@@ -12,6 +12,9 @@ import { HandOff, Prompt } from "./turn.ts";
 export const PrivateRequest = Schema.TaggedUnion({
   prompt: {
     text: Schema.String,
+    /** The turn of a mention. `text` is only how it begins: the project gives the words of the post once it said yes, and no row
+     * here holds them. A lost session is opened again for it. It carries no script. */
+    mention: Schema.optionalKey(Schema.Literal(true)),
     script: Schema.optionalKey(
       Schema.Struct({
         name: Schema.NonEmptyString,
@@ -82,8 +85,13 @@ const Bound = Schema.Struct({ delivery: Program.DeliveryId });
 const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
   Schema.decodeUnknownEffect(schema)(value, strict).pipe(Effect.mapError(bad));
 
-export const prepareIssue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
-  const reference = SecureRandom.uuidV4Unsafe();
+/** Only a mention comes with an id, its own, and it always does. */
+export const prepareIssue = Effect.fnUntraced(function* (
+  origin: Origin,
+  request: PrivateRequest,
+  id?: string,
+) {
+  const reference = id ?? SecureRandom.uuidV4Unsafe();
   const body = yield* decode(Issued, { ...origin, request });
   if (
     body.request._tag === "config" &&
@@ -101,8 +109,12 @@ export const prepareIssue = Effect.fnUntraced(function* (origin: Origin, request
 export type PreparedIssue = Effect.Success<ReturnType<typeof prepareIssue>>;
 
 export const store = (book: Ledger["Service"]) => {
-  const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
-    const { reference, stream, id, entry } = yield* prepareIssue(origin, request);
+  const issue = Effect.fnUntraced(function* (
+    origin: Origin,
+    request: PrivateRequest,
+    mention?: string,
+  ) {
+    const { reference, stream, id, entry } = yield* prepareIssue(origin, request, mention);
     yield* write(book.append(stream, id, entry));
     return { reference };
   }, Effect.withTracerEnabled(false));

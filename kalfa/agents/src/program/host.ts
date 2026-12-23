@@ -53,10 +53,19 @@ import {
   Work,
 } from "./agent.ts";
 import * as Attempts from "./attempts.ts";
+import type { Answer } from "./mention.ts";
 import { original } from "./receipts.ts";
 import * as Reports from "./reports.ts";
 import { operation, Prompt, Turns, type TurnOperation } from "./turn.ts";
-import { type Binding, key, type Origin, Reply, type Requested, store } from "./work.ts";
+import {
+  type Binding,
+  key,
+  type Origin,
+  type PrivateRequest,
+  Reply,
+  type Requested,
+  store,
+} from "./work.ts";
 
 type Action = Parameters<Check>[0]["operation"] | "state" | "accept" | "deliver";
 type Delivery = {
@@ -96,6 +105,9 @@ interface Host<D extends Program.Declaration, S> {
     /** Answer once something changed after these rows. */
     readonly changed: (after: After) => Effect.Effect<void>;
     readonly record: (report: Reports.Report) => Effect.Effect<void, AgentsUnavailable>;
+    /** What a mention's prompt says after its fixed text. It is asked after every yes and right before the claim, so the project
+     * checks the post and everybody behind it once more. NoSession is final: the turn never starts. Without this no mention does. */
+    readonly words?: (ask: Ask) => Required<string>;
   };
   /** True only when the worker that sent this session's last prompt, its harness and every process
    * that harness started are gone. A dropped connection or a restart is no proof. */
@@ -631,6 +643,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     }),
     hidden,
   );
+  /** The answer of a mention's turn, for the agent's own step to have it posted. NoSession when there is none to post. */
+  const reply = (_reference: string): Required<Answer> => new NoSession();
   const report = (cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : host.failure(cause);
   /** Try an answer again later. After a project that was away that is soon. After a no it is later each time, since access may
@@ -1480,6 +1494,8 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     link: Parameters<typeof log.admit>[1],
   ) {
     const { agent, delivery, reference } = input;
+    // Only the project can answer these two. `withMentions` does, before they get here.
+    if (input._tag === "mention" || input._tag === "reply") return false;
     if (input._tag === "consume") {
       const receipt = yield* validated(reference, taking);
       return (
@@ -1658,11 +1674,15 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
     provider,
     state,
     said,
+    reply,
     recipient,
     take,
     reopen,
     deliver,
-    issue: log.issue,
+    issue: (origin: Origin, request: PrivateRequest) => log.issue(origin, request),
+    /** Issues the prompt of a mention under the mention's own id. The same one again changes nothing. */
+    mention: (id: string, origin: Origin, text: string) =>
+      Effect.asVoid(log.issue(origin, { _tag: "prompt", text, mention: true }, id)),
     origin,
     outcome: settled,
     bindPickup,

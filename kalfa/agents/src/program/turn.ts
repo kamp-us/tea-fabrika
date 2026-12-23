@@ -1,5 +1,5 @@
-import { AgentId } from "@kalfa/identity";
-import { type Process, Program, State, Tool } from "@kalfa/program";
+import { AgentId, ProjectId } from "@kalfa/identity";
+import { Process, Program, State, Tool } from "@kalfa/program";
 import { Context, Effect, Schema } from "effect";
 
 import { StopReason, TurnId } from "../values.ts";
@@ -54,12 +54,27 @@ const Consume = Schema.Struct({
   _tag: Schema.Literal("consume"),
   answer: Prompt.answer,
 });
+/** What the mail of one mention says. The words of the post are never in it. */
+export const Mention = Schema.Struct({
+  project: ProjectId,
+  room: Schema.NonEmptyString,
+  post: Schema.Struct({ issuer: Process.Id, local: Program.DeliveryId }),
+  content: Schema.NonEmptyString,
+});
+/** Asks the project to pay for a mention's turn, and gives its prompt the mention's own id. */
+const Mentioned = Schema.Struct({
+  ...Origin,
+  _tag: Schema.Literal("mention"),
+  ...Mention.fields,
+});
+/** Asks the project to post what the agent said last in a mention's turn that ended. */
+const Replied = Schema.Struct({ ...Origin, _tag: Schema.Literal("reply") });
 export const operation = {
   role: "agents",
   path: [],
   operation: "turn",
   version: "1",
-  input: Schema.Union([HandOff, Control, Consume]),
+  input: Schema.Union([HandOff, Control, Consume, Mentioned, Replied]),
   answer: Schema.Boolean,
   events: {},
 } as const satisfies Program.Operation;
@@ -93,6 +108,10 @@ export const last = State.make("last", {
 const input = (description: string, ...actions: string[]) =>
   Reference.annotate({ description, actions });
 export const inputs = {
+  mention: Mention.annotate({
+    description: "Answer a post that names this agent.",
+    actions: ["turn"],
+  }),
   prompt: input("Start a paid turn.", "turn"),
   config: input("Change the model or effort."),
   answer: input("Answer a permission request."),
@@ -114,6 +133,7 @@ const send = (_tag: "answer" | "cancel") =>
     yield* control({ _tag, agent: args.agent, delivery, reference });
   });
 export const handlers = {
+  mention: (_: typeof Mention.Type) => Effect.void,
   prompt: request("prompt"),
   config: request("config"),
   answer: send("answer"),
