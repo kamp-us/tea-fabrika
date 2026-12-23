@@ -33,6 +33,7 @@ import { bufferContext, Event, Names, runsWith, StepBuffer } from "./step.ts";
 import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
 import { walk } from "./walk.ts";
+import { saysWaits, waitsFrom } from "./words.ts";
 
 interface Source {
   readonly name: Name;
@@ -80,10 +81,16 @@ const occurrence = (
 // `settled` is the release of a job that was taken over. That is no ending, since the job can go on in
 // its new place, but the inputs sent to it here get no later result.
 // `parked` is the `ended` of a held job, while no later life or stop has followed it.
+// `moved` says another place has the job now, and no life of it has started here since.
 function permanent(
   entries: readonly Entry[],
   id: Id,
-): { readonly exit?: Occurrence; readonly parked?: Position; readonly settled?: Position } {
+): {
+  readonly exit?: Occurrence;
+  readonly parked?: Position;
+  readonly settled?: Position;
+  readonly moved?: true;
+} {
   let active = false;
   let kept = false;
   let parked: Position | undefined;
@@ -131,7 +138,8 @@ function permanent(
     });
     if (reason) return { exit: occurrence(row, id, life, reason) };
   }
-  return parked ? { parked } : {};
+  if (parked) return { parked };
+  return last && !life ? { moved: true } : {};
 }
 
 // Let tea validate its own sequence, answer ids and saved transitions. Keep the Ledger
@@ -290,7 +298,7 @@ function capture(copy: Copy, name: Name, id: Id) {
     ),
   );
   if (!ready) return;
-  const { exit, parked, settled } = permanent(entries, id);
+  const { exit, parked, settled, moved } = permanent(entries, id);
   const key = "journal/" + start.journal;
   const all = copy(key);
   if (all[0]?.type !== "opened" || !all.every(framed)) return;
@@ -372,7 +380,7 @@ function capture(copy: Copy, name: Name, id: Id) {
       handoff: handoffs.size > 0 || returning.size > 0,
     });
   });
-  return { start, exit, parked, settled, read };
+  return { start, exit, parked, settled, moved, read };
 }
 
 const byId = <A>(items: readonly A[], id: (item: A) => string) => {
@@ -574,6 +582,13 @@ function project(
       readonly busy: ReadonlySet<string>;
       readonly handoff: boolean;
       readonly exited: boolean;
+      /**
+       * What the process waits for now, in its program's own words, or that they cannot be read. It is empty for a process with no work left
+       * here. Only a caller that asks for it runs the program's code, and only of a program that has such words. That code has one second,
+       * and what is not done by then cannot be read. Nothing here can stop a plain endless loop, or
+       * an output that waits and refuses interruption.
+       */
+      readonly waits: Effect.Effect<readonly string[] | "broken">;
     }
   >
 > {
@@ -607,7 +622,10 @@ function project(
       for (const [index, publication] of (value.events ?? []).entries()) {
         if ("event" in publication && !parts.committed) return false;
         const { event, metadata } =
-          "event" in publication ? publication : { event: publication, metadata: cmd.metadata };
+          "event" in publication
+            ? publication
+            : // A timer's step has no message of its own. It keeps who asked for the timer as `source`.
+              { event: publication, metadata: cmd.source ?? cmd.metadata };
         if (terminal || !valid(parts, event, value.refused !== undefined)) return false;
         terminal = !Event.guards.event(event);
         if (terminal && !value.finish) return false;
@@ -649,12 +667,12 @@ function project(
     if (told && !terminal && (before === undefined || told.position < before)) events.push(told);
     // Request history needs only saved events and turns. An output projection invokes user code.
     const { given: services } = source;
-    const outputs =
-      follow === "history"
-        ? {}
-        : yield* projection(parts, start, model?.states ?? {}).pipe(
-            services ? runsWith(services) : identity,
-          );
+    const shown = projection(parts, start, model?.states ?? {}).pipe(
+      services ? runsWith(services) : identity,
+    );
+    const outputs = follow === "history" ? {} : yield* shown;
+    const { declaration } = parts;
+    const here = !terminal && over === undefined && !snapshot.settled && !snapshot.moved;
     return Option.some({
       events,
       outputs,
@@ -664,6 +682,15 @@ function project(
       busy: result.value.busy,
       handoff: result.value.handoff,
       exited: !!exit,
+      waits:
+        here && declaration && saysWaits(declaration)
+          ? shown.pipe(
+              Effect.map((outputs) => waitsFrom(declaration, outputs)),
+              Effect.timeout("1 second"),
+              // The error could hold the program's data, so it stays here.
+              Effect.catchCause(() => Effect.succeed("broken" as const)),
+            )
+          : Effect.succeed([]),
     });
   });
 }

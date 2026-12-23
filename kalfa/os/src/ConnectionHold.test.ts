@@ -404,7 +404,7 @@ it.effect.prop(
       yield* f.until(
         "the source to be read again",
         Effect.map(passing(f, f.type(who, line)), (r) =>
-          r._tag === "accepted" || (r._tag === "refused" && r.fault.code === "ended")
+          r._tag === "accepted" || (r._tag === "refused" && r.fault.code === "finished")
             ? true
             : undefined,
         ),
@@ -422,7 +422,7 @@ it.effect.prop(
       if (end) {
         expect(yield* f.type(who, line)).toMatchObject({
           _tag: "refused",
-          fault: { code: "ended" },
+          fault: { code: "finished" },
         });
         expect(got(f, b)).toEqual([]);
         cases.hit("its last word");
@@ -507,8 +507,8 @@ it.effect.prop(
         yield* f.type("noor", "@a say --commit early");
         yield* f.events(a[0], 1);
       }
-      // What a step says on its own timer names no sender. https://github.com/kamp-us/tea-fabrika/issues/4470 will name one, and this law
-      // then needs another such word.
+      // An older build saved no asker beside a timer's step, so nobody can answer for what that step says.
+      f.timersOf(a[0], "nobody");
       yield* f.type("noor", "@a later");
       expect((yield* f.events(a[0], 1 + early)).at(-1)!.data).toEqual({ commit: "timed" });
       expect(yield* f.watched()).toBe("nothing");

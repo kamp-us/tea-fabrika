@@ -1,0 +1,29 @@
+from . use pickup, read_change_request, plan
+from ../tickets use assign_ticket
+
+args    --ticket --by
+inputs  answer planner.answer
+outputs ready { brief, plan }
+        open { commit }
+        delivering { commit }
+        stopped {}
+
+pickup --ticket $ticket as job
+assign_ticket as owner
+read_change_request as change
+plan --ticket $ticket --by $by as planner
+
+@job: held        -> @owner.if_empty
+@job: blocked     -> stopped!
+@owner: assigned  -> @change.read
+@owner: kept      -> @change.read
+@owner: failed    -> stopped!
+
+@change: absent   -> @planner.check
+@change: open     -> open!
+@change: queued   -> delivering!
+@change: merged   -> delivering!
+@change: closed   -> stopped!
+@planner: needs_plan -> @planner.prepare max 1 then -> stopped!
+@planner: ready   -> ready!
+@planner: stopped -> stopped!

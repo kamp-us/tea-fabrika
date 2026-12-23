@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// A small project's own command: one pack, and one host that needs a setting from the project's kalfa.toml.
+// A small project's own command: one pack, one host that needs a setting from the project's kalfa.toml, and one for `echo`. Nothing here
+// answers what `mail` asks.
 import { appendFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { Setting, SettingGroup } from "@kalfa/config";
 import {
+  config,
   packs,
   type ProjectCancel,
   type ProjectPlace,
@@ -17,6 +19,8 @@ import {
 } from "@kalfa/os/command";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { configOf } from "./config.ts";
+import * as echo from "./sample/echo.fab.ts";
 import * as worker from "./sample/worker.fab.ts";
 
 const group = SettingGroup.make(
@@ -33,6 +37,7 @@ const group = SettingGroup.make(
 );
 const programs: ProjectPrograms<ProjectPlace> = {
   packs,
+  ...(config && { config: configOf(config) }),
   hosts: [
     {
       admissions: [],
@@ -59,6 +64,27 @@ const programs: ProjectPrograms<ProjectPlace> = {
                 }),
             }),
           ),
+        ),
+    },
+    {
+      admissions: [],
+      install: (place) =>
+        Effect.succeed(
+          Context.make(echo.Echo, {
+            contract: echo.repeat,
+            // A law puts this file here, and `echo` gets no answer for as long as it is there.
+            call: (words) =>
+              Effect.sync(() =>
+                appendFileSync(join(place.settings, "asked"), words + "\n"),
+              ).pipe(
+                Effect.andThen(
+                  Effect.repeat(Effect.sleep("50 millis"), {
+                    while: () => existsSync(join(place.settings, "held")),
+                  }),
+                ),
+                Effect.as(words),
+              ),
+          }),
         ),
     },
   ],

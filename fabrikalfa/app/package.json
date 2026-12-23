@@ -18,7 +18,7 @@
     "./turns": "./src/AgentTurns.ts"
   },
   "scripts": {
-    "build:command": "node ../../kalfa/os/src/build-mini.ts dist/kalfa --entry src/command.ts --pack ../../.kalfa/packs/fabrika",
+    "build:command": "node ../../kalfa/os/src/build-mini.ts dist/kalfa --entry src/command.ts --config ../../.kalfa/etc/config.fab.ts --pack ../../.kalfa/packs/fabrika",
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
     "test": "node src/installed.test-support.ts && vitest run --exclude '**/*.visual.test.*'",
     "test:integration": "node src/installed.test-support.ts && vitest run --config vitest.integration.config.ts",
@@ -31,6 +31,7 @@
     "@kalfa/ci": "workspace:*",
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
+    "@kalfa/container": "workspace:*",
     "@kalfa/fabrika": "workspace:*",
     "@kalfa/git": "workspace:*",
     "@kalfa/github": "workspace:*",
@@ -41,13 +42,13 @@
     "@kalfa/program": "workspace:*",
     "@kalfa/secrets": "workspace:*",
     "@kalfa/telemetry": "workspace:*",
+    "@kampus/etc": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@kalfa/cli": "workspace:*",
-    "@kalfa/container": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",
     "@types/node": "catalog:",

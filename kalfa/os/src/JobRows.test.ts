@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { bare } from "./Given.test-support.ts";
@@ -1120,6 +1120,159 @@ it.effect.prop(
       expect(reply.after.jobs.map((job) => job.target)).toEqual([
         ...order.slice(64),
         ...order.slice(0, 64),
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: tell the lines without asking who may see the jobs they name.
+it.effect.prop(
+  "F3 the room's line for a connection names no job its reader may not see",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after", "next"]);
+      const line = "@after: progress -> @next.verify";
+      expect((yield* f.prompt.line(line))._tag).toBe("accepted");
+      const [name] = yield* Effect.repeat(
+        Effect.andThen(Effect.yieldNow, Stream.runCollect(f.ledger.streams("os/connections/"))),
+        { until: (names) => names.length > 0 },
+      );
+      expect(yield* read(f.ledger, name!)).toHaveLength(1);
+      const lines = (from?: JobQuery["after"]) =>
+        Effect.map(f.ask(f.hosts.installed, from), ({ rows }) =>
+          rows.filter(({ text }) => text.startsWith("connected ")).map(({ text }) => text),
+        );
+      expect(yield* lines()).toEqual(["connected " + line]);
+      yield* f.grant("vault", "reader", f.them, "Delete");
+      expect(yield* lines()).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** What the room itself says in one reply. */
+const said = ({ rows }: { readonly rows: JobReply["rows"] }) =>
+  rows.map(({ text }) => text).filter((text) => /^(?:dis)?connected /u.test(text));
+type Room = Effect.Success<ReturnType<typeof world>>;
+/** Type a line that the room's flow answers with one row of its connections. */
+const typed = Effect.fnUntraced(function* (
+  f: Room,
+  prompt: Room["prompt"],
+  line: string,
+  count: number,
+) {
+  expect(yield* prompt.line(line), line).toMatchObject({ _tag: "accepted" });
+  const rows = Effect.gen(function* () {
+    yield* Effect.yieldNow;
+    const [name] = yield* Stream.runCollect(f.ledger.streams("os/connections/"));
+    return name ? (yield* read(f.ledger, name)).length : 0;
+  });
+  yield* Effect.repeat(rows, { until: (all) => all === count });
+});
+
+// Plants: drop a line that could not be checked; tell the later lines and keep the place; keep the place at the start.
+it.effect.prop(
+  "F4 a line of the room that cannot be checked is told later, and nothing before it is told twice",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after", "next", "third"]);
+      const [one, two] = ["@after: progress -> @next.verify", "@after: progress -> @third.verify"];
+      const [first, second] = draw.order ? [one, two] : [two, one];
+      yield* typed(f, f.prompt, first!, 1);
+      yield* typed(f, f.prompt, second!, 2);
+      yield* typed(f, f.prompt, "disconnect " + first, 3);
+      const steps = yield* read(f.ledger, "os/steps");
+      const lost = steps[draw.order ? 2 : 1]!.id;
+      const blind = wrap(f.runner, (tx) => ({
+        ...tx,
+        get: (stream, key) =>
+          stream === "os/sends" && key === lost ? Option.none() : tx.get(stream, key),
+      }));
+      let after: JobQuery["after"];
+      const next = Effect.fnUntraced(function* (ledger?: Ledger["Service"]) {
+        const reply = yield* f.ask(f.hosts.installed, after, ledger);
+        after = reply.after;
+        return said(reply);
+      });
+      expect(yield* next(blind)).toEqual(["connected " + first]);
+      for (let i = 0; i < 2; i++) expect(yield* next(blind)).toEqual([]);
+      expect(yield* next()).toEqual(["connected " + second, "disconnected " + first]);
+      expect(yield* next()).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: read the room's jobs before its connections.
+it.effect.prop(
+  "F4 a connection to a job that starts while a reader reads is told once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after"]);
+      const line = "@after: progress -> @late.verify";
+      let seen = false;
+      let left = 1;
+      const racing = Ledger.of({
+        ...f.runner,
+        transaction: (step) =>
+          f.runner
+            .transaction((tx) =>
+              step({
+                ...tx,
+                read: (stream, after, options) => {
+                  seen ||= stream === "os/steps";
+                  return tx.read(stream, after, options);
+                },
+              }),
+            )
+            .pipe(
+              Effect.tap(() =>
+                Effect.gen(function* () {
+                  if (!seen || left-- !== 1) return;
+                  yield* f.prompt.line(f.line(draw.id + 5, "late"));
+                  yield* decisions(f.ledger, 2);
+                  yield* typed(f, f.prompt, line, 1);
+                }).pipe(Effect.orDie),
+              ),
+            ),
+      });
+      const told: string[] = [];
+      let after: JobQuery["after"];
+      for (const ledger of [racing, f.runner, f.runner]) {
+        const reply = yield* f.ask(f.hosts.installed, after, ledger);
+        after = reply.after;
+        told.push(...said(reply));
+      }
+      expect(left).toBeLessThan(1);
+      expect(told).toEqual(["connected " + line]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: hide the sender's own line; show it to whoever connected the line, or show them the line that connected it.
+it.effect.prop(
+  "F3 whoever typed a disconnect reads the room's line for it, also when it names jobs they may not see, and nobody else does",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after", "next"]);
+      const [one, two] = ["@after: progress -> @next.verify", "@after: done -> @next.finish"];
+      const [own, other] = draw.order ? [one!, two!] : [two!, one!];
+      const guest = yield* f.memory.connect([f.guest]);
+      const prompt = yield* guest.prompt();
+      yield* typed(f, f.prompt, own, 1);
+      yield* typed(f, prompt, other, 2);
+      yield* f.grant("vault", "reader", f.them, "Delete");
+      yield* typed(f, prompt, "disconnect " + own, 3);
+      yield* typed(f, f.prompt, "disconnect " + other, 4);
+      expect(said(yield* f.ask(f.hosts.installed))).toEqual(["disconnected " + own]);
+      yield* f.grant("vault", "reader");
+      expect(said(yield* f.ask(f.hosts.installed))).toEqual([
+        "connected " + own,
+        "connected " + other,
+        "disconnected " + own,
+        "disconnected " + other,
       ]);
     }).pipe(Effect.scoped),
   depth,

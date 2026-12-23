@@ -9,6 +9,7 @@ const cancelBuild = (build: string) => `kalfa project cancel build ${build}`;
 /** What each trouble looks like to a person, and what to do where they can do something. */
 const TROUBLES: Readonly<Record<Trouble, string>> = {
   missing: "The container tool did not start. Check that it is installed.",
+  service: "The container service is not running, and starting it has not worked yet.",
   image:
     "The image in ci.local.image is not on this computer, or it is another one. Build it as the README says.",
   foreign: "Something else on this computer has its container's name, so it was left alone.",

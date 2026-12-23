@@ -10,14 +10,16 @@ import {
 } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import * as changerequest from "@kalfa/fabrika/changerequest";
-import type { CommitId } from "@kalfa/git/CommitId";
+import * as Commit from "@kalfa/git/Commit";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import { Path, TreeId } from "@kalfa/git/Tree";
 import type { Sender } from "@kalfa/identity";
-import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
+import { EntryId, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -65,6 +67,93 @@ export const packWith = (others: readonly Parameters<typeof assemble>[1][number]
 export const pack = packWith();
 type Pack = Effect.Success<typeof pack>;
 
+/** One accepted edit, with the job and turn that may name it. */
+const Accepted = Schema.Struct({
+  job: Schema.String,
+  turn: Schema.String,
+  edit: EntryId,
+  parent: CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: TreeId })),
+});
+type Accepted = typeof Accepted.Type;
+/** The accepted edits as text, for a later process to start from. */
+export const Edits = Schema.fromJsonString(Schema.Array(Accepted));
+
+/**
+ * What a build and its check leave behind: commits in the repository, saved as the edit of one job and turn. Whoever sends the request may
+ * name it, since the laws of `Publications` say who may, and a member sends each request here.
+ */
+export const editsOf = (git: Repository["Service"], known: readonly Accepted[] = []) => {
+  const all = [...known];
+  const service = AcceptedEdits.of({
+    find: (_tx, { job, turn, commits }) =>
+      Result.succeed(
+        Option.fromUndefinedOr(
+          all.findLast(
+            (each) =>
+              each.job === job &&
+              each.turn === turn &&
+              commits.every((id) => each.commits.some(({ commit }) => commit === id)),
+          ),
+        ),
+      ),
+  });
+  /** Makes the drawn commits on `parent` and gives their ids. */
+  const make = Effect.fnUntraced(function* (parent: CommitId, commits: Drawn) {
+    const made: { readonly commit: CommitId; readonly tree: TreeId }[] = [];
+    for (const { message, edit } of commits) {
+      const on = made.at(-1)?.commit ?? parent;
+      const tree = yield* git.editTree(
+        on,
+        new Map(
+          Object.entries(edit).map(([path, text]) => [
+            Path.make(path),
+            text === "absent" ? text : Result.getOrThrow(Base64.decode(text)),
+          ]),
+        ),
+      );
+      const { id } = yield* git.writeCommit({ tree, parents: [on], author: builder, message });
+      made.push({ commit: id, tree });
+    }
+    return made;
+  }, Effect.orDie);
+  return {
+    service,
+    /** The accepted edits so far. */
+    all: (): readonly Accepted[] => all,
+    /** Commits that nobody accepted, by id. */
+    unaccepted: (parent: CommitId, commits: Drawn) =>
+      Effect.map(make(parent, commits), (made) => made.map(({ commit }) => commit)),
+    /** Makes the commits, saves them as this job's accepted edit, and gives the ids a request names. `from` is the parent it is saved with. */
+    accept: Effect.fnUntraced(function* (
+      { job, turn }: { readonly job: string; readonly turn: string },
+      parent: CommitId,
+      commits: Drawn,
+      from: CommitId = parent,
+    ) {
+      const [first, ...rest] = yield* make(parent, commits);
+      if (first)
+        all.push({
+          job,
+          turn,
+          edit: EntryId.make("edit" + all.length),
+          parent: from,
+          commits: [first, ...rest],
+        });
+      return first ? [first, ...rest].map(({ commit }) => commit) : [];
+    }),
+  };
+};
+const builder = new Commit.Signature({
+  name: "builder",
+  email: "builder@local.invalid",
+  at: { seconds: 1_700_000_000, offset: "+0000" },
+});
+type Drawn = readonly {
+  readonly message: string;
+  readonly edit: Readonly<Record<string, string>>;
+}[];
+
 /** What the host does around a call: a law makes it fail, or stops the process just after it. */
 interface Meets {
   readonly read: Effect.Effect<void, Errors.HostUnavailable>;
@@ -79,7 +168,9 @@ export const changeHost = Effect.fnUntraced(function* (
   git: Repository["Service"],
   db: Local.Database,
   meets: Meets,
+  known: readonly Accepted[] = [],
 ) {
+  const edits = editsOf(git, known);
   const local = yield* Layer.build(
     Local.layer({
       database: db,
@@ -113,6 +204,7 @@ export const changeHost = Effect.fnUntraced(function* (
         ),
       }),
     ),
+    Context.add(AcceptedEdits, edits.service),
   );
   /** Every change request of a branch, each with its patch sets, as the host itself holds them. */
   const changesOf = Effect.fnUntraced(function* (branch: string) {
@@ -144,7 +236,7 @@ export const changeHost = Effect.fnUntraced(function* (
     }
     return found;
   });
-  return { context, changesOf, historyOf };
+  return { context, changesOf, historyOf, edits };
 });
 
 /** One use of the publish tool as the program hands it over, with the host's own binding for its process. A law that asks for
@@ -188,7 +280,7 @@ export const prepare = Effect.fnUntraced(function* (
   installed: Pack,
   initial: boolean,
   poll: Duration.Duration,
-  hosts: Context.Context<BranchHosts | ChangeHosts>,
+  hosts: Context.Context<BranchHosts | ChangeHosts | AcceptedEdits>,
   given?: SetUp,
 ) {
   const { caller, alternate, device } = given
@@ -440,7 +532,7 @@ export const commits = commitsOf("tea", [["a"], ["a", "b"], ["c"]]).map((commit)
   ...commit,
   message: commit.message + "\n\nWhy it changed.\n",
 }));
-export const propose = (base: string) => ({
+export const propose = (base: string, ids: readonly string[]) => ({
   _tag: "propose",
-  data: { ...asker, base, title: "Tea", description: "", commits },
+  data: { ...asker, base, title: "Tea", description: "", commits: ids },
 });
