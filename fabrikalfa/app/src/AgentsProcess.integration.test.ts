@@ -190,7 +190,6 @@ it.live(
   90_000,
 );
 
-// The step hears nothing until its project opens again: nobody tells a saved answer twice yet.
 for (const [when, known] of [
   ["after it saved the cost", true],
   ["after the agent told its cost and before anything of that is saved", false],
@@ -198,7 +197,7 @@ for (const [when, known] of [
   it.live(
     "T2 the agents process is killed during a turn, " +
       when +
-      ": its next life stops the old agent, sends no second prompt and tells the project that the turn is stuck, and the step hears that once after its project opened again",
+      ": its next life stops the old agent, sends no second prompt and tells the project that the turn is stuck, and the step hears that once, also when its project opens again",
     () =>
       Effect.gen(function* () {
         const w = yield* world;
@@ -576,11 +575,15 @@ for (const busy of [false, true])
   );
 
 it.live(
-  "T14 with an old and big book and no project there, the agents process takes calls within five seconds",
+  "T14 with an old and big book, a turn that was cut and no project there, the agents process takes calls within five seconds",
   () =>
     Effect.gen(function* () {
       const w = yield* world;
-      yield* Effect.flatMap(w.open("agents"), ({ kill }) => kill);
+      const first = yield* w.open("agents");
+      const project = yield* w.open("project");
+      yield* w.prompted;
+      yield* first.kill;
+      yield* project.kill;
       yield* w.old(3000);
       const agents = yield* w.open("agents");
       expect(w.listens()).toBeLessThan(5000);
