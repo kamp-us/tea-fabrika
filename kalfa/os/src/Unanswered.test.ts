@@ -92,8 +92,8 @@ const world = Effect.fnUntraced(function* (draw: Parameters<typeof waitingLab>[0
       .pipe(Effect.ignore, Effect.scoped, Effect.forkScoped);
     yield* settle;
   });
-  const tab = Effect.fnUntraced(function* (s: Session, typing = true) {
-    const shown = yield* screen({ run: s.run as never }, s.shell, w.path, true, 24);
+  const tab = Effect.fnUntraced(function* (s: Session, typing = true, path = w.path) {
+    const shown = yield* screen({ run: s.run as never }, s.shell, path, true, 24);
     if (typing) {
       const asked = net.asked.length;
       yield* shown.send(type(w.use), enter);
@@ -433,17 +433,24 @@ it.effect.prop(
         w.gates.init = Effect.suspend(() => doors.shift() ?? Effect.void);
         const a = yield* w.tab(w.s);
         const b = yield* w.tab(w.s, false);
-        yield* a.send(type(line), enter, type(line), enter);
-        yield* until(
-          "sent both",
-          () => w.net.asked.filter((op) => op._tag === "commit").length === 2,
-        );
-        yield* pass(2000);
+        const elsewhere = yield* w.tab(w.s, false, "/public/kit");
         const both = [answer + " · " + line, answer + " · " + line];
+        const sent = () => w.net.asked.filter((op) => op._tag === "commit").length;
+        yield* a.send(type(line), enter);
+        yield* until("sent one", () => sent() === 1);
+        yield* pass(2000);
+        expect(states(a)).toEqual([both[0]]);
+        // The same line again takes nothing away from the first.
+        yield* a.send(type(line), enter);
+        yield* until("sent both", () => sent() === 2);
+        yield* settle;
+        expect(states(a)).toEqual([both[0]]);
+        yield* pass(2000);
         expect(states(a)).toEqual(both);
         // A prompt with nothing of its own open looks as often as it does for a launch that waits.
         yield* pass(10_000);
         for (const prompt of [a, b]) expect(states(prompt)).toEqual(both);
+        expect(states(elsewhere)).toEqual([]);
         // A further line takes nothing away from the ones before it.
         yield* a.send(type("# another"), enter);
         yield* settle;
@@ -607,15 +614,17 @@ it.effect.prop(
         oneOf(shown.output, w.launch);
         const later = yield* w.tab(w.s, false);
         for (let look = 0; look < 5; look++) yield* pass(10_000);
-        for (const prompt of [shown, later]) expect(states(prompt)).toEqual([]);
+        expect(states(shown)).toEqual([]);
+        // It is over on this computer, so a prompt opened later never shows it.
+        expect(later.output.flatMap(statesIn)).toEqual([]);
       }),
     ),
   slow,
 );
 
-// Plants: wait for a row that a job with nothing to tell never has; say `started` for a start that was quick.
+// Plants: wait for a row that a job with nothing to tell never has; say `started` before the delay.
 it.effect.prop(
-  "U11 property: a job that starts and has nothing to tell ends the state with one private line, and only when the state shows",
+  "U11 property: a job that starts and has nothing to tell ends the state with one private line, and a quick one says it in place of the state",
   draws,
   (draw) =>
     alone(
@@ -628,7 +637,10 @@ it.effect.prop(
         yield* pass(3000);
         expect(states(shown)).toEqual([answer + " · " + w.launch]);
         yield* door.open;
-        const said = () => shown.log.filter((line) => /to you +·  t7 started\s*$/u.test(line));
+        const said = (name = "t7") =>
+          shown.log.filter((line) =>
+            new RegExp("to you +·  " + name + " started\\s*$", "u").test(line),
+          );
         yield* inTime("told", () => said().length > 0);
         for (let look = 0; look < 5; look++) yield* pass(10_000);
         expect(said()).toHaveLength(1);
@@ -636,6 +648,16 @@ it.effect.prop(
         // Its first work is still told, as it always was.
         expect(yield* w.s.exec("@t7 pause")).toMatchObject({ _tag: "accepted" });
         yield* inTime("ran", () => running(shown.output) > 0);
+        const from = shown.output.length;
+        yield* shown.send(type(`ci --ticket ${draw.id + 1} as t8`), enter);
+        yield* settle;
+        yield* pass(999);
+        expect(said("t8")).toEqual([]);
+        yield* pass(1);
+        expect(said("t8")).toHaveLength(1);
+        yield* pass(10_000);
+        expect(said("t8")).toHaveLength(1);
+        expect(shown.output.slice(from).flatMap(statesIn)).toEqual([]);
       }),
     ),
   slow,
@@ -652,6 +674,7 @@ it.effect.prop(
         const door = yield* gate;
         w.gates.init = door.wait;
         const shown = yield* w.tab(w.s);
+        const { pin } = yield* (yield* w.s.prompt()).display;
         w.net.after = (op) => (op._tag === "commit" ? w.cut : Effect.void);
         yield* shown.send(type(w.launch), enter);
         yield* until("cut", () => w.net.down);
@@ -660,6 +683,14 @@ it.effect.prop(
         yield* shown.send(key("d", "d", true));
         yield* settle;
         yield* w.s.close;
+        // The person's own agent on this computer keeps its own list.
+        const helper = yield* w.open(true);
+        yield* w.connect(helper);
+        const prompt = Process.Id.make(crypto.randomUUID());
+        expect(yield* helper.remote.requests.lines(w.path, pin, prompt)).toEqual([]);
+        yield* w.cut;
+        yield* settle;
+        yield* helper.close;
         const again = yield* w.open();
         yield* w.connect(again);
         const next = yield* w.tab(again, false);
