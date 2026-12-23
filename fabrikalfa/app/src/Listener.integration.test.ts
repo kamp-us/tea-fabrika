@@ -1430,11 +1430,12 @@ it.effect.prop(
 );
 
 /** Sends one message of this kind to the listener, and gives it once it is there, with the id that names a watch. */
-const arriving = Effect.fnUntraced(function* <E, R>(
+const arriving = Effect.fnUntraced(function* <R>(
   app: App,
   listener: Started,
   tag: "watch" | "cancel",
-  send: Effect.Effect<unknown, E, R>,
+  // (the askers send in several ways, each with failures of its own)
+  send: Effect.Effect<unknown, unknown, R>,
 ) {
   const of = Effect.map(app.mail(listener), (all) =>
     all.filter(({ message }) => message._tag === tag),
