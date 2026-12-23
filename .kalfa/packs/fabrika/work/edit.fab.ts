@@ -76,7 +76,7 @@ const brief = Schema.Struct({
  * full ids, as git prints them. Their form is not written here: a script could not join this to a program with a copy of that check.
  */
 export const Edit = Schema.Struct({
-  /** The outermost job. */
+  /** The job that holds the ticket. */
   job: Words,
   /** The reference of the paid turn. */
   turn: Words,

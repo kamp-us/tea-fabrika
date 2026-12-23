@@ -133,7 +133,7 @@ interface Options<E> {
 const list = (words: readonly string[]) => words.map((word) => "`" + word + "`").join(" or ");
 /**
  * What a builder must leave, as one value: the turn's text is printed from it, and the same value judges the commits. `tests` are patterns of
- * test files. With none, the first commit may change any file.
+ * test files. With none, the first commit may change any file. While there are some, a ticket about words alone cannot pass.
  */
 export const rulesOf = (asks: { readonly commits: number; readonly tests: readonly string[] }) => ({
   text: [
