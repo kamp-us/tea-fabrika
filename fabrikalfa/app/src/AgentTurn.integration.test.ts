@@ -1243,7 +1243,7 @@ const UNSENT = {
   "its harness failed": { refuses: -32_603, lost: false },
   "the project said no and then its connection was lost": { refuses: undefined, lost: true },
 } as const;
-// Plants: count only the turns that ran in the name of a fresh session; and count every `asked` row, which C6 and F1 catch.
+// Plant: count only the turns that ran in the name of a fresh session.
 for (const [what, { refuses, lost }] of Object.entries(UNSENT))
   for (const [when, cut, crashes] of [
     ["", false, false],
