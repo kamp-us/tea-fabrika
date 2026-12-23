@@ -115,6 +115,7 @@ export interface Runner<P extends Programs> extends Omit<
   | "sendFrom"
   | "scripts"
   | "bind"
+  | "wake"
   | "admit"
   | "prepare"
   | "observer"
@@ -322,6 +323,12 @@ export interface PublishingHost extends RootedHost {
    * deliver that answer.
    */
   readonly publish: ReturnType<typeof publisher>;
+  /**
+   * Tells the process that got a saved request that there is news, in the name of the people behind it. The process gets `@wake`, which
+   * holds nothing, and asks its host. Call it again for as long as there is news: one wake is under way at a time for each request, and one
+   * that was refused or failed leaves its place to the next. It fails as `bind` does.
+   */
+  readonly wake: ReturnType<typeof commands>["wake"];
 }
 /** The same host, which can also follow a change into the queue of its host. */
 export interface QueueingHost extends PublishingHost {
@@ -580,6 +587,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     scripts,
     bind,
+    wake,
   } = commands(
     runner,
     limited,
@@ -614,6 +622,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     root,
     ledger,
     bind,
+    wake,
     publish: publisher(runner, computer),
     queue: queuer(runner, computer, limited.messageBytes),
     turns: payments(
