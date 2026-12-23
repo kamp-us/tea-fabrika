@@ -764,9 +764,9 @@ const plainly = (reads: Read[]) =>
       return true;
     }),
   );
-// Plants: run the check of a saved event, of a message, of a down message or of an event's words without a fiber of its own.
+// Plants: run the check of a saved event, of a message, of a down message, of an event's words or of an output's waits without a fiber of its own.
 it.effect.prop(
-  "C7 property: a plain check that a host runs has nothing of that host around it: of a saved event, a message, a down message and an event's words",
+  "C7 property: a plain check that a host runs has nothing of that host around it: of a saved event, a message, a down message, an event's words and an output's waits",
   { reader: held },
   ({ reader }) =>
     Effect.gen(function* () {
@@ -807,12 +807,15 @@ it.effect.prop(
       const declaration = Program.make("words", {
         args: {},
         inputs: { say: Schema.Struct({ word: Plain }).annotate({ actions: [] }) },
-        outputs: {},
+        outputs: { now: Program.sayWait(Plain, (text) => [text]) },
         events: { said },
         startup: { actions: [] },
         needs: [],
       });
-      const implementation = Program.implement(declaration, { inputs: { say: () => Effect.void } });
+      const implementation = Program.implement(declaration, {
+        inputs: { say: () => Effect.void },
+        outputs: () => Effect.succeed({ now: "a push" }),
+      });
       const words = Result.getOrThrow(Program.bind({ declaration, implementation }));
       yield* Effect.sync(() => {
         expect(
@@ -826,6 +829,8 @@ it.effect.prop(
           text: "hello",
         });
         alone("the words of an event");
+        expect(Program.waitsFrom(declaration, { now: "a push" })).toEqual(["a push"]);
+        alone("the waits of an output");
       }).pipe(around);
     }).pipe(Effect.scoped),
   depth,

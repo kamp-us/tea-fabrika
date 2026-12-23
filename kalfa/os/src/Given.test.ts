@@ -27,7 +27,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { KnownPrograms, shortestInterval } from "./Bindings.ts";
+import { KnownPrograms, savedAge, shortestInterval } from "./Bindings.ts";
 import { connectionsOf } from "./Connections.ts";
 import { answer, on, wire } from "./Defaults.test-support.ts";
 import { contextOf } from "./Given.ts";
@@ -1004,6 +1004,13 @@ it.effect.prop(
       ).toEqual(Duration.seconds(5)),
     ).pipe(around("asker"));
     alone("a saved interval");
+    const asks = { age: { _tag: "argument", name: "every" } } as unknown;
+    yield* Effect.sync(() =>
+      expect(
+        savedAge(asks as Program.Operation, declaration as Program.Declaration, { every: wire(5) }),
+      ).toEqual(Result.succeed(Duration.seconds(5))),
+    ).pipe(around("asker"));
+    alone("a saved age");
     // The job's runner reads the answer and saves it between these two.
     let between: typeof reads = [];
     const atDefault = (phase: "before" | "after") =>
