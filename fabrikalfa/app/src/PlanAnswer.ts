@@ -31,7 +31,7 @@ const ENDS = /^([\s>]*)(`{3,}|~{3,})$/u;
  * A block starts at any indent, since a list indents it, and in any depth of lists and quotes. It ends only at a fence of its own, in as many
  * quotes as it started in. One that ends because its list or quote does, without a fence, goes on to the end of the text.
  */
-function linesOf(text: string): Line[] {
+export function linesOf(text: string): Line[] {
   const lines: Line[] = [];
   const quotes = (marks: string) => marks.split(">").length;
   let at = 0;
@@ -154,7 +154,7 @@ function readQuestion(text: string, [, ...lines]: readonly Line[], end: number, 
   return question && names.size === choices.length ? { question, choices } : undefined;
 }
 
-const bytes = (text: string) => new TextEncoder().encode(text).length;
+export const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** A plan, or a question with a plan for each pick. `text` is what is published: it starts at `# Plan` and nothing is cut out of it. */
 type Answer =
