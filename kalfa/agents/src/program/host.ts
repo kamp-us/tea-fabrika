@@ -660,15 +660,19 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
   // This server belongs to exactly one worker. A tool call never names a
   // file or a recipient. Each prompt supplies its own short-lived reference.
   const tools = Effect.fnUntraced(function* (
-    { start }: Binding,
+    b: Binding,
     { declaration, caller }: ReturnType<typeof host.open>,
     live: Live,
   ) {
+    const { start } = b;
     const server = yield* ProgramMcp.server(declaration, {
       ...caller,
-      // A stopped job's harness can outlive the job for a moment. Its tools do not.
+      // A stopped job's harness can outlive the job for a moment. Its tools do not. One session runs turns for more than one
+      // person, so a call is asked about under the turn that runs now, and after it under that same turn.
       check: (sender, action) =>
-        retired.has(start) ? Effect.succeed(false) : caller.check(sender, action),
+        retired.has(start)
+          ? Effect.succeed(false)
+          : host.open(live.run?.binding ?? b).caller.check(sender, action),
     });
     const transport = (endpoint: ProgramMcp.Server) =>
       host.transport(endpoint).pipe(Scope.provide(live.scope));
