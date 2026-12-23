@@ -291,3 +291,97 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const how of ["it is busy with its next word", "the host lost its program"] as const)
+  it.effect.prop(
+    `L24 a source that cannot be read between the question and the look loses no word, stops no other line and is not asked about without end (${how})`,
+    {
+      ...draws,
+      watchers: Arbitrary.schema(Schema.Literals([1, 2])),
+      /** For each time the source goes away, whether the other line hears a word meanwhile. That word saves the room's state. */
+      first: Arbitrary.array(Arbitrary.schema(Schema.Boolean), { maxLength: 2 }),
+    },
+    ({ watchers, first, ...draw }) =>
+      Effect.gen(function* () {
+        const busy = how === "it is busy with its next word";
+        const f = yield* world(draw, undefined, watchers);
+        const a = [yield* f.step(busy ? "box" : "relay", "a"), "a"] as const;
+        const b = yield* named(f, "b");
+        const other = yield* named(f, "other");
+        const c = yield* named(f, "c");
+        const lines = [
+          busy ? "@a: said -> @b.check" : "@a: told -> @b.note { why: commit }",
+          "@other: said -> @c.check",
+        ];
+        for (const line of draw.order ? lines : lines.toReversed()) yield* f.wire("ada", line);
+        yield* f.rest(2);
+        const words: string[] = [];
+        const others: string[] = [];
+        const say = Effect.fnUntraced(function* (from: Named, verb: string, said: string[]) {
+          said.push(`${from[1]}${said.length}`);
+          yield* f.type("noor", `@${from[1]} ${verb} --commit ${said.at(-1)}`);
+          yield* f.events(from[0], said.length);
+        });
+        const refused = Effect.map(read(f.ledger, "os/refusals"), (all) => all.length);
+        const journal = `journal/${a[0].name}#${a[0].id}`;
+        let back: Effect.Effect<unknown> = Effect.void;
+        // When nothing else saves the room's state, only a new question can bring the word. That is always so the last time a busy source is
+        // away. A host that closes on a held flow waits five real seconds, so it loses its program once.
+        const times = busy ? [...first, false] : [first.includes(true)];
+        for (const meanwhile of times) {
+          const turn = yield* f.pause(turns);
+          // A busy source is back only now, so the same word is asked about again and is cut off again.
+          yield* back;
+          if (!busy || !words.length) yield* say(a, busy ? "say" : "go", words);
+          yield* f.rest(1);
+          yield* turn.reached;
+          const { news } = yield* f.peek();
+          expect(news).toBeDefined();
+          if (busy) {
+            let nth = 0;
+            const held = yield* f.pause(
+              (stream, type) => stream === journal && type === "applied" && ++nth === 2,
+            );
+            yield* say(a, "say", words);
+            yield* held.reached;
+            yield* turn.release;
+            back = held.release;
+          } else yield* f.without("relay");
+          yield* f.rest(3);
+          expect((yield* f.peek()).said).toBe("blocked");
+          // While the source stays away nobody asks, however long it takes.
+          const still = yield* sizes(f.ledger);
+          yield* f.rest(20);
+          expect(yield* sizes(f.ledger)).toEqual(still);
+          if (meanwhile) {
+            yield* say(other, "say", others);
+            yield* f.rest(2);
+            yield* wait(f, "the other line's word", () => got(f, c).length === others.length);
+          }
+          if (busy) continue;
+          yield* f.without();
+          yield* f.rest(3);
+          yield* wait(f, "the word once its source is back", () =>
+            got(f, b).includes(words.at(-1)!),
+          );
+        }
+        yield* back;
+        yield* f.rest(5);
+        yield* wait(f, "every word of the source", () => got(f, b).length >= words.length);
+        yield* say(other, "say", others);
+        yield* f.rest(2);
+        yield* wait(f, "the other line's last word", () => got(f, c).length >= others.length);
+        expect(yield* f.watched()).toBe("nothing");
+        const done = yield* sizes(f.ledger);
+        yield* f.rest(20);
+        expect(yield* sizes(f.ledger)).toEqual(done);
+        expect(got(f, b)).toEqual(words);
+        expect(got(f, c)).toEqual(others);
+        // Each word is one question, and each time the source went away is at most one more.
+        expect(yield* refused).toBeLessThanOrEqual(times.length);
+        expect((yield* f.asked).length).toBeLessThanOrEqual(
+          words.length + others.length + times.length,
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );
