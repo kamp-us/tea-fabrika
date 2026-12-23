@@ -52,7 +52,8 @@ const isRefusal = Schema.is(TreeRefused);
  * Answers the room of one agent that is in the project, and makes what is missing of
  * `/users/<person>/agents/<agent>` in one transaction. The person and both names come from the membership history, where
  * that person's own key signed for the agent: the caller only says which agent. The room keeps its id, also for a later
- * agent of the same name. Its person owns it and is the only one who may use it, until they let others in.
+ * agent of the same name. Its person owns it, and only they and the agent it is made for may use it, until they let others in.
+ * A later agent of the name gets no right there yet: once a room has its owner, the project may give none.
  * A person who gave up their own right to run there gets no agent there either.
  * An agent that is not here and a place that holds anything else get the same refusal, and then nothing is saved.
  */
@@ -81,7 +82,12 @@ export const agentRooms = (
           const state = yield* fold(tx, project);
           const write = save(tx);
           // What is there is checked before anything below it is made, so a refusal never follows a save.
-          const child = (parent: string, name: string, access: "own" | "inherited") =>
+          const child = (
+            parent: string,
+            name: string,
+            access: "own" | "inherited",
+            grants: readonly (readonly [relation: string, subject: string])[] = [],
+          ) =>
             Result.gen(function* () {
               const old = yield* held(state, person, parent, name, access);
               if (old) return old;
@@ -96,19 +102,30 @@ export const agentRooms = (
               write(stream, { type: "changed", body });
               if (access === "inherited") return room;
               // The owner comes last: after it only the person changes who may use the room.
-              for (const relation of ["reader", "writer", "user", "owner"])
+              for (const [relation, subject] of [
+                ["reader", person],
+                ["writer", person],
+                ["user", person],
+                ...grants,
+                ["owner", person],
+              ] as const)
                 write(Permissions.STREAM, {
                   type: relation === "owner" ? "First" : "Write",
-                  body: { object: "room:" + room, relation, subject: person },
+                  body: { object: "room:" + room, relation, subject },
                 });
               return room;
             });
           const home = yield* child("users", agent.human, "own");
           const agents = yield* child(home, "agents", "inherited");
           const kept = yield* held(state, person, agents, agent.name, "own");
-          return kept
-            ? yield* runnable(state, person, kept)
-            : yield* child(agents, agent.name, "own");
+          if (kept) return yield* runnable(state, person, kept);
+          // Each of these counts only while the agent's person has the same right.
+          const self = "agent:" + encodeURIComponent(id);
+          return yield* child(agents, agent.name, "own", [
+            ["agentReader", self],
+            ["agentWriter", self],
+            ["agentUser", self],
+          ]);
         }),
       )
       .pipe(Effect.mapError(unavailable));
