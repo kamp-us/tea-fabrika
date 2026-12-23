@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as Agent from "@kalfa/agents/program";
-import { AgentId, AgentName, Membership } from "@kalfa/identity";
+import { AgentId, AgentName, Change, HumanId, Membership, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { type Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Door } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
@@ -93,25 +93,36 @@ it.live.each([
                 }),
               ),
           );
-          const summoned = yield* Agent.make({ signer: device, error: Schema.Never, program })
-            .summon(
-              {
-                name: AgentName.make("scout"),
-                project,
-                harness: "first",
-                model: none,
-                effort: none,
-              },
-              agent,
-            )
-            .pipe(
-              Effect.provideContext(services),
-              Effect.provideService(Ledger, at.agentLedger),
-              Effect.provideService(Process, registry),
-              Effect.provideService(Membership, members),
-              Effect.provideService(Agent.Turns, turns),
-            );
-          return { own: own.id, name: summoned.name, id: summoned.id };
+          // An agent from before each one was the project's own: no parent and no room.
+          const name = Process.Name.make("member/scout");
+          const human = HumanId.make("member");
+          yield* members.submit(
+            yield* Signed.make(
+              Change.Joined.make({ project, agent: { id: agent, name: AgentName.make("scout") } }),
+              device,
+            ),
+          );
+          const summoned = started(
+            yield* registry
+              .startChild(
+                {
+                  name,
+                  program,
+                  args: {
+                    name: AgentName.make("scout"),
+                    project,
+                    harness: "first",
+                    model: none,
+                    effort: none,
+                    human,
+                    agent,
+                  },
+                },
+                { id: "agents.summon:" + agent, retryOnPending: true },
+              )
+              .pipe(Effect.provideContext(services), Effect.provideService(Agent.Turns, turns)),
+          );
+          return { own: own.id, name, id: summoned.id };
         }),
       );
       const rows = (ledger: Ledger["Service"]) => read(ledger, ProcessLedger.streamOf(saved.name));

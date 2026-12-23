@@ -38,6 +38,10 @@ it.effect.prop(
         origin,
         [f.guest],
         memoryContent(),
+        {},
+        undefined,
+        undefined,
+        draw.order ? 1 : 2,
       );
       const pin = yield* run(client.open("/public"));
       const all = { _tag: "history", read: pin, after: zero } as const;
@@ -261,7 +265,7 @@ it.effect.prop(
       }));
       const host = yield* projectHost(
         project,
-        { project: f.project, place: f.computer },
+        { project: f.project, place: f.computer, pageRows: 1 },
         f.root,
         f.programs,
       );

@@ -47,6 +47,8 @@ export class Watch extends Context.Service<
 >()("test/Watch") {}
 const other = { ...contract, role: "other" };
 class Other extends Context.Service<Other, Program.Provider<typeof other>>()("test/Other") {}
+const aged = { ...contract, age: { _tag: "argument", name: "every" } } as const;
+class Aged extends Context.Service<Aged, Program.Provider<typeof aged>>()("test/Aged") {}
 /** What `/etc/config` answers a script that leaves its age out, in `default`. */
 const maxAge = {
   operation: "maxAge",
@@ -134,6 +136,10 @@ export const lab = Effect.fnUntraced(function* (
       "min-watch-interval": Schema.Duration,
       "catch-up-every": Schema.Duration,
     },
+    // In `default` a step needs what it serves.
+    ...(mode === "default" && {
+      provides: [{ ...contract, minimum: { argument: "min-watch-interval" } }],
+    }),
   });
   const implementation = Program.implement(declaration, {
     init: ({ args }) =>
@@ -197,6 +203,12 @@ export const lab = Effect.fnUntraced(function* (
     args: { age: Schema.Duration },
     startup: { actions: [] },
   });
+  const follower = Program.make("watcher", {
+    ...common,
+    args: { every: Schema.Duration },
+    startup: { actions: [] },
+    needs: [{ service: Aged, contract: aged }],
+  });
   const programs = defaults
     ? [
         script(
@@ -207,6 +219,14 @@ export const lab = Effect.fnUntraced(function* (
           declaration: build,
           implementation: Program.implement(build, {
             init: ({ args }) => Effect.sync(() => void calls.push(["build", args.age])),
+            inputs: { crash: () => Effect.void },
+          }),
+        }),
+        script("follow", "from . use watcher\nargs --age\nwatcher --every $age as w"),
+        native("watcher", {
+          declaration: follower,
+          implementation: Program.implement(follower, {
+            init: ({ args }) => Effect.sync(() => void calls.push(["watcher", args.every])),
             inputs: { crash: () => Effect.void },
           }),
         }),
@@ -320,7 +340,8 @@ export const lab = Effect.fnUntraced(function* (
         ),
       ).pipe(Effect.provideService(Tree, tree));
     const plan = yield* prepare(defaults ? "land" : mode === "relay" ? "relay" : "sync_tickets");
-    const outer = mode === "script" ? yield* prepare("outer") : undefined;
+    const outer =
+      mode === "script" ? yield* prepare("outer") : defaults ? yield* prepare("follow") : undefined;
     return { plan, tree, outer };
   });
   const local = {
@@ -356,7 +377,7 @@ export const lab = Effect.fnUntraced(function* (
       ? {
           script: ({ path }) =>
             Effect.succeed(
-              path === "/packs/fabrika/outer" && scriptSetup.outer
+              ["/packs/fabrika/outer", "/packs/fabrika/follow"].includes(path) && scriptSetup.outer
                 ? scriptSetup.outer
                 : scriptSetup.plan,
             ),
@@ -391,6 +412,7 @@ export const lab = Effect.fnUntraced(function* (
     contracts: new Map([
       [Watch.key, contract],
       [Other.key, other],
+      [Aged.key, aged],
     ]),
     other: new Map([[flow, undefined]]),
     replacements: builds,

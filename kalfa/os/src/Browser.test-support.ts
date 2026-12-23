@@ -7,12 +7,15 @@
 // certificate errors may ever be added, Playwright's `ignoreHTTPSErrors` included: it hides the same fault.
 import type { RequestListener } from "node:http";
 import { createServer } from "node:https";
+import { createServer as createPlain } from "node:net";
 
 import { NodeServices } from "@effect/platform-node";
 import { Duration, Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type BrowserContext, chromium, type Page } from "playwright";
 import { generate } from "selfsigned";
+
+import { makeAuthority } from "./Authority.ts";
 
 /** Why these laws are skipped away from Linux, for the reader of the run. */
 export const skipped =
@@ -27,51 +30,78 @@ const attempt = <A>(step: string, run: () => Promise<A>) =>
 
 const days = (count: number) => new Date(Date.now() + Duration.toMillis(Duration.days(count)));
 
-/** An authority and its certificate for these names, with the fields `ProjectTLS.ts` gives its own. */
-export const certificates = (hostname: string, ...others: readonly string[]) =>
-  attempt("make the certificates", async () => {
-    const root = await generate([{ name: "commonName", value: "browser-law" }], {
-      keyType: "ec",
-      algorithm: "sha256",
-      notAfterDate: days(30),
-      extensions: [
-        { name: "basicConstraints", cA: true, critical: true, pathLenConstraint: 0 },
-        { name: "keyUsage", keyCertSign: true, cRLSign: true, critical: true },
-      ],
-    });
-    const leaf = await generate([{ name: "commonName", value: hostname }], {
-      keyType: "ec",
-      algorithm: "sha256",
-      ca: { key: root.private, cert: root.cert },
-      notAfterDate: days(7),
-      extensions: [
-        { name: "basicConstraints", cA: false, critical: true },
-        { name: "keyUsage", digitalSignature: true },
-        { name: "extKeyUsage", serverAuth: true },
-        {
-          name: "subjectAltName",
-          altNames: [hostname, ...others].map((value) => ({ type: 2, value })),
-        },
-      ],
-    });
-    return { ca: root.cert, key: leaf.private, cert: leaf.cert };
+/** A certificate for one server, signed by this authority. `ip` and `nameless` are what a limit must refuse. */
+export const signed = (
+  ca: { readonly key: string; readonly cert: string },
+  names: { readonly dns?: readonly string[]; readonly ip?: string; readonly subject?: string },
+) =>
+  attempt("sign a certificate", async () => {
+    const altNames = [
+      ...(names.dns ?? []).map((value) => ({ type: 2 as const, value })),
+      ...(names.ip ? [{ type: 7 as const, ip: names.ip }] : []),
+    ];
+    const leaf = await generate(
+      [{ name: "commonName", value: names.subject ?? "Kalfa test page" }],
+      {
+        keyType: "ec",
+        algorithm: "sha256",
+        ca,
+        notAfterDate: days(7),
+        extensions: [
+          { name: "basicConstraints", cA: false, critical: true },
+          { name: "keyUsage", digitalSignature: true },
+          { name: "extKeyUsage", serverAuth: true },
+          ...(altNames.length ? [{ name: "subjectAltName" as const, altNames }] : []),
+        ],
+      },
+    );
+    return { key: leaf.private, cert: leaf.cert };
   });
 
-/** One https server on a free port. */
+/** An authority as the product makes it, limited to this name, and its certificate for the name and those under it. */
+export const certificates = Effect.fnUntraced(function* (
+  hostname: string,
+  ...under: readonly string[]
+) {
+  const authority = yield* attempt("make the authority", () =>
+    makeAuthority({ project: "browser-law", hostname, expires: days(30).getTime() }),
+  );
+  const leaf = yield* signed(authority, { dns: [hostname, ...under], subject: hostname });
+  return { ca: authority.cert, authority, ...leaf };
+});
+
+/** A port that nothing uses now. */
+export const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createPlain().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close();
+      if (!address || typeof address === "string") reject(new Error("no port"));
+      else resolve(address.port);
+    });
+  });
+
+/** One https server on a free port. It fails where this machine has no such address. */
 export const serve = (
   tls: { readonly key: string; readonly cert: string },
   listener?: RequestListener,
+  bind = "127.0.0.1",
 ) =>
   Effect.acquireRelease(
-    Effect.callback<{ readonly port: number; readonly server: ReturnType<typeof createServer> }>(
-      (resume) => {
-        const server = createServer(tls, listener);
-        server.listen(0, "127.0.0.1", () => {
-          const address = server.address();
-          if (!address || typeof address === "string") throw new Error("no port");
-          resume(Effect.succeed({ port: address.port, server }));
-        });
-      },
+    attempt(
+      "listen on " + bind,
+      () =>
+        new Promise<{ readonly port: number; readonly server: ReturnType<typeof createServer> }>(
+          (resolve, reject) => {
+            const server = createServer(tls, listener);
+            server.once("error", reject);
+            server.listen(0, bind, () => {
+              const address = server.address();
+              if (!address || typeof address === "string") reject(new Error("no port"));
+              else resolve({ port: address.port, server });
+            });
+          },
+        ),
     ),
     ({ server }) =>
       Effect.sync(() => {

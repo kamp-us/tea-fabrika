@@ -1,11 +1,11 @@
-import { type Project, ProjectId, type Sender } from "@kalfa/identity";
+import { type HumanId, type Project, ProjectId, type Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Access, browse, Detail, Entry, RoomDoor, RoomId, TreeRefused } from "@kalfa/kernel";
 import { type Ledger, Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Array, Effect, Equal, Result, Schema } from "effect";
 
-import { current, door, present, Reader, readersOf } from "./Access.ts";
+import { current, door, hostOf, isHere, present, Reader, readersOf } from "./Access.ts";
 import { changes, layout, rows, strict, take, unavailable } from "./TreeLedger.ts";
 
 export const Read = Schema.Struct({
@@ -43,6 +43,8 @@ export function access(
     const state = layout();
     let now: Project | undefined;
     let joined: Position | undefined;
+    // Since when each person has been here without a break. Their folder is closed to everybody while they are not.
+    const stays = new Map<HumanId, Position>();
     for (const row of all) {
       if (row.position <= at) return yield* Result.fail(unavailable());
       at = row.position;
@@ -50,6 +52,9 @@ export function access(
         now = yield* take(now, row);
         // Stable members can change devices without interrupting a read.
         joined = present(now, readers) ? (joined ?? row.position) : undefined;
+        for (const { id } of now.humans)
+          if (!isHere(now, id)) stays.delete(id);
+          else if (!stays.has(id)) stays.set(id, row.position);
       } else {
         if (!now) return yield* Result.fail(unavailable());
         yield* state.advance(row, now.id);
@@ -62,9 +67,10 @@ export function access(
       project: live,
       view: state.view,
       grants: state.grants,
-      gate: door(state.view, state.grants, readers),
+      gate: door(state.view, state.grants, readers, live),
       data,
       joined,
+      stays,
     };
   });
 }
@@ -74,7 +80,8 @@ export function proof(
     view,
     data,
     joined,
-  }: Pick<Result.Result.Success<ReturnType<typeof access>>, "view" | "data" | "joined">,
+    stays,
+  }: Pick<Result.Result.Success<ReturnType<typeof access>>, "view" | "data" | "joined" | "stays">,
   room: string,
   project: ProjectId,
   computer: typeof Process.Place.Type,
@@ -92,14 +99,16 @@ export function proof(
       if (!path.every((id) => Result.isSuccess(ask.check(id, "read")))) since = undefined;
       else since ??= row.position;
     }
-    if (since === undefined) return yield* Result.fail(unavailable());
+    const host = hostOf(prefix.view, prefix.grants, room);
+    const open = host === undefined ? joined : stays.get(host);
+    if (since === undefined || open === undefined) return yield* Result.fail(unavailable());
     const value = {
       project,
       computer,
       room,
       route: path,
       readers: structuredClone(readers),
-      since: since > joined ? since : joined,
+      since: Position.make(Math.max(since, joined, open)),
     };
     return value;
   });
@@ -121,14 +130,14 @@ export function reader(
       Effect.flatMap(Effect.fromResult),
     );
   const list = Effect.fnUntraced(function* (target: string | Read) {
-    const { view, gate, data, joined } = yield* load;
+    const { view, gate, data, joined, stays } = yield* load;
     const shown = yield* browse(view, target).pipe(
       Effect.provideService(RoomDoor, gate),
       Effect.mapError((e) => (typeof target !== "string" && e.reason === "denied" ? ended() : e)),
     );
     const { room, entries, rooms } = shown;
     const value = yield* Effect.fromResult(
-      proof({ view, data, joined }, room, project, computer, readers),
+      proof({ view, data, joined, stays }, room, project, computer, readers),
     );
     if (typeof target !== "string" && !Equal.equals(value, target)) return yield* ended();
     return { read: value, entries, rooms };

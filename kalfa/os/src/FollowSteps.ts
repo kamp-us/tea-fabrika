@@ -6,7 +6,7 @@ import { Effect, Equal, Option, Schema } from "effect";
 import { readersOf } from "./Access.ts";
 import { frozen, type Source, type Boundary } from "./FollowLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { Saved } from "./ScriptDecision.ts";
+import { local, Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
 import { digest, evidence, failure, keyOf, stamp, verify } from "./Send.ts";
 
@@ -178,6 +178,7 @@ const routes = Effect.fnUntraced(function* (
   const script = scriptStart(program);
   if (!script) return;
   const planned = new Map<Program.DeliveryId, Proposed>();
+  const passed = new Set<Program.DeliveryId>();
   const stage = Effect.fnUntraced(function* (
     route: Proposed,
     stage: Route["stage"],
@@ -229,12 +230,22 @@ const routes = Effect.fnUntraced(function* (
         )
       )
         return yield* unavailable();
-    } else if (
-      trigger.turn !== answer.cmd.id ||
-      !Schema.is(Schema.JsonObject)(answer.cmd.message) ||
-      answer.cmd.message._tag !== trigger.input
-    )
-      return yield* unavailable();
+    } else {
+      // An input held behind a wait is sent on by a later turn, and names the turn that took it. So does the message it sent.
+      const input =
+        trigger.turn === answer.cmd.id
+          ? answer.cmd
+          : view.inputs.find((i) => i.input.id === trigger.turn)?.input;
+      const slot = script.contract.inputs.get(trigger.input)?.slot;
+      if (
+        !Schema.is(Schema.JsonObject)(input?.message) ||
+        input.message._tag !== trigger.input ||
+        (input !== answer.cmd && choice.sends[0]?.local !== local("input-" + slot, trigger.turn)) ||
+        passed.has(trigger.turn)
+      )
+        return yield* unavailable();
+      passed.add(trigger.turn);
+    }
     const cause = yield* trigger._tag === "event"
       ? eventKey(trigger.source, trigger.turn, trigger.index)
       : digest(["input", start.id, trigger.turn]);

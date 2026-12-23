@@ -53,9 +53,15 @@ const container = (one: Container) => ({
     ),
   },
 });
-const named = ({ Name, Labels }: { Name: string; Labels: Record<string, string> | null }) => ({
+interface Named {
+  readonly Name: string;
+  readonly Labels: Record<string, string> | null;
+  readonly IPAM?: { readonly Config: ReadonlyArray<{ readonly Gateway?: string }> | null };
+}
+const named = ({ Name, Labels, IPAM }: Named) => ({
   id: Name,
   configuration: { labels: Labels ?? {} },
+  ...(IPAM && { status: { ipv4Gateway: IPAM.Config?.[0]?.Gateway } }),
 });
 
 /** Docker has the same command with the same arguments, and its answer is not read. */
@@ -102,6 +108,8 @@ switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : 
       "create",
       "--pull",
       "never",
+      "--security-opt",
+      "seccomp=unconfined",
       ...args.slice(1).map((arg, at) => (args[at] === "--tmpfs" ? `${arg}:mode=1777` : arg)),
     );
     break;
