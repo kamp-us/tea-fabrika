@@ -174,9 +174,14 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
   ) {
     const { reference } = origin;
     const { refuse, allowed } = yield* ask({ origin: plain(origin), reference, action });
-    // A step that runs again after a restart hands its prompt over before its process is up. It
-    // would never be up if that stopped the step.
-    const down = prompt === "queued" ? undefined : prompt ? away("the agent's process") : deny();
+    // A step that runs again after a restart hands its prompt over, or takes its answer, before its
+    // process is up. It would never be up if that stopped the step.
+    const down =
+      prompt === "queued" || prompt === "taking"
+        ? undefined
+        : prompt
+          ? away("the agent's process")
+          : deny();
     const auth = yield* may(origin, allowed, down, host.authorize(origin, action, prompt)).pipe(
       Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
       Effect.tap(() => Effect.sync(() => heard.get(key(origin))?.delete("access"))),

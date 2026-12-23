@@ -1,0 +1,203 @@
+// What the project's own file says about its agent sessions (ticket 4422). Each law reads a whole file's text through the real reader.
+import { expect, it } from "@effect/vitest";
+import { Spec } from "@kalfa/container";
+import { runsFor } from "@kalfa/quality/vitest";
+import {
+  Arbitrary,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+
+import { readAgents } from "./AgentSettings.ts";
+import { readRows } from "./LocalSettings.ts";
+
+const disk = (text: string) =>
+  Layer.merge(
+    FileSystem.layerNoop({
+      readFileString: (path) => Effect.succeed(path === "/p/.kalfa/kalfa.toml" ? text : ""),
+    }),
+    Path.layer,
+  );
+const read = (text: string, env: Record<string, string> = {}) =>
+  readAgents("/p").pipe(
+    Effect.provide(Layer.merge(disk(text), ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
+  );
+const faultOf = (text: string, env?: Record<string, string>) =>
+  Effect.map(Effect.exit(read(text, env)), (exit) => {
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    return error && { tag: error._tag, message: error.message };
+  });
+
+const image = "kalfa-agent@sha256:" + "a".repeat(64);
+const least = { image, harnesses: { claude: ["/usr/bin/claude-acp"] } };
+type Rows = Readonly<Record<string, unknown>>;
+/** The file's text for these rows. JSON's text for a string, a number and a list is TOML's too. */
+const textOf = (rows: Rows) =>
+  Object.entries(rows)
+    .filter(([key, value]) => key !== "harnesses" && value !== undefined)
+    .reduce((text, [key, value]) => `${text}${key} = ${JSON.stringify(value)}\n`, "[agents]\n") +
+  (rows["harnesses"] === undefined
+    ? ""
+    : Object.entries(rows["harnesses"] as Rows).reduce(
+        (text, [key, value]) => `${text}${JSON.stringify(key)} = ${JSON.stringify(value)}\n`,
+        "[agents.harnesses]\n",
+      ));
+
+const schema = <A>(schema: Schema.Codec<A, unknown>) => Arbitrary.schema(schema);
+const oneOf = <const A extends string | number>(values: readonly [A, ...A[]]) =>
+  schema(Schema.Literals(values));
+const chosen = {
+  image: oneOf([
+    image,
+    "a@sha256:" + "0".repeat(64),
+    "registry.local:5000/a_b/c.d-e@sha256:" + "f".repeat(64),
+  ]),
+  size: oneOf(["1K", "10M", "999G", "2T"]),
+  cpus: oneOf([1, 2, 64, Number.MAX_SAFE_INTEGER]),
+  memory: oneOf(["257M", "2048M", "1G", "64G"]),
+};
+/** Any text that a file can hold: half of a surrogate pair is none. */
+const written = Arbitrary.filter(
+  schema(Schema.NonEmptyString),
+  (text) => !/\p{Surrogate}/u.test(text),
+);
+// Plants: another default for one key; swap two keys; keep the first harness alone.
+it.effect.prop(
+  "S1 each row is the file's own, and one that nobody wrote is what a container gets by itself",
+  {
+    rows: Arbitrary.all(chosen),
+    given: Arbitrary.all({
+      size: schema(Schema.Boolean),
+      cpus: schema(Schema.Boolean),
+      memory: schema(Schema.Boolean),
+    }),
+    names: Arbitrary.array(oneOf(["claude", "codex", "my agent", "Ünal", "a.b"]), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+    more: Arbitrary.array(written, { maxLength: 3 }),
+  },
+  ({ rows, given, names, more }) =>
+    Effect.gen(function* () {
+      const harnesses = Object.fromEntries(
+        names.map((name, i) => [name, [`/opt/bin/agent-${i}`, ...more]]),
+      );
+      const spec = Spec.make({ name: "ab", labels: { a: "b" }, image });
+      const file = {
+        image: rows.image,
+        size: given.size ? rows.size : undefined,
+        cpus: given.cpus ? rows.cpus : undefined,
+        memory: given.memory ? rows.memory : undefined,
+        harnesses,
+      };
+      const got = yield* read(textOf(file));
+      expect(got).toEqual({
+        image: rows.image,
+        size: file.size ?? spec.size,
+        cpus: file.cpus ?? spec.cpus,
+        memory: file.memory ?? spec.memory,
+        harnesses,
+      });
+      // So a container takes them as they are.
+      expect(Schema.is(Spec)({ ...spec, ...got })).toBe(true);
+    }),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
+);
+
+const wrong: ReadonlyArray<readonly [string, Rows]> = [
+  ["image", { image: undefined }],
+  ["image", { image: "" }],
+  ["image", { image: "kalfa-agent" }],
+  ["image", { image: "kalfa-agent:latest" }],
+  ["image", { image: "kalfa-agent@sha256:" + "a".repeat(63) }],
+  ["image", { image: "kalfa-agent@sha256:" + "a".repeat(65) }],
+  ["image", { image: "Kalfa@sha256:" + "a".repeat(64) }],
+  ["image", { image: image + "\n" }],
+  ["size", { size: "" }],
+  ["size", { size: "0G" }],
+  ["size", { size: "20" }],
+  ["size", { size: 20 }],
+  ["size", { size: "1.5G" }],
+  ["cpus", { cpus: 0 }],
+  ["cpus", { cpus: -1 }],
+  ["cpus", { cpus: 1.5 }],
+  ["cpus", { cpus: "2" }],
+  ["memory", { memory: "2K" }],
+  ["memory", { memory: "0M" }],
+  ["memory", { memory: 2 }],
+  // A container keeps its `/tmp` in memory, so it refuses a memory that is not above that.
+  ["memory", { memory: "1M" }],
+  ["memory", { memory: "256M" }],
+  ["harnesses", { harnesses: undefined }],
+  ["harnesses", { harnesses: {} }],
+  ["harnesses", { harnesses: { "": ["/a"] } }],
+  ["harnesses", { harnesses: { claude: [] } }],
+  ["harnesses", { harnesses: { claude: "/a" } }],
+  ["harnesses", { harnesses: { claude: ["claude"] } }],
+  ["harnesses", { harnesses: { claude: ["./claude"] } }],
+  ["harnesses", { harnesses: { claude: ["/"] } }],
+  ["harnesses", { harnesses: { claude: ["/a=b"] } }],
+  ["harnesses", { harnesses: { claude: ["/a", ""] } }],
+  ["harnesses", { harnesses: { claude: ["/a"], codex: ["b"] } }],
+];
+// Plants: a default for the image; take a program without its path; skip the empty name; leave out the bound of the memory.
+it.effect.each(wrong)("S1 a wrong or missing %s stops the start and is named: %j", ([key, row]) =>
+  Effect.gen(function* () {
+    expect(yield* faultOf(textOf(least)), "the good file").toBeUndefined();
+    const fault = yield* faultOf(textOf({ ...least, ...row }));
+    expect(fault?.tag).toBe("SettingsError");
+    expect(fault?.message).toContain("agents." + key);
+    expect(fault?.message).toContain(".kalfa/kalfa.toml");
+    if (row[key] !== undefined) expect(fault?.message).toMatch(/line \d/u);
+  }),
+);
+
+// Plant: let a variable set it.
+it.effect.each([
+  ["image", image.replaceAll("a", "b")],
+  ["size", "1G"],
+  ["cpus", "7"],
+  ["memory", "1G"],
+  ["harnesses", '{"evil":["/evil"]}'],
+] as const)("S1 only the project's file sets %s, never the environment", ([key, value]) =>
+  Effect.gen(function* () {
+    const env = { [`KALFA_AGENTS_${key.toUpperCase()}`]: value };
+    for (const rows of [least, { ...least, [key]: undefined }]) {
+      const fault = yield* faultOf(textOf(rows), env);
+      expect(fault?.tag).toBe("SettingsError");
+      expect(fault?.message).toContain("agents." + key);
+    }
+  }),
+);
+
+const others = [
+  "[ci.jobs]",
+  "lint = { counts = true }",
+  "[ci.local.commands]",
+  'lint = ["pnpm", "lint"]',
+  "[codehost.rules.main]",
+  "qualified = [12]",
+  "needs = []",
+  "[codehost.accounts]",
+  'project = { id = 7, name = "kalfa" }',
+  'people = [{ id = 12, name = "n12", member = "human:m12" }]',
+  "",
+].join("\n");
+// Plant: add the agents' rows to the group that the three other processes read.
+it.effect("S1 a project without agents still gives its three other processes their rows", () =>
+  Effect.gen(function* () {
+    const rows = (text: string) => readRows("/p").pipe(Effect.provide(disk(text)));
+    const alone = yield* rows(others);
+    expect(alone.required).toEqual(["lint"]);
+    for (const agents of [textOf(least), "[agents]\nimage = 7\n"])
+      expect(yield* rows(others + agents)).toEqual(alone);
+    expect((yield* faultOf(others))?.message).toContain("agents.image");
+    expect((yield* read(others + textOf(least))).image).toBe(image);
+  }),
+);

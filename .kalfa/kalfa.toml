@@ -50,3 +50,59 @@ left-out = ["docs/plan/", ".kalfa/quests/"]
 [delivery]
 # How old the last successful review check may be. A start may give its own value.
 review-max-age = "5 minutes"
+# What counts as CI beside the paths that always do: the files that change what a check runs.
+ci = ["package.json", "turbo.json", "pnpm-workspace.yaml", "patches/**"]
+
+# The rows below run this repository's own changes on the local hosts of a project computer. GitHub's rules do not read them.
+[ci.jobs]
+clean = { counts = true }
+
+# The image kept on the project computer. Two builds of the same Containerfile give two digests, so another computer needs its own digest
+# here. `kalfa/container/README.md` says how to build an image and read its digest.
+[ci.local]
+image = "kalfa-builds:1@sha256:07a93d30e3302729c83f791972c1886b04572ce841640d4904d977b5ec7724ef"
+
+# `clean` finds a leftover conflict marker and a space at the end of a line, and runs no test. The long id is Git's for an empty folder.
+[ci.local.commands]
+clean = [
+  "git",
+  "diff",
+  "--check",
+  "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "HEAD",
+  "--",
+  ".",
+  ":!patches",
+]
+
+# Who writes on the local host and who may review there. An id is never given to somebody else: saved reviews and rules know only the id.
+[codehost.accounts]
+project = { id = 2, name = "kalfa" }
+people = [{ id = 1, name = "owner", member = "human:owner" }]
+
+[codehost.rules.main]
+qualified = [1]
+# The `**` row asks for a person's review of every change, since `clean` proves little and no agent reviews here yet. An agent's verdict never
+# counts as that review, so `land` cannot finish by itself while the row is here. It goes with https://github.com/kamp-us/tea-fabrika/issues/4208.
+needs = [{ paths = ["**"], approvals = 1, from = [1], person = true }]
+
+[access]
+repository = "kamp-us/tea-fabrika"
+roles = []
+rooms = []
+
+[access.controls]
+pause = "allow"
+resume = "allow"
+stop = "allow"
+kill = "allow"
+
+[[access.relationships]]
+subject = "program:fabrika/changerequest"
+relation = "pusher"
+object = "branches:kamp-us/tea-fabrika/fabrikalfa/**"
+
+[[access.relationships]]
+subject = "program:fabrika/deliver"
+relation = "queuer"
+object = "queue:kamp-us/tea-fabrika"
