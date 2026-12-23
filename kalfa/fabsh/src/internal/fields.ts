@@ -22,8 +22,19 @@ const StepData = Schema.Struct({
   ),
 });
 
-/** The name of an actor named with @ in a line. */
-export const ActorName = Schema.declare(Schema.is(Name), { identifier: "ActorName" });
+const Actor = Schema.Struct({
+  ...Name.fields,
+  to: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.NonEmptyString,
+      id: Schema.NonEmptyString,
+      computer: Schema.NonEmptyString,
+      room: Schema.NonEmptyString,
+    }),
+  ),
+});
+/** An actor named with @ in a line. A host that looked the name up adds the process it meant. */
+export const ActorName = Schema.declare(Schema.is(Actor), { identifier: "ActorName" });
 /** The name and version of the visible program selected for an argument. */
 export const ProgramSelection = Schema.declare(Schema.is(Selection), {
   identifier: "ProgramSelection",

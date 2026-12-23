@@ -1,4 +1,4 @@
-import { HumanId, type Project, ProjectId, Sender } from "@kalfa/identity";
+import { AgentId, AgentName, HumanId, type Project, ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { RoomId } from "@kalfa/kernel";
 import { type Entry, EntryId, Revision, type Transaction } from "@kalfa/ledger";
@@ -10,8 +10,8 @@ import { Equal, Option, Result, Schema } from "effect";
 import { current, door, hostOf, isHere, present, readersOf } from "./Access.ts";
 import { access } from "./Read.ts";
 import { fingerprint, type Mention, type PostAttempt } from "./RoutingLedger.ts";
-import { failure, stamp } from "./Send.ts";
-import { stream as tree, layout, rows, strict, take } from "./TreeLedger.ts";
+import { current as isLive, failure, stamp } from "./Send.ts";
+import { stream as tree, layout, members as membersOf, rows, strict, take } from "./TreeLedger.ts";
 import type { installation } from "./Versions.ts";
 
 const requires = Schema.Array(RoomId);
@@ -33,6 +33,8 @@ export const mentionInstaller = (targets: readonly MentionTarget[]) => ({
   targets,
   fingerprint,
   registerTarget,
+  summons,
+  ownAgent,
 });
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
@@ -106,6 +108,72 @@ function registerTarget(
     if (!saved || saved.position !== result.position || !Equal.equals(saved.scope, scope))
       throw new Error("wrong target");
   });
+}
+
+const nameOf = (agent: { readonly actsFor: string; readonly name: string }) =>
+  agent.actsFor + "/" + agent.name;
+const Summoned = Schema.Struct({ agent: AgentId });
+/** The start names the agent. Whose it is, its name and its room come from the project's own rows. */
+function agentScope(
+  tx: Transaction,
+  project: ProjectId,
+  start: { readonly process: string; readonly args?: unknown },
+) {
+  const { agent: id } = Schema.decodeUnknownSync(Summoned)(start.args);
+  const { project: now } = Result.getOrThrow(membersOf(tx));
+  const agent = now.agents.flatMap((one) =>
+    one.id === id ? Option.toArray(now.agent(one.human, one.name)) : [],
+  )[0];
+  if (!agent || !Sender.guards.agent(agent) || agent.id !== id || nameOf(agent) !== start.process)
+    throw new Error("wrong agent");
+  const { view } = Result.getOrThrow(access(tx, project, [agent]));
+  const own = ["users", agent.actsFor, "agents", agent.name].reduce<string | undefined>(
+    (at, name, index) => (index === 0 ? name : at && view.rooms.get(at)?.entries.get(name)?.id),
+    undefined,
+  );
+  if (!own) throw new Error("wrong agent room");
+  return { _tag: "agent" as const, agent, room: RoomId.make(own), requires: [] };
+}
+/** A summon and the registration of its agent are one write, so no agent runs that nobody can find. */
+const summons =
+  (
+    computer: Parameters<typeof registerTarget>[1],
+    rooms: Parameters<typeof registerTarget>[2],
+    root: typeof Process.Id.Type,
+  ) =>
+  (tx: Transaction, ...[stream, id, entry]: Parameters<Transaction["append"]>) => {
+    const start = Schema.decodeUnknownSync(ProcessLedger.Starting)(entry.body);
+    if (start.parent?.id !== root) throw new Error("wrong agent start");
+    const scope = agentScope(tx, computer.project, start);
+    const metadata = { ...entry.metadata, mention: fingerprint(scope) };
+    const placed = tx.append(stream, id, { ...entry, metadata });
+    if (Result.isFailure(placed)) return placed;
+    const to = { name: start.process, id: start.id, computer: computer.place, room: scope.room };
+    Result.getOrThrow(registerTarget(tx, computer, rooms, to, scope));
+    return placed;
+  };
+export type Summons = ReturnType<typeof summons>;
+/**
+ * The process of the asker's own agent of this name, `missing` when it is here and cannot be reached, or nothing when
+ * they have none.
+ */
+function ownAgent(tx: Transaction, project: ProjectId, asker: HumanId, name: string) {
+  if (!Schema.is(AgentName)(name)) return;
+  const agent = Option.getOrUndefined(Result.getOrThrow(membersOf(tx)).project.agent(asker, name));
+  if (!agent || !Sender.guards.agent(agent)) return;
+  const process = Schema.decodeUnknownSync(ProcessLedger.Addressed.fields.to.fields.name)(
+    nameOf(agent),
+  );
+  const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, process));
+  const to = holder?.room && {
+    name: process,
+    id: holder.id,
+    computer: holder.place,
+    room: holder.room,
+  };
+  if (!to || !isLive(tx, to)) return "missing" as const;
+  const scope = bound(tx, project, to)?.scope;
+  return scope?._tag === "agent" && Equal.equals(scope.agent, agent) ? to : ("missing" as const);
 }
 
 function bound(tx: Transaction, project: ProjectId, to: To) {

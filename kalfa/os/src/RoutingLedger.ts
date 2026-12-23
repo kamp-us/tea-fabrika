@@ -271,6 +271,8 @@ export const Operation = Schema.TaggedUnion({
     keep: Schema.optionalKey(Schema.Literal(true)),
     /** The computer knows `launchRefused`. Any other gets the plain refusal it knows. */
     reasons: Schema.optionalKey(Schema.Literal(true)),
+    /** The computer knows a `launchRefused` that names an unknown actor. */
+    names: Schema.optionalKey(Schema.Literal(true)),
     /** The computer keeps a launch that has to wait. It knows `selections`, and a `launchRefused` with a reason. */
     waits: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
