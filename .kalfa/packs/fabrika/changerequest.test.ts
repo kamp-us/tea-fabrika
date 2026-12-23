@@ -1,7 +1,10 @@
 // C1 to C11, without C10: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
 // second law run the real program, bound as its host binds it, on one memory journal.
 import { expect, it } from "@effect/vitest";
+import { RemoteLedger, Revision } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Journal, Program, Tool } from "@kalfa/program";
+import { JournalLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
@@ -20,6 +23,7 @@ import {
   id,
   itself,
   moves,
+  moving,
   pick,
   play,
   type Played,
@@ -30,7 +34,6 @@ import {
   standing,
   Standing,
   started,
-  watched,
   writerOf,
 } from "./changerequest.test-support.ts";
 import pack from "./package.json" with { type: "json" };
@@ -49,8 +52,6 @@ const program = Result.getOrThrow(
 type Call = typeof writer.publish.input.Type;
 type Input = Stream.Success<Parameters<ReturnType<typeof program>>[0]>;
 
-type Question = typeof writer.watch.input.Type;
-
 /** A message as the real program takes it. An answer needs the token of the publish it is for, so one never handed over has none. */
 const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) => {
   if (msg._tag === "Asked") return Program.deliver(msg.message, { id: msg.request });
@@ -68,24 +69,44 @@ const outcomes = (known: ReadonlyMap<string, writer.Answer> = new Map()) =>
     call: ({ request }) => Effect.succeed(known.get(request) ?? null),
   });
 const none = outcomes();
-/** A host that takes each watch, and tells nothing by itself. */
-const looks = (asked: Array<Question> = []) =>
-  writer.Watch.of({
-    contract: writer.watch,
-    call: (question) =>
-      Effect.sync(() => {
-        asked.push(question);
-      }),
-  });
+/** A host that says this of what others pushed. */
+const outside = (found: writer.Found | null = null) =>
+  writer.Outside.of({ contract: writer.outside, call: () => Effect.succeed(found) });
 
+/** A finished step in a saved journal, with the place it wrote and its events. */
+const readStep = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Struct({
+        _tag: Schema.tag("step_ok"),
+        value: Schema.Struct({
+          writes: Schema.Struct({ told: Schema.Int }),
+          events: Schema.optionalKey(
+            Schema.Array(Schema.Struct({ name: Schema.String, data: Schema.Json })),
+          ),
+        }),
+      }),
+    }),
+  }),
+);
 /** One memory journal, a recording host, and lives run on both. */
 const lab = Effect.gen(function* () {
-  const opened = yield* Journal.use((journal) => journal.open("changerequest")).pipe(
-    Effect.provide(Journal.layerMemory),
+  const ledger = Context.get(yield* Layer.build(MemoryLedger.layer()), RemoteLedger);
+  const journal = JournalLedger.layer().pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
+  /** What each saved step wrote, with its events, in order. */
+  const told = Stream.runCollect(
+    ledger.read("journal//packs/fabrika/changerequest", Revision.make(0)),
+  ).pipe(
+    Effect.map((entries) =>
+      entries.flatMap(({ body }) =>
+        Option.match(readStep(body), {
+          onNone: () => [],
+          onSome: ({ record }) => [record.msg.value],
+        }),
+      ),
+    ),
   );
-  const journal = Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
   const calls: Array<Call> = [];
-  const watches: Array<Question> = [];
   const host = writer.Publish.of({
     contract: writer.publish,
     call: (input) =>
@@ -94,24 +115,24 @@ const lab = Effect.gen(function* () {
       }),
   });
   /** One life: its last outputs, after its messages. */
-  const life = (messages: ReadonlyArray<Input>, known = none) =>
+  const life = (messages: ReadonlyArray<Input>, known = none, found = outside()) =>
     Stream.fromIterable(messages).pipe(
       program(args),
       Stream.runCollect,
       Effect.provide(journal),
       Effect.provideService(writer.Publish, host),
       Effect.provideService(writer.Outcome, known),
-      Effect.provideService(writer.Watch, looks(watches)),
+      Effect.provideService(writer.Outside, found),
       Effect.map((outputs) => outputs.at(-1)),
     );
-  return { calls, watches, host, life };
+  return { calls, host, life, told };
 });
 
 const J1 = { job: "J1", turn: "t1" };
 
 // C1. Plant: import `@kalfa/codehost` in the pack file.
 it.effect(
-  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and three needs the plans name, no caller may send `@published` or `@watched`, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and three needs the plans name, no caller may send `@published`, `@wake` holds nothing, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
@@ -124,7 +145,9 @@ it.effect(
         Object.fromEntries(
           Object.entries(description.inputs).map(([name, input]) => [name, input.actions]),
         ),
-      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [], "@watched": [] });
+      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [], "@wake": [] });
+      expect(Schema.is(writer.declaration.inputs["@wake"])({})).toBe(true);
+      expect(Schema.is(writer.declaration.inputs["@wake"])({ sets: [] })).toBe(false);
       expect(Object.keys(description.events).toSorted()).toEqual(["moved", "pushed", "refused"]);
       expect(Object.keys(description.outputs).toSorted()).toEqual([
         "change",
@@ -136,7 +159,7 @@ it.effect(
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "publish"],
         ["codehost", "outcome"],
-        ["codehost", "watch"],
+        ["codehost", "outside"],
       ]);
       expect(pack.exports["./changerequest"]).toBe("./changerequest.fab.ts");
 
@@ -148,7 +171,7 @@ it.effect(
         Stream.runDrain,
         Effect.provide(Journal.layerMemory),
         Effect.provideService(writer.Outcome, none),
-        Effect.provideService(writer.Watch, looks()),
+        Effect.provideService(writer.Outside, outside()),
       );
       for (const provider of [
         undefined,
@@ -304,16 +327,9 @@ const places: Readonly<
     events.pushed,
     (commit) => ({ ...told, asker: null, repository: args.repository, commit }),
   ],
-  "@watched commit": [
-    inputs["@watched"],
-    (commit) => ({
-      _tag: "tool_answer",
-      token: { tool: "changerequest.watch", id: "00000000-0000-4000-8000-000000000000" },
-      result: {
-        _tag: "success",
-        value: { own: 1, sets: [{ patchSet: 2, commit, account: null }], over: true },
-      },
-    }),
+  "found commit": [
+    writer.outside.answer,
+    (commit) => ({ change: 1, sets: [{ patchSet: 2, commit, account: null }] }),
   ],
   "event refused head": [events.refused, (head) => ({ ...who, why: "host", head })],
   "event moved expected": [events.moved, (expected) => ({ ...who, ...ways, expected })],
@@ -670,7 +686,7 @@ it.effect.prop(
               asked.push(of);
               return known;
             }),
-          watch: () => Effect.void,
+          found: () => Effect.succeed(null),
         });
         const waits = { ...writer.starting, writer: before };
         // Nobody can say yet how it ended, so the next one is refused and nothing is lost.
@@ -694,65 +710,71 @@ it.effect.prop(
   check(200, 1000),
 );
 
-// O2. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: save the place in another step than the event; take an answer of a
-// replaced watch; start no watch for an event that came late; let an older push of ours replace a newer watch.
+// O2. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: tell what the host found without a look at the last place told; save no
+// place; go back to no place at a wake with no news; let a wake settle a request.
 it.effect.prop(
-  "O2 property: each push of ours starts a watch from the last place told, unless a newer one runs; its answer tells exactly the sets past that place, once and in order, and asks again until the change is over; an answer to a replaced watch tells nothing, and none of it changes the writer",
-  { run: watched },
+  "O2 property: over any run of requests and wakes, also wakes with no news and a host that names older sets again, the writer tells exactly the sets past the last one told, once and in order, and a wake leaves everything else as it was",
+  { run: moving },
   ({ run }) =>
     Effect.gen(function* () {
       const { ports, take } = recording();
       let state = writer.starting;
-      for (const { msg, known, events, asks } of play(run)) {
-        const questions: Array<unknown> = [];
+      for (const { msg, known, found, events } of play(run)) {
         const before = state;
+        let asked = 0;
         state = yield* writer.turn(
           {
             ...ports,
             outcome: (request) => Effect.succeed(known.get(request) ?? null),
-            watch: (question) => Effect.sync(() => void questions.push(question)),
+            found: () =>
+              Effect.sync(() => {
+                asked++;
+                return found;
+              }),
           },
           args,
           state,
           msg,
         );
         expect(take().events).toEqual(events);
-        expect(questions).toEqual(asks);
-        if (msg._tag === "Watched") expect(state.writer).toEqual(before.writer);
+        // Only a wake asks what others pushed, so nothing else waits for that answer.
+        expect(asked).toBe(msg._tag === "Woken" ? 1 : 0);
+        if (msg._tag !== "Woken") continue;
+        const { told, ...rest } = state;
+        expect({ ...rest, told: before.told }).toEqual(before);
+        if (!events.length) expect(told).toBe(before.told);
       }
     }),
   check(200, 1000),
 );
 
-// O2, the shell half. Plants: keep the place in a variable of the module, not in the saved state; hand the host the first place again.
+// O2, the shell half. Plants: keep the place in a variable of the module, not in the saved state; save the place of the wake before.
 it.effect.prop(
-  "O2 property: the real program, stopped and started again between any two messages, asks its host the same watches, each open one again with its own token, and shows the writer as it was after an answer to one",
-  { run: watched },
+  "O2 property: the real program, stopped and started again between any two messages, tells the same sets, and shows the writer as it was after a wake",
+  { run: moving },
   ({ run }) =>
     Effect.gen(function* () {
-      const { calls, watches, life } = yield* lab;
+      const opened = yield* lab;
       const tokens = new Map<string, Call["token"]>();
-      /** Every watch without an answer. */
-      let open: ReadonlyArray<Question> = [];
-      let shown: unknown;
-      for (const { msg, known, asks } of play(run)) {
-        const { own, sets, over } = msg._tag === "Watched" ? msg : { own: 0, sets: [], over: true };
-        const asked = open.findLast((question) => question.own === own);
+      const wanted: Array<unknown> = [];
+      let shown: unknown = writer.empty;
+      for (const { msg, known, found, events } of play(run)) {
         const input =
-          msg._tag !== "Watched"
-            ? inputOf(msg, tokens)
-            : { _tag: "@watched" as const, data: Tool.succeed(asked!.token, { own, sets, over }) };
-        const outputs = yield* life([input!], outcomes(known));
-        if (msg._tag === "Watched") expect(outputs ?? shown).toEqual(shown);
+          msg._tag === "Woken" ? { _tag: "@wake" as const, data: {} } : inputOf(msg, tokens);
+        const outputs = yield* opened.life([input!], outcomes(known), outside(found));
+        if (msg._tag === "Woken") expect(outputs ?? shown).toEqual(shown);
         shown = outputs ?? shown;
-        for (const call of calls.splice(0)) tokens.set(call.id, call.token);
-        const handed = watches.splice(0);
-        const again = handed.filter(({ token }) => open.some((one) => one.token.id === token.id));
-        // A wake hands over what is open before it takes the message in.
-        expect(again).toEqual(open);
-        const first = handed.filter((question) => !again.includes(question));
-        expect(first.map(({ token: _token, ...question }) => question)).toEqual(asks);
-        open = [...open.filter((question) => question !== asked), ...first];
+        for (const call of opened.calls.splice(0)) tokens.set(call.id, call.token);
+        wanted.push(...events.map(({ _tag, ...data }) => ({ name: _tag, data })));
+        const steps = yield* opened.told;
+        expect(steps.flatMap((step) => step.events ?? [])).toEqual(wanted);
+        // The step that tells a set saves that it did. No cut between the two can lose one or tell one twice.
+        const last = events.at(-1);
+        if (msg._tag === "Woken" && last?._tag === "pushed")
+          expect(steps.at(-1)).toMatchObject({
+            writes: { told: last.patchSet },
+            events: events.map(({ _tag }) => ({ name: _tag })),
+          });
       }
     }).pipe(Effect.scoped),
   check(40, 200),
