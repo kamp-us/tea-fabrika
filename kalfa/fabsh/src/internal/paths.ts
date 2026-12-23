@@ -1139,6 +1139,7 @@ function outcomesOf(
   return Result.gen(function* () {
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
+    const said = new Map(Object.keys(events).map((out, i) => [event(own, out), { out, i }]));
     for (const [name, send] of paths.inputs) {
       const first: Trace = {
         ...start(input(own, name)),
@@ -1147,12 +1148,19 @@ function outcomesOf(
         ended: new Set(),
       };
       const { reached, related } = walk(first);
-      const possible = Object.keys(events).flatMap((out) => {
-        const trace = reached.get(event(own, out))?.[0];
-        if (!trace) return [];
-        const { via, unverified } = trace;
-        return [{ via, unverified, event: out, final: Object.hasOwn(outputs, out) }];
-      });
+      // The walk drew work for each place it reached, and not for every event of the script.
+      const possible = Array.from(reached)
+        .flatMap(([at, [trace]]) => {
+          const found = said.get(at);
+          return found && trace ? [{ ...found, trace }] : [];
+        })
+        .toSorted((a, b) => a.i - b.i)
+        .map(({ out, trace: { via, unverified } }) => ({
+          via,
+          unverified,
+          event: out,
+          final: Object.hasOwn(outputs, out),
+        }));
       outcomes.set(name, possible);
       if (name !== "fix") continue;
       // A continuing builder owes an ordinary push. An enclosing flow can

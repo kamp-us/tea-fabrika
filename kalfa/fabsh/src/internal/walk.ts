@@ -135,14 +135,20 @@ function follow(
 
 /** The walk over the lines of one check. What it has to know of all lines is worked out once, on its first route. */
 export function walkOver(work: Purse, hops: readonly Hop[], certain: Certain) {
-  let lines: Map<string, Hop[]> | undefined;
+  let lines: Map<string, { readonly hop: Hop; readonly closes: readonly string[] }[]> | undefined;
   let known: ReturnType<typeof deciding> | undefined;
   // The first look reads every line. Each later one pays for the lines it finds.
   const hearing = (at: string) => {
     spend(work, lines ? lines.get(at)?.length : hops.length);
     if (!lines) {
       lines = new Map();
-      for (const hop of hops) if (!lines.get(hop.from)?.push(hop)) lines.set(hop.from, [hop]);
+      for (const hop of hops) {
+        // Only the scripts that have surely ended here: at most one for each level its event came through. A line can name any
+        // number of others, so no walk goes over those.
+        const closes = (hop.closed ?? []).flatMap((c) => (c.always ? [c.owner] : []));
+        const line = { hop, closes };
+        if (!lines.get(hop.from)?.push(line)) lines.set(hop.from, [line]);
+      }
     }
     return lines.get(at) ?? [];
   };
@@ -153,12 +159,12 @@ export function walkOver(work: Purse, hops: readonly Hop[], certain: Certain) {
     const pending = [first];
     const related: Range[] = [];
     for (const prior of pending) {
-      for (const hop of hearing(prior.at)) {
+      for (const { hop, closes } of hearing(prior.at)) {
         if (
           (hop.question && !followAnswers) ||
           prior.ended.has(hop.owner) ||
           // This branch waits until a script has said its last, and that script has not.
-          hop.closed?.some((c) => c.always && prior.spared.includes(c.owner))
+          closes.some((owner) => prior.spared.includes(owner))
         )
           continue;
         related.push(hop.range);
@@ -167,8 +173,7 @@ export function walkOver(work: Purse, hops: readonly Hop[], certain: Certain) {
           10 + 2 * prior.ended.size + prior.spared.length + prior.via.length + prior.said.size,
         );
         // Many events of one turn can report the same ending.
-        const ended = new Set(prior.ended);
-        for (const c of hop.closed ?? []) if (c.always) ended.add(c.owner);
+        const ended = new Set([...prior.ended, ...closes]);
         if (hop.terminal) ended.add(hop.owner);
         const order = follow(work, certain, counted, prior, hop);
         for (const [event, n] of order.said) {
