@@ -37,7 +37,7 @@ import {
 import { queued } from "./LocalHosts.test-support.ts";
 import { placeOf, projectHosts } from "./LocalHosts.ts";
 
-const image = await imageOf("kalfa-app-4207-installed-test:1");
+const image = await imageOf("kalfa-app-4307-queue-test:1");
 const BUILDS = "project serve builds";
 const QUEUE = "project serve queue";
 const READY = { state: "ready", role: "queue process" };
