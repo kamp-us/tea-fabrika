@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, inject, it } from "@effect/vitest";
-import { Clock, Duration, Effect, Fiber, FileSystem, Layer, type Scope } from "effect";
+import { Clock, Duration, Effect, Fiber, FileSystem, Layer, type Scope, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { BRANCH, first } from "./ChangeReads.process.test-support.ts";
@@ -309,24 +309,46 @@ for (const [at, answered] of stops)
       ),
   );
 
-/** What the first job left behind, how the next job ends, and how many planning turns could be bought. The planner is a stand-in here. */
-const stories: Record<
-  PrepareChange.Left,
-  { readonly ends: (commit: string) => readonly object[]; readonly turns: number }
-> = {
-  none: { ends: () => ending("ready", { brief: { ticket: 1 } }), turns: 1 },
-  open: { ends: (commit) => ending("open", { commit }), turns: 0 },
-  queued: { ends: (commit) => ending("delivering", { commit }), turns: 0 },
-  merged: { ends: (commit) => ending("delivering", { commit }), turns: 0 },
-  closed: { ends: () => stopped, turns: 0 },
+/** What the planner's agent answers. `good` is the one file of the first commit. */
+const PLAN = "# Plan\n\nAdd the link.\n\n# Files this plan relies on\n\n- good\n";
+/** Every row in `os/turns` of one planning turn that `@scribe` ran to its end for this job. */
+const oneTurn = (job: string) => [
+  {
+    _tag: "job",
+    job,
+    step: { program: "/packs/fabrika/work/plan_work" },
+    agent: { _tag: "agent", id: "scribe" },
+    payer: "member",
+    work: '{"ticket":1,"kind":"land"}',
+  },
+  { _tag: "yes" },
+  { _tag: "told", report: { _tag: "ended", reason: "end_turn" } },
+  { _tag: "told", report: { _tag: "cost", count: 0, cost: { amount: 0.5, currency: "USD" } } },
+];
+const plannedWith = Schema.decodeUnknownSync(
+  Schema.Tuple([
+    Schema.Struct({
+      data: Schema.Struct({
+        plan: Schema.Struct({ parts: Schema.Array(Schema.Struct({ text: Schema.String })) }),
+      }),
+    }),
+  ]),
+);
+/** What the first job left behind, and how the next job ends. Only `none` may buy a planning turn. */
+const stories: Record<PrepareChange.Left, (commit: string) => readonly object[]> = {
+  none: () => ending("ready", { brief: { ticket: 1 }, plan: { ticket: 1 } }),
+  open: (commit) => ending("open", { commit }),
+  queued: (commit) => ending("delivering", { commit }),
+  merged: (commit) => ending("delivering", { commit }),
+  closed: () => stopped,
 };
 const NOOR = { _tag: "human", id: "noor" };
-// Plants: take the assignee over; let the reader skip requests with no end.
-for (const [left, { ends, turns }] of Object.entries(stories))
+// Plants: take the assignee over; let the reader skip requests with no end; say `absent` for a change that is there; pay twice for one request.
+for (const [left, ends] of Object.entries(stories))
   it.effect(`P4 scenario: a job after one that was stopped finds its change: ${left}`, () =>
     run(
       Effect.gen(function* () {
-        const f = yield* world(withFirst, BRANCH);
+        const f = yield* world(withFirst, BRANCH, PLAN);
         // SAFETY: the keys of `stories` are these.
         const what = left as PrepareChange.Left;
         yield* Effect.scoped(
@@ -340,9 +362,15 @@ for (const [left, { ends, turns }] of Object.entries(stories))
         const life = yield* f.open;
         const job = yield* f.start(life);
         const commit = what === "none" ? "" : yield* f.commit;
-        expect(yield* life.ends(job)).toMatchObject(ends(commit));
+        const ended = yield* life.ends(job);
+        const turns = (yield* f.turns(life)).map(({ body }) => body);
+        if (what === "none") expect(turns).toMatchObject(oneTurn(job.id));
+        else expect(turns).toEqual([]);
+        expect(ended).toMatchObject(ends(commit));
         expect((yield* f.ticketOf(life)).assignee).toEqual(NOOR);
-        expect(f.turns).toHaveLength(turns);
+        if (what !== "none") return;
+        const [{ data }] = plannedWith(ended);
+        expect(data.plan.parts.map(({ text }) => text).join("")).toBe(PLAN);
       }),
     ),
   );
@@ -363,7 +391,7 @@ const waiting = Effect.fnUntraced(function* (
   expect(why).toMatchObject([{ _tag: "publishing" }]);
   yield* passes(25);
   expect(yield* life.told(job)).toEqual([]);
-  expect(f.turns).toEqual([]);
+  expect(yield* f.turns(life)).toEqual([]);
   return { life, job };
 });
 it.effect(
@@ -371,12 +399,13 @@ it.effect(
   () =>
     run(
       Effect.gen(function* () {
-        const f = yield* world(withFirst, BRANCH);
+        const f = yield* world(withFirst, BRANCH, PLAN);
         const { life, job } = yield* waiting(f, "opened", "settled");
         yield* f.gates.opened.open;
-        expect(yield* life.ends(job)).toMatchObject(ending("open", { commit: yield* f.commit }));
+        const ended = yield* life.ends(job);
+        expect(yield* f.turns(life)).toEqual([]);
+        expect(ended).toMatchObject(ending("open", { commit: yield* f.commit }));
         expect((yield* f.ticketOf(life)).assignee).toEqual(NOOR);
-        expect(f.turns).toEqual([]);
       }),
     ),
 );
@@ -385,7 +414,7 @@ it.effect(
   () =>
     run(
       Effect.gen(function* () {
-        yield* waiting(yield* world(withFirst, BRANCH), "push", "asked");
+        yield* waiting(yield* world(withFirst, BRANCH, PLAN), "push", "asked");
       }),
     ),
 );

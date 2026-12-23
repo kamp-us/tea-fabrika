@@ -2,8 +2,8 @@ import { ChangeRequest, Check, CodeHost, Read } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import { assign, AssignTicket } from "@kalfa/fabrika/tickets/assign_ticket";
 // The decided `prepare_change` script on a real project file, with the pack installed as the app installs it. `desk` has a stand-in host for
-// each step, which writes down every call it gets. `world` has the project's own ticket record and reservations and a code host over Git and
-// SQLite files, and there only the planner is a stand-in. Each project here can be closed and opened again. Time is the test clock's.
+// each step, which writes down every call it gets. `world` has the project's own ticket record and reservations, a code host over Git and
+// SQLite files and the real planner host, and there only the agent is a stand-in. Each project here can be closed and opened again. Time is the test clock's.
 import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
 import * as work from "@kalfa/fabrika/work/plan_work";
 import * as reader from "@kalfa/fabrika/work/read_change_request";
@@ -51,6 +51,8 @@ import {
 import { deliveryHost } from "./Delivery.test-support.ts";
 import { scene as folder } from "./LocalHosts.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
+import { joined, planning } from "./PlanningHost.test-support.ts";
+import { nameScribe } from "./Published.test-support.ts";
 import { history, idOf } from "./TicketHistory.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
@@ -102,9 +104,10 @@ const stage = Effect.fnUntraced(function* <E, R>(
   file: string,
   pack: Pack,
   scripts: readonly string[],
-  install: Effect.Effect<Installed, E, R>,
+  install: (by: Effect.Success<ReturnType<typeof mounted>>) => Effect.Effect<Installed, E, R>,
 ) {
-  const { caller } = yield* mounted(file, pack, true);
+  const by = yield* mounted(file, pack, true);
+  const { caller } = by;
   const senders = [caller] as const;
   // A prepared script keeps its tree, and the host alone holds the file while it is open. So one tree reads through whoever has the file.
   let source: Tree["Service"];
@@ -125,7 +128,7 @@ const stage = Effect.fnUntraced(function* <E, R>(
       const at = path.lastIndexOf("/");
       prepared.set(path, yield* Script.prepare(pack, path.slice(0, at), path.slice(at + 1)));
     }
-    return { installed: yield* install, prepared };
+    return { installed: yield* install(by), prepared };
   }).pipe(Effect.provideService(Tree, tree), Effect.scoped);
   const known = new Map<string, readonly [Program.Any, string]>();
   for (const from of [installed.programs, ...[...prepared.values()].map((each) => each.versions)])
@@ -135,6 +138,7 @@ const stage = Effect.fnUntraced(function* <E, R>(
     }
   const versionOf = (name: string) => ProgramVersion.make(known.get(name)![1]);
 
+  let isNamed = false;
   /** One life of the project, from here to the end of the scope. */
   const open = Effect.gen(function* () {
     let trusted: Node.PayingHost | undefined;
@@ -172,6 +176,9 @@ const stage = Effect.fnUntraced(function* <E, R>(
         .prompt("/public"),
     );
     const type = (line: string, id: string) => live(prompt.line(line, Program.DeliveryId.make(id)));
+    // Before anything else starts, since the helper waits for the first process there is.
+    if (!isNamed) yield* nameScribe(type, ledger);
+    isNamed = true;
     /** Types the one line that starts a program, and gives the process it started. */
     const start = Effect.fnUntraced(function* (path: string, line: string, id: string) {
       const at = path.lastIndexOf("/");
@@ -244,15 +251,8 @@ const stage = Effect.fnUntraced(function* <E, R>(
 type Life = Effect.Success<Effect.Success<ReturnType<typeof stage>>["open"]>;
 
 /** Starts the script as a person does. */
-const prepares = Effect.fnUntraced(function* (life: Life, ticket: number) {
-  // `--by @scribe` must name somebody in the room. Which program it runs is for the planner's host to judge, and this one only waits.
-  yield* life.start(ROOM + "reserve", "reserve --work land as scribe", "scribe");
-  return yield* life.start(
-    SCRIPT,
-    `prepare_change --ticket ${ticket} --by @scribe as start`,
-    "start",
-  );
-});
+const prepares = (life: Life, ticket: number) =>
+  life.start(SCRIPT, `prepare_change --ticket ${ticket} --by @scribe as start`, "start");
 
 // ---- stand-in hosts for every step
 
@@ -546,10 +546,7 @@ export const desk = Effect.fnUntraced(function* (file: string, pack: Pack, says:
         Context.add(work.Answer, answering),
       );
     });
-  const { open, prepared } = yield* stage(
-    file,
-    pack,
-    [SCRIPT],
+  const { open, prepared } = yield* stage(file, pack, [SCRIPT], () =>
     Effect.succeed({ programs: new Map(), services }),
   );
   return {
@@ -607,6 +604,8 @@ export const world = Effect.fnUntraced(function* (
   pack: Pack,
   /** The branch that the first job's script writes to. */
   branch: string,
+  /** What the planner's agent answers. */
+  says: string,
 ) {
   const s = yield* folder;
   // The clock here runs ahead of the machine, so a limit on a Git command would be over before the command is.
@@ -649,9 +648,21 @@ export const world = Effect.fnUntraced(function* (
   );
   // The ticket hosts and the rule on what may be saved belong together. No installed host answers `reserve` or `assign_ticket` yet (4320).
   const tickets = tracker();
-  /** Each request that could have bought a planning turn. This host is a stand-in for the planner's. */
-  const turns: Program.DeliveryId[] = [];
-  const install = Effect.gen(function* () {
+  const file = s.root + "/project.db";
+  const install = Effect.fnUntraced(function* ({
+    caller,
+    device,
+  }: Effect.Success<ReturnType<typeof mounted>>) {
+    if (!device) return yield* Effect.die("no device");
+    let opened: Node.PayingHost | undefined;
+    const agent = yield* joined(file, caller, device);
+    const planner = yield* planning(pack, {
+      tracker: tickets,
+      caller,
+      agent,
+      says,
+      opened: () => opened!,
+    }).install.pipe(Effect.provideService(Repository, git));
     const poll = Duration.seconds(1);
     const changes = yield* installChanges(pack, {
       repository,
@@ -668,9 +679,11 @@ export const world = Effect.fnUntraced(function* (
     const programs = new Map<Program.Any, string>([
       [changes.program, changes.version],
       [reads.program, reads.version],
+      [planner.program, planner.version],
     ]);
     const services: Installed["services"] = (host, versionOf) =>
       Effect.gen(function* () {
+        opened = host;
         /** The saved request of the step that asks, as the project itself checks and names it. */
         const origin = Effect.fnUntraced(function* (path: string, id: Program.DeliveryId) {
           const step = yield* ProcessLedger.currentDelivery;
@@ -749,36 +762,7 @@ export const world = Effect.fnUntraced(function* (
                 return yield* assigning.call({ change, ...asked });
               }).pipe(Effect.orDie),
           }),
-          Context.add(work.Check, {
-            contract: work.check,
-            call: () => Effect.succeed({ _tag: "absent" } as const),
-          }),
-          Context.add(work.Prepare, {
-            contract: work.prepare,
-            call: ({ brief, id, token }) =>
-              Effect.gen(function* () {
-                if (!turns.includes(id)) turns.push(id);
-                yield* late(
-                  host,
-                  versionOf(PLANNER),
-                  PLANNER,
-                  id,
-                  { _tag: "prepare", brief },
-                  token,
-                  {
-                    _tag: "@prepared",
-                    data: Tool.succeed(token, {
-                      request: id,
-                      outcome: { _tag: "ready", brief, plan: planOf("new") },
-                    }),
-                  },
-                );
-              }),
-          }),
-          Context.add(work.Answer, {
-            contract: work.answer,
-            call: () => Effect.die("nothing was asked"),
-          }),
+          Context.merge(yield* planner.services(host)),
           Context.merge(Context.merge(yield* changes.services(host), yield* reads.services(host))),
         );
       }).pipe(Effect.orDie);
@@ -787,15 +771,15 @@ export const world = Effect.fnUntraced(function* (
       admissions: [{ tag: TicketAdmission, admission: tickets.admission }],
       services,
     };
-  }).pipe(Effect.provideContext(hosts));
-  const { open, caller } = yield* stage(s.root + "/project.db", pack, [SCRIPT, FIRST], install);
+  }, Effect.provideContext(hosts));
+  const { open, caller } = yield* stage(file, pack, [SCRIPT, FIRST], install);
   const ticketOf = (life: Life) =>
     life.ledger.transaction(
       (tx) => Result.getOrThrow(history(tx, { project, computer: place })).tickets.get(1)!.brief,
     );
 
   /** Files ticket 1 as the person who starts everything here, and gives it to somebody else. */
-  const file = Effect.fnUntraced(function* (life: Life) {
+  const files = Effect.fnUntraced(function* (life: Life) {
     const issuer = Process.Id.make("00000000-0000-4000-8000-0000000000aa");
     const senders = [caller] as const;
     const scope = {
@@ -889,11 +873,12 @@ export const world = Effect.fnUntraced(function* (
   });
   return {
     open,
-    file,
+    file: files,
     works,
     moves,
     gates,
-    turns,
+    /** Every row that the project's file has of paid turns. */
+    turns: (life: Life) => rowsOf(life.ledger, "os/turns"),
     /** The commit the first job pushed. */
     commit,
     ticketOf,
