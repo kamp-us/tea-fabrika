@@ -200,6 +200,23 @@ it.effect.prop(
   runs,
 );
 
+it.effect.prop(
+  "C5 a read also asks the host's own check, and its no tells nobody",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const reference = yield* f.send();
+      yield* looks;
+      f.grants.look = false;
+      expect(yield* Effect.exit(f.host.said(reference))).toEqual(Exit.fail(new NoSession()));
+      expect(f.refusals).toEqual([]);
+      f.grants.look = true;
+      expect(yield* f.host.said(reference)).toEqual(answered);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 for (const [name, lose] of Object.entries(lost))
   it.effect.prop(
     "C5 a final no tells nobody, however often it is asked and whatever else fails: " + name,

@@ -244,6 +244,7 @@ export const fixture = Effect.fnUntraced(function* (
     tool: true,
     start: true,
     delivery: true,
+    look: true,
     answer: true,
     permissions: { _tag: "reject" } as Permissions,
   };
@@ -258,7 +259,7 @@ export const fixture = Effect.fnUntraced(function* (
       }),
     authorize: (o, a) =>
       a === "start" && !grants.start ? new NoSession() : Effect.succeed(o.work),
-    look: (o) => Effect.succeed(o.work),
+    look: (o) => (grants.look ? Effect.succeed(o.work) : new NoSession()),
     open: (o) => ({
       permissions: grants.permissions,
       declaration: target(opened?.name ?? o.work.role, opened?.input),
