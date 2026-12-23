@@ -16,7 +16,6 @@ import {
   Context,
   Duration,
   Effect,
-  Equal,
   Layer,
   Option,
   Predicate,
@@ -119,20 +118,6 @@ export const lend = (tx: Reads, role: string, to: To): Lone => {
   const change = Result.isSuccess(read) ? changesOf(read.success, to.id).at(-1)?.change : undefined;
   return { _tag: "process", role, to, ...(change !== undefined && { change }) };
 };
-
-type Need = Program.Declaration["needs"][number];
-/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
-export const isProviderFor = (
-  value: unknown,
-  { contract }: Need,
-): value is Program.Provider<Program.Operation> =>
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function" &&
-  Predicate.hasProperty(value, "contract") &&
-  Object.entries(contract).every(
-    ([field, wanted]) =>
-      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
-  );
 
 /**
  * Why `@by` cannot take this role of a script, or none when it can. A role nobody `chosen` means the program the script was checked with. A

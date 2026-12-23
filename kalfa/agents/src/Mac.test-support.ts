@@ -238,12 +238,15 @@ export const fixture = Effect.fnUntraced(function* (
     /** Runs as the harness starts. */
     harness: Effect.Effect<void>;
     at: Parameters<typeof box.process>[0];
+    /** The approved image in the settings of the next process. */
+    image: string;
   } = {
     fill: () => Effect.void,
     signIn: () => Effect.void,
     unpublished: () => Effect.succeed(undefined),
     harness: Effect.void,
     at: () => Effect.void,
+    image,
   };
   const origins = new Map<string, Origin>();
   const replies: Reply[] = [],
@@ -337,7 +340,7 @@ export const fixture = Effect.fnUntraced(function* (
           ),
         gone,
       ),
-      spec: { image, size: "1G" },
+      spec: { image: parts.image, size: "1G" },
       harnesses: {
         first: {
           harness: {
