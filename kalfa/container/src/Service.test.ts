@@ -432,10 +432,14 @@ it.effect.prop(
     }),
 );
 
-/** What the tool would get from this text, typed into a shell. */
+/**
+ * What the tool would get from this text, typed into a shell. Were the folder not quoted, drawn text would run as commands. So
+ * this shell is a restricted one that finds no program and writes no file.
+ */
 const typed = (text: string) =>
-  execFileSync("/bin/sh", ["-c", `container() { printf '%s\\0' "$@"; }\n${text}`], {
+  execFileSync("/bin/bash", ["-r", "-c", `container() { printf '%s\\0' "$@"; }\n${text}`], {
     encoding: "utf8",
+    env: { PATH: "" },
   })
     .split("\0")
     .slice(0, -1);
