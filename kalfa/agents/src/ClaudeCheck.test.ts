@@ -22,6 +22,8 @@ interface Faults {
   /** Text that stands in every place the harness can put some, and that nobody may ever print. */
   readonly secret?: string;
   readonly code?: number;
+  /** The one word the adapter may add to an error. */
+  readonly kind?: string;
   readonly model?: "not offered" | "refused" | "ignored";
   readonly effort?: "not offered" | "refused";
   readonly mode?: { readonly option?: string; readonly current?: string };
@@ -128,7 +130,7 @@ const adapter = (n: number, faults: Faults = {}) => {
           const error = {
             code,
             message: secret + "message",
-            data: { errorKind: "overloaded", details: secret },
+            data: { errorKind: faults.kind ?? "overloaded", details: secret },
           };
           if (id !== undefined && method !== undefined) asked.set(id, method);
           if (method === "auth/status")
@@ -143,7 +145,8 @@ const adapter = (n: number, faults: Faults = {}) => {
             const here = ++prompts === at ? how : undefined;
             const { sessionId } = params;
             const model = here === "changes" ? OTHER : ID;
-            const _meta = { "_claude/model": secret ? secret + " x" : model };
+            // A name that cannot be printed ends the run at once, so a refused turn has to keep a real one.
+            const _meta = { "_claude/model": secret && !how ? secret + " x" : model };
             if (here !== "says no model")
               send({
                 jsonrpc: "2.0",
@@ -374,7 +377,11 @@ for (const how of ["dies", "refuses", "changes", "says no model"] as const) {
             code === -32000 && how === "refuses" ? "SignedOut" : "HarnessFailed",
           );
         }
-        if (how === "says no model") expect(run.last()).toContain(`turn ${at}`);
+        if (how === "says no model") return expect(run.last()).toContain(`turn ${at}`);
+        // The same where the suite passes over every failure and goes on.
+        const stubborn = start(n, { at, how, code }, { suite: greedy(3, 0, false) });
+        failed(stubborn, yield* stubborn.run, at);
+        expect(stubborn.turns()).toHaveLength(at);
       }),
   );
 }
@@ -423,6 +430,7 @@ it.effect.prop(
       for (const run of [
         start(n, { secret }, { login, suite: reads }),
         start(n, { secret, at, how: "refuses" }, { login }),
+        start(n, { secret, at, how: "refuses", kind: secret + " x" }, { login }),
         start(n, { secret, model: "refused" }, { login }),
         start(n, { secret, model: "not offered" }, { login }),
         start(n, { secret, mode: { option: secret + " x" } }, { login }),

@@ -117,7 +117,7 @@ for one in $(find "$@" ! -type l); do
 done
 rm -rf "$@" 2>/dev/null && echo "removed"
 # The root is read-only here. So also see that the files alone would say no.
-find "$@" ! -type l '(' ! -user 0 -o -perm /022 ')' -printf 'not only root: %p\\n'
+find "$@" ! -type l '(' ! -user 0 -o -perm /022 ')' -printf 'not only root: %p\\n' | head -5
 for one; do [ -e "$one" ] && echo "there: $one"; done
 touch /session/here && echo "wrote at home"`;
     const seen = yield* Effect.acquireUseRelease(
