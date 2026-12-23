@@ -15,7 +15,7 @@ import { ChildProcess } from "effect/process";
 import { Place, projectHosts } from "./LocalHosts.ts";
 
 export const repository = RepositoryPath.RepositoryPath.make("local/try");
-export const main = Ref.BranchName.make("main");
+const main = Ref.BranchName.make("main");
 export const jobs = [Build.JobName.make("lint"), Build.JobName.make("tests")] as const;
 export const FILE = `
 [ci.jobs]
