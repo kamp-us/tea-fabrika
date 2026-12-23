@@ -1,24 +1,26 @@
-import type { RepositoryPath } from "@kalfa/codehost";
+import { ChangeRequest, Errors, Read, type RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Ref from "@kalfa/git/Ref";
-import { EntryId } from "@kalfa/ledger";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import {
   AcceptedEdits,
   answering,
   BranchHosts,
   type BranchSettings,
   ChangeHosts,
+  judgeSets,
   Pack,
   PackRefused,
 } from "@kalfa/os";
 import type { PublishingHost } from "@kalfa/os/node";
 import { Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Option, Schedule, Schema } from "effect";
+import { Context, type Duration, Effect, Option, Redacted, Schedule, Schema } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
 
 type Input = typeof changerequest.publish.input.Type;
+type Question = typeof changerequest.watch.input.Type;
 const { message: Message } = changerequest.publish.input.fields;
 const readSent = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
 const isSame = Schema.toEquivalence(Message);
@@ -32,7 +34,7 @@ interface Options {
   readonly repository: RepositoryPath.RepositoryPath;
   /** The reviewed rows that say which program may push which branches. */
   readonly relationships: readonly ReturnType<typeof BranchSettings.relationship>["Type"][];
-  /** How long a publish waits before it looks at the host again. */
+  /** How long a publish or a watch waits before it looks at the host again. */
   readonly poll: Duration.Duration;
 }
 
@@ -42,7 +44,11 @@ const refused = (why: changerequest.Why): changerequest.Answer => ({
   head: null,
 });
 
-/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. The hosts it takes, and the
+const isLive = Schema.is(Schema.Union([ChangeRequest.Open, ChangeRequest.Draft]));
+const partial = new Errors.HostUnreadable({ cause: Redacted.make("the change is not there") });
+
+/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. It also watches each open
+ * change of the program for patch sets that no request made, and tells them under the job that pushed last. The hosts it takes, and the
  * `AcceptedEdits` that says which edit a sender may name, must outlive each runner opened on it. */
 export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
@@ -120,24 +126,87 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       if (told) ended.delete(key);
       return told;
     });
-    const call = Effect.fnUntraced(function* (input: Input) {
-      const key = input.token.id;
+    /** The newest push of each writer that a watch was asked for. That watch alone tells what others push. */
+    const newest = new Map<string | undefined, number>();
+    /** Every patch set of a change, and whether it can get another one. The state is read first, so an ended change has no set after these. */
+    const setsOf = Effect.fnUntraced(function* (number: number) {
+      const { host: from, patchSets } = Context.get(hosts, ChangeHosts);
+      const id = new ChangeRequest.ChangeRequestId({
+        repository,
+        number: ChangeRequest.ChangeNumber.make(number),
+      });
+      const change = yield* from.get(Read.Read.changeRequest(id));
+      const sets = yield* patchSets(id);
+      // A host that does not find the change has not read it. That is never a change with no patch sets.
+      if (Option.isNone(change) || Option.isNone(sets)) return yield* partial;
+      return { sets: sets.value, over: !isLive(change.value) };
+    });
+    /** One look for patch sets that no request of this writer made. True once this question has its answer, or can have none. */
+    const lookOut = (question: Question) => {
+      /** The last patch set of the last look that found nothing to tell. No request of ours can change what it said. */
+      let quiet = 0;
+      return Effect.gen(function* () {
+        const { args, id, own, change, after, token } = question;
+        const recipient = yield* ProcessLedger.Recipient;
+        const asker = yield* read(id);
+        if (asker._tag === "Gone" || !recipient) {
+          yield* Effect.logInfo("a change watch stops, its process has ended or changed");
+          return true;
+        }
+        // Its push was for these, so only a project that publishes another repository since then has none of them.
+        if (args.repository !== repository || !Schema.is(Ref.BranchName)(args.branch)) {
+          yield* Effect.logWarning(
+            "a change watch stops, this project publishes another repository",
+          );
+          return true;
+        }
+        // Nobody can be told now. What there is to tell stays on the host, for this watch or for the next job's.
+        if (asker._tag !== "Live") return false;
+        const tell = Effect.fnUntraced(function* (found: Omit<changerequest.Watched, "_tag">) {
+          const original = yield* host.bind(name, version, id, asker.message);
+          const reply = { _tag: "@watched", data: Tool.succeed(token, found) };
+          return yield* original.answer(
+            token.id,
+            yield* Schema.decodeUnknownEffect(Schema.Json)(reply),
+          );
+        });
+        if ((newest.get(recipient) ?? own) > own) return yield* tell({ own, sets: [], over: true });
+        const { sets, over } = yield* setsOf(change);
+        const last = sets.at(-1)?.patchSet ?? 0;
+        if (!over && last === quiet) return false;
+        const at = { project, repository, branch: args.branch, writer: recipient };
+        const judged = yield* judgeSets(at, sets).pipe(
+          Effect.provideContext(hosts),
+          Effect.provideService(Ledger, host.ledger),
+        );
+        if (Option.isNone(judged)) return false;
+        const outside = judged.value
+          .filter(({ patchSet, isOurs }) => patchSet > after && !isOurs)
+          .map(({ patchSet, commit, account }) => ({
+            patchSet,
+            commit,
+            // A blank name names nobody.
+            account: account?.trim() ? account : null,
+          }));
+        if (over || outside.length) return yield* tell({ own, sets: outside, over });
+        quiet = last;
+        return false;
+      });
+    };
+    /** Runs one piece of work again and again until it is over, once for each use. */
+    const until = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
+      key: string,
+      what: string,
+      work: Effect.Effect<boolean, E>,
+      /** Whether no later look can change this error. */
+      isLast: (error: E) => boolean,
+    ) {
       if (waiting.has(key)) return;
       waiting.add(key);
-      yield* run(input).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("publish pending", error._tag).pipe(
-            // The saved request holds other content than this one, or does not fit its own sender. No later look can change that.
-            Effect.as(
-              (error._tag === "BranchRefused" && error.reason === "duplicate") ||
-                (error._tag === "SendFailed" && error.reason === "invalid"),
-            ),
-          ),
-        ),
+      yield* work.pipe(
+        Effect.catch((error) => Effect.logWarning(what, error._tag).pipe(Effect.as(isLast(error)))),
         // A defect, such as a row that does not read, must not end the work without a word.
-        Effect.catchDefect(() =>
-          Effect.logWarning("publish pending", "defect").pipe(Effect.as(false)),
-        ),
+        Effect.catchDefect(() => Effect.logWarning(what, "defect").pipe(Effect.as(false))),
         Effect.repeat({ while: (done) => !done, schedule: Schedule.spaced(poll) }),
         Effect.ensuring(
           Effect.sync(() => {
@@ -145,6 +214,29 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
           }),
         ),
         Effect.forkIn(scope),
+      );
+    });
+    const call = (input: Input) =>
+      until(
+        input.token.id,
+        "publish pending",
+        run(input),
+        // The saved request holds other content than this one, or does not fit its own sender.
+        (error) =>
+          (error._tag === "BranchRefused" && error.reason === "duplicate") ||
+          (error._tag === "SendFailed" && error.reason === "invalid"),
+      );
+    const watch = Effect.fnUntraced(function* (question: Question) {
+      const recipient = yield* ProcessLedger.Recipient;
+      newest.set(recipient, Math.max(question.own, newest.get(recipient) ?? 0));
+      yield* until(
+        question.token.id,
+        "change watch pending",
+        lookOut(question),
+        // It is not the saved request, or this question has another answer already. The first one counts.
+        (error) =>
+          error._tag === "SendFailed" &&
+          (error.reason === "invalid" || error.reason === "conflict"),
       );
     });
     return Context.make(changerequest.Publish, { contract: changerequest.publish, call }).pipe(
@@ -156,6 +248,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
             (recipient) => ended.get(keyOf(recipient, request)) ?? null,
           ),
       }),
+      Context.add(changerequest.Watch, { contract: changerequest.watch, call: watch }),
     );
   });
   return { program, version, services };

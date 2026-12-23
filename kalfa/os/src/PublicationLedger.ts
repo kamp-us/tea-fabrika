@@ -293,6 +293,29 @@ export const pushedTo = (
     return { pushes, first };
   });
 
+/** Each request of one writer that its branch was written for, oldest first, with the commits it made there. No answer means it is still on its way. */
+export const requestsOn = (
+  view: View,
+  at: Pick<Place, "project" | "repository" | "branch" | "id">,
+) =>
+  Result.map(rowsOf(view), (all) => {
+    const requests = new Map<
+      EntryId,
+      { readonly asked: Asked; readonly landed: CommitId[]; answer?: Answer }
+    >();
+    for (const row of all) {
+      if (Row.guards.claimed(row) || row.project !== at.project) continue;
+      if (row.repository !== at.repository || row.branch !== at.branch || row.id !== at.id)
+        continue;
+      if (Row.guards.asked(row)) requests.set(row.request, { asked: row, landed: [] });
+      const one = requests.get(row.request);
+      if (!one) continue;
+      if (Row.guards.settled(row)) one.landed.push(row.commit);
+      if (Row.guards.answered(row)) one.answer = row.answer;
+    }
+    return [...requests.values()];
+  });
+
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */
 function standing(found: readonly Row[], at: Place) {
   const open = new Set<EntryId>();

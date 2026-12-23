@@ -247,11 +247,12 @@ export interface Handed {
   readonly bound: Effect.Success<ReturnType<Node.PublishingHost["bind"]>>;
 }
 
-const readAnswer = Schema.decodeUnknownOption(
-  Schema.TaggedStruct("@published", {
-    data: Schema.Struct({ result: Schema.Struct({ value: Schema.JsonObject }) }),
-  }),
-);
+const readAnswer = (tag: "@published" | "@watched") =>
+  Schema.decodeUnknownOption(
+    Schema.TaggedStruct(tag, {
+      data: Schema.Struct({ result: Schema.Struct({ value: Schema.JsonObject }) }),
+    }),
+  );
 
 type Resolved = Effect.Success<ReturnType<Pack["resolve"]>>;
 /** The pack, with some of what it resolves to replaced. */
@@ -472,6 +473,18 @@ export const prepare = Effect.fnUntraced(function* (
         confirmation: "confirmed",
       });
     });
+    const repliesTo = (tag: Parameters<typeof readAnswer>[0]) => {
+      const decode = readAnswer(tag);
+      return ({ name }: typeof Target.Type) =>
+        Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
+          rows.flatMap(({ body }) => {
+            const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
+            return Option.toArray(Option.flatMap(mail, ({ message }) => decode(message))).map(
+              ({ data }) => data.result.value,
+            );
+          }),
+        );
+    };
     return {
       ...hands,
       begin,
@@ -482,15 +495,9 @@ export const prepare = Effect.fnUntraced(function* (
           .call({ request: Program.DeliveryId.make(request) })
           .pipe(Effect.provideService(ProcessLedger.Recipient, id)),
       /** Each answer its inbox holds, as the host sent it. */
-      answersTo: ({ name }: typeof Target.Type) =>
-        Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
-          rows.flatMap(({ body }) => {
-            const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
-            return Option.toArray(Option.flatMap(mail, ({ message }) => readAnswer(message))).map(
-              ({ data }) => data.result.value,
-            );
-          }),
-        ),
+      answersTo: repliesTo("@published"),
+      /** What each watch of its change told it. */
+      foundBy: repliesTo("@watched"),
       start,
       /** Starts one process of any program in the pack. */
       startOther: hands.start,
