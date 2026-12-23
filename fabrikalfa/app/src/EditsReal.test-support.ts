@@ -1,25 +1,29 @@
 // A real computer for the laws of `edit` and `verify`: our own repository on disk, folders for each builder's session, and the shell a builder uses
 // there. Real programs run in temp folders, so only an integration law imports this file.
+import { createHash } from "node:crypto";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Agent from "@kalfa/agents/program";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as GitProcess from "@kalfa/git/process";
 import * as Repository from "@kalfa/git/Repository";
 import type * as Worktree from "@kalfa/git/Worktree";
+import { Ledger } from "@kalfa/ledger";
 import { Config, Context, Duration, Effect, Layer, Schema, type Scope, Stream } from "effect";
+import { Digest } from "effect/crypto";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { gitSettings } from "./Changes.test-support.ts";
 import { buildingOn, Closed, MARK, type Real } from "./Edits.test-support.ts";
 import { filling } from "./Edits.ts";
-import { project } from "./Tracker.test-support.ts";
 
 type Origin = Parameters<Real["work"]>[0];
 const LIMIT: Worktree.Limit = { bytes: 1_000_000, time: Duration.minutes(1) };
 /** What a service's own environment could hold. None of it may reach a script. */
 const HOSTILE = { GIT_DIR: "/nonexistent", GIT_WORK_TREE: "/nonexistent" };
 
-/** The accepted commit: plain files, a file that is ignored and tracked, an executable, a link, a submodule and a file that is not UTF-8. */
+/** The commit a job starts from, and on it one more that no job does. The first holds plain files, a file that is ignored and tracked, an executable, a link, a submodule and a file that is not UTF-8. */
 const HISTORY = String.raw`
 git init -q -b main .
 echo one > a.txt
@@ -36,6 +40,10 @@ git add -A
 git add -f kept.log
 git update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
 git commit -q -m base
+git checkout -q -b second
+echo else > else.txt
+git add else.txt
+git commit -q -m second
 `;
 /** The two commits an edit must be, made as plainly as a builder can. */
 export const TWO = `
@@ -118,12 +126,9 @@ export const world = Effect.gen(function* () {
       GIT_COMMITTER_DATE: "1700000000 +0000",
     },
   });
-  yield* shell(
-    "git init -q --bare . && git fetch -q ../made +refs/heads/main:refs/heads/main",
-    ours,
-  );
-  const base = Schema.decodeUnknownSync(CommitId)(
-    (yield* shell("git rev-parse refs/heads/main", ours)).trim(),
+  yield* shell("git init -q --bare . && git fetch -q ../made '+refs/heads/*:refs/heads/*'", ours);
+  const [base, elsewhere] = Schema.decodeUnknownSync(Schema.Tuple([CommitId, CommitId]))(
+    (yield* shell("git rev-parse main second", ours)).trim().split("\n"),
   );
   /** Our repository, as a new process opens it. */
   const repository = Layer.build(GitProcess.layer({ path: ours.cwd, settings: gitSettings })).pipe(
@@ -131,65 +136,71 @@ export const world = Effect.gen(function* () {
   );
 
   /** A session's home, its worktree and the folder of its takes. */
-  const sessionOf = (job: string) => {
-    const home = `${root}/sessions/${job}`;
+  const sessionOf = (origin: Origin) => {
+    const name = createHash("sha256").update(Agent.key(origin)).digest("hex");
+    const home = `${root}/sessions/${name}`;
     return { home, folder: `${home}/tree`, scratch: `${home}/scratch` };
   };
-  /** Runs a script in the worktree of a job. */
-  const inside = (job: string, script: string) => {
-    const { home, folder } = sessionOf(job);
+  /** Runs a script in the worktree of a session. */
+  const inside = (origin: Origin, script: string) => {
+    const { home, folder } = sessionOf(origin);
     return shell(script, { cwd: folder, home });
-  };
-  const prepare = (job: string) => {
-    const { home, folder, scratch } = sessionOf(job);
-    return shell(`mkdir -p "${folder}" "${scratch}"`, { cwd: root, home });
   };
   const script = {
     /** What the next turns do in their worktree. */
     turn: TWO,
-    /** What is in a home before its session opens. */
+    /** What is done in a home before its session is filled. */
     home: ":",
   };
   /** The sessions an agent ran in. None of them is filled again. */
   const ran = new Set<string>();
-  const homeOf = ({ work }: Origin) => {
-    const { home, folder, scratch } = sessionOf(work.job);
+  const homeOf = (origin: Origin) => {
+    const { home, folder, scratch } = sessionOf(origin);
     return { folder, scratch, read: read({ HOME: home }) };
   };
+  /** Prepares the folders of a session and fills them, as its container does before any agent runs there. */
+  const fill = Effect.fnUntraced(function* (
+    ...[origin, files, ledger, port]: Parameters<Real["open"]>
+  ) {
+    const { home, folder, scratch } = sessionOf(origin);
+    yield* shell(`mkdir -p "${folder}" "${scratch}"; ${script.home}`, { cwd: root, home });
+    const each =
+      (run: Worktree.Read<Closed>): Worktree.Read<Closed> =>
+      (...args) =>
+        port("fill", run(...args));
+    const filled = yield* filling(files, { store: ours.cwd, read: each(read({})) }, LIMIT).pipe(
+      Effect.provideService(Ledger, ledger),
+      Effect.provide(Digest.layerWebCrypto),
+    );
+    const at = homeOf(origin);
+    yield* filled(origin, { ...at, read: each(at.read) });
+  });
   const real: Real = {
     base,
+    elsewhere,
     git: yield* repository,
     disk: fs,
-    open: Effect.fnUntraced(function* (origin, ledger, port) {
-      const { job } = origin.work;
-      if (ran.has(job)) return;
-      yield* prepare(job);
-      yield* inside(job, `cd "$HOME"; ${script.home}`);
-      const each =
-        (run: Worktree.Read<Closed>): Worktree.Read<Closed> =>
-        (...args) =>
-          port("fill", run(...args));
-      const at = homeOf(origin);
-      yield* filling(
-        ledger,
-        project,
-        { store: ours.cwd, read: each(read({})) },
-        LIMIT,
-      )(origin, { ...at, read: each(at.read) }).pipe(Effect.orDie);
-    }),
-    work: ({ work: { job } }) =>
+    open: (...session) =>
+      Effect.suspend(() =>
+        ran.has(Agent.key(session[0])) ? Effect.void : Effect.orDie(fill(...session)),
+      ),
+    work: (origin) =>
       Effect.suspend(() => {
-        ran.add(job);
-        return inside(job, script.turn);
+        ran.add(Agent.key(origin));
+        return inside(origin, script.turn);
       }).pipe(Effect.asVoid),
     home: (origin) => Effect.succeed(homeOf(origin)),
   };
+  const built = yield* buildingOn(real);
   return {
-    ...(yield* buildingOn(real)),
+    ...built,
     root,
     turn: script,
-    inside,
-    sessionOf,
+    /** Runs a script in the worktree of a session, or of the builder of a job. */
+    inside: (session: string | Origin, text: string) =>
+      inside(typeof session === "string" ? built.originOf(session) : session, text),
+    /** Fills one session, beside any turn. */
+    fill: (origin: Origin) => fill(origin, built.files, built.ledger, (_name, run) => run),
     repository,
     /** Runs a script in our own repository. */
     ours: (text: string) => shell(text, ours),

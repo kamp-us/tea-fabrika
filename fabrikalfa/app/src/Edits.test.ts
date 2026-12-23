@@ -2,7 +2,8 @@
 // stop at any call leaves. What real git makes of a builder's worktree is in Edits.integration.test.ts.
 import { expect, it } from "@effect/vitest";
 import * as edit from "@kalfa/fabrika/work/edit";
-import { Effect, Fiber } from "effect";
+import { CommitId } from "@kalfa/git/CommitId";
+import { Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -16,10 +17,12 @@ import {
   TESTS,
 } from "./Edits.test-support.ts";
 import { rulesOf } from "./Edits.ts";
+import { nowhere } from "./SessionFiles.test-support.ts";
 import { empty, member } from "./Work.test-support.ts";
 
 type World = Effect.Success<typeof building>;
 type Edit = edit.Edit;
+const id = Schema.decodeUnknownSync(CommitId);
 const stuck = (why: string) => ({ _tag: "stuck", why });
 const failed = (why: string) => ({ _tag: "failed", why });
 
@@ -418,9 +421,105 @@ const over = Effect.fnUntraced(function* (world: World) {
     ended!.edit!.commits.at(-1)!.commit,
   ]);
   expect(world.answers[0]).toEqual({ id: "w1", answer: { _tag: "edited", edit: ended!.edit } });
+  // Its session's commit was saved first, for the outermost job.
+  const { parent } = asked as { readonly parent?: string };
+  for (const each of world.issued) expect(each).toMatchObject({ job: world.outer, commit: parent });
   // The first thing a job sends is its prompt. A setting before it could cost the job its session.
   expect(world.issued[0]).toMatchObject({ kind: "prompt" });
 });
+// Plants: issue the prompt without `ask`; save the row with the holder's id in the place of the outermost job.
+it.effect(
+  "E7 each private prompt has its session's commit saved before it, the one its edit will stand on, also after a stop at any point up to the paid turn",
+  () =>
+    Effect.gen(function* () {
+      /** One write that is stopped at its `at`th call, if one is given, and started again. */
+      const wrote = Effect.fnUntraced(function* (at?: number, when: "before" | "after" = "after") {
+        const world = yield* building;
+        const { step, owner } = yield* world.job(20);
+        const life = Effect.gen(function* () {
+          const ask = yield* world.open();
+          return yield* yield* ask({ kind: "write", id: "w1", by: step, data: world.data });
+        }).pipe(Effect.scoped);
+        world.goOn();
+        if (at !== undefined) {
+          const hit = yield* world.stopAt(at + 1, when);
+          yield* Effect.raceFirst(Effect.asVoid(life), hit);
+          world.goOn();
+          // Whoever stopped, the branch went on before the work did.
+          yield* world.move(id(world.elsewhere));
+        }
+        expect(yield* inTime(life)).toMatchObject({ _tag: "edited" });
+        const [asked] = (yield* world.rows) as readonly { readonly parent?: string }[];
+        const wanted = { kind: "prompt", job: world.outer, commit: asked!.parent };
+        expect(new Set(world.issued.map((each) => JSON.stringify(each)))).toEqual(
+          new Set([JSON.stringify(wanted)]),
+        );
+        const session = yield* world.sessionOf(world.originOf(owner.id));
+        expect(Option.getOrThrow(session)).toMatchObject({
+          job: world.outer,
+          commit: asked!.parent,
+          edits: true,
+        });
+        return [...world.calls];
+      });
+      const calls = yield* wrote();
+      const paying = calls.indexOf("ask");
+      expect(calls.slice(0, paying)).toEqual(expect.arrayContaining(["head", "issue"]));
+      for (let at = 0; at <= paying; at++)
+        for (const when of ["before", "after"] as const) yield* wrote(at, when);
+    }).pipe(Effect.scoped),
+);
+
+// Plants: ask again after every no; take a no for a fault of the paying computer.
+it.effect(
+  "E3 a session on another commit, a commit that is not ours and a branch that is not there end a write before any turn, and a host that is away is asked again",
+  () =>
+    Effect.gen(function* () {
+      for (const [what, prepare, says] of [
+        [
+          "another commit",
+          (world: World, job: string) =>
+            world.saveSession(world.originOf(job), id(world.elsewhere)),
+          "refused",
+        ],
+        [
+          "not ours",
+          (world: World) => Effect.sync(() => void (world.script.head = nowhere)),
+          "refused",
+        ],
+        [
+          "no branch",
+          (world: World) => Effect.sync(() => void (world.script.head = "gone")),
+          "refused",
+        ],
+        ["away", (world: World) => Effect.sync(() => void (world.script.head = "down")), null],
+      ] as const) {
+        const world = yield* building;
+        const { step, owner } = yield* world.job(20);
+        yield* prepare(world, owner.id);
+        const ask = yield* world.open();
+        const answer = yield* inTime(
+          Effect.flatten(ask({ kind: "write", id: "w1", by: step, data: world.data })),
+        );
+        if (says === null) {
+          expect(answer, what).toMatchObject({ _tag: "edited" });
+          expect(
+            world.calls.filter((call) => call === "head"),
+            what,
+          ).toHaveLength(2);
+          expect(world.paid, what).toHaveLength(1);
+          continue;
+        }
+        expect(answer, what).toEqual(stuck(says));
+        expect(world.issued, what).toEqual([]);
+        expect(world.paid, what).toEqual([]);
+        expect(
+          (yield* world.rows).map(({ _tag }) => _tag),
+          what,
+        ).toEqual(["stuck"]);
+      }
+    }).pipe(Effect.scoped),
+);
 // Plants: save `accepted` before the ref; send before `asked` is saved; send a setting before the prompt.
 it.effect(
   "E7 stopped before or after any one call and started again, a write and its check give one paid turn, one edit, one kept ref and one answer each",
@@ -447,7 +546,7 @@ it.effect(
         new Set([
           "ledger",
           "find",
-          "base",
+          "head",
           "issue",
           "status",
           "ask",
@@ -493,8 +592,8 @@ it.effect(
         };
       });
       const first = yield* write("w1");
-      // The caller would name another commit by now.
-      world.script.base = first.edit.commits[0].commit as never;
+      // The branch is somewhere else by now.
+      yield* world.move(id(first.edit.commits[0].commit));
       world.script.left = { commits: [laws, { ...build, changes: { "src/tea.ts": "hot" } }] };
       const second = yield* write("w2");
       expect(second.edit.parent).toBe(world.base);

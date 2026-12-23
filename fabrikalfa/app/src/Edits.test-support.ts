@@ -4,6 +4,7 @@ import { inspect } from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NoSession } from "@kalfa/agents";
+import { Errors } from "@kalfa/codehost";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as verify from "@kalfa/fabrika/work/verify";
 import * as Commit from "@kalfa/git/Commit";
@@ -12,9 +13,8 @@ import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Tree from "@kalfa/git/Tree";
-import type { Ledger } from "@kalfa/ledger";
-import { Revision } from "@kalfa/ledger";
-import { Asker, TurnRefused } from "@kalfa/os";
+import { Ledger, Revision } from "@kalfa/ledger";
+import { Asker, BranchHosts, TurnRefused } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -25,6 +25,8 @@ import {
   Effect,
   Layer,
   Logger,
+  Option,
+  Redacted,
   References,
   Schema,
   Stream,
@@ -34,7 +36,9 @@ import * as FileSystem from "effect/FileSystem";
 
 import { gitSettings } from "./Changes.test-support.ts";
 import { type Builders, editing, NoBuilder, rulesOf } from "./Edits.ts";
+import { target } from "./SessionFiles.test-support.ts";
 import { agent, project, request } from "./Tracker.test-support.ts";
+import type { tracker } from "./Tracker.ts";
 import { fact, operations, setup, startJob } from "./Work.test-support.ts";
 
 type Origin = Parameters<Builders<never>["issue"]>[0];
@@ -133,11 +137,14 @@ export const overheard = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effec
 /** Git and folders of a real computer, in the place of the ones in memory. */
 export interface Real {
   readonly base: CommitId;
+  /** Another commit of ours, which no job starts from. */
+  readonly elsewhere: CommitId;
   readonly git: Repository.Repository["Service"];
   readonly disk: FileSystem.FileSystem;
   /** Opens a session before its first turn, each read of it through `port`. */
   readonly open: (
     origin: Origin,
+    files: Pick<ReturnType<ReturnType<typeof tracker>["files"]>, "of">,
     ledger: Ledger["Service"],
     port: <A, E>(name: string, run: Effect.Effect<A, E>) => Effect.Effect<A, E>,
   ) => Effect.Effect<void>;
@@ -213,9 +220,13 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
   /** What each request was answered, once it is. */
   const told = new Map<string, Deferred.Deferred<Schema.Json>>();
   const paid: string[] = [];
-  const issued: { readonly job: string; readonly kind: string }[] = [];
-  /** The last commit of each session's worktree, with what its index and files hold on top. */
-  const worktrees = new Map<string, CommitId>();
+  /** Each private request, with the session and the commit that were saved for it by then. */
+  const issued: { readonly kind: string; readonly job?: string; readonly commit?: string }[] = [];
+  /** The outermost job, which the project alone knows. The job that holds the ticket is a part of it. */
+  const outer = Process.Id.make("00000000-0000-4000-8000-0000000000bb");
+  const files = db.host.files({ project, jobOf: () => Effect.succeed(outer) });
+  /** The first and the last commit of each session's worktree, with what its index and files hold on top. */
+  const worktrees = new Map<string, { readonly start: CommitId; readonly last: CommitId }>();
   const hitches: Hitch[] = [];
   const script = {
     left: good as Left,
@@ -223,8 +234,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     outcome: { how: "ended", reason: "end_turn" } as Outcome | "running",
     refusal: undefined as TurnRefused["reason"] | undefined,
     builder: true,
-    /** The commit the caller says a job starts from. */
-    base: real?.base ?? base.id,
+    /** What the project's branch host says next, when it is not where the branch is. */
+    head: undefined as "down" | "gone" | CommitId | undefined,
     asker: "Live" as "Live" | "Lost" | "Held",
   };
   const write = Effect.fnUntraced(function* (
@@ -242,20 +253,22 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     const tree = yield* git.editTree(on!, files);
     return (yield* git.writeCommit({ tree, parents: [...parents], author: who, message })).id;
   });
-  /** What the builder's turn leaves, all of it on the commit the job starts from. */
+  /** What the builder's turn leaves, all of it on the commit its session was asked for with. */
   const leave = Effect.fnUntraced(function* (
-    job: string,
+    origin: Origin,
     { commits, index = {}, files = {} }: Left,
   ) {
-    let at = base.id;
+    const start = Option.getOrThrow(yield* sessionOf(origin)).commit;
+    const { job } = origin.work;
+    let at = start;
     for (const { message, changes, on } of commits)
       at = yield* write(
-        on === "parent" ? [base.id] : on === "both" ? [at, base.id] : [at],
+        on === "parent" ? [start] : on === "both" ? [at, start] : [at],
         message,
         changes,
       );
     const staged = yield* write([at], "index", index);
-    worktrees.set(job, yield* write([staged], "files", files));
+    worktrees.set(job, { start, last: yield* write([staged], "files", files) });
   }, Effect.withTracerEnabled(false));
 
   /** A defect in a real session ends the law with its words. The service itself would only look again. */
@@ -263,40 +276,34 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     Effect.tapDefect(run, (defect) =>
       Effect.forEach(told.values(), (each) => Deferred.die(each, defect)),
     );
+  /** What is saved of a session, read beside the service. */
+  const sessionOf = (origin: Pick<Origin, "start" | "work">) =>
+    files.of(origin).pipe(Effect.provideService(Ledger, db.ledger), Effect.provideContext(digest));
+  const originOf = (job: string): Origin => ({
+    start: Process.Id.make("00000000-0000-4000-8000-0000000000aa"),
+    caller: MARK,
+    work: { starter: agent.actsFor, room: "shared", agent: agent.id, role: "builder", job },
+  });
   const builders: Builders<Closed> = {
-    base: () =>
-      port(
-        "base",
-        Effect.sync(() => script.base),
-      ),
     find: (_, job) =>
       port(
         "find",
         Effect.suspend(() =>
           script.builder
-            ? Effect.succeed({
-                agent,
-                origin: {
-                  start: Process.Id.make("00000000-0000-4000-8000-0000000000aa"),
-                  caller: MARK,
-                  work: {
-                    starter: agent.actsFor,
-                    room: "shared",
-                    agent: agent.id,
-                    role: "builder",
-                    job,
-                  },
-                },
-              })
+            ? Effect.succeed({ agent, origin: originOf(job) })
             : Effect.fail(new NoBuilder()),
         ),
       ),
     issue: (origin, request) =>
       port(
         "issue",
-        Effect.sync(() => {
+        Effect.gen(function* () {
           const reference = `00000000-0000-4000-8000-${String(turns.size + 1).padStart(12, "0")}`;
-          issued.push({ job: origin.work.job, kind: request._tag });
+          const session = yield* sessionOf(origin).pipe(Effect.orDie);
+          issued.push({
+            kind: request._tag,
+            ...Option.getOrUndefined(Option.map(session, ({ job, commit }) => ({ job, commit }))),
+          });
           if (request._tag === "prompt") turns.set(reference, { origin, text: request.text });
           return { reference };
         }),
@@ -312,10 +319,10 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
             turn.outcome = { how: "refused" };
             return;
           }
-          if (real) yield* loud(real.open(turn.origin, db.ledger, port));
+          if (real) yield* loud(real.open(turn.origin, files, db.ledger, port));
           turn.sent = true;
           paid.push(reference);
-          yield* real ? loud(real.work(turn.origin)) : leave(turn.origin.work.job, script.left);
+          yield* real ? loud(real.work(turn.origin)) : leave(turn.origin, script.left);
           if (script.outcome !== "running") turn.outcome = script.outcome;
         }).pipe(Effect.orDie),
       ),
@@ -350,6 +357,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
   };
   const printed = (job: string): Effect.Effect<Uint8Array, Closed | NoSession> => {
     const hitch = hitches.shift();
+    const { start, last } = worktrees.get(job)!;
     switch (hitch) {
       case "container":
         return Effect.fail(new Closed());
@@ -365,11 +373,11 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
         fetching = hitch;
     }
     return Effect.succeed(
-      encoder.encode(`# v2 git bundle\n-${parentShown}\n${worktrees.get(job)} ${WORK}\n\n`),
+      encoder.encode(`# v2 git bundle\n-${parentShown ?? start}\n${last} ${WORK}\n\n`),
     );
   };
   /** The parent the bundle says it stands on. A law names another to see it refused. */
-  let parentShown: string = base.id;
+  let parentShown: string | undefined;
   let fetching: "late" | "ours" | undefined;
   /** The calls of our own Git that fail once, in a span as real ones do. A diff fails only when its commits were read before. */
   const broken = new Set<"diff" | "moveRef">();
@@ -408,6 +416,49 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
         ),
       ),
   });
+  const branches = BranchHosts.local(target.repository, git, Effect.never);
+  /** The branch each job starts from. Anyone may move it at any time. */
+  const move = (to: CommitId) =>
+    Effect.gen(function* () {
+      const ref = Ref.toRef(target.branch);
+      const [now] = yield* git.readRefs(ref);
+      yield* git.moveRef({ ref, from: Option.fromUndefinedOr(now?.commit), to });
+    });
+  if (!real) yield* move(base.id);
+  /** Another commit of ours, which no job starts from. */
+  const elsewhere = real
+    ? real.elsewhere
+    : yield* write([base.id], "elsewhere", { "else.ts": "" }).pipe(Effect.withTracerEnabled(false));
+  /** A session that some step asked for before, on this commit. */
+  const saveSession = (origin: Origin, commit: CommitId) =>
+    files
+      .ask(
+        ["other", "v", Program.DeliveryId.make("other"), {}],
+        origin,
+        { _tag: "prompt", text: "work" },
+        { commit, edits: true },
+        () => Effect.void,
+      )
+      .pipe(
+        Effect.provideService(Ledger, db.ledger),
+        Effect.provideService(Repository.Repository, git),
+        Effect.provideContext(digest),
+      );
+  const hosted = BranchHosts.of({
+    ...branches,
+    head: (...args) =>
+      port(
+        "head",
+        Effect.suspend((): ReturnType<typeof branches.head> => {
+          const { head } = script;
+          if (head === undefined) return branches.head(...args);
+          if (head === "gone") return Effect.succeed(Option.none());
+          if (head !== "down") return Effect.succeed(Option.some(head));
+          script.head = undefined;
+          return Effect.fail(new Errors.HostUnavailable({ cause: Redacted.make(MARK) }));
+        }),
+      ),
+  });
   const disk =
     real?.disk ??
     FileSystem.makeNoop({
@@ -437,6 +488,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
       computer: origin.computer,
       builders,
       tickets: db.host,
+      target,
       rules: rulesOf({ commits, tests }),
       // Longer than any wait here, so that no law ends by it.
       limit: { bytes: 1_000_000, time: Duration.days(1000), commits: 10 },
@@ -447,6 +499,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     }).pipe(
       Effect.provideService(Repository.Repository, repository),
       Effect.provideService(FileSystem.FileSystem, disk),
+      Effect.provideService(BranchHosts, hosted),
       Effect.provideContext(digest),
     );
     return yield* install({
@@ -470,6 +523,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
             }),
           ),
       },
+      jobOf: () => Effect.succeed(outer),
       asker: () => (id) =>
         Effect.sync(() => {
           const message = messages.get(id)!;
@@ -583,7 +637,15 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     env,
     op,
     git,
-    base: script.base,
+    base: real?.base ?? base.id,
+    outer,
+    files,
+    ledger: db.ledger,
+    originOf,
+    sessionOf,
+    saveSession,
+    elsewhere,
+    move,
     before,
     data: { brief: before, plan },
     job,
@@ -598,7 +660,6 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     turns,
     answers,
     calls,
-    leave,
     rows,
     refs: git.readRefs(Ref.RefName.make("refs/kalfa")),
     showParent: (to: string) => void (parentShown = to),
