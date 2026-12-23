@@ -314,8 +314,14 @@ watch_request --request 42 as normal
   refused before anything starts and says why. If the process is not running, that is:
   `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
   as running. It keeps running when the job ends.
-- A role that only a step's operation names is filled the same way, unless the project itself answers that step or the
-  start file has no such line.
+- A role that only a step's operation names is filled the same way, unless the project itself answers that step. If the
+  project's own service has a part nobody knows, the line is refused in the start file's words, also when the start file
+  has a line for the role. With neither, the line is refused and names the start line to add. When no installed program
+  that the sender may read can serve the role's steps, no start line helps, so the refusal says what is missing instead:
+  `plan needs "reserve", and this project does not supply it. Nothing was started.`
+- No process can have a name such as `Own`, so a role called that needs a `with`. Without one the line is refused:
+  `No @Own here. Choose a process for it: with { Own: @name }.` When no such program can serve it, or
+  nobody can type the name in a `with` (`own watch`, with a space), the line says what is missing, as above.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's

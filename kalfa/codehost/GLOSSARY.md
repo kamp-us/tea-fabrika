@@ -188,7 +188,8 @@ _Avoid_: landed, done, shipped, accepted
 
 **Queue entry**:
 A change request the host will merge by itself, at one commit, while its rule allows it. It holds the id of the ask that
-made it. A push to the source branch does not move it: that entry no longer merges.
+made it. A push to the source branch does not move it: that entry no longer merges. An entry that was taken out never
+merges either, and its ask makes no second one.
 _Avoid_: ticket, slot, train
 
 **Closed**:
@@ -300,7 +301,7 @@ _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
 An ask that changes something on the host, as a value. It can make a host commit, delete a branch, post a comment, open a change
-request, close one, post a close note, post a check, or queue a change request. It may fail as any write does, and
+request, close one, post a close note, post a check, queue a change request, or take its entry out of the queue. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -338,6 +339,11 @@ _Avoid_: generic writer, status publisher
 **Queue writer**:
 The service that puts change requests in one host's merge queue. It never merges one.
 _Avoid_: merger, lander, generic writer
+
+**Withdraw writer**:
+The service that takes an entry out of one host's queue. It says that the entry is out, that it merged first, or that
+nobody knows yet, and on which account it went out.
+_Avoid_: dequeue, cancel, remove
 
 **Terms**:
 The rule and the list of CI paths a caller judged by, sent with its ask for the queue. The host judges by them too, so a

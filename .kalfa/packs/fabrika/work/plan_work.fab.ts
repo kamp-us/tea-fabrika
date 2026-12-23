@@ -4,7 +4,7 @@ import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 // The brief, the plan and the answers of the free check are those of `check_plan`. A program of a pack imports no other program, so they are
-// written again here, and a law keeps the two alike.
+// written again here, and a law keeps the two alike. The check alone has the reasons about a role brief.
 const Positive = Program.PositiveInt;
 const Words = Program.NonBlankString;
 const target = { ticket: Positive, criterion: Positive, opening: Positive };
@@ -113,7 +113,15 @@ const reasons = {
   start: "The agent could not start. Look at its computer, then run plan again.",
   lost: "This job no longer holds the ticket. Run plan again.",
   agent: "This name is not an agent that can plan. Choose another with --by.",
+  no_planner_brief:
+    "The planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 };
+/** Whose role brief this project cannot use. A job takes all three at once, so one bad one stops it before anything is paid. */
+const noBrief = ["no_planner_brief", "no_builder_brief", "no_reviewer_brief"] as const;
 const sentences = new Set(Object.values(reasons));
 
 const events = {
@@ -180,7 +188,7 @@ const results = {
   absent: {},
   stale: { plan, differences: Schema.NonEmptyArray(Difference) },
   wait: {
-    reason: Schema.Literals(["denied", "ambiguous", "unverified"]),
+    reason: Schema.Literals(["denied", "ambiguous", "unverified", ...noBrief]),
     plan: Schema.optionalKey(plan),
   },
 };
@@ -239,6 +247,7 @@ const Prepared = Schema.TaggedUnion({
       "start",
       "lost",
       "agent",
+      ...noBrief,
     ]),
   },
 });

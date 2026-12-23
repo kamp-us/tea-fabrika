@@ -11,7 +11,7 @@ import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
-import { gives, memberOf, misfit, optionalOf } from "./NeedParts.ts";
+import { gives, memberOf, misfit, optionalOf, ownAnswer } from "./NeedParts.ts";
 import { type Provider, serving, suppliedIn } from "./Needs.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
 import { runsWith } from "./RunsWith.ts";
@@ -425,11 +425,11 @@ function choose(
       if (!named) {
         const own = declared.filter(({ contract }) => contract.role === role);
         // The project answers a step's need. A role that the script itself names is a process, which only a line starts. One that a
-        // caller filled with a step of its own asks nobody.
+        // caller filled with a step of its own asks nobody. `unfit` says below why an answer of the project does not fit.
         const byName = plan?.uses.some(
           (use) => !("need" in use) && use.role === role && use.choice._tag === "outstanding",
         );
-        if (!byName && own.length && own.every((item) => supplied(host, item))) continue;
+        if (!byName && own.length && ownAnswer(host, own)) continue;
         const there = definitions.has(need.name) || downOf(tx, host, saved, reviewed, need.name);
         if (!there || visiting.has(need.name))
           return refused(
