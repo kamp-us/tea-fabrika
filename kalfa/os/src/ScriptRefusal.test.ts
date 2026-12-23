@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing";
 import { Script, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
+import { comes } from "./ScriptOrder.test-support.ts";
 import { lab } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -98,12 +99,14 @@ it.effect.prop(
           Effect.flatMap(({ read }) => read),
           Effect.map(Option.match({ onNone: () => [], onSome: ({ events }) => events })),
         );
-      let events = yield* seen;
-      for (let turn = 0; turn < 100 && !events.length; turn++) {
-        yield* TestClock.adjust(recheck);
-        yield* Effect.repeat(Effect.yieldNow, { times: 200 });
-        events = yield* seen;
-      }
+      const events = yield* comes(
+        "the end of the step",
+        Effect.map(
+          seen,
+          Option.liftPredicate((all) => all.length > 0),
+        ),
+        TestClock.adjust(recheck),
+      );
       // The same end for every reason. It is never the step's own `failed`.
       expect(events.map(({ event }) => event)).toEqual([
         handled
@@ -111,5 +114,6 @@ it.effect.prop(
           : { _tag: "ended", reason: { _tag: "defect", class: "Refused" } },
       ]);
     }).pipe(Effect.scoped),
-  depth,
+  // Longer than one wait of `comes`, so a stuck run names what it waited for.
+  { ...depth, timeout: 120_000 },
 );

@@ -469,7 +469,7 @@ const refusal = (limits: Limits, model: Listening, { subject, every }: WatchRequ
       } as const);
 };
 
-const watch = <R>(
+const openWatch = <R>(
   ports: Ports<R>,
   limits: Limits,
   model: Listening,
@@ -869,7 +869,7 @@ export const step = <R>(
 ): Program.Effect<Listening, never, R> => {
   switch (msg._tag) {
     case "Watch":
-      return watch(ports, limits, model, msg);
+      return openWatch(ports, limits, model, msg);
     case "Cancel":
       return cancel(ports, model, msg);
     case "CatchUp":
@@ -1078,6 +1078,19 @@ const askRedelivery = Tool.make("listener.redeliver", {
     }),
 });
 
+/**
+ * What the listener serves: one watch, whose id is the answer. A program that needs a watch declares this same contract. A step's age passes
+ * only if it is as long as the interval this listener was started with, or longer.
+ */
+export const watch = {
+  operation: "watch",
+  version: "1",
+  input: WatchRequest,
+  answer: WatchId,
+  events,
+  minimum: { argument: "min-watch-interval" },
+} as const;
+
 export const declaration = Program.make("listener", {
   args: {
     repo: Repository,
@@ -1098,6 +1111,7 @@ export const declaration = Program.make("listener", {
   events,
   outputs: { watches: Shown },
   startup: { actions: [] },
+  provides: [watch],
   needs: [{ service: Reader, contract: read, optional: { origin, redeliver, readAll } }],
 });
 

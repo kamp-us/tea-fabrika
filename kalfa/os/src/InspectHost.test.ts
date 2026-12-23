@@ -1,9 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { rowOf } from "@kalfa/fabsh";
+import { rowOf, valueText } from "@kalfa/fabsh";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Schema } from "effect";
+import { Context, Duration, Effect, Schema } from "effect";
 
+import { accepting, maxAge, wire } from "./Defaults.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Script, Tree } from "./index.ts";
 import { answers } from "./Inspect.ts";
@@ -230,8 +231,112 @@ it.effect.prop(
           name: job.name,
           description: expect.objectContaining({ program: root + "/task" }),
           roles: [{ role: f.role, chosen: { _tag: "process", role: f.role, to: svc.to } }],
+          args: [],
         });
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// D10 and I6 on a project host. Plants: leave the borrowed service's room, or the room of a program a script uses, out of the rule, or answer no
+// defaults, and this is red.
+it.effect.prop(
+  "D10 property: help shows whom an omitted argument asks, and the value a job took with its source, only when every reader of the answer may read `@config`'s room",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const source = `use @config
+from . use pull
+args --age = @config.maxAge
+pull --age $age as p`;
+      const seconds = 30 + draw.word;
+      const f = yield* promptLab(draw, { source, roles: ["config"], ages: true });
+      yield* f.add("public", "inner", "inner", "own");
+      yield* f.grant("inner", "user");
+      const accept = yield* accepting(f);
+      yield* accept("one", [
+        {
+          program: "listener",
+          operation: "maxAge",
+          version: version(7),
+          answer: wire(seconds),
+          source: "project file",
+        },
+      ]);
+      const p = yield* f.prompt({ chosen: yield* f.serve("svc", "listener", "inner") });
+      status(yield* p.line("named with { config: @chosen } as job"), "accepted");
+      const job = yield* f.job(1);
+      yield* f.appended(ProcessLedger.streamOf(Script.childName(job.id, 0)));
+      const [saved] = yield* f.run(f.p.find());
+      const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
+      const { ledger, project, candidates } = f;
+      const running = answers(inspectHost({ ledger, project, candidates }))
+        .help({ process: job.name }, mail!.metadata)
+        .pipe(Effect.provideService(ProcessLedger.Recipient, saved!.to.id!));
+      const value = valueText(Duration.seconds(seconds));
+      const taken = [{ name: "age", value, source: "@config · project file at launch" }];
+      const told = expect.objectContaining({ _tag: "described", args: taken });
+      yield* closing(f, ["inner"], "inner", running, told);
+
+      const config = Program.make("config", {
+        args: {},
+        inputs: {},
+        outputs: {},
+        events: {},
+        needs: [],
+        startup: { actions: [] },
+        provides: [maxAge],
+      });
+      const step = Program.make("pull", {
+        inputs: {},
+        outputs: {},
+        events: {},
+        needs: [],
+        args: { age: Schema.Duration },
+        startup: { actions: [] },
+      });
+      const pack = yield* install(draw, [
+        script("task", source),
+        native("pull", {
+          declaration: step,
+          implementation: Program.implement(step, { inputs: {} }),
+        }),
+        native("other/config", {
+          declaration: config,
+          implementation: Program.implement(config, { inputs: {} }),
+        }),
+      ]);
+      const registration = root + "/other/config";
+      const actor = { declaration: config, registration, version: version(1), room: "public" };
+      const plan = yield* Script.prepare(
+        pack.pack,
+        root,
+        "task",
+        new Map([["config", actor]]),
+      ).pipe(Effect.provideService(Tree, pack.tree));
+      const g = yield* lab(draw);
+      for (const change of pack.pack.changes) yield* g.change(change);
+      const other = (yield* (yield* g.browser()).open(root + "/other")).read.room;
+      yield* g.change({ _tag: "restricted", room: other });
+      const { to } = yield* g.start();
+      yield* g.run(g.p.submit(to, g.local, "go"));
+      const [asked] = yield* read(g.ledger, g.inbox);
+      const program = {
+        name: "task",
+        version: plan.version,
+        source: { room: "bin", registration: plan.registration },
+      };
+      const host = inspectHost({
+        ledger: g.runner,
+        project: g.project,
+        candidates: installation(plan.programs, plan.versions).candidates,
+      });
+      const listed = answers(host)
+        .help({ program }, asked!.metadata)
+        .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+      const asks = [{ name: "age", type: "Duration", source: "asks @config.maxAge if omitted" }];
+      const shown = expect.objectContaining({ _tag: "described", args: asks });
+      yield* closing(g, [other], other, listed, shown);
     }).pipe(Effect.scoped),
   depth,
 );

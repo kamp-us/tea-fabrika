@@ -100,7 +100,9 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const ask = async (line: string) => {
       if (line) child.stdin.write(line + "\n");
-      const answer = await lines.next();
+      let answer = await lines.next();
+      // What setup still needs is a plain sentence, and no answer to a line.
+      while (!answer.done && !answer.value.startsWith("{")) answer = await lines.next();
       if (answer.done) return "exit " + (await ended);
       const found = /"state":"([a-z]+)"/u.exec(answer.value);
       return found?.[1] ?? answer.value;
@@ -211,6 +213,13 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     other.type("#from b");
     await other.see("#  from b");
     expect(await other.close()).toMatch(/ a +#  from a\n[^]* b +#  from b\n/u);
+
+    // An import leaves the laptop, past its person's own saved choices. An installed project has no program in `/bin` yet, so
+    // the project is the one that says no. Plant: give the prompt the door that knows only the laptop's own tree.
+    const asking = prompt(a);
+    asking.type("from /bin use help");
+    await asking.see("The project could not accept this line.");
+    await asking.close();
 
     // Closing and killing prompts leaves the receiver connected, and sends nothing twice.
     const second = prompt(a);

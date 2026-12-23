@@ -4,6 +4,8 @@ import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, type Option, Result, Schema } from "effect";
 
+import { Pinned } from "./Defaults.ts";
+
 export const ScriptAction = Schema.Struct({
   to: ProcessLedger.Addressed.fields.to,
   local: Program.DeliveryId,
@@ -61,6 +63,8 @@ const Question = Schema.Struct({
   publicInputs: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
 export const Saved = Schema.Struct({
+  /** The arguments its start left out, each with the default the job took. A job never asks for them again. */
+  defaults: Schema.optionalKey(Schema.Array(Pinned)),
   questions: Schema.optionalKey(Schema.Array(Question)),
   children: Schema.Array(ProcessLedger.Addressed.fields.to),
   activation: Program.Metadata,

@@ -113,6 +113,16 @@ into effect for new reads. Restoring the same settings by an approved rollback i
 answers stay as they were.
 _Avoid_: approval, installation
 
+**Pinned default**:
+The project's answer a job took for an argument its start left out, saved once with what it asked and the
+**activation** the answer came from. The job keeps it for life, whatever the project accepts later.
+_Avoid_: cached default, resolved config, snapshot
+
+**Refused age**:
+How a job ends, before any step, when a step asks for fresher answers than the **shortest interval** of the **process** that
+runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way.
+_Avoid_: stale start, timeout, expired
+
 **External installer**:
 The one tool outside the project **computer** for all host changes, including ordinary deployments the project
 authorizes. On this project's existing service, the project owner may approve one exact release to install the
@@ -254,6 +264,16 @@ _Avoid_: name (a room's name is part of its path), title, topic
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
 
+**Access file**:
+The reviewed rows in a project's `kalfa.toml` that name its **rooms**, who may use them, its controls and its programs'
+rights.
+_Avoid_: project file (taken: what a computer needs to verify a project), policy, setup
+
+**Approved copy**:
+The project's copy of its **access file**, with the bytes it had at the commit that an installer named. A project starts
+with these bytes only.
+_Avoid_: deployed config
+
 **Confirmation**:
 The caller's choice about one action on an exact job and its observed effects.
 _Avoid_: permission, script answer
@@ -290,7 +310,7 @@ _Avoid_: price, estimate, usage
 **Turn budget**:
 The dollars one job, with every script it calls, may spend on paid turns before its person is asked. It starts at the
 project's `turns.budget`, 30 dollars unless the project sets another amount, and only the person who started the job
-raises it.
+raises it. That person is also asked after ten turns with no cost in dollars that they have not looked at yet.
 _Avoid_: limit, quota, allowance
 
 **Ask wait**:

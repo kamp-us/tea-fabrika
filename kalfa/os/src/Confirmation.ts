@@ -1,15 +1,24 @@
 import { Presence } from "@kalfa/identity";
 import { ControlFailed, ControlOutcome, JobRequest } from "@kalfa/kernel";
-import { child, EntryName, EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
+import {
+  child,
+  type Entry,
+  EntryName,
+  EntryId,
+  type Ledger,
+  type Prefix,
+  type Transaction,
+} from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { permits, readersOf } from "./Access.ts";
-import { inspect, risks } from "./Consequences.ts";
+import { inspect, risksOf } from "./Consequences.ts";
 import { buildOf, type Host, keyOf, writer } from "./ControlAdmission.ts";
 import { commit, confirmations, controls, endings, message, validate } from "./Ending.ts";
 import { Choice, jobClaim, type JobClaim, resolveJob } from "./Job.ts";
+import { kept } from "./Kept.ts";
 import { access, proof } from "./Read.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -152,8 +161,14 @@ function describe(
 }
 type Id = typeof Process.Id.Type;
 type State = Result.Result.Success<ReturnType<typeof access>>;
-function outstanding(tx: Transaction, host: Host, choice: Choice, state: State) {
-  const current = risks(tx, [choice.target, ...choice.owned], host);
+function outstanding(
+  tx: Transaction,
+  host: Host,
+  choice: Choice,
+  state: State,
+  risks = risksOf(tx, host),
+) {
+  const current = risks([choice.target, ...choice.owned]);
   const readers = readersOf(host.senders);
   const visible = (room: string) =>
     Equal.equals(readers, choice.readers)
@@ -167,36 +182,56 @@ function projectEnding(
   host: Host,
   state: State,
   choice: Choice,
-  decision: ReturnType<typeof validate>["decision"],
+  decision: Ending["decision"],
+  risks?: ReturnType<typeof risksOf>,
 ) {
-  const risks = outstanding(tx, host, choice, state);
-  return { ...decision, actor: choice.readers[0].id, ...(risks.length ? { risks } : {}) };
+  const left = outstanding(tx, host, choice, state, risks);
+  return { ...decision, actor: choice.readers[0].id, ...(left.length ? { risks: left } : {}) };
 }
-export function endedJobs(tx: Transaction, host: Host, room: string) {
+type Ending = Pick<ReturnType<typeof validate>, "choice" | "decision">;
+const finished = kept(() => [] as { readonly row: Entry; ended?: Ending }[]);
+
+/**
+ * What a reader is told of the jobs a person ended, as one transaction sees it. An ending whose jobs are all released stays as it is, so it is checked
+ * once. What those jobs left running outside can still change, and so can what this reader may see, so both are read each time.
+ */
+export function consequences(tx: Transaction, host: Host, prefix?: Prefix) {
   const state = Result.getOrThrow(access(tx, host.project, host.senders));
-  if (Result.isFailure(state.gate.check(room, "read"))) return [];
-  return Result.getOrThrow(rows(tx, endings)).flatMap((row) => {
-    const { choice, decision } = validate(tx, row);
-    if (choice.claim.request.to.room !== room || decision._tag !== "ended") return [];
-    const receipt = projectEnding(tx, host, state, choice, decision);
-    return [
-      {
-        id: decision.entry,
-        actor: receipt.actor,
-        text: "Ended @" + receipt.name + ". The name is free.",
-        risks: receipt.risks ?? [],
-      },
-    ];
+  const all = finished(tx, prefix, "", [endings], (known, next) => {
+    for (const row of next(endings)) known.push({ row });
+  }).map((item): Ending => {
+    if (item.ended) return item.ended;
+    const { choice, decision } = validate(tx, item.row);
+    if (decision._tag === "ended") item.ended = { choice, decision };
+    return { choice, decision };
   });
-}
-export function sendRisks(tx: Transaction, host: Host, id: Id) {
-  const state = Result.getOrThrow(access(tx, host.project, host.senders));
-  for (const row of Result.getOrThrow(rows(tx, endings))) {
-    const { choice } = validate(tx, row);
-    if (choice.target.id === id || choice.owned.some((j) => j.id === id))
-      return outstanding(tx, host, choice, state);
-  }
-  return [];
+  const risks = risksOf(tx, host, prefix);
+  const owners = new Map<Id, Choice>();
+  for (const { choice } of all)
+    for (const { id } of [choice.target, ...choice.owned])
+      if (!owners.has(id)) owners.set(id, choice);
+  return {
+    ended: (room: string) =>
+      Result.isFailure(state.gate.check(room, "read"))
+        ? []
+        : all.flatMap(({ choice, decision }) => {
+            if (choice.claim.request.to.room !== room || decision._tag !== "ended") return [];
+            const receipt = projectEnding(tx, host, state, choice, decision, risks);
+            return [
+              {
+                id: decision.entry,
+                actor: receipt.actor,
+                text: "Ended @" + receipt.name + ". The name is free.",
+                risks: receipt.risks ?? [],
+              },
+            ];
+          }),
+    /** What a message's job left running outside, when a person ended that job. */
+    risks: (id: Id) => {
+      const choice = owners.get(id);
+      return choice ? outstanding(tx, host, choice, state, risks) : [];
+    },
+  };
 }
 
 type Attempt = { choice: Choice; details: readonly string[] };

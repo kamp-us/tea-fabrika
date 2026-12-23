@@ -301,6 +301,22 @@ export interface Life {
 
 export const empty: Life = { started: undefined, fate: GONE };
 
+/** Whether the last pid died and its restart policy gave it no further life. */
+const ranOut = ({ holder, fate, decision, local }: Life) =>
+  fate._tag === "down" &&
+  (holder?.restart
+    ? decision?._tag === "stop"
+    : !!holder && canBeHeld(holder) && local?._tag !== "restart");
+
+/** Whether this job is held: out of restarts, with nothing saved yet that gives it another life or ends it. */
+export const isHeld = (life: Life) =>
+  life.fate._tag === "gone" &&
+  life.final === false &&
+  !life.closing &&
+  life.stopping === undefined &&
+  !!life.holder &&
+  canBeHeld(life.holder);
+
 /** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
 export const advance = (life: Life, fact: RegisteredFact | Registration): Life => {
   if (fact._tag === "selected")
@@ -315,25 +331,23 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
   if (fact._tag === "closing")
     return life.holder?.id === fact.id ? { ...life, closing: true, fate: GONE } : life;
   if (life.closing) return life;
-  if (fact._tag === "started")
+  if (fact._tag === "started") {
+    const { holder } = life;
     return {
-      ...(life.holder ? { holder: life.holder } : {}),
-      ...(life.holder?.role === "root" && !life.holder.restart
-        ? {
-            pids: new Set([...(life.pids ?? []), fact.pid]),
-            ...(life.local ? { local: life.local } : {}),
-          }
-        : {}),
-      ...(life.holder?.restart
+      ...(holder ? { holder } : {}),
+      ...(holder && (holder.restart || canBeHeld(holder))
         ? {
             pids: new Set([...(life.pids ?? []), fact.pid]),
             requests: new Set([
               ...(life.requests ?? []),
               ...(life.approval ? [life.approval.request] : []),
             ]),
-            ...(life.decision ? { previous: life.decision } : {}),
           }
         : {}),
+      ...(holder?.restart && life.decision ? { previous: life.decision } : {}),
+      ...(holder && !holder.restart && life.local ? { local: life.local } : {}),
+      // A life already on its way takes nothing from a saved stop.
+      ...(life.stopping === undefined ? {} : { stopping: life.stopping }),
       started: fact,
       fate: {
         _tag: "live",
@@ -343,16 +357,19 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
         program: fact.program,
       },
     };
+  }
   if (fact.pid !== life.started?.pid) return life;
   if (fact._tag === "owed") {
     if (fact.approval) {
       const { id, request, next } = fact.approval;
       if (
-        life.holder?.restart?.exhaustion !== "hold" ||
-        life.holder.id !== id ||
-        life.decision?._tag !== "stop" ||
+        life.holder?.id !== id ||
+        // A hosted room is given its next life by its own host, never by an approval.
+        life.holder.restart?.exhaustion === "room" ||
+        !canBeHeld(life.holder) ||
+        life.stopping !== undefined ||
         life.fate._tag !== "gone" ||
-        life.final ||
+        life.final !== false ||
         life.pids?.has(next) ||
         life.requests?.has(request)
       )
@@ -366,8 +383,7 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
       return life;
   }
   if (fact._tag === "ended") {
-    const held = life.decision?._tag === "stop" && life.fate._tag === "down";
-    return { ...life, fate: GONE, final: !held };
+    return { ...life, fate: GONE, final: !ranOut(life) };
   }
   if (fact._tag === "exited" && fact.local && life.holder)
     return {
@@ -490,9 +506,11 @@ export const accepts = (life: Life, fact: RegisteredFact | Registration, name: s
         (life.pids?.has(fact.pid) ||
           life.fate._tag === "down" ||
           (life.fate._tag === "owed" &&
+            !life.approval &&
             (life.local?._tag !== "restart" || life.local.next !== fact.pid)))
       )
         return false;
+      if (life.approval && life.approval.next !== fact.pid) return false;
       if (holder?.restart && life.started && successor(life) !== fact.pid) return false;
       return (
         holder === undefined ||

@@ -7,6 +7,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
+import type { Applied } from "./AccessSetup.ts";
 import { Computer } from "./Computer.ts";
 import { type Binding } from "./Gateway.ts";
 import { settings } from "./HostSettings.ts";
@@ -101,7 +102,11 @@ export const host = Effect.fnUntraced(function* (
   computer: typeof Computer.cases.project.Type,
   sender: Sender,
   folder: string,
-  start?: { readonly prepared: Prepared<ProjectPlace>; readonly place: ProjectPlace },
+  start?: {
+    readonly prepared: Prepared<ProjectPlace>;
+    readonly place: ProjectPlace;
+    readonly access: Applied;
+  },
 ) {
   let ledger: Ledger["Service"] | undefined;
   let refused: ProjectRefused | undefined;
@@ -115,12 +120,14 @@ export const host = Effect.fnUntraced(function* (
       senders: [sender],
       programs: [],
       ...(start
-        ? { startup: { installation: start.prepared.installation, grants: withoutActions } }
+        ? {
+            access: start.access,
+            startup: { installation: start.prepared.installation, grants: withoutActions },
+          }
         : {}),
     },
     (opened) => {
       ledger = opened.ledger;
-      // What a project sets up from its own files goes here: before its programs' hosts open and anything starts.
       if (!start) return Effect.succeed(Context.empty());
       return start.prepared.install(start.place, opened).pipe(
         Effect.catchTag("ProjectRefused", (error) => {

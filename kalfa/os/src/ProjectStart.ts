@@ -1,12 +1,13 @@
-import { serves, unserved } from "@kalfa/fabsh";
+import { cannotAnswer, serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "effect";
+import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
+import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
@@ -25,6 +26,7 @@ import { type Definition, File, type Installation, isNative, review } from "./St
 import {
   book,
   endedByPerson,
+  Answers,
   evidence,
   history,
   registration,
@@ -158,7 +160,6 @@ function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
   return (
     entry &&
-    hasSteps(host, c) &&
     c.bindings.every((b) => {
       const { holder, life } = registration(tx, b.name);
       return holder?.id === b.id && life.fate._tag === "live" && !!entryOf(host, holder);
@@ -482,12 +483,25 @@ function choose(
       const { program: registration, version } = target;
       const declaration = entryOf(host, target)?.declaration;
       for (const use of plan?.uses ?? []) {
+        // The project's own program was checked with the script.
+        if (differs && "defaults" in use && use.role === need.role)
+          for (const asked of use.defaults ?? []) {
+            const why = cannotAnswer(asked, need.name, declaration);
+            if (why) return refused(name, why);
+          }
         if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
           continue;
         const served = serves(use, { declaration, registration, version });
         if (Result.isFailure(served))
           return refused(name, unserved(use, need.name, served.failure));
       }
+      const none =
+        plan &&
+        unaccepted(tx, plan.uses, Object(def.args), need.role, need.name, {
+          registration,
+          version,
+        });
+      if (none) return refused(name, none);
       if ("dispatch" in provider) {
         first ??= provider.dispatch;
         continue;
@@ -544,6 +558,8 @@ function reserve(saved: Book, choice: Choice) {
   if (!saved.pending.has(choice.name)) saved.write({ _tag: "requested", choice });
   return { dispatch: choice };
 }
+/** A start file to accept, with what the project's programs answer from now on. */
+const Deployment = Schema.Struct({ ...File.fields, answers: Schema.optionalKey(Answers) });
 const Computer = Schema.Struct({
   _tag: Schema.Literal("project"),
   project: ProjectId,
@@ -637,6 +653,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       starts,
     })
     .pipe(
+      // A program inherits what is around it when it starts, and this host is not for programs.
+      Effect.updateContext((around: Context.Context<Scope.Scope>) =>
+        Context.omit(StartupHost)(around),
+      ),
       Effect.mapError(history),
       Effect.catchDefect((cause) => Effect.fail(history(cause))),
     );
@@ -686,17 +706,18 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     return ended ? { reason: lost } : {};
   };
   const deployments = yield* Semaphore.make(1);
-  const deploy = Effect.fn("os.startup.deploy")(function* (input: File) {
-    const file = yield* Schema.decodeUnknownEffect(
-      File,
+  const deploy = Effect.fn("os.startup.deploy")(function* (input: typeof Deployment.Type) {
+    const { answers, ...file } = yield* Schema.decodeUnknownEffect(
+      Deployment,
       strict,
     )(input).pipe(Effect.mapError(fail("invalid")));
     const { request } = file;
     const replay = yield* run((tx) => {
       const saved = recover(tx, host);
       const old = saved.files.get(request);
-      if (old && !Equal.equals(old, file)) throw fail("conflict")();
-      if (!old) saved.write({ _tag: "activated", file });
+      if (old && !Equal.equals([old, saved.accepted.get(request)], [file, answers]))
+        throw fail("conflict")();
+      if (!old) saved.write({ _tag: "activated", file, ...(answers && { answers }) });
       return saved.reports.get(request);
     });
     if (replay) return replay;

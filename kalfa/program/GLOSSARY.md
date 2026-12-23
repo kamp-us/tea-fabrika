@@ -29,6 +29,11 @@ _Avoid_: Grant, live binding
 An operation a program declares it can serve to a role's users, with its version and types.
 _Avoid_: Capability, export, implementation, grant
 
+**Shortest interval**:
+How often a **process** checks at most for one operation it serves. The **offer** names the argument that sets it, and the
+value is the one the process was started with. A step may ask for an answer of this age or older, never a fresher one.
+_Avoid_: poll limit, rate limit
+
 **Program version**:
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
@@ -119,6 +124,17 @@ _Avoid_: Committed, acked, done, settled
 A supervised **process** starting again after a **defect** with a new **pid**. It keeps its **id**,
 **args**, **journal**, name and healthy children. It runs the interrupted **step** first.
 _Avoid_: Retry, respawn, reboot
+
+**Held**:
+What a **process** with a kept registration is once its automatic **restarts** have run out: no live **pid**, no new
+messages, and all of its own work kept. A **system restart** or a **manual restart** gives it one more life, and a stop
+ends it. `ps` calls it `exhausted`.
+_Avoid_: Paused (a person's own wait), dead, ended
+
+**System restart**:
+One more life the host gives a room's **held** flow by itself, on a saved deadline, with no person. The host gives a few
+in a row while the flow gets nothing done, and then leaves it for a repair.
+_Avoid_: Manual restart (a person approves that one), retry
 
 **Manual restart**:
 In the design, one more attempt a person approves with a **passkey** for one **process** and its failed **pid**.
@@ -399,9 +415,9 @@ started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Waiting request**:
-In the design, a request the sending **computer** saves privately for the asker to see and cancel until dispatch.
-A launch reserves no **name** until the start is recorded, and a waiting **typed input** keeps the target
-**id** and any **question** it answers.
+A request the sending **computer** saves privately for the asker to see and cancel until dispatch.
+A launch reserves no **name** until the start is recorded. In the design, a waiting **typed input** keeps the
+target **id** and any **question** it answers.
 _Avoid_: Draft, retry, waiting press
 
 **Waiting summon**:

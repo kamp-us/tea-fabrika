@@ -1,3 +1,6 @@
+import dns from "node:dns";
+import { realpath } from "node:fs/promises";
+
 import { AgentId, AgentName, HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { Door, Target } from "@kalfa/kernel";
 import { type Entry, Ledger, Revision } from "@kalfa/ledger";
@@ -5,6 +8,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, FileSystem, Path, Schema, Result, Stream } from "effect";
+import { vi } from "vitest";
 
 import { acquire } from "./Computer.ts";
 import { SendDoor } from "./index.ts";
@@ -104,4 +108,23 @@ export const isolated = SendDoor.of(() =>
     senders: [sender],
     gate: { check: () => Result.void },
   }),
+);
+
+/** A folder of its own, by its real path. */
+export const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* fs.makeTempDirectoryScoped();
+  return yield* Effect.promise(() => realpath(path));
+});
+
+/** Sends `mini.local` to this machine. */
+export const loopback = Effect.acquireRelease(
+  Effect.sync(() => {
+    const original = dns.lookup;
+    return vi.spyOn(dns, "lookup").mockImplementation((host, ...args) => {
+      if (host !== "mini.local" && host !== "127.0.0.1") throw new Error("unexpected network");
+      Reflect.apply(original, dns, ["127.0.0.1", ...args]);
+    });
+  }),
+  (spy) => Effect.sync(() => spy.mockRestore()),
 );

@@ -7,10 +7,11 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { DEFAULTS, startup } from "./Defaults.ts";
 import { JobAdmission, jobRules } from "./JobAdmission.ts";
 
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
-export const startup = "os/startup";
+export { startup };
 const ProjectStamp = Schema.TaggedStruct("project", {
   project: ProjectId,
   program: Schema.Literal("root"),
@@ -43,6 +44,7 @@ export const writer = (
     Option.isSome(projectOf(metadata)) &&
     (internal ||
       stream === "os/code" ||
+      stream === DEFAULTS ||
       /^os\/(?:children|handoffs|lives|refusals|takes)$/u.test(stream) ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
@@ -56,16 +58,18 @@ export const writer = (
   if (
     !inbox &&
     stream !== "os/code" &&
+    stream !== DEFAULTS &&
     stream !== "os/sends" &&
     stream !== "os/files" &&
     stream !== "os/shares" &&
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
-    !/^os\/(?:confirmations|children|endings|lives|takes|bindings|remote-controls|outgoing-controls)$/u.test(
+    !/^os\/(?:confirmations|children|endings|lives|restarts|takes|bindings|remote-controls|outgoing-controls)$/u.test(
       stream,
     ) &&
     stream !== "os/pauses" &&
+    stream !== "os/waiting" &&
     stream !== "os/refusals" &&
     stream !== "os/handoffs" &&
     stream !== "os/branch-writes" &&

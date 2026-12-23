@@ -8,7 +8,7 @@ import { delimiter, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Ledger, Revision } from "@kalfa/ledger";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
@@ -24,6 +24,8 @@ import {
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
+import { approve, commitOf } from "./AccessFile.test-support.ts";
+import { progress } from "./Progress.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
 import { configure, configured } from "./ProjectSetup.ts";
 
@@ -40,9 +42,12 @@ type Files = typeof Files.Type;
 const settingsOf = ({ owner, name, more }: Files) =>
   [
     "[access]",
-    ...(more === "" ? [] : ["other = 3", 'rooms = [{ name = "a" }]']),
     `repository = "${owner}/${name}"`,
-    ...(more === "table" ? ["[access.programs]", '"/packs/x/y" = ["start"]'] : []),
+    "relationships = []",
+    more === "rows" ? 'roles = [{ id = "team", members = ["human:b"] }]' : "roles = []",
+    'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
+    more === "" ? "rooms = []" : 'rooms = [{ id = "a", path = "/public/a", follows = true }]',
+    ...(more === "table" ? ["[other]", '"/packs/x/y" = ["start"]'] : []),
     "[ci.jobs]",
     "lint = { counts = true }",
   ].join("\n");
@@ -82,18 +87,24 @@ const lab = Effect.gen(function* () {
     const rows = yield* Stream.runCollect(ledger.read("os/setup", Revision.make(0)));
     return { files, rows: rows.map((row) => row.body) };
   });
+  /** The file as it is, which its installer approved. */
+  const approval = Effect.promise(() =>
+    fs.readFile(join(home, "kalfa.toml"), "utf8").catch(() => ""),
+  ).pipe(Effect.map(approve));
   return {
     home,
     folder,
     ledger,
     put,
     held,
-    set: configure(home, folder, ledger),
+    approval,
+    set: Effect.flatMap(approval, (approved) => configure(home, folder, ledger, approved)),
     get: configured(folder, ledger),
   };
 });
 const shown = (files: Files, folder: string) => ({
   source: startOf(files),
+  approved: approve(settingsOf(files)),
   place: {
     repository: files.owner + "/" + files.name,
     settings: folder,
@@ -150,14 +161,10 @@ it.effect.prop(
         yield* f.put(files);
         yield* Effect.promise(() => bad("[ci.jobs]\nlint = { counts = true }"));
         yield* refused(
-          lines.settings(
-            "access.repository is required, and nothing sets it. Set it in kalfa.toml.",
-          ),
+          lines.settings("access is required, and nothing sets it. Set it in kalfa.toml."),
         );
-        yield* Effect.promise(() => bad('[access]\nrepository = "' + files.name + '"'));
-        yield* refused(
-          lines.settings("kalfa.toml, line 2: access.repository is not a repository path."),
-        );
+        yield* Effect.promise(() => bad(settingsOf(files).replace(files.owner + "/", "")));
+        expect(reasonOf(yield* Effect.result(f.set))).toMatch(/^kalfa\.toml, line 2: /u);
         yield* f.put(files);
         expect(yield* f.set).toBe(first.owner + "/" + first.name);
         current = files;
@@ -216,66 +223,114 @@ const stopping = (at: number, after: boolean, source: Ledger["Service"]) => {
   const ledger = Ledger.of({ ...source, append: (...args) => write(source.append(...args)) });
   return { count, layer, ledger };
 };
-it.effect.prop(
-  "L6 property: a setup cut at any write is refused or whole, never half used, and the next one finishes it",
-  { first: Arbitrary.schema(Files), next: Arbitrary.schema(Files) },
-  Effect.fnUntraced(function* ({ first, next }) {
-    const outcomes = new Set<string>();
-    for (const replacing of [false, true])
-      for (const after of [false, true])
-        for (let at = 0, done = false; !done; at++)
-          yield* Effect.gen(function* () {
-            const f = yield* lab;
-            const old = replacing ? first : undefined;
-            if (old) {
-              yield* f.put(old);
-              yield* f.set;
-            }
-            const files: Files = {
-              ...next,
-              owner: first.owner,
-              name: first.name,
-              text: first.text + "!",
-              more: first.more === "rows" ? "table" : "rows",
-            };
-            yield* f.put(files);
-            const cut = stopping(at, after, f.ledger);
-            const exit = yield* Effect.exit(
-              configure(f.home, f.folder, cut.ledger).pipe(Effect.provide(cut.layer)),
-            );
-            done = cut.count.writes <= at;
-            expect(exit._tag).toBe(done ? "Success" : "Failure");
-            const { rows } = yield* f.held;
-            const seen = yield* Effect.result(f.get);
-            if (Result.isFailure(seen)) {
-              expect(seen.failure.reason).toBe(lines.unfinished);
-              outcomes.add("refused");
-            } else if (seen.success === undefined) {
-              // Nobody would notice a setup that left nothing at all.
-              expect(old).toBeUndefined();
-              expect((yield* f.held).files).toEqual([]);
-              outcomes.add("nothing");
-            } else {
-              expect(rows.length).toBeGreaterThan(0);
-              // The start file comes with the settings it was given with, never with another setup's.
-              const { files: copies } = yield* f.held;
-              const settings = copies.find(([path]) => path === "/.kalfa/kalfa.toml")![1];
-              const whole = [old, files].flatMap((one) =>
-                one ? [{ ...shown(one, f.folder), settings: settingsOf(one) }] : [],
+/** The first setup's own commit, which is not the next one's. */
+const earlier = (f: Effect.Success<typeof lab>) =>
+  Effect.map(f.approval, (approved) => ({ ...approved, revision: commitOf(9) }));
+// Each draw cuts the setup at every write it makes. Four laws share that work: the first setup or a later one, cut before
+// or after the write.
+for (const replacing of [false, true])
+  for (const after of [false, true]) {
+    const { at: step, watch } = progress("L6", 60_000, 2_000);
+    it.effect.prop(
+      `L6 property: a ${replacing ? "later" : "first"} setup cut ${after ? "after" : "before"} any write is refused or whole, never half used, and the next one finishes it`,
+      { first: Arbitrary.schema(Files), next: Arbitrary.schema(Files) },
+      Effect.fnUntraced(
+        function* ({ first, next }) {
+          const outcomes = new Set<string>();
+          for (let at = 0, done = false; !done; at++)
+            yield* Effect.gen(function* () {
+              step("cut " + at);
+              const f = yield* lab;
+              const old = replacing ? first : undefined;
+              if (old) {
+                yield* f.put(old);
+                yield* configure(f.home, f.folder, f.ledger, yield* earlier(f));
+              }
+              const before = old && (yield* earlier(f));
+              const files: Files = {
+                ...next,
+                owner: first.owner,
+                name: first.name,
+                text: first.text + "!",
+                more: first.more === "rows" ? "table" : "rows",
+              };
+              yield* f.put(files);
+              const cut = stopping(at, after, f.ledger);
+              const exit = yield* Effect.exit(
+                Effect.flatMap(f.approval, (approved) =>
+                  configure(f.home, f.folder, cut.ledger, approved),
+                ).pipe(Effect.provide(cut.layer)),
               );
-              expect(whole).toContainEqual({ ...seen.success, settings });
-              outcomes.add("whole");
-            }
-            yield* f.set;
-            expect(yield* f.get).toEqual(shown(files, f.folder));
-          }).pipe(Effect.scoped);
-    expect([...outcomes].toSorted()).toEqual(["nothing", "refused", "whole"]);
+              done = cut.count.writes <= at;
+              expect(exit._tag).toBe(done ? "Success" : "Failure");
+              const { rows } = yield* f.held;
+              const seen = yield* Effect.result(f.get);
+              if (Result.isFailure(seen)) {
+                // Beside a finished setup, the line says which commit is the approved one.
+                expect(seen.failure.reason).toBe(
+                  before ? lines.otherCopy(before.revision) : lines.unfinished,
+                );
+                outcomes.add("refused");
+              } else if (seen.success === undefined) {
+                // Nobody would notice a setup that left nothing at all.
+                expect(old).toBeUndefined();
+                expect((yield* f.held).files).toEqual([]);
+                outcomes.add("nothing");
+              } else {
+                expect(rows.length).toBeGreaterThan(0);
+                // The start file comes with the settings it was given with, never with another setup's.
+                const { files: copies } = yield* f.held;
+                const settings = copies.find(([path]) => path === "/.kalfa/kalfa.toml")![1];
+                const whole = [old, files].flatMap((one) =>
+                  one
+                    ? [
+                        {
+                          ...shown(one, f.folder),
+                          ...(one === old && before ? { approved: before } : {}),
+                          settings: settingsOf(one),
+                        },
+                      ]
+                    : [],
+                );
+                expect(whole).toContainEqual({ ...seen.success, settings });
+                outcomes.add("whole");
+              }
+              yield* f.set;
+              expect(yield* f.get).toEqual(shown(files, f.folder));
+            }).pipe(Effect.scoped);
+          // Only a first setup cut before its first write leaves nothing.
+          expect([...outcomes].toSorted()).toEqual([
+            ...(replacing || after ? [] : ["nothing"]),
+            "refused",
+            "whole",
+          ]);
+        },
+        Effect.provide(NodeServices.layer),
+        watch,
+      ),
+      { ...depth, timeout: 60_000 },
+    );
+  }
+
+it.effect.prop(
+  "F5 property: beside a saved approval, a copy that is gone stops the open and names its commit",
+  { files: Arbitrary.schema(Files) },
+  Effect.fnUntraced(function* ({ files }) {
+    const f = yield* lab;
+    yield* f.put(files);
+    const approved = yield* earlier(f);
+    for (const gone of ["", "/start.fab", "/kalfa.toml", "/repository.git"]) {
+      yield* configure(f.home, f.folder, f.ledger, approved);
+      expect((yield* f.get)?.approved).toEqual(approved);
+      yield* Effect.promise(() => fs.rm(join(f.folder, ".kalfa" + gone), { recursive: true }));
+      expect(reasonOf(yield* Effect.result(f.get)), gone).toBe(lines.otherCopy(approved.revision));
+    }
   }, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },
 );
 
 it.effect.prop(
-  "L19 property: a finished setup whose Git repository is gone is refused as not finished, and the next one makes it again",
+  "L19 property: a finished setup whose Git repository is gone is refused, and the next one makes it again",
   { files: Arbitrary.schema(Files) },
   Effect.fnUntraced(
     function* ({ files }) {
@@ -284,9 +339,8 @@ it.effect.prop(
       yield* f.set;
       const { git } = shown(files, f.folder).place;
       yield* Effect.promise(() => fs.rm(git, { recursive: true }));
-      expect(reasonOf(yield* Effect.result(f.get))).toBe(
-        "The project's setup is not finished. Run: kalfa project configure start.fab kalfa.toml",
-      );
+      const { revision } = yield* f.approval;
+      expect(reasonOf(yield* Effect.result(f.get))).toBe(lines.otherCopy(revision));
       yield* f.set;
       expect(yield* f.get).toEqual(shown(files, f.folder));
       expect(yield* Effect.promise(() => fs.readFile(join(git, "HEAD"), "utf8"))).toMatch(
@@ -382,7 +436,9 @@ it.effect.prop(
       yield* f.put(files);
       const real = yield* FileSystem.FileSystem;
       const full = real.readFileString("/no/such/file");
-      const error = yield* configure(f.home, f.folder, f.ledger).pipe(
+      const error = yield* Effect.flatMap(f.approval, (approved) =>
+        configure(f.home, f.folder, f.ledger, approved),
+      ).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...real,
           [what]: () => Effect.asVoid(full),
@@ -404,8 +460,10 @@ it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
     "project",
     "project configure",
-    "kalfa project configure start.fab kalfa.toml",
+    "kalfa project configure start.fab kalfa.toml <commit> <sha256>",
   ]);
+  const run = "kalfa project configure start.fab kalfa.toml <commit> <sha256>";
+  const { read, write, use } = { read: ["human:b", "agent:scout"], write: ["human:b"], use: [] };
   expect({
     ...lines,
     noFile: lines.noFile("start.fab"),
@@ -413,29 +471,99 @@ it("the words a person types and reads about a setup", () => {
     personal: lines.personal("~/.kalfa/kalfa.toml, line 2: this is not valid TOML."),
     variable: lines.variable("KALFA_CI_LOOK_EVERY is not a time."),
     otherRepository: lines.otherRepository("a/b", "a/c"),
+    otherFile: lines.otherFile("0a"),
+    openRoom: lines.openRoom("/public/hall"),
+    followsRoom: lines.followsRoom("/public/work/notes", "/public/work"),
+    listedRoom: lines.listedRoom("/public/work", { read, write, use }),
+    leftOut: lines.leftOut("/public/hall"),
+    notNamed: lines.notNamed("/bin"),
+    noPlace: lines.noPlace("/packs/a/b"),
+    otherCopy: lines.otherCopy("1f"),
   }).toEqual({
-    usage: "Use: kalfa project configure start.fab kalfa.toml",
+    usage: "Use: " + run,
     noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
     noHistory:
       "The project's history could not be opened. Run this in your home folder, with no other kalfa running.",
     noFile:
       "start.fab is missing or is not private. Put it in your home folder and run: chmod 600 start.fab",
-    settings:
-      "kalfa.toml, line 2: this is not valid TOML. Fix the file and run: kalfa project configure start.fab kalfa.toml",
+    settings: "kalfa.toml, line 2: this is not valid TOML. Fix the file and run: " + run,
     personal:
       "~/.kalfa/kalfa.toml, line 2: this is not valid TOML. Fix that file and run this again.",
     variable:
       "KALFA_CI_LOOK_EVERY is not a time. Change or unset that variable and run this again.",
     otherRepository: "This project uses a/b. It cannot change to a/c.",
+    otherFile:
+      "kalfa.toml is not the approved file: its SHA-256 is 0a. Get the file of that commit, or approve this one, and run: " +
+      run,
+    openRoom: "/public/hall · open to every member",
+    followsRoom: "/public/work/notes · the same people as /public/work",
+    listedRoom:
+      "/public/work · read: human:b, agent:scout · write: human:b · use: only the project's own person",
+    leftOut:
+      "kalfa.toml leaves out the room /public/hall. A room cannot be removed: keep its row and empty its lists. Then run: " +
+      run,
+    notNamed:
+      "Somebody was given a right on /bin, which kalfa.toml cannot name. Nothing was changed. Take that right away with the kalfa that gave it, then run: kalfa project serve",
+    noPlace:
+      "The project has another entry at /packs/a/b, so this kalfa's program cannot be saved there. Nothing was changed. Go back to the kalfa you had before.",
+    noKey:
+      "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
     noGit:
       "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
-    notSaved:
-      "The project's setup could not be saved. Run it again: kalfa project configure start.fab kalfa.toml",
-    unfinished:
-      "The project's setup is not finished. Run: kalfa project configure start.fab kalfa.toml",
+    notSaved: "The project's setup could not be saved. Run it again: " + run,
+    unfinished: "The project's setup is not finished. Run: " + run,
+    otherCopy:
+      "The project's files are not the approved ones: a new setup stopped halfway, or somebody changed a copy. The approved commit is 1f. Run: " +
+      run,
     noPrograms:
       "This kalfa holds no programs for the start file. Use the one that was built with them.",
     notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",
     notStarted: "The start file could not be started. Run kalfa project serve again.",
   });
 });
+
+it.effect.prop(
+  "L8 property: configure tells every room before it saves, and takes no other bytes than the approved ones",
+  { files: Arbitrary.schema(Files), at: Arbitrary.schema(Schema.Int) },
+  Effect.fnUntraced(
+    function* ({ files, at }) {
+      const f = yield* lab;
+      const rows = { ...files, more: "rows" } as const;
+      yield* f.put(rows);
+      const approved = yield* f.approval;
+      const empty = yield* f.held;
+      const other = approve(approved.text + "#", Math.abs(at));
+      const refused = yield* Effect.flip(configure(f.home, f.folder, f.ledger, other));
+      expect(refused.reason).toBe(lines.otherFile(approved.digest));
+      expect(yield* f.held).toEqual(empty);
+      const told: string[] = [];
+      const seen: unknown[] = [];
+      yield* configure(f.home, f.folder, f.ledger, approved, (room) =>
+        Effect.gen(function* () {
+          told.push(room);
+          seen.push(yield* f.held);
+        }).pipe(Effect.orDie),
+      );
+      expect(told).toEqual([lines.openRoom("/public/a")]);
+      expect(seen).toEqual([empty]);
+      expect((yield* f.get)?.approved).toEqual(approved);
+      // A setup of a kalfa that asked for no approval gave no rights. It is made again.
+      const [row] = (yield* f.held).rows;
+      const { revision, ...old } = Schema.decodeUnknownSync(Schema.JsonObject)(row);
+      expect(revision).toBe(approved.revision);
+      yield* f.ledger.append("os/setup", EntryId.make("old"), { type: "setup", body: old });
+      expect((yield* Effect.flip(f.get)).reason).toBe(lines.unfinished);
+      // It still says which repository the project has.
+      yield* f.put({ ...rows, owner: files.owner + "x" });
+      expect(reasonOf(yield* Effect.result(f.set))).toBe(
+        lines.otherRepository(files.owner + "/" + files.name, files.owner + "x/" + files.name),
+      );
+      yield* f.put(rows);
+      yield* f.set;
+      expect((yield* f.get)?.approved).toEqual(approve(approved.text));
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  depth,
+);
