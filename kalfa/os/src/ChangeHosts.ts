@@ -137,7 +137,7 @@ export class ChangeHosts extends Context.Service<
       change: ChangeRequest.ChangeRequestId,
       commit: CommitId,
     ) => Effect.Effect<Option.Option<number>, Errors.ReadError>;
-    /** Every patch set of a change, oldest first, or none when the host has no such change. */
+    /** Every patch set of a change, oldest first. None means the host has no such change, and never a change without patch sets. */
     readonly patchSets: (
       change: ChangeRequest.ChangeRequestId,
     ) => Effect.Effect<Option.Option<readonly PatchSet[]>, Errors.ReadError>;
