@@ -48,6 +48,7 @@ const options: ContainerOptions = {
   size: "20G",
   cpus: 2,
   memory: "2G",
+  processes: 300,
   tmp: "256M",
   stopWait: Duration.seconds(5),
 };
@@ -177,11 +178,12 @@ it.effect.prop(
       const spec = Arr.getUnsafe([...made.values()], 0);
       expect(made.size).toBe(1);
       expect(Schema.is(Container.Spec)(spec)).toBe(true);
-      const { size, cpus, memory, tmp, image } = spec;
-      expect({ size, cpus, memory, tmp, image }).toEqual({
+      const { size, cpus, memory, processes, tmp, image } = spec;
+      expect({ size, cpus, memory, processes, tmp, image }).toEqual({
         size: "20G",
         cpus: 2,
         memory: "2G",
+        processes: 300,
         tmp: "256M",
         image: options.image,
       });
@@ -335,6 +337,7 @@ it.effect.prop(
       { tmp: "2G" },
       { cpus: 0 },
       { memory: "lots" },
+      { processes: 127 },
       { size: "" },
     ]),
   },
@@ -370,6 +373,7 @@ it.effect(
         Local.size,
         Local.cpus,
         Local.memory,
+        Local.processes,
         Local.tmp,
         Local.stopWait,
         Local.retryInterval,
@@ -384,9 +388,10 @@ it.effect(
           Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
         );
       const line = `[ci.local]\nimage = "${options.image}"\n`;
-      const { image, size, cpus, memory, tmp, stopWait, retryInterval } = yield* read(line);
+      const { image, size, cpus, memory, processes, tmp, stopWait, retryInterval } =
+        yield* read(line);
       const labels = { a: "b" };
-      const spec = { name: "kalfa-a", labels, image, size, cpus, memory, tmp };
+      const spec = { name: "kalfa-a", labels, image, size, cpus, memory, processes, tmp };
       expect(spec).toEqual({
         name: "kalfa-a",
         labels,
@@ -394,13 +399,17 @@ it.effect(
         size: "20G",
         cpus: 2,
         memory: "2G",
+        // The limit that every container has, which was measured there.
+        processes: Container.Spec.make({ name: "kalfa-a", labels, image }).processes,
         tmp: "256M",
       });
       expect(Schema.is(Container.Spec)(spec)).toBe(true);
+      expect((yield* read(`${line}processes = 3000\n`)).processes).toBe(3000);
       expect([stopWait, retryInterval]).toEqual(["5 seconds", "30 seconds"]);
       for (const [settings, env] of [
         ["", {}],
         ['[ci.local]\nimage = "kalfa:latest"\n', {}],
+        [`${line}processes = 127\n`, {}],
         [line, { KALFA_CI_LOCAL_IMAGE: options.image }],
       ] as const)
         expect(Exit.isFailure(yield* Effect.exit(read(settings, env)))).toBe(true);
