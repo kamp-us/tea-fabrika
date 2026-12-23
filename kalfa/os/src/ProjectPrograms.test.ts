@@ -4,10 +4,12 @@ import * as path from "node:path";
 
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import * as esbuild from "esbuild";
 
+import type { ProjectHost } from "./node.ts";
 import { native, script } from "./Pack.test-support.ts";
+import type { TurnHosts } from "./PaidTurns.ts";
 import { prepare, type ProjectPrograms } from "./Project.ts";
 import { lines } from "./ProjectLines.ts";
 
@@ -65,6 +67,16 @@ it("L11 a project's packs and the hosts they need arrive as one value", () => {
   // @ts-expect-error a second list of program names has no place
   const named: ProjectPrograms<string> = { packs, install, programs: ["ci"] };
   expect([bare, hosts, named]).toHaveLength(3);
+});
+
+it("type: an installer reaches the paid turns of its project, and one that asks for less still fits", () => {
+  type Install = ProjectPrograms<string>["install"];
+  const paying: Install = (_place, host) => {
+    expectTypeOf(host.turns).toBeCallableWith({} as TurnHosts);
+    return Effect.succeed(Context.empty());
+  };
+  const plain: Install = (_place: string, _host: ProjectHost) => Effect.succeed(Context.empty());
+  expect([paying, plain]).toHaveLength(2);
 });
 
 // Fixed: one pack per way a program can fail to load, and every one gives the same line.
