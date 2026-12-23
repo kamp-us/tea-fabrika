@@ -121,6 +121,7 @@ type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: Se
 export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+const readableAddress = Schema.decodeUnknownOption(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,
@@ -1343,7 +1344,7 @@ export const requestOf = Effect.fnUntraced(
 
 /** What may become of the answer to a deferred use. Read in this order, so a held process without access is held. */
 export type Asker = Data.TaggedEnum<{
-  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or is not the one that was asked. */
+  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or holds no such message. */
   Gone: {};
   /** The process may come back: keep the answer, write nothing outside, and look again. Access is judged when it is back. */
   Held: {};
@@ -1354,30 +1355,39 @@ export type Asker = Data.TaggedEnum<{
 }>;
 export const Asker = Data.taggedEnum<Asker>();
 
-/** Reads who waits for the answer to a deferred use of this program. A read that failed is a `SendFailed`, and says nothing. */
-export const askers = (
+interface Looked {
+  readonly asker: Asker;
+  /** The process that was asked, and how many of its facts this look has seen. Left out: nobody waits. */
+  readonly at?: { readonly process: typeof Process.Name.Type; readonly seen: Revision };
+}
+const looking = (
   ledger: Ledger["Service"],
   computer: Computer,
   program: { readonly name: string; readonly version: string },
 ) =>
   Effect.fnUntraced(
     function* (id: Program.DeliveryId) {
+      const gone: Looked = { asker: Asker.Gone() };
       const recipient = yield* ProcessLedger.Recipient;
-      if (!recipient) return Asker.Gone();
+      if (!recipient) return gone;
       const found = yield* ledger.transaction((tx) => {
         const mail = acceptedOf(tx, recipient, id);
         if (!mail) return;
         const { decision } = mail;
-        const { body, metadata } = Option.getOrThrow(tx.get(decision.stream, decision.entry));
-        const { to, send, message } = readAddress(body);
+        const entry = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        const { type, body, metadata } = entry;
+        const address = Option.getOrUndefined(readableAddress(body));
+        // A saved entry never changes. One that is no message to this process is none on the next look either.
+        if (type !== "addressed" || address?.to.id !== recipient) return;
+        const { to, send, message } = address;
         return { route: { to, send }, message, metadata };
       });
-      if (!found) return Asker.Gone();
+      if (!found) return gone;
       const { route, message, metadata } = found;
       const { to } = route;
       const senders = yield* deliveryOf(ledger, route, { id, metadata }, message, computer);
       // Life and access are read together. A process that goes down in between would else pass for one without access.
-      const asker = yield* ledger.transaction((tx): Result.Result<Asker, SendFailed> => {
+      const who = (tx: Transaction): Result.Result<Asker, SendFailed> => {
         const saved = resolve(tx, to.name);
         const { holder } = saved;
         const standing = standingOf(saved, recipient);
@@ -1395,12 +1405,47 @@ export const askers = (
               : Result.succeed(Asker.Lost({ message })),
           onSuccess: () => Result.succeed(Asker.Live({ message })),
         });
+      };
+      const looked = yield* ledger.transaction((tx) => {
+        const seen = tx.head(ProcessLedger.streamOf(to.name)).revision;
+        return Result.map(who(tx), (asker): Looked => ({ asker, at: { process: to.name, seen } }));
       });
-      return yield* Effect.fromResult(asker);
+      return yield* Effect.fromResult(looked);
     },
     Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
+
+/** Reads who waits for the answer to a deferred use of this program. A read that failed is a `SendFailed`, and says nothing. */
+export const askers = (...where: Parameters<typeof looking>) => {
+  const look = looking(...where);
+  return (id: Program.DeliveryId) => Effect.map(look(id), ({ asker }) => asker);
+};
+
+/**
+ * Reads who waits, as `askers` does, once the process is up or gone. While it is held this waits for that process's own facts to
+ * change, and not on a clock, so a hold of days costs no more looks than one of a second. `held` hears its name once.
+ */
+export const answering = (
+  ledger: Ledger["Service"],
+  computer: Computer,
+  program: { readonly name: string; readonly version: string },
+) => {
+  const look = looking(ledger, computer, program);
+  return Effect.fnUntraced(function* (
+    id: Program.DeliveryId,
+    held: (process: typeof Process.Name.Type) => Effect.Effect<void> = () => Effect.void,
+  ) {
+    for (let told = false; ; told = true) {
+      const { asker, at } = yield* look(id);
+      if (asker._tag === "Gone" || !at) return Asker.Gone();
+      const { process, seen } = at;
+      if (asker._tag !== "Held") return { ...asker, process };
+      if (!told) yield* held(process);
+      yield* ledger.wait(ProcessLedger.streamOf(process), seen).pipe(Effect.mapError(unavailable));
+    }
+  });
+};
 
 /** An accepted message to a process of one program. */
 export interface Accepted {

@@ -150,7 +150,12 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
   const { runner } = yield* stamped(raw, [f.host]);
   const targets: MentionTarget[] = [];
   const mentions = mentionInstaller(targets);
-  const rooms = roomHost({ computer, programs, versions, mentions }, runner, root, raw);
+  const rooms = roomHost(
+    { build: undefined, computer, programs, versions, mentions },
+    runner,
+    root,
+    raw,
+  );
   const content = memoryContent();
   const tops = new Map<string, NonNullable<ReturnType<NonNullable<Fabsh["top"]>>>>();
   const options: Fabsh = {

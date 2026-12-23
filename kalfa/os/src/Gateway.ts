@@ -624,6 +624,11 @@ export const projectHost = Effect.fnUntraced(function* (
     watchShares: shares.watch,
     root,
     project,
+    place: computer.place,
+    // Asked for only when a member approves: the page of a project whose root is down asks its rooms for nothing else.
+    executable:
+      installed &&
+      ((start: Parameters<Rooms["executable"]>[0]) => installed.rooms.executable(start)),
     ledger,
     build: installed?.host,
     register,
