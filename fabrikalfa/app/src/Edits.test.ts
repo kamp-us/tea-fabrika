@@ -5,7 +5,18 @@ import * as edit from "@kalfa/fabrika/work/edit";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Exit, Fiber, Option, Result, Schema, Scope, Stream } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { connectCriteria, first, proof, verified } from "./Criteria.test-support.ts";
@@ -451,7 +462,7 @@ const altered = (is: Edit): readonly (readonly [string, Edit])[] => {
     ["a commit's tree", { ...is, commits: [{ ...first, tree: other(first.tree) }, second] }],
   ];
 };
-// Plants: leave `turn` out of the comparison; save the row of a check that failed.
+// Plants: leave `turn` out of the comparison; save the `verified` row for a check that failed.
 it.effect(
   "E4 an accepted edit names its job, request, turn, parent, commits and tree, and with any one of them changed it is no edit of the job",
   () =>
@@ -482,8 +493,18 @@ it.effect(
       });
       for (const [n, [what, edit]] of altered(is).entries())
         expect(yield* check("c" + n, edit), what).toEqual(failed("other"));
-      // A no writes nothing, so no later step can take one for a yes.
-      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual(["asked", "taken", "accepted"]);
+      // A no has a row of its own kind, which names no edit, so no later step can take one for a yes.
+      expect((yield* world.rows).map(({ _tag }) => _tag)).toEqual([
+        "asked",
+        "taken",
+        "accepted",
+        ...altered(is).map(() => "failed"),
+      ]);
+      expect((yield* world.rows).at(-1)).toEqual({
+        _tag: "failed",
+        request: "c" + (altered(is).length - 1),
+        why: "other",
+      });
       expect(yield* check("yes", is)).toEqual({ _tag: "verified", edit: is, check: "yes" });
       expect((yield* world.rows).at(-1)).toEqual({ _tag: "verified", request: "yes", edit: "w1" });
       expect(world.paid).toHaveLength(1);
@@ -594,6 +615,7 @@ for (const [what, move] of Object.entries(MOVES))
             "asked",
             "taken",
             "accepted",
+            "failed",
           ]);
         }
       }).pipe(Effect.scoped),
@@ -2413,30 +2435,129 @@ it.effect.each([
     }).pipe(Effect.scoped),
 );
 
-// Law V7. Plant: wait for no check that this life was not handed.
-it.effect.each([
-  { what: "yes", no: false },
-  { what: "no", no: true },
-])(
-  "V7 a check that came to a $what, and stopped before it was answered, is worked out again, and the next one goes on after it",
-  ({ no }) =>
-    Effect.gen(function* () {
-      const { world, at, edits } = yield* fixes(2);
-      const first = no ? foreign(edits[0]!) : edits[0]!;
-      world.script.asker = "Lost";
-      yield* at.startCheck("c1", first);
-      yield* settle;
-      expect(world.answers.map(({ id }) => id)).not.toContain("c1");
-      yield* at.restart;
-      world.script.asker = "Live";
-      const next = yield* at.startCheck("c2", edits[1]!);
-      yield* settle;
-      expect(next.pollUnsafe()).toBeUndefined();
-      const again = yield* at.startCheck("c1", first);
-      expect(yield* at.end(again)).toMatchObject(no ? failed("other") : { _tag: "verified" });
-      expect(yield* at.end(next)).toMatchObject({ _tag: "verified" });
-    }).pipe(Effect.scoped),
-);
+const KINDS = ["yes", "no", "gone", "forged"] as const;
+type Kind = (typeof KINDS)[number];
+const Stop = Schema.Struct({
+  name: Schema.Literals(["ledger", "read", "answer"]),
+  nth: Schema.Literals([1, 2, 3, 4, 6, 9]),
+  when: Schema.Literals(["before", "after"]),
+});
+/** What each history begins with, so that none of these is left to the draw. `has` is what must be there of the first check where the first life stops. */
+const HISTORIES: readonly {
+  readonly what: string;
+  readonly first: readonly Kind[];
+  readonly stop?: typeof Stop.Type;
+  readonly has?: { readonly row: boolean; readonly answer: boolean };
+  readonly fails?: true;
+}[] = [
+  { what: "no restart", first: ["no", "yes"] },
+  { what: "a row that could not be saved at once", first: ["no"], fails: true },
+  { what: "behind one whose process turned it away", first: ["gone", "yes"] },
+  { what: "behind one that is not the saved request", first: ["forged", "no"] },
+  {
+    what: "a stop before the first row",
+    first: ["yes", "no"],
+    stop: { name: "read", nth: 1, when: "after" },
+    has: { row: false, answer: false },
+  },
+  ...(["yes", "no"] as const).flatMap((kind) => [
+    {
+      what: `a stop between a ${kind} and its answer`,
+      first: [kind],
+      stop: { name: "answer", nth: 1, when: "before" } as const,
+      has: { row: true, answer: false },
+    },
+    {
+      what: `a stop right after the answer of a ${kind}`,
+      first: [kind],
+      stop: { name: "answer", nth: 1, when: "after" } as const,
+      has: { row: true, answer: true },
+    },
+  ]),
+];
+// Law V10. Plants: save no row for a no; save it after the answer; let any row of a check count for each earlier one; decide a saved no again.
+for (const { what, first, stop, has, fails } of HISTORIES)
+  it.effect.prop(
+    `V10 checks end in the order they were asked, each one once and for good, and none waits for ever, whatever restarts are between: ${what}`,
+    {
+      others: Arbitrary.array(Arbitrary.schema(Schema.Literals(KINDS)), {
+        maxLength: 4 - first.length,
+      }),
+      stops: Arbitrary.array(Arbitrary.schema(Stop), { maxLength: stop ? 2 : 0 }),
+      /** The order in which a new life hands them over: each check goes in front of so many of the ones before it. */
+      places: Arbitrary.array(Arbitrary.schema(Schema.Literals([0, 1, 2, 3])), {
+        minLength: 4,
+        maxLength: 4,
+      }),
+      /** A new life is also handed the checks that were answered. */
+      again: Schema.Boolean,
+    },
+    ({ others, stops, places, again }) =>
+      Effect.gen(function* () {
+        const kinds = [...first, ...others];
+        const { world, at, edits } = yield* fixes(kinds.length);
+        const checks = kinds.map((kind, n) => ({ kind, id: "c" + n, edit: edits[n]! }));
+        const live = checks.filter(({ kind }) => kind === "yes" || kind === "no");
+        const ends = Effect.map(rowsOf(world), (all) =>
+          all.flatMap((row) =>
+            row._tag === "verified" || row._tag === "failed" ? [row.request] : [],
+          ),
+        );
+        const answered = () =>
+          world.answers.filter(({ id }) => checks.some((each) => each.id === id));
+        for (const { id, kind } of checks) if (kind === "gone") world.script.ended.add(id);
+        if (fails) world.broken.add("check");
+        const lives = [...(stop ? [stop, ...stops] : []), undefined];
+        for (const [life, end] of lives.entries()) {
+          if (life > 0) yield* at.restart;
+          world.goOn();
+          // Each check with no row looks at the worktree: once for a yes, and at every try for a no, that would be a yes in another life.
+          const over = new Set<string>(yield* ends);
+          world.hitches.splice(
+            0,
+            Infinity,
+            ...live.flatMap(({ id, kind }): readonly (Hitch | undefined)[] =>
+              over.has(id)
+                ? []
+                : kind === "yes"
+                  ? [undefined]
+                  : often("container", fails && id === "c0" ? 8 : 4),
+            ),
+          );
+          const told = new Set(answered().map(({ id }) => id));
+          const handed: typeof checks = [];
+          for (const [n, each] of checks.entries())
+            if (life === 0) handed.push(each);
+            else if (each.kind !== "gone" && (again || !told.has(each.id)))
+              handed.splice(Math.max(0, handed.length - places[n]!), 0, each);
+          const hit = end && (yield* Effect.forkChild(yield* world.stopAt(end, end.when)));
+          for (const { id, edit, kind } of handed)
+            yield* at.startCheck(id, edit, kind === "forged" ? foreign(edit) : edit);
+          for (let n = 0; n < 20; n++) {
+            if (hit?.pollUnsafe()) break;
+            if (!hit && answered().length === live.length) break;
+            yield* TestClock.adjust("70 seconds");
+          }
+          if (life === 0 && has) {
+            expect((yield* ends).includes("c0")).toBe(has.row);
+            expect(answered().some(({ id }) => id === "c0")).toBe(has.answer);
+          }
+        }
+        yield* settle;
+        expect(yield* ends).toEqual(live.map(({ id }) => id));
+        expect(world.unsaved).toEqual([]);
+        expect(
+          answered()
+            .map(({ id }) => id)
+            .toSorted(),
+        ).toEqual(live.map(({ id }) => id));
+        for (const { id, kind } of live)
+          expect(world.answers.find((each) => each.id === id)?.answer, id).toMatchObject(
+            kind === "yes" ? { _tag: "verified" } : failed("worktree"),
+          );
+      }).pipe(Effect.scoped),
+    { arbitrary: { runs: runsFor({ fast: 5, full: 40 }) } },
+  );
 
 // Plants: leave out the look at the number of rows; leave the commit out of a fresh session's name; save the prompt of a fix that waits.
 it.effect(

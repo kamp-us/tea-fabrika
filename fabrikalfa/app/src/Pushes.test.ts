@@ -560,7 +560,7 @@ it.effect(
     ),
 );
 
-// Plant (P4): believe the `check` that the event names; leave out one of the other questions.
+// Plants (P4): leave the row of a check that failed out of the ones that `Pushes.ts` reads; believe the `check` that the event names; leave out one of the other questions.
 it.effect(
   "P4 only an edit of this job that the project's own row says was verified goes out, and only while the job holds its ticket",
   () =>
@@ -575,6 +575,10 @@ it.effect(
         const { edit } = good;
         const cases: readonly (readonly [string, typeof good, (() => void)?])[] = [
           ["never checked", yield* s.verified(life, h.job, line, { checked: false })],
+          [
+            "checked, and not verified",
+            yield* s.verified(life, h.job, line, { checked: "failed" }),
+          ],
           ["no such check", { ...good, check: "check-0" }],
           ["the check of another edit", { ...good, check: second.check }],
           ["no such edit", { ...good, edit: { ...edit, request: "write-0" } }],

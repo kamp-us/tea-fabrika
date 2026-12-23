@@ -631,7 +631,7 @@ export const scene = Effect.gen(function* () {
     { ledger }: Pick<Life, "ledger">,
     job: Job,
     line: readonly { readonly commit: CommitId; readonly tree: TreeId }[],
-    { parent = root.id, checked = true }: { parent?: CommitId; checked?: boolean } = {},
+    { parent = root.id, checked = true }: { parent?: CommitId; checked?: boolean | "failed" } = {},
   ) {
     const n = ++made;
     const request = "write-" + n;
@@ -658,7 +658,8 @@ export const scene = Effect.gen(function* () {
     });
     yield* save(ledger, "accepted", { request, edit: edit as unknown as Schema.JsonObject });
     const check = "check-" + n;
-    if (checked) yield* save(ledger, "verified", { request: check, edit: request });
+    if (checked === "failed") yield* save(ledger, "failed", { request: check, why: "changed" });
+    else if (checked) yield* save(ledger, "verified", { request: check, edit: request });
     return { edit, check } satisfies Made;
   });
   return {

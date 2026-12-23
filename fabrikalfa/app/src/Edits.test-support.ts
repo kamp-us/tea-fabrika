@@ -251,7 +251,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   const calls: string[] = [];
   let stop:
     | {
-        readonly at: number;
+        /** A call by its place, or by its place among the calls of one name. */
+        readonly at: number | { readonly name: string; readonly nth: number };
         readonly when: "before" | "after";
         readonly hit: Deferred.Deferred<void>;
       }
@@ -260,7 +261,12 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   const port = <A, E, R>(name: string, run: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       calls.push(name);
-      const here = stop && calls.length === stop.at ? stop : undefined;
+      const isAt =
+        stop &&
+        (typeof stop.at === "number"
+          ? calls.length === stop.at
+          : name === stop.at.name && calls.filter((call) => call === name).length === stop.at.nth);
+      const here = isAt ? stop : undefined;
       if (!here) return run;
       const over = Effect.andThen(Deferred.succeed(here.hit, undefined), Effect.never);
       return here.when === "before" ? over : Effect.andThen(Effect.exit(run), over);
@@ -306,7 +312,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   /** The turns whose session was asked to go on, and the sessions whose worktree was looked at. */
   const resumed: string[] = [];
   const looked: string[] = [];
-  const hitches: Hitch[] = [];
+  /** How the next reads go, one each. Nothing in a place is a read that goes well. */
+  const hitches: (Hitch | undefined)[] = [];
   const script = {
     /** The role briefs in the build that the next life runs. */
     briefs,
@@ -553,7 +560,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   let fetching: "late" | "ours" | undefined;
   let uncarried: (typeof UNCARRIED)[keyof typeof UNCARRIED] | undefined;
   /** The calls of our own Git that fail once, in a span as real ones do. A diff fails only when its commits were read before. */
-  const broken = new Set<"diff" | "moveRef">();
+  const broken = new Set<"diff" | "moveRef" | "check">();
   const compared = new Set<string>();
   const said = new Repository.GitUnavailable({
     reason: new Repository.Exited({ code: 1, stderr: MARK }),
@@ -648,22 +655,47 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
   // ---- the service
   const ledger: Ledger["Service"] = {
     ...db.ledger,
-    transaction: (step) => port("ledger", db.ledger.transaction(step)),
+    transaction: (step) =>
+      port(
+        "ledger",
+        db.ledger.transaction((tx) =>
+          step({
+            ...tx,
+            append: (stream, id, entry) =>
+              (entry.type === "verified" || entry.type === "failed") && broken.delete("check")
+                ? Result.fail(new StorageFailed({ cause: Redacted.make(MARK) }) as never)
+                : tx.append(stream, id, entry),
+          }),
+        ),
+      ),
   };
   const messages = new Map<string, Schema.Json>();
   /** The step that took each message in. */
   const steps = new Map<string, typeof Process.Id.Type>();
   const actors = new Map<string, Actor>();
   const answers: { readonly id: string; readonly answer: Schema.Json }[] = [];
+  /** The checks that were answered before the project saved how they ended. */
+  const unsaved: string[] = [];
   const uses: string[] = [];
   /** The use of the check tool that the real program made for each check. */
   const checks = new Map<string, string>();
   const alone = yield* Semaphore.make(1);
-  /** Runs the real `verify` on its own journal with one more message, as one life of its process. It hands each open check to its host. */
-  const verifies = ({ name, id }: Actor, delivery: string, message: Schema.Json) =>
-    Stream.make(
-      Program.deliver(message as never, { id: Program.DeliveryId.make(delivery), metadata: {} }),
-    ).pipe(
+  /** The answers that a process was sent and did not take in yet. */
+  const mail = new Map<Actor, (readonly [string, Schema.Json])[]>();
+  /**
+   * Runs the real `verify` on its own journal, as one life of its process, with its mail and with one more message if there is one. It hands
+   * each open check to its host. The answers wait for the next one of these, since a life costs far more than a message.
+   */
+  const verifies = (by: Actor, ...more: readonly (readonly [string, Schema.Json])[]) =>
+    Stream.suspend(() => {
+      const all = [...(mail.get(by) ?? []), ...more];
+      mail.delete(by);
+      return Stream.fromIterable(
+        all.map(([id, message]) =>
+          Program.deliver(message as never, { id: Program.DeliveryId.make(id), metadata: {} }),
+        ),
+      );
+    }).pipe(
       checking.program(),
       Stream.runDrain,
       Effect.provideService(verify.Check, {
@@ -674,7 +706,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         Layer.effect(
           Journal,
           Effect.map(Journal, (journal) =>
-            Journal.of({ open: () => journal.open(name + "#" + id) }),
+            Journal.of({ open: () => journal.open(by.name + "#" + by.id) }),
           ),
         ).pipe(
           Layer.provide(JournalLedger.layer()),
@@ -710,7 +742,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         decision: { _tag: "accepted", stream, entry, revision, position },
       },
     });
-    yield* verifies(by, id, message);
+    yield* verifies(by, [id, message]);
   }, Effect.orDie);
   const sentAs = (id: string) => key({ issuer: origin.recipient, local: EntryId.make(id) });
   /** The id of a request's one use of its tool. A new life is handed the same one. */
@@ -783,7 +815,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             ? Asker.Held()
             : Asker[script.asker]({ message });
         }),
-      // The project's own reads, over the rows and journals that it keeps itself.
+      // The app's own reads, over the rows and journals that the project itself keeps.
       ...kept,
       waiting: Effect.gen(function* () {
         // The process never took in a message that is gone.
@@ -792,6 +824,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             yield* Effect.orDie(
               db.ledger.append("os/refusals", sentAs(id), { type: "refused", body: {} }),
             );
+        for (const by of mail.keys()) yield* verifies(by);
         return yield* kept.waiting;
       }),
       bind: (_name, _version, id) =>
@@ -806,7 +839,13 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
                 if (!answers.some((other) => other.id === id)) {
                   const { data } = readAnswer(message);
                   const by = actors.get(id);
-                  if (by && checks.has(id)) yield* verifies(by, "answer:" + id, message);
+                  if (by && checks.has(id)) {
+                    const ends = (yield* Effect.orDie(rows)) as readonly {
+                      readonly request?: string;
+                    }[];
+                    if (!ends.some(({ request }) => request === id)) unsaved.push(id);
+                    mail.set(by, [...(mail.get(by) ?? []), ["answer:" + id, message]]);
+                  }
                   answers.push({ id, answer: data.result.value });
                   yield* Deferred.succeed(told.get(id)!, data.result.value);
                 }
@@ -990,6 +1029,7 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     issued,
     turns,
     answers,
+    unsaved,
     calls,
     rows,
     together: () => together,
@@ -998,7 +1038,10 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     refs: git.readRefs(Ref.RefName.make("refs/kalfa")),
     showParent: (to: string) => void (parentShown = to),
     /** Ends the next life at its `at`th call. */
-    stopAt: Effect.fnUntraced(function* (at: number, when: "before" | "after") {
+    stopAt: Effect.fnUntraced(function* (
+      at: number | { name: string; nth: number },
+      when: "before" | "after",
+    ) {
       const hit = yield* Deferred.make<void>();
       calls.length = 0;
       stop = { at, when, hit };
