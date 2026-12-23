@@ -90,6 +90,8 @@ interface Plan extends Child {
     room: string,
     args: unknown,
     borrowed: readonly Lent[],
+    /** The roles an explicit `with` chose. The launch only keeps them: nothing reads them. */
+    chosen?: readonly string[],
   ) => Result.Result<Spec, Fault>;
 }
 
@@ -293,7 +295,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     const bind: Plan["bind"] = (children, catalogVersions) => {
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
-      const spec: Plan["spec"] = (name, room, args, borrowed) =>
+      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
         Result.gen(function* () {
           const checked = yield* check(args, borrowed);
           return {
@@ -309,6 +311,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
               args: checked.encoded,
               selections: structuredClone(selections),
               borrowed: structuredClone(borrowed.map(lentAs)),
+              ...(chosen.length ? { chosen } : {}),
             },
           };
         });
