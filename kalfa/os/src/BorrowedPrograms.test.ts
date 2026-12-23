@@ -21,6 +21,7 @@ import { lab } from "./PromptBinding.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
 import { scriptStart } from "./Script.ts";
 import { read } from "./Send.test-support.ts";
+import { standingOf } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
 import { lab as startup, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -813,10 +814,13 @@ it.effect.prop(
       expect(yield* f.reasons(early)).toContain("BindingRefused");
 
       // This one reads its lines while they all run, and is judged once one is over.
-      const held = yield* f.stopAt({ at: "right", side: "after", of: "public" });
+      const right = { at: "right", side: "after", of: "public" } as const;
+      const turn = yield* f.stopAt(right);
       const late = yield* direct("late");
       yield* f.tell(late, "look", 3);
-      yield* held;
+      yield* turn;
+      // It asks for its own room first, then reads its lines, then asks for the room of what it was given.
+      yield* yield* f.stopAt(right);
       yield* f.end(one);
       yield* f.go;
       yield* f.child(late.id, 0);
@@ -844,6 +848,31 @@ it.effect.prop(
       ]);
       // One that runs still makes a loop.
       expect(yield* f.type(line("e", "@fresh"), {})).toMatchObject(refused);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// Plant: take a script that has no life now for one that is over.
+it.effect.prop(
+  "C12 property: a script whose life is over but that keeps its name may come back, so a loop through it is still a loop",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { middle, after, back, holds }, [], roles);
+      yield* f.start("own_provider as loud", {});
+      const one = yield* f.start("middle with { provider: @loud } as one", {});
+      yield* f.child(one.id, 0);
+      const two = yield* f.start("after with { source: @one } as two", {});
+      yield* f.child(two.id, 0);
+      yield* f.still;
+      yield* f.away(one);
+      const read = f.ledger.transaction((tx) =>
+        standingOf(Result.getOrThrow(ProcessLedger.registration(tx, one.name, one.id)), one.id),
+      );
+      expect(yield* read).toBe("held");
+      const at = draw.order ? "@one" : "@two";
+      const line = `back with { source: ${at}, provider: @loud } as x`;
+      expect(yield* f.type(line, {})).toMatchObject(refused);
     }).pipe(Effect.scoped),
   times,
 );

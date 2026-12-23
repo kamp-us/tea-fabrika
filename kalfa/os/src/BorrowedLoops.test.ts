@@ -167,6 +167,14 @@ use @source
 use @provider
 sync_log as log
 @source: heard -> @provider.synced`,
+  // It only writes down what the script it was lent says.
+  logs: `from ./tickets use sync_log
+use @source
+use @x
+use @y
+sync_log as log
+@source: heard -> @log.confirm
+@x: synced -> @y.synced`,
 };
 type Reply = Effect.Success<ReturnType<World["type"]>>;
 /** One line that carries each word from one process to the next. A `tell` is a script's line to its own event, which a typed line can hear. */
@@ -394,6 +402,38 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   times,
 );
+
+// B13. Plants: keep a script that was lent out of the question who is in the loop; or read the lines without it as if it had none before.
+for (const kind of ["typed", "pass"] as const)
+  it.effect.prop(
+    `B13 property: a loop through ${kind === "typed" ? "a typed line" : "a running job"} is told as that, and not by a script that the start is lent and that has no part in it`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, path, room, put, stands } = yield* ring(draw, 3);
+        const at = { by: f.owner, path };
+        const innocent = Effect.andThen(
+          f.start("hears with { provider: @p2 } as innocent", {}, at),
+          f.still,
+        );
+        const closes = { kind, from: "p1", to: "p0" } as const;
+        if (draw.order) yield* innocent;
+        yield* stands(closes, yield* put(closes));
+        if (!draw.order) yield* innocent;
+        const line = "logs with { source: @innocent, x: @p0, y: @p1 } as mine";
+        expect(yield* f.type(line, {}, at)).toMatchObject({
+          _tag: "refused",
+          fault: {
+            code: "cycle",
+            explanation:
+              kind === "typed"
+                ? loops + advice
+                : `${loops} Another running job shares @x: @from_p1 in /public/${room}.`,
+          },
+        });
+      }).pipe(Effect.scoped),
+    times,
+  );
 
 // B13. Plant: count a line that was taken out, in a check or after the host opens again.
 it.effect.prop(

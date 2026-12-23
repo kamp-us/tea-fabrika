@@ -804,6 +804,17 @@ export const world = Effect.fnUntraced(function* (
         save(tx, holder, row);
         approve(tx, holder, row);
       }),
+    /** Save that the life of a process ended by a crash, as its host does. No life comes after it here. */
+    away: (to: To) =>
+      f.saving.transaction((tx) => {
+        const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name, to.id));
+        const reason = { _tag: "defect", class: "Crash" };
+        const body = { _tag: "exited", pid: life.started!.pid, reason, down: true };
+        const key = EntryId.make("away-" + to.id);
+        Result.getOrThrow(
+          tx.append(ProcessLedger.streamOf(to.name), key, { type: "exited", body }),
+        );
+      }),
     /** Break a provider, and wait until it is away. */
     crash: Effect.fnUntraced(function* (to: To, by?: Chain) {
       made.crashing.on = true;
