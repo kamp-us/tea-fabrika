@@ -217,8 +217,9 @@ it.live(
           // The agent takes no mention yet, so `invalid` is the answer of one that got past the room.
           const past = { _tag: "refused", reason: "invalid" };
           expect(yield* at.mention("kite", kite, "kite-1")).toEqual(past);
-          // Who may not see the room is told nothing more.
-          expect(yield* at.mention("scout", scout, "scout-1")).toBe("refused");
+          // The name is looked up as the writer, who may neither read nor use that room.
+          const missing = { _tag: "refused", reason: "NoProcess" };
+          expect(yield* at.mention("scout", scout, "scout-1")).toEqual(missing);
           const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
             Effect.provide(Identity.stamp),
             Effect.provideService(

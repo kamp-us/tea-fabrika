@@ -397,7 +397,7 @@ it.effect.prop(
           if (!restore) {
             const hidden = yield* exportBoth(f);
             for (const file of hidden) {
-              expect(file.body).toContain("Mention 1 refused");
+              expect(file.body).toContain("@scoped refused. No recipient. Check the name.");
               expect(file.body).not.toContain("Use denied");
             }
             yield* grant("Write");
