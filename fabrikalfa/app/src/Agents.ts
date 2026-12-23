@@ -2,6 +2,7 @@
  * The agents a person may summon on this project: the agent program, its host of turns and the desk behind `summon` and
  * `stop`. The project holds no key of a person. It only hands on what their computer signed.
  */
+import { NodeServices } from "@effect/platform-node";
 import * as Agent from "@kalfa/agents/program";
 import { type AgentId, Membership } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
@@ -10,20 +11,36 @@ import {
   type AgentDesk,
   type ProjectAgents,
   type ProjectPlace,
+  ProjectRefused,
   ProgramVersion,
+  settingsRefused,
 } from "@kalfa/os/command";
 import { Process } from "@kalfa/program";
 import { Context, Effect, Option, Redacted } from "effect";
 
+import { readHarnesses } from "./AgentSettings.ts";
+import { agentsHost } from "./AgentsHost.ts";
+import type { tracker } from "./Tracker.ts";
+
 /** Raise it when the agent program changes what it takes or saves. */
 const version = ProgramVersion.make("1".padStart(64, "0"));
 
-/** No turn runs here yet. It says no at once, since a host that never answers would keep the project from opening again. */
-const closed = Agent.Turns.of({
-  contract: Agent.operation,
-  call: () => Effect.succeed(false),
-  retire: () => Effect.void,
-});
+/** What one open project has for its agents: the one host of their turns, for the agent program and the desk alike. */
+interface Installed {
+  readonly turns: Agent.Turns["Service"];
+  readonly harnesses: AgentDesk["harnesses"];
+  readonly takesTurns: boolean;
+}
+/** A project that approved no harness. It says no at once, since a host that never answers would keep the project from opening again. */
+const closed: Installed = {
+  turns: Agent.Turns.of({
+    contract: Agent.operation,
+    call: () => Effect.succeed(false),
+    retire: () => Effect.void,
+  }),
+  harnesses: ["claude_code"],
+  takesTurns: false,
+};
 
 type Desked = Parameters<ReturnType<ProjectAgents<ProjectPlace>["make"]>["desk"]>[1];
 const unavailable = (cause: unknown) =>
@@ -42,6 +59,7 @@ const refusals = {
 export const agentDesk = (
   program: ReturnType<typeof Agent.supervise>,
   { home, services, ledger }: Desked,
+  { turns, harnesses, takesTurns }: Installed = closed,
 ): AgentDesk => {
   const process = Context.get(services, Process);
   const agent = (
@@ -58,7 +76,7 @@ export const agentDesk = (
     const given = services.pipe(
       Context.add(Ledger, ledger),
       Context.add(Membership, members),
-      Context.add(Agent.Turns, closed),
+      Context.add(Agent.Turns, turns),
     );
     return { ...made, given };
   };
@@ -125,8 +143,8 @@ export const agentDesk = (
       );
   };
   return {
-    harnesses: ["claude_code"],
-    takesTurns: false,
+    harnesses,
+    takesTurns,
     saved,
     summon,
     end: Effect.fnUntraced(function* (members, signed, named, how) {
@@ -157,15 +175,47 @@ export const agentDesk = (
   };
 };
 
-/** This project's agents, for `ProjectPrograms.agents`. */
-export const projectAgents = (): ProjectAgents<ProjectPlace> => ({
-  version,
-  turns: {
-    admissions: [],
-    install: () => Effect.succeed(Context.make(Agent.Turns, closed)),
-  },
-  make: (restart) => {
-    const program = Agent.supervise(restart);
-    return { program, desk: (_place, host) => Effect.succeed(agentDesk(program, host)) };
-  },
+const noAgents = new ProjectRefused({
+  reason:
+    "The project could not open its line to the agents process. Stop any other kalfa and run this again.",
 });
+/** This project's agents, for `ProjectPrograms.agents`. `tickets` is the one tracker of the project: only its guard lets a session's rows in. */
+export const projectAgents = (
+  tickets: Pick<ReturnType<typeof tracker>, "files">,
+): ProjectAgents<ProjectPlace> => {
+  /** The host that each open project installed, for its desk. */
+  const installed = new WeakMap<ProjectPlace, Installed>();
+  const install: ProjectAgents<ProjectPlace>["turns"]["install"] = Effect.fnUntraced(function* (
+    place,
+    host,
+  ) {
+    const { settings: folder, project } = place;
+    const harnesses = yield* readHarnesses(folder).pipe(Effect.mapError(settingsRefused));
+    let agents = closed;
+    if (harnesses.length) {
+      const { turns } = yield* agentsHost({ folder, project }, host, {
+        files: tickets.files({ project, jobOf: host.jobOf }),
+        version,
+        // Its cause may hold a prompt, so nothing of it is printed. The other side asks again.
+        failure: () => Effect.logDebug("The agents process is asked to ask again"),
+        other: Effect.logWarning(
+          "The agents process runs another build of kalfa, so no agent takes a turn. Start both with the same one.",
+        ),
+      }).pipe(Effect.catchTag("ConnectionFailed", () => Effect.fail(noAgents)));
+      agents = { turns, harnesses, takesTurns: true };
+    }
+    installed.set(place, agents);
+    return Context.make(Agent.Turns, agents.turns);
+  }, Effect.provide(NodeServices.layer));
+  return {
+    version,
+    turns: { admissions: [], install },
+    make: (restart) => {
+      const program = Agent.supervise(restart);
+      return {
+        program,
+        desk: (place, host) => Effect.succeed(agentDesk(program, host, installed.get(place))),
+      };
+    },
+  };
+};

@@ -1,4 +1,7 @@
-/** What the agents process runs each agent session with. Only that process reads these rows, so a project without agents still starts. */
+/**
+ * What the agents process runs each agent session with. The project itself reads only the names of the harnesses, so one without agents
+ * still starts.
+ */
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Spec } from "@kalfa/container";
 import { Effect, Option, Schema } from "effect";
@@ -15,14 +18,14 @@ const Memory = memory.check(
 
 /** A program is named by its whole path inside the image. A name with `=` in it would set a variable there and start nothing. */
 const Program = Schema.String.check(Schema.isPattern(/^\/[^=]*[^/=]$/));
-const Harnesses = Schema.Record(
+const Table = Schema.Record(
   Schema.String,
   Schema.TupleWithRest(Schema.Tuple([Program]), [Schema.NonEmptyString]),
 ).check(
-  Schema.isMinProperties(1),
   // A record passes over a key that its own schema of keys does not take.
   Schema.makeFilter((table) => !Object.hasOwn(table, ""), { expected: "a name for each harness" }),
 );
+const Harnesses = Table.check(Schema.isMinProperties(1));
 
 const AgentSettings = {
   image: Setting.make("agents.image", image).pipe(
@@ -77,3 +80,19 @@ export const readAgents = Effect.fn("fabrikalfa.agents.settings")(function* (fol
     Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: folder })),
   );
 });
+
+const named = SettingGroup.make(
+  "kalfa",
+  Setting.make("agents.harnesses", Table).pipe(
+    Setting.withDefault({}),
+    Setting.files(["repo"]),
+    Setting.fileOnly,
+    Setting.withDescription(AgentSettings.harnesses.description),
+  ),
+);
+/** The names an agent of this project may be summoned with, or none when the project's file approves no harness. */
+export const readHarnesses = (folder: string) =>
+  named.pipe(
+    Effect.map(({ harnesses }) => Object.keys(harnesses)),
+    Effect.provide(SettingGroup.layer(named, { version: "0.0.0", repo: folder })),
+  );
