@@ -1,5 +1,4 @@
 import { expect } from "@effect/vitest";
-import type { Sender } from "@kalfa/identity";
 import { RoomId } from "@kalfa/kernel";
 import { Ledger, Revision } from "@kalfa/ledger";
 import { Context, Effect, Option, Result, Schema } from "effect";

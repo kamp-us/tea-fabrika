@@ -57,7 +57,6 @@ const Said = Schema.Struct({
   text: Schema.String,
   whole: Schema.Boolean,
 });
-export type Said = typeof Said.Type;
 
 /** One session for each person, room and start of an agent, whatever else it is mentioned for. */
 const purpose = "mention";
