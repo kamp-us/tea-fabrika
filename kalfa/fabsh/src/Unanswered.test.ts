@@ -239,6 +239,10 @@ it.effect.prop(
       );
       yield* settle;
       if (cover !== "none") {
+        // A frame that does not have the line changes nothing.
+        if (cover === "look-back") yield* s.send(back);
+        if (cover === "no size") yield* s.resize({ columns: 0, rows: 5 });
+        yield* settle;
         expect(printed).toEqual([]);
         if (cover === "closed") return;
         if (cover === "look-back") yield* s.send(escape);
