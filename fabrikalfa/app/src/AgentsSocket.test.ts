@@ -335,7 +335,9 @@ it.effect.prop(
       let there = false;
       let differs = false;
       yield* serve("project", () => Effect.never).pipe(on.server);
-      for (const move of [...moves, "another build", "stop"] as const) {
+      // Each run ends with the two that follow each other in one life of a project and the next.
+      const end = ["another build", "stop", "another build", "stop"] as const;
+      for (const move of [...moves, ...end]) {
         const links = on.links;
         if (move === "stop") {
           if (there) expected.push("away");
