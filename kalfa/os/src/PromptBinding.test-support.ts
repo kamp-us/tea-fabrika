@@ -33,7 +33,7 @@ import { reader } from "./Read.ts";
 import { decisions, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import type { Rooming } from "./RoomTurn.ts";
-import { id, read } from "./Send.test-support.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
 import { commands, type ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
 import { LineClaim } from "./Start.ts";
@@ -451,11 +451,15 @@ export const lab = Effect.fnUntraced(function* (
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   /** The commands of somebody else, or of a person and an agent together, on the host that is open now. */
-  const as = Effect.fnUntraced(function* (chain: Array.NonEmptyReadonlyArray<Sender>) {
+  const as = Effect.fnUntraced(function* (
+    chain: Array.NonEmptyReadonlyArray<Sender>,
+    /** What this person's commands read, for a law that changes a saved row. */
+    alter: Parameters<typeof wrap>[1] = (tx) => tx,
+  ) {
     const { runner } = yield* stamped(raw, chain);
     const { sendDoor, tree } = yield* f.bind(chain, ledger);
     const { rooms } = live;
-    const p = commands(runner, place, chain, rooms.programs, top, raw, rooms);
+    const p = commands(wrap(runner, alter), place, chain, rooms.programs, top, raw, rooms);
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
     return {
