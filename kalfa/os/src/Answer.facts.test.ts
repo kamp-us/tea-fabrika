@@ -880,9 +880,47 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "Q6 an answer that goes on to a script whose own lines cannot be read here yet is shown, and is blocked",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw, {
+        files: { land: asks, outer: around(asks, "? -> @child.fix") },
+        start: "outer",
+      });
+      yield* f.report(f.to, 1, "failed", "c4");
+      const { name, id } = yield* f.child(f.to, 0);
+      const line = '@t7 repair --notes "rename the flag"';
+      const ready = yield* f.noor.question(line);
+      // The script is there, and nothing of what it saved is.
+      const early = yield* f.as(
+        [f.guest],
+        wrap(f.ledger, (tx) => ({
+          ...tx,
+          read: (stream, after, options) => {
+            const page = tx.read(stream, after, options);
+            return stream === "journal/" + name + "#" + id ? { ...page, entries: [] } : page;
+          },
+        })),
+      );
+      const shown = yield* early.question(line);
+      expect(shown.details.slice(3)).toEqual([
+        "child does not say what fix does. This cannot be answered yet.",
+      ]);
+      for (const question of [shown.id, ready.id])
+        expect((yield* early.answer(line, question))._tag).toBe("confirmationRequired");
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      expect((yield* f.noor.answer(line, ready.id))._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "Q10 a service that a step borrows from a room its person cannot read blocks the answer",
   draws,
   Effect.fnUntraced(function* (draw) {
+    const hidden = ["This answer can do something you may not see, so you cannot give it."];
     const line = "@builder: pushed -> @deliver.ready";
     const more = line + "\n@builder: pushed -> @watch.go";
     // In the last one no answer starts the step that borrows it. The job still takes nothing from a person who may not use the service.
@@ -897,7 +935,6 @@ it.effect.prop(
       });
       yield* f.report(f.to, 1, "failed", "c4");
       const shown = yield* f.noor.question(fix);
-      const hidden = ["This answer can do something you may not see, so you cannot give it."];
       if (blocked) expect(shown.details).toEqual(hidden);
       else expect(shown.details).toContain("builder may push a commit.");
       expect((yield* f.noor.answer(fix, shown.id))._tag).toBe(
@@ -905,6 +942,19 @@ it.effect.prop(
       );
       expect((yield* f.ada.ask(fix))._tag).toBe(blocked ? "confirmationRequired" : "accepted");
     }
+    // The script on the way there can be the one that borrows it.
+    const f = yield* answers(draw, {
+      files: {
+        land: asks,
+        outer: around(asks)
+          .replace("use land, verify", "use land, verify, watch")
+          .replace("verify as checks", "verify as checks\nwatch as watch"),
+      },
+      start: "outer",
+      service: "vault",
+    });
+    yield* f.report(yield* f.child(f.to, 0), 1, "failed", "c4");
+    expect((yield* f.noor.question(fix.replace("fix", "repair"))).details).toEqual(hidden);
   }, Effect.scoped),
   depth,
 );
