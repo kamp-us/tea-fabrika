@@ -571,6 +571,9 @@ importers:
       '@kalfa/telemetry':
         specifier: workspace:*
         version: link:../../kalfa/telemetry
+      '@kampus/etc':
+        specifier: workspace:*
+        version: link:../../.kalfa/etc
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
