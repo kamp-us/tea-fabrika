@@ -551,10 +551,13 @@ it.effect.prop(
       const filtered = (yield* changed.view())[0]!;
       if (filtered._tag !== "posted") return expect.fail("missing post");
       expect(filtered.mentions).toEqual([
-        { send: request.mentions[0]!.send, state: "refused" },
+        { ...request.mentions[0], target: { _tag: "missing" }, result: refused("NoProcess") },
         { ...request.mentions[1], result: refused("NoProcess") },
       ]);
-      expect(mentionRows(filtered)[0]).toEqual({ id: first[0]!.id, text: "Mention 1 refused" });
+      expect(mentionRows(filtered)[0]).toEqual({
+        id: first[0]!.id,
+        text: "@scoped refused. No recipient. Check the name.",
+      });
       expect(yield* f.run(f.p.find())).toEqual([]);
       yield* Effect.flip(f.run(f.p.lookup(request.mentions[0]!.send)));
       expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
@@ -761,8 +764,10 @@ for (const path of ["local", "connected"])
         if (hidden._tag !== "roomPosts" || hidden.rows[0]?._tag !== "posted")
           return expect.fail("read");
         expect(hidden.rows[0]?.mentions?.[0]).toEqual({
+          name: "mine",
           send: request.mentions[0]!.send,
-          state: "waiting",
+          target: { _tag: "missing" },
+          result: waiting,
         });
         yield* f.grant(f.room, "reader", f.them);
         expect(yield* exchange(op)).toEqual(ready);
