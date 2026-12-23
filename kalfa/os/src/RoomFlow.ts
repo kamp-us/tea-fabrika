@@ -78,15 +78,15 @@ export function stepDecision(row: import("@kalfa/ledger").Entry) {
     throw new Error("invalid step outcome");
   return decision;
 }
-/** The first sender of the single stamped start for this room child. */
-export const roomStarter = (
+/** The senders of the single stamped start for this room child. */
+export const roomSenders = (
   tx: Pick<Transaction, "read" | "head">,
   room: typeof to.Type,
   job: Pick<typeof to.Type, "name" | "id">,
 ) =>
   Result.gen(function* () {
     const entries = yield* rows(tx, stream);
-    let starter: Sender | undefined;
+    let found: readonly [Sender, ...Sender[]] | undefined;
     for (const row of entries) {
       const decision = yield* Result.mapError(
         Schema.decodeUnknownResult(Decision, strict)(row.body),
@@ -95,7 +95,7 @@ export const roomStarter = (
       const { result, senders } = decision;
       if (result._tag !== "started" || result.to.id !== job.id) continue;
       if (
-        starter ||
+        found ||
         row.type !== "decision" ||
         row.id !== keyOf(decision.send) ||
         !Equal.equals(decision.to, room) ||
@@ -103,11 +103,13 @@ export const roomStarter = (
         !Equal.equals(row.metadata.identity, { _tag: "stamped", senders })
       )
         return yield* Result.fail(unavailableStep());
-      starter = senders[0];
+      found = senders;
     }
-    if (!starter) return yield* Result.fail(unavailableStep());
-    return starter;
+    return found ?? (yield* Result.fail(unavailableStep()));
   });
+/** The first of them. */
+export const roomStarter = (...child: Parameters<typeof roomSenders>) =>
+  Result.map(roomSenders(...child), ([first]) => first);
 type Check = (tx: Transaction) => Result.Result<void, SendFailed>;
 type Choice = {
   readonly name: typeof Process.Name.Type;

@@ -89,6 +89,12 @@ typed line, by the script for its step. Only a program that declares the input `
 Nobody stands behind a line of the **start file**, so none is sent there.
 _Avoid_: wake (the program glossary's own word), init, activation
 
+**Typed line**:
+A **line** that one person sent to a **room** from their own laptop, at the prompt or through `exec`, with no script,
+agent or other program in between. The project reads this from the saved start of the job. It sees a laptop's key and
+not a hand, so whatever else can use that laptop can send one too.
+_Avoid_: direct message, human line; presence (what a passkey shows, and this does not)
+
 **Wake**:
 The hint the project sends a computer when a **room** its person has joined gets a post. It names the room and nothing
 else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the

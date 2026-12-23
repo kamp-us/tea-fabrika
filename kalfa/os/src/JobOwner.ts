@@ -1,4 +1,8 @@
-/** Which job a step works for. A paid turn and an agent session's files both ask here, so they never name two jobs. */
+/**
+ * Which job a step works for, and whether one person typed it. A paid turn and an agent session's files both ask `ownerOf`,
+ * so they never name two jobs. A program that writes in a person's own name asks `typedBy`.
+ */
+import type { Sender } from "@kalfa/identity";
 import type { Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -6,10 +10,18 @@ import { Equal, Result } from "effect";
 
 import type { Binding, Scope } from "./PaidTurns.ts";
 import { registration, roomName } from "./Pause.ts";
-import { roomStarter } from "./RoomFlow.ts";
+import { roomSenders, roomStarter } from "./RoomFlow.ts";
 import { stamp } from "./Send.ts";
 import { rows } from "./TreeLedger.ts";
 import { projectOf } from "./Writers.ts";
+
+/** The room whose own flow this process is, if it is one. */
+function roomOf(tx: Transaction, at: Pick<Binding, "name" | "id">, computer: Scope["computer"]) {
+  const { holder } = registration(tx, at);
+  return holder?.room && holder.role === "flow" && at.name === roomName(holder.room)
+    ? { ...at, room: holder.room, computer }
+    : undefined;
+}
 
 /** The outermost job a step works for, and the person who started it: none for a job of the start file. */
 export function ownerOf(
@@ -45,12 +57,35 @@ export function ownerOf(
       if (chain._tag === "None") throw new Error("missing starter");
       return { job: current.id, person: chain.value.senders[0].actsFor };
     }
-    const flow = registration(tx, above).holder;
-    if (flow?.room && flow.role === "flow" && above.name === roomName(flow.room)) {
-      const room = { ...above, room: flow.room, computer };
+    const room = roomOf(tx, above, computer);
+    if (room) {
       const starter = Result.getOrThrow(roomStarter(tx, room, current));
       return { job: current.id, person: starter.actsFor };
     }
     current = above;
   }
+}
+
+/** The one kind of sender that is a person at their own laptop. Any other, and any new one, is not. */
+const isLaptop = (sender: Sender) => sender._tag === "computer";
+/**
+ * The person whose typed line this job is: one line that one person sent to a room from their own laptop. A job that a script,
+ * an agent, a start file or the project's own key started is not typed, and neither is one whose saved start is in any doubt.
+ * It reads the start alone, never a message. An agent with a shell on that laptop sends the very same line.
+ */
+export function typedBy(
+  tx: Transaction,
+  { computer }: Scope,
+  { name, id }: Pick<Binding, "name" | "id">,
+) {
+  const { holder } = registration(tx, { name, id });
+  const parent = holder?.parent;
+  if (holder?.id !== id || holder.place !== computer || !parent?.id) return "not typed";
+  const room = roomOf(tx, { name: Process.Name.make(parent.process), id: parent.id }, computer);
+  if (!room) return "not typed";
+  const senders = Result.getOrUndefined(roomSenders(tx, room, { name, id }));
+  const [person, ...rest] = senders ?? [];
+  return person && rest.length === 0 && isLaptop(person)
+    ? { job: id, person: person.actsFor }
+    : "not typed";
 }

@@ -34,7 +34,7 @@ import { projectHost } from "./Gateway.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
-import { ownerOf } from "./JobOwner.ts";
+import { ownerOf, typedBy } from "./JobOwner.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
@@ -270,8 +270,14 @@ const payments =
     };
   };
 
-const jobs =
-  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+/** What the project's saved starts say of the step that saved a request. */
+const starts =
+  <A>(
+    runner: Ledger["Service"],
+    computer: typeof Computer.Type,
+    root: typeof Process.Id.Type,
+    read: (...args: Parameters<typeof ownerOf>) => A,
+  ) =>
   (request: Request) => {
     const scope = { project: computer.project, computer: computer.place, root };
     const lost = (cause: unknown) =>
@@ -279,8 +285,8 @@ const jobs =
         ? cause
         : new SendFailed({ reason: "unavailable", cause: Redacted.make(cause) });
     return requesterOf(runner, computer, request).pipe(
-      Effect.flatMap((step) => runner.transaction((tx) => ownerOf(tx, scope, step))),
-      Effect.map(({ job }) => job),
+      Effect.flatMap((step) => runner.transaction((tx) => ({ found: read(tx, scope, step) }))),
+      Effect.map(({ found }) => found),
       Effect.mapError(lost),
       Effect.catchDefect((cause) => Effect.fail(lost(cause))),
       // A person's room and process belong in the project's rows, not in a trace.
@@ -336,7 +342,12 @@ export interface PayingHost extends QueueingHost {
    */
   readonly turns: ReturnType<typeof payments>;
   /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
-  readonly jobOf: ReturnType<typeof jobs>;
+  readonly jobOf: ReturnType<typeof starts<typeof Process.Id.Type>>;
+  /**
+   * The person whose typed line this job is, or that it is not one: a script, an agent, a start file or the project's own key
+   * started it. For work done in a person's own name. An agent with a shell on that person's laptop types the same line.
+   */
+  readonly typedBy: ReturnType<typeof starts<ReturnType<typeof typedBy>>>;
 }
 type Services<P extends Programs, R> = (
   host: PayingHost,
@@ -606,7 +617,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           root,
           Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
         ),
-        jobOf: jobs(runner, computer, root),
+        jobOf: starts(runner, computer, root, (...step) => ownerOf(...step).job),
+        typedBy: starts(runner, computer, root, typedBy),
         messageBytes: limited.messageBytes,
         ...(applied
           ? { access: { repository: applied.repository, relationships: applied.relationships } }
