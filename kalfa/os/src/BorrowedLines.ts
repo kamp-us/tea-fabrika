@@ -318,9 +318,16 @@ export const endsOf = (
   return { since: saved?.since ?? 0, ends };
 };
 
+/** What says which slots a script's lines count with. */
+interface Slotted {
+  readonly paths: {
+    readonly slots: readonly unknown[];
+    readonly roles: readonly { readonly alias: { readonly text: string } }[];
+  };
+}
 /** A process for each slot the lines of a script count with: its own steps, then its roles. None for a step not started yet and a role no line names. */
 export const slotsOf = (
-  { paths }: Pick<Inspected, "paths">,
+  { paths }: Slotted,
   children: Saved["children"],
   ends: readonly Pick<End, "role" | "to">[],
 ): readonly (To | undefined)[] => [
@@ -328,16 +335,23 @@ export const slotsOf = (
   ...paths.roles.map((role) => ends.find((end) => end.role === role.alias.text)?.to),
 ];
 /** The script's lines, where a process under two roles is one source: each of its events is heard once, by the lines of both. */
-export const joined = (contract: Inspected, slots: readonly (To | undefined)[]): Inspected => {
+export const joined = <
+  C extends Slotted & { readonly routes: readonly Pick<Route, "source" | "limit">[] },
+>(
+  contract: C,
+  slots: readonly (To | undefined)[],
+): C => {
   const at = (slot: number) => {
     const id = slots[slot]?.id;
     return id === undefined ? slot : slots.findIndex((to) => to?.id === id);
   };
   if (
-    contract.paths.roles.every((_, i) => at(contract.slots.length + i) >= contract.slots.length + i)
+    contract.paths.roles.every(
+      (_, i) => at(contract.paths.slots.length + i) >= contract.paths.slots.length + i,
+    )
   )
     return contract;
-  const routes = contract.routes.map((route): Route => {
+  const routes = contract.routes.map((route): C["routes"][number] => {
     const { limit } = route;
     const refill = limit?.refill && { ...limit.refill, source: at(limit.refill.source) };
     return {
@@ -640,7 +654,8 @@ const loopWith = (
     const over = all.flatMap((one) => (jobs.includes(one) ? [] : [one.start.id]));
     const next = over.length ? { ...lookWith(look.work), work: look.work, over } : look;
     const checked = () => {
-      const read = scriptLines(tx, host, contract, lent, next) ?? lines;
+      // With every job still there these are the lines read above, and one start pays for them once.
+      const read = (over.length ? scriptLines(tx, host, contract, lent, next) : undefined) ?? lines;
       const existing = linesIn(jobs.flatMap((one) => jobOf(tx, host, one.start, next) ?? []));
       const wires = typed ? typedIn(near, { over }) : { read: [], unread: false };
       return Result.flatMap(read, ({ paths }) =>

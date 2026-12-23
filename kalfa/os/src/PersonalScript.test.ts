@@ -718,10 +718,9 @@ teller as t
       ]).pipe(Effect.provide(Digest.layerWebCrypto));
       for (const change of pack.changes) yield* f.change(change);
       const actor = { ...f.binding, declaration: provider.declaration };
-      const named = new Map([["provider", { ...actor, room: actor.to.room }]]);
       const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
       for (const name of ["lined", "caller"]) {
-        const plan = yield* Script.prepare(pack, from, name, named).pipe(
+        const plan = yield* Script.prepare(pack, from, name).pipe(
           Effect.provideService(Tree, f.tree),
         );
         // The installed one, by the check its own start asks.

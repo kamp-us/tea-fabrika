@@ -22,7 +22,6 @@ relay as r
 @r: passed -> told`;
 /** A limit, with somewhere for the words above it. */
 const capped = " max 2 then -> @log.confirm";
-const roles = { x: "provider", y: "provider", provider: "provider", source: "hearing" };
 const loops = "An automatic loop can run without a limit.";
 const advice = " A line typed in a room is part of it. There, disconnect takes a line out.";
 const listening = "os/borrowed-lines";
@@ -33,7 +32,7 @@ it.effect.prop(
   { ...draws, size: Arbitrary.schema(Schema.Literals([2, 3])) },
   ({ size, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { pass: pass(), capped: pass(capped) }, [], roles);
+      const f = yield* world(draw, { pass: pass(), capped: pass(capped) });
       const providers = [];
       for (let i = 0; i < 4; i++) providers.push(yield* f.serve("p" + i, "provider"));
       const actors = Object.fromEntries(providers.map((one, i) => ["p" + i, one]));
@@ -64,7 +63,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { pass: pass() }, [], roles);
+      const f = yield* world(draw, { pass: pass() });
       const actors = {
         one: yield* f.serve("one", "provider"),
         two: yield* f.serve("two", "provider"),
@@ -98,16 +97,11 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        {
-          pass: pass(),
-          // A person can stop the outermost script, so that is the one it names.
-          outer: `from . use pass\nuse @x\nuse @y\npass as p`,
-        },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, {
+        pass: pass(),
+        // A person can stop the outermost script, so that is the one it names.
+        outer: `from . use pass\nuse @x\nuse @y\npass as p`,
+      });
       const shut = "shut" + draw.id;
       yield* f.add("public", shut, shut, "own");
       for (const relation of ["reader", "writer", "user"]) yield* f.grant(shut, relation, f.me);
@@ -210,7 +204,7 @@ const leads = (arcs: readonly Arc[], from: string, to: string): boolean => {
 type Draw = Parameters<typeof world>[0];
 /** A room with that many steps, and what a law does with the lines between them. */
 const ring = Effect.fnUntraced(function* (draw: Draw, size: number) {
-  const f = yield* world(draw, joins, [], roles);
+  const f = yield* world(draw, joins);
   const room = "ring" + draw.id;
   yield* f.add("public", room, room, "own");
   for (const who of [f.me, f.them])
@@ -616,16 +610,11 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        {
-          same: nested("provider", "provider"),
-          other: nested("x", "x"),
-          deeper: `from . use other\nuse @y\nother with { x: @y } as mid`,
-        },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, {
+        same: nested("provider", "provider"),
+        other: nested("x", "x"),
+        deeper: `from . use other\nuse @y\nother with { x: @y } as mid`,
+      });
       const provider = yield* f.serve("board", "provider");
       yield* f.tracker(provider, "first");
       const room = yield* f.room;
@@ -684,7 +673,7 @@ for (const [end, how] of [
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* world(draw, lender, [], roles);
+        const f = yield* world(draw, lender);
         const job = yield* f.start("lender as lends", {});
         const [step, inner] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
         const ends = yield* f.endsOf(inner, step);
@@ -717,7 +706,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, lender, [], roles);
+      const f = yield* world(draw, lender);
       const there = yield* f.stopAt({ at: "record", side: "before", of: "inside>" });
       const job = yield* f.start("lender as lends", {});
       const [step, inner] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
@@ -817,7 +806,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const scripts = Object.fromEntries(forms.map(({ lines }, i) => ["form" + i, script(lines)]));
-      const f = yield* world(draw, scripts, [], roles);
+      const f = yield* world(draw, scripts);
       const actors = { a: yield* f.serve("a", "provider"), b: yield* f.serve("b", "provider") };
       for (const [i, form] of forms.entries()) {
         const job = yield* f.start(`form${i} with { x: @a, y: @b } as job${i}`, actors);
@@ -863,8 +852,6 @@ it.effect.prop(
       const f = yield* world(
         draw,
         Object.fromEntries(all.map(([, line], i) => ["limited" + i, limited(own, line)])),
-        [],
-        roles,
       );
       const a = yield* f.serve("a", "provider");
       const { jobs } = yield* f.as(f.guest);
@@ -884,18 +871,99 @@ it.effect.prop(
   times,
 );
 
+/** A script with a limit on a line of its role, which has no program when it loads, and one on a line between its own steps. */
+const counting = (own: number, lent: number) => `from ./tickets use sync_log, relay
+use @x
+sync_log as log
+relay as r
+@r: passed -> @log.record_failure max ${own} then -> @log.confirm
+@x: synced -> @log.confirm max ${lent} per @r: passed then -> @log.record_failure`;
+/** Who names the process behind that role. */
+const givers = {
+  "the start": { start: "counting with { x: @a }", below: undefined, x: undefined },
+  "the start of a script that calls it": { start: "hands with { x: @a }", below: 0, x: undefined },
+  "a script that calls it, from its own steps": { start: "lends", below: 1, x: 0 },
+} as const;
+const counted = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  { start, below, x }: (typeof givers)[keyof typeof givers],
+) {
+  const own = 2 + (draw.word % 3);
+  const lent = 1 + (draw.id % 3);
+  const f = yield* world(draw, {
+    counting: counting(own, lent),
+    hands: "from . use counting\nuse @x\ncounting as i",
+    lends: `from . use counting
+from ./tickets use own_provider
+own_provider as p
+counting with { x: @p } as i
+${["synced", "failed", "answer", "closed"].map((word) => `@p: ${word} -> ${word}`).join("\n")}`,
+  });
+  const a = yield* f.serve("a", draw.order ? "provider" : "noted");
+  const job = yield* f.start(start + " as job", { a });
+  const holder = below === undefined ? job : yield* f.child(job.id, below);
+  const log = yield* f.child(holder.id, 0);
+  const step = yield* f.child(holder.id, 1);
+  const source = x === undefined ? a.to : yield* f.child(job.id, x);
+  yield* f.still;
+  return { f, own, lent, job, holder, log, step, source };
+});
+for (const [who, giver] of Object.entries(givers)) {
+  // B14. Plants: count a job's limits on the lines of the loaded script; on the loaded script's lines and with a full limit after a reopen.
+  it.effect.prop(
+    `B14 property: a limit on a line whose role had no program when the script loaded lets exactly its number through, also after a reopen, and is full again after its \`per\`, when ${who} names the process`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, lent, holder, log, step, source } = yield* counted(draw, giver);
+        const model: [string, number][] = [];
+        for (let nth = 1; nth <= lent + 1; nth++) {
+          yield* f.tell(source, "synced", nth);
+          yield* f.still;
+          if (nth === lent) yield* f.revive;
+          model.push([nth <= lent ? "confirm" : "record_failure", nth]);
+        }
+        yield* f.tell(step, "pass", 50);
+        yield* f.still;
+        yield* f.tell(source, "synced", 60);
+        yield* f.still;
+        model.push(["record_failure", 50], ["confirm", 60]);
+        expect(yield* f.inbox(log, holder)).toEqual(model);
+      }).pipe(Effect.scoped),
+    times,
+  );
+  // B14. Plant: show what is left on every line of a script, also one from a process that is no step of its own.
+  it.effect.prop(
+    `B14 property: the jobs of a room show what is left on the script's own line and nothing of its limit on a line whose role had no program when it loaded, when ${who} names the process`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, own, job, step, source } = yield* counted(draw, giver);
+        const { jobs } = yield* f.as(f.guest);
+        const left = Effect.map(jobs(), (all) => all.find(({ id }) => id === job.id)?.remaining);
+        expect(yield* left).toEqual([own]);
+        yield* f.tell(source, "synced", 1);
+        yield* f.still;
+        expect(yield* left).toEqual([own]);
+        yield* f.tell(step, "pass", 2);
+        yield* f.still;
+        expect(yield* left).toEqual([own - 1]);
+        yield* f.revive;
+        expect(yield* left).toEqual([own - 1]);
+      }).pipe(Effect.scoped),
+    times,
+  );
+}
+
 // B14. Plant: hear a process once for each role it has.
 it.effect.prop(
   "B14 property: a process under two roles says each word once, to the lines of both",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(
-        draw,
-        { twice: script("@x: synced -> @log.confirm\n@y: synced -> @log.record_failure") },
-        [],
-        roles,
-      );
+      const f = yield* world(draw, {
+        twice: script("@x: synced -> @log.confirm\n@y: synced -> @log.record_failure"),
+      });
       const a = yield* f.serve("a", "provider");
       const job = yield* f.start("twice with { x: @a, y: @a } as both", { a });
       const log = yield* f.child(job.id, 0);

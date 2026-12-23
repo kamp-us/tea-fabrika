@@ -294,23 +294,18 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const view = yield* lab(draw);
   for (const change of pack.changes) yield* view.change(change);
   const browser = yield* view.browser();
-  const prepared = (name: string, actors?: Parameters<typeof Script.prepare>[3]) =>
-    Script.prepare(pack, root, name, actors).pipe(Effect.provideService(Tree, browser));
-  // What a script says of a role comes from the program that runs there, so those are read first.
-  const lent = lend.length ? (yield* prepared("lent")).imports : undefined;
-  const bound = ([
-    role,
-    { program, room = options.home ? "home" : "public" },
-  ]: (typeof lend)[number]) => {
-    const registration = root + "/" + program;
-    const found = lent!.get(registration)!;
-    const { declaration, version } = found;
-    const paths = "paths" in found ? { paths: found.paths } : {};
-    return [role, { declaration, registration, version, room, ...paths }] as const;
-  };
-  const plan = yield* prepared(start, new Map(lend.map(bound)));
-  const programs = [...plan.programs, ...(options.service ? [listener.program] : [])];
-  const versions = new Map(plan.versions).set(listener.program, listener.version);
+  const prepared = (name: string) =>
+    Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, browser));
+  // A script knows no program for its roles, so what the job is given is loaded from a file of its own.
+  const lent = lend.length ? yield* prepared("lent") : undefined;
+  const plan = yield* prepared(start);
+  const named = new Set(plan.programs.map((program) => Program.binding(program).name));
+  const others = (lent?.programs ?? []).filter((one) => !named.has(Program.binding(one).name));
+  const programs = [...plan.programs, ...others, ...(options.service ? [listener.program] : [])];
+  const versions = new Map([...(lent?.versions ?? []), ...plan.versions]).set(
+    listener.program,
+    listener.version,
+  );
   const base = yield* lab(draw, [...programs, shared.program]);
   // Between two rows that belong together, a test can change the project. The job that they are for waits for that.
   let strike: { job: Pick<To, "name" | "id">; at: Moment } | undefined;
@@ -383,7 +378,8 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       Effect.succeed(
         name === start
           ? { declaration: plan.declaration, paths: plan.paths }
-          : plan.imports.get(root + "/" + name)!.declaration,
+          : (plan.imports.get(root + "/" + name) ?? lent!.imports.get(root + "/" + name))!
+              .declaration,
       ),
   };
   const content = memoryContent();
@@ -411,7 +407,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
         ? undefined
         : rooms.executable(version === undefined ? start : { ...start, version });
     };
-    const executable = Object.assign(readable, { given: rooms.executable.given });
+    const executable = Object.assign(readable, {
+      given: rooms.executable.given,
+      lacksHelper: rooms.executable.lacksHelper,
+    });
     const p = commands(
       runner,
       computer,
@@ -579,15 +578,18 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   });
   const lending = new Map<string, To>();
   for (const one of lend) {
-    const [role, { registration, declaration, version, room }] = bound(one);
-    if (!one[1].room) {
-      lending.set(role, yield* begin(one[1].program, "my_" + role));
+    const [role, { program: asked, room }] = one;
+    if (!room) {
+      lending.set(role, yield* begin(asked, "my_" + role));
       continue;
     }
+    const registration = root + "/" + asked;
+    const program = programs.find((p) => Program.binding(p).name === registration)!;
+    const { declaration } = Program.binding(program);
+    const version = versions.get(program)!;
     yield* f.add("public", room, room, "own");
     yield* f.setup(room);
     const name = Process.Name.make("my_" + role);
-    const program = plan.programs.find((p) => Program.binding(p).name === registration)!;
     const child = { name, program, version, room, role: "root" as const };
     const { id } = started(yield* registry.start(child, own()));
     const to = { name, id: id!, room, computer: f.computer };
