@@ -81,8 +81,8 @@ const PAUSE = Duration.minutes(1);
 
 /** `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
  * is saved after `fill`: from there the files are the agent's. `removing` is saved once nothing in the home is needed: from
- * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal, and never where the
- * container service may look into another data folder. */
+ * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal, or when nothing of
+ * the home is found where the image of today's settings is. A wrong data folder with that image is not noticed. */
 const Began = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
 const rows = { began: Began, filled: Empty, removing: Empty, removed: Empty };

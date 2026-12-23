@@ -84,8 +84,9 @@ not with `lost`, and a kept job is not told as `Gone`. See which folder it is wi
 
 - **A `remove` passes there, removes nothing and answers `unsure`.** The container and its files stay in the old folder. So
   do not note them as removed: ask again once the service is back over that folder.
-- **A folder that has the very same image is not noticed.** Then a kept job there is `Gone`, files are `lost`, and a
-  `remove` answers `gone` while the files are still in the old folder.
+- **A folder that has the image of the spec is not noticed.** That is the very same image in both folders, or one that was
+  built anew in the wrong folder and then approved. Then a kept job there is `Gone`, files are `lost`, and a `remove` answers
+  `gone` while the files are still in the old folder. So go back to the right folder before you build an image.
 
 ### Keep a job
 
