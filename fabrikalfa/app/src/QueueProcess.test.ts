@@ -542,19 +542,19 @@ it.effect.prop(
       if (ran) w.serves(runs);
       if (down) w.meet({ down });
       const queue = yield* w.start();
-      const early = w.take().calls;
-      expect(early.filter((call) => call === "ready")).toHaveLength(ran && same && !down ? 1 : 0);
+      const early = w.take();
+      expect(early.readies).toHaveLength(ran && same && !down ? 1 : 0);
       if (typeof queue.first !== "string") return expect(same).toBe(false);
       w.meet({});
       w.serves(runs);
       yield* queue.step;
       if (same) yield* queue.step;
-      const all = [...early, ...w.take().calls];
-      expect(all.filter((call) => call === "ready")).toHaveLength(same ? 1 : 0);
+      const late = w.take();
+      expect([...early.readies, ...late.readies]).toHaveLength(same ? 1 : 0);
       if (!same) return;
-      const at = all.indexOf("ready");
-      expect(at).toBeGreaterThan(all.lastIndexOf("set rule"));
-      expect(at).toBeLessThan(all.indexOf("history"));
+      const { calls, readies } = early.readies.length ? early : late;
+      expect(readies[0]).toBeGreaterThan(calls.lastIndexOf("set rule"));
+      expect(readies[0]).toBeLessThanOrEqual(calls.indexOf("history"));
       expect(yield* w.rules.read(repository, main)).toEqual(Option.some(rule));
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 40, full: 200 }) } },

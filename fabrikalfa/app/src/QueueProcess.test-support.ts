@@ -179,8 +179,8 @@ export const histories = Arbitrary.array(
   }),
 );
 
-/** One call of the process to a file: its name, and for a check what it wrote. The last one is no call: it says that it is ready. */
-type Call = "commands" | "history" | "rule" | "set rule" | "checks" | "post" | "merge" | "ready";
+/** One call of the process to a file: its name, and for a check what it wrote. */
+type Call = "commands" | "history" | "rule" | "set rule" | "checks" | "post" | "merge";
 /** What the process meets until told otherwise. A point is a call, counted from 0 since `meet`. */
 interface Plan {
   /** Dies at this call: before it reaches the file, or once it has landed. */
@@ -293,6 +293,8 @@ export const world = Effect.gen(function* () {
   /** Each check write that landed: what it changed, by commit, or nothing at all. */
   let landed: { commit: number; name: string; state: string }[][] = [];
   let logs: string[] = [];
+  /** How many calls came before each time it said that it is ready. */
+  let readies: number[] = [];
   let go = yield* Deferred.make<void>();
   let event = yield* Deferred.make<"waits" | "dies">();
   const meet = (next: Plan) => {
@@ -380,7 +382,7 @@ export const world = Effect.gen(function* () {
         commands: around("commands", history.commands, hostError),
       },
       poll: Duration.seconds(1),
-      ready: Effect.sync(() => void calls.push("ready")),
+      ready: Effect.sync(() => void readies.push(calls.length)),
     }).pipe(
       Effect.provideContext(services),
       Effect.provideService(Clock.Clock, {
@@ -463,10 +465,11 @@ export const world = Effect.gen(function* () {
     expected: () => commits.map((_id, commit) => modelOf(told, commit)),
     /** What happened since the last ask. */
     take: () => {
-      const taken = { calls, landed, logs };
+      const taken = { calls, landed, logs, readies };
       calls = [];
       landed = [];
       logs = [];
+      readies = [];
       return taken;
     },
     /** One row of the build host's file no longer reads. */
