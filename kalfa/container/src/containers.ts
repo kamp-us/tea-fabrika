@@ -3,7 +3,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as Answers from "./internal/answers.ts";
 import type { Computer } from "./internal/computer.ts";
-import { asAgent, asRoot, guest, prove } from "./internal/guest.ts";
+import { asAgent, asRoot, guest, prove, unfiltered } from "./internal/guest.ts";
 import { runner } from "./internal/tool.ts";
 import {
   type Containers,
@@ -74,9 +74,12 @@ export const makeWith = (
     const run = runner(spawner, tool, { time, bytes });
     const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
-    const ran = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+    const ran = Effect.fnUntraced(function* (
+      args: ReadonlyArray<string>,
+      failed: (detail: string) => Effect.Effect<never, Refused> = (detail) => no("failed", detail),
+    ) {
       const { code, stdout, stderr } = yield* run(args);
-      if (code !== 0) return yield* no("failed", `${args[0]} ended with ${code}: ${stderr}`);
+      if (code !== 0) return yield* failed(`${args[0]} ended with ${code}: ${stderr}`);
       return stdout;
     });
 
@@ -171,7 +174,12 @@ export const makeWith = (
       );
       // A program may have closed its home, and that stays on the volume. Only the owner may open it, which root is not.
       // The mode of the folder itself does not matter for that: only the way to it has to be open, and that is `/`.
-      yield* ran(asRoot(name, asAgent("/", ["/usr/bin/chmod", "u+rwx", HOME])));
+      // This is the first program of the agent's user, so the first one that an image without the filter stops.
+      yield* ran(asRoot(name, asAgent("/", ["/usr/bin/chmod", "u+rwx", HOME])), (detail) =>
+        Effect.flatMap(unfiltered(name, run), (rebuild) =>
+          rebuild ? new Refused({ reason: "failed", detail, rebuild }) : no("failed", detail),
+        ),
+      );
       return yield* prove(name, network.ipv4Gateway, run, computer);
     });
 

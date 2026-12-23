@@ -57,8 +57,11 @@ const reply = ({ outcome, ...rest }: typeof SavedReply.Type): Reply => ({
   ...rest,
   outcome: outcome === "denied" ? "refused" : outcome,
 });
-export const key = ({ start, work: { starter, room, agent, role, job } }: Origin) =>
-  JSON.stringify([start, starter, room, agent, role, job]);
+/** The whole name of one session, and so of its home: every part but who asked. */
+export const key = ({
+  start,
+  work: { starter, room, agent, role, job },
+}: Pick<Origin, "start" | "work">) => JSON.stringify([start, starter, room, agent, role, job]);
 const strict = { onExcessProperty: "error" } as const;
 const stream = (start: Origin["start"]) => "agents/queue/" + start;
 const requests = "agents/issued";
