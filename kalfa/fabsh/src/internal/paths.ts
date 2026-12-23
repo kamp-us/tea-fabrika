@@ -1447,7 +1447,12 @@ function fill(
           given.paths === role.paths)
       );
     };
-    if (paths.roles.every(loaded) && slots.every((slot, i) => slot.paths === paths.slots[i]!.paths))
+    // An open line was not read with any program yet.
+    if (
+      !paths.open.length &&
+      paths.roles.every(loaded) &&
+      slots.every((slot, i) => slot.paths === paths.slots[i]!.paths)
+    )
       return paths;
     const roles = reading.nodes.filter(isRequirement).flatMap(({ actor: alias }) => {
       const loaded = paths.roles.find((role) => role.alias.text === alias.text);
