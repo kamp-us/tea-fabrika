@@ -52,8 +52,13 @@ export const delivery = (
       save(
         "asked",
         {
-          ...{ try: nth, change, commit, ask: own },
-          ...{ program: "/packs/fabrika/deliver", version: "v", senders: [] },
+          try: nth,
+          change,
+          commit,
+          ask: own,
+          program: "/packs/fabrika/deliver",
+          version: "v",
+          senders: [],
         },
         nth,
       ),

@@ -84,7 +84,9 @@ const table: readonly Case[] = [
   [
     "on its way out after another's entry beat it, which may still merge",
     (d) => [
-      ...[d.asked(), d.saw(1, "x"), d.answered(1, "AlreadyQueued", true)],
+      d.asked(),
+      d.saw(1, "x"),
+      d.answered(1, "AlreadyQueued", true),
       d.leaving(replaced, [d.own]),
     ],
     ["withdrawing", 4, "own"],
@@ -335,12 +337,22 @@ it.effect.prop(
       const f = yield* desk(draw, () => [
         { _tag: "handoff", id: "admitted", revision: "1", room: "public" },
         {
-          ...{ _tag: "turn", id: "turn", revision: "2", room: "public" },
-          ...{ payer: "payer", active: true, amount: null },
+          _tag: "turn",
+          id: "turn",
+          revision: "2",
+          room: "public",
+          payer: "payer",
+          active: true,
+          amount: null,
         },
         {
-          ...{ _tag: "queue", id: "q", revision: "3", room: "public" },
-          ...{ change: "14", head: c6, state: "merged" },
+          _tag: "queue",
+          id: "q",
+          revision: "3",
+          room: "public",
+          change: "14",
+          head: c6,
+          state: "merged",
         },
       ]);
       const { to } = yield* f.job();
@@ -388,12 +400,22 @@ it.effect.prop(
         outside: [
           { _tag: "handoff", id: "admitted", revision: "1", room: "public" },
           {
-            ...{ _tag: "turn", id: "turn", revision: "2", room: "public" },
-            ...{ payer: "payer", active: true, amount: null },
+            _tag: "turn",
+            id: "turn",
+            revision: "2",
+            room: "public",
+            payer: "payer",
+            active: true,
+            amount: null,
           },
           {
-            ...{ _tag: "queue", id: "q", revision: "3", room: "public" },
-            ...{ change: "14", head: c6, state: "merged" },
+            _tag: "queue",
+            id: "q",
+            revision: "3",
+            room: "public",
+            change: "14",
+            head: c6,
+            state: "merged",
           },
         ],
         visible: [reads],
