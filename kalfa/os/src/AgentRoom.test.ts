@@ -182,13 +182,13 @@ it.effect.prop(
         expect(yield* f.rows, "cut at " + at).toEqual(before);
         at++;
         expect(at).toBeLessThan(50);
-        if (at === 11) break;
+        if (at === 14) break;
       }
-      // Three rooms, and for two of them three rights and an owner.
-      expect(at).toBe(11);
+      // Three rooms, for two of them three rights and an owner, and the agent's own three rights in its room.
+      expect(at).toBe(14);
       expect((yield* Effect.exit(cut("reply")))._tag).toBe("Failure");
       const kept = yield* f.rows;
-      expect(kept).toHaveLength(before.length + 11);
+      expect(kept).toHaveLength(before.length + 14);
       const [one, two] = yield* Effect.all([f.room(scout.id), f.room(scout.id)], {
         concurrency: "unbounded",
       });
@@ -201,13 +201,13 @@ it.effect.prop(
       expect(yield* f.rows).toEqual(kept);
       const forge = yield* f.summon(ada, "forge");
       expect(yield* f.room(forge.id)).not.toBe(one);
-      expect(yield* f.rows).toHaveLength(kept.length + 5);
+      expect(yield* f.rows).toHaveLength(kept.length + 8);
     }),
   depth,
 );
 
 it.effect.prop(
-  "R3 property: only the person may use the room until they let one person in, and only as far as they say",
+  "R3 property: only the person and the room's own agent may use it until they let one person in, and only as far as they say",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -221,8 +221,10 @@ it.effect.prop(
       const alone = Effect.gen(function* () {
         for (const at of [room, other]) {
           expect(yield* f.may([ada.sender], at)).toEqual(all);
-          for (const chain of [[noor.sender], [f.host], [scout], [forge], [kite]] as const)
+          for (const chain of [[noor.sender], [f.host], [kite]] as const)
             expect(yield* f.may(chain, at)).toEqual(none);
+          expect(yield* f.may([scout], at)).toEqual(at === room ? all : none);
+          expect(yield* f.may([forge], at)).toEqual(at === other ? all : none);
           expect(yield* f.may([ada.sender, noor.sender], at)).toEqual(none);
         }
       });
@@ -250,6 +252,33 @@ it.effect.prop(
       expect((yield* guest.open("/users/ada/agents")).entries.map((entry) => entry.name)).toEqual([
         "scout",
       ]);
+    }),
+  depth,
+);
+
+// The lead's row Q9 of ticket 4191, for a room that is made for the agent. Each right is asked for alone, so one that is left out shows.
+it.effect.prop(
+  "Q9 property: an agent may read, write and use its own new room and no other, and loses each with its person",
+  { ...draws, name: Arbitrary.schema(word), left: Arbitrary.schema(Schema.Literals([0, 1, 2])) },
+  ({ name, left, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ada = yield* f.invite(HumanId.make("ada"), "newHuman");
+      const noor = yield* f.invite(HumanId.make("noor"), "newHuman");
+      // An id that a saved row holds in another form than the membership does.
+      const agent = yield* f.summon(ada, name, "agent:" + draw.word);
+      const own = yield* f.room(agent.id);
+      const others = [
+        yield* f.room((yield* f.summon(ada, name + "-2")).id),
+        yield* f.room((yield* f.summon(noor, name)).id),
+      ];
+      const { read } = yield* (yield* f.browser([ada.sender])).open("/users/ada");
+      expect(yield* f.may([agent], own)).toEqual(all);
+      for (const at of [...others, read.room]) expect(yield* f.may([agent], at)).toEqual(none);
+      const lost = actions.map((_, n) => n !== left);
+      yield* f.grant(own, relations[left], "human:ada", "Delete", ada.sender);
+      expect(yield* f.may([ada.sender], own)).toEqual(lost);
+      expect(yield* f.may([agent], own)).toEqual(lost);
     }),
   depth,
 );
