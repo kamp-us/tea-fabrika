@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A small project's own command: one pack, and one host that needs a setting from the project's kalfa.toml.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
@@ -39,12 +39,15 @@ const programs: ProjectPrograms<ProjectPlace> = {
             Context.make(worker.Work, {
               contract: worker.work,
               call: (what) =>
-                Effect.sync(() =>
+                Effect.sync(() => {
+                  // A law puts this file here, and the tracker dies at its work for as long as it is there.
+                  if (what === "worked" && existsSync(join(place.settings, "broken")))
+                    throw new Error("the work is broken");
                   appendFileSync(
                     join(place.settings, "work"),
                     [what, place.repository, ...Object.keys(jobs)].join(" ") + "\n",
-                  ),
-                ),
+                  );
+                }),
             }),
           ),
         ),

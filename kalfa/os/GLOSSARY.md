@@ -333,8 +333,8 @@ How long a step asks a service that is not reachable again before the step is re
 _Avoid_: timeout, recovery deadline (that one is the job's, and is saved)
 
 **Approval page**:
-The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
-works once, for one person.
+The page where a person reads one request, such as a passkey check or a **manual restart**, and answers it with a passkey.
+The project computer serves it, and a link to it works once, for one person.
 _Avoid_: consent screen, login page
 
 **Request code**:
