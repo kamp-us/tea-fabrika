@@ -88,18 +88,15 @@ it.live(
   LONG,
 );
 
-/** Puts another blob's id in the index's entry of `a.txt` and leaves the tree ids the index keeps for whole folders as they were, so an index that says one thing in its list says another in its cache. */
-const forgeIndex = (at: Place) =>
+/** Writes `bytes` over the index at `offset` from the first place that holds `mark`, and makes its checksum right again. */
+const patchIndex = (at: Place, mark: Buffer, offset: number, bytes: Buffer) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const [was, other] = (yield* agent(at.folder, "git rev-parse HEAD:a.txt HEAD:b.txt")).split(
-      "\n",
-    );
     const file = `${at.folder}/.git/index`;
     const index = Buffer.from(yield* fs.readFile(file));
-    const place = index.indexOf(Buffer.from(was ?? "", "hex"));
+    const place = index.indexOf(mark);
     expect(place, "the entry is there").toBeGreaterThan(0);
-    Buffer.from(other ?? "", "hex").copy(index, place);
+    bytes.copy(index, place + offset);
     createHash("sha1")
       .update(index.subarray(0, -20))
       .digest()
@@ -107,7 +104,39 @@ const forgeIndex = (at: Place) =>
     yield* fs.writeFile(file, index);
   });
 
-// Plant (W2): start `add` from a copy of the agent's index; drop the attributes pin; do not look for a `.gitignore` that hides itself; write the tree from the agent's index as it is.
+/** Puts another blob's id in the index's entry of `a.txt` and leaves the tree ids the index keeps for whole folders as they were, so an index that says one thing in its list says another in its cache. */
+const forgeIndex = (at: Place) =>
+  Effect.gen(function* () {
+    const [was, other] = (yield* agent(at.folder, "git rev-parse HEAD:a.txt HEAD:b.txt")).split(
+      "\n",
+    );
+    yield* patchIndex(at, Buffer.from(was ?? "", "hex"), 0, Buffer.from(other ?? "", "hex"));
+  });
+
+/** Stages a file under a name git allows, then writes over that name, or over the entry's mode with zeros. No command of git makes such an entry. */
+const forgeEntry = (at: Place, staged: string, forged: string) =>
+  Effect.gen(function* () {
+    yield* agent(
+      at.folder,
+      `git update-index --add --cacheinfo "100644,$(echo evil | git hash-object -w --stdin),${staged}"`,
+    );
+    const name = Buffer.from(`${staged}\0`);
+    // In an entry the name comes after 38 bytes that start with the mode.
+    yield* forged === "mode 0"
+      ? patchIndex(at, name, -38, Buffer.alloc(4))
+      : patchIndex(at, name, 0, Buffer.from(forged));
+  });
+
+/** Entries of an index that git skips without a failure when it reads them from a list. The two names of a pair are of one length and sort to one place. */
+const DROPPED = [
+  [".giX/hooks/evil", ".git/hooks/evil"],
+  ["0evil", "/evil"],
+  ["d/0evil", "d//evil"],
+  ["d/.0/evil", "d/../evil"],
+  ["evil", "mode 0"],
+] as const;
+
+// Plant (W2): start `add` from a copy of the agent's index; drop the attributes pin; do not look for a `.gitignore` that hides itself; write the tree from the agent's index as it is; compare no list of the index; read a name that is only line breaks as none; ask whether a path is tracked by a pattern; count no folder with a tracked file, or not the top folder, as tracked; do not look for a closed folder.
 it.live(
   "W2 one changed byte is seen, however it is hidden: in a file, in the index alone, in a mode, behind a flag of the index, an ignore rule or an attribute",
   () =>
@@ -167,7 +196,47 @@ it.live(
             `${TWO} mkdir -p q/r; echo n > q/n; git add -A; git commit -q -m three; printf '*\n' > q/r/.gitignore; echo n > q/r/x`,
             "refused worktree",
           ],
+          [
+            "an ignore rule that hides itself in a folder named [d], beside a tracked one in d",
+            `echo '#' > d/.gitignore; ${TWO} mkdir '[d]'; echo '*' > '[d]/.gitignore'; echo evil > '[d]/evil'`,
+            "refused worktree",
+          ],
+          [
+            "the same in a folder with a backslash in its name",
+            `mkdir d/y; echo '#' > d/y/.gitignore; ${TWO} mkdir 'd/\\y'; echo '*' > 'd/\\y/.gitignore'; echo evil > 'd/\\y/evil'`,
+            "refused worktree",
+          ],
+          [
+            "the same in a folder named *, with a repository in it",
+            `echo '#' > d/.gitignore; ${TWO} mkdir '*'; echo '*' > '*/.gitignore'; git init -q '*/n'`,
+            "refused worktree",
+          ],
+          [
+            "an ignore rule that hides itself, on a last commit with no file",
+            `${TWO} find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +; git add -A; git commit -q -m none; echo '*' > .gitignore; echo evil > evil`,
+            "refused worktree",
+          ],
+          [
+            "tracked ignore rules that hide themselves, in folders with odd names",
+            `for n in '[d]' '*' ':x' ':(top)x' -x; do mkdir -- "$n"; echo '*' > "./$n/.gitignore"; git add -f -- ":(literal)$n/.gitignore"; done; ${TWO}`,
+            "2",
+          ],
+          [
+            "an ignored folder with a tracked file deep in it, made a repository",
+            `mkdir -p ignored/m; echo t > ignored/m/t; git add -f ignored/m/t; ${TWO} git init -q ignored`,
+            "refused worktree",
+          ],
           ["a file in a submodule's folder", `${TWO} echo x > sub/x`, "refused worktree"],
+          [
+            "a file named by line breaks alone in a submodule's folder",
+            `${TWO} echo evil > "sub/\n"`,
+            "refused worktree",
+          ],
+          [
+            "a folder named by line breaks alone in a submodule's folder",
+            `${TWO} mkdir "sub/\n\n"; echo evil > "sub/\n\n/evil.sh"`,
+            "refused worktree",
+          ],
           [
             "an ignored file in a submodule's folder",
             `${TWO} echo x > sub/x.log`,
@@ -212,6 +281,19 @@ it.live(
         yield* agent(at.folder, TWO);
         yield* forgeIndex(at);
         yield* judge(from, ["an index whose cached trees lie", ":", "2 index"], at);
+
+        for (const [staged, forged] of DROPPED) {
+          const there = yield* opened(from);
+          yield* agent(there.folder, TWO);
+          yield* forgeEntry(there, staged, forged);
+          yield* judge(from, [`${forged} in the index`, ":", "refused worktree"], there);
+        }
+
+        // Root may list a closed folder, so the take looks at its mode. It is opened again for an account that may not, so the law can clean up.
+        const closed = yield* opened(from);
+        yield* agent(closed.folder, `${TWO} mkdir closed; chmod 300 closed`);
+        yield* judge(from, ["a closed folder", ":", "refused worktree"], closed);
+        yield* agent(closed.folder, "chmod 700 closed");
       }),
     ),
   LONG,
@@ -505,6 +587,11 @@ it.live(
           [
             "alternates to another repository",
             `${TWO} ${BORROW} echo "$ROOT/other/objects" > .git/objects/info/alternates`,
+            "refused worktree",
+          ],
+          [
+            "alternates in another letter case, which some disks do not tell apart",
+            `${TWO} echo "$ROOT" > .git/objects/info/Alternates`,
             "refused worktree",
           ],
           [
