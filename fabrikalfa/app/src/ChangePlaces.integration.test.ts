@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { beforeAll, expect, inject, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { InboxLedger } from "@kalfa/program/ledger";
-import { Effect, type Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { first } from "./ChangeReads.process.test-support.ts";
@@ -44,6 +44,11 @@ type Life = Effect.Success<World["open"]>;
 type Begun = Effect.Success<ReturnType<World["begins"]>>;
 /** The name by hand: the ticket, and the first eight characters of the writer's id. */
 const nameOf = ({ writer }: Begun) => "fabrikalfa/1-" + writer.id.slice(0, 8);
+/** Who commits by hand. */
+const PERSON = ["-c", "user.name=person", "-c", "user.email=person@example.com"];
+const isPropose = Schema.is(
+  Schema.Struct({ message: Schema.Struct({ _tag: Schema.Literal("propose") }) }),
+);
 const branchesOf = (f: World) =>
   f
     .bare("for-each-ref", "--format=%(refname:short)", "refs/heads")
@@ -227,7 +232,7 @@ it.effect.each(["asked", "answered"] as const)(
                 (rows) =>
                   saved === "asked"
                     ? rows.find(({ type }) => type === "asked")?.id
-                    : rows.find(({ type }) => type === "addressed")?.id,
+                    : rows.find(({ body }) => isPropose(body))?.id,
               ),
             );
             return { begun, request };
@@ -264,6 +269,38 @@ it.effect.each(["asked", "answered"] as const)(
         yield* proposes(f, life, begun, { turn: "2" });
         expect(yield* told(life, begun, 2)).toMatchObject({ name: "pushed" });
         expect(yield* targets).toEqual(["next"]);
+      }),
+    ),
+);
+
+// Plants (N1): let the watch read the repository and the branch from what the writer was started with.
+it.effect(
+  "N1 scenario: a push that nobody here asked for is told by a writer that was told nothing, under the repository of the app, also after a restart",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(bare, undefined, "");
+        const byHand = (begun: Begun, text: string) => {
+          const name = nameOf(begun);
+          const commit = f.bare(...PERSON, "commit-tree", name + "^{tree}", "-p", name, "-m", text);
+          f.bare("update-ref", "refs/heads/" + name, commit);
+          return { name: "pushed", data: { repository, asker: null, commit } };
+        };
+        const begun = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const life = yield* f.open;
+            yield* f.file(life);
+            const begun = yield* f.begins(life);
+            yield* proposes(f, life, begun);
+            expect(yield* told(life, begun)).toMatchObject({ name: "pushed" });
+            const first = byHand(begun, "first");
+            expect(yield* told(life, begun, 2)).toMatchObject(first);
+            return begun;
+          }),
+        );
+        const second = byHand(begun, "second");
+        const life = yield* f.open;
+        expect(yield* told(life, begun, 3)).toMatchObject(second);
       }),
     ),
 );

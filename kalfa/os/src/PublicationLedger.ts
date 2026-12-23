@@ -6,9 +6,10 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
+import { digest } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. `BranchWrites` reads it by attempt alone, so these rows share it. */
@@ -105,6 +106,32 @@ const isTag = Schema.is(
 /** The id of a row: what it is, then the digest of the branch or of the request it belongs to. */
 export const keyOf = (tag: Tag, owner: EntryId, ...at: readonly number[]) =>
   child(EntryName.make([tag, ...at].join("-")), owner);
+
+/** What the rows and the tries of one request are named after. */
+export const ownerOfRequest = ({
+  project,
+  name,
+  id,
+  request,
+}: Pick<Place, "project" | "name" | "id"> & { readonly request: EntryId }) =>
+  Effect.map(digest([project, name, id, request]), (hex) => EntryId.make(hex));
+
+/** The id of one try to make a step's commit. `BranchWrites` saves it before anything is sent. */
+export const attemptOf = (owner: EntryId, step: number, count: number) =>
+  child(EntryName.make(["commit", step, count].join("-")), owner);
+/** Tries are numbered from 1 with no gap. */
+export const nextTry = (
+  tx: Pick<Transaction, "get">,
+  from: string,
+  key: (count: number) => EntryId,
+) => {
+  let count = 1;
+  while (Option.isSome(tx.get(from, key(count)))) count++;
+  return count;
+};
+/** The count of the next try to make a step's commit. */
+export const nextCommit = (tx: Pick<Transaction, "get">, owner: EntryId, step: number) =>
+  nextTry(tx, "os/branch-writes", (count) => attemptOf(owner, step, count));
 
 export const append = (tx: Transaction, key: EntryId, row: Row) =>
   tx.append(stream, key, { type: row._tag, body: row });

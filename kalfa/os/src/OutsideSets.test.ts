@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import type { CommitId } from "@kalfa/git/CommitId";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
+import { GitUnavailable, NotStarted, TooLarge, UnreadableCommit } from "@kalfa/git/Repository";
 import { Ledger } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Exit, Option, Result, Schema } from "effect";
@@ -13,9 +14,10 @@ const oneOf = <const A extends readonly [string, ...string[]]>(...of: A) =>
 const upTo = (maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
 
-/** What a person pushes by hand: a commit of their own, or the branch back at a commit of ours, counted from the newest. */
+/** What a person pushes by hand: a commit of their own, the branch back at a commit of ours, or a new commit with the content of one of
+ * ours, each counted from the newest. */
 const person = Arbitrary.all({
-  to: oneOf("new", "ours", "ours", "ours"),
+  to: oneOf("new", "ours", "ours", "ours", "copy", "copy"),
   back: upTo(4),
   /** Whether anybody reads the change right after, so that the host records where the branch is. */
   read: Arbitrary.schema(Schema.Boolean),
@@ -37,21 +39,42 @@ const move = Arbitrary.all({
       goes === "drawn" ? people : [away, { ...away, to: "ours" }],
     ),
   ),
-  /** When a person makes those pushes: before one of its writes, before it reads the change back, or while it waits. */
-  during: oneOf("never", "write", "change", "change", "waiting", "waiting"),
+  /** When a person makes those pushes: before one of its writes, before its first look at the change, once its commits landed, or while it waits. */
+  during: oneOf("never", "write", "change", "landed", "landed", "waiting", "waiting"),
   /** Who looks: nobody, or somebody whose read of the change is judged at once or only after the next move. */
   look: oneOf("none", "now", "now", "later"),
 });
-/** Mostly the change is open from the first move on, since a set can only come after that. */
+/**
+ * Mostly the change is open from the first move on, since a set can only come after that. Some runs then copy a commit of ours, one that was
+ * pushed over, or one that took two tries because the first never came through.
+ */
 const run = Arbitrary.all({
-  opens: oneOf("yes", "yes", "drawn"),
-  moves: Arbitrary.array(move, { minLength: 2, maxLength: 6 }),
+  opens: oneOf("yes", "yes", "pushed over", "tried twice", "drawn"),
+  moves: Arbitrary.array(move, { minLength: 4, maxLength: 6 }),
 }).pipe(
-  Arbitrary.map(({ opens, moves: [first, ...rest] }) =>
-    opens === "yes"
-      ? [{ ...first!, kind: "own", how: "whole", during: "never" } as const, ...rest]
-      : [first!, ...rest],
-  ),
+  Arbitrary.map(({ opens, moves: [first, second, third, fourth, ...rest] }) => {
+    const own = { kind: "own", how: "whole", during: "never" } as const;
+    const copies = { kind: "person", person: { to: "copy", back: 0, read: true } } as const;
+    const open = { ...first!, ...own };
+    if (opens === "drawn") return [first!, second!, third!, fourth!, ...rest];
+    if (opens === "yes") return [open, second!, third!, fourth!, ...rest];
+    if (opens === "pushed over")
+      return [
+        open,
+        { ...second!, ...own, during: "landed" } as const,
+        { ...third!, ...copies },
+        fourth!,
+        ...rest,
+      ];
+    // The refused one only brings the one before it to its end.
+    return [
+      open,
+      { ...second!, ...own, how: "never", at: 0 } as const,
+      { ...third!, ...own, how: "refused", at: 0, look: "now" } as const,
+      { ...fourth!, ...copies },
+      ...rest,
+    ];
+  }),
 );
 const depth = { arbitrary: { seed: 3838, runs: runsFor({ fast: 60, full: 200 }) } };
 
@@ -94,10 +117,12 @@ const truthOf = (
 };
 
 const Request = Schema.Struct({ request: Schema.String });
+const Settled = Schema.Struct({ request: Schema.String, commit: CommitId });
 
 // O1. https://github.com/kamp-us/tea-fabrika/issues/3838. A set that is judged the same at every look is told once by whoever tells the new ones.
 // Plants: take the first set of our commit as ours, whatever came before it; judge by the commit alone; judge while a request runs; skip the
-// compare for a commit with no row.
+// compare for a commit with no row; compare for a step that has a saved commit and took one send; go on comparing after the saved commit of a step; take more commits than
+// replies were lost.
 it.effect.prop(
   "O1 over any mix of own publishes, whole, cut short or with a lost reply, and of pushes by hand, before, during and after them: a look while one of our requests has no answer judges nothing, and any other look says of each set whether we made it, in the host's order",
   { ...draws, run },
@@ -107,6 +132,8 @@ it.effect.prop(
       const at = yield* w.site();
       const { project, repository } = w;
       const receipts = new Set<number>();
+      /** Which request of ours made each commit. */
+      const madeBy = new Map<CommitId, string>();
       let change: number | undefined;
       let head: CommitId | null = null;
       let stopped = false;
@@ -139,15 +166,44 @@ it.effect.prop(
         }).pipe(Effect.orDie);
       }).pipe(Effect.orDie);
 
+      /** Our commits whose copy anybody can tell from them, newest first. Either no commit of the request can be lost, or the host recorded this
+       * one, and it is saved or the one that is lost. */
+      const copyable = Effect.gen(function* () {
+        const rows = yield* w.rowsOf(outcomes);
+        const answered = new Set(
+          rows
+            .filter(({ type }) => type === "answered")
+            .map(({ body }) => Schema.decodeUnknownSync(Request)(body).request),
+        );
+        const settled = rows
+          .filter(({ type }) => type === "settled")
+          .map(({ body }) => Schema.decodeUnknownSync(Settled)(body));
+        const tries = (yield* w.rowsOf("os/branch-writes")).map(
+          ({ body }) => Schema.decodeUnknownSync(Request)(body).request,
+        );
+        const recorded = (commit: CommitId) =>
+          w.refs.some(({ ref, to }) => ref.startsWith("refs/changes/") && to === commit);
+        return [...madeBy]
+          .filter(([commit, request]) => {
+            const saved = settled.filter((row) => row.request === request);
+            const lost = tries.filter((one) => one === request).length - saved.length;
+            const isSaved = saved.some((row) => row.commit === commit);
+            if (!answered.has(request)) return false;
+            return isSaved ? !lost || recorded(commit) : lost === 1 && recorded(commit);
+          })
+          .map(([commit]) => commit)
+          .toReversed();
+      });
+
       const pushes = ({ to, back, read }: Person) =>
         Effect.gen(function* () {
           const ours = [...new Set(w.movesOf(at.branch))].toReversed();
           const now = yield* w.headOf(at.branch);
-          const made = yield* w.foreign(
-            [now ?? w.root],
-            write("made", "theirs" + ++texts),
-            "theirs",
-          );
+          const known = to === "copy" ? yield* copyable : [];
+          const copied = known[back % known.length];
+          const made = copied
+            ? yield* w.copy(copied)
+            : yield* w.foreign([now ?? w.root], write("made", "theirs" + ++texts), "theirs");
           yield* w.point(at.branch, (to === "ours" && ours[back % ours.length]) || made);
           if (read) yield* Effect.flatten(look);
         });
@@ -183,6 +239,14 @@ it.effect.prop(
           Effect.flatten(look),
           Effect.forEach(one.middle, pushes, { discard: true }),
         );
+        // A push looks at the change before its first write too.
+        const reading = one.during === "landed" ? "change" : one.during;
+        const moment =
+          one.during === "write"
+            ? point + 1
+            : one.during === "landed" && change !== undefined
+              ? 2
+              : 1;
         w.meet({
           ...(how === "refused" && { refuse: { at: point } }),
           ...(how === "killed" && { kill: point * 4 + count }),
@@ -190,16 +254,17 @@ it.effect.prop(
             lose: { at: point, how },
           }),
           before: (name, nth) =>
-            (name === one.during && nth === (name === "write" ? point + 1 : 1)
-              ? middle
-              : Effect.void
-            ).pipe(Effect.orDie),
+            (name === reading && nth === moment ? middle : Effect.void).pipe(Effect.orDie),
         });
-        const exit = yield* Effect.exit(w.publish(b, asked));
+        const from = w.movesOf(at.branch).length;
+        const marks = Effect.sync(() => {
+          for (const commit of w.movesOf(at.branch).slice(from)) madeBy.set(commit, b.request);
+        });
+        const exit = yield* Effect.ensuring(Effect.exit(w.publish(b, asked)), marks);
         if (Exit.isSuccess(exit)) return ended(exit.value);
         expect(pending(exit), JSON.stringify(exit)).toBe(true);
         if (one.during === "waiting") yield* middle;
-        waiting = Effect.map(w.settle(b, asked), ended).pipe(Effect.orDie);
+        waiting = Effect.map(w.settle(b, asked), ended).pipe(Effect.ensuring(marks), Effect.orDie);
       });
 
       for (const one of moves) {
@@ -272,4 +337,167 @@ it.effect.prop(
       }
     }),
   { arbitrary: { seed: 3838, runs: runsFor({ fast: 8, full: 40 }) } },
+);
+
+// O1, a commit whose text nobody can read. Plants: read each commit with no row, whether a request can have lost one or not; fail on such a
+// commit; wait on it as on a host that is away; take a failed read for an outside set; judge a wrong writer's sets.
+it.effect.prop(
+  "O1 a person's commit that can never be read is outside, a request that meets one on its branch ends as moved, a host that is away judges nothing, and no commit is read while none of ours can be lost",
+  {
+    ...draws,
+    /** How our second request ends: whole, moved before its first commit, or moved after a commit whose reply was lost. */
+    ends: oneOf("whole", "moved", "lost"),
+    unreadable: Arbitrary.array(oneOf("text", "size", "plain"), { minLength: 1, maxLength: 3 }),
+  },
+  ({ ends, unreadable, ...draw }) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site();
+      const { project, repository } = w;
+      const closed = new Map<CommitId, TooLarge | UnreadableCommit>();
+      const git = (call: string, [id]: readonly CommitId[]) =>
+        call === "readCommit" && id ? closed.get(id) : undefined;
+      let theirs = 0;
+      const people: CommitId[] = [];
+      const pushes = Effect.fnUntraced(function* (kind: "text" | "size" | "plain") {
+        const now = yield* w.headOf(at.branch);
+        const id = yield* w.foreign([now!], write("made", "theirs" + ++theirs), "theirs");
+        if (kind === "text") closed.set(id, new UnreadableCommit({ id, reason: "message" }));
+        if (kind === "size") closed.set(id, new TooLarge({ id, most: 1 }));
+        yield* w.point(at.branch, id);
+        people.push(id);
+      });
+      const first = yield* w.publish(
+        w.bindingOf(at, w.request()),
+        yield* w.propose([{ message: "one", edit: write("made", "one") }]),
+      );
+      if (first._tag !== "pushed") return yield* Effect.die(first);
+      const id = w.idOf(first.change);
+      const setsOf = Effect.map(
+        w.looking(ChangeHosts.use((hosts) => hosts.patchSets(id))),
+        Option.getOrThrow,
+      );
+      const asked = yield* w.push(
+        [{ message: "two", edit: write("made", "two") }],
+        first.change,
+        first.commit,
+      );
+      const b = w.bindingOf(at, w.request());
+      const [head, ...rest] = unreadable;
+      if (ends === "whole") expect((yield* w.publish(b, asked))._tag).toBe("pushed");
+      else {
+        const meets = Effect.andThen(pushes(head!), setsOf).pipe(Effect.orDie);
+        w.meet({
+          git,
+          ...(ends === "lost" && { lose: { at: 0, how: "landed" } }),
+          ...(ends === "moved" && {
+            before: (name, nth) => (name === "write" && nth === 1 ? meets : Effect.void),
+          }),
+        });
+        const exit = yield* Effect.exit(w.publish(b, asked));
+        if (ends === "lost") {
+          expect(pending(exit)).toBe(true);
+          yield* setsOf;
+          yield* meets;
+          w.meet({ git });
+        }
+        expect(yield* w.publish(b, asked)).toMatchObject({ _tag: "moved", found: people[0] });
+      }
+      for (const kind of ends === "whole" ? unreadable : rest) {
+        yield* pushes(kind);
+        yield* setsOf;
+      }
+      const sets = yield* setsOf;
+      const who = { project, repository, branch: at.branch, writer: at.id };
+      w.meet({ git });
+      const before = w.looked.length;
+      const judged = Option.getOrThrow(yield* w.looking(judgeSets(who, sets)));
+      expect(judged.filter(({ isOurs }) => !isOurs).map(({ commit }) => commit)).toEqual(people);
+      expect(judged).toHaveLength(people.length + (ends === "moved" ? 1 : 2));
+      if (ends === "whole") expect(w.looked).toHaveLength(before);
+      // A host that is away has said nothing of any commit.
+      const reason = new NotStarted({ cause: "PRIVATE" });
+      w.meet({
+        git: (call) => (call === "readCommit" ? new GitUnavailable({ reason }) : undefined),
+      });
+      const away = yield* Effect.exit(w.looking(judgeSets(who, sets)));
+      if (ends === "whole") expect(Exit.isSuccess(away)).toBe(true);
+      else expect(JSON.stringify(away)).toContain("HostUnavailable");
+      // A writer that asked for nothing on this branch made no set, and that is a wrong question.
+      w.meet({ git });
+      const other = yield* w.site();
+      for (const wrong of [
+        { ...who, writer: other.id },
+        { ...who, branch: other.branch },
+      ])
+        expect(yield* Effect.flip(w.looking(judgeSets(wrong, sets)))).toMatchObject({
+          _tag: "BranchRefused",
+          reason: "invalid",
+        });
+    }),
+  { arbitrary: { seed: 3838, runs: runsFor({ fast: 9, full: 40 }) } },
+);
+
+// O12. Plants: compare for a step that has a saved commit and took one send; go on comparing after the saved commit of a step.
+it.effect.prop(
+  "O12 of commits with the same content only the one that is saved is ours, also when it took two tries and when the request ended as moved",
+  {
+    ...draws,
+    tries: oneOf("one", "two"),
+    ends: oneOf("pushed", "moved"),
+    copies: Arbitrary.array(Arbitrary.schema(Schema.Boolean), { minLength: 1, maxLength: 3 }),
+  },
+  ({ tries, ends, copies, ...draw }) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site();
+      const { project, repository } = w;
+      const commits = (text: string) => [{ message: text, edit: write("made", text) }];
+      const first = yield* w.publish(
+        w.bindingOf(at, w.request()),
+        yield* w.propose(commits("one")),
+      );
+      if (first._tag !== "pushed") return yield* Effect.die(first);
+      const setsOf = Effect.map(
+        w.looking(ChangeHosts.use((hosts) => hosts.patchSets(w.idOf(first.change)))),
+        Option.getOrThrow,
+      );
+      const asked = yield* w.push(commits("two"), first.change, first.commit);
+      const b = w.bindingOf(at, w.request());
+      if (tries === "two") {
+        w.meet({ lose: { at: 0, how: "never" } });
+        expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      }
+      const over = Effect.gen(function* () {
+        yield* setsOf;
+        const now = yield* w.headOf(at.branch);
+        yield* w.point(at.branch, yield* w.foreign([now!], write("made", "over"), "over"));
+      });
+      // The first look at the change comes before the write, the second one after it.
+      const seen = tries === "two" ? 1 : 2;
+      w.meet({
+        before: (name, nth) =>
+          name === "change" && nth === seen && ends === "moved" ? Effect.orDie(over) : Effect.void,
+      });
+      const answer = yield* w.publish(b, asked);
+      w.meet({});
+      expect(answer._tag).toBe(ends);
+      const saved = w.movesOf(at.branch).at(-1)!;
+      for (const back of copies) {
+        const last = yield* w.copy(saved);
+        yield* w.point(at.branch, last);
+        yield* setsOf;
+        // Two pushes of the same content are two sets only with something between them.
+        if (back) yield* over;
+      }
+      const sets = yield* setsOf;
+      const who = { project, repository, branch: at.branch, writer: at.id };
+      const judged = Option.getOrThrow(yield* w.looking(judgeSets(who, sets)));
+      expect(judged.length).toBeGreaterThan(2);
+      expect(judged.filter(({ isOurs }) => isOurs).map(({ commit }) => commit)).toEqual([
+        first.commit,
+        saved,
+      ]);
+    }),
+  { arbitrary: { seed: 3838, runs: runsFor({ fast: 12, full: 40 }) } },
 );

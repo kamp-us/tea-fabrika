@@ -1,8 +1,9 @@
 import { ChangeRequest, Errors, Read, type RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Ref from "@kalfa/git/Ref";
-import { EntryId, Ledger } from "@kalfa/ledger";
+import { EntryId, Ledger, type Revision } from "@kalfa/ledger";
 import {
+  acceptedOn,
   AcceptedEdits,
   answering,
   BranchHosts,
@@ -12,9 +13,10 @@ import {
   Pack,
   PackRefused,
   Publications,
+  standingOf,
 } from "@kalfa/os";
 import type { PublishingHost } from "@kalfa/os/node";
-import { type Process, Tool } from "@kalfa/program";
+import { type Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Option, Redacted, Result, Schedule, Schema } from "effect";
 
@@ -23,8 +25,7 @@ import type { buildPacks } from "./Packs.ts";
 import { unavailable } from "./TicketHistory.ts";
 
 type Input = typeof changerequest.publish.input.Type;
-type Question = typeof changerequest.watch.input.Type;
-const { message: Message } = changerequest.publish.input.fields;
+const { args: Args, message: Message } = changerequest.publish.input.fields;
 const readSent = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
 const isSame = Schema.toEquivalence(Message);
 
@@ -52,8 +53,35 @@ const refused = (why: changerequest.Why) => ({
 const isLive = Schema.is(Schema.Union([ChangeRequest.Open, ChangeRequest.Draft]));
 const partial = new Errors.HostUnreadable({ cause: Redacted.make("the change is not there") });
 
-/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. It also watches each open
- * change of the program for patch sets that no request made, and tells them under the job that pushed last. The hosts it takes, and the
+/** One `pushed` of the program, as far as the watch needs it. */
+const readPushed = Schema.decodeUnknownSync(
+  Schema.Struct({
+    change: ChangeRequest.ChangeNumber,
+    patchSet: Schema.Int,
+    asker: Schema.NullOr(Schema.Struct({ request: Program.DeliveryId })),
+  }),
+);
+
+type Pushed = ReturnType<typeof readPushed>;
+interface Said {
+  /** The last push that a request of this writer made. A push whose answer came late is an older one. */
+  readonly own?: { readonly change: Pushed["change"]; readonly request: Program.DeliveryId };
+  /** The last patch set told that no request made, or 0. */
+  readonly told: number;
+}
+const saidIn = (events: readonly { readonly event: typeof ProcessLedger.Event.Type }[]): Said => {
+  const pushed = events.flatMap(({ event }) =>
+    event._tag === "event" && event.name === "pushed" ? [readPushed(event.data)] : [],
+  );
+  let [own, newest, told]: [Said["own"], number, number] = [undefined, 0, 0];
+  for (const { change, patchSet, asker } of pushed)
+    if (!asker) told = patchSet;
+    else if (patchSet > newest) [own, newest] = [{ change, request: asker.request }, patchSet];
+  return { told, ...(own && { own }) };
+};
+
+/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. It also watches the change of
+ * each live writer for patch sets that no request made, and wakes the writer, under the job that pushed last, until it told them. The hosts it takes, and the
  * `AcceptedEdits` that says which edit a sender may name, must outlive each runner opened on it. */
 export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
@@ -72,9 +100,11 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
   const services = Effect.fnUntraced(function* (host: PublishingHost) {
     const scope = yield* Effect.scope;
     const waiting = new Set<string>();
-    /** How each request ended whose asker has not been told yet. A new runner is handed them again, and finds the same answers. */
-    const ended = new Map<string, changerequest.Answer>();
-    const keyOf = (recipient: string | undefined, request: string) => `${recipient}/${request}`;
+    /** How each request ended, by writer. A new runner is handed the ones without an answer again, and finds the same ends. */
+    const ended = new Map<
+      string | undefined,
+      Map<string, { readonly answer: changerequest.Answer; isSent: boolean }>
+    >();
     const read = answering(host.ledger, { project, place: computer }, { name, version });
     /**
      * Where a request goes, with all that its writer was started without. What was saved of the request already stays as it was, so a new
@@ -133,10 +163,11 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     const run = Effect.fnUntraced(function* (input: Input) {
       const { id, token } = input;
       const recipient = yield* ProcessLedger.Recipient;
-      const key = keyOf(recipient, id);
+      const known = ended.get(recipient) ?? new Map<string, never>();
+      ended.set(recipient, known);
       const asker = yield* read(id);
       if (asker._tag === "Gone" || !recipient) {
-        ended.delete(key);
+        ended.delete(recipient);
         yield* Effect.logWarning("a publish stops, its process has ended or changed");
         return true;
       }
@@ -146,26 +177,32 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       }
       const request: Parameters<PublishingHost["bind"]> = [name, version, id, asker.message];
       // The request goes to its end first, whoever may hear of it. For an asker who lost access that end takes no more writes.
-      let answer = ended.get(key);
-      if (!answer) {
+      let end = known.get(id);
+      if (!end) {
         const place = yield* placed(input, asker.process, recipient);
-        const end = yield* publish(input, place, request);
-        answer = end._tag === "pushed" ? { ...end, repository: place.repository } : end;
-        ended.set(key, answer);
+        const answer = yield* publish(input, place, request);
+        const { repository } = place;
+        end = {
+          answer: answer._tag === "pushed" ? { ...answer, repository } : answer,
+          isSent: false,
+        };
+        known.set(id, end);
       }
+      yield* follow(asker.process, recipient);
       if (asker._tag === "Lost") return false;
       // It may be down or without access by now. Then this fails, and the next look says which.
       const original = yield* host.bind(...request);
-      const reply = { _tag: "@published", data: Tool.succeed(token, { request: id, answer }) };
-      const told = yield* original.answer(
+      const reply = {
+        _tag: "@published",
+        data: Tool.succeed(token, { request: id, answer: end.answer }),
+      };
+      // The process may still not take this answer in, when its asker lost access just now. Then its next request asks how this one ended.
+      end.isSent = yield* original.answer(
         token.id,
         yield* Schema.decodeUnknownEffect(Schema.Json)(reply),
       );
-      if (told) ended.delete(key);
-      return told;
+      return end.isSent;
     });
-    /** The newest push of each writer that a watch was asked for. That watch alone tells what others push. */
-    const newest = new Map<string | undefined, number>();
     /** Every patch set of a change, and whether it can get another one. The state is read first, so an ended change has no set after these. */
     const setsOf = Effect.fnUntraced(function* (number: number) {
       const { host: from, patchSets } = Context.get(hosts, ChangeHosts);
@@ -179,19 +216,70 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       if (Option.isNone(change) || Option.isNone(sets)) return yield* partial;
       return { sets: sets.value, over: !isLive(change.value) };
     });
-    /** One look for patch sets that no request of this writer made. True once this question has its answer, or can have none. */
-    const lookOut = (question: Question) => {
+    /** What a writer that is woken may ask for. One that was told keeps it here until its loop looks again. */
+    const news = new Map<string, changerequest.Found>();
+    /** Reads what one writer has said so far, and reads it again only once its journal grew. None while its rows do not say, or it is gone. */
+    const sayingOf = (process: typeof Process.Name.Type, id: typeof Process.Id.Type) => {
+      const [facts, journal] = [ProcessLedger.streamOf(process), `journal/${process}#${id}`];
+      let last: { readonly grown: Revision; readonly said: Said } | undefined;
+      return Effect.gen(function* () {
+        const now = yield* host.ledger.transaction((tx) => {
+          const saved = Result.getOrThrow(ProcessLedger.registration(tx, process));
+          const { holder } = saved;
+          if (!holder || standingOf(saved, id) === "gone") return;
+          const grown = tx.head(journal).revision;
+          const owner = holder.parent?.id;
+          const source = { name: process, id, version, program, ...(owner ? { owner } : {}) };
+          return {
+            grown,
+            seen: tx.head(facts).revision,
+            args: holder.args,
+            history:
+              last?.grown === grown
+                ? undefined
+                : ProcessLedger.observation(tx, source, undefined, "history"),
+          };
+        });
+        if (!now) return { _tag: "gone" } as const;
+        const { grown, seen, args, history } = now;
+        /** Waits for the writer to say more, or to end. */
+        const more = Effect.raceFirst(
+          host.ledger.wait(journal, grown),
+          host.ledger.wait(facts, seen),
+        );
+        if (history) {
+          const read = Option.getOrUndefined(yield* history);
+          // A step is saved and not yet taken in. Its journal grows again right after, or once its process is back.
+          if (!read) return { _tag: "read", args, more, said: { told: 0 } } as const;
+          last = { grown, said: saidIn(read.events) };
+        }
+        return { _tag: "read", args, more, said: last!.said } as const;
+      });
+    };
+    /**
+     * Watches the change of one writer for as long as both live. All it needs is read from what the writer said, so it can start at any
+     * time and after any stop. It wakes the writer again and again until that has told every patch set that others pushed.
+     */
+    const follow = (process: typeof Process.Name.Type, recipient: typeof Process.Id.Type) => {
+      const saying = sayingOf(process, recipient);
       /** The last patch set of the last look that found nothing to tell. No request of ours can change what it said. */
       let quiet = 0;
-      return Effect.gen(function* () {
-        const { id, own, change, after, token } = question;
-        const recipient = yield* ProcessLedger.Recipient;
-        const asker = yield* read(id);
-        if (asker._tag === "Gone" || !recipient) {
+      const look = Effect.gen(function* () {
+        const now = yield* saying;
+        if (now._tag === "gone") {
+          ended.delete(recipient);
+          news.delete(recipient);
           yield* Effect.logInfo("a change watch stops, its process has ended or changed");
           return true;
         }
-        const { branch, ...place } = yield* placed(question, asker.process, recipient);
+        const { own, told } = now.said;
+        if (!own) {
+          yield* now.more;
+          return false;
+        }
+        // A process that was started with nothing at all may have saved no arguments.
+        const args = yield* Schema.decodeUnknownEffect(Args)(now.args ?? {});
+        const { branch, ...place } = yield* placed({ args, id: own.request }, process, recipient);
         // Its push was for these, so only a project that publishes another repository since then has none of them.
         if (place.repository !== repository || !Schema.is(Ref.BranchName)(branch)) {
           yield* Effect.logWarning(
@@ -199,18 +287,10 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
           );
           return true;
         }
-        // Nobody can be told now. What there is to tell stays on the host, for this watch or for the next job's.
-        if (asker._tag !== "Live") return false;
-        const tell = Effect.fnUntraced(function* (found: Omit<changerequest.Watched, "_tag">) {
-          const original = yield* host.bind(name, version, id, asker.message);
-          const reply = { _tag: "@watched", data: Tool.succeed(token, found) };
-          return yield* original.answer(
-            token.id,
-            yield* Schema.decodeUnknownEffect(Schema.Json)(reply),
-          );
-        });
-        if ((newest.get(recipient) ?? own) > own) return yield* tell({ own, sets: [], over: true });
-        const { sets, over } = yield* setsOf(change);
+        const asker = yield* read(own.request);
+        // It ended since the look began, and the next one says so.
+        if (asker._tag === "Gone") return false;
+        const { sets, over } = yield* setsOf(own.change);
         const last = sets.at(-1)?.patchSet ?? 0;
         if (!over && last === quiet) return false;
         const at = { project, repository, branch, writer: recipient };
@@ -220,17 +300,26 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         );
         if (Option.isNone(judged)) return false;
         const outside = judged.value
-          .filter(({ patchSet, isOurs }) => patchSet > after && !isOurs)
+          .filter(({ patchSet, isOurs }) => patchSet > told && !isOurs)
           .map(({ patchSet, commit, account }) => ({
             patchSet,
             commit,
             // A blank name names nobody.
             account: account?.trim() ? account : null,
           }));
-        if (over || outside.length) return yield* tell({ own, sets: outside, over });
-        quiet = last;
+        if (!outside.length) {
+          quiet = last;
+          news.delete(recipient);
+          return over;
+        }
+        news.set(recipient, { repository, change: own.change, sets: outside });
+        // Nobody can be told while the job that pushed last has no access. What there is to tell stays on the host.
+        if (asker._tag === "Live") yield* host.wake(name, version, own.request, asker.message);
         return false;
       });
+      return until("follow/" + recipient, "change watch pending", look, () => false).pipe(
+        Effect.provideService(ProcessLedger.Recipient, recipient),
+      );
     };
     /** Runs one piece of work again and again until it is over, once for each use. */
     const until = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
@@ -255,8 +344,12 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         Effect.forkIn(scope),
       );
     });
-    const call = (input: Input) =>
-      until(
+    const call = Effect.fnUntraced(function* (input: Input) {
+      // A next request means that the writer has settled every one before it, so it asks for none of those again.
+      const known = ended.get(yield* ProcessLedger.Recipient);
+      for (const [request, { isSent }] of known ?? [])
+        if (isSent && request !== input.id) known!.delete(request);
+      yield* until(
         input.token.id,
         "publish pending",
         run(input),
@@ -265,29 +358,38 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
           (error._tag === "BranchRefused" && error.reason === "duplicate") ||
           (error._tag === "SendFailed" && error.reason === "invalid"),
       );
-    const watch = Effect.fnUntraced(function* (question: Question) {
-      const recipient = yield* ProcessLedger.Recipient;
-      newest.set(recipient, Math.max(question.own, newest.get(recipient) ?? 0));
-      yield* until(
-        question.token.id,
-        "change watch pending",
-        lookOut(question),
-        // It is not the saved request, or this question has another answer already. The first one counts.
-        (error) =>
-          error._tag === "SendFailed" &&
-          (error.reason === "invalid" || error.reason === "conflict"),
-      );
     });
+    // Every writer that is there already. The rows say all there is to know of each, so a wake that was lost with the last runner comes again.
+    const writers = acceptedOn(host.ledger, { name, version, program });
+    yield* until(
+      "writers",
+      "change watches pending",
+      Effect.gen(function* () {
+        const all = new Map(
+          (yield* writers(() => true)).map(({ process, recipient }) => [recipient, process]),
+        );
+        for (const [recipient, process] of all) yield* follow(process, recipient);
+        return true;
+      }),
+      () => false,
+    );
     return Context.make(changerequest.Publish, { contract: changerequest.publish, call }).pipe(
       Context.add(changerequest.Outcome, {
         contract: changerequest.outcome,
         call: ({ request }) =>
           Effect.map(
             ProcessLedger.Recipient,
-            (recipient) => ended.get(keyOf(recipient, request)) ?? null,
+            (recipient) => ended.get(recipient)?.get(request)?.answer ?? null,
           ),
       }),
-      Context.add(changerequest.Watch, { contract: changerequest.watch, call: watch }),
+      Context.add(changerequest.Outside, {
+        contract: changerequest.outside,
+        call: () =>
+          Effect.map(
+            ProcessLedger.Recipient,
+            (recipient) => (recipient && news.get(recipient)) ?? null,
+          ),
+      }),
     );
   });
   return { program, version, services };

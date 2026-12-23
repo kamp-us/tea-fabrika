@@ -1417,7 +1417,8 @@ for (const when of ["the first look", "the answer"] as const)
         ]);
         expect(yield* app.answersTo(lost.target)).toEqual([]);
         expect(f.writes()).toBe(early ? each : 2 * each);
-        expect(yield* app.outcomeOf(held.target, "d1"), "told").toBe(null);
+        // An answer that is sent may still not be taken in, so how it ended stays known until the next request.
+        expect(yield* app.outcomeOf(held.target, "d1"), "sent").toMatchObject(pushed);
         expect(yield* app.outcomeOf(lost.target, "d2"), "not told").toEqual(ended);
         // Closed for good, it is never told, so nothing is kept for it either.
         yield* app.close(lost.target);
@@ -1803,8 +1804,8 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-// O8. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: start each watch from the newest set and not from the saved place; tell a set
-// again after a restart.
+// O8. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: start each watch from the newest set and not from the last one told; start a
+// watch only from a publish.
 it.live(
   "O8 scenario: a plain `git push` while the project is down is told once after it starts, and still once when it is killed right after that",
   () =>
@@ -1842,7 +1843,7 @@ it.live(
       const probed = probe([
         { service: changerequest.Publish, contract: changerequest.publish },
         { service: changerequest.Outcome, contract: changerequest.outcome },
-        { service: changerequest.Watch, contract: changerequest.watch },
+        { service: changerequest.Outside, contract: changerequest.outside },
       ]);
       const f = yield* sceneOf(packWith([probed.file]));
       const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
@@ -1851,7 +1852,7 @@ it.live(
       expect(app.ports).toEqual([
         changerequest.Publish.key,
         changerequest.Outcome.key,
-        changerequest.Watch.key,
+        changerequest.Outside.key,
       ]);
       expect(keys).toContain(changerequest.Publish.key);
       expect(keys).not.toContain(BranchHosts.key);

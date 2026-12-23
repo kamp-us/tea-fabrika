@@ -41,7 +41,8 @@ writer, and a later push by hand is found as a move.
 _Avoid_: adopt, import
 
 **Outside patch set**:
-A patch set that no request of the change's writer made.
+A patch set that no request of the change's writer made. While the change is open the project looks for them, and wakes
+the writer, which tells each one once.
 _Avoid_: foreign push, manual push, unknown push
 
 **Publish**:
