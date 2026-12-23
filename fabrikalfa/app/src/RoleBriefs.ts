@@ -10,7 +10,7 @@ export const Version = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).
 export type Version = typeof Version.Type;
 
 /** The first role whose brief this build cannot use. No job starts on such a build. `fault` is for the project's log. */
-export class NoRoleBrief extends Schema.TaggedError<NoRoleBrief>()("NoRoleBrief", {
+class NoRoleBrief extends Schema.TaggedError<NoRoleBrief>()("NoRoleBrief", {
   role: Role,
   fault: Schema.Literals(["missing", "blank", "encoding"]),
 }) {}

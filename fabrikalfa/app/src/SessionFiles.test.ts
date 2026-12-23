@@ -6,21 +6,12 @@ import type { Origin } from "@kalfa/agents/program";
 import { Errors, RepositoryPath } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import {
-  GitUnavailable,
-  NotStarted,
-  Repository,
-  TooLarge,
-  UnreadableCommit,
-} from "@kalfa/git/Repository";
-import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
+import { GitUnavailable, NotStarted, TooLarge, UnreadableCommit } from "@kalfa/git/Repository";
+import { AgentId, HumanId } from "@kalfa/identity";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { BranchHosts } from "@kalfa/os";
-import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Deferred, Effect, Option, Redacted, Schema, Stream, Tracer } from "effect";
-import { Digest } from "effect/crypto";
 
 import { versionOf } from "./RoleBriefs.test-support.ts";
 import {
