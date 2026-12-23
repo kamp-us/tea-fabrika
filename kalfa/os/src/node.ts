@@ -429,7 +429,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   ]);
   const shell = (chosen: Fabsh = {}): Fabsh =>
     builtin
-      ? { ...chosen, direct: new Map([...(chosen.direct ?? []), ...builtin.direct]) }
+      ? {
+          ...chosen,
+          direct: new Map([...(chosen.direct ?? []), ...builtin.direct]),
+          packs: new Map([...(chosen.packs ?? []), ...(startup?.installation.packs ?? [])]),
+        }
       : chosen;
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);

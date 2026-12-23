@@ -624,8 +624,7 @@ it.effect.prop(
               return Effect.succeed(Context.empty());
             },
           );
-          const packs = new Map([["sample", installation.packs[0]!]]);
-          const prompt = yield* runner.fabsh({ packs }).prompt("/public");
+          const prompt = yield* runner.fabsh({}).prompt("/public");
           return { runner, prompt, ledger: ledger! };
         });
         return { outdated: access.outdated, open };
@@ -869,7 +868,12 @@ it.live(
           pin: opened.read,
           prompt: Process.Id.make(crypto.randomUUID()),
           path: "/public",
-          line: { id: delivery(typed), entry: "prompt", source: typed, choices },
+          line: {
+            id: delivery(typed.replaceAll(/\W/g, "-")),
+            entry: "prompt",
+            source: typed,
+            choices,
+          },
         });
       expect(yield* ask(line)).toMatchObject({ _tag: "local" });
       const ready = yield* ask("worker as two");

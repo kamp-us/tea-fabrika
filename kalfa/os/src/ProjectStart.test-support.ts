@@ -339,7 +339,7 @@ export const lab = Effect.fnUntraced(function* (
         }
       : next;
   });
-  const packs = new Map([["sample", installation.packs[0]!]]);
+  const { packs } = installation;
   const replacements = options.later
     ? [...(yield* built(options.later)).installation.entries.values()]
     : [];
@@ -446,7 +446,7 @@ export const lab = Effect.fnUntraced(function* (
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
       const line = Effect.fnUntraced(function* (text: string, key: string) {
-        const packs = new Map([["sample", installed.packs[0]!]]);
+        const { packs } = installed;
         const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
         for (const name of options.names)
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
