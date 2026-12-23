@@ -93,7 +93,9 @@ it.live.prop(
         },
         (active) => {
           ledger = active.ledger;
-          return Effect.succeed(Context.make(Watch, { contract: watch, call: Effect.succeed }));
+          // A project with scripts opens only when its installer gives them the tree.
+          const own = Context.make(Watch, { contract: watch, call: Effect.succeed });
+          return Effect.succeed(Context.add(own, Tree, tree));
         },
       );
       const session = <A, E, R>(work: Effect.Effect<A, E, R>) =>
