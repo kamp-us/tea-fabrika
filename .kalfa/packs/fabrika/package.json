@@ -14,6 +14,7 @@
     "./tickets/unassign_ticket": "./tickets/unassign_ticket.fab.ts",
     "./work/check_plan": "./work/check_plan.fab.ts",
     "./work/edit": "./work/edit.fab.ts",
+    "./work/read_change_request": "./work/read_change_request.fab.ts",
     "./work/plan_work": "./work/plan_work.fab.ts",
     "./work/reserve": "./work/reserve.fab.ts",
     "./work/verify": "./work/verify.fab.ts",

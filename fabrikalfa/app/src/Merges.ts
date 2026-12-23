@@ -6,7 +6,7 @@ import { Deliveries, Publications } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { Context, Option, Result, Schema } from "effect";
 
-import { heldBy, isWithin } from "./Reservations.ts";
+import { holdings, isWithin } from "./Reservations.ts";
 import { unavailable, type View } from "./TicketHistory.ts";
 import { EvidenceSource, MergeCheck } from "./Tracker.ts";
 
@@ -54,7 +54,7 @@ export const mergesOf = (repository: RepositoryPath.RepositoryPath) => {
         if (published && made(push) > landed) continue;
         // A push that proves no job counts for nothing, as a commit pushed by hand does.
         if (!isProcess(job) || !(yield* isWithin(view, job, issuer))) continue;
-        const takes = yield* heldBy(view, project, job, work);
+        const takes = (yield* holdings(view, project)).heldBy(job, work);
         for (const { brief } of takes) tickets.add(brief.ticket);
         const read = takes.findLast(({ position }) => position < start);
         if (read) reads.push(read);
