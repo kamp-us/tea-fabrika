@@ -80,7 +80,9 @@ A program that can import only this package can reach Effect's schema module as 
 
 Two programs can share the same field check by using `Program.PositiveInt` for a safe integer greater
 than zero or `Program.NonBlankString` for text containing a non-whitespace character. Both keep the
-supplied value unchanged.
+supplied value unchanged. `Program.CommitId` is the check of a full git commit id. A script hands
+a checked commit only to an input with this very check, or to one that takes any text. An equal check
+written again is refused.
 
 Use `Program.ActorName` for an argument that takes a name with `@` in fabsh. `--by @scribe` gives
 `{ name: "scribe" }`, and plain `scribe` is refused.

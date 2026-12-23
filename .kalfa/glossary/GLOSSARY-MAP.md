@@ -182,8 +182,8 @@ words are ours. The client names no operation: each entry point declares the Git
   key it asks the host with is `@kalfa/github`'s (decisions 1796, 2655).
 - **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
   signed entry that lets one new key in. Say "access grant" in full; a bare "grant" is Identity's.
-- **Verdict** means two things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
-  or failed, which Delivery's is read from.
+- **Verdict** means three things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
+  or failed, which Delivery's is read from; in Pipeline, what an agent answered after it read one commit.
 - **Identity, Permissions and Configuration are asked by many.** Any context may ask who is acting,
   what they may do, or read a setting, and none owns the question's words.
 - **Permissions checks a subject, never a sender.** It imports nothing from Identity: the app turns a sender into a
