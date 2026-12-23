@@ -120,6 +120,8 @@ const states: ReadonlyArray<
   ["all published", `${commit("two")}; ${commit("three")}`, ["HEAD"], undefined],
   ["packed", `${commit("two")}; git pack-refs --all; git gc -q`, ["HEAD"], undefined],
   ["taken back to the start", `${commit("two")}; ${commit("one")}`, [], undefined],
+  ["an undo after a publish", `${commit("two")}; ${commit("one")}`, ["HEAD~1"], "commits"],
+  ["a published undo", `${commit("two")}; ${commit("one")}`, ["HEAD~1", "HEAD"], undefined],
   ["an ignored file", `${commit("two")}; echo x >a.log`, ["HEAD"], undefined],
   ["never published", commit("two"), [], "commits"],
   ["one commit more", `${commit("two")}; ${commit("three")}`, ["HEAD~1"], "commits"],
@@ -214,6 +216,9 @@ it.live(
         const unpublished = yield* judge(Effect.succeed({ _tag: "files", parent, trees }));
         expect(yield* unpublished(origin, home)).toBeUndefined();
       }
+      // Another session of the job made what is published. This one made no commit.
+      const idle = yield* judge(Effect.succeed({ _tag: "files", parent, trees: [one!.tree] }));
+      expect(yield* idle(origin, yield* world(":"))).toBeUndefined();
       // What the project says of the job comes first, and nothing is read where it says no.
       const nobody = { ...one!.home, read: () => Effect.die("nobody reads") };
       const nothing = yield* judge(Effect.succeed({ _tag: "nothing" }));

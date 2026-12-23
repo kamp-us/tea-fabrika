@@ -12,7 +12,6 @@ import * as Identity from "@kalfa/identity/ledger";
 import { child, EntryId, EntryName, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, Tree } from "@kalfa/os";
-import type { ProjectHosts, ProjectPlace } from "@kalfa/os/command";
 import * as Node from "@kalfa/os/node";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -90,7 +89,6 @@ const joined = Effect.fnUntraced(function* (file: string) {
 
 export type Who = keyof Effect.Success<ReturnType<typeof joined>>["people"];
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
-type Place = Pick<ProjectPlace, "project" | "computer">;
 /** What a law puts between the project and the ticket host, and between a job and the ticket host. */
 export interface Between {
   readonly host?: (host: Node.ProjectHost) => Node.ProjectHost;
@@ -183,8 +181,9 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
   const open = Effect.fnUntraced(function* (who: Who, between: Between = {}) {
     const senders = [people[who]] as const;
     // A project that starts again has made its ticket host again.
-    const hosts: ProjectHosts<Place> = ticketHosts((path) =>
-      Effect.succeed(programs[path.slice("tickets/".length) as Name].version),
+    const hosts = ticketHosts(
+      (path) => Effect.succeed(programs[path.slice("tickets/".length) as Name].version),
+      tracker(),
     );
     /** What the ticket host answered each time a job asked it. */
     const answers: { readonly _tag: string; readonly reason?: string }[] = [];

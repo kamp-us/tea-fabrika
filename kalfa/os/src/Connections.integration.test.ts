@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { defaults, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Fiber, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -20,8 +20,10 @@ import { Script, SendDoor, Tree } from "./index.ts";
 import { fileOf, seed } from "./node.test-support.ts";
 import { openWith } from "./node.ts";
 import { root } from "./Pack.test-support.ts";
-import { setup } from "./RoomFlow.test-support.ts";
+import { roomName } from "./Pause.ts";
+import { mailOf, setup } from "./RoomFlow.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { rules } from "./Writers.ts";
 
@@ -99,109 +101,234 @@ it.effect.prop(
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
+/** A project on a file of its own, opened as the installed command opens it. */
+const installed = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]) {
+  const f = yield* setup(draw);
+  const { pack, heard } = yield* programs(1);
+  for (const change of pack.changes) yield* f.change(change);
+  const { tree, sendDoor } = yield* f.bind(f.chain);
+  const plan = yield* Script.prepare(pack, root, "catalog").pipe(Effect.provideService(Tree, tree));
+  const file = yield* fileOf;
+  let ledger: Ledger["Service"];
+  const open = openWith(
+    { ...f.installed, file, programs: plan.programs, versions: plan.versions },
+    (active) => {
+      ledger = active.ledger;
+      return Effect.context<Tree>();
+    },
+  ).pipe(Effect.provideService(Tree, tree));
+  yield* Effect.scoped(open);
+  yield* seed(file, f.ledger);
+  const until = Effect.fnUntraced(function* (what: string, done: Effect.Effect<boolean>) {
+    for (let tries = 0; tries < 3000; tries++) {
+      if (yield* done) return;
+      yield* Effect.promise(() => new Promise((next) => setTimeout(next, 1)));
+    }
+    return yield* Effect.die(new Error("never saw " + what));
+  });
+  const rows = (stream: string, count: number) =>
+    until(
+      `${count} rows of ${stream}`,
+      Effect.map(Effect.orDie(read(ledger!, stream)), (all) => all.length >= count),
+    );
+  const said = (count: number) =>
+    until(
+      `${count} words`,
+      Effect.gen(function* () {
+        const [name] = (yield* read(ledger!, "os/steps")).map(
+          ({ body }) =>
+            Schema.decodeUnknownSync(
+              Schema.Struct({
+                result: Schema.Struct({
+                  to: Schema.Struct({ name: Schema.String, id: Schema.String }),
+                }),
+              }),
+            )(body).result.to,
+        );
+        const journal = yield* read(ledger!, `journal/${name!.name}#${name!.id}`);
+        return (
+          journal.filter((row) => JSON.stringify(row.body).includes('"name":"said"')).length >=
+          count
+        );
+      }).pipe(Effect.orDie),
+    );
+  const inside = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    Effect.scoped(work).pipe(
+      Effect.provideService(SendDoor, sendDoor),
+      Effect.provideService(Tree, tree),
+    );
+  const round = Effect.andThen(TestClock.adjust(recheck), settle);
+  /** Open a prompt in the room. */
+  const prompt = Effect.gen(function* () {
+    const p = yield* open;
+    const prompt = yield* p
+      .fabsh({
+        packs: new Map([["sample", pack]]),
+        script: ({ name }) => Effect.succeed(plan.imports.get(root + "/" + name)!.declaration),
+      })
+      .prompt(f.path);
+    status(yield* prompt.line("from /packs/sample use box"), "local");
+    return prompt;
+  });
+  const saved = (stream: string) => Effect.suspend(() => read(ledger!, stream));
+  return {
+    f,
+    plan,
+    heard,
+    open,
+    prompt,
+    until,
+    rows,
+    said,
+    inside,
+    round,
+    saved,
+    ledger: () => ledger!,
+  };
+});
+
 it.effect.prop(
   "L19 in an installed project a typed line hears the next word of its source once, also when the project closes right after that word",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* setup(draw);
-      const { pack, heard } = yield* programs(1);
-      for (const change of pack.changes) yield* f.change(change);
-      const { tree, sendDoor } = yield* f.bind(f.chain);
-      const plan = yield* Script.prepare(pack, root, "catalog").pipe(
-        Effect.provideService(Tree, tree),
-      );
-      const file = yield* fileOf;
-      let ledger: Ledger["Service"];
-      const open = openWith(
-        { ...f.installed, file, programs: plan.programs, versions: plan.versions },
-        (active) => {
-          ledger = active.ledger;
-          return Effect.context<Tree>();
-        },
-      ).pipe(Effect.provideService(Tree, tree));
-      yield* Effect.scoped(open);
-      yield* seed(file, f.ledger);
-      const until = Effect.fnUntraced(function* (what: string, done: Effect.Effect<boolean>) {
-        for (let tries = 0; tries < 3000; tries++) {
-          if (yield* done) return;
-          yield* Effect.promise(() => new Promise((next) => setTimeout(next, 1)));
-        }
-        return yield* Effect.die(new Error("never saw " + what));
-      });
-      const rows = (stream: string, count: number) =>
-        until(
-          `${count} rows of ${stream}`,
-          Effect.map(Effect.orDie(read(ledger!, stream)), (all) => all.length >= count),
-        );
-      const said = (count: number) =>
-        until(
-          `${count} words`,
-          Effect.gen(function* () {
-            const [name] = (yield* read(ledger!, "os/steps")).map(
-              ({ body }) =>
-                Schema.decodeUnknownSync(
-                  Schema.Struct({
-                    result: Schema.Struct({
-                      to: Schema.Struct({ name: Schema.String, id: Schema.String }),
-                    }),
-                  }),
-                )(body).result.to,
-            );
-            const journal = yield* read(ledger!, `journal/${name!.name}#${name!.id}`);
-            return (
-              journal.filter((row) => JSON.stringify(row.body).includes('"name":"said"')).length >=
-              count
-            );
-          }).pipe(Effect.orDie),
-        );
-      const inside = <A, E, R>(work: Effect.Effect<A, E, R>) =>
-        Effect.scoped(work).pipe(
-          Effect.provideService(SendDoor, sendDoor),
-          Effect.provideService(Tree, tree),
-        );
-      const round = Effect.andThen(TestClock.adjust(recheck), settle);
-      yield* inside(
+      const p = yield* installed(draw);
+      yield* p.inside(
         Effect.gen(function* () {
-          const p = yield* open;
-          const prompt = yield* p
-            .fabsh({
-              packs: new Map([["sample", pack]]),
-              script: ({ name }) =>
-                Effect.succeed(plan.imports.get(root + "/" + name)!.declaration),
-            })
-            .prompt(f.path);
-          status(yield* prompt.line("from /packs/sample use box"), "local");
+          const prompt = yield* p.prompt;
           for (const [i, name] of ["a", "b"].entries()) {
             status(yield* prompt.line("box as " + name), "accepted");
-            yield* rows("os/steps", i + 1);
+            yield* p.rows("os/steps", i + 1);
           }
           status(yield* prompt.line("@a say --commit before"), "accepted");
-          yield* said(1);
+          yield* p.said(1);
           status(yield* prompt.line("@a: said -> @b.check"), "accepted");
           const answered = Effect.gen(function* () {
-            const names = yield* Stream.runCollect(ledger!.streams("os/connections/"));
+            const names = yield* Stream.runCollect(p.ledger().streams("os/connections/"));
             return names.length === 1;
           });
-          yield* until("the answer to the line", Effect.orDie(answered));
-          for (let i = 0; i < 3; i++) yield* round;
+          yield* p.until("the answer to the line", Effect.orDie(answered));
+          for (let i = 0; i < 3; i++) yield* p.round;
           status(yield* prompt.line("@a say --commit after"), "accepted");
-          yield* said(2);
+          yield* p.said(2);
         }),
       );
-      expect(heard).toEqual([]);
-      yield* inside(
+      expect(p.heard).toEqual([]);
+      yield* p.inside(
         Effect.gen(function* () {
-          yield* open;
+          yield* p.open;
           // The clock stands still: the first look comes with the opening.
-          yield* until(
+          yield* p.until(
             "the word",
-            Effect.sync(() => heard.length > 0),
+            Effect.sync(() => p.heard.length > 0),
           );
-          for (let i = 0; i < 3; i++) yield* round;
-          expect(heard.map(({ input, commit }) => input + " " + commit)).toEqual(["check after"]);
+          for (let i = 0; i < 3; i++) yield* p.round;
+          expect(p.heard.map(({ input, commit }) => input + " " + commit)).toEqual(["check after"]);
           // Two starts, two words, the line, one question to the room, and what the room sent.
-          expect(yield* read(ledger!, "os/sends")).toHaveLength(7);
+          expect(yield* p.saved("os/sends")).toHaveLength(7);
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// Plants: give the replayed line to the flow again; turn the words into a number inside the flow.
+it.effect.prop(
+  "R4 in an installed project a removed connection stays removed over a restart, whatever old line comes again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const p = yield* installed(draw);
+      const line = "@a: said -> @b.check";
+      const connections = Effect.gen(function* () {
+        const names = yield* Stream.runCollect(p.ledger().streams("os/connections/"));
+        return names[0] ? yield* p.saved(names[0]) : [];
+      }).pipe(Effect.orDie);
+      const grown = (count: number) =>
+        p.until(
+          `${count} rows of the connections`,
+          Effect.map(connections, (rows) => rows.length >= count),
+        );
+      const typed: { source: string; position: number }[] = [];
+      yield* p.inside(
+        Effect.gen(function* () {
+          const prompt = yield* p.prompt;
+          for (const [i, name] of ["a", "b"].entries()) {
+            status(yield* prompt.line("box as " + name), "accepted");
+            yield* p.rows("os/steps", i + 1);
+          }
+          const type = Effect.fnUntraced(function* (text: string) {
+            const reply = yield* prompt.line(text);
+            if (reply._tag !== "accepted")
+              return yield* Effect.die(new Error(JSON.stringify(reply)));
+            typed.push({ source: text, position: reply.position });
+          });
+          yield* type(line);
+          yield* grown(1);
+          status(yield* prompt.line("@a say --commit one"), "accepted");
+          yield* p.said(1);
+          for (let i = 0; i < 3; i++) yield* p.round;
+          yield* p.until(
+            "the word",
+            Effect.sync(() => p.heard.length > 0),
+          );
+          yield* type("disconnect " + line);
+          yield* grown(2);
+        }),
+      );
+      const before = yield* p.inside(
+        Effect.gen(function* () {
+          yield* p.open;
+          const saved = { rows: yield* connections, sends: yield* p.saved("os/sends") };
+          // The same two lines come once more, with the ids they had.
+          for (const { source, position } of typed) {
+            const mail = (yield* p.saved(InboxLedger.streamOf(roomName(p.f.room)))).find(
+              (row) => row.position === position,
+            )!;
+            const { send, to, message } = mailOf(mail);
+            const again = commands(
+              p.ledger(),
+              p.f.installed.computer,
+              p.f.chain,
+              p.plan.programs,
+              send.issuer,
+            );
+            const { read: room } = yield* (yield* Tree).open(p.f.path);
+            const checked = {
+              source,
+              message,
+              room,
+              to,
+              range: { start: 0, end: source.length },
+              selections: [],
+              endpoints: [],
+              shared: true as const,
+            };
+            expect(yield* again.admit(to, send.local, message, checked)).toMatchObject({
+              _tag: "accepted",
+              position,
+            });
+          }
+          expect(yield* connections).toEqual(saved.rows);
+          expect(yield* p.saved("os/sends")).toHaveLength(saved.sends.length);
+          return saved;
+        }),
+      );
+      yield* p.inside(
+        Effect.gen(function* () {
+          const prompt = yield* p.prompt;
+          status(yield* prompt.line("@a say --commit two"), "accepted");
+          yield* p.said(2);
+          for (let i = 0; i < 6; i++) yield* p.round;
+          expect(yield* connections).toEqual(before.rows);
+          expect(before.rows.map(({ type }) => type)).toEqual(["decision", "removed"]);
+          // The word is the only new send, and nobody heard it.
+          expect(yield* p.saved("os/sends")).toHaveLength(before.sends.length + 1);
+          expect(p.heard.map(({ input, commit }) => input + " " + commit)).toEqual(["check one"]);
+          expect(yield* prompt.line("disconnect")).toMatchObject({
+            _tag: "canceled",
+            text: "Nothing is connected in this room.",
+          });
         }),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
