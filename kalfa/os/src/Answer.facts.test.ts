@@ -1,6 +1,8 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Program } from "@kalfa/program";
+import { EntryId } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Schema } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
@@ -594,6 +596,12 @@ it.effect.prop(
       });
       delete absent.program;
       expect((yield* g.ada.answer(line, id))._tag).toBe("accepted");
+      if (draw.order) yield* g.quiet;
+      expect(yield* g.noor.answer(line, id)).toMatchObject({
+        fault: {
+          explanation: g.owner + " answered @t7 repair for c4. Your notes weren't sent.",
+        },
+      });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -671,9 +679,21 @@ it.effect.prop(
         _tag: "refused",
         fault: { explanation: "The accepting computer refused this request." },
       });
+      const input = { _tag: "fix", data: { notes: "" } };
+      // No fact of the job is in the reason. A line that is no answer is left to the check of every line.
+      for (const asked of [{ question: shown.id }, { look: true }])
+        expect((yield* noor.arrives(to, input, asked)).verdict).toEqual({
+          _tag: "refused",
+          reason: "question",
+          why: { _tag: "denied" },
+        });
+      expect((yield* noor.arrives(to, input, {})).verdict).toBeUndefined();
       yield* f.quiet;
       expect(f.calls).toEqual(["rename the flag"]);
       expect(yield* f.rows).toHaveLength(1);
+      // So she is not named as one who may answer the next question.
+      yield* f.report(to, 1, "failed", "c5", "", ada);
+      expect((yield* ada.question(fix)).details[2]).toBe("Only you may answer.");
     }).pipe(Effect.scoped),
   depth,
 );
@@ -835,6 +855,93 @@ it.effect.prop(
   depth,
 );
 
+for (const end of ["replaced", "stop", "kill", "over"])
+  it.effect.prop(
+    `Q6 an answer or a look that reaches a job which ended on the way says so, and an ordinary line is no answer: ${end}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* answers(draw);
+        const { ada, noor, to } = f;
+        yield* f.report(to, 1, "failed", "c4");
+        const { id } = yield* ada.question(fix);
+        const input = { _tag: "fix", data: { notes: "rename the flag" } };
+        const says = Effect.fnUntraced(function* (job: typeof to) {
+          const ended = { _tag: "refused", why: { _tag: "ended", who: "@t7" } };
+          for (const asked of [{ question: id }, { look: true }])
+            expect((yield* ada.arrives(job, input, asked)).verdict).toMatchObject(ended);
+          expect((yield* ada.arrives(job, input, {})).verdict).toBeUndefined();
+        });
+        // Another job has the name now.
+        const other = Process.Id.make("00000000-0000-4000-8000-000000000000");
+        if (end === "replaced") return yield* says({ ...to, id: other });
+        if (end === "over") {
+          // Its name is about to be given back.
+          const body = { _tag: "closing", process: to.name, id: to.id };
+          const entry = { type: "closing", body };
+          yield* f.runner.append(ProcessLedger.streamOf(to.name), EntryId.make("over"), entry);
+          return yield* says(to);
+        }
+        // It still has something to take, so its end is saved and has not happened.
+        yield* f.between(
+          to,
+          noor.submit(to, "again", {
+            _tag: "report",
+            data: { event: "failed", commit: "c5", notes: "" },
+          }),
+          Effect.gen(function* () {
+            expect((yield* ada.exec(end + " @t7 --yes"))._tag).toBe("ending");
+            yield* says(to);
+          }),
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "Q5 a job that the project's own start file started has no person to name",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      yield* f.report(f.to, 1, "failed", "c4");
+      const { details } = yield* f.noor.question(fix);
+      expect(details[0]).toBe(`Answer @t7 fix · c4 · started by ${f.owner}`);
+      const stream = ProcessLedger.streamOf(f.to.name);
+      const own = yield* f.as(
+        [f.guest],
+        wrap(f.ledger, (tx) => ({
+          ...tx,
+          read: (at, after, options) => {
+            const page = tx.read(at, after, options);
+            if (at !== stream) return page;
+            const entries = page.entries.map((row) => {
+              const { parent, ...body } = Schema.decodeUnknownSync(Schema.JsonObject)(row.body);
+              if (!parent) return row;
+              const identity = { _tag: "project", project: f.project, program: "root" };
+              return {
+                ...row,
+                body:
+                  row.type === "starting"
+                    ? { ...body, role: "root", request: JSON.stringify(["app", "t7"]) }
+                    : body,
+                metadata: { ...row.metadata, identity },
+              };
+            });
+            return { ...page, entries };
+          },
+        })),
+      );
+      const { verdict } = yield* own.arrives(f.to, { _tag: "fix", data: { notes: "" } }, {});
+      expect(verdict).toMatchObject({
+        question: {
+          details: ["Answer @t7 fix · c4 · started by the start file", ...details.slice(1)],
+        },
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "Q2 a step that runs another version asks again, though every line reads the same",
   draws,
@@ -889,26 +996,32 @@ it.effect.prop(
         start: "outer",
       });
       yield* f.report(f.to, 1, "failed", "c4");
-      const { name, id } = yield* f.child(f.to, 0);
+      const child = yield* f.child(f.to, 0);
       const line = '@t7 repair --notes "rename the flag"';
       const ready = yield* f.noor.question(line);
       // The script is there, and nothing of what it saved is.
-      const early = yield* f.as(
-        [f.guest],
-        wrap(f.ledger, (tx) => ({
-          ...tx,
-          read: (stream, after, options) => {
-            const page = tx.read(stream, after, options);
-            return stream === "journal/" + name + "#" + id ? { ...page, entries: [] } : page;
-          },
-        })),
-      );
+      const without = ({ name, id }: typeof child) =>
+        f.as(
+          [f.guest],
+          wrap(f.ledger, (tx) => ({
+            ...tx,
+            read: (stream, after, options) => {
+              const page = tx.read(stream, after, options);
+              return stream === "journal/" + name + "#" + id ? { ...page, entries: [] } : page;
+            },
+          })),
+        );
+      const early = yield* without(child);
       const shown = yield* early.question(line);
       expect(shown.details.slice(3)).toEqual([
         "child does not say what fix does. This cannot be answered yet.",
       ]);
       for (const question of [shown.id, ready.id])
         expect((yield* early.answer(line, question))._tag).toBe("confirmationRequired");
+      // The same for the job itself: it did not end, so its person can try again.
+      const input = { _tag: "repair", data: { notes: "" } };
+      const first = yield* (yield* without(f.to)).arrives(f.to, input, { question: ready.id });
+      expect(first.verdict).toMatchObject({ why: { _tag: "restarting", job: "t7" } });
       yield* f.quiet;
       expect(f.calls).toEqual([]);
       expect((yield* f.noor.answer(line, ready.id))._tag).toBe("accepted");

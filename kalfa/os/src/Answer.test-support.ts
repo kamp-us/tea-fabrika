@@ -379,6 +379,13 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, chain);
     const { sendDoor } = yield* f.bind(chain);
+    const installed = noting(yield* controls(computer, chain, authority));
+    const executable = (start: ProcessLedger.Starting) => {
+      const version = options.known?.get(start.version ?? "") ?? start.version;
+      return start.program === options.absent?.program
+        ? undefined
+        : rooms.executable(version === undefined ? start : { ...start, version });
+    };
     const p = commands(
       runner,
       computer,
@@ -387,12 +394,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       f.root,
       raw,
       rooms,
-      (start) => {
-        const version = options.known?.get(start.version ?? "") ?? start.version;
-        return start.program === options.absent?.program
-          ? undefined
-          : rooms.executable(version === undefined ? start : { ...start, version });
-      },
+      executable,
       (shell) =>
         projectPosts(
           runner,
@@ -403,7 +405,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
           shell,
           rooms,
         ).client,
-      noting(yield* controls(computer, chain, authority)),
+      installed,
     );
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
@@ -429,6 +431,36 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       client,
       prompt: run(client.prompt(at)),
       exec: (line: string) => run(client.exec(at, line)),
+      /** What becomes of a line that reaches the job at this moment, whatever its prompt saw before. Nothing is sent. */
+      arrives: (
+        to: To,
+        input: { readonly _tag: string; readonly data: Schema.Json },
+        asked: { readonly question?: string; readonly look?: boolean },
+      ) =>
+        source.transaction((tx) => {
+          const { question, look = false } = asked;
+          const request = {
+            _tag: "answer",
+            name: Process.Name.make("t7"),
+            to,
+            local: delivery("arrives"),
+            input,
+            ...(question ? { question } : {}),
+          } as const;
+          const place = () => Result.succeed("placed" as const);
+          const issuer = to.id;
+          return {
+            verdict: installed.answer({
+              tx,
+              root: f.root,
+              executable,
+              issuer,
+              look,
+              place,
+              request,
+            }),
+          };
+        }),
       submit: (to: To, key: string, message: Schema.Json) =>
         run(p.submit(to, delivery(key), message)),
       /** Every private line this person can read now. */
