@@ -86,10 +86,12 @@ it.effect.prop(
     graph: graphs,
     first: Arbitrary.schema(upTo(3)),
     changes: Arbitrary.schema(Schema.Array(Change).check(Schema.isMaxLength(6))),
+    /** The first script imports `spare` and has no step of it. Another version of it changes nothing for the job, and no version does. */
+    idle: Arbitrary.schema(Schema.Boolean),
   },
-  ({ graph, first, changes, ...draw }) =>
+  ({ graph, first, changes, idle, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw, graph);
+      const f = yield* lab(draw, graph, idle);
       const all = asksIn(graph);
       let answered = Math.min(first, all);
       const id = yield* begin(f, first, graph);
@@ -103,7 +105,8 @@ it.effect.prop(
         const unloads = fault === "broken" || fault === "unread";
         const kind = unloads && !file.startsWith("script") ? "changed" : fault;
         const build: Build = file === "nothing" ? {} : { [file]: kind };
-        const held = uses.has(file) && answered < all;
+        const needed = uses.has(file) || (idle && file === "spare" && kind === "gone");
+        const held = needed && answered < all;
         yield* visit(
           Effect.gen(function* () {
             f.answer(answers);
@@ -131,6 +134,38 @@ it.effect.prop(
       const jobs = yield* p.jobs;
       expect(jobs[0]!.id).toBe(id);
       once(f, jobs, graph);
+    }).pipe(visit, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// S8. Plants: save the version of a script that has a fault; refuse a row of the approved file about a script that was left out.
+it.effect.prop(
+  "S8 property: a script that a person corrected starts in a room at the next open, and a right that the file gives it never keeps the project shut",
+  {
+    ...draws,
+    graph: graphs,
+    which: Arbitrary.schema(upTo(2)),
+    fault: Arbitrary.schema(Schema.Literals(["broken", "unread", "circle", "missing"])),
+    given: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ graph, which, fault, given, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, graph);
+      const wrong = scriptOf(which % graph.length);
+      const pusher = given ? { pusher: wrong } : {};
+      yield* visit(
+        Effect.gen(function* () {
+          const p = yield* f.open({ [wrong]: fault }, pusher);
+          expect([...p.prepared.installation.unloaded.keys()]).toContain("/packs/story/" + wrong);
+        }),
+      );
+      f.answer(asksIn(graph));
+      const p = yield* f.open({}, { member: true, ...pusher });
+      expect(p.prepared.installation.unloaded.size).toBe(0);
+      yield* p.line("from /packs/story use script0");
+      expect(yield* p.line(line)).toMatchObject({ _tag: "accepted" });
+      yield* goOn(f, p, asksIn(graph), graph);
+      once(f, yield* p.jobs, graph);
     }).pipe(visit, Effect.provide(NodeServices.layer)),
   depth,
 );
@@ -223,7 +258,7 @@ it.effect(
   60_000,
 );
 
-// S7. Plant: let every room say yes to `use` in Access.ts. The runner, the host's guard and the send each ask, so one of them that does not
+// S7. Plant: let every room say yes to `use` and to `run` in Access.ts. The runner, the host's guard and the send each ask, so one of them that does not
 // is not enough to break this.
 it.effect.prop(
   "S7 property: a job whose starter loses the job's room, or leaves the project, starts no later step until the right is back, and without it nobody starts one",

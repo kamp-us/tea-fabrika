@@ -72,13 +72,22 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
       };
       return { child, ended, next };
     };
+    const [home, a, b] = [join(temp, "project"), join(temp, "a"), join(temp, "b")];
+    /** Opens the project. Its first line names the one program of the pack that this kalfa leaves out. */
+    const serve = async (line: string) => {
+      const opened = open(home, line);
+      expect(await opened.next()).toMatchObject({
+        state: "unloaded",
+        program: "/packs/fabrika/land",
+      });
+      return opened;
+    };
     const step = async (home: string, line: string) => {
       const { child, ended, next } = open(home, line);
       const said = await next();
       child.stdin.end();
       expect([line, said.state, said.reason, await ended]).toEqual([line, "saved", undefined, 0]);
     };
-    const [home, a, b] = [join(temp, "project"), join(temp, "a"), join(temp, "b")];
     for (const folder of [home, a, b]) await mkdir(folder, { mode: 0o700 });
     const move = (from: string, to: string, name: string) =>
       copyFile(join(from, name + ".json"), join(to, name + ".json"));
@@ -124,14 +133,14 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
       await step(home, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
     };
     await configure(access);
-    const early = open(home, "project serve invitation.json answer.json members.json");
+    const early = await serve("project serve invitation.json answer.json members.json");
     const stopped = await early.next();
     expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
     expect(await early.ended).toBe(1);
     const turns = access + "[ci.jobs]\nlint = { counts = true }\n[turns]\nbudget = ";
     // What a job may spend on paid turns comes from the project's own file too.
     await configure(turns + '"much"\n');
-    const unpaid = open(home, "project serve invitation.json answer.json members.json");
+    const unpaid = await serve("project serve invitation.json answer.json members.json");
     expect(await unpaid.next()).toEqual({
       state: "refused",
       reason: expect.stringMatching(/turns\.budget is not a valid value/u),
@@ -141,7 +150,7 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
     // C5 of 4371 with this project's own settings: a broken one stops the open, and says where it is.
     const broken = jobs + '[delivery]\nreview-max-age = "soon"\n';
     await configure(broken);
-    const wrong = open(home, "project serve invitation.json answer.json members.json");
+    const wrong = await serve("project serve invitation.json answer.json members.json");
     const row = broken.split("\n").findIndex((line) => line.startsWith("review-max-age")) + 1;
     expect(await wrong.next()).toEqual({
       state: "refused",
@@ -169,12 +178,12 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
       ],
     ] as const) {
       await spoil();
-      const spoiled = open(home, "project serve invitation.json answer.json members.json");
+      const spoiled = await serve("project serve invitation.json answer.json members.json");
       expect(await spoiled.next()).toEqual({ state: "refused", reason });
       expect(await spoiled.ended).toBe(1);
       await rm(builds, { recursive: true });
     }
-    const first = open(home, "project serve invitation.json answer.json members.json");
+    const first = await serve("project serve invitation.json answer.json members.json");
     const started = [await first.next(), await first.next()];
     expect(started).toEqual(
       [
@@ -192,7 +201,7 @@ it("the built kalfa starts the pack's ci and the project's config once, and find
     first.child.kill("SIGKILL");
     expect(await first.ended).toBe("SIGKILL");
     await person("soon");
-    const second = open(home, "project serve");
+    const second = await serve("project serve");
     for (const one of started) expect(await second.next()).toEqual({ ...one, status: "running" });
     expect((await second.next()).state).toBe("ready");
     second.child.stdin.end("stop\n");

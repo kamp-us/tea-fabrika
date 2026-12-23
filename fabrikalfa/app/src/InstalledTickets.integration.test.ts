@@ -57,6 +57,8 @@ const file = (title: string) =>
 
 type Kalfa = ReturnType<typeof installed>;
 /** A project and its two people, set up as documented, and the project serving. */
+/** The one program of the pack that this kalfa leaves out. `serve` names it first, each time. */
+const left = { state: "unloaded", program: "/packs/fabrika/land" };
 const scene = async (name: string, preload = "") => {
   const home = join(temp, name);
   await mkdir(home);
@@ -73,12 +75,14 @@ const scene = async (name: string, preload = "") => {
   await give("kalfa.toml", access);
   const digest = createHash("sha256").update(access).digest("hex");
   await kalfa.step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-  // The first word is about the desk, which is new. Then the project is ready.
+  // The first words are about the script that this kalfa leaves out, and then the desk, which is new. Then the project is ready.
   const project = await kalfa.service(
     mini,
     "project serve invitation.json answer.json members.json",
-    "room",
+    "unloaded",
   );
+  expect(project.said[0]).toMatchObject(left);
+  expect(await project.ask("")).toBe("room");
   expect(await project.ask("")).toBe("ready");
   for (const to of [a, b]) await kalfa.transfer(mini, to, "connection");
   return { ...kalfa, mini, a, b, project };
@@ -189,7 +193,9 @@ it("IN1 scenario: a person reads back the ticket they filed, after they closed t
     await filing.see("filed ticket 1");
     await filing.leave();
     await f.project.kill();
-    const project = await f.service(f.mini, "project serve");
+    const project = await f.service(f.mini, "project serve", "unloaded");
+    expect(project.said[0]).toMatchObject(left);
+    expect(await project.ask("")).toBe("ready");
     for (const side of up) await side.until("sync", "synced");
 
     const reading = await opened(f, f.a);
@@ -287,7 +293,9 @@ it("IN2 scenario: a project killed after it took a line, before the laptop heard
     expect(tab.count("filed ticket")).toBe(0);
 
     state.losing = async () => false;
-    const project = await f.service(f.mini, "project serve");
+    const project = await f.service(f.mini, "project serve", "unloaded");
+    expect(project.said[0]).toMatchObject(left);
+    expect(await project.ask("")).toBe("ready");
     await tab.see("filed ticket 1");
     await laptop.until("sync", "synced");
     // Its own waiting request is gone, so it asked again and heard the answer.

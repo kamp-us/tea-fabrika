@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { expect, it } from "@effect/vitest";
+import { afterAll, beforeAll, expect, it } from "@effect/vitest";
 
 import { installed } from "./InstalledRoom.test-support.ts";
 
@@ -71,6 +71,15 @@ const build = async (temp: string, update?: (typeof updates)[number]) => {
   return out;
 };
 
+/** One build of each kind, made before any project runs. A project that is down for as long as a build loses its laptops for longer still. */
+let builds: string;
+const made = new Map<(typeof updates)[number] | undefined, string>();
+beforeAll(async () => {
+  builds = await realpath(await mkdtemp(join(tmpdir(), "builds-")));
+  for (const update of [undefined, ...updates]) made.set(update, await build(builds, update));
+}, 240_000);
+afterAll(() => rm(builds, { recursive: true, force: true }));
+
 /** A project of the built kalfa with two people, and `use` over it. */
 const project = async (
   start: string,
@@ -92,7 +101,8 @@ const world = async (temp: string, start: string) => {
   const kit = installed({ temp, install, env: { PATH: process.env["PATH"] } });
   const settings = join(mini, ".kalfa-mini");
   /** Puts this build where the command is, as an update does. */
-  const put = async (from: string) => {
+  const put = async (update?: (typeof updates)[number]) => {
+    const from = made.get(update)!;
     const lookup = await readFile(join(install, "lookup.mjs"), "utf8").catch(() => undefined);
     await rm(install, { recursive: true, force: true });
     await cp(from, install, { recursive: true });
@@ -108,7 +118,7 @@ const world = async (temp: string, start: string) => {
     return opened;
   };
   const begin = async () => {
-    await put(await build(temp));
+    await put();
     await kit.setUp(mini, a, b);
     const give = (name: string, text: string) => writeFile(join(mini, name), text, { mode: 0o600 });
     await give("start.fab", start);
@@ -118,7 +128,6 @@ const world = async (temp: string, start: string) => {
   };
   return {
     ...kit,
-    temp,
     mini,
     a,
     b,
@@ -231,7 +240,6 @@ it("S4 scenario: a script typed in a room goes on after a kill in its inner step
 // S4. Plant: save a job with no list of what it uses.
 it("S4 scenario: a script job held after an update goes on by itself to its end when its build is back, for each kind of change", async () => {
   await project("from /packs/sample use worker\n", async (p) => {
-    const one = join(p.temp, "build one", "out");
     let project = await p.open("project serve invitation.json answer.json members.json");
     await p.transfer(p.mini, p.b, "connection");
     const right = await p.service(p.b, "up connection.json");
@@ -242,12 +250,12 @@ it("S4 scenario: a script job held after an update goes on by itself to its end 
       theirs.type("from /packs/story use outer");
       theirs.type(`outer --words ${words} as job${n}`);
       await expect.poll(p.asked, { timeout: 25_000 }).toContain(words);
-      await project.kill();
       await theirs.close();
+      // The project is down only for a copy.
+      await project.kill();
       await rm(p.held);
       const before = (await p.asked()).length;
-
-      await p.put(await build(p.temp, update));
+      await p.put(update);
       project = await p.open("project serve");
       await right.until("sync", "synced");
       // A job that is not held asks again as the project opens. A job typed after that gets its answer, and still the first one has not asked.
@@ -259,7 +267,7 @@ it("S4 scenario: a script job held after an update goes on by itself to its end 
       expect((await p.asked()).slice(before), update).toEqual(["after" + n]);
       await project.kill();
 
-      await p.put(one);
+      await p.put();
       // From here on nobody types or sends anything.
       project = await p.open("project serve");
       await right.until("sync", "synced");

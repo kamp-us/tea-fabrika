@@ -20,6 +20,7 @@ import {
   admitting,
   type Pack,
   prepare,
+  type Prepared,
   type ProjectHosts,
   type ProjectPrograms,
   ProjectRefused,
@@ -390,6 +391,9 @@ const Drawn = Schema.Struct({
 });
 const at = (name: string) => "/packs/sample/" + name;
 
+/** The programs that the project saves in its rooms. */
+const namesIn = (changes: Prepared<string>["changes"]) =>
+  changes.flatMap(({ entry }) => (entry.kind === "program" ? [entry.name] : [])).toSorted();
 /** A script whose bytes are no UTF-8 text: a letter of Latin-1. */
 const latin = (name: string) => ({ path: name + ".fab", bytes: Uint8Array.of(0x2f, 0x2f, 0xe9) });
 
@@ -464,8 +468,14 @@ it.effect.prop(
       expect([...entries.keys()].toSorted()).toEqual(
         programs.filter((path) => !bad.has(path)).toSorted(),
       );
-      // The rooms list all of them, so a later kalfa finds what it can load.
-      expect(changes.filter(({ entry }) => entry.kind === "program")).toHaveLength(programs.length);
+      // The rooms list all of them that a later kalfa may load. A script that has to be corrected first gets its name with its next version.
+      const mended = new Set(["fault", "text"]);
+      expect(namesIn(changes)).toEqual(
+        programs
+          .filter((path) => !mended.has(bad.get(path)?._tag ?? ""))
+          .map((path) => path.slice(path.lastIndexOf("/") + 1))
+          .toSorted(),
+      );
     }),
   depth,
 );
@@ -526,11 +536,14 @@ it.effect.each([
   {
     why: "itself",
     files: { one: "from . use one\none as step" },
+    saves: [],
     said: { one: { _tag: "circle", program: at("one") } },
   },
   {
     why: "one that calls it",
+    // Each of the two may be the one that a person corrects.
     files: { one: "from . use two\ntwo as step", two: "from . use one\none as step" },
+    saves: [],
     said: {
       one: { _tag: "calls", program: at("two") },
       two: { _tag: "circle", program: at("one") },
@@ -539,31 +552,41 @@ it.effect.each([
   {
     why: "a name that is not there",
     files: { one: "from .. use task\ntask as step" },
+    saves: [],
     said: { one: { _tag: "missing", program: "/packs/task" } },
   },
   {
     why: "a program of another pack",
-    files: { one: "from ../other use task\ntask as step" },
-    said: { one: { _tag: "missing", program: "/packs/other/task" } },
+    files: { one: "from ../other use task\ntask as step", two: "from . use one\none as step" },
+    // The caller itself may be right.
+    saves: ["two"],
+    said: {
+      one: { _tag: "missing", program: "/packs/other/task" },
+      two: { _tag: "calls", program: at("one") },
+    },
   },
-])("S1 scenario: a script that calls $why is named, and the project opens", ({ files, said }) =>
-  Effect.gen(function* () {
-    const scripts = Object.entries(files).map(([name, text]) => script(name, text));
-    const { installation } = yield* prepare(
-      {
-        packs: [
-          { name: "sample", files: [...scripts, ...natives], documents: [] },
-          { name: "other", files: natives, documents: [] },
-        ],
-        hosts: [],
-      },
-      limits,
-    );
-    expect(Object.fromEntries(installation.unloaded)).toEqual(
-      Object.fromEntries(Object.entries(said).map(([name, why]) => [at(name), why])),
-    );
-    expect(installation.entries.has(at("task"))).toBe(true);
-  }),
+])(
+  "S1 scenario: a script that calls $why is named, and the project opens",
+  ({ files, said, saves }) =>
+    Effect.gen(function* () {
+      const scripts = Object.entries(files).map(([name, text]) => script(name, text));
+      const { installation, changes } = yield* prepare(
+        {
+          packs: [
+            { name: "sample", files: [...scripts, ...natives], documents: [] },
+            { name: "other", files: natives, documents: [] },
+          ],
+          hosts: [],
+        },
+        limits,
+      );
+      expect(Object.fromEntries(installation.unloaded)).toEqual(
+        Object.fromEntries(Object.entries(said).map(([name, why]) => [at(name), why])),
+      );
+      expect(installation.entries.has(at("task"))).toBe(true);
+      const own = natives.map(({ path }) => path.replace(".fab.ts", ""));
+      expect(namesIn(changes)).toEqual([...own, ...own, ...saves].toSorted());
+    }),
 );
 
 // Fixed: these are the words a person reads, one for each reason. Each ends with what would load the program.

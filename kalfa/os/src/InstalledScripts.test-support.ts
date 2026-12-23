@@ -25,18 +25,21 @@ import { fixture } from "./Tree.test-support.ts";
 /** How many `pass` steps each script has after its first step. The first step of a script is the next script, and `say` in the last one. */
 export type Graph = readonly [number, ...number[]];
 /** What a build does to one of its files. */
-type Fault = "changed" | "broken" | "unread" | "gone";
+type Fault = "changed" | "broken" | "unread" | "circle" | "missing" | "gone";
 export type Build = Readonly<Record<string, Fault | undefined>>;
 export const scriptOf = (k: number) => "script" + k;
 const root = "/packs/story/";
 
-const textOf = (graph: Graph, k: number, fault?: Fault) => {
+const textOf = (graph: Graph, k: number, idle: boolean, fault?: Fault) => {
   const first = k + 1 < graph.length ? scriptOf(k + 1) : "say";
   const passes = Array.from({ length: graph[k]! }, (_, n) => "p" + n);
   const from = (n: number) =>
     n < 0 ? `@first: ${first === "say" ? "said" : "done"}` : `@p${n}: passed`;
   return [
     `from . use ${[first, ...(passes.length ? ["pass"] : [])].join(", ")}`,
+    ...(idle && k === 0 ? ["from . use spare"] : []),
+    ...(fault === "circle" ? ["from . use " + scriptOf(k)] : []),
+    ...(fault === "missing" ? ["from . use nowhere"] : []),
     ...(fault === "changed" ? ["// a later build"] : []),
     "args    --words",
     "outputs done { words }",
@@ -48,12 +51,12 @@ const textOf = (graph: Graph, k: number, fault?: Fault) => {
     ...(fault === "unread" ? ["))"] : []),
   ].join("\n");
 };
-const filesOf = (graph: Graph, build: Build) => {
+const filesOf = (graph: Graph, idle: boolean, build: Build) => {
   const natives = { say, pass, spare: source("spare", "spare", []) };
   return [
     ...graph.flatMap((_, k) => {
       const fault = build[scriptOf(k)];
-      return fault === "gone" ? [] : [script(scriptOf(k), textOf(graph, k, fault))];
+      return fault === "gone" ? [] : [script(scriptOf(k), textOf(graph, k, idle, fault))];
     }),
     ...Object.entries(natives).flatMap(([name, program], n) =>
       build[name] === undefined
@@ -72,6 +75,8 @@ interface Options {
   readonly startLines?: boolean;
   /** The member's prompts are open here, and not the prompts of the project's own computer. */
   readonly member?: boolean;
+  /** A script that the approved file gives a right to push. */
+  readonly pusher?: string;
 }
 /** One call of the steps' service: the process that asked, the id of its step, and what it asked. */
 interface Call {
@@ -124,6 +129,8 @@ export const until = <E, R>(what: string, done: Effect.Effect<boolean, E, R>) =>
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   graph: Graph,
+  /** Whether the first script also imports `spare` and has no step of it. */
+  idle = false,
 ) {
   const f = yield* fixture(draw);
   const file = yield* fileOf;
@@ -147,11 +154,11 @@ export const lab = Effect.fnUntraced(function* (
   /** Opens the project with this build, as `serve` does. */
   const open = Effect.fnUntraced(function* (
     build: Build = {},
-    { use = true, startLines = false, member = false }: Options = {},
+    { use = true, startLines = false, member = false, pusher }: Options = {},
   ) {
     const prepared = yield* prepare<string>(
       {
-        packs: [{ name: "story", files: filesOf(graph, build), documents: [] }],
+        packs: [{ name: "story", files: filesOf(graph, idle, build), documents: [] }],
         hosts: [
           {
             admissions: [],
@@ -171,7 +178,7 @@ export const lab = Effect.fnUntraced(function* (
           "[access]",
           'repository = "sample/one"',
           "roles = []",
-          "relationships = []",
+          ...(pusher ? [] : ["relationships = []"]),
           'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
           "[[access.rooms]]",
           'id = "desk"',
@@ -179,6 +186,14 @@ export const lab = Effect.fnUntraced(function* (
           `read = ${them}`,
           `write = ${them}`,
           `use = ${use ? them : "[]"}`,
+          ...(pusher
+            ? [
+                "[[access.relationships]]",
+                `subject = "program:story/${pusher}"`,
+                'relation = "pusher"',
+                'object = "branches:sample/one/work/**"',
+              ]
+            : []),
         ].join("\n"),
         ++revision,
       ),
