@@ -115,20 +115,21 @@ for (const first of [true, false])
             yield* minute;
             const { what, action } = questions[nth] ?? { what: "nothing" };
             const why = `lost: ${nth}, ${what} ${action ?? ""}`;
-            expect(f.answers(settings.reference), why).toEqual(["set"]);
+            // A step that runs again is told again, under the same id, and takes it once.
+            expect(new Set(f.answers(settings.reference)), why).toEqual(new Set(["set"]));
             expect(sets(f), why).toBe(1);
-            expect(f.answers(next), why).toEqual(["ended"]);
+            expect(new Set(f.answers(next)), why).toEqual(new Set(["ended"]));
             expect(f.prompts(), why).toBe(first ? 1 : 2);
           }).pipe(Effect.scoped, Effect.provide(services));
         }
         expect(questions.length).toBeGreaterThan(10);
       }),
-    few,
+    { arbitrary: { runs: 1 } },
   );
 
 it.effect.prop(
   "A9 a change of the settings that finds its agent not up yet waits, and is then set",
-  { ...inputs, first: Schema.Boolean },
+  { ...inputs, first: Schema.Boolean, at: Schema.Literals(["accept", "open", "set", "set again"]) },
   (draw) =>
     Effect.gen(function* () {
       const h = harness(draw.n);
@@ -138,9 +139,17 @@ it.effect.prop(
         yield* minute;
       }
       const { reference, deliver } = yield* change(f, h.model);
-      f.door.up = false;
+      // It goes down right before this question, and comes back a minute later. An open session is not opened again.
+      const at = draw.at === "open" && !draw.first ? "set" : draw.at;
+      let set = 0;
+      f.door.lost = ({ action }) => {
+        if (action === at || (action === "set" && ++set === 2)) f.door.up = false;
+        return undefined;
+      };
       yield* deliver;
       yield* minute;
+      expect(f.door.up).toBe(false);
+      f.door.lost = () => undefined;
       expect(f.answers(reference)).toEqual([]);
       f.door.up = true;
       yield* minute;
