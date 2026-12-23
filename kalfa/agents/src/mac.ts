@@ -55,15 +55,19 @@ export const make = Effect.fnUntraced(function* <D extends Program.Declaration, 
    * The end of a job: removes its container and its files once all its work is published, and else says why they stay. It
    * closes a session that has nothing to do, so a kept job needs `reopen` before its next prompt. Right after a turn that
    * takes up to a minute, for a cost that comes late. Ask again whenever you like: a removal that was cut goes on, and a home
-   * that is `lost` stays on the list, since nobody can prove what was in it. Jobs may finish at the same time, but each opens
-   * a container for a moment, so limit how many do. `NoSession` for a job without a home, and for another caller. Like `home`,
-   * it does not ask who may, and it tells nobody.
+   * that is `lost` stays on the list, since nobody can prove what was in it. One stays for `image` while the approved image is
+   * not there: the container service may run over another data folder, and the files may be in the right one. Jobs may finish
+   * at the same time, but each opens a container for a moment, so limit how many do. `NoSession` for a job without a home, and
+   * for another caller. Like `home`, it does not ask who may, and it tells nobody.
    */
   const finish = (origin: Origin): Effect.Effect<Finished, NoSession | AgentsUnavailable> =>
     checked.homes
       .finish(origin, release(origin))
       .pipe(Effect.catchTag("AgentsRefused", Effect.die), Effect.withTracerEnabled(false));
-  /** The jobs whose home is still on this computer, each as `finish` takes it. Why one stays only `finish` can say. */
+  /**
+   * The jobs whose home was saved here and is not removed yet, each as `finish` takes it. Why one stays only `finish` can say. A
+   * container that was made just before a crash, before its home was saved, is not in it. No agent ran there, so it holds no work.
+   */
   const kept: Effect.Effect<readonly Origin[], AgentsUnavailable> = checked.homes.kept.pipe(
     // A read asks the book to keep nothing, so there is nothing to refuse.
     Effect.catchTag("AgentsRefused", Effect.die),

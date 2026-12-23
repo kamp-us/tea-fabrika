@@ -9,6 +9,8 @@ const untested =
 export const words: Readonly<Record<Refused["reason"], string>> = {
   missing:
     "The agent did not start: this computer cannot run the container tool that keeps agents apart. It tries again by itself.",
+  service:
+    "The agent did not start: the container service on this computer does not run. It tries again by itself.",
   image:
     "The agent did not start: the approved agent image is not on this computer. It tries again by itself.",
   foreign:
@@ -33,7 +35,9 @@ export const keptWords: Readonly<Record<Extract<Finished, { _tag: "kept" }>["why
   open: "Kept on this computer: its session is still open.",
   unread,
   missing: unread,
-  image: unread,
+  service: unread,
+  image:
+    "Kept on this computer: the approved agent image is not in the container service, which may run over another data folder.",
   foreign: unread,
   lost: unread,
   mounted: unread,

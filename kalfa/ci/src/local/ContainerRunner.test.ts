@@ -52,14 +52,25 @@ const options: ContainerOptions = {
   stopWait: Duration.seconds(5),
 };
 
-/** This computer's own programs: each prints the pack, or fails. */
-const computer = (code = 0, printed = PACK) => {
+/** This computer's own programs: each prints the pack, or fails, unless `says` has another answer. */
+const computer = (
+  usual = 0,
+  printed = PACK,
+  says: (
+    args: ReadonlyArray<string>,
+  ) => { readonly code: number; readonly out: string; readonly err?: string } | undefined = () =>
+    undefined,
+) => {
   const ran: Array<ReadonlyArray<string>> = [];
   const spawner = Process.make((command) =>
     Effect.sync(() => {
-      if (ChildProcess.isStandardCommand(command))
-        ran.push([command.command, ...command.args.map(String)]);
-      const stdout = Stream.make(printed);
+      const args = ChildProcess.isStandardCommand(command)
+        ? [command.command, ...command.args.map(String)]
+        : [];
+      ran.push(args);
+      const { code, out, err = "" } = says(args) ?? { code: usual, out: undefined };
+      const bytes = (text: string) => new TextEncoder().encode(text);
+      const stdout = Stream.make(out === undefined ? printed : bytes(out));
       return Process.makeHandle({
         pid: Process.ProcessId(1),
         exitStatus: Effect.succeed({ _tag: "Exited", code: Process.ExitCode(code) }),
@@ -68,7 +79,7 @@ const computer = (code = 0, printed = PACK) => {
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         stdout,
-        stderr: Stream.empty,
+        stderr: Stream.make(bytes(err)),
         all: stdout,
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
@@ -141,7 +152,10 @@ const machine = (
     remove: (spec) =>
       Effect.andThen(
         note("remove", spec.name),
-        Effect.sync(() => made.delete(spec.name)),
+        Effect.sync(() => {
+          made.delete(spec.name);
+          return "gone" as const;
+        }),
       ),
   };
   return { containers, made, steps, packs };
@@ -307,6 +321,44 @@ it.effect.prop(
       expect(Result.isFailure(answer) && answer.failure.reason).toBe(inside ? "checkout" : reason);
     }),
   check,
+);
+
+// Plants: say `Gone` for a container that is not there; leave `data` out; refuse a removal that found nothing and no image.
+it.effect(
+  "R5 a down service is started over the folder of the options, and one without the image never says that a job is gone, and holds up no removal",
+  () =>
+    Effect.gen(function* () {
+      const data = import.meta.dirname;
+      let up = false;
+      const { ran, layer } = computer(0, PACK, (args) => {
+        const asked = args.slice(1, 3).join(" ");
+        if (args[0] === "/bin/ps") return { code: 0, out: "/bin/ps\n" };
+        if (asked === "system start") {
+          up = true;
+          return { code: 0, out: "" };
+        }
+        if (asked === "system status") return { code: 1, out: '{"status":"unregistered"}' };
+        if (!up)
+          return {
+            code: 1,
+            out: "",
+            err: 'Error: interrupted: "XPC connection error: Connection invalid"',
+          };
+        return asked === "image inspect" ? { code: 1, out: "" } : { code: 0, out: "[]" };
+      });
+      const [answer, removed] = yield* Local.JobRunner.use((runner) =>
+        Effect.all([
+          Effect.result(runner.look(keyOf("one", "check"), START)),
+          Effect.result(runner.remove(keyOf("one", "check"))),
+        ]),
+      ).pipe(Effect.provide(containerRunner({ ...options, data }).pipe(Layer.provide(layer))));
+      expect(Result.isFailure(answer) && answer.failure.reason).toBe("image");
+      // A canceled build ends once its removal passes.
+      expect(Result.isSuccess(removed)).toBe(true);
+      expect(ran.filter((args) => args[2] === "start")).toEqual([
+        ["container", "system", "start", "--disable-kernel-install", "--app-root", data],
+      ]);
+    }),
 );
 
 // Plants: hold it to no limit; to a larger one.
