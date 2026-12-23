@@ -6,10 +6,11 @@ import type { Ledger } from "@kalfa/ledger";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 
 export const buildRepository = Build.Repository.make("local/try");
+const TESTS = Build.JobName.make("tests");
 /** The jobs that count, and one that does not. */
 export const TODAY = [
   { name: Build.JobName.make("lint"), counts: true },
-  { name: Build.JobName.make("tests"), counts: true },
+  { name: TESTS, counts: true },
   { name: Build.JobName.make("docs"), counts: false },
 ] as const;
 export const values = {
@@ -59,7 +60,7 @@ export const buildsOf = (ledger: Ledger["Service"]) => {
     const at = DateTime.makeUnsafe(1);
     const all = <A>(value: A) => Object.fromEntries(names.map((name) => [name, value]));
     const good = standing === "failed" ? "failed" : "passed";
-    const report = Build.Report.make({ ...all("passed" as const), tests: good });
+    const report = Build.Report.make({ ...all("passed" as const), [TESTS]: good });
     if (standing === "canceled") yield* save(Fact.Canceled.make({ build, canceler: "person" }));
     else if (standing !== "running") yield* save(Fact.Ended.make({ build, jobs: report }));
     if (standing === "missing") return build;
@@ -72,7 +73,7 @@ export const buildsOf = (ledger: Ledger["Service"]) => {
       actual: standing === "another commit" ? CommitId.make("9".repeat(40)) : commit,
       outcomes: {
         ...all({ _tag: "Exited" as const, code: 0 }),
-        tests: { _tag: "Exited", code: standing === "failed" ? 1 : 0 },
+        [TESTS]: { _tag: "Exited", code: standing === "failed" ? 1 : 0 },
       },
       state:
         standing === "running"
