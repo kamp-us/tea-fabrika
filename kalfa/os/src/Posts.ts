@@ -11,6 +11,7 @@ import { membership } from "./Membership.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
 import { oversize } from "./MessageSize.ts";
+import { named } from "./Names.ts";
 import type { Content } from "./PostContent.ts";
 import {
   bodyOf,
@@ -107,15 +108,10 @@ export function projectPosts(
       );
       if (!Equal.equals(now, read)) return yield* denied();
     });
+  const lookup = named(options, rooms, senders[0].actsFor);
   const resolve = Effect.fnUntraced(function* (room: string, name: string) {
-    if (rooms) {
-      const local = yield* rooms.local(room, name);
-      if (local) return yield* check((tx) => Result.succeed(address(tx, project, local.to)));
-    }
-    const binding = options.local?.(room, name);
-    if (binding && binding.to.room !== room) return;
-    const target = binding ?? options.top?.(name);
-    if (!target || (rooms && !(yield* rooms.publicActor(target.to)))) return;
+    const target = yield* lookup(room, name);
+    if (!target) return;
     const { to, registration, version } = target;
     return yield* check((tx) => {
       const actor = current(tx, to);

@@ -157,7 +157,17 @@ export const scene = Effect.fnUntraced(function* (
   );
   const type = (line: string, id?: string) =>
     live(prompt.line(line, id === undefined ? undefined : Program.DeliveryId.make(id)));
+  // `--by @scribe` must name somebody in the room. Which program it runs is for the provider to judge, and this one takes any.
+  yield* type("from /packs/fabrika/work use reserve");
+  yield* type("reserve --work land as scribe", "scribe");
   const { ledger } = trusted!;
+  // A name counts once its process has started.
+  const started = ledger.streams("processes/steps/").pipe(
+    Stream.flatMap((stream) => ledger.read(stream, Revision.make(0))),
+    Stream.runCollect,
+    Effect.map((rows) => rows.some(({ type }) => type === "started")),
+  );
+  while (!(yield* started)) yield* TestClock.withLive(Effect.sleep("20 millis"));
   /** Each event of this name that the job's processes published, once there are `count`. A script looks for its steps' news every ten seconds. */
   const published = Effect.fnUntraced(function* (event: string, count = 1) {
     for (let n = 0; n < 60; n++) {

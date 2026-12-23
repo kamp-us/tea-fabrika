@@ -1069,6 +1069,7 @@ export function commands(
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
+      asker: senders[0].actsFor,
       limit: computer.messageBytes,
       rooms,
       bind: rooms
