@@ -120,12 +120,14 @@ it.effect.prop(
       yield* f.tell(ends.updates, "look", update);
       yield* there;
       yield* f.spoke(ends.provider, 1);
-      yield* f.revive;
-      // A script that hears one word again and again never comes to rest, so count before waiting for that.
-      yield* Effect.repeat(round, { times: 5 });
-      const early = Object.values(yield* delivered(f, ends.job, ends)).flat();
-      expect(early.length).toBeLessThanOrEqual(2);
-      yield* f.still;
+      // A script that forgets where it was hears this word for ever and never comes to rest, so look at the place while waiting.
+      const kept = Effect.gen(function* () {
+        const [said] = yield* f.said(ends.provider);
+        yield* f.sent(ends.job, 2);
+        expect(yield* f.places(ends.job, ends.provider)).toEqual([said!.position]);
+        return yield* Effect.never;
+      });
+      yield* Effect.raceFirst(Effect.andThen(f.revive, f.still), kept);
       const expected = yield* whole(f, ends, since);
       expect(Object.values(expected).flat()).toHaveLength(2);
     }).pipe(Effect.scoped),
@@ -443,7 +445,8 @@ it.effect.prop(
       yield* round;
       expect(yield* f.over(ends.job)).toBe(false);
       yield* TestClock.adjust(minutes(1));
-      yield* f.ended(ends.job);
+      yield* Effect.repeat(round, { times: 3 });
+      expect(yield* f.over(ends.job)).toBe(true);
       expect(yield* f.reasons(ends.job)).toContain("BindingExpired");
       expect(yield* f.over(ends.provider)).toBe(false);
     }).pipe(Effect.scoped),

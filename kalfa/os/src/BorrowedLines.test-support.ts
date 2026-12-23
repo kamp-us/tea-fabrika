@@ -184,6 +184,9 @@ export const mail = (
 export const words = (all: readonly { readonly input: string; readonly update: number }[]) =>
   all.map(({ input, update }) => [input, update] as const);
 const Spoken = Schema.Struct({ name: Schema.String, data: Schema.Struct({ update: Schema.Int }) });
+const Placed = Schema.Struct({
+  progress: Schema.Array(Schema.Struct({ source: Schema.String, position: Schema.Int })),
+});
 const Chosen = Schema.Struct({
   choice: Schema.Struct({ passed: Schema.optionalKey(Schema.Boolean) }),
 });
@@ -468,6 +471,29 @@ export const world = Effect.fnUntraced(function* (
             ({ choice }) => choice,
           ),
         ),
+      ),
+    /** The last place a script saved for one it listens to. */
+    places: (to: To, source: To) =>
+      Effect.map(read(ledger, stream(to)), (rows) =>
+        Schema.decodeUnknownSync(Placed)(saves(rows).at(-1)!.value.writes.script).progress.flatMap(
+          (p) => (p.source === source.id ? [p.position] : []),
+        ),
+      ),
+    /** Wait until a script has had this many words accepted by others. */
+    sent: (by: To, words: number) =>
+      comes(
+        words + " words sent by " + by.name,
+        Effect.map(read(ledger), (rows) => {
+          const all = Schema.Struct({
+            send: Schema.Struct({ issuer: Schema.Literal(by.id) }),
+            to: Schema.Struct({ id: Schema.String }),
+            decision: Schema.Struct({ _tag: Schema.Literal("accepted") }),
+          });
+          const found = rows.filter(({ body }) =>
+            Option.exists(Schema.decodeUnknownOption(all)(body), ({ to }) => to.id !== by.id),
+          );
+          return found.length >= words ? Option.some(true) : Option.none();
+        }),
       ),
     /** How many questions a script has open. */
     asks: (to: To) =>
