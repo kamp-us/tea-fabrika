@@ -17,6 +17,7 @@ import * as Changes from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
+import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, MayCheck, QueueHosts } from "@kalfa/os";
@@ -41,6 +42,8 @@ export const Place = Schema.Struct({
    */
   changes: Schema.NonEmptyString,
   repository: RepositoryPath.RepositoryPath,
+  /** The branch that a change of this project goes to, unless its writer is told another one. */
+  target: Ref.BranchName,
 });
 export type Place = typeof Place.Type;
 
