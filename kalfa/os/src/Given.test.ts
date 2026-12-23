@@ -24,6 +24,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { KnownPrograms } from "./Bindings.ts";
+import { connectionsOf } from "./Connections.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
 import { bin } from "./InspectHost.ts";
@@ -689,7 +690,7 @@ const noting = () => {
       Schema.link<"mark">()(Schema.Literal("mark"), SchemaTransformation.passthrough()),
   });
   const heard: string[] = [];
-  /** Takes a word at its start and in its input, and tells it on: once as an event and once as its end. */
+  /** Takes a word at its start and in its input, shows the first, and tells it on: once as an event and once as its end. */
   const pair = (name: string) => {
     const word = Schema.Struct({ word: Word });
     const told = Schema.Struct({ word: Word, mark: Mark });
@@ -699,12 +700,13 @@ const noting = () => {
         go: word.annotate({ actions: [] }),
         end: word.annotate({ actions: [] }),
       },
-      outputs: {},
+      outputs: { said: Word },
       events: { told, over: told },
       startup: { actions: [] },
       needs: [],
     });
     const implementation = Program.implement(declaration, {
+      outputs: ({ args }) => Effect.succeed({ said: args.said }),
       inputs: {
         go: ({ word }) =>
           Effect.andThen(
@@ -843,6 +845,60 @@ it.effect.prop(
       "end-of-job",
     );
     check("a script's end");
+  }, Effect.scoped),
+  depth,
+);
+
+// Plants: read a step for a connection, at its line or at its look, without what the step is given; write what a connection sends with what the
+// room holds.
+it.effect.prop(
+  "C7 property: the code of a step has nothing of the room, or of whoever types a line, around it when a connection reads it",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const n = noting();
+    const f = yield* lab(draw, {
+      names: ["worker"],
+      pack: [native("worker", n.pair("worker"), version(1))],
+      installer,
+    });
+    const runtime = yield* runtimeKeys;
+    const p = yield* f.open([f.host]).pipe(around("opener"));
+    const check = (when: string) => alone(n, runtime, (step) => step.startsWith("steps/"), when);
+    const line = (text: string, key: string) =>
+      Effect.map(p.line(text, key).pipe(around("typist")), (answer) =>
+        expect(answer, text).toMatchObject({ _tag: "accepted" }),
+      );
+    // The host looks at a room on its clock.
+    const passes = <E>(done: Effect.Effect<boolean, E>, what: string) =>
+      Effect.gen(function* () {
+        for (let i = 0; !(yield* done); i++) {
+          if (i === 2000) return yield* Effect.die(new Error("not seen: " + what));
+          yield* TestClock.adjust(20);
+          yield* Effect.promise(() => new Promise((next) => setImmediate(next)));
+        }
+      });
+    for (const name of ["left", "right"])
+      yield* p.job("worker --said hello", name).pipe(around("typist"));
+    yield* line("@left go --word early", "early");
+    yield* until(() => n.heard.length === 1, "the first word");
+    check("a step alone");
+    yield* line("@left: told -> @right.go { word: word }", "wire");
+    const [step] = (yield* read(f.ledger, "os/steps")).map(chainOf);
+    yield* passes(
+      Effect.map(
+        read(f.ledger, connectionsOf(step!.body.to.id as typeof Process.Id.Type)),
+        (rows) => rows.length === 1,
+      ),
+      "the connection",
+    );
+    check("a line that connects");
+    yield* line("@left go --word hello", "late");
+    yield* passes(
+      Effect.sync(() => n.heard.length === 3),
+      "the word passed on",
+    );
+    check("a word that a connection passes on");
+    expect(n.heard).toEqual(["worker:early", "worker:hello", "worker:hello"]);
   }, Effect.scoped),
   depth,
 );
