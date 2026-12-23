@@ -1,4 +1,5 @@
 import {
+  answers,
   type checkPaths,
   type Fault,
   isName,
@@ -6,6 +7,7 @@ import {
   type Looked,
   openPrompt,
   type Range,
+  read as reading,
   type Reply,
   Step,
   usesOf,
@@ -583,7 +585,10 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           const { kind, question } = line;
           const restarts = options.remote?.restarts;
           if (kind === "restart" && restarts && Schema.is(EntryId)(question))
-            if (restarts.lineOf(question) === line.source) return yield* restarts.answer(question);
+            if (
+              answers({ kind, line: restarts.lineOf(question) }, reading(line.source, line.entry))
+            )
+              return yield* restarts.answer(question);
           // The project takes no answer from a joined computer yet.
           if (kind !== "script" || joined) return refuse("invalid", node.range);
         }

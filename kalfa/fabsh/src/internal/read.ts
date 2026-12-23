@@ -1,5 +1,6 @@
 import { Result } from "effect";
 
+import type { Kind } from "../Prompt.ts";
 import { Line, Value } from "../Syntax.ts";
 import type {
   Arg,
@@ -141,6 +142,15 @@ export function answerLine({ nodes, faults, source }: Reading) {
     ? node.action + " @" + node.actor.text + " --yes"
     : source;
 }
+/** Whether a line answers what waits at another one. A person adds words to a script's input. A restart takes none. */
+export const answers = (
+  { kind, line }: { readonly kind: Kind; readonly line: string | undefined },
+  reading: Reading,
+) => {
+  const node = reading.nodes[0];
+  const words = node?._tag === "input" && node.args.length > 0;
+  return answerLine(reading) === line && !(kind === "restart" && words);
+};
 
 export function submittedStart(start: UnnamedStart): Result.Result<UnnamedStart, Fault> {
   const submission = submissions.get(start);
