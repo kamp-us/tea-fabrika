@@ -824,7 +824,7 @@ export function fabsh(
             // No process can have such a name, so no start file line could fill the role either.
             const unnamed = roles.find((role) => !isProcessName(role));
             if (unnamed !== undefined) {
-              yield* tree.check(read.room, "use");
+              yield* tree.run(read.room);
               return lacks({ name: unnamed, why: "unknown-actor" }, node.range);
             }
             const lacking = roles.length
