@@ -654,7 +654,7 @@ export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declarat
       const end = yield* saidTo(reference, taking);
       if (end?.how !== "ended") return yield* new NoSession();
       const { reason, text, whole } = end;
-      return { reason, text, whole };
+      return { reason, text, whole } satisfies Answer;
     },
     Effect.catchTag("AgentsRefused", Effect.die),
     hidden,

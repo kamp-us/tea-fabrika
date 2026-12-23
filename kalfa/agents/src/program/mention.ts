@@ -47,7 +47,6 @@ export const withMentions = (
   project: Mentions,
 ): Turns["Service"] => {
   /** False is a no for good. After trouble that can pass the step has no answer, so it runs again. */
-  /** False is a no for good. After trouble that can pass the step has no answer, so it runs again. */
   const told = (call: Effect.Effect<void, NoSession | AgentsUnavailable | AgentsRefused>) =>
     call.pipe(
       Effect.as(true),

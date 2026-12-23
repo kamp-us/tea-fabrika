@@ -114,7 +114,7 @@ const input = (description: string, ...actions: string[]) =>
   Reference.annotate({ description, actions });
 export const inputs = {
   mention: Mention.annotate({
-    description: "Answer a post that names this agent.",
+    description: "Start a paid turn that answers a post.",
     actions: ["turn"],
   }),
   prompt: input("Start a paid turn.", "turn"),
