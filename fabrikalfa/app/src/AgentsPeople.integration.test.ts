@@ -153,7 +153,7 @@ const world = Effect.gen(function* () {
       needs: [],
     });
     const request = [step.name, "a".repeat(64), Program.DeliveryId.make(uuid()), {}] as const;
-    const code = { commit: commits[0], edits: false };
+    const code = { commit: commits[0], edits: false, roleBrief: null };
     return files.ask([...request], of, { _tag: "prompt", text: "work" }, code, h.issue).pipe(
       h.on,
       Effect.provideService(Repository, git),
@@ -210,7 +210,6 @@ const world = Effect.gen(function* () {
     issued,
   };
 });
-type World = Effect.Success<typeof world>;
 const live = Layer.merge(Memory.layer(), Digest.layerWebCrypto);
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } };
 

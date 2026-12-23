@@ -273,7 +273,7 @@ export const Operation = Schema.TaggedUnion({
     reasons: Schema.optionalKey(Schema.Literal(true)),
     /** The computer knows a `launchRefused` that names an unknown actor. */
     names: Schema.optionalKey(Schema.Literal(true)),
-    /** The computer knows a `launchRefused` that names a service this project does not have. */
+    /** The computer knows a `launchRefused` that names a service this project does not have, or a role that no process can be named after. */
     hosts: Schema.optionalKey(Schema.Literal(true)),
     /** The computer keeps a launch that has to wait. It knows `selections`, and a `launchRefused` with a reason. */
     waits: Schema.optionalKey(Schema.Literal(true)),

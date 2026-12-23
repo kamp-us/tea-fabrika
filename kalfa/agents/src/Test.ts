@@ -122,7 +122,9 @@ export const suite = Effect.fnUntraced(function* (
       reason === "rule"
         ? { _tag: reply }
         : { _tag: "ask", within: reason === "timeout" ? Duration.zero : within };
-    const { id } = yield* acquire(rule);
+    const opened = yield* acquire(rule, choose);
+    if (!selected(opened)) return yield* failed(choices);
+    const { id } = opened;
     const a = TurnId.make(id + "a"),
       b = TurnId.make(id + "b"),
       c = TurnId.make(id + "c");

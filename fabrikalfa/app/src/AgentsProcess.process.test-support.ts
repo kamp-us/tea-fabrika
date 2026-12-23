@@ -329,7 +329,7 @@ const projectSide = Effect.fnUntraced(function* (
                 [...request],
                 origin,
                 { _tag: "prompt", text: "work" },
-                { commit: code.commits[0], edits: false },
+                { commit: code.commits[0], edits: false, roleBrief: null },
                 issue,
               )
               .pipe(

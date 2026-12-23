@@ -24,7 +24,7 @@ import type * as RefRule from "../RefRule.ts";
 import * as Review from "../Review.ts";
 import { Write } from "../Write.ts";
 import * as Local from "./index.ts";
-import { newRequest } from "./LocalHost.test-support.ts";
+import { bot as hostBot, newRequest } from "./LocalHost.test-support.ts";
 import {
   Adding,
   Answer,
@@ -417,6 +417,51 @@ it.live(
         expect(yield* mergeOnce, "once").toEqual(Option.none());
       }).pipe(Effect.provide(hostAt(root)));
       expect(git("rev-list", "--count", `${base}..refs/heads/main`), "c1 and m1").toBe("2");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// QW1. Plant: take an entry on its way out at once.
+it.live(
+  "QW1 scenario: a withdrawal after the queue process was killed as it moves the target stays pending, and is settled by what its Git move then does: it lands and the change is merged as it, or the target has moved on, Git refuses it and the entry is out",
+  () =>
+    Effect.gen(function* () {
+      for (const lands of [true, false]) {
+        const { root, git, base, id, c1, killed, read, mergeOnce } = yield* queuedChange;
+        yield* killed("before");
+        const db = new DatabaseSync(`${root}/host.sqlite`, { readOnly: true });
+        const as = CommitId.make(
+          String(db.prepare("SELECT row ->> '$.as' AS made FROM queue_entries").get()?.["made"]),
+        );
+        db.close();
+        const withdraw = CodeHost.WithdrawWriter.use((writer) =>
+          writer.write(
+            Write.withdraw({ request: "out-1", change: id, commit: c1, entry: "ask-1" }),
+          ),
+        );
+        /** The move the killed process had started, by Git itself. */
+        const late = () => git("update-ref", "refs/heads/main", as, base);
+        yield* Effect.gen(function* () {
+          expect(yield* withdraw, "nobody knows yet").toEqual({ _tag: "Pending" });
+
+          if (lands) {
+            late();
+            expect(yield* withdraw, "too late").toEqual({ _tag: "Merged", as });
+            expect(Option.getOrThrow(yield* mergeOnce).mergedAs).toBe(as);
+          } else {
+            const pushed = git("commit-tree", `${base}^{tree}`, "-p", base, "-m", "pushed");
+            git("update-ref", "refs/heads/main", pushed);
+            expect(yield* mergeOnce, "settled").toEqual(Option.none());
+            const out = { _tag: "Out", account: Option.some(hostBot) };
+            expect(yield* withdraw).toEqual(out);
+            expect(late, "Git refuses the move").toThrow();
+            expect(yield* mergeOnce).toEqual(Option.none());
+            expect(yield* withdraw).toEqual(out);
+            expect(git("rev-parse", "refs/heads/main"), "nothing merged").toBe(pushed);
+          }
+
+          expect(Option.getOrThrow(yield* read)._tag).toBe(lands ? "Merged" : "Open");
+        }).pipe(Effect.provide(hostAt(root)));
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

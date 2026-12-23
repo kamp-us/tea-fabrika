@@ -10,6 +10,7 @@ import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey, UseKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
+import { readSaved } from "./unread.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -109,10 +110,8 @@ export class StepBuffer {
           return Effect.sync(state.defaultValue);
         }
 
-        return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(
-          Effect.orDie,
-          hostWork,
-        );
+        const what = `its saved state "${state.name}"`;
+        return readSaved(jsonOf(state.schema), this.model[state.name], what).pipe(hostWork);
       }),
     );
   }
