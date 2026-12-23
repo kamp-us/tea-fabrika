@@ -75,11 +75,11 @@ jobs:
   # The plan (ticket 3552): which test tasks this change reaches, and how to split them. Turbo's own dry run lists every
   # task and what it depends on, so no list of packages lives here: a new package lands in a job the day it appears. The
   # split (split.ts) weighs each task that misses the cache 1 and a hit nothing, heaviest unit first, and refuses a dry
-  # run it cannot read, so no test job runs on nothing. A pull request also plans @kalfa/os's integration tests when it
-  # reaches that package (INTEGRATION below). The `fast-times` label
-  # lists every task, to measure the whole repo. TURBO_API, TURBO_TEAM and TURBO_TOKEN are Turborepo's own variables; a
-  # wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
-  # commit: a pull request's base, a merge queue group's base, or what main held before a push.
+  # run it cannot read, so no test job runs on nothing. A pull request and the merge queue also plan integration tests
+  # their change reaches (INTEGRATION below). The `fast-times` label lists every task, to measure the whole repo.
+  # TURBO_API, TURBO_TEAM and TURBO_TOKEN are Turborepo's own variables; a wrong or missing token gets 401, and turbo
+  # then runs every task with no hit. TURBO_SCM_BASE is the event's base commit: a pull request's base, a merge queue
+  # group's base, or what main held before a push.
   plan:
     needs: [freeze]
     runs-on: ubuntu-latest
@@ -105,26 +105,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # `--most 8`: the most test jobs one run starts (ticket 3552); its estimate put 8 and 10 jobs within 15 s of each
       # other, so 8 spends fewer runners. `--per-job 4`: the uncached tasks one job aims for, which sets how many jobs
-      # a run starts. Each task once weighed a 60 s guess against an aim of 240 s, so 4 keeps the same jobs.
+      # a run starts. Each task once weighed a 60 s guess against an aim of 240 s, so 4 keeps the same jobs. The merge
+      # queue aims for 1, so its two integration tasks run side by side, unless more than 8 tasks miss the cache.
       - id: split
         name: split the tests
         env:
           FORCED: ${{ contains(github.event.pull_request.labels.*.name, 'fast-times') }}
-          # One package's integration tests before merge, since main broke twice there unseen (ticket 4115). `--affected`
-          # drops the task when a change does not reach the package. Pull requests alone, as approved there. The merge
-          # queue does not run it: turbo keeps no result of an integration task, so each group would wait about 2 more
-          # minutes for a fresh run, where a plain test replays the pull request's. A break only two changes together make
-          # shows after merge, in main's full run (scheduled.yaml). A push to main starts that run, so it plans the
-          # plain tests alone too.
-          INTEGRATION: ${{ github.event_name == 'pull_request' && '@kalfa/os#test:integration' || '' }}
+          # Integration tests before merge, since main broke there unseen. `--affected` drops a task when the change does
+          # not reach its package. A pull request runs one package's (ticket 4115). The merge queue adds the app's: it
+          # builds each entry on the ones before it, so it alone sees a break that only two changes together make
+          # (ticket 4359). Turbo keeps no result of these tasks, so each group runs them fresh. A push to main starts
+          # the full run (scheduled.yaml), so it plans the plain tests alone.
+          INTEGRATION: ${{ github.event_name == 'pull_request' && '@kalfa/os#test:integration' || github.event_name == 'merge_group' && '@kalfa/os#test:integration @kampus/fabrikalfa#test:integration' || '' }}
+          PER_JOB: ${{ github.event_name == 'merge_group' && 1 || 4 }}
         run: |-
-          # shellcheck disable=SC2086 # INTEGRATION is one task id or nothing, so an empty one must add no argument.
+          # shellcheck disable=SC2086 # INTEGRATION is task ids or nothing, split into words on purpose.
           if [ "$FORCED" = true ]; then
             pnpm exec turbo run test $INTEGRATION --dry=json > "$RUNNER_TEMP/dry.json"
-            node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --most 8 --per-job 4 --ignore-cache
+            node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --most 8 --per-job "$PER_JOB" --ignore-cache
           else
             pnpm exec turbo run test $INTEGRATION --affected --dry=json > "$RUNNER_TEMP/dry.json"
-            node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --most 8 --per-job 4
+            node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --most 8 --per-job "$PER_JOB"
           fi
 
   # The planned tests, one matrix entry per test job, each running its own task ids on turbo's remote cache
@@ -242,7 +243,7 @@ jobs:
           pnpm exec turbo run typecheck --force
 
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
-  # zizmor has its own config file, .github/zizmor.yml; actionlint has none. Any finding fails the job.
+  # Each has its own config file, .github/zizmor.yml and .github/actionlint.yaml. Any finding fails the job.
   workflows:
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest

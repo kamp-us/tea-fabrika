@@ -36,6 +36,7 @@ import {
   TicketFailure,
   unavailable,
 } from "./TicketHistory.ts";
+import { ticketSync } from "./TicketSync.ts";
 
 export class TicketAdmission extends Context.Service<
   TicketAdmission,
@@ -188,8 +189,8 @@ const session = Effect.gen(function* () {
       );
 });
 
-/** The streams that only this installation may write. */
-const guarded = ["tracker/", "reservations/", planPrefix, sessionPrefix];
+/** The streams that only this installation may write. The slash ends a prefix, so none covers another. */
+const guarded = ["tracker/", "tracker-sync/", "reservations/", planPrefix, sessionPrefix];
 
 /** One installation owns its admission and the local, synchronous write path together. */
 export function tracker() {
@@ -223,6 +224,7 @@ export function tracker() {
     }
   };
   const { current, release, take } = reservations(append);
+  const sync = ticketSync(append);
   const plans = planRows(append);
   const files = sessionFiles(append);
 
@@ -685,6 +687,7 @@ export function tracker() {
     editCriterion,
     current,
     release,
+    sync,
     files,
   };
 }

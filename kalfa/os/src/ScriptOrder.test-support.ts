@@ -3,6 +3,7 @@ import { Ledger, RemoteLedger, StorageFailed, Unreachable, type Entry } from "@k
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
+  Cause,
   Context,
   Deferred,
   Effect,
@@ -180,20 +181,25 @@ export const message = (_tag: string, head: string, count = 1) => ({ _tag, data:
 /**
  * Look until something is there, and answer it. A look may wait for a signature or a hash. Those take real time, which neither a yield nor the
  * test clock gives, so this waits in real time and never counts looks. `turn` runs between two looks, such as a step of the test clock.
- * It keeps looking, so it does not notice a wake that comes late. W1 in `Watcher.test.ts` holds that.
+ * It keeps looking, so it does not notice a wake that comes late. W1 in `Watcher.test.ts` holds that. `seen` says what was there when it gave up.
  */
 export const comes = <A, E, R, E2 = never, R2 = never>(
   what: string,
   look: Effect.Effect<Option.Option<A>, E, R>,
   turn: Effect.Effect<void, E2, R2> = Effect.void as Effect.Effect<void, E2, R2>,
+  seen: Effect.Effect<string> = Effect.succeed(""),
 ) =>
   Effect.gen(function* () {
     const limit = performance.now() + 40_000;
     for (;;) {
       const found = yield* look;
       if (Option.isSome(found)) return found.value;
-      if (performance.now() > limit)
-        return yield* Effect.die(new Error(`waited 40 seconds for ${what}`));
+      if (performance.now() > limit) {
+        const there = yield* Effect.catchCause(seen, (cause) =>
+          Effect.succeed("\nand what was there cannot be read: " + Cause.pretty(cause)),
+        );
+        return yield* Effect.die(new Error(`waited 40 seconds for ${what}${there}`));
+      }
       yield* turn;
       yield* Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
     }
