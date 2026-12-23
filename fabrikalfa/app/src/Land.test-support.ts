@@ -315,6 +315,14 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
   };
 });
 
+/** What the programs of every step need, with nobody behind it. */
+const silent = [...Object.values<Pick<Part, "from">>(parts), ...beside]
+  .flatMap(({ from }) => from.needs)
+  .reduce<Context.Context<never>>(
+    (all, { service, contract }) =>
+      Context.add(all, service, { contract, call: () => Effect.never }),
+    Context.empty(),
+  );
 /** One project with the real pack, where a person types this script. No host ever answers, so nothing goes on after the start. */
 export const realDesk = Effect.fnUntraced(function* (
   file: string,
@@ -328,18 +336,10 @@ export const realDesk = Effect.fnUntraced(function* (
     file,
     pack,
     [registration],
-    () => Effect.succeed({ programs: new Map(), services: () => Effect.sync(silent) }),
+    () => Effect.succeed({ programs: new Map(), services: () => Effect.succeed(silent) }),
     { room: ROOM, line: "ci" },
     yield* configured,
   );
-  /** What every program under the script needs, with nobody behind it. */
-  const silent = () => {
-    let services = Context.empty() as Context.Context<never>;
-    for (const program of prepared.get(registration)!.versions.keys())
-      for (const { service, contract } of Program.binding(program).declaration?.needs ?? [])
-        services = Context.add(services, service, { contract, call: () => Effect.never });
-    return services;
-  };
   return {
     script: prepared.get(registration)!,
     open,

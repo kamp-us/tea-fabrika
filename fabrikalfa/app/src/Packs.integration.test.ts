@@ -229,7 +229,7 @@ it.effect(
       expect(Object.keys(declaration.inputs)).toEqual(["answer", "fix"]);
       const fields = Object.entries(declaration.events).map(([name, data]) => [
         name,
-        Object.keys((data as Schema.Struct<Schema.Struct.Fields>).fields),
+        Object.keys("fields" in data ? Object(data.fields) : {}),
       ]);
       expect(Object.fromEntries(fields)).toEqual({ done: ["commit"], stopped: [] });
       expect(summary.worstCase).toEqual({ _tag: "known", rounds: 21 });
