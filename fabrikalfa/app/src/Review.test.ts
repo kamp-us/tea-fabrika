@@ -84,21 +84,25 @@ const draws = {
   notes: Schema.Array(Note).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
 };
 
-// Plants: show `why`, the notes or the agent's name in a line; show the whole commit; count the notes one too low; leave `reviewMaxAge` or the
-// metadata out of the request; ask under a new id; answer a check without waiting for its host.
+// Plants: show `why`, the notes, the agent's name or the process it meant in a line; show the whole commit; count the notes one too low; leave
+// `reviewMaxAge`, the metadata, `to` or a part of it out of the request; ask under a new id; answer a check without waiting for its host.
 it.effect.prop(
   "V4 each answer gives its one event and line, nothing shows before it, and a restart or a second answer adds none",
   draws,
   ({ first, second, by, stamp, seconds, notes: drawn }) =>
     Effect.gen(function* () {
-      const args = {
-        by: { name: secret + by },
-        reviewMaxAge: Duration.seconds(seconds),
+      const name = secret + by;
+      // The host finds the reviewer by `to`, the process that `@name` meant when it was typed. A name typed before there was a lookup has none.
+      const to = {
+        name: name + "/process",
+        id: name + "/id",
+        computer: name + "/computer",
+        room: name + "/room",
       };
       const metadata = { job: secret, stamp };
       const asked: Asking[] = [];
       /** One life of the process, on the journal of the lives before it. */
-      const run = (...messages: readonly (readonly [string, Message])[]) =>
+      const life = (args: Asking["args"], ...messages: readonly (readonly [string, Message])[]) =>
         Stream.fromIterable(messages).pipe(
           Stream.rechunk(1),
           Stream.map(([id, message]) =>
@@ -143,10 +147,16 @@ it.effect.prop(
             ] as const,
         ),
       ];
-      for (const [i, [answer, event, line]] of answers(first).entries())
+      const cases = [{ name }, { name, to }].flatMap((by) =>
+        answers(first).map((each, i) => [by, i, each] as const),
+      );
+      for (const [by, i, [answer, event, line]] of cases)
         yield* Effect.gen(function* () {
           asked.length = 0;
-          const label = JSON.stringify(answer);
+          const args = { by, reviewMaxAge: Duration.seconds(seconds) };
+          const run = (...messages: readonly (readonly [string, Message])[]) =>
+            life(args, ...messages);
+          const label = JSON.stringify([Object.keys(by), answer]);
           yield* run(["a", check(first)], ["b", check(second)]);
           // The host has nothing to say yet, so nobody hears anything.
           expect(yield* published).toEqual([]);
@@ -154,7 +164,10 @@ it.effect.prop(
             { id: "a", metadata, args, commit: first },
             { id: "b", metadata, args, commit: second },
           ];
-          expect(asked.map(({ token: _token, ...rest }) => rest)).toEqual(requests);
+          expect(
+            asked.map(({ token: _token, ...rest }) => rest),
+            label,
+          ).toEqual(requests);
           const [a, b] = asked.splice(0);
           expect(a!.token).not.toEqual(b!.token);
           // The next life asks the same two questions again, and its host can tell that they are the same.
