@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { EntryId, type Ledger } from "@kalfa/ledger";
-import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Schema } from "effect";
 
@@ -15,7 +14,7 @@ import * as config from "./fixtures/config.fab.ts";
 import { configOf } from "./fixtures/config.ts";
 import { fileOf, seed } from "./node.test-support.ts";
 import { Computer, openWith } from "./node.ts";
-import { native, version } from "./Pack.test-support.ts";
+import { limits, native, version } from "./Pack.test-support.ts";
 import { prepare, withoutActions } from "./Project.ts";
 import type { ProjectPlace } from "./ProjectSetup.ts";
 import { read } from "./Send.test-support.ts";
@@ -69,7 +68,7 @@ const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0], ow
         }),
       }),
     },
-    { restart: ProcessLedger.restartAfter([10]) },
+    limits(),
   );
   // A project is opened once before it has members, which gives it its root.
   yield* openWith({ file, computer, programs: [], senders: [f.host] }, () =>
