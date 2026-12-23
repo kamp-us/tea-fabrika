@@ -5,6 +5,7 @@ import fc from "fast-check";
 import { afterAll, beforeAll, describe, vi } from "vitest";
 
 import { runsFor } from "./Depth.ts";
+import { SEED } from "./Seed.ts";
 
 // A law's first failure is on stderr before either property engine looks for a smaller case, and nothing else about the
 // law changes. Every law here goes through the real setup file. The `effect` root's `checkEffect` is the real one: only
@@ -34,6 +35,16 @@ const hearing = Effect.fnUntraced(function* <A, E, R>(check: Effect.Effect<A, E,
 
   return { result, written: heard.join("") };
 });
+
+const SETTINGS = { check: { seed: SEED }, sample: { seed: SEED } };
+
+/** Runs `check` with none of Effect's global settings, then puts back the ones the setup file makes. */
+const withoutSettings = <A, E, R>(check: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => Arbitrary.configureGlobal({})),
+    () => check,
+    () => Effect.sync(() => Arbitrary.configureGlobal(SETTINGS)),
+  );
 
 /** What `pattern` finds in the text, or undefined with none or more than one. */
 const only = (written: string, pattern: RegExp): string | undefined => {
@@ -143,8 +154,10 @@ it.effect.prop(
     maxShrinks: Schema.UndefinedOr(upTo(40).check(Schema.isGreaterThan(0))),
     leaveOut: Schema.Literals(["none", "odd", "thirds"]),
     answers: Schema.Literals(["false", "error"]),
+    // A test may clear the global settings the setup file made, the one seed with them.
+    cleared: Schema.Boolean,
   },
-  ({ limit, leaveOut, answers, ...options }) =>
+  ({ limit, leaveOut, answers, cleared, ...options }) =>
     Effect.gen(function* () {
       const divisor = { none: 1, odd: 2, thirds: 3 }[leaveOut];
       const input = Arbitrary.filter(Arbitrary.schema(upTo(1_000)), (n) => n % divisor === 0);
@@ -162,14 +175,16 @@ it.effect.prop(
       };
 
       const real = law();
-      const expected = yield* Arbitrary.checkEffect(input, real.property, options);
+      const expected = yield* Arbitrary.checkEffect(input, real.property, {
+        ...options,
+        seed: options.seed ?? SEED,
+      });
       const ours = law();
-      const { result, written } = yield* hearing(
-        Swapped.checkEffect(input, ours.property, options),
-      );
+      const check = Swapped.checkEffect(input, ours.property, options);
+      const { result, written } = yield* hearing(cleared ? withoutSettings(check) : check);
 
       expect(result).toEqual(expected);
-      if (options.concurrency === 1) expect(ours.seen).toEqual(real.seen);
+      expect(ours.seen).toEqual(real.seen);
 
       if (expected._tag !== "Falsified") {
         expect(written).toBe("");
