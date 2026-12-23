@@ -21,6 +21,7 @@ import {
 import { Effect, Layer, Logger, Schema } from "effect";
 
 import { lines, noteLine } from "./BuildLines.ts";
+import * as ContainerSettings from "./ContainerSettings.ts";
 import { buildOptions, buildsOf, checkGit, hasBuildHost, holdBuilds } from "./LocalHosts.ts";
 
 const refuse = (reason: string) => () => new ProjectRefused({ reason });
@@ -35,6 +36,7 @@ const containers = SettingGroup.make(
   Builds.processes,
   Builds.tmp,
   Builds.stopWait,
+  ContainerSettings.data,
 );
 /** What a part of the host logs is a line like the others. An error in a log is for no person. */
 const sayingLogs = (line: Line) =>
@@ -44,6 +46,17 @@ const sayingLogs = (line: Line) =>
       if (typeof say === "string" && !more.length) Effect.runSync(line("waiting", { say }));
     }),
   ]);
+/** What the build host gives to its containers, from the settings of the project in this folder and the person's own. */
+export const containerOptions = (settings: string) =>
+  containers.pipe(
+    Effect.provide(SettingGroup.layer(containers, { version: "0.0.0", repo: settings })),
+    Effect.mapError(settingsRefused),
+    Effect.map(({ stopWait, data, ...container }) => ({
+      ...container,
+      ...(data === "" ? {} : { data }),
+      stopWait: Schema.decodeSync(Schema.DurationFromString)(stopWait),
+    })),
+  );
 const placeOf = ({ settings, git }: ApprovedPlace) => ({
   settings,
   git,
@@ -82,15 +95,11 @@ export const buildProcess: ProjectProcess = {
           SettingsError: (error) => Effect.fail(settingsRefused(error)),
         }),
       );
-      const { stopWait, ...container } = yield* containers.pipe(
-        Effect.provide(SettingGroup.layer(containers, { version: "0.0.0", repo: place.settings })),
-        Effect.mapError(settingsRefused),
-      );
+      const container = yield* containerOptions(place.settings);
       yield* gitOf(place, Worktree.PATH);
       const runner = yield* Layer.build(
         Builds.containerRunner({
           ...container,
-          stopWait: Schema.decodeSync(Schema.DurationFromString)(stopWait),
           builds: place.builds,
           gitDirectory: place.git,
         }),
