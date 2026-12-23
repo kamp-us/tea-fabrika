@@ -334,7 +334,11 @@ export const queue = (held: Held) => {
     }).pipe(Effect.mapError(mayHave));
   });
 
-  /** Saves a change request as merged and its entry with it: the target branch holds the commit. */
+  /**
+   * Saves a change request as merged and its entry with it: the target branch holds the commit. One that was taken out meanwhile stays out,
+   * and nothing merged: that is only so when somebody forced the target branch off the commit since. A withdrawal that was only noted came
+   * too late.
+   */
   const finish = Effect.fnUntraced(function* (
     row: Row,
     { entry, terms }: WaitingRow,
@@ -343,14 +347,22 @@ export const queue = (held: Held) => {
   ) {
     const { _tag, ...fields } = row;
 
-    yield* held.store
+    const isSaved = yield* held.store
       .atomically((rows) => {
+        if (Option.exists(rows.entry(entry.request), (saved) => saved._tag === "Withdrawn")) {
+          return false;
+        }
+
         rows.putChange({ ...fields, _tag: "Merged", mergedAs: as });
         rows.putEntry({ _tag: "Merged", entry, terms, as });
+
+        return true;
       })
       .pipe(Effect.mapError(mayHave));
 
-    return Option.some(new ChangeRequest.Merged({ ...fields, newest, mergedAs: as }));
+    return isSaved
+      ? Option.some(new ChangeRequest.Merged({ ...fields, newest, mergedAs: as }))
+      : Option.none();
   });
 
   /** Merges one waiting entry, or nothing when it may not merge now or another merge got there first. */
