@@ -38,7 +38,7 @@ import {
 import { continuity } from "./Continuity.ts";
 import { registration, stepName } from "./Pause.ts";
 import { Input } from "./programs/Flow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf, scriptStart } from "./Script.ts";
 import { Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
 import { keyOf, standingOf } from "./Send.ts";
@@ -178,6 +178,9 @@ export function endOf(
     return;
   const program = executable(original);
   const declaration = program && Program.binding(program).declaration;
+  const job = jobOf(tx, { executable, contractOf }, original);
+  // Its lines belong to its own job. Without them nobody can say what it does with a word.
+  const unread = !job && !!program && !!contractOf(program);
   return {
     to: { ...flow, name, id },
     start: original,
@@ -187,7 +190,8 @@ export function endOf(
       !!life.closing ||
       !!life.stopping ||
       (!!life.started && life.fate._tag === "gone"),
-    ...(program && declaration && original.version
+    ...(job ? { job } : {}),
+    ...(program && declaration && original.version && !unread
       ? { found: { program, declaration, version: original.version } }
       : {}),
   };
@@ -205,7 +209,6 @@ export const endsOf = (edge: Edge) => [
 
 type Counts = { path: readonly number[]; line: number; remaining: number }[];
 type Ends = ReadonlyMap<Id, End>;
-const contractOf: Reading["contractOf"] = (program) => scriptStart(program)?.contract;
 const idsOf = (edges: readonly Edge[]) => [
   ...new Set(edges.flatMap((edge) => endsOf(edge).map(({ id }) => id))),
 ];
@@ -220,12 +223,11 @@ export function inspect(
   const ids = idsOf(edges);
   const alias = ({ id }: { readonly id: Id }) => "p" + ids.indexOf(id);
   const actors = ids.flatMap((id) => {
-    const { found, start } = ends.get(id) ?? {};
+    const { found, start, job } = ends.get(id) ?? {};
     if (!found || !start) return [];
-    const { program, declaration, version } = found;
-    const paths = scriptStart(program)?.contract.paths;
+    const { declaration, version } = found;
     const choice = { declaration, version, registration: start.program, room: start.room! };
-    return [[alias({ id }), { ...choice, ...(paths ? { paths } : {}) }] as const];
+    return [[alias({ id }), { ...choice, ...(job ? { paths: job.paths } : {}) }] as const];
   });
   const source = [
     ...ids.map((id) => "use @" + alias({ id })),
@@ -247,11 +249,7 @@ export function inspect(
   );
 }
 /** The scripts among these steps, with the processes each one was given. */
-const jobsAt = (ids: Iterable<Id>, ends: Ends) =>
-  [...ids].flatMap((id) => {
-    const { found, start } = ends.get(id) ?? {};
-    return (found && start && jobOf({ executable: () => found.program, contractOf }, start)) ?? [];
-  });
+const jobsAt = (ids: Iterable<Id>, ends: Ends) => [...ids].flatMap((id) => ends.get(id)?.job ?? []);
 
 type Seen<A> = Effect.Effect<Option.Option<A>>;
 /** The newest state a script or a room's flow saved, and the turn that saved it. */

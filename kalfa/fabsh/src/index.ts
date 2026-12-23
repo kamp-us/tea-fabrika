@@ -13,7 +13,7 @@ export {
   importPath,
   type ScriptFile,
 } from "./Script.ts";
-export { checkPaths } from "./internal/paths.ts";
+export { checkPaths, linedRoles, linesWith, rolesNeeded } from "./internal/paths.ts";
 export {
   actorOf,
   cannotAnswer,

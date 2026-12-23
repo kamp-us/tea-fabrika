@@ -1,11 +1,11 @@
-import { checkPaths, type Fault } from "@kalfa/fabsh";
+import { checkPaths, type Fault, linedRoles, linesWith, rolesNeeded } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Context, Effect, Equal, Option, Result, Schema } from "effect";
 
-import { type Borrowed, BorrowedList, versionOf } from "./Bindings.ts";
+import { type Borrowed, BorrowedList, launched, lend, versionOf } from "./Bindings.ts";
 import { flowOf, roomName } from "./Pause.ts";
 import type { Inspected, Occurrence, Saved } from "./ScriptDecision.ts";
 import { rows } from "./TreeLedger.ts";
@@ -42,12 +42,11 @@ interface RoomLines {
   readonly connections: (near: ReadonlySet<number>) => readonly Connection[];
 }
 /** What the host knows of a saved process. */
-export interface Reading {
+export interface Reading extends Programs {
   /** The program of a start, and what that program is given: whoever reads what it says runs its code. */
-  readonly executable: ((start: ProcessLedger.Starting) => Program.Any | undefined) & {
+  readonly executable: Programs["executable"] & {
     readonly given: (program: object) => Context.Context<never>;
   };
-  readonly contractOf: (program: Program.Any) => Inspected | undefined;
   /** Whether a process can still act under its registration. */
   readonly standingOf: (
     registration: Pick<Registered, "holder" | "life">,
@@ -67,13 +66,8 @@ interface End {
   readonly standing: "live" | "down" | "gone" | "lost";
 }
 
-const touches = (route: Route, slot: number) =>
-  route.source === slot || route.send?.slot === slot || route.limit?.refill?.source === slot;
 /** The roles that a line of this very script names. */
-export const rolesIn = ({ slots, roles, routes }: Paths) =>
-  roles.flatMap((role, i) =>
-    routes.some((route) => touches(route, slots.length + i)) ? [role.alias.text] : [],
-  );
+export const rolesIn = (paths: Paths) => linedRoles(paths).map(({ text }) => text);
 /** Whether this script, or one it calls, has a line on a process its caller gave it. */
 export const borrows = (paths: Paths, seen = new Set<Paths>()): boolean => {
   // Two starts of one script share its lines.
@@ -109,6 +103,89 @@ const given = (tx: Transaction, roles: readonly string[], borrowed: readonly Bor
       to: { name: entry.name, id: start.id, room: start.room, computer: start.place },
     };
   });
+
+/** What finds the program of a saved start, and the checked file behind a script's. */
+interface Programs {
+  readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
+  readonly contractOf: (program: Program.Any) => Inspected | undefined;
+}
+/** The program behind one role, at the version the launch chose. A script comes with the lines of its own job. None when this host lacks it. */
+const programOf = (tx: Transaction, host: Programs, entry: Borrowed) => {
+  const { name, id } = entry._tag === "process" ? entry.to : { name: entry.name };
+  const found = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
+  const start = entry._tag === "process" ? found.original : found.starts.at(-1)?.start;
+  const choice = entry._tag === "process" ? launched(found, entry) : { ...start, ...entry };
+  if (!start || !choice) return undefined;
+  const { version, program: registration = start.program } = choice;
+  const saved = { ...start, program: registration, ...(version !== undefined && { version }) };
+  const program = host.executable(saved);
+  const declaration = program && Program.binding(program).declaration;
+  if (!declaration) return undefined;
+  const job = host.contractOf(program) && jobOf(tx, host, saved);
+  if (host.contractOf(program) && !job) return undefined;
+  return { registration, version: version ?? "", declaration, ...(job && { paths: job.paths }) };
+};
+const numbers = new WeakMap<object, number>();
+let last = 0;
+const numberOf = (known: object) => {
+  const number = numbers.get(known) ?? ++last;
+  numbers.set(known, number);
+  return number;
+};
+const answers = new WeakMap<Paths, Map<string, Result.Result<Inspected, Fault>>>();
+/**
+ * A script's lines as one job of it runs them, read with the programs of the very processes that job saved, or why a line does not fit one of them.
+ * Everybody who reads a job's lines asks here. None when this host has no such program now: another version's never stands in for it.
+ */
+export const scriptLines = (
+  tx: Transaction,
+  host: Programs,
+  contract: Inspected,
+  borrowed: readonly Borrowed[],
+): Result.Result<Inspected, Fault> | undefined => {
+  if (!borrows(contract.paths)) return Result.succeed(contract);
+  const programs = new Map<string, NonNullable<ReturnType<typeof programOf>>>();
+  for (const role of rolesNeeded(contract.paths).keys()) {
+    const entry = borrowed.find((b) => b.role === role);
+    const found = entry && programOf(tx, host, entry);
+    if (entry && !found) return undefined;
+    if (found) programs.set(role, found);
+  }
+  // A turn asks each time, and one answer holds for every job with the same programs.
+  const key = JSON.stringify(
+    Array.from(programs, ([role, { declaration, paths }]) => [
+      role,
+      numberOf(declaration),
+      paths ? numberOf(paths) : 0,
+    ]),
+  );
+  const known = answers.get(contract.paths) ?? new Map<string, Result.Result<Inspected, Fault>>();
+  answers.set(contract.paths, known);
+  const lines =
+    known.get(key) ??
+    Result.map(linesWith(contract.paths, programs), (paths) => {
+      const { routes, questions } = paths;
+      return { ...contract, routes: [...routes], questions: [...questions], paths };
+    });
+  known.set(key, lines);
+  return lines;
+};
+/** Why a start with these processes cannot run its lines, before anybody looks at what runs beside it. */
+export const wrongLines = (
+  tx: Transaction,
+  host: Programs,
+  contract: Inspected,
+  borrowed: readonly Borrowed[],
+): Fault | undefined => {
+  if (!borrows(contract.paths)) return undefined;
+  const lines = scriptLines(tx, host, contract, borrowed);
+  const checked =
+    lines &&
+    Result.flatMap(lines, ({ paths }) =>
+      checkPaths(paths, { bindings: bindingsOf(borrowed), alone: true }),
+    );
+  return checked && Result.isFailure(checked) ? checked.failure : undefined;
+};
 
 /** The borrowed processes this script has lines on, as they are now. Saved ones stay the ones they were. */
 export const endsOf = (
@@ -245,26 +322,19 @@ const bindingsOf = (borrowed: readonly Borrowed[]) =>
 interface Job extends Connection {
   readonly start: ProcessLedger.Starting;
 }
-/** A running script as a check reads it, or none when the process is no script this host has. */
+/** A running script as a check reads it, or none when the process is no script this host has, or its lines cannot be read here. */
 export const jobOf = (
-  {
-    executable,
-    contractOf,
-  }: Pick<Reading, "contractOf"> & {
-    readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
-  },
+  tx: Transaction,
+  host: Programs,
   start: ProcessLedger.Starting,
 ): Job | undefined => {
-  const program = executable(start);
-  const contract = program && contractOf(program);
+  const program = host.executable(start);
+  const contract = program && host.contractOf(program);
   const launch = Option.getOrUndefined(Lent(start.args));
-  if (!contract || !launch) return undefined;
-  return {
-    start,
-    process: start.id,
-    paths: contract.paths,
-    bindings: bindingsOf(launch.borrowed),
-  };
+  const lines = contract && launch && scriptLines(tx, host, contract, launch.borrowed);
+  if (!launch || !lines || Result.isFailure(lines)) return undefined;
+  const { paths } = lines.success;
+  return { start, process: start.id, paths, bindings: bindingsOf(launch.borrowed) };
 };
 /**
  * What runs beside a line: the scripts that share a process with these, and the lines typed in a room between them, however far. Both kinds
@@ -290,7 +360,7 @@ export const beside = (tx: Transaction, host: Reading, ends: Iterable<To>, witho
       const { original } = found;
       const runs = original && host.standingOf(found, job.id) !== "gone";
       // A host that lacks a job's program cannot run its lines either.
-      const one = runs ? jobOf(host, found.effective(original)) : undefined;
+      const one = runs ? jobOf(tx, host, found.effective(original)) : undefined;
       jobs.set(job.id, one);
       if (one) reach([job, ...given]);
     }
@@ -322,21 +392,6 @@ export const typedIn = (
     return left.length ? room.connections(new Set(left)) : [];
   });
 
-/** The program behind each role as it runs now. A start file may have chosen another one than the script was checked with. */
-const programsOf = (tx: Transaction, host: Reading, borrowed: readonly Borrowed[]) =>
-  new Map(
-    borrowed.flatMap((b) => {
-      if (b._tag !== "process") return [];
-      const found = registered(tx, b.to);
-      const start = found.effective(found.original!);
-      const program = host.executable(start);
-      const declaration = program && Program.binding(program).declaration;
-      if (!declaration) return [];
-      const paths = host.contractOf(program)?.paths;
-      const { program: registration, version = "" } = start;
-      return [[b.role, { registration, version, declaration, ...(paths && { paths }) }] as const];
-    }),
-  );
 /**
  * Save where a script listens and to whom, before its first step starts, or find it saved. The first of two scripts that would make a loop
  * together is saved, and the second one sees it here and is refused.
@@ -358,8 +413,7 @@ export const listen = (
     const near = beside(tx, host, [job, ...lent], start.id);
     const existing = [...near.jobs, ...typedIn(near)];
     const bindings = bindingsOf(borrowed);
-    const programs = programsOf(tx, host, borrowed);
-    const checked = checkPaths(paths, { process: start.id, bindings, programs, existing });
+    const checked = checkPaths(paths, { process: start.id, bindings, existing });
     if (Result.isFailure(checked)) return Result.fail(checked.failure);
   }
   const first = root ? registered(tx, root).original! : start;
@@ -374,19 +428,25 @@ export const listen = (
 };
 
 /**
- * Why a script that is not started yet would make a loop with the lines that run. When the loop needs another job, it names one a person can
+ * Why a script that is not started yet cannot run its lines: one does not fit its process, or they would make a loop, alone or with the
+ * lines that run. When the loop needs another job, it names one a person can
  * stop, if they may read its room: `where` answers that job's name and room, or none. Otherwise it says only that there is one.
  */
 export const loopBeside = (
   tx: Transaction,
   host: Reading,
-  { paths }: Pick<Inspected, "paths">,
+  contract: Inspected,
   given: readonly (To & { readonly role: string })[],
   where: (job: ProcessLedger.Starting) => string | undefined,
 ): Fault | undefined => {
-  if (!borrows(paths)) return undefined;
+  if (!borrows(contract.paths)) return undefined;
+  const lent = given.map(({ role, ...to }) => lend(tx, role, to));
+  const lines = scriptLines(tx, host, contract, lent);
+  // The job waits for a program that this host lacks.
+  if (!lines) return undefined;
+  if (Result.isFailure(lines)) return lines.failure;
+  const { paths } = lines.success;
   const near = beside(tx, host, given);
-  if (!near.jobs.length && !typedIn(near).length) return undefined;
   const bindings = new Map(given.map(({ role, id }) => [role, id]));
   /** The check as if only these jobs ran. A typed line to a job ends with it. */
   const check = (jobs: readonly Job[]) => {

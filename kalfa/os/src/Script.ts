@@ -90,6 +90,8 @@ const launches = new WeakMap<
   }
 >();
 export const scriptStart = (program: object) => launches.get(program);
+/** The checked file behind a script's program. */
+export const contractOf = (program: object) => scriptStart(program)?.contract;
 
 const ownedOf = (children: readonly Child[]) =>
   children.flatMap(({ registration, version, choice }, index): (typeof Owned.Type)[] => {

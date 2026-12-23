@@ -498,7 +498,7 @@ function details(
         pending++;
     }
     for (const count of value.counts) {
-      const routes = script.contract.routes.filter((route) => route.line === count.line);
+      const routes = (source.lines?.routes ?? []).filter((route) => route.line === count.line);
       if (
         routes.length &&
         routes.every(

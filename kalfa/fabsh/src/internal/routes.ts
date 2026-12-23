@@ -21,6 +21,13 @@ export interface Slot {
 type Fields = ReadonlyMap<string, Field>;
 const isEdge = Line.isAnyOf(["edge"]);
 const isInputs = Line.isAnyOf(["inputs"]);
+/** Every actor a line names, in the order of the line. */
+export const actorsOf = (node: Line) =>
+  isEdge(node)
+    ? [node.from, node.to, node.cap?.refill, node.cap?.otherwise].flatMap((end) =>
+        end && "actor" in end ? [end.actor.text] : [],
+      )
+    : [];
 // Building a schema takes about as long as reading this many lines.
 const BUILT = 20;
 export type Send = {

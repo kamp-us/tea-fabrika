@@ -6,6 +6,7 @@ import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphor
 import { SecureRandom } from "effect/crypto";
 
 import { cannotFill, lend } from "./Bindings.ts";
+import { wrongLines } from "./BorrowedLines.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
@@ -14,6 +15,7 @@ import { gives, memberOf, misfit, optionalOf } from "./NeedParts.ts";
 import { type Provider, serving, suppliedIn } from "./Needs.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
 import { runsWith } from "./RunsWith.ts";
+import { contractOf } from "./Script.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
@@ -504,6 +506,13 @@ function choose(
     const reason = unfit(host, choice);
     if (reason) return refused(name, reason);
     if (!allowed(tx, host, choice)) return barred(tx, host, saved, reviewed, choice);
+    // The right comes first here too: why a line does not fit names what its process says and takes.
+    if (plan) {
+      const executable = (one: ProcessLedger.Starting) => entryOf(host, one)?.program;
+      const contract = contractOf(plan.program)!;
+      const wrong = wrongLines(tx, { executable, contractOf }, contract, borrowed);
+      if (wrong) return refused(name, wrong.explanation);
+    }
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
     return { dispatch: choice };
   };
