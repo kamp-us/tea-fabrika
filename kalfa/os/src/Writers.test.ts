@@ -237,3 +237,36 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "S-W property: only a runner says where a script began to listen to a process it borrowed, also the project's own",
+  { ...draws, down: Arbitrary.schema(Schema.Boolean) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { project, ledger } = yield* projectFixture({
+        id: draw.id,
+        word: draw.room,
+        order: draw.down,
+      });
+      const raw = Context.get(yield* joined([watch], ledger), Ledger);
+      const runner = yield* projectWriter(raw, project, { build: draw.id });
+      const stream = "os/borrowed-lines";
+      const id = EntryId.make("e" + draw.id);
+      const entry = { type: "listening", body: { since: draw.id } };
+      yield* runner.append(stream, id, entry);
+      const [saved] = yield* rows(raw, stream);
+      expect(saved).toMatchObject(entry);
+      const { metadata } = saved!;
+      const { writer: _, ...unsigned } = metadata;
+      const { installed } = yield* fixture(draw);
+      const identity = { _tag: "stamped", senders: [installed.caller] };
+      const may = (own: typeof metadata) =>
+        Result.isSuccess(writer({ stream, id, ...entry, metadata: own }, draw.down));
+      expect(may(metadata)).toBe(true);
+      expect(may({ identity, writer: { _tag: "runner" } })).toBe(true);
+      expect(may({ identity, writer: { _tag: "client" } })).toBe(false);
+      expect(may({ identity })).toBe(false);
+      expect(may(unsigned)).toBe(false);
+    }).pipe(Effect.scoped),
+  depth,
+);

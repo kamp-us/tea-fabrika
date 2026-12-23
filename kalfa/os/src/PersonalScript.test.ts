@@ -12,6 +12,7 @@ import { Script, Tree } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import { history, inputs } from "./Posts.test-support.ts";
+import { scriptStart } from "./Script.ts";
 import { id } from "./Send.test-support.ts";
 import { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -642,6 +643,66 @@ it.effect.prop(
         }
       }
       expect(sent).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// P1. Plant: refuse a script with a line on a process it borrows, as the check of a started script did before it could deliver one.
+it.effect.prop(
+  "P1 property: a personal script with a line on a process it borrows starts as an installed one does, with the line in it or in a script it calls, and so does one that only names the process",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, save, run, open, prompt, starts } = yield* personalHost(draw);
+      const from = "/packs/flow";
+      const line =
+        "use @provider\n@provider: pushed -> @provider.apply { notes: commit } max 1 then -> done";
+      const pass = `from ${from} use archive\nuse @provider\narchive as left`;
+      const provider = step("provider", notes, ["pushed"]);
+      const pack = yield* assemble("flow", [
+        native("archive", step("archive", notes)),
+        script("lined", line),
+        script(
+          "caller",
+          "from . use lined\nuse @provider\nlined with { provider: @provider } as it\n@it: done -> done",
+        ),
+      ]).pipe(Effect.provide(Digest.layerWebCrypto));
+      for (const change of pack.changes) yield* f.change(change);
+      const actor = { ...f.binding, declaration: provider.declaration };
+      const named = new Map([["provider", { ...actor, room: actor.to.room }]]);
+      const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
+      for (const name of ["lined", "caller"]) {
+        const plan = yield* Script.prepare(pack, from, name, named).pipe(
+          Effect.provideService(Tree, f.tree),
+        );
+        // The installed one, by the check its own start asks.
+        expect(
+          Result.isSuccess(
+            scriptStart(plan.program)!.check({}, [{ role: "provider", ...actor.to }]),
+          ),
+        ).toBe(true);
+        plans.set(name, plan);
+      }
+      const shell: Fabsh = {
+        ...f.options,
+        top: (name) => (name === "provider" ? actor : f.options.top?.(name)),
+        packs: new Map([...f.options.packs!, ["flow", pack]]),
+        script: ({ name }) => Effect.succeed(plans.get(name)!),
+      };
+      const session = yield* open({ shell });
+      const p = yield* prompt(session, shell);
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      yield* save(create(bin("inner"), line));
+      let file = yield* save(create(bin(f.name), pass));
+      const calls = (name: string, where = from) =>
+        `from ${where} use ${name}\nuse @provider\n${name} as it\n@it: done -> done`;
+      for (const text of [pass, line, calls("inner", "~/bin"), calls("lined"), calls("caller")]) {
+        file = yield* save(edit(file, text + "\n// " + draw.word));
+        expect(yield* run(session.files.diagnostics(file)), text).toMatchObject({ _tag: "clean" });
+        const before = starts.length;
+        status(yield* p.line(f.name), "local");
+        expect(starts, text).toHaveLength(before + 1);
+      }
     }).pipe(Effect.scoped),
   depth,
 );

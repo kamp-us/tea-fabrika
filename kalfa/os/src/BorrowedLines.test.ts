@@ -1,0 +1,387 @@
+import { expect, it } from "@effect/vitest";
+import { Arbitrary, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  answerTo,
+  delivered,
+  type Ends,
+  minutes,
+  owed,
+  type Point,
+  round,
+  sync,
+  type World,
+  world,
+} from "./BorrowedLines.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const times = { ...depth, timeout: 240_000 };
+const some = (max: number) =>
+  Arbitrary.schema(
+    Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8 }))).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(max),
+    ),
+  );
+/** Each line delivered what its source said after the start line, once and in order. */
+const whole = Effect.fnUntraced(function* (f: World, ends: Ends, since: number) {
+  const expected = yield* owed(f, ends, since);
+  expect(yield* delivered(f, ends.job, ends)).toEqual(expected);
+  return expected;
+});
+const board = (f: World) => f.serve("board", "provider");
+const start = "sync_tickets with { provider: @board } as tracker";
+
+// B1. Plants: read the script's own steps only; or send to its own steps only.
+it.effect.prop(
+  "B1 property: the four decided lines each deliver every word once, in the order the project saved them, and nothing else",
+  { ...draws, updates: some(6), direct: some(3) },
+  ({ updates, direct, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* board(f));
+      const since = yield* f.typed;
+      for (const [i, update] of updates.entries()) {
+        yield* f.tell(ends.updates, "look", 10 * i + update);
+        if (i % 2) yield* round;
+      }
+      // The provider speaks on its own too, for two people at once.
+      yield* Effect.all(
+        direct.map((n, i) => f.tell(ends.provider, "synced", 100 + n, i % 2 ? f.owner : f.guest)),
+        { concurrency: "unbounded" },
+      );
+      yield* f.still;
+      const expected = yield* whole(f, ends, since);
+      expect(expected.provider).toHaveLength(updates.length);
+      expect(Object.values(expected).flat()).toHaveLength(2 * updates.length + direct.length);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B2. Plants: listen from the head of the ledger at the first turn on; or from the very beginning.
+it.effect.prop(
+  "B2 property: a script hears what the provider said after the person's line, however long the room and the script took to start, and nothing older",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const provider = yield* board(f);
+      // The room's program is there from its first job on.
+      yield* f.tracker(provider, "first");
+      const room = yield* f.room;
+      const points: readonly Point[] = [
+        // The line is in the room's inbox, and the room has not read it.
+        { at: "step", side: "before", of: room },
+        // The script is started, and nobody told it so.
+        { at: "send", side: "before", of: room },
+        // Its first turn has saved where it listens, and started no step.
+        { at: "record", side: "after", of: "" },
+      ];
+      for (const [i, point] of points.entries()) {
+        yield* f.tell(provider.to, "synced", 10 * i + 1);
+        yield* f.still;
+        const words = (yield* f.said(provider.to)).length;
+        const there = yield* f.stopAt(point);
+        const reply = yield* f.type(start.replace("tracker", "job" + i), { board: provider });
+        expect(reply._tag).toBe("accepted");
+        const since = yield* f.typed;
+        yield* there;
+        yield* f.tell(provider.to, "synced", 10 * i + 2);
+        yield* f.spoke(provider.to, words + 1);
+        yield* f.revive;
+        const ends = yield* f.endsOf(yield* f.last, provider.to);
+        yield* f.tell(provider.to, "synced", 10 * i + 3);
+        yield* f.still;
+        yield* whole(f, ends, since);
+        expect(yield* f.inbox(ends.log, ends.job), point.at).toEqual([
+          ["confirm", 10 * i + 2],
+          ["confirm", 10 * i + 3],
+        ]);
+      }
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B3. Plant: listen to the provider from the first send to it on.
+it.effect.prop(
+  "B3 property: an answer that is saved before the script's turn has ended its own work is heard once",
+  { ...draws, update: some(1) },
+  ({ update: [update], ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* board(f));
+      const since = yield* f.typed;
+      const there = yield* f.stopAt({
+        at: "send",
+        side: "after",
+        of: ends.job.id + ">" + ends.provider.id,
+      });
+      yield* f.tell(ends.updates, "look", update);
+      yield* there;
+      yield* f.spoke(ends.provider, 1);
+      yield* f.revive;
+      yield* f.still;
+      const expected = yield* whole(f, ends, since);
+      expect(Object.values(expected).flat()).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+type Row = readonly [when: string, at: (ends: Ends) => Point];
+const crashes: readonly Row[] = [
+  ["before the step's word is saved", (e) => ({ at: "step", side: "before", of: e.updates.id })],
+  ["after the step's word is saved", (e) => ({ at: "step", side: "after", of: e.updates.id })],
+  ["before the choice is saved", (e) => ({ at: "step", side: "before", of: e.job.id })],
+  ["after the choice is saved", (e) => ({ at: "step", side: "after", of: e.job.id })],
+  [
+    "before the send to the provider",
+    (e) => ({ at: "send", side: "before", of: e.job.id + ">" + e.provider.id }),
+  ],
+  [
+    "after the send to the provider",
+    (e) => ({ at: "send", side: "after", of: e.job.id + ">" + e.provider.id }),
+  ],
+  [
+    "before the provider's word is saved",
+    (e) => ({ at: "step", side: "before", of: e.provider.id }),
+  ],
+  ["after the provider's word is saved", (e) => ({ at: "step", side: "after", of: e.provider.id })],
+  [
+    "before the send to the script's step",
+    (e) => ({ at: "send", side: "before", of: e.job.id + ">" + e.log.id }),
+  ],
+  [
+    "after the send to the script's step",
+    (e) => ({ at: "send", side: "after", of: e.job.id + ">" + e.log.id }),
+  ],
+];
+// B4. Plants: make a send's id from the script's own turn; clear the sends of a turn before they are out; or save the progress in a later turn.
+it.effect.prop(
+  "B4 property: a host that stops at any point of a line's way, in either direction and once more on the way back, loses no word and delivers none twice",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* board(f));
+      const since = yield* f.typed;
+      // Each update is answered `synced`, which goes to the log.
+      for (const [i, [when, at]] of crashes.entries()) {
+        const again = crashes[(i + 1 + (draw.word % 9)) % crashes.length]!;
+        for (const [n, point] of [
+          at,
+          ...(i % 2 === Number(draw.order) ? [again[1]] : []),
+        ].entries()) {
+          const there = yield* f.stopAt(point(ends));
+          yield* f.tell(ends.updates, "look", 30 * i + 3 * n);
+          yield* there;
+          yield* f.revive;
+        }
+        yield* f.still;
+        const expected = yield* whole(f, ends, since);
+        const told = yield* f.told(ends.updates, f.asker);
+        expect(expected.provider, when).toEqual(told.map(({ update }) => ["apply", update]));
+        expect(expected.log, when).toHaveLength(told.length);
+      }
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B5. Plants: keep a script's place or its record by the process; or give two scripts' sends one id.
+it.effect.prop(
+  "B5 property: each of several scripts on one provider gets every word once, whoever started it and wherever, and one that is stopped takes nothing from the others",
+  { ...draws, updates: some(3) },
+  ({ updates, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const at = "other" + draw.id;
+      yield* f.add("public", at, at, "own");
+      for (const who of [f.me, f.them])
+        for (const relation of ["reader", "writer", "user"]) yield* f.grant(at, relation, who);
+      const provider = yield* board(f);
+      const places = [
+        { path: "/public" },
+        { path: "/public/" + at },
+        ...(draw.order ? [{ path: "/public" }] : []),
+      ];
+      const all: { readonly ends: Ends; readonly since: number }[] = [];
+      for (const [i, place] of places.entries()) {
+        const ends = yield* f.tracker(provider, "job" + i, {
+          ...place,
+          by: i ? f.owner : f.guest,
+        });
+        all.push({ ends, since: yield* f.typed });
+      }
+      const say = Effect.fnUntraced(function* (from: number) {
+        for (const [i, update] of updates.entries())
+          yield* f.tell(all[i % all.length]!.ends.updates, "look", from + 10 * i + update);
+        yield* f.still;
+      });
+      yield* say(0);
+      for (const { ends, since } of all) yield* whole(f, ends, since);
+      const [gone, ...rest] = all;
+      const before = yield* delivered(f, gone!.ends.job, gone!.ends);
+      yield* f.end(gone!.ends.job);
+      yield* f.ended(gone!.ends.job);
+      yield* f.tell(provider.to, "synced", 99);
+      yield* f.still;
+      expect(yield* f.over(provider.to)).toBe(false);
+      for (const { ends, since } of rest) {
+        const expected = yield* whole(f, ends, since);
+        expect(expected.log!.at(-1)).toEqual(["confirm", 99]);
+      }
+      expect(yield* f.inbox(gone!.ends.log, gone!.ends.job)).toEqual(before.log);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B6. Plants: take the process that has the name now; or wait for one that is gone.
+it.effect.prop(
+  "B6 property: a provider that is over ends the script at once, and a new one of its name is never heard and gets nothing",
+  { ...draws, how: Arbitrary.schema(Schema.Literals(["stopped", "its last word"])) },
+  ({ how, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const old = yield* board(f);
+      const ends = yield* f.tracker(old);
+      yield* f.tell(ends.updates, "look", 3);
+      yield* f.still;
+      if (how === "stopped") yield* f.stop(old.to.name);
+      else yield* f.tell(old.to, "quit");
+      yield* f.ended(old.to);
+      const next = yield* board(f);
+      expect(next.to.id).not.toBe(old.to.id);
+      yield* f.tell(next.to, "synced", 6);
+      yield* f.ended(ends.job);
+      expect(yield* f.inbox(next.to, ends.job)).toEqual([]);
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 3]]);
+      expect(yield* f.over(next.to)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B6. Plant: start the steps before the script asks whether its provider is still there.
+it.effect.prop(
+  "B6 property: a provider that is over before the script's first turn ends it before any step starts",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const old = yield* board(f);
+      yield* f.tracker(old, "first");
+      const there = yield* f.stopAt({ at: "send", side: "before", of: yield* f.room });
+      expect((yield* f.type(start, { board: old }))._tag).toBe("accepted");
+      yield* there;
+      yield* f.stop(old.to.name);
+      yield* f.ended(old.to);
+      if (draw.order) yield* board(f);
+      yield* f.revive;
+      const job = yield* f.last;
+      yield* f.ended(job);
+      expect(yield* f.children(job)).toEqual([]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** When a provider breaks, it is away this long. */
+const away = [minutes(2), minutes(2)];
+// B6. Plant: end the script when its provider is only away.
+it.effect.prop(
+  "B6 property: a provider that is away for less than the deadline keeps the script waiting, and then every word is delivered once",
+  { ...draws, updates: some(3) },
+  ({ updates, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {}, away);
+      const ends = yield* f.tracker(yield* board(f));
+      const since = yield* f.typed;
+      yield* f.crash(ends.provider);
+      for (const [i, update] of updates.entries())
+        yield* f.tell(ends.updates, "look", 10 * i + update);
+      yield* round;
+      expect(yield* f.inbox(ends.provider, ends.job)).toEqual([]);
+      yield* TestClock.adjust(away[0]!);
+      yield* f.still;
+      const expected = yield* whole(f, ends, since);
+      expect(expected.provider).toHaveLength(updates.length);
+      expect(yield* f.over(ends.job)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B6. One deadline for the script's whole life is the decided rule, made for one run of `land`. Whether a script that runs for weeks needs
+// another is https://github.com/kamp-us/tea-fabrika/issues/4461, so whoever changes it finds this law.
+it.effect.prop(
+  "B6 property: a provider's second outage ends the script at once when the first began longer ago than the deadline",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {}, away);
+      const ends = yield* f.tracker(yield* board(f));
+      yield* f.crash(ends.provider);
+      // The script has seen it.
+      yield* f.tell(ends.updates, "look", 3);
+      yield* round;
+      yield* TestClock.adjust(away[0]!);
+      yield* f.still;
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([["confirm", 3]]);
+      yield* TestClock.adjust(minutes(15));
+      yield* f.still;
+      expect(yield* f.over(ends.job)).toBe(false);
+      yield* f.crash(ends.provider);
+      yield* round;
+      yield* f.ended(ends.job);
+      expect(yield* f.reasons(ends.job)).toContain("BindingExpired");
+      yield* TestClock.adjust(away[1]!);
+      yield* f.still;
+      expect(yield* f.over(ends.provider)).toBe(false);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B7. Plants: end the script as soon as its provider is over; or hear nothing of one that is.
+for (const [end, word, line] of [
+  ["stop", "ended", false],
+  ["stop", "ended", true],
+  ["last word", "closed", false],
+  ["last word", "closed", true],
+] as const)
+  it.effect.prop(
+    `B7 property: what a provider said before its ${end} is delivered before that counts, and the script ${line ? "goes on with a line for it" : "ends without a line for it"}`,
+    { ...draws, words: some(3) },
+    ({ words, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, {
+          mine: sync + (line ? `\n@provider: ${word} -> alone` : ""),
+        });
+        const provider = yield* board(f);
+        const job = yield* f.start("mine with { provider: @board } as tracker", {
+          board: provider,
+        });
+        const ends = yield* f.endsOf(job, provider.to);
+        const since = yield* f.typed;
+        // Everything is saved before the script may look.
+        const there = yield* f.stopAt({ at: "step", side: "before", of: job.id });
+        yield* f.tell(provider.to, "synced", 50);
+        yield* there;
+        for (const [i, n] of words.entries())
+          yield* f.tell(provider.to, answerTo(n), 60 + 10 * i + n);
+        yield* f.spoke(provider.to, 1 + words.length);
+        if (end === "stop") yield* f.stop(provider.to.name);
+        else yield* f.tell(provider.to, "quit");
+        yield* f.ended(provider.to);
+        yield* f.revive;
+        if (line) yield* f.still;
+        else yield* f.ended(job);
+        const expected = yield* whole(f, ends, since);
+        expect(Object.values(expected).flat()).toHaveLength(1 + words.length);
+        expect(yield* f.over(job)).toBe(!line);
+        if (!line) return;
+        expect((yield* f.emitted(job)).filter((name) => name === "alone")).toHaveLength(1);
+        // It goes on: a word for the process that is over is refused, and the next lines still work.
+        yield* f.tell(ends.updates, "look", 3);
+        yield* f.still;
+        expect(yield* f.over(job)).toBe(false);
+        expect(yield* f.refusals(job)).toEqual(["NoProcess"]);
+      }).pipe(Effect.scoped),
+    times,
+  );

@@ -1,0 +1,551 @@
+import type { Sender } from "@kalfa/identity";
+import { type Entry, type EntryId, type Ledger, type NewEntry } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import {
+  type Array,
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  Option,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import { Script } from "./index.ts";
+import { version } from "./Pack.test-support.ts";
+import { roomName } from "./Pause.ts";
+import { lab, type More } from "./PromptBinding.test-support.ts";
+import { comes, published, saves, stream } from "./ScriptOrder.test-support.ts";
+import { read } from "./Send.test-support.ts";
+
+type Draw = Parameters<typeof lab>[0];
+export type Chain = Array.NonEmptyReadonlyArray<Sender>;
+export type To = typeof ProcessLedger.Addressed.fields.to.Type;
+
+/** The decided script, as its answer has it: https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813 */
+export const sync = `from ./tickets use pending_updates, sync_log, check_answer
+use @provider
+
+pending_updates as updates
+sync_log as log
+check_answer as answers
+
+@updates: pending -> @provider.apply
+@provider: synced -> @log.confirm
+@provider: failed -> @log.record_failure
+@provider: answer -> @answers.check`;
+/** Its lines as a law reads them: what says a word, the word, and who is told what. */
+export type Line = readonly [from: string, event: string, to: string, input: string];
+export const lines: readonly Line[] = [
+  ["updates", "pending", "provider", "apply"],
+  ["provider", "synced", "log", "confirm"],
+  ["provider", "failed", "log", "record_failure"],
+  ["provider", "answer", "answers", "check"],
+];
+/** What a provider answers to an update. */
+export const answerTo = (update: number) => (["synced", "failed", "answer"] as const)[update % 3]!;
+
+const word = Schema.Struct({ update: Schema.Int });
+const input = word.annotate({ actions: [] });
+const final = word.annotate({ final: true });
+const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
+
+/** Test programs with the decided inputs and events, and what each was told, in order. */
+export const programs = () => {
+  const heard: { readonly id: string; readonly input: string; readonly update: number }[] = [];
+  /** Providers that end their life at the next `crash`, once each. */
+  const crashing = { on: false };
+  /** A provider that takes an update while this is set says so here, and gets no further. */
+  const holding: { at?: Deferred.Deferred<void> } = {};
+  const hear = Effect.fnUntraced(function* (input: string, update: number) {
+    heard.push({ id: (yield* ProcessLedger.Recipient)!, input, update });
+  });
+  const providerOf = (name: string) =>
+    Program.make(name, {
+      ...blank,
+      inputs: {
+        apply: input,
+        synced: input,
+        failed: input,
+        answer: input,
+        quit: input,
+        crash: input,
+      },
+      events: { synced: word, failed: word, answer: word, closed: final },
+    });
+  const implement = (provider: ReturnType<typeof providerOf>) =>
+    Program.implement(provider, {
+      inputs: {
+        apply: (data) =>
+          Effect.gen(function* () {
+            if (holding.at) {
+              yield* Deferred.succeed(holding.at, undefined);
+              return yield* Effect.never;
+            }
+            yield* hear("apply", data.update);
+            return yield* Program.emit(provider, answerTo(data.update), data);
+          }),
+        synced: (data) => Program.emit(provider, "synced", data),
+        failed: (data) => Program.emit(provider, "failed", data),
+        answer: (data) => Program.emit(provider, "answer", data),
+        quit: (data) => Program.emit(provider, "closed", data),
+        crash: () =>
+          Effect.suspend(() => {
+            if (!crashing.on) return Effect.void;
+            crashing.on = false;
+            return Effect.die(new Error("the provider broke"));
+          }),
+      },
+    });
+  const [provider, owned] = [providerOf("provider"), providerOf("own_provider")];
+  const [provides, ownedProvides] = [implement(provider), implement(owned)];
+  /** A step that says one word for each word it is told. */
+  const says = <const E extends string>(name: string, inputs: string, event: E) => {
+    const declaration = Program.make(name, {
+      ...blank,
+      inputs: { [inputs]: input },
+      events: { [event]: word },
+    });
+    const implementation = Program.implement(declaration, {
+      inputs: { [inputs]: (data: typeof word.Type) => Program.emit(declaration, event, data) },
+    } as never);
+    return { declaration, implementation };
+  };
+  /** A step that only listens. */
+  const hears = (name: string, inputs: readonly string[]) => {
+    const declaration = Program.make(name, {
+      ...blank,
+      inputs: Object.fromEntries(inputs.map((name) => [name, input])),
+      events: {},
+    });
+    const implementation = Program.implement(declaration, {
+      inputs: Object.fromEntries(
+        inputs.map((name) => [name, ({ update }: typeof word.Type) => hear(name, update)]),
+      ),
+    } as never);
+    return { declaration, implementation };
+  };
+  /** The steps of the decided script, by their names. */
+  const steps = {
+    pending_updates: says("pending_updates", "look", "pending"),
+    sync_log: hears("sync_log", ["confirm", "record_failure"]),
+    check_answer: hears("check_answer", ["check"]),
+  };
+  return { heard, crashing, holding, provider, provides, owned, ownedProvides, says, steps };
+};
+
+/** A place where a law stops the host: at a saved step of a process, at a send, or at a script's own record. */
+export type Point =
+  | { readonly at: "step" | "send"; readonly side: "before" | "after"; readonly of: string }
+  | { readonly at: "record"; readonly side: "after"; readonly of: string };
+
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+const real = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 2)));
+/** One look of every watch, with the work it starts. */
+export const round = Effect.andThen(
+  TestClock.adjust(recheck),
+  Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 200 }), real),
+);
+/** How many rows each stream holds. */
+export const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const all: Record<string, number> = {};
+  for (const name of yield* Stream.runCollect(ledger.streams("")))
+    all[name] = (yield* read(ledger, name)).length;
+  return all;
+});
+
+/** What a process was sent by one sender, from its inbox, in saved order. */
+const Mail = Schema.Struct({
+  to: ProcessLedger.Addressed.fields.to,
+  send: ProcessLedger.Addressed.fields.send,
+  message: Schema.Struct({ _tag: Schema.String, data: Schema.Struct({ update: Schema.Int }) }),
+});
+/** Each message one sender got into the inbox of this very process, and not of another that had its name. */
+export const mail = (
+  ledger: Ledger["Service"],
+  to: Pick<To, "name" | "id">,
+  issuer: Pick<To, "id">,
+) =>
+  Effect.map(read(ledger, InboxLedger.streamOf(to.name)), (rows) =>
+    rows.flatMap(({ body, position }) => {
+      const one = Option.getOrUndefined(Schema.decodeUnknownOption(Mail)(body));
+      return one?.send.issuer === issuer.id && one.to.id === to.id
+        ? [{ position, input: one.message._tag, update: one.message.data.update }]
+        : [];
+    }),
+  );
+export const words = (all: readonly { readonly input: string; readonly update: number }[]) =>
+  all.map(({ input, update }) => [input, update] as const);
+const Spoken = Schema.Struct({ name: Schema.String, data: Schema.Struct({ update: Schema.Int }) });
+const Chosen = Schema.Struct({
+  choice: Schema.Struct({ passed: Schema.optionalKey(Schema.Boolean) }),
+});
+const eventsOf = (row: Entry) =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({
+      record: Schema.Struct({
+        msg: Schema.Struct({ value: Schema.Struct({ events: Schema.Array(Schema.Json) }) }),
+      }),
+    }),
+  )(row.body).record.msg.value.events.flatMap((event) =>
+    Option.toArray(
+      Schema.decodeUnknownOption(Schema.Union([Spoken, Schema.Struct({ event: Spoken })]))(event),
+    ).map((one) => ("event" in one ? one.event : one)),
+  );
+
+/**
+ * A room where people start scripts at a prompt and hand them running processes. Every script here has steps of the decided names. `scripts`
+ * adds others beside the decided one.
+ */
+export const world = Effect.fnUntraced(function* (
+  draw: Draw,
+  scripts: Readonly<Record<string, string>> = {},
+  /** How long a provider is away after each crash. */
+  waits: readonly number[] = [],
+  roles: Readonly<Record<string, string>> = { provider: "provider" },
+  switches = false,
+) {
+  const made = programs();
+  let stop: (Point & { readonly reached: Deferred.Deferred<void> }) | undefined;
+  /** Every place a law can stop at passes here. A host stopped there never goes on. */
+  const pass = (at: Point["at"], side: Point["side"], of: string) =>
+    Effect.suspend(() => {
+      if (!stop || stop.at !== at || stop.side !== side || !of.startsWith(stop.of))
+        return Effect.void;
+      return Effect.andThen(Deferred.succeed(stop.reached, undefined), Effect.never);
+    });
+  const around = <A, E, R>(at: "step" | "send", of: string, work: Effect.Effect<A, E, R>) =>
+    pass(at, "before", of).pipe(
+      Effect.andThen(work),
+      Effect.tap(() => pass(at, "after", of)),
+    );
+  const bound = Program.bind({ declaration: made.provider, implementation: made.provides });
+  const service = (at: number) => ({
+    declaration: made.provider,
+    program: Program.supervise(Result.getOrThrow(bound), {
+      restart: ProcessLedger.restartAfter(waits),
+    }),
+    version: version(at),
+  });
+  const more: More = {
+    scripts: { sync_tickets: sync, ...scripts },
+    steps: {
+      ...Object.fromEntries(
+        Object.entries(made.steps).map(([name, step]) => ["tickets/" + name, step]),
+      ),
+      // A provider that a script starts itself.
+      "tickets/own_provider": { declaration: made.owned, implementation: made.ownedProvides },
+      "tickets/relay": made.says("relay", "pass", "passed"),
+    },
+    services: { provider: service(20), later: service(21) },
+    roles,
+    scriptHost: (host) => ({
+      ...host,
+      ledger: {
+        ...host.ledger,
+        transaction: (step) =>
+          Effect.suspend(() => {
+            let of: string | undefined;
+            return host.ledger
+              .transaction((tx) => {
+                of = undefined;
+                return step({
+                  ...tx,
+                  append: (name, key, entry, ...rest) => {
+                    if (name === "os/borrowed-lines") of = key;
+                    return tx.append(name, key, entry, ...rest);
+                  },
+                });
+              })
+              .pipe(
+                Effect.tap(() => (of === undefined ? Effect.void : pass("record", "after", of))),
+              );
+          }),
+      },
+      dispatch: (issuer, action, ...rest) =>
+        around("send", issuer + ">" + action.to.id, host.dispatch(issuer, action, ...rest)),
+    }),
+    remote: (runner) => ({
+      ...runner,
+      append: (name: string, key: EntryId, entry: NewEntry, options) => {
+        const saved = runner.append(name, key, entry, options);
+        return name.startsWith("journal/") && JSON.stringify(entry.body).includes('"step_ok"')
+          ? around("step", name.slice(name.indexOf("#") + 1), saved)
+          : saved;
+      },
+    }),
+  };
+  const f = yield* lab(draw, undefined, { more, switches });
+  const { ledger } = f;
+  const owner: Chain = [f.second];
+  const guest: Chain = [f.guest];
+  let count = 0;
+  let jobs = 0;
+  /** Send one input as somebody. The door must take it, unless the law says otherwise. */
+  const tell = Effect.fnUntraced(function* (
+    to: To,
+    name: string,
+    update = 0,
+    by: Chain = guest,
+    key = "tell" + count++,
+  ) {
+    return yield* (yield* f.as(by)).send(to, key, name, { update });
+  });
+  const holder = (name: string) =>
+    ledger.transaction(
+      (tx) => Result.getOrThrow(ProcessLedger.registration(tx, Process.Name.make(name))).holder,
+    );
+  const child = Effect.fnUntraced(function* (owner: string, slot: number, room = "public") {
+    const name = Script.childName(Process.Id.make(owner), slot);
+    const { id } = yield* comes(
+      "the step " + name,
+      Effect.map(holder(name), Option.fromUndefinedOr),
+      round,
+    );
+    return { name, id, room, computer: f.computer };
+  });
+  /** Type one start line, and say what the prompt answered. */
+  const type = Effect.fnUntraced(function* (
+    line: string,
+    actors: Readonly<Record<string, Effect.Success<ReturnType<typeof f.serve>>>>,
+    { by = guest, path = "/public" }: { readonly by?: Chain; readonly path?: string } = {},
+  ) {
+    const prompt = yield* (yield* f.as(by)).prompt(actors, path);
+    const reply = yield* prompt.line(line);
+    if (reply._tag === "accepted") jobs++;
+    return reply;
+  });
+  /** The process the room started for the last accepted line. */
+  const last = Effect.suspend(() => f.job(jobs));
+  /** Type one start line that the prompt must take, and answer the job. */
+  const start = Effect.fnUntraced(function* (...asked: Parameters<typeof type>) {
+    const reply = yield* type(...asked);
+    if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+    return yield* last;
+  });
+  /** Start the decided script on a provider, and name its ends as its lines do. */
+  const tracker = Effect.fnUntraced(function* (
+    board: Effect.Success<ReturnType<typeof f.serve>>,
+    as = "tracker",
+    options?: Parameters<typeof type>[2],
+  ) {
+    const job = yield* start(`sync_tickets with { provider: @board } as ${as}`, { board }, options);
+    return yield* endsOf(job, board.to);
+  });
+  const endsOf = Effect.fnUntraced(function* (job: To, provider: To) {
+    const [updates, log, answers] = yield* Effect.all([
+      child(job.id, 0, job.room),
+      child(job.id, 1, job.room),
+      child(job.id, 2, job.room),
+    ]);
+    return { job, provider, updates, log, answers };
+  });
+  /** Every word a process saved, oldest first. */
+  const said = (to: To) =>
+    Effect.map(read(ledger, stream(to)), (rows) =>
+      published(rows).flatMap((row) =>
+        eventsOf(row).map(({ name, data }) => ({
+          position: row.position,
+          event: name,
+          update: data.update,
+        })),
+      ),
+    );
+  /** Every input a process was sent by `issuer`, oldest first. */
+  const told = (to: To, issuer: Pick<To, "id">) => mail(ledger, to, issuer);
+  /** The place of the last accepted line of a prompt in its room's inbox. */
+  const typed = Effect.map(read(ledger), (rows) => {
+    const Line = Schema.Struct({
+      to: Schema.Struct({ name: Schema.String }),
+      decision: Schema.Struct({ position: Schema.Int }),
+    });
+    return rows
+      .flatMap(({ body }) => Option.toArray(Schema.decodeUnknownOption(Line)(body)))
+      .filter(({ to }) => to.name.startsWith("rooms/"))
+      .at(-1)!.decision.position;
+  });
+  /** Look again and again until nothing is saved any more. */
+  const still = Effect.gen(function* () {
+    let before = yield* sizes(ledger);
+    for (let same = 0, tries = 0; same < 3; tries++) {
+      if (tries > 80) return yield* Effect.die(new Error("the ledger never came to rest"));
+      yield* round;
+      const now = yield* sizes(ledger);
+      same = Equal.equals(now, before) ? same + 1 : 0;
+      before = now;
+    }
+  });
+  /** The names of a process's words, whatever data they carry. */
+  const emitted = (to: To) =>
+    Effect.map(read(ledger, stream(to)), (rows) =>
+      published(rows).flatMap((row) =>
+        [...JSON.stringify(row.body).matchAll(/"_tag":"(?:event|ending)","name":"(\w+)"/gu)].map(
+          ([, name]) => name!,
+        ),
+      ),
+    );
+  /** Why each refused send of a process was refused. */
+  const refusals = (issuer: To) =>
+    Effect.map(read(ledger), (rows) => {
+      const Refused = Schema.Struct({
+        send: Schema.Struct({ issuer: Schema.Literal(issuer.id) }),
+        decision: Schema.Struct({ _tag: Schema.Literal("refused"), reason: Schema.String }),
+      });
+      return rows.flatMap(({ body }) =>
+        Option.toArray(Schema.decodeUnknownOption(Refused)(body)).map((r) => r.decision.reason),
+      );
+    });
+  const inbox = (to: To, issuer: To) => Effect.map(told(to, issuer), words);
+  const over = (to: To) =>
+    Effect.map(read(ledger, ProcessLedger.streamOf(to.name)), (rows) =>
+      rows.some(({ type, body }) => type === "released" && (body as { id?: string }).id === to.id),
+    );
+  return {
+    ...f,
+    made,
+    /** Who the inputs of `tell` come from. */
+    asker: { id: f.root },
+    owner,
+    guest,
+    tell,
+    child,
+    type,
+    last,
+    start,
+    tracker,
+    endsOf,
+    said,
+    told,
+    inbox,
+    typed,
+    still,
+    over,
+    emitted,
+    refusals,
+    /** Every choice a script saved. */
+    saves: (to: To) =>
+      Effect.map(read(ledger, stream(to)), (rows) =>
+        saves(rows).flatMap(({ value }) =>
+          Option.toArray(Schema.decodeUnknownOption(Chosen)(value.writes.script)).map(
+            ({ choice }) => choice,
+          ),
+        ),
+      ),
+    /** How many questions a script has open. */
+    asks: (to: To) =>
+      Effect.map(read(ledger, stream(to)), (rows) => saves(rows).at(-1)?.state.questions?.length),
+    /** The names of the steps a script started. */
+    children: (to: To) =>
+      Effect.map(Stream.runCollect(ledger.streams("processes/flow/" + to.id + "/")), (all) => [
+        ...all,
+      ]),
+    /** What its journal and its facts say of a process's end. */
+    reasons: (to: To) =>
+      Effect.map(
+        Effect.all([read(ledger, stream(to)), read(ledger, ProcessLedger.streamOf(to.name))]),
+        (rows) => JSON.stringify(rows.flat().map(({ body }) => body)),
+      ),
+    /** Break a provider, and wait until it is away. */
+    crash: Effect.fnUntraced(function* (to: To) {
+      made.crashing.on = true;
+      yield* tell(to, "crash");
+      yield* comes(
+        "the crash of " + to.name,
+        ledger
+          .transaction(
+            (tx) => Result.getOrThrow(ProcessLedger.registration(tx, to.name)).life.fate._tag,
+          )
+          .pipe(Effect.map((fate) => (fate === "live" ? Option.none() : Option.some(true)))),
+      );
+    }),
+    /** Stop a script, as the host does. */
+    end: Effect.fnUntraced(function* (to: To) {
+      // Its room started it, so the word comes from the room's own process.
+      const fate = yield* ledger.transaction((tx) => {
+        const room = Result.getOrThrow(ProcessLedger.registration(tx, roomName(to.room)));
+        return { name: roomName(to.room), ...room.life.fate };
+      });
+      if (fate._tag !== "live") return yield* Effect.die(new Error("the room is away"));
+      yield* f.registry.terminateChild(to.name, {
+        id: "end-" + to.id,
+        caller: { name: fate.name, pid: fate.pid },
+      });
+    }),
+    /** Wait for the end of a process, with the clock standing still. */
+    /** Wait until a process has said this many words. */
+    spoke: (to: To, words: number) =>
+      comes(
+        words + " words of " + to.name,
+        Effect.map(said(to), (all) => (all.length >= words ? Option.some(true) : Option.none())),
+      ),
+    /** The room's own program, which starts the jobs. It is there from the first line on. */
+    room: Effect.map(holder(roomName("public")), (found) => found!.id),
+    /** Wait for an end that waits for nothing. A script looks around every ten seconds, so the clock moves by a few looks and no deadline. */
+    ended: Effect.fnUntraced(function* (to: To) {
+      for (let looks = 0; looks < 4 && !(yield* over(to)); looks++) yield* round;
+      yield* comes(
+        "the end of " + to.name,
+        Effect.map(over(to), (done) => (done ? Option.some(true) : Option.none())),
+      );
+    }),
+    /** From here on the host stops at this point. The answer waits until it is there. */
+    stopAt: (point: Point) =>
+      Effect.sync(() => {
+        const reached = Deferred.makeUnsafe<void>();
+        stop = { ...point, reached };
+        return comes(
+          "the host at " + JSON.stringify(point),
+          Effect.map(Deferred.isDone(reached), (done) =>
+            done ? Option.some(true) : Option.none(),
+          ),
+          round,
+        );
+      }),
+    /** Open the host again after a stop. */
+    revive: Effect.suspend(() => {
+      stop = undefined;
+      return f.reopen();
+    }),
+  };
+});
+export type World = Effect.Success<ReturnType<typeof world>>;
+export type Ends = Effect.Success<ReturnType<World["endsOf"]>>;
+
+/**
+ * What the lines of one script must have delivered: every word saved after `since` by an end, oldest first, through the table. Each receiver has
+ * its own list.
+ */
+export const owed = Effect.fnUntraced(function* (
+  f: World,
+  ends: Readonly<Record<string, To>>,
+  since: number,
+  table: readonly Line[] = lines,
+) {
+  const words = [];
+  for (const from of new Set(table.map(([from]) => from)))
+    for (const word of yield* f.said(ends[from]!))
+      if (word.position > since) words.push({ from, ...word });
+  words.sort((a, b) => a.position - b.position);
+  const lists: Record<string, (readonly [string, number])[]> = {};
+  for (const [, , to] of table) lists[to] = [];
+  for (const { from, event, update } of words)
+    for (const line of table)
+      if (line[0] === from && line[1] === event) lists[line[2]]!.push([line[3], update]);
+  return lists;
+});
+/** What the lines of one script did deliver. */
+export const delivered = Effect.fnUntraced(function* (
+  f: World,
+  job: To,
+  ends: Readonly<Record<string, To>>,
+  table: readonly Line[] = lines,
+) {
+  const lists: Record<string, (readonly [string, number])[]> = {};
+  for (const [, , to] of table) lists[to] = yield* f.inbox(ends[to]!, job);
+  return lists;
+});
+export const minutes = (n: number) => Duration.toMillis(Duration.minutes(n));

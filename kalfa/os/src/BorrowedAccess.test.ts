@@ -1,0 +1,277 @@
+// Who may be behind what a borrowed line sends, and what a pause, a stop or a new version does to it.
+import { expect, it } from "@effect/vitest";
+import { Arbitrary, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  delivered,
+  type Ends,
+  minutes,
+  owed,
+  round,
+  sizes,
+  type World,
+  world,
+} from "./BorrowedLines.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const times = { ...depth, timeout: 240_000 };
+const provider = (f: World, room?: string) => f.serve("board", "provider", room);
+/** A room that these people may read, write and use. The project's owner may do nothing in it before they are named here. */
+const roomFor = Effect.fnUntraced(function* (f: World, id: string, ...people: readonly string[]) {
+  yield* f.add("public", id, id, "own");
+  for (const who of people)
+    for (const relation of ["reader", "writer", "user"]) yield* f.grant(id, relation, who);
+  return { room: id, path: "/public/" + id };
+});
+
+// B10. Plants: hold the script for somebody else's word; let that word spend a line's limit; or leave its sender out.
+it.effect.prop(
+  "B10 property: a word whose sender may not use the script's room is passed over once: it spends no limit, ends nothing, and the script goes on",
+  {
+    ...draws,
+    words: Arbitrary.schema(
+      Schema.Array(Schema.Literals(["synced", "answer"])).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(3),
+      ),
+    ),
+  },
+  ({ words, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {
+        guarded: `from ./tickets use sync_log
+use @provider
+outputs over {}
+sync_log as log
+@provider: synced -> @log.confirm max 1 then -> @log.record_failure
+@provider: answer -> over!`,
+      });
+      const { path, room } = yield* roomFor(f, "in" + draw.id, f.them);
+      const board = yield* provider(f);
+      const job = yield* f.start("guarded with { provider: @board } as job", { board }, { path });
+      const log = yield* f.child(job.id, 0, room);
+      yield* f.still;
+      const passed = Effect.map(
+        f.saves(job),
+        (all) => all.filter((choice) => choice.passed).length,
+      );
+      for (const [i, word] of words.entries()) yield* f.tell(board.to, word, i, f.owner);
+      yield* f.still;
+      expect(yield* f.over(job)).toBe(false);
+      expect(yield* f.inbox(log, job)).toEqual([]);
+      expect(yield* passed).toBe(words.length);
+      const rows = yield* sizes(f.ledger);
+      yield* f.still;
+      expect(yield* sizes(f.ledger)).toEqual(rows);
+      for (const update of [10, 11]) yield* f.tell(board.to, "synced", update);
+      yield* f.still;
+      // The right comes too late for a word that was passed over.
+      yield* f.grant(room, "user", f.me);
+      yield* f.tell(board.to, "synced", 12, f.owner);
+      yield* f.still;
+      expect(yield* f.inbox(log, job)).toEqual([
+        ["confirm", 10],
+        ["record_failure", 11],
+        ["record_failure", 12],
+      ]);
+      expect(yield* passed).toBe(words.length);
+      yield* f.tell(board.to, "answer", 13, f.owner);
+      yield* f.ended(job);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B10. Plants: ask for the script's room only; or offer a refused send again.
+it.effect.prop(
+  "B10 property: a word of the script's own step goes to the provider only while its sender may use the provider's room, and a refusal is saved for good",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { room } = yield* roomFor(f, "there" + draw.id, f.them);
+      const ends = yield* f.tracker(yield* provider(f, room));
+      yield* f.tell(ends.updates, "look", 0, f.owner);
+      yield* f.tell(ends.updates, "look", 3);
+      yield* f.still;
+      expect(yield* f.inbox(ends.provider, ends.job)).toEqual([["apply", 3]]);
+      expect(yield* f.refusals(ends.job)).toEqual(["denied"]);
+      yield* f.grant(room, "user", f.me);
+      yield* f.revive;
+      yield* f.tell(ends.updates, "look", 6, f.owner);
+      yield* f.still;
+      expect(yield* f.inbox(ends.provider, ends.job)).toEqual([
+        ["apply", 3],
+        ["apply", 6],
+      ]);
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([
+        ["confirm", 3],
+        ["confirm", 6],
+      ]);
+      expect(yield* f.refusals(ends.job)).toEqual(["denied"]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B10. Plants: leave the script's person out of who is behind a provider's word; or ask for one of the two rooms only.
+for (const lost of ["script", "provider"] as const)
+  it.effect.prop(
+    `B10 property: when the script's person loses use of the ${lost}'s room, nothing is sent and nothing is missed, and it goes on from its place when use is back`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw);
+        const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
+        const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
+        const board = yield* provider(f, there.room);
+        const ends = yield* f.tracker(board, "tracker", { path: here.path });
+        const since = yield* f.typed;
+        const { room } = lost === "script" ? here : there;
+        // One send is chosen, and is about to leave.
+        const waiting = yield* f.stopAt({
+          at: "send",
+          side: "before",
+          of: ends.job.id + ">" + ends.log.id,
+        });
+        yield* f.tell(board.to, "synced", 1, f.owner);
+        yield* waiting;
+        yield* f.grant(room, "user", f.them, "Delete");
+        yield* f.revive;
+        yield* f.tell(board.to, "synced", 2, f.owner);
+        yield* f.still;
+        // The log is in the script's room. A person who may still use that one keeps what was chosen for it.
+        const kept = lost === "script" ? [] : [["confirm", 1]];
+        expect(yield* f.inbox(ends.log, ends.job)).toEqual(kept);
+        expect(yield* f.refusals(ends.job)).toEqual(lost === "script" ? ["denied"] : []);
+        yield* f.grant(room, "user", f.them);
+        yield* f.tell(board.to, "synced", 3);
+        yield* f.still;
+        expect(yield* f.inbox(ends.log, ends.job)).toEqual([
+          ...kept,
+          ["confirm", 2],
+          ["confirm", 3],
+        ]);
+        expect((yield* owed(f, ends, since)).log).toHaveLength(3);
+      }).pipe(Effect.scoped),
+    times,
+  );
+
+const whole = Effect.fnUntraced(function* (f: World, ends: Ends, since: number) {
+  expect(yield* delivered(f, ends.job, ends)).toEqual(yield* owed(f, ends, since));
+});
+// B11. Plant: send to a provider without saying which script sends.
+it.effect.prop(
+  "B11 property: a paused script chooses and sends nothing, also not what it had chosen, and catches up after the resume",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* provider(f));
+      const since = yield* f.typed;
+      const there = yield* f.stopAt({
+        at: "send",
+        side: "before",
+        of: ends.job.id + ">" + ends.provider.id,
+      });
+      yield* f.tell(ends.updates, "look", 3);
+      yield* there;
+      const prompt = yield* (yield* f.as(f.guest)).prompt({});
+      expect((yield* prompt.line("pause @tracker"))._tag).toBe("accepted");
+      yield* f.revive;
+      yield* f.tell(ends.provider, "synced", 6);
+      yield* f.still;
+      expect(yield* delivered(f, ends.job, ends)).toEqual({ provider: [], log: [], answers: [] });
+      const again = yield* (yield* f.as(f.guest)).prompt({});
+      expect((yield* again.line("resume @tracker"))._tag).toBe("accepted");
+      yield* f.still;
+      yield* whole(f, ends, since);
+      expect(yield* f.inbox(ends.provider, ends.job)).toEqual([["apply", 3]]);
+      expect(yield* f.inbox(ends.log, ends.job)).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B11. Plant: end the borrowed process with the script's steps.
+it.effect.prop(
+  "B11 property: a script that is stopped while its provider works ends its own steps, and the provider finishes and stays",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const ends = yield* f.tracker(yield* provider(f));
+      const there = yield* f.stopAt({ at: "step", side: "before", of: ends.provider.id });
+      yield* f.tell(ends.updates, "look", 3);
+      yield* there;
+      yield* f.end(ends.job);
+      yield* f.ended(ends.job);
+      yield* f.revive;
+      yield* f.spoke(ends.provider, 1);
+      yield* f.still;
+      expect(yield* f.over(ends.log)).toBe(true);
+      expect(yield* f.over(ends.provider)).toBe(false);
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([]);
+      yield* f.tell(ends.provider, "synced", 6);
+      yield* f.spoke(ends.provider, 2);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// B9. Plant: send or read without comparing the provider's version with the chosen one.
+for (const back of [true, false])
+  it.effect.prop(
+    `B9 property: a provider that runs another version is sent nothing and not heard, and the script ${back ? "goes on once the chosen one is back" : "ends at its deadline when the chosen one stays away"}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, {}, [], undefined, true);
+        const board = yield* provider(f);
+        const ends = yield* f.tracker(board);
+        const since = yield* f.typed;
+        const later = yield* f.change(board, "later");
+        yield* f.tell(ends.updates, "look", 3);
+        yield* f.tell(board.to, "synced", 6);
+        yield* round;
+        yield* round;
+        expect(yield* delivered(f, ends.job, ends)).toEqual({ provider: [], log: [], answers: [] });
+        if (back) {
+          yield* f.change(later, "provider");
+          yield* f.still;
+          yield* whole(f, ends, since);
+          expect(yield* f.inbox(ends.log, ends.job)).toHaveLength(2);
+          return;
+        }
+        yield* TestClock.adjust(minutes(15));
+        yield* f.ended(ends.job);
+        expect(yield* f.reasons(ends.job)).toContain("BindingExpired");
+        expect(yield* f.over(board.to)).toBe(false);
+        expect(yield* f.inbox(board.to, ends.job)).toEqual([]);
+      }).pipe(Effect.scoped),
+    times,
+  );
+
+// B15. Plant: save each look.
+it.effect.prop(
+  "B15 property: an hour in which nobody says anything adds no row, with one script on a provider and with two",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const board = yield* provider(f);
+      const ends = yield* f.tracker(board);
+      if (draw.order) yield* f.tracker(board, "second");
+      yield* f.tell(ends.updates, "look", 3);
+      yield* f.still;
+      const before = yield* sizes(f.ledger);
+      for (let part = 0; part < 12; part++) {
+        yield* Effect.repeat(round, { times: 29 });
+        expect(yield* sizes(f.ledger)).toEqual(before);
+      }
+      yield* f.tell(ends.updates, "look", 6);
+      yield* f.still;
+      expect(yield* f.inbox(ends.log, ends.job)).toEqual([
+        ["confirm", 3],
+        ["confirm", 6],
+      ]);
+    }).pipe(Effect.scoped),
+  times,
+);
