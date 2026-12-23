@@ -211,6 +211,9 @@ it.effect.prop(
           by: i ? f.owner : f.guest,
         });
         all.push({ ends, since: yield* f.typed });
+        // The next script starts after this word, so it is not for that one.
+        yield* f.tell(provider.to, "synced", 200 + i);
+        yield* f.spoke(provider.to, i + 1);
       }
       const say = Effect.fnUntraced(function* (from: number) {
         for (const [i, update] of updates.entries())

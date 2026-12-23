@@ -156,6 +156,42 @@ for (const lost of ["script", "provider"] as const)
     times,
   );
 
+// B10. Plant: ask for the provider's room only at the moment a chosen word leaves.
+for (const lost of ["script", "provider"] as const)
+  it.effect.prop(
+    `B10 property: a word chosen for the provider is refused for good when its sender loses use of the ${lost}'s room before it leaves`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw);
+        const here = yield* roomFor(f, "in" + draw.id, f.me, f.them);
+        const there = yield* roomFor(f, "there" + draw.id, f.me, f.them);
+        const ends = yield* f.tracker(yield* provider(f, there.room), "tracker", {
+          path: here.path,
+        });
+        const { room } = lost === "script" ? here : there;
+        const leaving = yield* f.stopAt({
+          at: "send",
+          side: "before",
+          of: ends.job.id + ">" + ends.provider.id,
+        });
+        // The words are the owner's, so the script's person keeps every right.
+        yield* f.tell(ends.updates, "look", 0, f.owner);
+        yield* leaving;
+        yield* f.grant(room, "user", f.me, "Delete");
+        yield* f.revive;
+        yield* f.still;
+        expect(yield* f.inbox(ends.provider, ends.job)).toEqual([]);
+        expect(yield* f.refusals(ends.job)).toEqual(["denied"]);
+        yield* f.grant(room, "user", f.me);
+        yield* f.tell(ends.updates, "look", 3);
+        yield* f.still;
+        expect(yield* f.inbox(ends.provider, ends.job)).toEqual([["apply", 3]]);
+        expect(yield* f.refusals(ends.job)).toEqual(["denied"]);
+      }).pipe(Effect.scoped),
+    times,
+  );
+
 const whole = Effect.fnUntraced(function* (f: World, ends: Ends, since: number) {
   expect(yield* delivered(f, ends.job, ends)).toEqual(yield* owed(f, ends, since));
 });
