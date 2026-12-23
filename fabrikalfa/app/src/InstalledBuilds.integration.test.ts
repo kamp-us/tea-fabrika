@@ -672,13 +672,14 @@ it.runIf(able)(
         say: "1 job goes on in its container. The next start reads its result.",
       });
       serving = await project("project serve");
-      // C1 the other way round, by another path to the same folder.
-      const link = join(temp, "whole", "by-a-link");
-      await symlink(home, link);
-      const second = await serve(link);
+      // C1 the other way round.
+      const second = await serve();
       await second.kill();
       expect(process.kill(serving.pid, 0)).toBe(true);
-      const third = await serve();
+      // The next host is started by another path to the same folder, and still finds the container of the one before it.
+      const link = join(temp, "whole", "by-a-link");
+      await symlink(home, link);
+      const third = await serve(link);
       expect(await containers()).toEqual([container]);
       await by("exec", "--user", "1000", container!, "/usr/bin/touch", "/session/go");
       await until("the end", () => stateOf(home, build) === "HostEnded");
