@@ -1408,7 +1408,7 @@ function proved(work: Work, flows: readonly Flow[], triggers: readonly Trigger[]
 export const checkPaths = (paths: Paths, options: Options = {}) =>
   checkWithin(paths, options, { ...paths.rest });
 
-/** Whether this script, or one it calls, has a line whose role has no program yet. */
+/** Whether this script, or one it calls, has a line whose role nobody has filled yet. */
 const hasOpen = once(
   (paths: Paths): boolean =>
     paths.open.length > 0 || paths.slots.some((slot) => !!slot.paths && hasOpen(slot.paths)),
@@ -1482,12 +1482,14 @@ export function inspectPaths(script: Script, work: Work, options: Options = {}) 
     for (const slot of script.slots) if (!sameChoice(slot)) return yield* invalid(slot.start.range);
     for (const role of script.roles) if (!sameChoice(role)) return yield* invalid(role.alias.range);
     const questions = yield* questionsOf(work, script);
-    const rest = { ...work };
-    const paths: Paths = { ...script, questions, rest };
+    const read: Paths = { ...script, questions, rest: { ...work } };
+    // Where its own steps fill every role that a line names, no start can add anything to the lines.
+    const own = hasOpen(read) && !rolesNeeded(read).size;
+    const paths = own ? yield* fill(work, read, () => undefined) : read;
     const checked = yield* checkWithin(paths, options, work);
-    Object.assign(rest, work);
-    scripts.set(script.declaration, paths);
-    return { paths, questions, ...checked };
+    Object.assign(paths.rest, work);
+    scripts.set(script.declaration, read);
+    return { paths, questions: paths.questions, ...checked };
   });
 }
 

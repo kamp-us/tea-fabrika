@@ -305,9 +305,11 @@ watch_request --request 42 as normal
   move the job while that process runs. Once the process has ended, new calls go to
   the one that takes its name, if that one is in the same room, on the same computer, and serves the operations the job
   needs. Any other gets no call, and the job waits.
-- A script loads before any job has named a program for its roles. A line that names such a role is an
+- A script loads before any job has named a program for its roles. A line that names a role nobody has filled yet is an
   [open line](../../../kalfa/fabsh/GLOSSARY.md#language): what it says of the script's own steps is checked at load, and
-  the rest is not. While a script has an open line, or calls one that has, its start is refused.
+  the rest when a start fills the role. Until then the script's worst case is `unknown`, also when the line is in a
+  script it calls. A script that fills every such role with its own steps has no open line. It is checked whole when it
+  loads, and a loop among those steps is refused there.
 - What a role says cannot be the script's own word, because its fields are known only when a job starts. The script does
   not load with `@changes: synced -> synced`, nor with that word after `then`. Send it to a step, and let the step say it.
   `@changes: ended -> alone` is fine: every program ends the same way.
@@ -706,7 +708,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   In `land.fab`, `per @checks: changes` gives three fresh CI fixes each time review asks for changes.
   The two automatic review fixes, single stuck retry and single merge repair have their own caps.
 - fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
-  question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
+  question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask. It is
+  `unknown` too while a line names a role nobody has filled.
   The count must include loops inside the called scripts.
 - One check of a script does a fixed amount of work, counted in steps and not in time, so a script passes or fails
   alike on every computer. A script that needs more is refused as too large. The proof of the worst case has a part of

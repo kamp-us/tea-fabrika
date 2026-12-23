@@ -66,7 +66,8 @@ an explicit request. A removed edge never returns.
 _Avoid_: pipe, wire, rule, handler
 
 **Open line**:
-A **line** of a **script** that names a **role** whose **program** is not known until a job starts.
+A **line** of a **script** that names a **role** nobody has filled yet: its **program** is not known until a job starts.
+A script that calls this one can fill the role with a step of its own. Then the line is open no more.
 _Avoid_: unbound edge, dangling route
 
 **Cap**:
@@ -77,7 +78,7 @@ _Avoid_: limit, retry count, budget, quota
 
 **Worst case**:
 The most automatic rounds a flow can take before the next question or ending, printed in one line when the flow
-starts. It is `unknown` unless whatever refills a cap must itself stop or ask.
+starts. It is `unknown` unless whatever refills a cap must itself stop or ask, and while the script has an **open line**.
 _Avoid_: budget, estimate, cost
 
 **Budget**:
