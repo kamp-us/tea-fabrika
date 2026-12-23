@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Program } from "@kalfa/program";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
@@ -740,6 +740,168 @@ it.effect.prop(
       yield* settled;
       expect(woken).toEqual([f.shared.room]);
       expect(yield* read).toEqual([[], ["there" + draw.text]]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+/** The one place of these laws that has the sentence. */
+const awayLine = "@scout received. The agent is away. This goes on by itself once it is back.";
+const queuedLine = "@scout received. It answers your earlier message first.";
+/** Each thing a mention can wait for or come to, its line with an agent that is there, and with one that is away. */
+const table: readonly (readonly [string, Step, string | undefined, string | undefined])[] = [
+  ["nothing holds it", () => Effect.void, "@scout received", awayLine],
+  [
+    "an earlier one runs",
+    (f, first) => Effect.andThen(f.admit(first.mine), f.ask("next")).pipe(Effect.scoped),
+    queuedLine,
+    awayLine,
+  ],
+  [
+    "nobody knows how an earlier one ended",
+    (f, first) =>
+      Effect.gen(function* () {
+        yield* f.admit(first.mine);
+        yield* f.end(first.mine, "unknown");
+        yield* f.ask("next");
+      }).pipe(Effect.scoped),
+    queuedLine,
+    awayLine,
+  ],
+  ["no budget", (f) => Effect.sync(() => void (f.money.budget = undefined)), heldLine, heldLine],
+  ["a budget of $0", (f) => Effect.sync(() => void (f.money.budget = 0)), heldLine, heldLine],
+  [
+    "the budget is spent",
+    (f, { mine }) =>
+      Effect.gen(function* () {
+        yield* f.admit(mine);
+        yield* f.end(mine);
+        yield* f.cost(mine, 30);
+        yield* f.ask("next");
+      }).pipe(Effect.scoped),
+    heldLine,
+    heldLine,
+  ],
+  ["it is paused", (f) => f.pause, "@scout received", "@scout received"],
+  ["its own process restarts", (f) => f.scout.down, "@scout received", "@scout received"],
+  ["it was stopped", (f) => f.scout.exit, unpaidLine, unpaidLine],
+  [
+    "the asker may not use it any more",
+    (f) => f.grant(f.shared.room, "user", f.them, "Delete"),
+    unpaidLine,
+    unpaidLine,
+  ],
+  ["it had its yes", (f, { mine }) => f.admit(mine), "@scout is working", "@scout is working"],
+  [
+    "it was cut",
+    (f, { mine }) => Effect.andThen(f.admit(mine), f.end(mine, "stuck")),
+    cutLine,
+    cutLine,
+  ],
+  [
+    "it was answered",
+    (f, { mine, held }) =>
+      Effect.gen(function* () {
+        yield* f.admit(mine);
+        yield* f.end(mine);
+        yield* f.answer(held.reference, "done");
+      }),
+    undefined,
+    undefined,
+  ],
+];
+// Plants: ask whether it is away before anything else; say it after a yes.
+it.effect.prop(
+  "W3 a mention says that its agent is away only while nothing else holds it but an earlier one, and it had no yes",
+  { ...inputs, away: Schema.Boolean },
+  ({ away, ...draw }: Draw & { readonly away: boolean }) =>
+    Effect.gen(function* () {
+      for (const [what, go, here, gone] of table) {
+        const f = yield* talk(draw);
+        const turn = yield* f.ask("hi" + draw.text);
+        f.link.away = away;
+        yield* go(f, turn);
+        const line = away ? gone : here;
+        expect((yield* lines(f)).slice(-1), what).toEqual(line ? [line] : []);
+      }
+      // A mention whose step did not ask yet has no turn to speak of.
+      const f = yield* talk(draw);
+      f.link.away = away;
+      const { request } = yield* f.say("hi" + draw.text);
+      yield* f.settle(request);
+      expect(yield* lines(f)).toEqual(["@scout received"]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plant: say it once for each mention.
+it.effect.prop(
+  "W5 an agent that goes away, comes back and goes away again says so under both open questions each time, and saves nothing",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw);
+      for (const text of ["one", "two"]) yield* f.ask(text + draw.text);
+      // The host of the agent's process writes its takes whenever it gets to them.
+      const saved = Effect.map(f.everything, (rows) =>
+        rows.filter(({ stream }) => stream !== "os/takes"),
+      );
+      const before = yield* saved;
+      for (const away of [true, true, false, true, false]) {
+        f.link.away = away;
+        const line = away ? awayLine : "@scout received";
+        expect(yield* lines(f)).toEqual([line, line]);
+      }
+      expect(yield* saved).toEqual(before);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plant: show the state to everybody who reads the post.
+it.effect.prop(
+  "W6 only the one who asked reads that the agent is away, in one sentence that says nothing else of it",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw);
+      yield* f.ask("mine" + draw.text);
+      yield* f.ask("hers" + draw.text, f.shared, [f.host]);
+      const page = Effect.fnUntraced(function* (chain: Parameters<Talk["reader"]>[0]) {
+        return (yield* (yield* f.reader(chain)).pull("history", f.shared.path)).rows;
+      });
+      const [ada, noor] = [yield* page([f.guest]), yield* page([f.host])];
+      f.link.away = true;
+      const away = [yield* page([f.guest]), yield* page([f.host])] as const;
+      // Each has a question of their own, and is a bystander of the other's.
+      expect(linesOf(away[0])).toEqual([awayLine]);
+      expect(linesOf(away[1])).toEqual([unnamed(awayLine)]);
+      // One word crosses, and nothing else is new.
+      const without = (rows: Rows) => JSON.stringify(rows).replaceAll(',"turn":"away"', "");
+      expect(away.map(without)).toEqual([ada, noor].map((rows) => JSON.stringify(rows)));
+      yield* f.grant(f.shared.room, "user", f.them, "Delete");
+      expect(yield* lines(f)).toEqual([unpaidLine]);
+      yield* f.grant(f.shared.room, "reader", f.them, "Delete");
+      expect(yield* Effect.flip(page([f.guest]))).toMatchObject({ reason: "denied" });
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plant: send it to every computer.
+it.effect.prop(
+  "W7 a computer that does not ask for the states gets the same page, whether the agent is away or not",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw);
+      yield* f.ask("hi" + draw.text);
+      const me = yield* f.reader();
+      const old = Effect.map(me.pull("history", f.shared.path, false), (page) =>
+        JSON.stringify(page),
+      );
+      const before = yield* old;
+      f.link.away = true;
+      expect(yield* old).toBe(before);
+      expect(before).not.toContain('"turn"');
+      expect(yield* lines(f)).toEqual([awayLine]);
     }).pipe(Effect.scoped),
   slow,
 );

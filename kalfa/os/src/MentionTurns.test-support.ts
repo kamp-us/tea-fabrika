@@ -8,6 +8,8 @@ import { setup } from "./Mentions.test-support.ts";
 import { mentionRules, mentionTurns, type Place } from "./MentionTurns.ts";
 import { ids, type Ids } from "./PaidTurns.test-support.ts";
 import { PaidTurns } from "./PaidTurns.ts";
+import { request } from "./Pause.test-support.ts";
+import { decidePause } from "./Pause.ts";
 import { history } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { PostAttempt, PostDecision, type Pull } from "./RoutingLedger.ts";
@@ -64,6 +66,8 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
   const scout = yield* launch;
   /** The project's own setting. The tests move it by hand. */
   const money: { budget: number | undefined; fail?: unknown } = { budget: 30 };
+  /** Whether nobody is there to run a turn, as the app would say it. Nothing at first, as an app that says nothing. */
+  const link: { away?: boolean } = {};
   const place: Place = {
     project: f.project,
     root: f.root,
@@ -79,6 +83,7 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
     {
       current: () => Result.fail("a mention has no ticket"),
       budget: () => (money.fail ? Result.fail(money.fail) : Result.succeed(money.budget)),
+      away: () => link.away ?? false,
     },
     mentionRules(place),
   );
@@ -204,6 +209,23 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
     scout,
     again: launch,
     money,
+    link,
+    /** Ada pauses Scout. */
+    pause: Effect.gen(function* () {
+      const { runner } = yield* f.install([f.guest]);
+      const host = {
+        project: f.project,
+        computer: f.computer.place,
+        senders: [f.guest] as const,
+        identity: { _tag: "stamped", senders: [f.guest] },
+        authority: undefined,
+      };
+      const ask = request(scout.to, "pause", "pause");
+      const { answer } = yield* runner.transaction((tx) => ({
+        answer: decidePause(tx, host, f.root, f.root, ask),
+      }));
+      expect(answer._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
     place,
     scope,
     calls,
