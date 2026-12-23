@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import * as edit from "@kalfa/fabrika/work/edit";
 import { CommitId } from "@kalfa/git/CommitId";
-import { Effect, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -830,6 +830,76 @@ for (const [when, [end, turns]] of Object.entries(LEFT_AT))
         expect(yield* world.refs).toHaveLength(turns);
       }).pipe(Effect.scoped),
   );
+
+// Plant: end an earlier write while its process still works on it.
+for (const fate of ["Live", "Gone"] as const)
+  it.effect(
+    `E7 a write whose ask to be paid for is slow is ended by itself, or by a later one when its process is gone: ${fate}`,
+    () =>
+      Effect.gen(function* () {
+        const world = yield* building;
+        const { step: by } = yield* world.job(20);
+        const ask = yield* world.open();
+        const gate = yield* Deferred.make<void>();
+        world.script.late.set("w1", gate);
+        const write = (id: string) =>
+          Effect.flatMap(ask({ kind: "write", id, by, data: world.data }), Effect.forkChild);
+        const first = yield* write("w1");
+        yield* settle;
+        if (fate === "Gone") world.script.ended.add("w1");
+        const second = yield* write("w2");
+        yield* settle;
+        const rows = tagsOf(yield* world.rows);
+        yield* Deferred.succeed(gate, undefined);
+        world.script.left = iced;
+        const one = yield* inTime(Fiber.join(first));
+        yield* inTime(Fiber.join(second));
+        const end = fate === "Live" ? "accepted w1" : "stuck w1";
+        expect(rows).toEqual(
+          fate === "Live" ? ["asked w1"] : ["asked w1", end, "asked w2", "accepted w2"],
+        );
+        expect(tagsOf(yield* world.rows)).toEqual(["asked w1", end, "asked w2", "accepted w2"]);
+        expect(one).toMatchObject(fate === "Live" ? { _tag: "edited" } : stuck("refused"));
+        expect(world.paid).toHaveLength(fate === "Live" ? 2 : 1);
+      }).pipe(Effect.scoped),
+  );
+
+// Plant: let a second end stand beside the first.
+it.effect("E7 the first end of a write stays, though its own ask comes back refused after it", () =>
+  Effect.gen(function* () {
+    const world = yield* building;
+    const { step: by } = yield* world.job(20);
+    const write = (id: string) => ({ kind: "write", id, by, data: world.data }) as const;
+    world.script.outcome = "running";
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const ask = yield* world.open();
+        void (yield* ask(write("w1")));
+        yield* settle;
+      }),
+    );
+    expect(world.paid).toHaveLength(1);
+    const over = { how: "ended", reason: "end_turn" } as const;
+    for (const turn of world.turns.values()) turn.outcome = over;
+    world.script.outcome = over;
+    const gate = yield* Deferred.make<void>();
+    world.script.late.set("w1", gate);
+    const ask = yield* world.open();
+    const first = yield* Effect.forkChild(yield* ask(write("w1")));
+    yield* settle;
+    world.script.ended.add("w1");
+    world.script.left = iced;
+    yield* inTime(yield* ask(write("w2")));
+    yield* Deferred.succeed(gate, undefined);
+    expect(yield* inTime(Fiber.join(first))).toMatchObject({ _tag: "edited" });
+    expect(tagsOf(yield* world.rows)).toEqual([
+      "asked w1",
+      "accepted w1",
+      "asked w2",
+      "accepted w2",
+    ]);
+  }).pipe(Effect.scoped),
+);
 
 // Plant: let two of them end one write.
 it.effect(

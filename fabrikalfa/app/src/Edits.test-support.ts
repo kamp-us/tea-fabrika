@@ -259,6 +259,8 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
     asker: "Live" as "Live" | "Lost" | "Held",
     /** The requests whose own process has ended for good. */
     ended: new Set<string>(),
+    /** The requests whose ask to be paid for is on its way until its gate opens. */
+    late: new Map<string, Deferred.Deferred<void>>(),
   };
   const write = Effect.fnUntraced(function* (
     parents: readonly CommitId[],
@@ -556,15 +558,20 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
         ask: (request, input) =>
           port(
             "ask",
-            Effect.suspend(() => {
-              if (script.refusal) return Effect.fail(new TurnRefused({ reason: script.refusal }));
+            Effect.gen(function* () {
+              const gate = script.late.get(request[2]);
+              if (gate) yield* Deferred.await(gate);
+              if (script.refusal)
+                return yield* Effect.fail(new TurnRefused({ reason: script.refusal }));
               const { reference } = input as { readonly reference: string };
               const turn = turns.get(reference)!;
               const asked = { request: request.slice(0, 3), input };
               if (turn.asked && !Equal.equals(turn.asked, asked))
-                return Effect.fail(new TurnRefused({ reason: "changed" }));
+                return yield* Effect.fail(new TurnRefused({ reason: "changed" }));
+              // The project takes no ask of a process that has ended.
+              if (script.ended.has(request[2]))
+                return yield* Effect.fail(new TurnRefused({ reason: "ended" }));
               turn.asked = asked;
-              return Effect.succeed(undefined);
             }),
           ),
       },
