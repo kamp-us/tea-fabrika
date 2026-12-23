@@ -63,7 +63,9 @@ const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>
     mention?: string,
   ) {
     const prepared = yield* prepareIssue(origin, request, mention);
-    yield* checked.verify({ ...origin, reference: null }, "accept", prepared);
+    // The agent's own step issues a mention. After a restart that is before its process is up, so nothing here waits for that.
+    const as = mention === undefined ? undefined : "queued";
+    yield* checked.verify({ ...origin, reference: null }, "accept", prepared, as);
     return { reference: prepared.reference };
   }, Effect.withTracerEnabled(false));
   const issue = (origin: Origin, request: PrivateRequest) => issued(origin, request);

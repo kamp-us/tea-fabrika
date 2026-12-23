@@ -6,7 +6,7 @@ import * as Digest from "effect/crypto/Digest";
 
 import { write } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
-import { key, type Origin, type PreparedIssue } from "../program/work.ts";
+import { key, type Origin, type PreparedIssue, putIssue } from "../program/work.ts";
 import { NoSession, Session } from "../values.ts";
 
 /** Whose home one name is. The name is made from the job, so two jobs never ask for the same one. */
@@ -55,8 +55,9 @@ export const bind = Effect.fnUntraced(function* (
       }
       // The Ledger rolls back the whole step on a thrown refusal.
       if (issue) {
-        const issued = tx.append(issue.stream, issue.id, issue.entry);
+        const issued = putIssue(tx, issue);
         if (Result.isFailure(issued)) throw issued.failure;
+        return issued.success;
       }
       return true;
     }),

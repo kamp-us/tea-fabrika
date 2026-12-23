@@ -1,5 +1,5 @@
 import { Sender } from "@kalfa/identity";
-import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { EntryId, type Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Effect, Option, Result, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -92,6 +92,14 @@ export const prepareIssue = Effect.fnUntraced(function* (
   id?: string,
 ) {
   const reference = id ?? SecureRandom.uuidV4Unsafe();
+  const mention = request._tag === "prompt" && request.mention === true;
+  if (
+    mention !== (id !== undefined) ||
+    !Schema.is(HandOff.fields.reference)(reference) ||
+    // Without its fixed text the post alone would be the prompt, and could begin with a command of the harness.
+    (mention && (request.script !== undefined || !request.text.trim()))
+  )
+    return yield* new NoSession();
   const body = yield* decode(Issued, { ...origin, request });
   if (
     body.request._tag === "config" &&
@@ -107,6 +115,26 @@ export const prepareIssue = Effect.fnUntraced(function* (
   };
 }, Effect.withTracerEnabled(false));
 export type PreparedIssue = Effect.Success<ReturnType<typeof prepareIssue>>;
+const sameIssue = Schema.toEquivalence(Issued);
+/** Saves a request, or finds the mention that was issued under this id. That one keeps the fixed text it was issued with, which a
+ * newer build may have changed since. False says that the id is another request's. */
+export const putIssue = (tx: Transaction, { stream, id, entry }: PreparedIssue) => {
+  const saved = tx.get(stream, id);
+  if (Option.isNone(saved)) return Result.map(tx.append(stream, id, entry), () => true);
+  const { type, body } = saved.value;
+  const before = Schema.decodeUnknownOption(Issued)(body, strict);
+  const { request } = entry.body;
+  return Result.succeed(
+    type === entry.type &&
+      Option.isSome(before) &&
+      before.value.request._tag === "prompt" &&
+      request._tag === "prompt" &&
+      sameIssue(before.value, {
+        ...entry.body,
+        request: { ...request, text: before.value.request.text },
+      }),
+  );
+};
 
 export const store = (book: Ledger["Service"]) => {
   const issue = Effect.fnUntraced(function* (
@@ -114,9 +142,10 @@ export const store = (book: Ledger["Service"]) => {
     request: PrivateRequest,
     mention?: string,
   ) {
-    const { reference, stream, id, entry } = yield* prepareIssue(origin, request, mention);
-    yield* write(book.append(stream, id, entry));
-    return { reference };
+    const prepared = yield* prepareIssue(origin, request, mention);
+    const put = yield* write(book.transaction((tx) => putIssue(tx, prepared)));
+    if (!(yield* write(Effect.fromResult(put)))) return yield* new NoSession();
+    return { reference: prepared.reference };
   }, Effect.withTracerEnabled(false));
 
   const get = Effect.fnUntraced(function* <S extends Schema.ConstraintDecoder<unknown>>(

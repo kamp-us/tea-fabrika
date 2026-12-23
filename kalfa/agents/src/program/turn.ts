@@ -90,12 +90,17 @@ export class Turns extends Context.Service<
 >()("@kalfa/agents/program/Turns") {}
 
 const control = Tool.make("agents.control", {
-  parameters: Schema.Union([Control, Consume]),
+  parameters: Schema.Union([Control, Consume, Mentioned, Replied]),
   success: Schema.Boolean,
   execute: (input) => Turns.use((host) => host.call(input)),
 });
 
-const pending = State.make("pending", { schema: Schema.Array(Parameters), defaultValue: () => [] });
+/** A mention's prompt also has its answer posted when it ends. */
+const Pending = Schema.Struct({
+  ...Parameters.fields,
+  mention: Schema.optionalKey(Schema.Literal(true)),
+});
+const pending = State.make("pending", { schema: Schema.Array(Pending), defaultValue: () => [] });
 const Outcome = Schema.Struct({
   ...Reference.fields,
   outcome: Schema.Literals(["ended", "malformed", "stuck", "set", "refused"]),
@@ -127,13 +132,24 @@ const request = (action: "prompt" | "config") =>
     yield* Prompt(input);
     yield* pending.update((list) => [...list, input]);
   });
+/** The mail's own id names the turn, so a step that runs again asks for the same one. */
+const mention = Effect.fnUntraced(function* (post: typeof Mention.Type, { args }: Given) {
+  const { id: delivery } = yield* Program.Step;
+  const reference: string = delivery;
+  if (!Schema.is(Reference)({ reference })) return;
+  const { agent } = args;
+  if (!(yield* control({ _tag: "mention", agent, delivery, reference, ...post }))) return;
+  const input = { action: "prompt", reference, agent, delivery } as const;
+  yield* Prompt(input);
+  yield* pending.update((list) => [...list, { ...input, mention: true as const }]);
+});
 const send = (_tag: "answer" | "cancel") =>
   Effect.fnUntraced(function* ({ reference }: typeof Reference.Type, { args }: Given) {
     const { id: delivery } = yield* Program.Step;
     yield* control({ _tag, agent: args.agent, delivery, reference });
   });
 export const handlers = {
-  mention: (_: typeof Mention.Type) => Effect.void,
+  mention,
   prompt: request("prompt"),
   config: request("config"),
   answer: send("answer"),
@@ -162,6 +178,9 @@ export const handlers = {
       }))
     )
       return;
+    // A no is final here: the post is gone, or somebody behind it lost access. The turn is over all the same.
+    if (expected.mention && receipt.outcome === "ended")
+      yield* control({ _tag: "reply", agent: args.agent, delivery: expected.delivery, reference });
     yield* pending.update((list) => list.filter((p) => p.delivery !== expected.delivery));
     yield* last.set({ reference, outcome: receipt.outcome });
   }),
