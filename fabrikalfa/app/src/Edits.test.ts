@@ -640,7 +640,6 @@ it.effect(
           "find",
           "head",
           "issue",
-          "status",
           "ask",
           "send",
           "outcome",

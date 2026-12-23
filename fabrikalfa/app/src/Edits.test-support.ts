@@ -525,16 +525,6 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     return yield* install({
       ledger,
       turns: {
-        // As the project does, it tells someone who may not read the room the same as for a turn nobody asked for.
-        status: (_request, reference) =>
-          port(
-            "status",
-            Effect.sync(() =>
-              script.asker !== "Lost" && turns.get(reference)?.asked
-                ? ({ _tag: "ready" } as const)
-                : undefined,
-            ),
-          ),
         ask: (request, input) =>
           port(
             "ask",

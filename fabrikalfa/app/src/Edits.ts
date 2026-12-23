@@ -11,7 +11,7 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Worktree from "@kalfa/git/Worktree";
-import { AgentId, type Sender } from "@kalfa/identity";
+import { type AgentId, Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
@@ -171,7 +171,8 @@ const Row = Schema.TaggedUnion({
     job: Process.Id,
     /** The step that asked. */
     step: Process.Id,
-    agent: AgentId,
+    /** The whole sender, so the same turn can be asked for again whoever has its name by then. */
+    agent: Sender.cases.agent,
     ticket: Program.PositiveInt,
     revision: Program.PositiveInt,
     /** Of the reservation. */
@@ -265,7 +266,7 @@ const promptOf = ({ brief, plan }: Write, rules: string) =>
 /** The project's side of an installed program: what it reads, pays with and answers through. */
 interface Desk {
   readonly ledger: Ledger["Service"];
-  readonly turns: Pick<ReturnType<PayingHost["turns"]>, "ask" | "status">;
+  readonly turns: Pick<ReturnType<PayingHost["turns"]>, "ask">;
   readonly asker: (name: string, version: string) => ReturnType<typeof askers>;
   readonly bind: PayingHost["bind"];
   readonly jobOf: PayingHost["jobOf"];
@@ -384,7 +385,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             request: EntryId.make(input.id),
             job,
             step,
-            agent: agent.id,
+            agent,
             ticket,
             revision: brief.revision,
             version,
@@ -399,23 +400,20 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
 
     /** Asks to be paid for, sends the prompt and waits for the turn's end. All but the wait take a repeat as the same one. */
     const run = Effect.fnUntraced(function* (
-      { args, brief }: Write,
-      { reference, job, agent, version }: Asked,
+      { brief }: Write,
+      { reference, agent, version }: Asked,
       request: Request,
     ) {
-      if ((yield* desk.turns.status(request, reference)) === undefined) {
-        const found = yield* builders.find(args.by, job);
-        if (found.agent.id !== agent) return yield* new NoBuilder();
-        yield* desk.turns.ask(request, {
-          reference,
-          agent: found.agent,
-          ...turnFor(brief, { work: "land", version }),
-        });
-      }
+      // The same ask again changes nothing and is never refused. Nobody looks the builder up here: its turn may be paid for already.
+      yield* desk.turns.ask(request, {
+        reference,
+        agent,
+        ...turnFor(brief, { work: "land", version }),
+      });
       // Before the prompt is sent: a builder that was stopped has an end, and nothing can be sent to it.
       let outcome = yield* builders.outcome(reference);
       if (!outcome) {
-        yield* builders.send(agent, reference);
+        yield* builders.send(agent.id, reference);
         outcome = yield* builders.outcome(reference);
       }
       while (!outcome) {
