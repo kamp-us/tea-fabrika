@@ -6,7 +6,7 @@ import { DateTime, Duration, Effect, Option, Predicate, Schedule, Schema, Struct
 
 import { BuildId, JobName, type JobVerdict, type Report } from "../Build.ts";
 import { HostCanceled, HostEnded, HostRunning, HostWaiting } from "../BuildHost.ts";
-import { Evidence as Proof, type Note } from "../Builds.ts";
+import { Evidence as Proof, Note } from "../Builds.ts";
 import { HostError } from "../Errors.ts";
 import { JobKey, type JobState } from "./JobRunner.ts";
 
@@ -26,6 +26,23 @@ const report = (jobs: Request["jobs"], outcomes: Outcomes): Report | undefined =
   return Object.fromEntries(entries);
 };
 
+/** The last job that ended, when a signal ended it. No job after it runs. */
+const killedOf = ({ jobs }: Request, outcomes: Outcomes) => {
+  const job = jobs[Object.keys(outcomes).length - 1];
+  const end = job && outcomes[job];
+  return end && Predicate.isTagged(end, "Signaled") ? { job, signal: end.signal } : undefined;
+};
+/** Whether a build with these outcomes can wait for this. */
+const canWait = (note: Note, request: Request, outcomes: Outcomes) => {
+  const killed = killedOf(request, outcomes);
+  if (killed || note._tag === "Killed")
+    return note._tag === "Killed" && note.job === killed?.job && note.signal === killed.signal;
+  const count = Object.keys(outcomes).length;
+  return note._tag === "NoCommand"
+    ? request.jobs.indexOf(note.job) >= count
+    : note.job === request.jobs[count];
+};
+
 /** The proof a local host can write: its jobs run in order, by their exits, and one that waits is only asked for. */
 export const Evidence = Proof.check(
   Schema.makeFilter(({ request, actual, outcomes, logs = {}, cancelAccount, note, state }) => {
@@ -40,7 +57,7 @@ export const Evidence = Proof.check(
       if (i < count - 1 && Predicate.isTagged(outcomes[name], "Signaled")) return false;
     }
     if (!Object.keys(logs).every((name) => Object.hasOwn(outcomes, name))) return false;
-    if (note && (!Predicate.isTagged(state, "HostRunning") || note.job !== request.jobs[count]))
+    if (note && !(Predicate.isTagged(state, "HostRunning") && canWait(note, request, outcomes)))
       return false;
     if (Predicate.isTagged(state, "HostCanceled")) return state.account === cancelAccount;
     if (Predicate.isTagged(state, "HostRunning")) return true;
@@ -66,6 +83,7 @@ const position = Schema.decodeUnknownSync(Schema.Int);
 const flag = Schema.decodeUnknownSync(Schema.Literals([0, 1]));
 const parseRequest = Schema.decodeUnknownSync(Request);
 const same = Schema.toEquivalence(Request);
+const sameNote = Schema.toEquivalence(Schema.UndefinedOr(Note));
 const readStart = Schema.decodeUnknownSync(Schema.NullOr(Start));
 const readKey = Schema.decodeUnknownSync(JobKey);
 
@@ -173,9 +191,10 @@ export const open = Effect.fn("ci.local.open")(function* (
           [],
         );
         // A claim writes a row for each job. Its start is saved before the job can run, and the row goes with the container. So of an open
-        // job, no start says that it never ran, and no row says that a host from before this table had it.
+        // job, no start says that it never ran, and no row says that a host from before this table had it. `stopping` says that a host was
+        // about to ask the job to end, so how it ends from then on is no verdict.
         run(
-          "CREATE TABLE IF NOT EXISTS launches(build TEXT NOT NULL, job TEXT NOT NULL, start TEXT, PRIMARY KEY(build, job)) STRICT",
+          "CREATE TABLE IF NOT EXISTS launches(build TEXT NOT NULL, job TEXT NOT NULL, start TEXT, stopping INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(build, job)) STRICT",
           [],
         );
       };
@@ -275,12 +294,6 @@ export const open = Effect.fn("ci.local.open")(function* (
     save({ ...without(data), state }, at, true);
     run("DELETE FROM launches WHERE build=? AND start IS NULL", [request.build]);
   };
-  /** The job a running build is at: the first one with no outcome, unless the one before it was ended by a signal. */
-  const nextOf = ({ request, outcomes }: Proof) => {
-    const count = Object.keys(outcomes).length;
-    const last = request.jobs[count - 1];
-    return last && Predicate.isTagged(outcomes[last], "Signaled") ? undefined : request.jobs[count];
-  };
   /** Whether nothing of this job can matter any more. A build that cannot be read may still run it. */
   const isOver = ({ build, job }: JobKey) => {
     try {
@@ -377,42 +390,51 @@ export const open = Effect.fn("ci.local.open")(function* (
           run("INSERT INTO launches(build,job) VALUES(?,?)", [id, job]);
         return row.data.request;
       }),
-    /** Where a claimed build stands, or none once it is over. A job without a `launch` was another kind of host's, and may have run. */
+    /** Where a claimed build stands, or none once it is over: at the job a signal ended, or at the first one with no outcome. A job without a `launch` was another kind of host's, and may have run. */
     standing: (request: Request) =>
       sql(() => {
         const data = find(request.build)?.data;
         if (!data || !Predicate.isTagged(data.state, "HostRunning")) return undefined;
-        const job = nextOf(data);
-        const noted = data.note !== undefined;
-        if (!job) return { noted };
-        const [row] = run("SELECT start FROM launches WHERE build=? AND job=?", [
+        const killed = killedOf(request, data.outcomes);
+        if (killed) return { killed };
+        const job = request.jobs[Object.keys(data.outcomes).length];
+        // A build whose last job exited is over.
+        if (!job) throw new HostError();
+        const [row] = run("SELECT start, stopping FROM launches WHERE build=? AND job=?", [
           request.build,
           job,
         ]);
-        return { job, noted, launch: row && { start: readStart(row["start"]) } };
+        return {
+          job,
+          launch: row && { start: readStart(row["start"]), stopping: flag(row["stopping"]) === 1 },
+        };
       }),
-    /** Saves the start a job is about to run in, or ends a build that was canceled meanwhile and says no. */
+    /** Saves the start a job is about to run in. */
     launching: (request: Request, job: JobName, start: Start) =>
       write((at) => {
-        const { data, canceling } = active(request);
-        if (canceling) {
-          cancelNow(data, at);
-          return false;
-        }
+        const { data } = active(request);
         const saved = run(
           "UPDATE launches SET start=? WHERE build=? AND job=? AND start IS NULL RETURNING start",
           [start, request.build, job],
         );
         if (saved.length !== 1) throw new HostError();
         save(without(data), at, false);
-        return true;
       }),
-    /** Says why the build does not go on, or that it does. */
+    /** Saves that the job of a canceled build is about to be asked to end, for a host that finds it ended later. */
+    stopping: ({ build, job }: JobKey) =>
+      write(() => run("UPDATE launches SET stopping=1 WHERE build=? AND job=?", [build, job])),
+    /** Says why the build does not go on, or that it does. What it says already is not written again. */
     note: (request: Request, note?: Note) =>
-      write((at) => {
-        const data = without(active(request).data);
-        save(note ? { ...data, note } : data, at, false);
-      }),
+      Effect.flatMap(
+        sql(() => sameNote(active(request).data.note, note)),
+        (said) =>
+          said
+            ? Effect.void
+            : write((at) => {
+                const data = without(active(request).data);
+                save(note ? { ...data, note } : data, at, false);
+              }),
+      ),
     /** Ends a canceled build of which nothing can run any more. */
     stopped: (request: Request) =>
       write((at) => {

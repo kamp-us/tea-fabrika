@@ -1,6 +1,6 @@
 /** Takes one claimed build from wherever it stands to its end. A build that a host before this one began stands where its file and its jobs' places say. */
 import type { Start } from "@kalfa/container";
-import { type Duration, Effect, Option, Result, Schedule } from "effect";
+import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 
 import type { JobName } from "../Build.ts";
 import { type JobKey, JobRunner, type JobState, RunnerRefused } from "./JobRunner.ts";
@@ -44,6 +44,9 @@ export const run = Effect.fn("ci.local.run")(function* (
     yield* canceled;
     if (started)
       yield* remove(started).pipe(
+        Effect.tapErrorTag("RunnerRefused", ({ reason }) =>
+          store.note(request, { _tag: "NoAnswer", job: started, reason }),
+        ),
         Effect.retry({
           while: (error) => error._tag === "RunnerRefused",
           schedule: Schedule.spaced(options.retry),
@@ -51,6 +54,12 @@ export const run = Effect.fn("ci.local.run")(function* (
       );
     yield* store.stopped(request);
   });
+
+  const unknown = (job: JobName) =>
+    Effect.andThen(
+      Effect.annotateCurrentSpan("error.type", "UnknownJob"),
+      store.note(request, { _tag: "NoCommand", job }),
+    );
 
   const end = Effect.fnUntraced(function* (
     job: JobName,
@@ -71,7 +80,7 @@ export const run = Effect.fn("ci.local.run")(function* (
       const made = yield* Effect.result(runner.prepare(keyOf(job), request.commit));
       if (Result.isSuccess(made) && made.success.actual === request.commit) {
         yield* store.verified(request, made.success.actual);
-        if (!(yield* store.launching(request, job, made.success.start))) break;
+        yield* store.launching(request, job, made.success.start);
         return made.success.start;
       }
       // Not `discard`: the job stays one that never ran, and a place that is left here is taken away before the next.
@@ -84,27 +93,47 @@ export const run = Effect.fn("ci.local.run")(function* (
     return undefined;
   });
 
-  /** From a saved start on the job may have run, so only its own place says what became of it. */
-  const follow = Effect.fnUntraced(function* (job: JobName, start: Start, noted: boolean) {
+  /**
+   * From a saved start on the job may have run, so only its own place says what became of it. `stopping` says that a host before this one was
+   * about to ask it to end.
+   */
+  const follow = Effect.fnUntraced(function* (job: JobName, start: Start, stopping: boolean) {
     const key = keyOf(job);
     const command = options.commands.get(job);
     /** What came of the last try to start it, as long as no look says that it runs. */
     let tried: Option.Option<RunnerRefused> | undefined;
+    /** Since when no look was answered. */
+    let silent: number | undefined;
     while (true) {
-      const state = Option.getOrUndefined(yield* Effect.option(runner.look(key, start)));
-      if (state?._tag === "Ended") return yield* end(job, state, false);
+      const asked = yield* Effect.result(runner.look(key, start));
+      if (Result.isFailure(asked)) {
+        const now = yield* Clock.currentTimeMillis;
+        silent ??= now;
+        // One refusal may be over in a moment, so only a silence as long as the wait for another try is said, or gives the result up.
+        if (now - silent >= Duration.toMillis(options.retry)) {
+          if (yield* store.canceling(request)) return yield* hold(job);
+          yield* store.note(request, { _tag: "NoAnswer", job, reason: asked.failure.reason });
+        }
+        yield* Effect.sleep(options.poll);
+        continue;
+      }
+      silent = undefined;
+      const state = asked.success;
+      if (state._tag === "Ended") return yield* end(job, state, stopping);
       if (yield* store.canceling(request)) {
+        // Saved first: from here on the job may end because it was asked to, whoever reads how.
+        yield* store.stopping(key);
         yield* Effect.ignore(runner.stop(key, start));
         const last = Option.getOrUndefined(yield* Effect.option(runner.look(key, start)));
         return yield* last?._tag === "Ended" ? end(job, last, true) : hold(job);
       }
-      if (state?._tag === "Gone") {
+      if (state._tag === "Gone") {
         yield* store.note(request, { _tag: "ResultLost", job });
         return yield* hold(job);
       }
-      if (state?._tag === "Idle") {
+      if (state._tag === "Idle") {
         if (!command) {
-          yield* Effect.annotateCurrentSpan("error.type", "UnknownJob");
+          yield* unknown(job);
           return yield* hold(job);
         }
         if (!tried) {
@@ -119,15 +148,11 @@ export const run = Effect.fn("ci.local.run")(function* (
           onSome: (no) => no.reason,
         });
         yield* store.note(request, { _tag: "NotStarted", job, reason });
-        noted = true;
         tried = undefined;
         yield* pause(options.retry);
         continue;
       }
-      if (state && noted) {
-        yield* store.note(request);
-        noted = false;
-      }
+      yield* store.note(request);
       yield* Effect.sleep(options.poll);
     }
   });
@@ -135,19 +160,24 @@ export const run = Effect.fn("ci.local.run")(function* (
   while (true) {
     const at = yield* store.standing(request);
     if (!at) return;
-    const { job, launch, noted } = at;
-    // The last job was ended by a signal, which is no verdict.
-    if (!job) return yield* hold();
+    if (at.killed) {
+      yield* store.note(request, { _tag: "Killed", ...at.killed });
+      return yield* hold();
+    }
+    const { job, launch } = at;
     if (!launch) {
       yield* store.note(request, { _tag: "ResultLost", job });
       return yield* hold(job);
     }
-    if (launch.start === null && !request.jobs.every((name) => options.commands.has(name))) {
-      yield* Effect.annotateCurrentSpan("error.type", "UnknownJob");
+    const missing = request.jobs
+      .slice(request.jobs.indexOf(job))
+      .find((name) => !options.commands.has(name));
+    if (launch.start === null && missing) {
+      yield* unknown(missing);
       yield* hold();
       return yield* discard(job);
     }
     const start = launch.start ?? (yield* begin(job));
-    if (start) yield* follow(job, start, launch.start !== null && noted);
+    if (start) yield* follow(job, start, launch.stopping);
   }
 });

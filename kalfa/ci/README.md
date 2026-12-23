@@ -406,11 +406,22 @@ A running build that does not go on says why in the `note` of its evidence:
 
 - **`NotStarted`**, with the job and a reason. The host tries again by itself. The reasons are those of
   `@kalfa/container`, and `checkout` when the commit's files did not get into the container.
+- **`NoAnswer`**, with the job and a reason: the job's start was saved, and the container tool does not say what became
+  of it. The host asks on, and the note goes with the first answer. It comes only after a silence of
+  `ci.local.retry-interval`, so one refusal in between gives none.
+- **`NoCommand`**, with a job the settings do not name. No further job of the build starts until a host has a command for
+  it, or somebody cancels the build.
 - **`ResultLost`**, with the job. The build stays open, neither passed nor failed, until somebody cancels it.
+- **`Killed`**, with the job and the signal that ended it, when nobody had asked it to end: for example `SIGKILL`, when it
+  took more than `ci.local.memory`. That is no verdict, so the build waits for a cancel too. If the kill hits only a
+  program that the job started, the job may go on and exit by itself, and its exit is the verdict.
 
-A cancel first asks the job to end. If the job ends, its exit is saved. If nobody can say that it did, the build keeps its
-slot until its container is removed. A job that a signal ended is no verdict either, so its build also waits for a
-cancel.
+A cancel first saves that the job is asked to end, and then asks it. However the job ends after that, also with 0 and also
+when the host died meanwhile, its exit is saved and the build is canceled. If nobody can say that it ended, the build
+keeps its slot until its container is removed.
+
+A slot counts builds, and not what an ended job left behind: a program that outlives its job may run until the container
+is removed, mostly about a second later, or once the container tool allows it.
 
 The host removes the container of each job that is over. What it could not remove, or what an earlier host left, it
 tries again later. It touches only containers with the mark of its own file, and none of a build that is open or that it
@@ -431,6 +442,8 @@ cannot read.
 | `ci.local.log-wait`       | `1 second`   | how long the host waits for the rest of the output, once the job exited            |
 | `ci.local.stop-wait`      | `5 seconds`  | how long a canceled job has to end by itself                                       |
 | `ci.local.retry-interval` | `30 seconds` | how long the host waits before it tries again to start a job or remove a container |
+
+A project's own file, `.kalfa/kalfa.toml`, names what each job runs:
 
 ```toml
 [ci.local.commands]
