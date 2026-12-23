@@ -181,6 +181,36 @@ export const requestsOf = (view: View, { project }: Pick<Place, "project">) =>
     return [...requests.values()];
   });
 
+/**
+ * Each accepted push of a repository, whoever asked for it and whatever became of it, oldest first. Its commits are known by their trees
+ * before the first one can land, and by their ids once a row says so. A commit without its push is a failure.
+ */
+export const commitsOf = (view: View, at: Pick<Place, "project" | "repository">) =>
+  Result.gen(function* () {
+    const pushes = new Map<
+      string,
+      Pick<Place, "branch"> & {
+        answered: boolean;
+        readonly commits: { readonly tree: TreeId; commit: CommitId | undefined }[];
+      }
+    >();
+    for (const row of yield* rowsOf(view)) {
+      if (row.project !== at.project || row.repository !== at.repository) continue;
+      if (Row.guards.claimed(row)) continue;
+      const key = JSON.stringify([row.name, row.id, row.request]);
+      const push = pushes.get(key);
+      if (Row.guards.asked(row)) {
+        const commits = row.commits.map(({ tree }) => ({ tree, commit: undefined }));
+        pushes.set(key, { branch: row.branch, answered: false, commits });
+      } else if (Row.guards.settled(row)) {
+        const made = push?.commits[row.step - 1];
+        if (!made) return yield* Result.fail("a saved commit has no saved push");
+        made.commit = row.commit;
+      } else if (push && Row.guards.answered(row)) push.answered = true;
+    }
+    return [...pushes.values()];
+  });
+
 /** Each publish of a change that ended as pushed, with the commit the change had then, and where the first request that opened or published it was sent. */
 export const pushedTo = (
   view: View,

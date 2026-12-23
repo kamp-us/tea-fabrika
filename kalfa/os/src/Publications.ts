@@ -26,6 +26,7 @@ import {
   append,
   type Asked,
   Cause,
+  commitsOf,
   confirmed,
   get,
   keyOf,
@@ -559,5 +560,6 @@ export const Publications = {
   owned,
   pushed: pushedTo,
   requests: requestsOf,
+  commits: commitsOf,
   dates: commitDates,
 };

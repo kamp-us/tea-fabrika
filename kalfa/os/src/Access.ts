@@ -23,6 +23,10 @@ export const model = Model.make("os")
     relations: { queuer: Relation.many(["program"]) },
     permissions: { queue: (r) => r.union("queuer") },
   })
+  .type("checks", {
+    relations: { checker: Relation.many(["program"]) },
+    permissions: { check: (r) => r.union("checker") },
+  })
   .type("agent", {})
   .type("human", { relations: { agent: Relation.many(["agent"]) } })
   .type("role", {

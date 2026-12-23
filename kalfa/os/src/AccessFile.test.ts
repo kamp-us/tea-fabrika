@@ -264,7 +264,7 @@ it.effect.prop(
       expect(good.rooms.map(({ id }) => id)).toEqual(plan.rooms.map(({ id }) => id));
       expect(good.repository).toBe(repository);
       const cases = Object.entries(faultsOf(rows));
-      expect(cases).toHaveLength(38);
+      expect(cases).toHaveLength(39);
       for (const [label, [changed, key, why]] of cases) {
         const answer = yield* read(textOf(changed));
         expect(Result.isFailure(answer), label).toBe(true);

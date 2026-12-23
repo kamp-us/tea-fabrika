@@ -31,7 +31,7 @@ const rowsOf = {
   "a push right": [["program:fabrika/review", "pusher", "branches:shop/tea/**"]],
 } as const;
 
-// Plants: compare the row's subject alone; let any program of the pack use the row; take the row of another repository.
+// Plants: let any program of the pack use the row; take the repository, or the program, from the row; read the first row alone.
 it.effect.prop(
   "V13 property: only `review` may publish the check, and only by a reviewed row for this repository",
   {

@@ -700,8 +700,10 @@ it.effect.prop(
         const landed = yield* w.treesOf(at.branch, w.root);
         const before = yield* mine();
         if (landed.length) expect(before, what).toHaveLength(1);
+        // The last point of a push is the save of its answer.
+        const ended = (yield* w.causeOf(b)) !== undefined;
         for (const { answered, commits } of before) {
-          expect(answered, what).toBe(false);
+          expect(answered, what).toBe(ended);
           expect(commits, what).toHaveLength(steps.length);
           for (const [n, { id, tree }] of landed.entries()) {
             expect(commits[n]?.tree, what).toBe(tree);

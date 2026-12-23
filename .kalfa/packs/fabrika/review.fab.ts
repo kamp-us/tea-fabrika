@@ -13,12 +13,13 @@ const short = (commit: string) => commit.slice(0, 7);
 
 /** Each way a review ends without a verdict, with its words for the caller and for the room. */
 const reasons = {
-  author: "the reviewer wrote part of this change",
+  author: "the reviewer worked on this ticket's code, so another agent has to review it",
   unknown: "could not tell who wrote this change",
   agent: "the reviewer is no longer here",
   ticket: "no ticket is reserved for this work",
   plan: "the ticket has no plan that fits",
   newer: "a newer commit is on this change",
+  closed: "this commit is not on an open change of this ticket",
   build: "this commit has no passing build",
   large: "the change is too large to review",
   asker: "the person who asked may not use this agent here. Ask someone who may",
@@ -79,6 +80,7 @@ const Reviewed = Schema.TaggedUnion({
       "ticket",
       "plan",
       "newer",
+      "closed",
       "build",
       "large",
       "asker",
