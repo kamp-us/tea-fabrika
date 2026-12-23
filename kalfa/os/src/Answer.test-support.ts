@@ -266,6 +266,11 @@ interface Options {
   readonly known?: ReadonlyMap<string, string>;
   /** The room of the project's service, for scripts that borrow it. */
   readonly service?: string;
+  /**
+   * The running process for each role that the script names itself: a program of these files. It is a step of the job's room, or with a room
+   * of its own a service of the project there.
+   */
+  readonly lend?: Readonly<Record<string, { readonly program: string; readonly room?: string }>>;
   /** The room of a computer of its own, which the job and every prompt here stand in instead of `/public`. It can have access of its own. */
   readonly home?: boolean | "own";
 }
@@ -276,17 +281,30 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const start = options.start ?? "land";
   const calls: string[] = [];
   const listener = borrowed();
+  const lend = Object.entries(options.lend ?? {});
+  const catalog = "from . use " + [...new Set(lend.map(([, { program }]) => program))].join(", ");
   const pack = yield* build([
     ...steps(calls, options.work),
     ...(options.service ? [listener.step] : []),
     ...(options.extra ?? []),
     ...Object.entries(files).map(([name, text]) => script(name, text)),
+    ...(lend.length ? [script("lent", catalog)] : []),
   ]);
   const view = yield* lab(draw);
   for (const change of pack.changes) yield* view.change(change);
-  const plan = yield* Script.prepare(pack, root, start).pipe(
-    Effect.provideService(Tree, yield* view.browser()),
-  );
+  const browser = yield* view.browser();
+  const prepared = (name: string, actors?: Parameters<typeof Script.prepare>[3]) =>
+    Script.prepare(pack, root, name, actors).pipe(Effect.provideService(Tree, browser));
+  // What a script says of a role comes from the program that runs there, so those are read first.
+  const lent = lend.length ? (yield* prepared("lent")).imports : undefined;
+  const bound = ([role, { program, room = "public" }]: (typeof lend)[number]) => {
+    const registration = root + "/" + program;
+    const found = lent!.get(registration)!;
+    const { declaration, version } = found;
+    const paths = "paths" in found ? { paths: found.paths } : {};
+    return [role, { declaration, registration, version, room, ...paths }] as const;
+  };
+  const plan = yield* prepared(start, new Map(lend.map(bound)));
   const programs = [...plan.programs, ...(options.service ? [listener.program] : [])];
   const versions = new Map(plan.versions).set(listener.program, listener.version);
   const base = yield* lab(draw, [...programs, shared.program]);
@@ -543,13 +561,40 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     }
     return yield* Effect.die("never settled: " + what);
   });
-  const prompt = yield* ada.prompt;
-  expect((yield* prompt.line("from /packs/sample use " + start))._tag).toBe("local");
-  expect(
-    (yield* prompt.line(start + (options.service ? " with { changes: @svc }" : "") + " as t7"))
-      ._tag,
-  ).toBe("accepted");
-  const { to } = (yield* settle(rooms.local(room, "t7"), Boolean, "the start"))!;
+  /** Start one program in a room, as one person at its prompt, and give the job. */
+  const begin = Effect.fnUntraced(function* (
+    program: string,
+    alias: string,
+    { given = "", room: there = room }: { readonly given?: string; readonly room?: string } = {},
+  ) {
+    const prompt = yield* ada.run(ada.client.prompt(there === room ? at : "/public/" + there));
+    expect((yield* prompt.line("from /packs/sample use " + program))._tag).toBe("local");
+    const reply = yield* prompt.line(program + given + " as " + alias);
+    expect(reply, JSON.stringify(reply)).toMatchObject({ _tag: "accepted" });
+    return (yield* settle(rooms.local(there, alias), Boolean, "the start of " + alias))!.to;
+  });
+  const lending = new Map<string, To>();
+  for (const one of lend) {
+    const [role, { registration, declaration, version, room }] = bound(one);
+    if (!one[1].room) {
+      lending.set(role, yield* begin(one[1].program, "my_" + role));
+      continue;
+    }
+    yield* f.add("public", room, room, "own");
+    yield* f.setup(room);
+    const name = Process.Name.make("my_" + role);
+    const program = plan.programs.find((p) => Program.binding(p).name === registration)!;
+    const child = { name, program, version, room, role: "root" as const };
+    const { id } = started(yield* registry.start(child, own()));
+    const to = { name, id: id!, room, computer: f.computer };
+    lending.set(role, to);
+    services.set(name, { to, declaration, version, registration } as never);
+  }
+  const given = [
+    ...(options.service ? ["changes: @svc"] : []),
+    ...lend.map(([role]) => `${role}: @my_${role}`),
+  ].join(", ");
+  const to = yield* begin(start, "t7", { given: given && ` with { ${given} }` });
   const child = (owner: Pick<To, "id">, slot: number) =>
     settle(
       f.ledger.transaction((tx) => {
@@ -591,8 +636,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     );
   });
   /** The builder's own inbox: who is behind each message, and what it says. */
-  const inbox = Effect.fnUntraced(function* (owner: To, slot = 0) {
-    const { name } = yield* child(owner, slot);
+  const inbox = (owner: To, slot = 0) =>
+    Effect.flatMap(child(owner, slot), ({ name }) => mail(name));
+  /** The same of a step that may be over. */
+  const mail = Effect.fnUntraced(function* (name: string) {
     return (yield* read(f.ledger, "inbox/" + name)).map((row) => {
       const { senders, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
       return [
@@ -677,7 +724,14 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       expect((yield* prompt.line(`@${alias} end`))._tag).toBe("accepted");
       yield* settle(released(job!.to), Boolean, "the end of " + alias);
     });
-    return { line, end };
+    /** Remove the connection of this line, and wait until the room took that. */
+    const cut = Effect.fnUntraced(function* (text: string) {
+      const count = Effect.map(read(f.ledger, "os/connections/" + flow), (rows) => rows.length);
+      const before = yield* count;
+      expect(yield* prompt.line("disconnect " + text), text).toMatchObject({ _tag: "accepted" });
+      yield* settle(count, (now) => now > before, "no " + text);
+    });
+    return { line, end, cut };
   });
   return {
     ...f,
@@ -686,6 +740,9 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     agent,
     as,
     plan,
+    begin,
+    /** The process behind a role that `lend` names. */
+    lent: (role: string) => lending.get(role)!,
     /** A prompt of a joined computer in the same room. */
     joined: (remote: Partial<NonNullable<Fabsh["remote"]>>) =>
       ada.run(ada.p.fabsh({ ...shell, remote: remote as NonNullable<Fabsh["remote"]> }).prompt(at)),
@@ -700,6 +757,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     settle,
     quiet,
     inbox,
+    mail,
     rows,
     released,
     crash,

@@ -118,7 +118,7 @@ it.effect.prop(
           [
             ...third.details.slice(3),
             "deep may start a paid turn.",
-            "After one paid: how many more tries is not known.",
+            "After one paid: up to 1 more try without asking, and 1 again after each @inner: told.",
             "two may start a paid turn.",
           ].flatMap((text) =>
             // Three steps are paid now, so each says its own cost.
@@ -151,7 +151,9 @@ it.effect.prop(
       yield* end("two");
       const without = yield* again(
         spent,
-        spent.details.slice(3).filter((text) => !/^two |for two$|^After .* 1 more try/u.test(text)),
+        spent.details
+          .slice(3)
+          .filter((text) => !/^two |for two$|^After .* 1 more try without asking\.$/u.test(text)),
       );
       yield* end("one");
       const last = yield* again(without, own);
@@ -159,6 +161,47 @@ it.effect.prop(
       expect((yield* ada.answer(fix, last.id))._tag).toBe("accepted");
       yield* f.quiet;
       expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+it.effect.prop(
+  "Q5 a connection says its tries, its own limit and the word that gives them back, by the name its room has for that step",
+  {
+    ...draws,
+    spent: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
+  },
+  ({ spent, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw, {
+        files: { land: file, box },
+        extra: [payer],
+        authority: costs({ payer: "ada", amount: 20 }).authority,
+      });
+      const { ada } = f;
+      const { line, end } = yield* f.beside("payer");
+      // The last one has the name of a step of the job, so its short name could mean two.
+      for (const alias of ["one", "two", "three", "four", "builder"])
+        yield* line("payer as " + alias);
+      yield* line("@t7: done -> @one.go");
+      yield* line("@one: paid -> @two.note max 2 per @three: paid then -> @three.note");
+      yield* line("@one: paid -> @four.note max 2 per @builder: paid then -> @three.note");
+      for (let i = 0; i < spent; i++) yield* ada.exec("@one go --commit d" + i);
+      yield* f.quiet;
+      yield* f.report(f.to, 1, "failed", "c4");
+      const rounds = Effect.map(ada.question(fix), ({ details }) =>
+        details.filter((text) => text.startsWith("After ")),
+      );
+      const left = 2 - spent;
+      const says = (again = "") =>
+        `After one paid: up to ${left} more ${left === 1 ? "try" : "tries"} without asking${again}.`;
+      expect(yield* rounds).toEqual([
+        says(", and 2 again after each @three: paid"),
+        says(", and 2 again after each @builder: paid"),
+      ]);
+      yield* end("three");
+      // A step that is over says nothing more, so its line has only what is left.
+      expect(yield* rounds).toEqual([says(), says(", and 2 again after each @builder: paid")]);
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
 );
@@ -331,6 +374,73 @@ it.effect.prop(
         }
         expect(f.calls).toEqual([]);
       }
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plants: walk the connections that were ever made; or throw what is held away with its connection.
+it.effect.prop(
+  "Q5 a connection that somebody removes while a question waits is out of the next look, its old look is no answer, and what it sent before stays",
+  {
+    ...draws,
+    at: Arbitrary.schema(Schema.Literals(["before the answer", "before the job took it"])),
+  },
+  ({ at, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw, {
+        files: { land: file, box },
+        extra: [payer],
+        authority: costs({ payer: "ada", amount: 20 }).authority,
+      });
+      const { ada, noor, to } = f;
+      const { line, cut } = yield* f.beside("payer");
+      yield* line("payer as one");
+      yield* line("payer as two");
+      const sends = "@one: paid -> @t7.fix { notes: commit } max 2 then -> @two.note";
+      const hears = "@t7: done -> @two.go";
+      yield* line(sends);
+      yield* line(hears);
+      yield* f.report(to, 1, "failed", "c4");
+      expect((yield* noor.exec("@one go --commit first"))._tag).toBe("accepted");
+      yield* f.quiet;
+      const held =
+        "Then builder also gets 1 held message: one paid. It may start another paid turn.";
+      const own = ["builder may push a commit.", "deliver may queue this commit for merge."];
+      const shown = yield* ada.question(fix);
+      expect(shown.details.slice(3)).toEqual([
+        "ada pays · $20",
+        ...own,
+        "two may start a paid turn.",
+        held,
+      ]);
+      const both = Effect.andThen(cut(sends), cut(hears));
+      if (at === "before the answer") {
+        yield* both;
+        const next = yield* ada.question(fix);
+        expect(yield* ada.answer(fix, shown.id)).toEqual({
+          _tag: "confirmationRequired",
+          question: next,
+        });
+        expect(next.details.slice(3)).toEqual([...own, held.replace(/ It may.*/u, "")]);
+        expect((yield* ada.answer(fix, next.id))._tag).toBe("accepted");
+      } else {
+        yield* f.close;
+        expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
+        yield* f.reopen;
+        yield* both;
+      }
+      yield* f.settle(f.inbox(to), (all) => all.length === 2, "the two messages");
+      yield* f.quiet;
+      expect(yield* f.inbox(to)).toEqual([
+        [f.owner, "rename the flag"],
+        [f.member, "first"],
+      ]);
+      // Nothing comes over either of them any more, and nobody who typed no line hears of that.
+      expect((yield* noor.exec("@one go --commit second"))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(yield* f.inbox(to)).toHaveLength(2);
+      const notSent = (yield* noor.told).filter((text) => text.includes("Not sent"));
+      expect(notSent).toEqual([]);
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
 );

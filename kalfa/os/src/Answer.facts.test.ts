@@ -9,7 +9,7 @@ import { TestConsole } from "effect/testing";
 
 import { answers, around, asks, borrows, costs, land } from "./Answer.test-support.ts";
 import { native, script, version } from "./Pack.test-support.ts";
-import { wrap } from "./Send.test-support.ts";
+import { read, wrap } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const fix = '@t7 fix --notes "rename the flag"';
@@ -420,11 +420,11 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "Q5 the question shows how many tries its answer has left, and says so when nobody can know",
-  { ...draws, spent: between(0, 3) },
-  Effect.fnUntraced(function* (draw) {
-    const implementation = Program.implement(probe, {
+const probing = native(
+  "probe",
+  {
+    declaration: probe,
+    implementation: Program.implement(probe, {
       inputs: {
         look: () => Effect.void,
         report: ({ event, commit, notes }) =>
@@ -432,9 +432,31 @@ it.effect.prop(
             ? Program.emit(probe, "red", { notes })
             : Program.emit(probe, "fine", { commit }),
       },
-    });
-    const extra = [native("probe", { declaration: probe, implementation }, version(8))];
-    for (const refill of ["@checks: changes", "@probe: fine"]) {
+    }),
+  },
+  version(8),
+);
+/** A script around `land` that passes everything on. */
+const outer = `from . use land
+inputs fix child.fix
+       report child.report
+       told child.told
+outputs done { commit }
+land as child
+@child: changed -> changed
+@child: seen -> seen
+@child: stuck -> stuck
+@child: done -> done!`;
+/** What is left of a line's tries, by hand, and the word that fills them again. */
+const tries = (n: number, again = "") =>
+  `up to ${n} more ${n === 1 ? "try" : "tries"} without asking${again}.`;
+
+// Plants: say nothing of the word; say what is left in place of the line's own count; or name the step that the line hears.
+it.effect.prop(
+  "Q5 the question shows how many tries its answer has left, and which word gives them back, whoever says that",
+  { ...draws, spent: between(0, 3), nested: Arbitrary.schema(Schema.Boolean) },
+  Effect.fnUntraced(function* ({ spent, nested, ...draw }) {
+    for (const refill of ["@checks: changes", "@probe: fine", undefined]) {
       const land = `from . use build, verify, probe
 inputs fix builder.fix
        report checks.report
@@ -447,46 +469,120 @@ probe as probe
 @checks: changes -> changed
 @checks: landed -> seen
 @builder: pushed -> @probe.look
-@probe: red -> @builder.fix { notes: notes } max 3 per ${refill} then -> stuck
+@probe: red -> @builder.fix { notes: notes } max 3${refill ? " per " + refill : ""} then -> stuck
 @probe: fine -> done!`;
-      const f = yield* answers(draw, { extra, files: { land } });
+      const f = yield* answers(draw, {
+        extra: [probing],
+        files: { land, outer },
+        start: nested ? "outer" : "land",
+      });
       const { ada, to } = f;
-      for (let i = 0; i < draw.spent; i++) yield* f.report(to, 2, "red", "c" + i);
-      yield* f.report(to, 1, "failed", "c4");
-      const left = 3 - draw.spent;
+      const job = nested ? yield* f.child(to, 0) : to;
+      for (let i = 0; i < spent; i++) yield* f.report(job, 2, "red", "c" + i);
+      yield* f.report(job, 1, "failed", "c4");
       const says = (n: number) =>
-        refill === "@probe: fine"
-          ? "After probe red: how many more tries is not known."
-          : `After probe red: up to ${n} more ${n === 1 ? "try" : "tries"} without asking.`;
+        "After probe red: " + tries(n, refill ? `, and 3 again after each ${refill}` : "");
       const first = yield* ada.question(fix);
-      expect(first.details.slice(3)).toEqual(["builder may push a commit.", says(left)]);
-      if (refill === "@probe: fine") continue;
+      expect(first.details.slice(3)).toEqual(["builder may push a commit.", says(3 - spent)]);
       // The tries fill again under the person who read, so their Enter shows the new number and sends nothing.
-      if (!draw.spent) continue;
-      yield* f.report(to, 1, "changes", "c5");
+      if (!spent || refill !== "@checks: changes") continue;
+      yield* f.report(job, 1, "changes", "c5");
       expect(yield* ada.answer(fix, first.id)).toMatchObject({
         question: { details: expect.arrayContaining([says(3)]) },
       });
       expect(yield* f.rows).toEqual([]);
     }
   }, Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+it.effect.prop(
+  "Q5 the CI line of the guideline page says its count, its own limit and the review that gives it back",
+  { ...draws, spent: between(0, 3) },
+  ({ spent, ...draw }) =>
+    Effect.gen(function* () {
+      const land = `from . use build, verify
+inputs fix builder.fix
+       report checks.report
+outputs done { commit }
+build as builder
+verify as checks
+@builder: pushed -> @checks.report { event: commit, commit: commit, notes: commit }
+@checks: failed -> @builder.fix { notes: notes } max 3 per @checks: changes then -> stuck
+@checks: changes -> @builder.fix { notes: notes } max 2 then -> ? -> @builder.fix
+@checks: landed -> done!`;
+      const f = yield* answers(draw, { files: { land } });
+      for (const n of [1, 2, 3]) yield* f.report(f.to, 1, "changes", "c" + n);
+      for (let i = 0; i < spent; i++) yield* f.report(f.to, 1, "failed", "d" + i);
+      const { details } = yield* f.ada.question(fix);
+      expect(details.filter((text) => text.startsWith("After "))).toEqual([
+        "After checks failed: " + tries(3 - spent, ", and 3 again after each @checks: changes"),
+        "After checks changes: " + tries(0),
+      ]);
+    }).pipe(Effect.scoped),
   depth,
+);
+
+/** The step whose word would fill a line again. It can be over before the question is asked. */
+it.effect.prop(
+  "Q5 a line that only a step that is over could fill again counts as one that nothing fills",
+  { ...draws, spent: Arbitrary.schema(Schema.Boolean) },
+  ({ spent, ...draw }) =>
+    Effect.gen(function* () {
+      const land = `from . use build, verify, deliver, probe
+inputs fix builder.fix
+       report checks.report
+       told probe.report
+       end filler.end
+outputs done { commit }
+build as builder
+verify as checks
+probe as probe
+deliver as deliver
+build as filler
+@checks: failed -> ? -> @builder.fix
+@checks: changes -> changed
+@checks: landed -> seen
+@builder: pushed -> @probe.look
+@probe: red -> @deliver.ready { commit: notes } max 1 per @filler: pushed then -> stuck
+@probe: fine -> done!
+@filler: pushed -> filled
+@filler: ended -> quiet
+@deliver: landed -> seen`;
+      const f = yield* answers(draw, { extra: [probing], files: { land } });
+      const { ada, to } = f;
+      if (spent) yield* f.report(to, 2, "red", "c1", "n1");
+      yield* f.report(to, 1, "failed", "c4");
+      const does = "deliver may queue this commit for merge.";
+      const left = spent ? 0 : 1;
+      const before = yield* ada.question(fix);
+      expect(before.details.slice(4)).toEqual([
+        does,
+        "After probe red: " + tries(left, ", and 1 again after each @filler: pushed"),
+      ]);
+      const filler = yield* f.child(to, 4);
+      yield* ada.submit(filler, "over", { _tag: "end", data: {} });
+      yield* f.settle(f.released(filler), Boolean, "the end of a step");
+      yield* f.quiet;
+      const after = yield* ada.question(fix);
+      expect(after.details.slice(4)).toEqual([
+        ...(spent ? [] : [does]),
+        "After probe red: " + tries(left),
+      ]);
+      expect((yield* ada.answer(fix, before.id))._tag).toBe("confirmationRequired");
+      expect((yield* ada.answer(fix, after.id))._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
 );
 
 it.effect.prop(
   "Q5 what a spent line starts is left out only when nothing can ever fill that line, whoever it would be",
-  { ...draws, spent: Arbitrary.schema(Schema.Boolean) },
-  Effect.fnUntraced(function* (draw) {
-    const implementation = Program.implement(probe, {
-      inputs: {
-        look: () => Effect.void,
-        report: ({ event, commit, notes }) =>
-          event === "red"
-            ? Program.emit(probe, "red", { notes })
-            : Program.emit(probe, "fine", { commit }),
-      },
-    });
-    const extra = [native("probe", { declaration: probe, implementation }, version(8))];
+  {
+    ...draws,
+    spent: Arbitrary.schema(Schema.Boolean),
+    nested: Arbitrary.schema(Schema.Boolean),
+  },
+  Effect.fnUntraced(function* ({ spent, nested, ...draw }) {
     // The first word comes from somebody else, also after the answer is accepted. The second one can follow from the answer. The last line
     // has no word that fills it.
     for (const refill of [" per @checks: changes", " per @probe: fine", ""]) {
@@ -506,20 +602,33 @@ deliver as deliver
 @probe: red -> @deliver.ready { commit: notes } max 1${refill} then -> stuck
 @deliver: landed -> seen
 @probe: fine -> done!`;
-      const f = yield* answers(draw, { extra, files: { land } });
-      const { ada, to } = f;
-      if (draw.spent) yield* f.report(to, 2, "red", "c1", "n1");
-      yield* f.report(to, 1, "failed", "c4");
+      const f = yield* answers(draw, {
+        extra: [probing],
+        files: { land, outer },
+        start: nested ? "outer" : "land",
+      });
+      const { ada, noor, to } = f;
+      const job = nested ? yield* f.child(to, 0) : to;
+      if (spent) yield* f.report(job, 2, "red", "c1", "n1");
+      yield* f.report(job, 1, "failed", "c4");
       const does = "deliver may queue this commit for merge.";
       const shown = yield* ada.question(fix);
-      const open = !draw.spent || !!refill;
+      const open = !spent || !!refill;
       expect(shown.details.filter((text) => text === does)).toHaveLength(Number(open));
       expect(yield* ada.answer(fix, shown.id)).toMatchObject({
         _tag: "accepted",
       });
+      if (refill === " per @probe: fine") continue;
+      // What was shown can come true after the answer, and what was left out cannot.
+      yield* f.report(job, 1, "changes", "c5", "", noor);
+      yield* f.report(job, 2, "red", "c6", "n2");
+      yield* f.quiet;
+      const { name } = yield* f.child(job, 3);
+      const got = yield* read(f.ledger, "inbox/" + name);
+      expect(got).toHaveLength(Number(spent) + Number(open));
     }
   }, Effect.scoped),
-  depth,
+  { ...depth, timeout: 60_000 },
 );
 
 it.effect.prop(
