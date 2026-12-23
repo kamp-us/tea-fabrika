@@ -183,11 +183,8 @@ say() {
   exit 0
 }
 there() { [ -e "$1" ] || [ -L "$1" ]; }
-# Whether find lists anything. Root may read a closed folder and no other account may, so its mode is asked for and not left to a failure.
-some() { list=$(find "$@") || say worktree; [ -n "$list" ]; }
 
 folder "$1" && folder "$1/.git" && cd -- "$1/.git" && folder refs && folder refs/heads || say worktree
-if there commondir || there reftable; then say worktree; fi
 set -- refs
 for d in worktrees modules; do
   if there "$d"; then
@@ -195,15 +192,21 @@ for d in worktrees modules; do
     set -- "$@" "$d"
   fi
 done
-if some "$@" -type d ! -perm -500; then say worktree; fi
+# Root may read a closed folder and no other account may, so its mode is asked for and not left to a failure.
+shut=$(find "$@" -type d ! -perm -500) && [ -z "$shut" ] || say worktree
 
+# The loose refs first and the packed ones after, as git reads them. To pack a ref git writes it into packed-refs and only then removes the loose one, so one that
+# is packed meanwhile is in at least one of the two. The other way round it could be in neither.
+found=$(find "$@" \( -path 'worktrees/*' -o -path 'modules/*' -o ! -type d ! -name '*.lock' ! \( -path refs/heads/work -type f \) \)) || say worktree
 if there packed-refs; then
   file packed-refs || say worktree
   # The number of the first line that is not the header, not the commit a tag leads to and not the ref work.
   line=$(sed -n -e '1{/^#/d;}' -e '/^\^/d' -e '/^[0-9a-f]\{40\} refs\/heads\/work$/d' -e '=' -e q packed-refs) || say worktree
-  [ -z "$line" ] || say strays
+  found=$found$line
 fi
-if some "$@" \( -path 'worktrees/*' -o -path 'modules/*' -o ! -type d ! -name '*.lock' ! \( -path refs/heads/work -type f \) \); then say strays; fi
+# After the refs are read: a git that moves them all to another store leaves none here.
+if there commondir || there reftable; then say worktree; fi
+[ -z "$found" ] || say strays
 say none
 `;
 

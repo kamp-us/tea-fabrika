@@ -168,15 +168,15 @@ export const take = Effect.fn("git.takeWorktree")(function* <E>(
 });
 
 /**
- * Whether the worktree's repository has a branch, a tag, a stash or any other ref beside `work`, a second worktree or the repository of a submodule. A snapshot does not show them.
+ * Whether the worktree's repository has a branch, a tag, a stash or any other ref under `refs` beside `work`, a second worktree or the repository of a submodule. A snapshot does not show them.
  *
  * **When to use**
  *
- * Use after `take` and `check`, before you delete a worktree.
+ * Use after `take` and `check`, before you delete a worktree, and once every other program in it has stopped: work made after the look is not seen.
  *
  * **Details**
  *
- * It runs no git and answers yes or no, with no name. A ref counts whatever commit it names, one of yours included. A submodule that was opened counts, with or without a commit of its own. A commit that only the log still names does not count: a deleted branch, or a reset. It fails `Refused` with `worktree` when the refs are not plain files and folders in the worktree's own `.git`, or could not be read whole.
+ * It runs no git and answers yes or no, with no name. A ref counts whatever commit it names, one of yours included. A submodule that was opened counts, with or without a commit of its own. A commit that only the log still names does not count: a deleted branch, or a reset. Nor does one that only a ref straight in `.git` names, such as `MERGE_AUTOSTASH`. It fails `Refused` with `worktree` when the refs are not plain files and folders in the worktree's own `.git`, or could not be read whole.
  *
  * @category combinators
  */

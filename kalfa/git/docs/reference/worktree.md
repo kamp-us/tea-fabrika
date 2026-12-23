@@ -109,12 +109,14 @@ them. Ask it before you delete a worktree. It reads the refs as files, runs no g
 
 | In `.git`                                                                                                                                       | Answer                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| Any ref but `refs/heads/work`, loose or packed: a branch, a tag, a stash, notes, a replace ref, a remote ref                                    | `true`                      |
+| Any ref under `refs` but `refs/heads/work`, loose or packed: a branch, a tag, a stash, notes, a replace ref, a remote ref                       | `true`                      |
 | A second worktree, also one on no branch                                                                                                        | `true`                      |
 | The repository of a submodule: anything in `modules`                                                                                            | `true`                      |
 | What git leaves by itself: `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the logs, a name that ends with `.lock`, an empty folder                          | `false`                     |
 | A `commondir` or a `reftable`, a link in the place of `refs`, `refs/heads`, `packed-refs`, `worktrees` or `modules`, or a folder it cannot read | `Refused` with `"worktree"` |
 
+- Every other program in the worktree should have stopped before you ask: work made after the look is not seen. A ref that
+  git only packs meanwhile, as `git gc` does in the background, is not missed.
 - A ref counts even when it points at a commit you have. The program wrote it, so nothing is concluded from it, and a
   forgotten empty branch gives `true` too.
 - A commit that only the log still names does not count: a deleted branch, or a reset.
