@@ -17,7 +17,6 @@ import {
 } from "effect";
 
 import { scriptsIn } from "./Bindings.test-support.ts";
-import { isProviderFor } from "./Bindings.ts";
 import { boundCalls } from "./Capabilities.ts";
 import { job as ending, line as typed } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
@@ -25,6 +24,7 @@ import { maxAge } from "./Defaults.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
+import { missingIn } from "./NeedParts.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
@@ -50,7 +50,7 @@ const blank = {
   startup: { actions: [] },
   needs: [],
 };
-const watch = {
+export const watch = {
   role: "changes",
   path: ["watch"],
   operation: "watch_reviews",
@@ -59,7 +59,7 @@ const watch = {
   answer: Schema.Int,
   events: {},
 } as const;
-class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
+export class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "prompt-binding-test/watch",
 ) {}
 
@@ -113,6 +113,7 @@ export const lab = Effect.fnUntraced(function* (
     switches = false,
     supplies = true,
     bound,
+    services,
     hold = (host: ScriptHost["Service"]): ScriptHost["Service"] => host,
     more,
   }: {
@@ -121,6 +122,8 @@ export const lab = Effect.fnUntraced(function* (
     supplies?: boolean;
     bound?: string[];
     more?: More;
+    /** The project's own services, beside its folders, in place of its `Watch`. */
+    services?: Context.Context<never>;
     hold?: (host: ScriptHost["Service"]) => ScriptHost["Service"];
   } = {},
 ) {
@@ -267,8 +270,9 @@ export const lab = Effect.fnUntraced(function* (
   const shapes = new Map(
     [...plans.values()].flatMap(scriptsIn).map((plan) => [plan.registration, plan.shape]),
   );
-  const services = !bound
-    ? own
+  const base: Context.Context<never> = services ?? own;
+  const given = !bound
+    ? base
     : boundCalls({
         ledger: runner,
         guard: guardFor(runner, place, top),
@@ -282,7 +286,7 @@ export const lab = Effect.fnUntraced(function* (
             (kind) => Program.binding(kind.program).name === program && kind.version === at,
           )?.declaration,
         needs: [{ service: Watch, contract: watch }],
-        services: own,
+        services: base,
         end: ProcessLedger.endFlow,
       });
   const open = Effect.fnUntraced(function* (without?: string) {
@@ -297,7 +301,7 @@ export const lab = Effect.fnUntraced(function* (
       // `boundCalls` gives a step a service for every need, so the product would find one here even when the project itself has none.
       ...(bound && {
         answersItself: (need: Program.Declaration["needs"][number]) =>
-          isProviderFor(Context.getOrUndefined(own, need.service), need),
+          missingIn(base, { needs: [need] }) === undefined,
       }),
     };
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
@@ -306,6 +310,7 @@ export const lab = Effect.fnUntraced(function* (
       ...rooms,
       canStart: () => true,
       summonedAs: () => Effect.succeed(undefined),
+      hostless: () => undefined,
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script
@@ -335,7 +340,7 @@ export const lab = Effect.fnUntraced(function* (
     const registry = yield* rooms
       .recover(p.sendFrom, scripts, {
         ...none,
-        installer: Context.add(services, Tree, sources),
+        installer: Context.add(given, Tree, sources),
       })
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
