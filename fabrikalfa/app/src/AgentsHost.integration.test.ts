@@ -52,6 +52,12 @@ it.live.prop(
   few,
 );
 
+/** The project's rows give a process as the caller. These laws carry any caller, also one that is no process name. */
+const named = ({ caller, ...origin }: Agent.Origin) => ({
+  ...origin,
+  caller: caller as typeof Process.Name.Type,
+});
+
 for (const open of [false, true])
   it.effect.prop(
     (open ? "H5 once the project is open" : "H2 while the project opens") +
@@ -66,7 +72,7 @@ for (const open of [false, true])
         const text = "You were mentioned.";
         const w = yield* world({
           mentions: {
-            ask: () => Effect.succeed({ origin, text }),
+            ask: () => Effect.succeed({ origin: named(origin), text }),
             answer: () => Effect.void,
           },
         });
@@ -267,7 +273,7 @@ it.effect.prop(
               if (left-- > 0) return Effect.fail(new TurnRefused({ reason: "unavailable" }));
               return refused
                 ? Effect.fail(new TurnRefused({ reason: refused }))
-                : Effect.succeed({ origin, text });
+                : Effect.succeed({ origin: named(origin), text });
             }),
         },
       });
