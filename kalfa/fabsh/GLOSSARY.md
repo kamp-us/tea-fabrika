@@ -137,6 +137,12 @@ A line that starts with `@name` and sends that process one input, such as `@buil
 It has no trailing `as <name>`, and there are no bare input words.
 _Avoid_: command, slash command, tell
 
+**`--yes`**:
+The one argument written without a value. It says that the person means what the rest of the line says, as in
+`stop @t7 --yes`. A program takes it only if it declares `yes` as `Schema.optionalKey(Schema.Literal(true))`, and
+its description says what the word confirms.
+_Avoid_: flag, switch, force
+
 **`#` line**:
 A line that starts with `#` and makes a **post** (Rooms' word) in the room. A quiet comment starts with `//`.
 _Avoid_: comment, chat line, say, a message to the room

@@ -35,7 +35,7 @@ export const Step = Schema.declare(
 );
 export type Step = typeof Step.Type;
 
-type Shape = "actor" | "program" | "step" | "duration" | "number" | "text";
+type Shape = "actor" | "program" | "step" | "duration" | "number" | "text" | "yes";
 
 export const shapesOf = (field: Field) => shapes(SchemaAST.toType(field.ast));
 const shapes = once((type: SchemaAST.AST): ReadonlySet<Shape> => {
@@ -66,6 +66,8 @@ const shapes = once((type: SchemaAST.AST): ReadonlySet<Shape> => {
       (SchemaAST.isLiteral(ast) && typeof ast.literal === "string")
     ) {
       shapes.add("text");
+    } else if (SchemaAST.isLiteral(ast) && ast.literal === true) {
+      shapes.add("yes");
     }
   }
   return shapes;
@@ -102,6 +104,7 @@ const words: Record<Shape, string> = {
   duration: "Duration",
   number: "Number",
   text: "Text",
+  yes: "Yes",
 };
 /** What a person writes for this argument, in a word, or none when no line can hold it. */
 export const typeText = (field: Field): string | undefined =>
@@ -141,6 +144,7 @@ export function ordinaryCandidates(
     },
     quoted: ({ text }) => (shapes.has("text") ? [text] : []),
     actor: ({ text }) => (shapes.has("actor") ? [{ name: text }] : []),
+    yes: () => (shapes.has("yes") ? [true] : []),
     reference: () => [],
     step: () => [],
   });

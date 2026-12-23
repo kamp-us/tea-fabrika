@@ -775,6 +775,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   one question, it asks again. A stale or ambiguous answer can never become a fresh command.
 - In both cases the kernel checks current access and project policy. If the project requires a passkey, the
   passkey must cover the exact action even with `--yes`. The caller need never type a process id or question id.
+- A program can take [a bare `--yes`](https://github.com/kamp-us/tea-fabrika/issues/4193#issuecomment-7981779706) too, if
+  it declares it. The word never takes a value, in any program. Every other argument still needs one.
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
