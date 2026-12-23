@@ -224,6 +224,26 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     starts.set(id, state);
     return state;
   }, gate.withPermit);
+  /** Sessions that close by themselves once their time is over, by the job's name. */
+  const leaving = new Map<string, { readonly live: Live; readonly closed: Fiber.Fiber<void> }>();
+  const leave = Effect.fnUntraced(function* (name: string, live: Live, time: Effect.Effect<void>) {
+    const closed = yield* time.pipe(
+      Effect.ensuring(Scope.close(live.scope, Exit.void)),
+      Effect.forkIn(owner),
+    );
+    const entry = { live, closed };
+    leaving.set(name, entry);
+    closed.addObserver(() => {
+      if (leaving.get(name) === entry) leaving.delete(name);
+    });
+    return closed;
+  });
+  /** The rest of the time in which a cost can come late. */
+  const settle = Effect.fnUntraced(function* ({ run }: Live) {
+    if (run?.endedAt === undefined) return;
+    const passed = (yield* Clock.currentTimeMillis) - run.endedAt;
+    yield* Effect.sleep(Duration.subtract(waits.cost, Duration.millis(passed)));
+  });
   /** A stopped job is over, but its harness may still answer the cancel or report a cost. */
   const linger = Effect.fnUntraced(function* (live: Live) {
     const { run, session } = live;
@@ -233,9 +253,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       const over = yield* Fiber.await(run.writer).pipe(Effect.timeoutOption(waits.cancel));
       if (Option.isNone(over)) return;
     }
-    if (live.closed || run?.endedAt === undefined) return;
-    const passed = (yield* Clock.currentTimeMillis) - run.endedAt;
-    yield* Effect.sleep(Duration.subtract(waits.cost, Duration.millis(passed)));
+    if (!live.closed) yield* settle(live);
   });
   const retire = Effect.fnUntraced(
     function* (id: Origin["start"], how: "stop" | "kill") {
@@ -254,11 +272,12 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       );
       if (state) {
         yield* Scope.close(state.scope, Exit.void);
-        for (const live of state.workers.values()) {
+        for (const [name, live] of state.workers) {
+          if (how === "stop" && leaving.get(name)?.live === live) continue;
           const prompted = live.run?.writer !== undefined || live.run?.endedAt !== undefined;
           const close = Scope.close(live.scope, Exit.void);
           if (how === "kill" || !prompted || live.closed) yield* close;
-          else yield* linger(live).pipe(Effect.ensuring(close), Effect.forkIn(owner));
+          else yield* leave(name, live, linger(live));
         }
       }
       yield* wake;
@@ -1379,6 +1398,33 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     } else yield* h.cancel(live.session, request.turn);
     return true;
   });
+  /**
+   * Closes this job's session for good if it has nothing to do, and answers false if it has: a turn that runs, or a prompt
+   * without its answer, also one from an earlier life. A stopped agent's prompts never get one, so they do not count. It
+   * takes the lock of the admission, and not `state.gate`, which another job's turn can hold. A prompt that is admitted after the
+   * look finds its session closed. The time for a late cost passes outside the lock.
+   */
+  const release = Effect.fnUntraced(function* (origin: Origin) {
+    const { start } = origin;
+    const name = key(origin);
+    const state = starts.get(start);
+    const look = Effect.gen(function* () {
+      if (!retired.has(start) && !(yield* own.stopped(start)))
+        for (const { binding } of yield* log.admissions(start))
+          if (binding._tag === "prompt" && key(binding) === name)
+            if (!(yield* log.savedReply(binding.reference))) return false;
+      const left = leaving.get(name);
+      const live = left?.live ?? state?.workers.get(name);
+      if (live?.turn) return false;
+      if (left || !live) return left?.closed ?? true;
+      live.closed = true;
+      return yield* leave(name, live, settle(live));
+    });
+    const found = yield* state ? state.admission.withPermit(look) : look;
+    if (typeof found === "boolean") return found;
+    yield* Fiber.await(found);
+    return true;
+  }, hidden);
   const provider = Turns.of({
     contract: operation,
     retire,
@@ -1424,5 +1470,6 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     outcome: settled,
     bindPickup,
     pending,
+    release,
   };
 });

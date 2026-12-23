@@ -156,6 +156,25 @@ const Look = Schema.TaggedUnion({
 export type Look = typeof Look.Type;
 export const isSameLook = Schema.toEquivalence(Look);
 
+/**
+ * Each reason as a person reads it after "Waiting for". A number is the only detail shown: a writer, a job and a branch can be of a room or a
+ * repository that the reader may not see.
+ */
+const waitWords = (look: Look | null): readonly string[] =>
+  look?._tag === "waiting"
+    ? look.why.map(
+        Why.match({
+          publishing: () => "a push to finish",
+          ending: () => "an earlier job on this ticket to close",
+          records: () => "the project's own records, which cannot be read right now",
+          branch: () =>
+            "someone to open a change request from this ticket's branch, or to delete that branch if nobody needs it",
+          missing: ({ change }) => "change request " + change + ", which the code host cannot find",
+          host: () => "the code host to answer in full",
+        }),
+      )
+    : [];
+
 /** One question about one request. `seen` is the last answer to it, or null before the first. */
 const Question = Schema.Struct({
   id: Program.DeliveryId,
@@ -250,7 +269,7 @@ export const declaration = Program.make("read_change_request", {
   },
   events,
   /** What the last request was told last, with the reasons while it waits. */
-  outputs: { answer: Schema.NullOr(Look) },
+  outputs: { answer: Program.sayWait(Schema.NullOr(Look), waitWords) },
   startup: { actions: [] },
   needs: [{ service: Follow, contract: follow }],
 });

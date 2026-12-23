@@ -1,5 +1,6 @@
 // W1 and W2: what a program says in the room about an event of its own. `say` puts the words beside the event's schema, and `wordsFrom` reads
-// them back for a host. The second half of W2, that a broken row never stops a file, runs in `@kalfa/os`.
+// them back for a host. The second half of W2, that a broken row never stops a file, runs in `@kalfa/os`. `sayWait` and `waitsFrom` do the same
+// for what a program waits for, on an output. That a broken text never stops a job list runs in `@kalfa/os` too.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Effect, Result, Schema } from "effect";
 
@@ -159,4 +160,154 @@ it("W1 vector: the words are read from the saved form, after the data is decoded
   expect(Program.wordsFrom(declaration, { name: "told", data: { wait: 3000 } })).toEqual(
     notice("waits 3s"),
   );
+});
+
+const shows = (outputs: Record<string, Schema.Codec<unknown, unknown>>) =>
+  Program.make("robot", {
+    args: {},
+    inputs: {},
+    outputs,
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+
+it("W1 type: `sayWait` keeps the output's own type, and its words see the output's value", () => {
+  const output = Schema.NullOr(Schema.Struct({ why: Schema.NonEmptyString, count: Schema.Int }));
+  const said = Program.sayWait(output, (value) => {
+    expectTypeOf(value).toEqualTypeOf<{ readonly why: string; readonly count: number } | null>();
+    return value ? [value.why] : [];
+  });
+  expectTypeOf(said).toEqualTypeOf<typeof output>();
+  // @ts-expect-error a wait is a list of texts
+  Program.sayWait(output, () => "a push to finish");
+  // @ts-expect-error a wait is no room row
+  Program.sayWait(output, () => [{ _tag: "notice", text: "a push to finish" }]);
+});
+
+// Plants: add a field to the output that `sayWait` gives; drop what was said on it before.
+it.effect.prop(
+  "W1 `sayWait` changes no contract: the same value, saved form, description and JSON Schema, whatever the fields and whether it can be nothing",
+  { fields: draws.fields, empty: Schema.Boolean, room: Schema.Boolean },
+  ({ fields, empty, room }) =>
+    Effect.gen(function* () {
+      const struct = Schema.Struct(Object.fromEntries(fields.map((key) => [key, kinds[key][0]])));
+      const bare: Schema.Codec<unknown, unknown> = empty ? Schema.NullOr(struct) : struct;
+      const plain = room ? Program.say(bare, () => "quiet") : bare;
+      const said = Program.sayWait(plain, () => ["a push"]);
+      const data = Object.fromEntries(fields.map((key) => [key, kinds[key][1]]));
+      const saved = Object.fromEntries(fields.map((key) => [key, kinds[key][2]]));
+      const [before, after] = [shows({ now: plain }), shows({ now: said })];
+      expect(yield* Effect.fromResult(Program.inspect(after))).toEqual(
+        yield* Effect.fromResult(Program.inspect(before)),
+      );
+      expect(Schema.toJsonSchemaDocument(said)).toEqual(Schema.toJsonSchemaDocument(plain));
+      const codec = Schema.toCodecJson(said);
+      for (const [value, form] of [
+        [data, saved] as const,
+        ...(empty ? [[null, null] as const] : []),
+      ]) {
+        expect(yield* Schema.encodeUnknownEffect(codec)(value)).toEqual(form);
+        expect(yield* Schema.decodeUnknownEffect(codec)(form)).toEqual(value);
+        expect(Program.waitsFrom(after, { now: form })).toEqual(["a push"]);
+        expect(Program.waitsFrom(before, { now: form })).toEqual([]);
+      }
+      // The two kinds of words on one schema stay apart.
+      const event = Program.wordsFrom(declared(said), { name: "told", data: saved });
+      expect(event).toBe(room ? "quiet" : "none");
+    }),
+  depth,
+);
+
+/** Characters that start a new line somewhere, each by its number. */
+const breaks = [10, 11, 12, 13, 0x85, 0x2028, 0x2029];
+const pieces = [
+  "a",
+  "the host",
+  " ",
+  "\t",
+  "",
+  ...breaks.map((code) => String.fromCodePoint(code)),
+];
+const text = Schema.Array(Schema.Literals(pieces)).check(Schema.isMaxLength(4));
+
+// Plants: let out what the words throw; take a text with a line break; keep a text twice; read an output that does not fit.
+it.prop(
+  "W2 a reader gets each text a program waits for once, or that they are broken, and never an error, whatever the value and the words",
+  {
+    lists: Schema.Array(Schema.Array(text).check(Schema.isMaxLength(3))).check(
+      Schema.isMaxLength(3),
+    ),
+    value: Schema.Json,
+  },
+  ({ lists, value }) => {
+    const drawn = lists.map((list) => list.map((parts) => parts.join("")));
+    const fits = (line: string) =>
+      line.trim() !== "" && ![...line].some((c) => breaks.includes(c.codePointAt(0)!));
+    const well = drawn.map((list) => list.filter(fits));
+    // The first is as drawn. The second keeps the texts that fit, and says each of them again.
+    for (const said of [drawn, [["a push"], ...well, ["a push", ...well.flat()]]]) {
+      const outputs = Object.fromEntries(
+        said.map((list, i) => ["now" + i, Program.sayWait(Schema.Json, () => list)]),
+      );
+      const values = Object.fromEntries(said.map((_, i) => ["now" + i, value]));
+      const all = shows({ ...outputs, other: Schema.String });
+      expect(Program.waitsFrom(all, { ...values, other: "x" })).toEqual(
+        said.flat().every(fits) ? [...new Set(said.flat())] : "broken",
+      );
+    }
+    const Now = Schema.Struct({ why: Schema.String });
+    const from = (words: (value: typeof Now.Type) => unknown, now: Schema.Json = { why: secret }) =>
+      Program.waitsFrom(shows({ now: Program.sayWait(Now, words as never) }), { now });
+    for (const broken of [
+      () => {
+        throw new Error(secret);
+      },
+      () => {
+        throw secret;
+      },
+      () => ["a push", secret + "\n"],
+      () => ["a push", ""],
+      () => ["a push", 1],
+      () => ["a push", ["a person"]],
+      () => ({
+        get length() {
+          throw new Error(secret);
+        },
+      }),
+      () =>
+        new Proxy([secret], {
+          get() {
+            throw new Error(secret);
+          },
+        }),
+      () => Promise.resolve(["a push"]),
+      () => "a push",
+      () => (value === null || typeof value !== "object" ? value : { value }),
+      () => undefined,
+    ])
+      expect(from(broken), broken.toString()).toBe("broken");
+    // The saved value does not fit the output, so the words are never asked.
+    const asked: unknown[] = [];
+    const listen = (now: unknown) => {
+      asked.push(now);
+      return ["a push"];
+    };
+    for (const now of [{}, { why: 1 }, { why: "", path: secret }, secret, null, [value]])
+      expect(from(listen, now)).toBe("broken");
+    const alone = shows({ now: Program.sayWait(Now, listen) });
+    for (const outputs of [{}, null, secret, [value], { other: { why: "" } }])
+      expect(Program.waitsFrom(alone, outputs)).toBe("broken");
+    expect(asked).toEqual([]);
+  },
+  depth,
+);
+
+it("W1 vector: what a program waits for is read from the saved form, after the value is decoded", () => {
+  const output = Program.sayWait(Schema.Struct({ left: Schema.DurationFromMillis }), ({ left }) => [
+    Program.Duration.format(left) + " to pass",
+  ]);
+  expect(Program.waitsFrom(shows({ now: output }), { now: { left: 3000 } })).toEqual([
+    "3s to pass",
+  ]);
 });

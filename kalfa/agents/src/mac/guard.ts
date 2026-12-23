@@ -84,7 +84,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   const registry = yield* Process;
   const shared = yield* Ledger;
   const harnesses = new Map(Object.entries(sessions.harnesses));
-  const homes = makeHomes(book, sessions);
+  const homes = yield* makeHomes(book, sessions);
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
   const launches = new Map<
     string,
@@ -360,5 +360,5 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       ),
     };
   }
-  return { callbacks, rows, verify, protect, home: homes.home };
+  return { callbacks, rows, verify, protect, home: homes.home, homes };
 });

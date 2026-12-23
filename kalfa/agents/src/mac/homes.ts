@@ -1,13 +1,14 @@
 /** The session homes on this computer: what each job's container and volume went through, and one way in at a time. */
 import { type Containers, type Guest, HOME, Refused, Spec } from "@kalfa/container";
 import { ProjectId } from "@kalfa/identity";
-import { EntryId, type Ledger } from "@kalfa/ledger";
+import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Cause, Clock, Duration, Effect, Option, Schema, Semaphore } from "effect";
 
 import { bad, read, write } from "../ledger/history.ts";
+import { every } from "../program/attempts.ts";
 import type { Origin } from "../program/work.ts";
 import { NoSession, type SessionId } from "../values.ts";
-import { digestOf, owns } from "./binding.ts";
+import { digestOf, originOf, owns } from "./binding.ts";
 
 /** Where one private session works: two folders on its own volume, and one way to run a program there. */
 export interface SessionHome<E = Refused> {
@@ -19,13 +20,20 @@ export interface SessionHome<E = Refused> {
   readonly read: (...args: Parameters<Guest["read"]>) => Effect.Effect<Uint8Array, E>;
 }
 
+/** What of a job's work is not published: commits, changes that are in no commit, work that `strays` finds, or nobody can say. */
+export type Leftover = "commits" | "changes" | "branches" | "unread";
+export type Finished =
+  | { readonly _tag: "removed" }
+  | { readonly _tag: "kept"; readonly why: Leftover | Refused["reason"] | "open" };
+
 export interface Homes {
   /** From `@kalfa/container`, made once for the process by whoever calls this. */
   readonly containers: Containers;
   /**
-   * The approved image, `name@sha256:...`, and how large one session may be. An open session holds its memory for as long
-   * as its job lives. Leave about 2 GB free beside what all open sessions may use: checking an agent's commits can take
-   * about 1.3 GB in one process outside the containers.
+   * The approved image, `name@sha256:...`, and how large one session may be. `memory` has to be above 256M, which
+   * its `/tmp` may take, and is a number with `M` or `G`. A spec that no container can be made from is a defect of
+   * `Mac.make`. An open session holds its memory until it closes. Leave about 2 GB free beside what all open sessions may
+   * use: checking an agent's commits can take about 1.3 GB in one process outside the containers.
    */
   readonly spec: Pick<Spec, "image"> & Partial<Pick<Spec, "size" | "cpus" | "memory">>;
   /**
@@ -36,6 +44,15 @@ export interface Homes {
    * `home(origin)` of the same job answers `NoSession` until this is done.
    */
   readonly fill: (origin: Origin, home: SessionHome) => Effect.Effect<void, NoSession | Refused>;
+  /**
+   * What of this job's work is not published, or nothing when its home may go with all its files. `finish` asks it, with the
+   * job's session closed and its container open. No agent program runs then. Answer `unread` when you cannot say. Use the home
+   * it is given: `home(origin).read` of the same job waits for this answer, and so for ever.
+   */
+  readonly unpublished: (
+    origin: Origin,
+    home: SessionHome,
+  ) => Effect.Effect<Leftover | undefined, Refused>;
 }
 
 /** Nothing can start right now, and that says nothing about who may. It can pass later. */
@@ -62,18 +79,20 @@ const small = { bytes: 1000, time: Duration.seconds(30) };
 const PAUSE = Duration.minutes(1);
 
 /** `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
- * is saved after `fill`: from there the files are the agent's. */
+ * is saved after `fill`: from there the files are the agent's. `removing` is saved once nothing in the home is needed: from
+ * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal. */
 const Began = Schema.Struct({ project: ProjectId });
-const Filled = Schema.Struct({});
-const rows = { began: Began, filled: Filled };
+const Empty = Schema.Struct({});
+const rows = { began: Began, filled: Empty, removing: Empty, removed: Empty };
+const streamOf = (kind: keyof typeof rows) => "agents/homes/" + kind;
 
-export const makeHomes = (
+export const makeHomes = Effect.fnUntraced(function* (
   book: Ledger["Service"],
-  { containers, spec: { image, size, cpus, memory }, fill }: Homes,
-) => {
+  { containers, spec: { image, size, cpus, memory }, fill, unpublished }: Homes,
+) {
   const get = Effect.fnUntraced(function* <K extends keyof typeof rows>(kind: K, digest: string) {
     const row = yield* write(
-      book.transaction((tx) => tx.get("agents/homes/" + kind, EntryId.make(digest))),
+      book.transaction((tx) => tx.get(streamOf(kind), EntryId.make(digest))),
     );
     if (Option.isNone(row)) return;
     if (row.value.type !== kind) return yield* bad(row);
@@ -83,17 +102,23 @@ export const makeHomes = (
     }).pipe(Effect.mapError(bad));
   });
   const save = (kind: keyof typeof rows, digest: string, body: { project?: ProjectId }) =>
-    write(book.append("agents/homes/" + kind, EntryId.make(digest), { type: kind, body }));
+    write(book.append(streamOf(kind), EntryId.make(digest), { type: kind, body }));
 
-  const specOf = (digest: string, project: ProjectId) =>
-    Spec.make({
-      name: `kalfa-${digest.slice(0, 32)}`,
-      labels: { "kalfa.session": digest, "kalfa.project": project },
-      image,
-      ...(size === undefined ? {} : { size }),
-      ...(cpus === undefined ? {} : { cpus }),
-      ...(memory === undefined ? {} : { memory }),
-    });
+  const fields = (digest: string, project: ProjectId) => ({
+    name: `kalfa-${digest.slice(0, 32)}`,
+    labels: { "kalfa.session": digest, "kalfa.project": project },
+    image,
+    ...(size === undefined ? {} : { size }),
+    ...(cpus === undefined ? {} : { cpus }),
+    ...(memory === undefined ? {} : { memory }),
+  });
+  const specOf = (digest: string, project: ProjectId) => Spec.make(fields(digest, project));
+
+  // Checked here once, so that a wrong one stops the caller. Inside a turn it would only make that turn wait.
+  yield* Spec.makeEffect(fields("0".repeat(64), ProjectId.make("any"))).pipe(
+    Effect.mapError((issue) => new Schema.SchemaError(issue)),
+    Effect.orDie,
+  );
 
   const locks = new Map<string, Semaphore.Semaphore>();
   /** An open guest holds its container's name, so a second open would wait for as long as the session lives. With this lock
@@ -131,6 +156,25 @@ export const makeHomes = (
     );
   });
 
+  /** What starts or reads asks this under the lock. Else a removal can begin after the answer. */
+  const standing = Effect.fnUntraced(function* <A, E, R>(
+    digest: string,
+    use: Effect.Effect<A, E, R>,
+  ) {
+    if (yield* get("removing", digest)) return yield* new NoSession();
+    return yield* use;
+  });
+  /** The home's container, restarted and tested, with both folders there. */
+  const enter = Effect.fnUntraced(function* (digest: string, project: ProjectId) {
+    const guest = yield* containers.open(specOf(digest, project));
+    const home: SessionHome = { folder: folderOf(digest), scratch: SCRATCH, read: guest.read };
+    yield* guest.read(
+      ["/usr/bin/bash", "--norc", "-c", PREPARE, "prepare", home.folder, home.scratch],
+      small,
+    );
+    return { guest, home };
+  });
+
   /** From a home in any state to a guest with the project's files in it, held until the caller's scope closes. */
   const start = Effect.fnUntraced(function* (
     origin: Origin,
@@ -140,17 +184,11 @@ export const makeHomes = (
     const digest = yield* digestOf(origin);
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return yield* new Unready();
-      const spec = specOf(digest, project);
       if (!(yield* get("began", digest))) {
-        yield* containers.make(spec);
+        yield* containers.make(specOf(digest, project));
         yield* save("began", digest, { project });
       }
-      const guest = yield* containers.open(spec);
-      const home: SessionHome = { folder: folderOf(digest), scratch: SCRATCH, read: guest.read };
-      yield* guest.read(
-        ["/usr/bin/bash", "--norc", "-c", PREPARE, "prepare", home.folder, home.scratch],
-        small,
-      );
+      const { guest, home } = yield* enter(digest, project);
       if (!(yield* get("filled", digest))) {
         yield* fill(origin, home);
         yield* save("filled", digest, {});
@@ -160,25 +198,24 @@ export const makeHomes = (
       yield* Effect.addFinalizer(() => Effect.sync(() => live.delete(digest)));
       live.set(digest, guest);
       return guest;
-    }).pipe((opened) => paced(digest, opened), alone(digest));
+    }).pipe((opened) => standing(digest, paced(digest, opened)), alone(digest));
   });
 
   /**
    * Whether nothing works on this session any more. An open begins with a stop and sees that the container stopped, so one
-   * that passes is the proof. A refused one proves nothing.
+   * that passes is the proof. A refused one proves nothing. A home that is going away had its last stop before that was saved.
    */
   const exited = Effect.fnUntraced(function* (id: SessionId) {
     const { session } = yield* read(book, id);
     const digest = FOLDER.exec(session.folder)?.[1];
     const began = digest && (yield* get("began", digest));
     if (!digest || !began) return false;
-    return yield* Effect.suspend(() =>
-      live.has(digest)
-        ? Effect.succeed(false)
-        : paced(digest, Effect.scoped(containers.open(specOf(digest, began.project)))).pipe(
-            Effect.as(true),
-          ),
-    ).pipe(alone(digest));
+    return yield* Effect.gen(function* () {
+      if (live.has(digest)) return false;
+      if (!(yield* get("removing", digest)))
+        yield* paced(digest, Effect.scoped(containers.open(specOf(digest, began.project))));
+      return true;
+    }).pipe(alone(digest));
   });
 
   const home = Effect.fnUntraced(function* (origin: Origin) {
@@ -186,6 +223,7 @@ export const makeHomes = (
     const began = yield* get("began", digest);
     if (!began || !(yield* get("filled", digest)) || !(yield* owns(book, digest, origin)))
       return yield* new NoSession();
+    if (yield* get("removing", digest)) return yield* new NoSession();
     return {
       folder: folderOf(digest),
       scratch: SCRATCH,
@@ -194,15 +232,97 @@ export const makeHomes = (
         const opened = Effect.scoped(
           Effect.flatMap(containers.open(specOf(digest, began.project)), now),
         );
-        const held = (otherwise: typeof opened) =>
-          Effect.suspend(() => {
+        const held = <E>(otherwise: Effect.Effect<Uint8Array, E>) =>
+          Effect.suspend((): Effect.Effect<Uint8Array, E | Refused> => {
             const guest = live.get(digest);
             return guest ? now(guest) : otherwise;
           });
         // An open session is read past the lock. Else this read keeps a start waiting until it is done.
-        return held(held(opened).pipe(alone(digest))).pipe(Effect.withTracerEnabled(false));
+        return held(held(standing(digest, opened)).pipe(alone(digest))).pipe(
+          Effect.catchTag(["AgentsUnavailable", "AgentsRefused"], Effect.die),
+          Effect.withTracerEnabled(false),
+        );
       },
     } satisfies SessionHome<Refused | NoSession>;
   });
-  return { start, exited, home };
-};
+
+  /** The container, then the volume with the files, then the network. After a cut it begins again with what is left. */
+  const remove = Effect.fnUntraced(function* (digest: string, project: ProjectId) {
+    if (yield* get("removed", digest)) return;
+    yield* containers.remove(specOf(digest, project));
+    yield* save("removed", digest, {});
+  });
+  /** `release` closes the job's session, and answers false while that has something to do. */
+  const finish = Effect.fnUntraced(function* <E>(
+    origin: Origin,
+    release: Effect.Effect<boolean, E>,
+  ) {
+    const digest = yield* digestOf(origin);
+    const began = yield* get("began", digest);
+    if (!began || !(yield* owns(book, digest, origin))) return yield* new NoSession();
+    const { project } = began;
+    const kept = (why: Extract<Finished, { _tag: "kept" }>["why"]): Finished => ({
+      _tag: "kept",
+      why,
+    });
+    if (!(yield* get("removing", digest)) && !(yield* release)) return kept("open");
+    return yield* Effect.gen(function* () {
+      if (live.has(digest)) return kept("open");
+      if (!(yield* get("removing", digest))) {
+        // No agent program ran in a home that was never filled, so there is no work in it.
+        const why = (yield* get("filled", digest))
+          ? yield* paced(digest, enter(digest, project)).pipe(
+              Effect.flatMap(({ home }) => unpublished(origin, home)),
+              Effect.scoped,
+            )
+          : undefined;
+        if (why) return kept(why);
+        yield* save("removing", digest, {});
+      }
+      yield* remove(digest, project);
+      return { _tag: "removed" } satisfies Finished;
+    }).pipe(
+      Effect.catchTag("ContainerRefused", ({ reason }) => Effect.succeed(kept(reason))),
+      alone(digest),
+    );
+  });
+  /** The homes with a row of one kind and none of `removed`. */
+  const left = <A>(kind: "began" | "removing", use: (tx: Transaction, digest: EntryId) => A) =>
+    write(
+      book.transaction((tx) =>
+        every(tx, streamOf(kind))
+          .filter(({ id }) => Option.isNone(tx.get(streamOf("removed"), id)))
+          .map(({ id }) => use(tx, id)),
+      ),
+    );
+  /** The jobs whose home is on this computer, by the book alone. */
+  const kept = left("began", originOf).pipe(
+    Effect.flatMap(
+      Effect.forEach(
+        Option.match({
+          onNone: () => Effect.fail(bad("a home without its job")),
+          onSome: Effect.succeed,
+        }),
+      ),
+    ),
+  );
+  /** Goes on with every removal that was cut. One that fails holds up no other. The next `finish` or the next life tries again. */
+  const goOn = (failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>) => {
+    const quiet = Effect.catchCause((cause: Cause.Cause<unknown>) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : failure(cause),
+    );
+    return left("removing", (_, digest) => digest.toString()).pipe(
+      Effect.flatMap(
+        Effect.forEach(
+          (digest) =>
+            Effect.flatMap(get("began", digest), (began) =>
+              began ? remove(digest, began.project) : bad("a home that never began"),
+            ).pipe(alone(digest), quiet),
+          { discard: true },
+        ),
+      ),
+      quiet,
+    );
+  };
+  return { standing, start, exited, home, finish, kept, goOn };
+});

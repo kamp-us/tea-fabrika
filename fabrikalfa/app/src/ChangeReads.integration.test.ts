@@ -14,7 +14,7 @@ import { ChangeHosts } from "@kalfa/os";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 
-import { BRANCH, type Mode, Seen, type Work } from "./ChangeReads.process.test-support.ts";
+import { BRANCH, Listed, type Mode, Seen, type Work } from "./ChangeReads.process.test-support.ts";
 import { become, queueAs } from "./ChangeReads.test-support.ts";
 import { gitSettings } from "./Changes.test-support.ts";
 import { database } from "./CI.test-support.ts";
@@ -59,7 +59,8 @@ const cases: Record<
 };
 
 const sees = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : undefined);
-// Plants: count the publish rows of today's repository name alone; do not ask the saved question again after a restart; count only the present holder's requests; push without the parent check.
+// It also holds W8 of the ticket: while the reader waits, the job list says why, and after the answer it does not.
+// Plants: leave the wait words off the reader; count the publish rows of today's repository name alone; do not ask the saved question again after a restart; count only the present holder's requests; push without the parent check.
 for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases))
   it.live(
     `R8 scenario: the next job finds ${what}, once, with the project killed while the code host was away`,
@@ -168,7 +169,11 @@ for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases
           // While the repository is away the code host cannot tell, so the next job can only wait.
           renameSync(s.place.git, s.place.git + ".away");
           writeFileSync(file("go"), "");
-          yield* wrote("waiting");
+          const waiting = Schema.decodeUnknownSync(Listed)(yield* wrote("waiting"));
+          expect(waiting).toMatchObject({
+            next: "wait",
+            waits: ["the code host to answer in full"],
+          });
           yield* asking.kill({ killSignal: "SIGKILL" });
           renameSync(s.place.git + ".away", s.place.git);
 
@@ -179,7 +184,7 @@ for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases
             yield* rules.set(name, main, Option.getOrThrow(yield* rules.read(repository, main)));
           }
           yield* project("back", name);
-          const { ends } = Schema.decodeUnknownSync(Seen)(yield* wrote("seen"));
+          const { ends, listed } = Schema.decodeUnknownSync(Seen)(yield* wrote("seen"));
           expect(ends).toHaveLength(1);
           expect(ends).toMatchObject([
             tells === "refused"
@@ -195,6 +200,7 @@ for (const [what, { work, hand, later, renamed, tells }] of Object.entries(cases
                         : { commit },
                 },
           ]);
+          expect(listed).toMatchObject({ state: "ended", waits: [] });
           if (work !== "refused") expect(s.bare("rev-parse", BRANCH)).toBe(commit);
           expect(yield* changes).toEqual(change ? [change] : []);
         }),
