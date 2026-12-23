@@ -3,7 +3,7 @@ import dns from "node:dns";
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
-import { beforeAll, expect, it } from "@effect/vitest";
+import { beforeAll, expect, inject, it } from "@effect/vitest";
 import { EntryId, Ledger, Unreachable } from "@kalfa/ledger";
 import { SendFailed } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
@@ -13,7 +13,6 @@ import {
   Deferred,
   Effect,
   FileSystem,
-  Layer,
   Option,
   Redacted,
   Schema,
@@ -30,14 +29,12 @@ const load = createRequire(import.meta.url);
 const { briefOf, drawn, ending, filing, refused, stage, TRACKER }: typeof Support = load(
   "./Tickets.test-support.ts",
 );
-const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 
-let pack: Effect.Success<ReturnType<typeof buildPacks>>;
+let pack: Effect.Success<ReturnType<typeof loadPack>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
-    buildPacks("es2022").pipe(
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-    ),
+    loadPack(inject("pack")).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 });
 

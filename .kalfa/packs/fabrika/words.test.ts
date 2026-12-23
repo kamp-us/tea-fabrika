@@ -176,14 +176,15 @@ const unplanned = [
   "This job no longer holds the ticket. Run plan again.",
   "This name is not an agent that can plan. Choose another with --by.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle. */
+/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle, one of its fourth, and the line for `ticket` as approved later. */
 const undecided = [
-  "the reviewer wrote part of this change",
+  "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
   "the reviewer is no longer here",
-  "no ticket is reserved for this work",
+  "a review needs exactly one ticket reserved for this work",
   "the ticket has no plan that fits",
   "a newer commit is on this change",
+  "this commit is not on an open change of this ticket",
   "this commit has no passing build",
   "the change is too large to review",
   "the person who asked may not use this agent here. Ask someone who may",
@@ -546,6 +547,7 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   ...undecided.map((why) => ["review", "stuck", { why }, notice("stuck: " + why)] as const),
   // The first is near a reason, and the second was dropped for lines that name a cause.
   ...[
+    "the reviewer wrote part of this change",
     "the reviewer's turn was cut off.",
     "the turn was not allowed",
     "constructor",
@@ -756,7 +758,8 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
-  // Their reasons are a closed list, so no `why` of theirs can hold a free text. Nor can a commit: law P1 in `work/Edit.test.ts`.
+  // Their reasons are a closed list, so no `why` of theirs can hold a free text. A commit holds none either, by law P1 in `work/Edit.test.ts`.
+  // Only a secret that is itself 40 lowercase hex digits still fits there, and W4 keeps that one out of a line.
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
