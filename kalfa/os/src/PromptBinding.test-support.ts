@@ -30,7 +30,7 @@ const blank = {
   startup: { actions: [] },
   needs: [],
 };
-const watch = {
+export const watch = {
   role: "changes",
   path: ["watch"],
   operation: "watch_reviews",
@@ -39,7 +39,7 @@ const watch = {
   answer: Schema.Int,
   events: {},
 } as const;
-class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
+export class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "prompt-binding-test/watch",
 ) {}
 
@@ -66,6 +66,11 @@ export const lab = Effect.fnUntraced(function* (
   {
     role = draw.order ? "changes" : "own",
     switches = false,
+    /** The project's own services, beside its folders. */
+    services = Context.make(Watch, {
+      contract: watch,
+      call: Effect.succeed,
+    }) as Context.Context<never>,
     hold = (host: ScriptHost["Service"]): ScriptHost["Service"] => host,
   } = {},
 ) {
@@ -202,9 +207,7 @@ export const lab = Effect.fnUntraced(function* (
     const registry = yield* rooms
       .recover(p.sendFrom, scripts, {
         ...none,
-        installer: Context.make(Tree, sources).pipe(
-          Context.add(Watch, { contract: watch, call: Effect.succeed }),
-        ),
+        installer: Context.merge(services, Context.make(Tree, sources)),
       })
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),

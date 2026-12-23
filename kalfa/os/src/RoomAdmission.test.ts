@@ -2,16 +2,16 @@ import { expect, it } from "@effect/vitest";
 import { read as parse } from "@kalfa/fabsh";
 import { Ledger } from "@kalfa/ledger";
 import { InboxLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Schema } from "effect";
+import { Arbitrary, Context, Effect, Schema, Struct } from "effect";
 
 import { connect } from "./Connection.ts";
 import { Request } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
 import { delivery } from "./node.test-support.ts";
-import { version } from "./Pack.test-support.ts";
+import { root, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
 import { laptop } from "./Project.test-support.ts";
-import { lab, line } from "./PromptBinding.test-support.ts";
+import { lab, line, watch, Watch } from "./PromptBinding.test-support.ts";
 import { decisions, setupOwner } from "./RoomFlow.test-support.ts";
 import { roomHost } from "./RoomFlow.ts";
 import { pinOf, wire } from "./Routing.test-support.ts";
@@ -82,13 +82,16 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
   return Effect.fnUntraced(function* (
     edit: (start: Start) => Start = (start) => start,
     by: Lab["p"] = f.p,
+    typed = line(f.role, "chosen").replace(/ as .*$/u, ""),
   ) {
     count++;
-    const source = line(f.role, "chosen").replace(/ as .*$/u, "") + " as job" + count;
+    const source = typed + " as job" + count;
     const host = yield* f.host({ chosen }, by);
     const local = delivery("line" + count);
     const node = parse(source, "prompt").nodes[0]!;
-    const work = yield* host.prepare({ id: local, source, entry: "prompt", choices: [] }, node);
+    const name = typed.split(" ")[0]!;
+    const choices = [{ room: root, name, origin: { start: 0, end: name.length } }];
+    const work = yield* host.prepare({ id: local, source, entry: "prompt", choices }, node);
     if (work._tag !== "dispatch") return expect.fail(JSON.stringify(work));
     const request = Schema.decodeUnknownSync(Request)(work.request);
     const message = edit(Schema.decodeUnknownSync(Input.cases.start)(request.message));
@@ -184,6 +187,44 @@ it.effect.prop(
       yield* f.reopen();
       expect(yield* send()).toMatchObject({ _tag: "accepted" });
       expect((yield* results(f, 3)).at(-1)).toMatchObject({ _tag: "started" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** What a project has for a program's need, and whether that serves it. */
+const services = {
+  "the service": [{ contract: watch, call: Effect.succeed }, true],
+  nothing: [undefined, false],
+  "another version of it": [{ contract: { ...watch, version: "2" }, call: Effect.succeed }, false],
+  "a part that nobody knows": [{ contract: watch, call: Effect.succeed, more: 1 }, false],
+} as const;
+// Plants: leave the needs out of the check; ask only for the service and not for its parts; ask a script for the needs of its steps.
+it.effect.prop(
+  "N2 property: a room refuses a start whose program needs a service that the project does not have, also one saved before, and goes on to its next line, also after another open",
+  { ...draws, has: Arbitrary.schema(Schema.Literals(Struct.keys(services))) },
+  ({ has, ...draw }) =>
+    Effect.gen(function* () {
+      const [service, served] = services[has];
+      const own = service ? Context.make(Watch, service as Watch["Service"]) : Context.empty();
+      const f = yield* lab(draw, undefined, { services: own as Context.Context<never> });
+      const send = yield* sender(f);
+      const push = (by: Lab["p"]) => send(undefined, by, "push");
+      const result = served ? { _tag: "started" } : { _tag: "refused", reason: "invalid" };
+      let count = 0;
+      for (const _ of ["first", "opened again"]) {
+        expect(yield* push(f.unchecked)).toMatchObject({ _tag: "accepted" });
+        expect((yield* results(f, ++count)).at(-1), has).toMatchObject(result);
+        // The lines around it run: a script asks its caller for what its step needs.
+        expect(yield* send()).toMatchObject({ _tag: "accepted" });
+        expect((yield* results(f, ++count)).at(-1)).toMatchObject({ _tag: "started" });
+        const before = yield* held(f);
+        expect(yield* push(f.p), has).toMatchObject(
+          served ? { _tag: "accepted" } : { _tag: "refused", fault: { code: "invalid" } },
+        );
+        if (served) yield* results(f, ++count);
+        else expect(yield* held(f)).toEqual(before);
+        yield* f.reopen();
+      }
     }).pipe(Effect.scoped),
   depth,
 );
