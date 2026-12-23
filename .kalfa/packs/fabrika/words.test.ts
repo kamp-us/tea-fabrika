@@ -13,6 +13,7 @@ import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
 import * as pending from "./tickets/pending_updates.fab.ts";
+import * as local from "./tickets/providers/local.fab.ts";
 import * as read from "./tickets/read_ticket.fab.ts";
 import * as evidence from "./tickets/record_evidence.fab.ts";
 import * as reopen from "./tickets/reopen_criterion.fab.ts";
@@ -272,6 +273,12 @@ const tables: Readonly<Record<string, Table>> = {
     pending: () => "quiet",
     held: ({ ticket }) =>
       notice("ticket " + ticket + " waits for the provider it was first sent to"),
+  }),
+  // Quiet, since `sync_log` tells the room what became of a ticket.
+  "tickets/providers/local": table(local.declaration, {
+    synced: () => "quiet",
+    failed: () => "quiet",
+    answer: () => "quiet",
   }),
   "tickets/sync_log": table(sync.declaration, {
     confirmed: ({ ticket }) => notice("synced ticket " + ticket),
@@ -645,6 +652,7 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
   "tickets/pending_updates": ["id", "provider", "address"],
+  "tickets/providers/local": ["id", "provider", "address", "value", "account"],
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
