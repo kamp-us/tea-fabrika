@@ -76,7 +76,7 @@ const Look = Schema.TaggedUnion({
   },
   queued: { commit: Commit, missing: Schema.Array(Missing) },
   landed: events.landed.fields,
-  /** Somebody outside this delivery's job put another commit in its place. Its entry is out of the queue. */
+  /** Somebody outside this delivery's job put another commit in its place. No merge of the asked commit that has begun can still land. */
   replaced: events.replaced.fields,
   /** Its own job did. That push has told what comes next, so nothing is told here. */
   own: CommitBody.fields,
