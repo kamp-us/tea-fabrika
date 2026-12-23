@@ -58,6 +58,12 @@ const parts = {
   review: { room: "", from: review.declaration, at: [2, 1] },
   deliver: { room: "", from: deliver.declaration, at: [2, 2] },
 } satisfies Record<string, Part>;
+/**
+ * What stands behind `build_change`. `real` is the script itself. `declared` is one program with the arguments, inputs and events that the
+ * script's own declaration has, for the long rows: the script passes five steps for each push, and hears each of them ten seconds late (ticket
+ * 4608), so over it those rows do not fit in a law's time.
+ */
+export type Builder = "real" | "declared";
 /** What `build_change` does after an edit. Each answers by itself. */
 const beside: readonly Pick<Part, "room" | "from">[] = [
   { room: "work/", from: verify.declaration },
@@ -85,6 +91,10 @@ const typed = {
   },
 } satisfies Record<string, Line>;
 export type Typed = keyof typeof typed;
+const packFile = (path: string) =>
+  Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    Effect.map(fs.readFile(fileURLToPath(new URL(path, source))), (bytes) => ({ path, bytes })),
+  );
 /** The file of one that is the project's own. Its place is `/etc`, where no script loads in a test. */
 const ownFile = Effect.fnUntraced(function* (script: Exclude<Typed, "land">) {
   const at = new URL(script + ".fab", import.meta.resolve("@kampus/etc/config"));
@@ -97,7 +107,6 @@ const scripts = [
   "work/prepare_change.fab",
   "work/pickup.fab",
   "work/plan.fab",
-  "work/build_change.fab",
   "work/finish_change.fab",
 ];
 
@@ -115,12 +124,12 @@ const Given = Schema.Struct({
   by: Schema.optionalKey(Program.ActorName),
   reviewMaxAge: Schema.optionalKey(review.declaration.args.reviewMaxAge),
 });
-/** One request in words: `review.check c1 by @scout`, or `edit.fix by @forge: the notes`. */
-const inWords = (program: string, input: string, body: unknown, args: unknown) => {
+/** One request in words: `review.check c1 by @scout`, or `builder.fix by @forge: the notes`. */
+const inWords = (who: string, input: string, body: unknown, args: unknown) => {
   const { commit, notes } = Schema.decodeUnknownSync(Body)(body);
   const { by } = Schema.decodeUnknownSync(Given)(args ?? {});
   return (
-    `${program}.${input}` +
+    `${who}.${input}` +
     (commit === undefined ? "" : " " + nameOf(commit)) +
     (by ? " by @" + by.name : "") +
     (notes === undefined ? "" : ": " + notes)
@@ -204,38 +213,69 @@ export const configured = Effect.map(
   }),
 );
 
-/** One project where a person types `land`, or the project's own `check_after_land` over it. */
-export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "land") {
+/** The declaration that the project makes of `build_change`, from its own file over the real programs. */
+const declared = Effect.fnUntraced(function* (file: string) {
+  const programs = beside.concat(parts.builder).map(({ room, from }, n) => {
+    const version = ProgramVersion.make((n + 1).toString(16).padStart(64, "0"));
+    const load = Effect.succeed({ ...standIn(from, () => undefined), version });
+    return { path: `${room}${from.name}.fab.ts`, version, load };
+  });
+  const pack = yield* assemble("fabrika", [...programs, yield* packFile("work/build_change.fab")]);
+  const { caller } = yield* mounted(file, pack, true);
+  const tree = Tree.layer({ project, computer: place, senders: [caller] }).pipe(
+    Layer.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
+  );
+  const { declaration } = yield* Script.prepare(pack, ROOM + "/work", "build_change").pipe(
+    Effect.provide(tree),
+  );
+  return declaration;
+}, Effect.scoped);
+
+/** One project where a person types `land`, or one of the project's own scripts around it. */
+export const desk = Effect.fnUntraced(function* (
+  file: string,
+  script: Typed = "land",
+  builder: Builder = "real",
+) {
   const { names, ways }: Line = typed[script];
+  const isReal = builder === "real";
   const registration = `${ROOM}/${script}`;
-  const fs = yield* FileSystem.FileSystem;
   /** One entry for each request, by its id. A request that comes again after a restart is the same one, as it is for a real host. */
   const calls = new Map<string, string>();
   /** How many minutes old a review may be, as each program that got a request was told. */
   const reviewAges: Record<string, number> = {};
   // `build` and its plan check are in the pack only where a row needs them: the project reads its whole tree again and again.
   const building = script === "try_once";
+  const { builder: editor, ...others } = parts;
   const steps = [
-    ...Object.values<Pick<Part, "room" | "from">>(parts),
-    ...beside,
+    ...Object.values<Pick<Part, "room" | "from">>(others),
+    ...(isReal
+      ? [editor, ...beside]
+      : [{ room: "work/", from: yield* declared(file + ".declared") }]),
     ...(building ? [{ room: "work/", from: check_plan.declaration }] : []),
   ];
   const pack = yield* assemble("fabrika", [
     ...steps.map(({ room, from }, n) => {
+      const isBuilder = from.name === (isReal ? editor.from.name : "build_change");
       const version = ProgramVersion.make((n + 1).toString(16).padStart(64, "0"));
       const program = standIn(from, (id, input, body, args) => {
         const { reviewMaxAge } = Schema.decodeUnknownSync(Given)(args ?? {});
         if (reviewMaxAge) reviewAges[from.name] = Duration.toMinutes(reviewMaxAge);
         const answer = good[`${from.name}.${input}`];
         if (answer) return answer(body as never, id);
-        calls.set(id, inWords(from.name, input, body, args));
+        calls.set(id, inWords(isBuilder ? "builder" : from.name, input, body, args));
         return undefined;
       });
       const load = Effect.succeed({ ...program, version });
       return { path: `${room}${from.name}.fab.ts`, version, load };
     }),
-    ...(yield* Effect.forEach([...scripts, ...(building ? ["build.fab"] : [])], (path) =>
-      Effect.map(fs.readFile(fileURLToPath(new URL(path, source))), (bytes) => ({ path, bytes })),
+    ...(yield* Effect.forEach(
+      [
+        ...scripts,
+        ...(isReal ? ["work/build_change.fab"] : []),
+        ...(building ? ["build.fab"] : []),
+      ],
+      packFile,
     )),
     ...(script === "land" ? [] : [yield* ownFile(script)]),
   ]);
@@ -243,7 +283,7 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
     file,
     pack,
     // A second job of the builder is typed too.
-    [registration, BUILDER],
+    isReal ? [registration, BUILDER] : [registration],
     // No real host says yet who pays for a turn, so in a real project nobody can answer `land` before ticket 4335. Here one does.
     () =>
       Effect.succeed({
@@ -292,7 +332,13 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       Effect.flatMap(life.stepOf(other, 0), (editor) => edits(life, editor, commits)),
     /** What a person types to give these notes to `t7`, the job of ticket 7. */
     fix: (notes: string) => `@t7 fix --notes "${notes}"`,
-    /** One of its programs says an event. `pushed` of the builder is an edit up to that commit, which the real `build_change` takes to it. */
+    /** Everything that the `build_change` of a typed `land` said, in order. */
+    built: (life: Life, job: typeof Target.Type) =>
+      Effect.flatMap(life.stepOf(job, 1), (it) => life.said(BUILDER, it)),
+    /**
+     * One of its programs says an event. For the real `build_change` that is its first step, and its `pushed` is an edit up to that commit,
+     * which the script takes to it.
+     */
     say: Effect.fnUntraced(function* (
       life: Life,
       job: typeof Target.Type,
@@ -300,11 +346,11 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       event: string,
       data: Schema.Json,
     ) {
-      const way = ways[step];
+      const way = step === "builder" && !isReal ? ways[step]?.slice(0, -1) : ways[step];
       if (!way) return yield* Effect.die(`${script} has no step ${step}`);
       let program = job;
       for (const slot of way) program = yield* life.stepOf(program, slot);
-      if (step === "builder" && event === "pushed") {
+      if (isReal && step === "builder" && event === "pushed") {
         const last = Number(nameOf(Schema.decodeUnknownSync(Body)(data).commit!).slice(1));
         // The new commit, on the one before it if there is one. That is all the stand-ins read, and the scripts read these rows again and again.
         const line: Commit[] = last > 1 ? [`c${last - 1}`, `c${last}`] : ["c1"];

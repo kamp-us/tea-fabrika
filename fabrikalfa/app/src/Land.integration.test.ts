@@ -67,9 +67,9 @@ const found = (state: "open" | "queued" | "merged", next: string): readonly Beat
 const written: readonly Beat[] = [
   ...pickedUp,
   [["change", "absent", { brief }], "plan_work.check by @scribe"],
-  [["planner", "ready", { brief, plan }], "edit.write by @forge"],
+  [["planner", "ready", { brief, plan }], "builder.write by @forge"],
 ];
-const fixes = (notes: string) => "edit.fix by @forge: " + notes;
+const fixes = (notes: string) => "builder.fix by @forge: " + notes;
 const isPushed = (commit: Commit): Beat => [
   ["builder", "pushed", about(commit)],
   "ci.check " + commit,
@@ -117,6 +117,8 @@ interface Row {
   readonly beats: readonly Beat[];
   /** Everything the job itself said in the end. Nothing, for one that waits. */
   readonly told: readonly object[];
+  /** What is behind `build_change`. Without it, the real script is. */
+  readonly builder?: Land.Builder;
 }
 
 /** Plays beats one by one on a job. After each, the programs must have got exactly the requests of all beats so far. */
@@ -162,20 +164,23 @@ const player = (f: Desk) => {
 };
 /** Runs a law on a project where a person types this script. */
 const onDeskOf =
-  (script: Land.Typed) =>
+  (script: Land.Typed, builder?: Land.Builder) =>
   <A, E, R>(law: (f: Desk) => Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      return yield* law(yield* desk(dir + "/project.db", script));
+      return yield* law(yield* desk(dir + "/project.db", script, builder));
     });
 const onDesk = onDeskOf("land");
 /** Plays one row on a new job. With `reopens`, the project is closed and opened again after every beat. */
 const plays = (
-  { beats, told }: Row,
+  { beats, told, builder }: Row,
   { reopens, script = "land" }: { readonly reopens: boolean; readonly script?: Land.Typed },
 ) =>
   run(
-    onDeskOf(script)((f) =>
+    onDeskOf(
+      script,
+      builder,
+    )((f) =>
       Effect.gen(function* () {
         const { play, rests } = player(f);
         let job: Job | undefined;
@@ -319,6 +324,45 @@ const waitsForAnswer: readonly Beat[] = [
   changesWait("c3"),
 ];
 
+// The long rows of L3 and L4 run over a stand-in with the declaration of the real `build_change` (ticket 4608 says why the script itself is too
+// slow for them). This row holds the two together: `land` gets the same events from both, in the same order, and asks the same. Plants: a
+// stand-in that says `stuck` once more; one that says its second `pushed` with the commit of the first.
+for (const builder of ["real", "declared"] as const)
+  it.effect(
+    `L3 scenario: \`land\` hears and asks the same with ${builder === "real" ? "the real `build_change`" : "the stand-in for it"}`,
+    () =>
+      run(
+        onDeskOf(
+          "land",
+          builder,
+        )((f) =>
+          Effect.gen(function* () {
+            const { play, rests } = player(f);
+            const life = yield* f.open;
+            const job = yield* f.start(life);
+            yield* play(life, job, [
+              ...written,
+              isPushed("c1"),
+              failed,
+              retried,
+              isPushed("c2"),
+              failed,
+              isStuck("tests"),
+            ]);
+            yield* rests(life, job, stopped);
+            expect(yield* f.built(life, job)).toMatchObject([
+              { _tag: "event", name: "pushed", data: about("c1") },
+              { _tag: "event", name: "stuck", data: { why: "cut" } },
+              { _tag: "event", name: "pushed", data: about("c2") },
+              { _tag: "event", name: "stuck", data: { why: "tests" } },
+              // `land` stopped, and its steps with it.
+              { _tag: "ended", reason: { _tag: "shutdown" } },
+            ]);
+          }),
+        ),
+      ),
+  );
+
 // Plants, all of which the checker takes. Stuck: `max 2`, `-> stopped!`, `per @checks: changes`. CI: `max 2`, `max 4`, no `per`. Review:
 // `max 1`, `max 3`, `then -> stopped!`. Merge: `max 2`, `-> stopped!`, `per @checks: changes`.
 const limits: readonly Row[] = [
@@ -414,8 +458,8 @@ const spent = (f: Desk) => {
   const count = (request: string) =>
     f.calls().filter((call) => call.split(" ", 1)[0] === request).length;
   return {
-    write: count("edit.write"),
-    fix: count("edit.fix"),
+    write: count("builder.write"),
+    fix: count("builder.fix"),
     review: count("review.check"),
     ci: count("ci.check"),
     ready: count("deliver.ready"),
@@ -538,7 +582,7 @@ for (const row of lastChecks)
 const builds: readonly Beat[] = [
   [["lookup", "found", { brief }], "reserve.take"],
   [["slot", "held", { brief }], "check_plan.check"],
-  [["checked", "ready", { brief, plan }], "edit.write by @forge"],
+  [["checked", "ready", { brief, plan }], "builder.write by @forge"],
 ];
 const checkedOnce = [...builds, isPushed("c1")];
 const tries: readonly Row[] = [
