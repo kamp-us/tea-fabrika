@@ -1,8 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as updates from "@kalfa/fabrika/tickets/pending_updates";
 import type { Receipt, Update, Why } from "@kalfa/fabrika/tickets/sync_log";
-import { child, EntryId, EntryName, Ledger, RemoteLedger } from "@kalfa/ledger";
-import * as Memory from "@kalfa/ledger/memory";
+import { child, EntryId, EntryName, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -12,20 +11,23 @@ import { TestClock } from "effect/testing";
 import {
   type Bench,
   bench,
+  cut,
+  Later,
   type Life,
   linkOf,
   Move,
   pace,
   provider,
   receiptOf,
+  reopen,
   replacement,
   syncing,
   tick,
+  unguarded,
   updateFor,
   writer,
 } from "./TicketSync.test-support.ts";
 import { memory, project } from "./Tracker.test-support.ts";
-import { TicketAdmission, tracker } from "./Tracker.ts";
 
 type Update = typeof Update.Type;
 type Receipt = typeof Receipt.Type;
@@ -40,46 +42,7 @@ const whys: readonly Why[] = [
   { _tag: "different" },
 ];
 const WhyAt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: whys.length - 1 }));
-/** A change of a ticket that is not a new one. */
-const Later = Schema.Struct({
-  kind: Schema.Literals(["assign", "plan", "add", "reword", "settle", "meet"]),
-  at: Move.fields.at,
-});
 
-/** Ends the host of one program at its first save, just before the save is kept or just after. */
-const cut = (which: "updates" | "log", moment: "before" | "after") => {
-  let done = false;
-  return (ledger: Ledger["Service"], by: string) =>
-    by !== which
-      ? ledger
-      : Ledger.of({
-          ...ledger,
-          transaction: (step) =>
-            Effect.suspend(() => {
-              if (done) return ledger.transaction(step);
-              let saving = false;
-              return ledger
-                .transaction((tx) =>
-                  step({
-                    ...tx,
-                    append: (...entry) => {
-                      saving = true;
-                      if (moment === "before") throw new Error("stopped");
-                      return tx.append(...entry);
-                    },
-                  }),
-                )
-                .pipe(
-                  Effect.exit,
-                  Effect.flatMap((ended) => {
-                    if (!saving) return ended;
-                    done = true;
-                    return Effect.never;
-                  }),
-                );
-            }),
-        });
-};
 const tagged = <E extends { readonly name: string }>(all: readonly E[], name: string) =>
   all.filter((event) => event.name === name);
 
@@ -392,6 +355,42 @@ it.effect.prop(
   depth,
 );
 
+// Plant: let `applied` lift only the provider's answer, and keep the older failure.
+it.effect.prop(
+  "S4 after `applied` an older `different` counts no more: the update goes again until the room was told anew, and its newest line is true",
+  { between: WhyAt.check(Schema.isLessThan(whys.length - 1)) },
+  ({ between }) =>
+    Effect.gen(function* () {
+      const b = yield* bench();
+      const owed = yield* b.file();
+      const update = updateFor(owed);
+      const different: Why = { _tag: "different" };
+      const app = yield* b.open();
+      const says = Effect.fnUntraced(function* (why: Why, lost = false) {
+        yield* b.answer(update, { _tag: "missed", why });
+        if (!lost) yield* app.fail(update, why);
+        yield* tick;
+      });
+      yield* tick;
+      yield* says(different);
+      expect(yield* b.standing(owed.id)).toEqual({ _tag: "different", update });
+      // The provider changes its mind twice, and both of those events are lost. One other failure arrives in between.
+      yield* b.answer(update, { _tag: "applied", receipt: receiptOf(update) });
+      yield* says(whys[between]!);
+      yield* says(different, true);
+      const standing = { _tag: "failed", update, why: whys[between]! };
+      expect(yield* b.standing(owed.id)).toMatchObject(standing);
+      const before = (yield* b.sent).length;
+      yield* TestClock.adjust("3 minutes");
+      expect((yield* b.sent).length).toBeGreaterThan(before);
+      yield* says(different);
+      expect(yield* b.standing(owed.id)).toEqual({ _tag: "different", update });
+      const told = (yield* b.events("log")).map(({ data }) => data["why"]);
+      expect(told).toEqual([different, whys[between], different]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plant: hold the update as soon as the provider's answer is saved.
 for (const moment of ["none", "before", "after"] as const)
   it.effect.prop(
@@ -636,22 +635,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-/** A store whose own guard a law can open, to put a row there that only a fault could write. */
-const unguarded = Effect.gen(function* () {
-  const host = tracker();
-  const door = { open: false };
-  const admission = TicketAdmission.of({
-    admit: (...entry) => (door.open ? Result.void : host.admission.admit(...entry)),
-  });
-  const ledger = yield* Ledger.pipe(
-    Effect.provide(
-      Memory.layer(undefined, [TicketAdmission]).pipe(
-        Layer.provide(Layer.succeed(TicketAdmission, admission)),
-      ),
-    ),
-  );
-  return { store: { ledger, host }, door };
-});
 const step = { process: provider, delivery: "s1", writer, at: 1 };
 const factId = (tag: string, by: { readonly process: string; readonly delivery: string }) =>
   child(EntryName.make(tag + "-1-1"), child(EntryName.make(by.process), EntryId.make(by.delivery)));
@@ -890,14 +873,6 @@ const hold = Effect.fnUntraced(function* (b: Bench, action: "pause" | "resume", 
     body: { claim, policy, decision },
   });
 });
-/** Opens the project while nobody moves the clock. A wait that holds it up is cut off by the machine's own clock. */
-const reopen = (b: Bench) =>
-  Effect.raceFirst(
-    b.open(),
-    TestClock.withLive(Effect.sleep("3 seconds")).pipe(
-      Effect.andThen(Effect.die(new Error("the project never opened"))),
-    ),
-  );
 const Opened = Schema.Struct({ record: Schema.Struct({ _tag: Schema.Literal("opened") }) });
 const Idle = Schema.Union([
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 900 })),
