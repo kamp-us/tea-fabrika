@@ -314,3 +314,42 @@ for (const session of ["new", "open"] as const) {
     runs,
   );
 }
+
+for (const kind of ["a prompt", "a change of the settings"] as const)
+  it.effect.prop(
+    "A19 a harness that dies after a good start and before its first prompt is started again: " +
+      kind,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        let last: Wire | undefined;
+        const h = harness(draw.n, (_, wire) => {
+          last = wire;
+          return false;
+        });
+        const f = h.in(yield* apart(draw, h.script));
+        // The session is open when the project goes away.
+        f.door.lost = ({ action }) =>
+          f.p.calls.some((call) => call.method === "session/new") &&
+          (action === "start" || action === "set")
+            ? "away"
+            : undefined;
+        const { reference, deliver } =
+          kind === "a prompt"
+            ? yield* Effect.map(f.issue(), (one) => ({ reference: one, deliver: f.deliver(one) }))
+            : yield* change(f, h.model);
+        yield* deliver;
+        yield* minute;
+        expect(f.p.started).toHaveLength(1);
+        last!.respond("eof");
+        yield* rest;
+        f.door.lost = undefined;
+        yield* minute;
+        const next = yield* f.send();
+        yield* minute;
+        expect(f.answers(reference)).toEqual([kind === "a prompt" ? "ended" : "set"]);
+        expect(f.answers(next)).toEqual(["ended"]);
+        expect(f.p.started).toHaveLength(2);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
