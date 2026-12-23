@@ -560,7 +560,8 @@ for (const { why, served, title } of [
     { arbitrary: { runs: runsFor({ fast: 4, full: 15 }) } },
   );
 
-// Plants: refuse the open; say of a used program that has ended only that the line may not start; hold the start instead of ending it.
+// Plants: refuse the open; say of a used program that has ended only that the line may not start; hold the start instead of ending it;
+// give the reason of a new process under the name.
 for (const cut of ["requested", "starting"])
   it.effect.prop(
     `SL9 property: a start whose provider has ended stops its own line alone, wherever it was cut: every open works, the other line and a room job run, and a new name with another provider starts, cut at ${cut}`,
@@ -614,6 +615,25 @@ for (const cut of ["requested", "starting"])
         expect(types, cut).not.toContain("started");
         if (cut === "starting") expect(types).toContain("released");
       }
+      if (cut === "starting") return;
+      // Another process under that name is not the one it was given, so it is no reason to wait for the earlier kalfa.
+      ledger = yield* f.cut(ledger);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open([f.guest], ledger);
+          expect((yield* p.use(key("again"), [nameOf("good")]))._tag).toBe("ready");
+        }),
+      );
+      const changed = yield* f.another(["ci", "good", "board"], ["good"]);
+      ledger = yield* f.cut(ledger, undefined, changed.admitted);
+      const reports = yield* Effect.scoped(
+        Effect.flatMap(f.open([f.guest], ledger, false, changed.installation), (p) =>
+          p.deploy(f.file("changed", lines)),
+        ),
+      );
+      const said = statuses(reports);
+      expect(said.get(nameOf("good"))!.status).toBe("waiting");
+      expect(said.get(nameOf("main"))).toMatchObject({ status: "refused", reason: provider });
     }, Effect.scoped),
     depth,
   );
