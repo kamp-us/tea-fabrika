@@ -12,6 +12,7 @@ import { Schema } from "effect";
 import { inject } from "vitest";
 
 import { installed } from "../../../kalfa/os/src/InstalledRoom.test-support.ts";
+import { serve } from "./LeftOut.test-support.ts";
 
 const Row = Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Json });
 const decode = Schema.decodeUnknownSync(Row);
@@ -71,9 +72,10 @@ it("S11 scenario: a person summons an agent at the installed prompt, finds it ag
     await give("kalfa.toml", access);
     const digest = createHash("sha256").update(access).digest("hex");
     await step(mini, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
-    // The first word is about the pack's own `ci`. Then the project is ready.
+    // The scripts it leaves out come first, then the pack's own `ci`. Then the project is ready.
     const open = async (args: string) => {
-      const project = await service(mini, args, "program");
+      const project = await serve({ service }, mini, args);
+      expect(await project.ask("")).toBe("program");
       expect(await project.ask("")).toBe("ready");
       return project;
     };
