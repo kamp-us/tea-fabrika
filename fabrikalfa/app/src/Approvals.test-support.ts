@@ -32,7 +32,7 @@ const seeder = new Commit.Signature({
   email: "seed@local.invalid",
   at: { seconds: 1_700_000_000, offset: "+0000" },
 });
-export const account = (id: number, name: string, kind: "person" | "bot" = "person") =>
+const account = (id: number, name: string, kind: "person" | "bot" = "person") =>
   new HostAccount.HostAccount({ id: HostAccount.AccountId.make(id), name, kind });
 /** Two listed members whose accounts have one name. Anybody else has no account here. */
 export const accounts = { ada: account(1, "ada"), ben: account(2, "ada") } as const;
@@ -40,7 +40,7 @@ export const people = new Map([
   [HumanId.make("ada"), accounts.ada],
   [HumanId.make("ben"), accounts.ben],
 ]);
-export const files = (paths: readonly string[]) =>
+const files = (paths: readonly string[]) =>
   new Map(paths.map((path) => [Path.make(path), new TextEncoder().encode(path + "\n")]));
 
 /** One local host with a `main` of one commit. Nothing in it is a stand-in but the disk. */

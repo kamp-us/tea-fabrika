@@ -1,11 +1,11 @@
 /** A listed person's yes to one commit, from the line they typed in a room. It is the only way from a program to a review. */
-import { Errors, type HostAccount } from "@kalfa/codehost";
+import type { HostAccount } from "@kalfa/codehost";
 import * as approve from "@kalfa/fabrika/approve";
 import type { HumanId } from "@kalfa/identity";
 import { Pack, PackRefused, SendFailed } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { Program } from "@kalfa/program";
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect } from "effect";
 
 import type { ReviewHost } from "./LocalHosts.ts";
 import type { buildPacks } from "./Packs.ts";

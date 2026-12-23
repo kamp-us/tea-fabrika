@@ -67,7 +67,7 @@ const reviewed = assemble("fabrika", [
 export const member = HumanId.make("member");
 
 /** When a project of its own process dies: just before it asks its host for a review, or once the review is saved and nobody was told. */
-export const Dies = Schema.Literals(["before", "after"]);
+const Dies = Schema.Literals(["before", "after"]);
 
 /** A joined computer finds the project's by its name, which only this computer knows here. */
 const named = Effect.acquireRelease(

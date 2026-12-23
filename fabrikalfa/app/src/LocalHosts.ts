@@ -28,7 +28,6 @@ import { SettingGroup } from "@kalfa/config";
 import type { Approvals } from "@kalfa/fabrika/approve";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
-import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
