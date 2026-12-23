@@ -24,6 +24,10 @@
     "vitest-calls-this-global-setup-by-export-name": {
       "files": "src/InstalledFolder.test-support.ts",
       "exports": ["setup"]
+    },
+    "a-pack-build-reads-its-programs-by-export-name": {
+      "files": "src/fixtures/sample/*.fab.ts",
+      "exports": ["declaration", "implementation"]
     }
   },
   "testSupportFilePatterns": {

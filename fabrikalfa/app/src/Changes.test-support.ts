@@ -15,7 +15,7 @@ import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import type { Sender } from "@kalfa/identity";
-import { Ledger, StorageFailed } from "@kalfa/ledger";
+import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -266,10 +266,23 @@ export const prepare = Effect.fnUntraced(function* (
                 if (!early) return page;
                 return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
               },
+              head: (stream) => {
+                const head = tx.head(stream);
+                if (!early) return head;
+                const hidden = tx
+                  .read(stream, Revision.make(0))
+                  .entries.filter(({ type }) => type === "started").length;
+                return { ...head, revision: Revision.make(head.revision - hidden) };
+              },
             }),
           );
         return broken.how === "fails" ? Effect.fail(down) : Effect.die("private");
       },
+      // A row that is not there yet wakes nobody.
+      wait: (stream, seen) =>
+        Effect.repeat(Effect.sleep("5 millis"), { until: () => !early }).pipe(
+          Effect.andThen(ledger.wait(stream, seen)),
+        ),
     });
     const runner = yield* Node.openWith(
       {

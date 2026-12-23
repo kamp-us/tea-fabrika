@@ -119,6 +119,8 @@ const files = (
   apart = false,
   offering: readonly string[] = [],
   eager = false,
+  work: (n: number, build: number) => Effect.Effect<unknown, never, Process> = () => Effect.void,
+  build = 0,
 ) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
@@ -190,6 +192,15 @@ const files = (
             if (scripts) seen.scripts = scripts;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
             if (index === 0 || apart) for (const need of mine) yield* (yield* need.service).call(n);
+            if (index !== 0) return;
+            // The host gives each step both of these. The declared services do not name them.
+            const context = yield* Effect.context<never>();
+            yield* work(n, build).pipe(
+              Effect.provideService(
+                Process,
+                Option.getOrThrow(Context.getOption(context, Process)),
+              ),
+            );
           }),
       },
     };
@@ -209,9 +220,9 @@ const files = (
             ...handlers,
             init: () => (acting ? Effect.andThen(began, act) : began),
           });
-    return native(name, { declaration, implementation }, version(index + 1));
+    return native(name, { declaration, implementation }, version(build * 100 + index + 1));
   });
-  return { files: [...made, native("leaf", leaf, version(90))], installed };
+  return { files: [...made, native("leaf", leaf, version(build * 100 + 90))], installed };
 };
 
 type Draw = Parameters<typeof fixture>[0];
@@ -234,6 +245,8 @@ export const lab = Effect.fnUntraced(function* (
     readonly roles?: Readonly<Record<string, string>>;
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
+    /** What the first program does with each message, beside the rest. `build` says which installed build did it. */
+    readonly work?: (n: number, build: number) => Effect.Effect<unknown, never, Process>;
   },
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
@@ -241,16 +254,18 @@ export const lab = Effect.fnUntraced(function* (
   const scripts = Object.entries(options.scripts ?? {});
   // A step of a script uses what it needs as it starts.
   const eager = scripts.length > 0 && !!options.supplied?.length;
-  const { names, own, apart, offering } = options;
-  const made = files(seen, names, mine, own, apart, offering, eager);
+  const { names, own, apart, offering, work } = options;
+  const filesOf = (build: number) =>
+    files(seen, names, mine, own, apart, offering, eager, work, build);
+  const made = filesOf(0);
   const pack = yield* build([...made.files, ...scripts.map(([name, text]) => script(name, text))]);
-  const parts = {
-    packs: [pack],
+  const partsOf = (one: typeof pack) => ({
+    packs: [one],
     changes: [],
     direct: [],
     restart: ProcessLedger.restartAfter([0, 0]),
-  };
-  const natives = yield* prepareStartup(parts);
+  });
+  const natives = yield* prepareStartup(partsOf(pack));
   // A script is read through the project's rooms, so the rooms come first.
   const rooms = scripts.length ? yield* fixture(draw) : undefined;
   for (const change of rooms ? pack.changes : []) yield* rooms!.change(change);
@@ -263,7 +278,7 @@ export const lab = Effect.fnUntraced(function* (
   );
   const installation = tree
     ? yield* prepareStartup({
-        ...parts,
+        ...partsOf(pack),
         script: ({ path }) =>
           Script.prepare(pack, folder, path.slice(packed.length), roles).pipe(
             Effect.provideService(Tree, tree),
@@ -271,7 +286,21 @@ export const lab = Effect.fnUntraced(function* (
           ),
       })
     : natives;
+  const installed = installation;
   made.installed.leaf = installation.entries.get(packed + "leaf")!.program;
+  /** A host with a second, newer build of the pack's programs beside this one, or with the newer one alone. It has no scripts. */
+  const newer = Effect.fnUntraced(function* (both: boolean) {
+    const again = filesOf(1);
+    const next = yield* prepareStartup(partsOf(yield* build(again.files)));
+    again.installed.leaf = next.entries.get(packed + "leaf")!.program;
+    return both
+      ? {
+          ...next,
+          programs: [...next.programs, ...installation.programs],
+          versions: new Map([...next.versions, ...installation.versions]),
+        }
+      : next;
+  });
   const packs = new Map([["sample", installation.packs[0]!]]);
   const all = [...installation.programs, shared.program];
   const f = yield* fixture(draw, all);
@@ -317,11 +346,13 @@ export const lab = Effect.fnUntraced(function* (
     source = ledger,
     /** Open as a host without the rooms' guard would, which saves a timer with nobody behind it. */
     unguarded = false,
+    installation: typeof installed = installed,
   ) {
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, opener);
     const rooms = roomHost(
       {
+        build: undefined,
         computer: { place: f.computer, project: f.project },
         programs: installation.programs,
         versions: installation.versions,
@@ -466,11 +497,14 @@ export const lab = Effect.fnUntraced(function* (
     ...f,
     /** Where the fixture writes who may do what. `ledger` is a copy of it as the lab was made. */
     members: f.ledger,
+    membership: f.members,
+    admitted,
     ledger,
     history,
     cut,
     room,
     installation,
+    newer,
     seen,
     state,
     open,

@@ -81,6 +81,7 @@ interface Installation<P extends Programs> extends Local {
   readonly mentionTargets?: readonly MentionTarget[];
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
+  /** The wait before each life the project gives a room's flow that gets nothing done. */
   readonly recover?: NonNullable<Parameters<typeof roomHost>[0]["recover"]>;
   readonly file: string;
   readonly authorityHome?: string;

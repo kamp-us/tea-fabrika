@@ -114,7 +114,7 @@ export const host = Effect.fnUntraced(function* (
 ) {
   let ledger: Ledger["Service"] | undefined;
   let refused: ProjectRefused | undefined;
-  const { messageBytes } = yield* settings;
+  const { messageBytes, recoverAfter } = yield* settings;
   const file = join(folder, "history.db");
   const rooms = roomsOf({ file, computer, sender });
   const installation =
@@ -127,6 +127,7 @@ export const host = Effect.fnUntraced(function* (
       computer,
       file,
       messageBytes,
+      recover: recoverAfter,
       authorityHome: join(folder, "authorities"),
       senders: [sender],
       programs: [],
