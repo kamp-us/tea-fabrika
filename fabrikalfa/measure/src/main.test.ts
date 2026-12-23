@@ -134,6 +134,7 @@ const merge: typeof Merge.Type = {
   answer: "merge-ready",
   reason: "manual",
   ticket: true,
+  commits: 2,
 };
 const twelve = Array.from({ length: 23 }, () => merge);
 

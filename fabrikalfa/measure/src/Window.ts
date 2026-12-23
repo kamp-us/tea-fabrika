@@ -25,12 +25,43 @@ export interface Words {
   readonly to?: string | undefined;
 }
 
+const refuse = (why: string) =>
+  Result.fail(
+    new BadWindow({
+      message: `${why} Good forms: --window 24h, --window 7d, or --from 2026-12-22T08:00:00Z --to 2026-12-23. Times are UTC.`,
+    }),
+  );
+
+const FORM = /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d:\d\dZ)?$/u;
+
+const time = (word: string): Option.Option<DateTime.Utc> =>
+  FORM.test(word) ? Option.map(DateTime.make(word), DateTime.toUtc) : Option.none();
+
 /** Reads the words, or says which forms are good. No word at all is the last 24 hours. */
-export const parse = (_words: Words): Result.Result<Window, BadWindow> => {
-  throw new Error("not built");
+export const parse = ({ window, from, to }: Words): Result.Result<Window, BadWindow> => {
+  if (from === undefined && to === undefined) {
+    return window === undefined || window === "24h" || window === "7d"
+      ? Result.succeed({ _tag: "Last", span: window ?? "24h" })
+      : refuse("That window is not known.");
+  }
+  if (window !== undefined) {
+    return refuse("Give a window or two times, not both.");
+  }
+  if (from === undefined || to === undefined) {
+    return refuse("One of the two times is missing.");
+  }
+  const start = time(from);
+  const end = time(to);
+  if (Option.isNone(start) || Option.isNone(end)) {
+    return refuse("One of the two times does not read as a time.");
+  }
+  return DateTime.isLessThan(start.value, end.value)
+    ? Result.succeed({ _tag: "Between", from: start.value, to: end.value })
+    : refuse("The start has to be before the end.");
 };
 
 /** The two times of a window. "24 hours" ends when GitHub was read, not when someone looks. */
-export const resolve = (_window: Window, _readAt: DateTime.Utc): Stretch => {
-  throw new Error("not built");
-};
+export const resolve = (window: Window, readAt: DateTime.Utc): Stretch =>
+  window._tag === "Between"
+    ? { from: window.from, to: window.to }
+    : { from: DateTime.subtract(readAt, { hours: window.span === "7d" ? 168 : 24 }), to: readAt };

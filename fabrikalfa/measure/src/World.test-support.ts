@@ -4,7 +4,13 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Array as Arr, DateTime, Effect, Layer, Predicate, Schema } from "effect";
 
-import { BranchRules, MergedPullRequests, OpenPullRequests, RateLimit } from "./GitHub.ts";
+import {
+  BranchRules,
+  CommitsOfOne,
+  MergedPullRequests,
+  OpenPullRequests,
+  RateLimit,
+} from "./GitHub.ts";
 import type { JobGraph } from "./Jobs.ts";
 import { known, type Known, Merged, Open } from "./Snapshot.ts";
 
@@ -24,6 +30,8 @@ export const Merge = Schema.Struct({
   answer: Schema.Literals(["merge-ready", "changes", "none"]),
   reason: Schema.Literals(["failed_checks", "merge_conflict", "manual", "roll_back"]),
   ticket: Schema.Boolean,
+  /** A list of merged pull requests gives each one's newest 20 commits, a page of one pull request 100. */
+  commits: Schema.Literals([2, 30, 130]),
 });
 type Merge = typeof Merge.Type;
 
@@ -54,6 +62,7 @@ interface Row {
   readonly number: number;
   readonly mergedAt: number;
   readonly seenAt: number;
+  readonly commits: ReadonlyArray<Schema.JsonObject>;
   /** As GitHub sends it. */
   readonly raw: Schema.JsonObject;
   /** As the file holds it. */
@@ -76,9 +85,43 @@ const rowOf = (merge: Merge, number: number, mergedAt: number): Row => {
   }[merge.reason];
   const answered = merge.answer === "none" ? undefined : merge.answer;
 
+  const ranFor = (from: number, to: number) => ({
+    commit: {
+      statusCheckRollup: {
+        contexts: {
+          totalCount: 3,
+          nodes: [
+            {
+              __typename: "CheckRun",
+              name: "ci-required",
+              completedAt: iso(to),
+              checkSuite: { createdAt: iso(from) },
+            },
+            {
+              __typename: "CheckRun",
+              name: "tests 1",
+              completedAt: iso(mergedAt),
+              checkSuite: { createdAt: iso(from) },
+            },
+            { __typename: "StatusContext" },
+          ],
+        },
+      },
+    },
+  });
+  // The oldest commit and the newest were built, those between them never.
+  const commits = [
+    ranFor(opened, second),
+    ...Arr.makeBy(merge.commits, () => ({ commit: { statusCheckRollup: null } })).slice(2),
+    ranFor(third, fourth),
+  ];
+  // It is asked for its older commits only when it was reviewed before the first build that is known.
+  const reachesBack = merge.commits === 2 || answered === "merge-ready";
+
   return {
     number,
     mergedAt,
+    commits,
     seenAt: mergedAt + merge.lag * 1000,
     raw: {
       number,
@@ -133,36 +176,7 @@ const rowOf = (merge: Merge, number: number, mergedAt: number): Row => {
             ]
           : [],
       },
-      commits: {
-        totalCount: 2,
-        nodes: [
-          { commit: { statusCheckRollup: null } },
-          {
-            commit: {
-              statusCheckRollup: {
-                contexts: {
-                  totalCount: 3,
-                  nodes: [
-                    {
-                      __typename: "CheckRun",
-                      name: "ci-required",
-                      completedAt: iso(second),
-                      checkSuite: { createdAt: iso(opened) },
-                    },
-                    {
-                      __typename: "CheckRun",
-                      name: "tests 1",
-                      completedAt: iso(fourth),
-                      checkSuite: { createdAt: iso(opened) },
-                    },
-                    { __typename: "StatusContext" },
-                  ],
-                },
-              },
-            },
-          },
-        ],
-      },
+      commits: { totalCount: merge.commits, nodes: commits.slice(-20) },
       mergeCommit: {
         checkSuites: {
           totalCount: 2,
@@ -225,7 +239,15 @@ const rowOf = (merge: Merge, number: number, mergedAt: number): Row => {
       },
       checked: {
         _tag: "Known",
-        value: { seenFrom: null, ran: [{ from: iso(opened), to: iso(second) }] },
+        value: reachesBack
+          ? {
+              seenFrom: null,
+              ran: [
+                { from: iso(opened), to: iso(second) },
+                { from: iso(third), to: iso(fourth) },
+              ],
+            }
+          : { seenFrom: iso(third), ran: [{ from: iso(third), to: iso(fourth) }] },
       },
       closes: {
         _tag: "Known",
@@ -473,6 +495,29 @@ export const world = (shape: Shape) => {
     );
   };
 
+  const commits = (variables: Schema.JsonObject): Schema.JsonObject => {
+    const { number, before } = Schema.decodeUnknownSync(
+      Schema.Struct({ number: Schema.Int, before: Schema.NullOr(Schema.String) }),
+    )(variables);
+    const all = rows.find((each) => each.number === number)?.commits ?? [];
+    const end = before === null ? all.length : Number(before);
+    const start = Math.max(0, end - 100);
+    return {
+      data: {
+        rateLimit: charge(),
+        repository: {
+          pullRequest: {
+            commits: {
+              totalCount: all.length,
+              pageInfo: { hasPreviousPage: start > 0, startCursor: `${start}` },
+              nodes: all.slice(start, end),
+            },
+          },
+        },
+      },
+    };
+  };
+
   const rules = [
     { type: "deletion" as const, ruleset_id: 1 },
     {
@@ -493,6 +538,7 @@ export const world = (shape: Shape) => {
       GitHubTest.answer(BranchRules, () => rules),
       GitHubTest.answer(OpenPullRequests, open),
       GitHubTest.answer(MergedPullRequests, merged),
+      GitHubTest.answer(CommitsOfOne, commits),
     ],
     { longestWait: "0 seconds" },
   );
@@ -522,7 +568,9 @@ export const world = (shape: Shape) => {
       )(body);
       return asked.operationName === "OpenPullRequests"
         ? open(asked.variables)
-        : merged(asked.variables);
+        : asked.operationName === "CommitsOfOne"
+          ? commits(asked.variables)
+          : merged(asked.variables);
     },
   };
 };

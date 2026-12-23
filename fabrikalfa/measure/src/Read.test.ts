@@ -159,6 +159,7 @@ describe("R1, reading in steps gives the file that one read gives", () => {
         answer: "none",
         reason: "manual",
         ticket: false,
+        commits: 2,
       } as const;
       const of = world(shape({ merges: Array.from({ length: 200 }, () => merge) }));
       const { file } = yield* reads(of, START + DAY, { saved: Option.none(), from: START });
@@ -213,6 +214,31 @@ describe("R1, reading in steps gives the file that one read gives", () => {
       }),
   );
 
+  it.effect(
+    "pinned: older commits are read for a pull request reviewed before the newest 20, and only then",
+    () =>
+      Effect.gen(function* () {
+        const merge = { gap: 60, open: 1000, lag: 0, reason: "manual", ticket: false } as const;
+        const of = world(
+          shape({
+            merges: [
+              { ...merge, answer: "merge-ready", commits: 130 },
+              { ...merge, answer: "merge-ready", commits: 2 },
+              { ...merge, answer: "none", commits: 130 },
+            ],
+          }),
+        );
+        const { file, watch } = yield* reads(of, START + DAY, {
+          saved: Option.none(),
+          from: START,
+        });
+
+        isWhole(snapshotOf(file), of);
+        // 130 commits are two pages of 100.
+        expect(watch.sent.filter((name) => name === "CommitsOfOne")).toHaveLength(2);
+      }),
+  );
+
   it.effect("pinned: a page GitHub finds too large is asked once more with 12", () =>
     Effect.gen(function* () {
       const merge = {
@@ -222,6 +248,7 @@ describe("R1, reading in steps gives the file that one read gives", () => {
         answer: "none",
         reason: "manual",
         ticket: false,
+        commits: 2,
       } as const;
       const merges = Array.from({ length: 30 }, () => merge);
       const small = world(shape({ merges, open: 0, largest: 12 }));

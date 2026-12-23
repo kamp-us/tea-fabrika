@@ -3,10 +3,21 @@
  * Comment texts are read here, in memory, for their first words and the commit they name, and go no further.
  */
 import * as GitHub from "@kalfa/github";
-import { Effect, type Option, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 
-import type { JobGraph } from "./Jobs.ts";
-import { type Known, type Merged, type Open, Time } from "./Snapshot.ts";
+import { type JobGraph, waitedOn } from "./Jobs.ts";
+import {
+  type Answered,
+  type Check,
+  type Ending,
+  type Event,
+  type Known,
+  known,
+  type Merged,
+  type Open,
+  Time,
+  unknown,
+} from "./Snapshot.ts";
 import type { Stretch } from "./Window.ts";
 
 /** Why a request gave nothing to save, in our own words: GitHub's texts may quote anything. */
@@ -152,6 +163,72 @@ export const OpenPullRequests = GitHub.GraphQL.query("OpenPullRequests", {
   }),
 });
 
+/** One commit, and when each of its checks had its build begin and itself end. */
+const CommitNode = Schema.Struct({
+  commit: Schema.Struct({
+    statusCheckRollup: Schema.NullOr(
+      Schema.Struct({
+        contexts: Cut(
+          Schema.Union([
+            Schema.Struct({
+              __typename: Schema.Literal("CheckRun"),
+              name: Schema.String,
+              completedAt: Schema.NullOr(Time),
+              checkSuite: Schema.Struct({ createdAt: Time }),
+            }),
+            Schema.Struct({ __typename: Schema.Literal("StatusContext") }),
+          ]),
+        ),
+      }),
+    ),
+  }),
+});
+
+const COMMIT = `commit {
+              statusCheckRollup {
+                contexts(first: 60) {
+                  totalCount
+                  nodes { __typename ... on CheckRun { name completedAt checkSuite { createdAt } } }
+                }
+              }
+            }`;
+
+/** The commits of one pull request, the newest first page by page. */
+export const CommitsOfOne = GitHub.GraphQL.query("CommitsOfOne", {
+  document: `query CommitsOfOne($owner: String!, $name: String!, $number: Int!, $before: String) {
+  rateLimit { cost remaining }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(last: 100, before: $before) {
+        totalCount
+        pageInfo { hasPreviousPage startCursor }
+        nodes { ${COMMIT} }
+      }
+    }
+  }
+}`,
+  variables: {
+    owner: Schema.String,
+    name: Schema.String,
+    number: Schema.Int,
+    before: Schema.NullOr(Schema.String),
+  },
+  result: Schema.Struct({
+    rateLimit: Cost,
+    repository: Schema.Struct({
+      pullRequest: Schema.Struct({
+        commits: Schema.Struct({
+          ...Cut(CommitNode).fields,
+          pageInfo: Schema.Struct({
+            hasPreviousPage: Schema.Boolean,
+            startCursor: Schema.NullOr(Schema.String),
+          }),
+        }),
+      }),
+    }),
+  }),
+});
+
 const MergedNode = Schema.Struct({
   number: Schema.Int,
   title: Schema.String,
@@ -182,27 +259,7 @@ const MergedNode = Schema.Struct({
       stateReason: Schema.NullOr(Schema.String),
     }),
   ),
-  commits: Cut(
-    Schema.Struct({
-      commit: Schema.Struct({
-        statusCheckRollup: Schema.NullOr(
-          Schema.Struct({
-            contexts: Cut(
-              Schema.Union([
-                Schema.Struct({
-                  __typename: Schema.Literal("CheckRun"),
-                  name: Schema.String,
-                  completedAt: Schema.NullOr(Time),
-                  checkSuite: Schema.Struct({ createdAt: Time }),
-                }),
-                Schema.Struct({ __typename: Schema.Literal("StatusContext") }),
-              ]),
-            ),
-          }),
-        ),
-      }),
-    }),
-  ),
+  commits: Cut(CommitNode),
   mergeCommit: Schema.NullOr(
     Schema.Struct({
       checkSuites: Schema.NullOr(
@@ -248,16 +305,7 @@ export const MergedPullRequests = GitHub.GraphQL.query("MergedPullRequests", {
         }
         commits(last: 20) {
           totalCount
-          nodes {
-            commit {
-              statusCheckRollup {
-                contexts(first: 60) {
-                  totalCount
-                  nodes { __typename ... on CheckRun { name completedAt checkSuite { createdAt } } }
-                }
-              }
-            }
-          }
+          nodes { ${COMMIT} }
         }
         mergeCommit {
           checkSuites(first: 30) {
@@ -287,21 +335,303 @@ export const MergedPullRequests = GitHub.GraphQL.query("MergedPullRequests", {
   }),
 });
 
-const notBuilt = Effect.die(new Error("not built"));
+/** GitHub's own words for a kind of error, such as RESOURCE_LIMITS_EXCEEDED. Nothing else it says is repeated. */
+const KIND = /^[A-Z]+(?:_[A-Z]+)*$/u;
+
+const reached = (until?: DateTime.Utc) =>
+  `GitHub's rate limit is reached${until === undefined ? "" : ` until ${DateTime.formatIso(until)}`}.`;
+
+const said = (reason: GitHub.GitHubError["reason"]): Refused => {
+  const refuse = (why: string, tooLarge = false) => new Refused({ why, tooLarge });
+  switch (reason._tag) {
+    case "ClientError":
+      return refuse(
+        reason.status === 401
+          ? "GitHub refused the login (401). Run `gh auth login`."
+          : `GitHub refused the request (${reason.status}).`,
+      );
+    case "ServerError":
+      return refuse(`GitHub had an error of its own (${reason.status}).`);
+    case "Unavailable":
+      return refuse("GitHub could not be reached.");
+    case "GraphQLErrors": {
+      const kinds = reason.errors.flatMap(({ type }) =>
+        type !== undefined && KIND.test(type) ? [type] : [],
+      );
+      return kinds.includes("RATE_LIMITED")
+        ? refuse(reached())
+        : refuse(
+            `GitHub answered with an error${kinds.length === 0 ? "" : ` (${[...new Set(kinds)].join(", ")})`}.`,
+            kinds.includes("RESOURCE_LIMITS_EXCEEDED"),
+          );
+    }
+    case "Undecodable":
+      return refuse("GitHub's answer does not have the form this command knows.");
+    case "LoginFailed":
+      return refuse("GitHub refused the login. Run `gh auth login`.");
+  }
+};
+
+/** GitHub's failure in our words. What it wrote itself is dropped here. */
+const inOurWords = <A, R>(
+  call: Effect.Effect<A, GitHub.GitHubError | GitHub.RateLimited, R>,
+): Effect.Effect<A, Refused, R> =>
+  Effect.mapError(call, (error) =>
+    error._tag === "RateLimited"
+      ? new Refused({ why: reached(error.until), tooLarge: false })
+      : said(error.reason),
+  );
 
 /** The GraphQL points the account has left. */
-export const pointsLeft: Effect.Effect<number, Refused, GitHub.GitHub> = notBuilt;
+export const pointsLeft: Effect.Effect<number, Refused, GitHub.GitHub> = inOurWords(
+  GitHub.call(RateLimit, {}),
+).pipe(Effect.map(({ resources }) => resources.graphql.remaining));
 
-/** The names of the checks that main requires. */
-export const requiredChecks = (
-  _repository: string,
-): Effect.Effect<ReadonlyArray<string>, Refused, GitHub.GitHub> => notBuilt;
+const split = (repository: string) => {
+  const [owner = "", repo = ""] = repository.split("/");
+  return { owner, repo };
+};
+
+/** The names of the checks that main requires. None at all fails: every open pull request would look checked. */
+export const requiredChecks = Effect.fnUntraced(function* (
+  repository: string,
+): Effect.fn.Return<ReadonlyArray<string>, Refused, GitHub.GitHub> {
+  const rules = yield* inOurWords(
+    GitHub.call(BranchRules, {
+      params: { ...split(repository), branch: "main" },
+      query: { per_page: 100 },
+    }),
+  );
+  const names = rules.flatMap((rule) =>
+    "type" in rule ? rule.parameters.required_status_checks.map(({ context }) => context) : [],
+  );
+  return names.length === 0
+    ? yield* new Refused({ why: "GitHub names no check that main requires.", tooLarge: false })
+    : [...new Set(names)];
+});
+
+const whole = <A>({
+  totalCount,
+  nodes,
+}: {
+  readonly totalCount: number;
+  readonly nodes: ReadonlyArray<A>;
+}) => nodes.length >= totalCount;
+
+const ANSWER = /^[`*]*(merge-ready|changes:\s*\d+)/u;
+const AT_HEAD = /\bhead\W{1,20}([0-9a-f]{7,40})\b/iu;
+const FIRST_COMMIT = /\b(?=\d*[a-f])[0-9a-f]{7,40}\b/u;
+
+/**
+ * The commit a review answer says it read: the one right after the word "head", else the first text that looks like a
+ * commit. Digits alone count only after "head", since a comment's own number looks the same.
+ */
+const commitOf = (body: string): Option.Option<string> =>
+  Option.fromNullishOr(AT_HEAD.exec(body)?.[1] ?? FIRST_COMMIT.exec(body)?.[0]);
+
+/** The review answers among the comments. This is the only place that sees a comment's text. */
+const answersOf = (comments: {
+  readonly totalCount: number;
+  readonly nodes: ReadonlyArray<typeof Comment.Type>;
+}): Known<ReadonlyArray<Answered>> =>
+  whole(comments)
+    ? known(
+        comments.nodes.flatMap(({ authorAssociation, body, createdAt, url }) => {
+          const words = ANSWER.exec(body)?.[1];
+          const member = authorAssociation === "MEMBER" || authorAssociation === "OWNER";
+          return member && words !== undefined
+            ? [
+                {
+                  _tag: "Answered" as const,
+                  at: createdAt,
+                  says: words === "merge-ready" ? ("merge-ready" as const) : ("changes" as const),
+                  commit: commitOf(body),
+                  url,
+                },
+              ]
+            : [];
+        }),
+      )
+    : unknown("GitHub cut the list of comments short");
+
+const RESULTS: Readonly<Record<string, "passed" | "skipped" | "cancelled">> = {
+  SUCCESS: "passed",
+  NEUTRAL: "passed",
+  SKIPPED: "skipped",
+  CANCELLED: "cancelled",
+};
+
+type OpenNode = typeof OpenNode.Type;
+type MergedNode = typeof MergedNode.Type;
+
+const checksOf = ({ statusCheckRollup }: OpenNode): Open["checks"] => {
+  if (statusCheckRollup === null) {
+    return known([]);
+  }
+  return whole(statusCheckRollup.contexts)
+    ? known(
+        statusCheckRollup.contexts.nodes.map((node): Check => {
+          if (node.__typename === "StatusContext") {
+            const pending = node.state === "PENDING" || node.state === "EXPECTED";
+            return {
+              name: node.context,
+              startedAt: Option.some(node.createdAt),
+              ended: pending
+                ? Option.none()
+                : Option.some({
+                    at: node.createdAt,
+                    result: node.state === "SUCCESS" ? "passed" : "failed",
+                  }),
+            };
+          }
+          return {
+            name: node.name,
+            startedAt: Option.fromNullOr(node.startedAt),
+            ended: Option.map(Option.fromNullOr(node.completedAt), (at) => ({
+              at,
+              result: RESULTS[node.conclusion ?? ""] ?? "failed",
+            })),
+          };
+        }),
+      )
+    : unknown("GitHub cut the list of checks short");
+};
+
+const pageOf = <N, A>(
+  { cost, remaining }: typeof Cost.Type,
+  total: number,
+  { hasNextPage, endCursor }: typeof PageInfo.Type,
+  nodes: ReadonlyArray<N>,
+  row: (node: N) => A,
+): Page<A> => ({
+  points: cost,
+  left: remaining,
+  total,
+  next: hasNextPage ? Option.fromNullOr(endCursor) : Option.none(),
+  items: nodes.map(row),
+});
 
 /** One page of the open pull requests, oldest first. */
-export const openPage = (
-  _repository: string,
-  _from: From,
-): Effect.Effect<Page<Open>, Refused, GitHub.GitHub> => notBuilt;
+export const openPage = Effect.fnUntraced(function* (
+  repository: string,
+  { first, after }: From,
+): Effect.fn.Return<Page<Open>, Refused, GitHub.GitHub> {
+  const { owner, repo } = split(repository);
+  const answer = yield* inOurWords(
+    GitHub.call(OpenPullRequests, {
+      owner,
+      name: repo,
+      first,
+      after: Option.getOrNull(after),
+    }),
+  );
+  const { totalCount, pageInfo, nodes } = answer.repository.pullRequests;
+  return pageOf(answer.rateLimit, totalCount, pageInfo, nodes, (node): Open => ({
+    number: node.number,
+    title: node.title,
+    url: node.url,
+    openedAt: node.createdAt,
+    draft: node.isDraft,
+    newest: node.headRefOid,
+    conflict:
+      node.mergeable === "UNKNOWN"
+        ? unknown("GitHub has not worked it out")
+        : known(node.mergeable === "CONFLICTING"),
+    queuedAt: Option.map(Option.fromNullOr(node.mergeQueueEntry), ({ enqueuedAt }) => enqueuedAt),
+    autoMerge: node.autoMergeRequest !== null,
+    checks: checksOf(node),
+    answers: answersOf(node.comments),
+  }));
+});
+
+const ENDINGS: Readonly<Record<string, Ending>> = {
+  merged: "merged",
+  failed_checks: "failed-checks",
+  merge_conflict: "conflict",
+  manual: "by-hand",
+};
+
+const eventsOf = ({ comments, timelineItems }: MergedNode): Merged["events"] => {
+  const answers = answersOf(comments);
+  if (answers._tag === "Unknown") {
+    return answers;
+  }
+  if (timelineItems.nodes.length < timelineItems.filteredCount) {
+    return unknown("GitHub cut the list of queue events short");
+  }
+  return known([
+    ...answers.value,
+    ...timelineItems.nodes.map((node): Event =>
+      node.__typename === "AddedToMergeQueueEvent"
+        ? { _tag: "Queued", at: node.createdAt }
+        : { _tag: "Left", at: node.createdAt, reason: ENDINGS[node.reason ?? ""] ?? "other" },
+    ),
+  ]);
+};
+
+/** When a required check of any commit had not finished. One that never finished ran until the merge. */
+const checkedOf = (
+  { commits, mergedAt }: MergedNode,
+  required: ReadonlyArray<string>,
+): Merged["checked"] => {
+  const lists = commits.nodes.flatMap(({ commit: { statusCheckRollup } }) =>
+    statusCheckRollup === null ? [] : [statusCheckRollup.contexts],
+  );
+  if (!lists.every(whole)) {
+    return unknown("GitHub cut the list of checks short");
+  }
+  const ran = lists
+    .flatMap(({ nodes }) => nodes)
+    .flatMap((node) =>
+      node.__typename === "CheckRun" && required.includes(node.name)
+        ? [{ from: node.checkSuite.createdAt, to: node.completedAt ?? mergedAt }]
+        : [],
+    );
+  return known({
+    seenFrom: whole(commits)
+      ? Option.none()
+      : Option.some(ran.reduce((least, { from }) => DateTime.min(least, from), mergedAt)),
+    ran,
+  });
+};
+
+/** The queue build of the commit that landed. */
+const buildOf = ({ mergeCommit }: MergedNode, graph: Known<JobGraph>): Merged["build"] => {
+  if (graph._tag === "Unknown") {
+    return graph;
+  }
+  const suites = (mergeCommit?.checkSuites?.nodes ?? []).flatMap(({ workflowRun, checkRuns }) =>
+    workflowRun !== null &&
+    checkRuns !== null &&
+    workflowRun.event === "merge_group" &&
+    workflowRun.workflow.name === graph.value.workflow
+      ? [{ workflowRun, checkRuns }]
+      : [],
+  );
+  const suite = suites
+    .toSorted((a, b) => DateTime.Order(a.workflowRun.createdAt, b.workflowRun.createdAt))
+    .at(-1);
+  if (suite === undefined) {
+    return unknown("no queue build was found");
+  }
+  if (!whole(suite.checkRuns)) {
+    return unknown("GitHub cut the list of jobs short");
+  }
+  const runs = suite.checkRuns.nodes.flatMap(({ name, startedAt, completedAt }) =>
+    startedAt === null || completedAt === null ? [] : [{ name, startedAt, endedAt: completedAt }],
+  );
+  const after = waitedOn(
+    graph.value,
+    runs.map(({ name }) => name),
+  );
+  return after._tag === "Unknown"
+    ? after
+    : known({
+        url: suite.workflowRun.url,
+        createdAt: suite.workflowRun.createdAt,
+        jobs: runs.map((run) => ({ ...run, after: after.value.get(run.name) ?? [] })),
+      });
+};
 
 /** What a merged page needs besides its place: the names main requires, and the jobs of the queue build. */
 export interface Names {
@@ -309,10 +639,47 @@ export interface Names {
   readonly graph: Known<JobGraph>;
 }
 
+/** GitHub writes and reads whole seconds. */
+const toTheSecond = (time: DateTime.Utc) => `${DateTime.formatIso(time).slice(0, 19)}Z`;
+
 /** One page of the pull requests merged in a stretch, by when they opened. */
-export const mergedPage = (
-  _repository: string,
-  _stretch: Stretch,
-  _names: Names,
-  _from: From,
-): Effect.Effect<Page<Merged>, Refused, GitHub.GitHub> => notBuilt;
+export const mergedPage = Effect.fnUntraced(function* (
+  repository: string,
+  { from, to }: Stretch,
+  { required, graph }: Names,
+  { first, after }: From,
+): Effect.fn.Return<Page<Merged>, Refused, GitHub.GitHub> {
+  // GitHub's search holds both ends, and a stretch does not hold its last.
+  const until = toTheSecond(DateTime.subtract(to, { seconds: 1 }));
+  const { rateLimit, search } = yield* inOurWords(
+    GitHub.call(MergedPullRequests, {
+      search: `repo:${repository} is:pr is:merged base:main merged:${toTheSecond(from)}..${until} sort:created-asc`,
+      first,
+      after: Option.getOrNull(after),
+    }),
+  );
+  return pageOf(rateLimit, search.issueCount, search.pageInfo, search.nodes, (node): Merged => ({
+    number: node.number,
+    title: node.title,
+    url: node.url,
+    openedAt: node.createdAt,
+    mergedAt: node.mergedAt,
+    events: eventsOf(node),
+    checked: checkedOf(node, required),
+    closes: whole(node.closingIssuesReferences)
+      ? known(
+          node.closingIssuesReferences.nodes.map(
+            ({ number, title, url, createdAt, closedAt, stateReason }) => ({
+              number,
+              title,
+              url,
+              openedAt: createdAt,
+              closedAt: Option.fromNullOr(closedAt),
+              completed: stateReason === "COMPLETED",
+            }),
+          ),
+        )
+      : unknown("GitHub cut the list of tickets short"),
+    build: buildOf(node, graph),
+  }));
+});
