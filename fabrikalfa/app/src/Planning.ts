@@ -13,6 +13,7 @@ import type { PayingHost } from "@kalfa/os/node";
 import type { Process, Program } from "@kalfa/program";
 import { Context, type Duration, Effect, Schema } from "effect";
 
+import type { buildPacks } from "./Packs.ts";
 import type { Checked, TicketFailure } from "./TicketHistory.ts";
 import type { tracker } from "./Tracker.ts";
 
@@ -115,3 +116,14 @@ export const plannerHost = (_desk: Desk, _program: unknown, _options: Options) =
       }),
     ),
   );
+/** Answers `plan_work` for one project. */
+export const installPlanning = Effect.fn("fabrikalfa.planning.install")(function* (
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  options: Options & { readonly budget: number },
+) {
+  const { program, version, name } = yield* pack.resolve(
+    yield* pack.inspect("/packs/fabrika/work", "plan_work"),
+  );
+  const services = (host: PayingHost) => plannerHost(host as never, { name, version }, options);
+  return { program, version, name, services };
+});

@@ -1,6 +1,7 @@
 // What memory cannot show: a plan made over real files that are closed and opened again, and the files of a real Git commit.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -12,11 +13,27 @@ import { Repository } from "@kalfa/git/Repository";
 import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Context, Effect, FileSystem, Layer } from "effect";
+import { Digest } from "effect/crypto";
 
 import { gitSettings } from "./Changes.test-support.ts";
-import { contents, ended, planText, play, scene, sourceOf } from "./Planning.test-support.ts";
+import {
+  contents,
+  ended,
+  planText,
+  play,
+  question,
+  questionText,
+  scene,
+  sourceOf,
+} from "./Planning.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
+// Node loads the reviewed pack itself, so the host that runs it is loaded the same way.
+const load = createRequire(import.meta.url);
+const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+const { scene: hosted }: typeof import("./PlanningHost.test-support.ts") = load(
+  "./PlanningHost.test-support.ts",
+);
 const folder = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.makeTempDirectoryScoped());
 const opened = (file: string) =>
   Effect.acquireRelease(
@@ -129,4 +146,54 @@ it.effect("C8 the ids of a plan's files are the ones real Git gives them", () =>
       },
     ]);
   }).pipe(play, Effect.provide(NodeServices.layer)),
+);
+
+// Plants: name the step's own process as the job; send the prompt as the agent's owner; read the message from the program's input.
+it.effect(
+  "C7 a typed plan pays one turn on a real project, asks its question, and shows the plan of the answer",
+  () =>
+    Effect.gen(function* () {
+      const pack = yield* buildPacks("es2022");
+      const f = yield* hosted(join(yield* folder, "project.db"), pack, questionText);
+      expect(yield* f.type("from /packs/fabrika use plan", "import")).toMatchObject({
+        _tag: "local",
+      });
+      expect(yield* f.type("plan --ticket 1 --by @scribe as p1", "start")).toMatchObject({
+        _tag: "accepted",
+      });
+      const [asks] = yield* f.published("asks");
+      expect(asks).toMatchObject(question);
+      const [session] = [...f.issued.values()].map(([origin, prompt]) => ({ origin, prompt }));
+      expect(f.issued.size).toBe(1);
+      const turns = yield* f.rows("os/turns");
+      expect(session).toMatchObject({
+        origin: { work: { starter: f.caller.actsFor, room: "public", role: "planner" } },
+        prompt: { _tag: "prompt" },
+      });
+      // The turn is counted for the job that the person started, and the session is named after it too.
+      const { job } = turns[0]!.body as { job: string };
+      expect(session!.origin.work.job).toBe(job + "/1");
+      expect(yield* f.type("@p1 answer --choice support", "pick")).toMatchObject({
+        _tag: "accepted",
+      });
+      const [ready] = yield* f.published("ready", 3);
+      expect(f.issued.size).toBe(1);
+      const plans = yield* f.rows("plans/trial");
+      const text = plans
+        .filter(({ type }) => type === "part")
+        .map(({ body }) => (body as { text: string }).text)
+        .join("");
+      expect(text).toContain("Build the support page.");
+      expect(ready).toMatchObject({ plan: { ticket: 1 } });
+      expect(
+        (ready as { plan: { parts: { text: string }[] } }).plan.parts
+          .map(({ text }) => text)
+          .join(""),
+      ).toBe(text);
+      expect(plans.map(({ type }) => type).slice(0, 3)).toEqual(["asked", "answered", "chosen"]);
+      const recorded = (yield* f.rows("tracker/trial")).filter(({ type }) => type === "recordPlan");
+      expect(recorded).toMatchObject([
+        { body: { senders: [{ _tag: "human", id: f.caller.actsFor }] } },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );

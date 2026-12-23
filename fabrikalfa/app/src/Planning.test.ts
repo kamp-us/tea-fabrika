@@ -260,6 +260,32 @@ for (const lost of ["the use of the room", "the room", "the project"] as const)
         }).pipe(play),
     );
 
+// Plants: end the step on `AgentsUnavailable`; look for ever after `NoSession`.
+it.effect("C2 trouble that passes ends nothing, and a final no is told as a cut", () =>
+  Effect.forEach([true, false], (passes) =>
+    Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      const { state } = at.planner;
+      const letter = yield* at.prepare(job, brief);
+      yield* at.until(() => at.passed.includes("send"));
+      state.says = ended(planText());
+      yield* at.planner.step;
+      state.away = true;
+      yield* at.until(() => false, 6);
+      expect([at.outcome(letter), yield* at.rows("answered")]).toEqual([undefined, []]);
+      expect(yield* at.counts).toEqual({ ...once, parts: 0, plans: 0 });
+      // The agent was stopped for good, and the asker may still use the room.
+      state.barred = !passes;
+      state.away = false;
+      const outcome = yield* at.finish(letter);
+      if (passes) expect(outcome).toMatchObject({ _tag: "ready" });
+      else expect(outcome).toEqual(blocked("cut"));
+      expect(yield* at.counts).toMatchObject({ turns: 1, ran: 1, plans: passes ? 1 : 0 });
+    }).pipe(play),
+  ),
+);
+
 // Plant: tell a sentence for a step that is gone.
 it.effect("C2 a stopped job hears nothing and stops looking", () =>
   Effect.gen(function* () {
