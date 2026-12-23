@@ -61,7 +61,8 @@ beforeAll(async () => {
   kalfa = join(temp, "copied");
   await cp(built, kalfa, { recursive: true });
   await rm(built, { recursive: true });
-}, 120_000);
+  // The same number as in Programs.integration.test.ts, which builds the same command.
+}, 180_000);
 afterAll(async () => {
   for (const child of children) child.kill("SIGKILL");
   await rm(temp, { recursive: true, force: true });
@@ -304,10 +305,10 @@ it("a build host checks the Git that packs the commits, says which it found and 
     );
   const old = await programs("old-git", { git: "echo git version 2.30.1" });
   expect(await reason(old.PATH)).toBe(
-    "The build host needs Git 2.39 or newer, and found Git 2.30.1. Install a newer Git and run this again.",
+    "The build host needs Git 2.39 or newer, and found Git 2.30.1. It looks for Git in these folders, in this order: /opt/homebrew/bin, /usr/local/bin, /usr/bin, /bin. Install a newer Git there and run this again.",
   );
   const none =
-    "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.";
+    "The project's Git folder could not be read. Check that Git 2.39 or newer is in one of these folders and run this again: /opt/homebrew/bin, /usr/local/bin, /usr/bin, /bin.";
   expect(await reason(join(temp, "copied"))).toBe(none);
 
   // An old Git that comes first in the person's own folders packs no commit, so it stops nothing.
@@ -343,6 +344,21 @@ it("C7 a second build host refuses, also by another path to the folder, and has 
 
 const MISSING =
   "lint has not started. The container tool did not start. Check that it is installed. It is tried again by itself.";
+// Plants: leave out a table of the README's step 2.
+it("the README's own rows for the builds make a build host ready", async () => {
+  const readme = readFileSync(join(import.meta.dirname, "../../../kalfa/os/README.md"), "utf8");
+  const rows = (after: string) =>
+    readme.split(after)[1]!.split("```toml\n")[1]!.split("```")[0]!.replaceAll(/^ {3}/gmu, "");
+  const text = [rows("For the pack's `ci`:"), rows("## Run the builds")]
+    .join("\n")
+    .replace("OWNER/NAME", "sample/one")
+    .replace("DIGEST", "a".repeat(64));
+  const home = await computer("readme", text);
+  const host = run(home, "project serve builds");
+  await host.sees("ready");
+  expect(await host.stop()).toEqual({ state: "stopped" });
+}, 120_000);
+
 // Plants: say it at each try; say it once for good; let the tool's words, a path or a stack trace through.
 it("a build host with no container tool starts, says why a job waits when that changes, and stops as it was asked", async () => {
   const home = await computer("no-tool");
@@ -629,8 +645,13 @@ it.runIf(able)(
       );
       const laptop = run(b, "up connection.json", { NODE_OPTIONS: "--import " + lookup });
       await laptop.sees("ready");
-      /** A prompt of the other member in the shared room. It types, stays until `done`, and answers with all it showed. */
-      const prompt = async (lines: readonly string[], done: () => boolean = () => true) => {
+      /** A prompt of the other member in the shared room. It types each step once the one before it is `there`, and answers with all it showed. */
+      const prompt = async (
+        ...steps: readonly {
+          readonly types: readonly string[];
+          readonly there: (text: string) => boolean;
+        }[]
+      ) => {
         const child = spawn(
           process.execPath,
           [join(kalfa, "kalfa"), "program", "fabsh", "--room", "/public"],
@@ -643,10 +664,12 @@ it.runIf(able)(
           stream.on("data", (data) => {
             text += data;
           });
-        for (const line of lines) child.stdin.write(line + "\n");
-        await until("what was typed", done).catch((cause) => {
-          throw new Error(JSON.stringify([text, serving.text()]), { cause });
-        });
+        for (const { types, there } of steps) {
+          for (const line of types) child.stdin.write(line + "\n");
+          await until("what was typed", () => there(text)).catch((cause) => {
+            throw new Error(JSON.stringify([types, text, serving.text()]), { cause });
+          });
+        }
         child.stdin.end();
         await closed;
         children.delete(child);
@@ -655,7 +678,7 @@ it.runIf(able)(
       /** Waits until a prompt that is opened now shows this, and answers with the whole room. */
       const shows = async (part: string) => {
         let text = "";
-        await until(part, async () => (text = await prompt([])).includes(part)).catch((cause) => {
+        await until(part, async () => (text = await prompt()).includes(part)).catch((cause) => {
           throw new Error(JSON.stringify([text, serving.text()]), { cause });
         });
         return text;
@@ -663,7 +686,11 @@ it.runIf(able)(
       const check = async (commit: string, ...before: string[]) => {
         const known = evidence(home).map(({ request }) => request.build);
         const next = () => evidence(home).find(({ request }) => !known.includes(request.build));
-        await prompt([...before, "@mine check --commit " + commit], () => !!next());
+        // The room says that the job is there before a line for it is typed.
+        await prompt(
+          { types: before, there: (text) => /mine +· +running/u.test(text) },
+          { types: ["@mine check --commit " + commit], there: () => !!next() },
+        );
         expect(next()!.request.commit).toBe(commit);
         return next()!.request.build;
       };

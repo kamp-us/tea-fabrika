@@ -336,12 +336,8 @@ const spoils = ["start.fab", "kalfa.toml", "repository.git", "approved.json"] as
 // Plants: compare the settings alone; read the record without a look at who may write it; take a setup with no record.
 it.effect.prop(
   "C4 property: a process beside the project refuses a copy that is changed or gone, and a setup from before there was a record, until it is configured again",
-  {
-    files: Arbitrary.schema(Files),
-    spoil: Arbitrary.schema(Schema.Literals(spoils)),
-    how: Arbitrary.schema(Schema.Literals(["gone", "changed", "open"])),
-  },
-  Effect.fnUntraced(function* ({ files, spoil, how }) {
+  { files: Arbitrary.schema(Files) },
+  Effect.fnUntraced(function* ({ files }) {
     const f = yield* lab;
     expect(reasonOf(yield* Effect.result(f.beside)), "nobody began a setup").toBe(lines.unfinished);
     yield* f.put(files);
@@ -349,19 +345,22 @@ it.effect.prop(
     yield* configure(f.home, f.folder, f.ledger, once);
     const { place } = shown(files, f.folder);
     expect(yield* f.beside).toEqual(place);
-    const path = join(f.folder, ".kalfa", spoil);
-    yield* Effect.promise(async () => {
-      if (how === "gone" || spoil === "repository.git") return fs.rm(path, { recursive: true });
-      if (how === "open") return fs.chmod(path, 0o644);
-      return fs.appendFile(path, spoil === "approved.json" ? "}" : "\n# more\n");
-    });
-    expect(reasonOf(yield* Effect.result(f.beside)), `${spoil} ${how}`).toBe(
-      spoil === "approved.json" ? lines.unfinished : lines.otherCopy(once.revision),
-    );
-    // The same approval again: the saved row is there already, and the record comes back.
-    yield* Effect.promise(() => fs.rm(path, { recursive: true, force: true }));
-    yield* configure(f.home, f.folder, f.ledger, once);
-    expect(yield* f.beside).toEqual(place);
+    for (const spoil of spoils)
+      for (const how of ["gone", "changed", "open"] as const) {
+        const path = join(f.folder, ".kalfa", spoil);
+        yield* Effect.promise(async () => {
+          if (how === "gone" || spoil === "repository.git") return fs.rm(path, { recursive: true });
+          if (how === "open") return fs.chmod(path, 0o644);
+          return fs.appendFile(path, spoil === "approved.json" ? "}" : "\n# more\n");
+        });
+        expect(reasonOf(yield* Effect.result(f.beside)), `${spoil} ${how}`).toBe(
+          spoil === "approved.json" ? lines.unfinished : lines.otherCopy(once.revision),
+        );
+        // The same approval again: the saved row is there already, and the record comes back.
+        yield* Effect.promise(() => fs.rm(path, { recursive: true, force: true }));
+        yield* configure(f.home, f.folder, f.ledger, once);
+        expect(yield* f.beside).toEqual(place);
+      }
   }, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },
 );

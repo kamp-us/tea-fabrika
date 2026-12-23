@@ -275,9 +275,9 @@ it.effect("a host says that it is ready once, when the file is its own and befor
 );
 
 const LEFT = ["runs", "silent", "ended", "cannot be made", "cannot start", "lost", "new"] as const;
-// Plants: count every open build; count every saved start; leave out a job whose tool does not answer.
+// Plants: count every open build; count every saved start; count a job whose tool does not answer.
 it.effect.prop(
-  "a stopped host leaves the jobs that run, and its file names those and no other",
+  "a stopped host leaves the jobs that run, and its file names those it knows of and no other",
   { ...draw, left: Arbitrary.array(pick(LEFT), { maxLength: 6 }) },
   ({ left, ...input }) =>
     Effect.gen(function* () {
@@ -309,7 +309,7 @@ it.effect.prop(
         if (kind === "lost") delete place.start;
       }
       yield* tick;
-      // Long enough for a host to say that the tool does not answer. Such a job may well go on.
+      // Long enough for a host to say that the tool does not answer. Nobody knows whether such a job goes on.
       yield* TestClock.adjust(RETRY);
       yield* tick;
       yield* host.kill;
@@ -318,9 +318,7 @@ it.effect.prop(
       expect(found.map(nameOf).toSorted()).toEqual(
         left
           .flatMap((kind, nth) =>
-            kind === "runs" || kind === "silent"
-              ? [nameOf({ build: project.buildOf(nth), job: JOB })]
-              : [],
+            kind === "runs" ? [nameOf({ build: project.buildOf(nth), job: JOB })] : [],
           )
           .toSorted(),
       );

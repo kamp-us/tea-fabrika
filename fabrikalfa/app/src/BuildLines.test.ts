@@ -33,6 +33,10 @@ it("the accepted lines are said word for word", () => {
     state: "waiting",
     say: "lint was started, and its container has not answered for a while. The container service on this computer is not running. Kalfa keeps trying to start it.",
   });
+  expect(noteLine(id, Note.cases.NoAnswer.make({ job: lint, reason: "image" }))).toEqual({
+    state: "waiting",
+    say: "lint was started, but its container and its image cannot be found. Do not build the image yet: that would lose the result. The container service may be running from another data folder. Check that first, as the README says. Kalfa keeps asking by itself.",
+  });
   expect(noteLine(id, Note.cases.NoCommand.make({ job: lint }))).toEqual({
     state: "waiting",
     say: "The settings name no command for lint, so nothing more of this build starts. Add one to ci.local.commands, run kalfa project configure, and start the build host again. To give this build up instead, run: kalfa project cancel build build:7f3a",
@@ -57,6 +61,13 @@ it.prop(
       if (note._tag === "Killed") expect(say).toContain(note.signal);
       return;
     }
+    // The one trouble with words of its own for a job that was started.
+    if (note._tag === "NoAnswer" && note.reason === "image") {
+      expect(say).toContain("Do not build the image yet");
+      return;
+    }
+    expect(say).not.toContain("Do not build");
+    if (note._tag === "NoAnswer") expect(say).not.toContain("Build it");
     const [first, last] = {
       NotStarted: [" has not started. ", again],
       NoAnswer: [" has not answered for a while. ", "It is asked again by itself."],
