@@ -100,6 +100,17 @@ export function loops({ text }: Job) {
   });
 }
 export const ends = ({ text }: Job) => /-> \w+!/.test(text);
+/** What all its endings hear: only scripts it calls, only steps it borrows, or something else. */
+export function endsBy({ text, starts }: Job) {
+  const called = new Set(starts.filter(isJob).map(({ name }) => name));
+  const steps = Array.from(text.matchAll(/^(\w+)(?: with .*)? as (\w+)$/gm), ([, name, as]) =>
+    called.has(name!) ? as : undefined,
+  );
+  const sources = matches(text.split("\n"), /^@(\w+): .*-> \w+!/g);
+  if (!sources.length) return "nothing";
+  if (sources.every((source) => steps.includes(source))) return "called";
+  return sources.every((source) => /^[rq]$/.test(source)) ? "borrowed" : "other";
+}
 /** It gives both roles of a script the same step. */
 export const lendsOneTwice = ({ text }: Job) => /with \{ \w: (@\w+), \w: \1 \}/.test(text);
 

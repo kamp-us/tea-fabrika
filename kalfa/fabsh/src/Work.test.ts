@@ -395,10 +395,10 @@ it("each loop of the check draws on the work: these scripts take exactly these s
     loose: inspect(loose).spent,
     full: inspect(full()).spent,
   }).toEqual({
-    looped: [3114, 84, 1769, 149],
-    asking: [2073, 97, 1680, 165],
-    caller: [9085, 7992, 7094, 8484],
-    finals: [3234, 354, 1487, 357],
+    looped: [2786, 84, 1391, 149],
+    asking: [1752, 97, 1327, 165],
+    caller: [7003, 7992, 5012, 8484],
+    finals: [3068, 354, 1276, 357],
     loose: 754,
     full: 1110,
   });

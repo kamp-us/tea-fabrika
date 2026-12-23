@@ -741,13 +741,70 @@ it("F1 every landing script of the guide keeps its fix, through each caller and 
         cap ? source.replace(/max \d+/g, "max " + cap) : source,
       );
       expect.soft(Result.isSuccess(step) || step.failure.explanation, name + " " + cap).toBe(true);
-      // A start works with what the check of the file left, and for `check_after_land` that is still too little.
-      if (Result.isFailure(step) || name === "check_after_land") continue;
+      // A start works with what the check of the file left.
+      if (Result.isFailure(step)) continue;
       const start = checkPaths(step.success.contract!.paths, { bindings: new Map() });
       expect
         .soft(Result.isSuccess(start) || start.failure.explanation, name + " " + cap + " start")
         .toBe(true);
     }
+});
+
+it("F1 the landing scripts have room for five more builder steps and two more levels of callers", () => {
+  const more = Array.from({ length: 5 }, (_, i) => "extra" + i);
+  const builder = scripts.build_change
+    .replace("verify as verifier", ["verifier", ...more].map((as) => "verify as " + as).join("\n"))
+    .replace(
+      "@verifier: verified -> @publisher.submit",
+      [
+        `@verifier: verified -> @${more[0]}.check`,
+        ...more.flatMap((as, i) => [
+          `@${as}: verified -> ${more[i + 1] ? `@${more[i + 1]}.check` : "@publisher.submit"}`,
+          `@${as}: failed -> stuck`,
+        ]),
+      ].join("\n"),
+    );
+  // `check_after_land` and two callers above it, each with one public input that reaches the builder's `fix`.
+  const steps = (input: string) => {
+    const callers = ["land", "check_after_land", "above", "top"];
+    const texts = callers.slice(1).map((name, i) => {
+      const source = scripts.check_after_land
+        .replace("use land,", `use ${callers[i]},`)
+        .replace("land as job", callers[i] + " as job")
+        .replace("fix job.fix", `${input} job.${i ? input : "fix"}`);
+      return `# ${name}\n${source}`;
+    });
+    const step = Result.getOrThrow(
+      job(
+        [
+          ...texts.toReversed(),
+          "# land\n" + scripts.land,
+          "# prepare_change\n" + scripts.prepare_change,
+          "# build_change\n" + builder,
+          "# finish_change\n" + scripts.finish_change,
+        ].join("\n"),
+        landing,
+      ),
+    );
+    const { paths } = step.contract!;
+    const starts = (left: number) =>
+      Result.isSuccess(
+        checkPaths({ ...paths, rest: { ...paths.rest, left } }, { bindings: new Map() }),
+      );
+    // The least that a start needs, found by halving.
+    let [little, enough] = [0, paths.rest.left];
+    expect(starts(enough)).toBe(true);
+    while (enough - little > 1) {
+      const middle = (little + enough) >> 1;
+      if (starts(middle)) enough = middle;
+      else little = middle;
+    }
+    return { file: 1_000_000 - paths.rest.left, start: enough };
+  };
+  expect({ repair: steps("repair"), fix: steps("fix") }).toEqual({
+    repair: { file: 127_718, start: 125_651 },
+    fix: { file: 242_443, start: 240_394 },
+  });
 });
 
 it("F1 a landing whose reply needs other words first is shown too", () => {
