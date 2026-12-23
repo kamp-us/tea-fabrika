@@ -253,9 +253,10 @@ export const layer = (
       const owed = yield* Queue.sliding<void>(1);
       const owing = <A, R>(self: Effect.Effect<A, CiRefused | CiUnavailable, R>) =>
         Effect.tapErrorTag(self, "CiUnavailable", () => Queue.offer(owed, undefined));
-      // The builds this copy looks after: a round of its own is saving the seat, or a fiber of its own asks the host for the build until the host
-      // answers. An owed round takes over any other running build.
-      const tended = new Map<BuildId, "seating" | "held">();
+      // The builds this copy looks after: a fiber of its own asks the host for the build until the host answers. A seat whose save has no answer yet is
+      // not one of them, and a change the host reports adds none: the build may be over before its seat is on record. An owed round takes over any
+      // other running build.
+      const tended = new Set<BuildId>();
       const letGo = (build: BuildId) =>
         Effect.suspend(() => {
           tended.delete(build);
@@ -416,7 +417,7 @@ export const layer = (
       // Looks after a seat on record: asks the host, starts the build only when the host does not have it, and tries again until the host answers.
       const takeOver = (work: Start): Effect.Effect<void> =>
         Effect.suspend(() => {
-          tended.set(work.build, "held");
+          tended.add(work.build);
 
           return (
             host.lookup ? reconcile(work) : start(work).pipe(Effect.mapError(unavailableHost))
@@ -431,8 +432,8 @@ export const layer = (
       const untended = (folded: Folded) =>
         runningSeats(folded).filter(({ work }) => !tended.has(work.build));
 
-      // Saves a seat and begins its build. The build is marked before the save, so no owed round takes it over between the save and its start. Two
-      // rounds of this copy can save the same seat: the first to hear that it landed begins the build.
+      // Saves a seat and begins its build, unless this copy looks after that build by the time the answer comes: another of its rounds landed the same
+      // seat, or an owed round found it on record first.
       const seatOne = (
         seated: typeof Seated.Type,
         folded: Folded,
@@ -440,31 +441,22 @@ export const layer = (
       ) =>
         Effect.suspend(() => {
           const { build } = seated;
-          const saving = () => tended.get(build) === "seating";
           let begins = false;
 
-          if (!tended.has(build)) {
-            tended.set(build, "seating");
-          }
-
           return seat(seated, folded).pipe(
-            Effect.tapError((error) =>
+            Effect.tapErrorTag("CiRefused", (error) =>
               Effect.sync(() => {
-                if (saving()) tended.delete(build);
-
-                if (Predicate.isTagged(error, "CiRefused")) {
-                  refused = Option.some({ head: folded.head, error });
-                }
+                refused = Option.some({ head: folded.head, error });
               }),
             ),
             Effect.andThen(
               Effect.suspend(() => {
-                if (tended.get(build) === "held") {
+                if (tended.has(build)) {
                   return Effect.void;
                 }
 
                 begins = true;
-                tended.set(build, "held");
+                tended.add(build);
 
                 return Effect.forEach(
                   Result.getOrThrow(folded.slots.apply(seated)).work,
@@ -473,12 +465,12 @@ export const layer = (
                 );
               }),
             ),
-            Effect.onInterrupt(() => (begins || saving() ? letGo(build) : Effect.void)),
+            Effect.onInterrupt(() => (begins ? letGo(build) : Effect.void)),
           );
         });
 
       // Seating rounds: read, fold, seat one, begin it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row. Only the owed
-      // round takes over the running builds nobody here looks after, so another copy has a second to start its own.
+      // round takes over a running build: the round that saved its seat, here or in another copy, may not have its answer yet, and gets a second to start it.
       const seatAll = (
         begin: (work: Start) => Effect.Effect<unknown, CiRefused | CiUnavailable>,
         takesOver = false,
@@ -772,7 +764,7 @@ export const layer = (
             const from = since(running);
 
             // This pass looks after each of them until the host answers.
-            for (const { work } of running) tended.set(work.build, "held");
+            for (const { work } of running) tended.add(work.build);
 
             if (Option.isSome(from)) {
               yield* Effect.annotateCurrentSpan("kalfa.ci.since", DateTime.formatIso(from.value));
@@ -820,10 +812,7 @@ export const layer = (
       // Acknowledging an ending or cancel runs the seating rounds. A failed keep or round is a warning, and the reader goes on (C10).
       const onChange = (change: HostBuild) =>
         !isHostEnding(change)
-          ? // A build the host has started needs no other start. One that waits may only have been asked for.
-            Effect.sync(() => {
-              if (Predicate.isTagged(change, "HostRunning")) tended.set(change.build, "held");
-            })
+          ? Effect.void
           : host.lookup
             ? Effect.gen(function* () {
                 const folded = yield* fold;
@@ -897,6 +886,9 @@ export const layer = (
                 : Effect.void,
             ),
           ),
+        ),
+        Effect.tapError((error) =>
+          Effect.logWarning("ci: the follow of the record failed; trying again", error),
         ),
         Effect.retry(retrySchedule),
         Effect.forkScoped,

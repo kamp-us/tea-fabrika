@@ -98,8 +98,8 @@ the record grows with work left on it, whoever wrote, CI owes a round. A round t
 it, is owed too, and so is one whose caller stopped. A second fiber runs the owed round a second later, and again on the
 same wait until one works. It seats what waits. It also takes over each running build that nobody looks after: it asks the
 host, and starts the build only if the host does not have it. However many rounds are owed, one runs. Each failed try logs
-one warning. A `CiRefused` owes nothing: the seat is not tried again until the record grows. A follow that fails starts over
-on the same wait. Closing the layer ends these fibers, and the next open's catch-up does what is left.
+one warning. A `CiRefused` owes nothing: the seat is not tried again until the record grows. A follow that fails logs one
+warning and starts over on the same wait. Closing the layer ends these fibers, and the next open's catch-up does what is left.
 
 Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
 the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
