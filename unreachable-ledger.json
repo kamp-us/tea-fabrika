@@ -1,3 +1,10 @@
 {
-  "entries": []
+  "entries": [
+    {
+      "id": "fabrikalfa/app/src/ReviewAnswer.ts:readVerdict",
+      "kind": "only-called-from-tests",
+      "reason": "readVerdict reads a reviewer's answer. The host that pays for a review calls it, in pull request 4 of https://github.com/kamp-us/tea-fabrika/issues/3842.",
+      "scope": "."
+    }
+  ]
 }
