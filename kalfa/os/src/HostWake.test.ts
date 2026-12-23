@@ -1,10 +1,10 @@
 // O10. https://github.com/kamp-us/tea-fabrika/issues/3838. A project's own host tells a process it works for that there is news.
 import { expect, it } from "@effect/vitest";
-import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Deferred, Effect, Layer, Schema } from "effect";
+import { Arbitrary, Context, Deferred, Effect, Equal, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { status } from "./Fabsh.test-support.ts";
@@ -43,6 +43,7 @@ const lab = Effect.fnUntraced(function* (draw: Draw) {
   const ran: string[] = [];
   /** Every step that a person asked for. One that ran shows that all before it are over. */
   const went: string[] = [];
+  let began = 0;
   let ending: Ending = "well";
   let gate: Deferred.Deferred<void> | undefined;
   const pause = Effect.suspend(() => (gate ? Deferred.await(gate) : Effect.void));
@@ -63,6 +64,7 @@ const lab = Effect.fnUntraced(function* (draw: Draw) {
     inputs: {
       go: () =>
         Effect.gen(function* () {
+          began++;
           yield* pause;
           went.push((yield* Program.Step).id);
         }),
@@ -145,6 +147,12 @@ const lab = Effect.fnUntraced(function* (draw: Draw) {
   });
   const go = { _tag: "go", data: {} };
   const request = delivery(yield* submit("ask", go));
+  const over = (entry: string) =>
+    until(
+      Effect.sync(() => went.includes(entry)),
+      (is) => is,
+    );
+  yield* over(request);
   /** The host tells the process of news, in the name of whoever sent this request. */
   const wakes = p
     .wake(Program.binding(program).name, version, request, go)
@@ -177,11 +185,16 @@ const lab = Effect.fnUntraced(function* (draw: Draw) {
     refused,
     holds,
     grant,
-    over: (entry: string) =>
-      until(
-        Effect.sync(() => went.includes(entry)),
-        (is) => is,
-      ),
+    /** The process is in a step that waits, so it takes no other message. */
+    busy: Effect.fnUntraced(function* (local: string) {
+      const before = began;
+      yield* submit(local, go);
+      yield* until(
+        Effect.sync(() => began),
+        (now) => now > before,
+      );
+    }),
+    over,
     /** The process has ended and given its name up, by the row that the runner writes then. */
     gone: runner.append(ProcessLedger.streamOf(to.name), EntryId.make("released:" + to.id), {
       type: "released",
@@ -212,8 +225,7 @@ it.effect.prop(
         const [ran, refused] = [f.ran.length, yield* f.refused];
         f.ends(how === "not taken" ? "well" : how);
         const goes = yield* f.holds;
-        // The process is busy with this, so it takes nothing else.
-        if (how === "not taken") yield* f.submit("busy" + k, f.go);
+        if (how === "not taken") yield* f.busy("busy" + k);
         yield* f.wakes;
         count++;
         if (how !== "not taken")
@@ -254,7 +266,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       const goes = yield* f.holds;
-      yield* f.submit("busy", f.go);
+      yield* f.busy("busy");
       const theirs = yield* f.submit("theirs", wake);
       yield* f.wakes;
       const [ran, refused] = [f.ran.length, yield* f.refused];
@@ -262,12 +274,13 @@ it.effect.prop(
       yield* goes;
       expect(yield* until(f.refused, (now) => now > refused + 1)).toBe(refused + 2);
       expect(f.ran).toHaveLength(ran);
+      const rows = yield* read(f.ledger);
       const seen = yield* f.ledger.transaction((tx) =>
-        tx.read("os/sends", Revision.make(0)).entries.flatMap((row) => {
+        rows.flatMap((row) => {
           const record = evidence(tx, row);
           const { saved, message } = record;
           if (saved.to.id !== f.to.id || saved.decision._tag !== "accepted") return [];
-          if (JSON.stringify(message) !== JSON.stringify(wake)) return [];
+          if (!Equal.equals(message, wake)) return [];
           return [
             {
               isTheirs: saved.decision.entry === theirs || saved.send.issuer !== f.to.id,

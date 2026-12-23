@@ -251,12 +251,14 @@ export class ScriptHost extends Context.Service<
 >()("@kalfa/os/ScriptHost") {}
 
 export const wake = { _tag: "@wake" } as const;
+/** The same for a program that declares its inputs by name. */
+export const namedWake = { ...wake, data: {} } as const;
 /**
  * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
  * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
  */
 export const startMessage = (script: boolean, { inputs }: Program.Declaration) =>
-  script ? wake : Object.hasOwn(inputs, wake._tag) ? { ...wake, data: {} } : undefined;
+  script ? wake : Object.hasOwn(inputs, wake._tag) ? namedWake : undefined;
 /** Whether the start message is all a program takes. With nobody behind its start, it could never do anything. */
 export const onlyStarts = ({ inputs }: Program.Declaration) =>
   Object.keys(inputs).join() === wake._tag;
