@@ -243,6 +243,63 @@ it.prop(
   checks,
 );
 
+const bare = (value: unknown): unknown =>
+  JSON.parse(JSON.stringify(value, (key, item: unknown) => (key === "range" ? undefined : item)));
+
+// Plants: accept words after the connection; take a line that is no connection; read it in a file.
+it.prop(
+  "R11 disconnect takes any connection or stands alone, and every other line hears what it takes",
+  {
+    actor: identifier,
+    input: identifier,
+    count: integer(1, 100),
+    gap,
+    map: from("", " {}", " { notes: why }"),
+    limit: from("", "max", "per"),
+    other: from("", "land", "@", "@ fix --note 1", "--note 1", "disconnect"),
+  },
+  ({ actor, input, count, gap, map, limit, other }) => {
+    const cap =
+      limit &&
+      ` max ${count}${limit === "per" ? " per @review: changed" : ""} then -> @next.note${map}`;
+    const edge = `@${actor}: ready -> @next.${input}${map}${cap}`;
+    const takes =
+      "disconnect takes a connection, such as disconnect @ci: passed -> @reviewer.check";
+    for (const entry of ["prompt", "exec"] as const) {
+      const removal = read("disconnect" + gap + edge, entry);
+      expect(removal.faults).toEqual([]);
+      expect(bare(removal.nodes)).toEqual([
+        { _tag: "disconnect", edge: bare(read(edge, entry).nodes[0]) },
+      ]);
+      expect(bare(read("disconnect" + gap, entry))).toMatchObject({
+        faults: [],
+        nodes: [{ _tag: "disconnect" }],
+      });
+      expect(read("disconnect", entry).nodes[0]).not.toHaveProperty("edge");
+      // An actor alone is a job, and a bare word or a flag is a program's line.
+      const line = "disconnect " + (other.replace("@", "@" + actor) || "@" + actor);
+      expect(read(line, entry).faults[0]?.explanation, line).toBe(takes);
+      for (const more of [" now", " disconnect", " --yes"])
+        expect(read("disconnect " + edge + more, entry).faults).not.toEqual([]);
+      for (const [word, does] of [
+        ["stop", "stop ends a job."],
+        ["kill", "kill ends a job at once."],
+        ["pause", "pause holds a job."],
+        ["resume", "resume lets a paused job go on."],
+      ] as const)
+        expect(read(word + gap + edge, entry)).toMatchObject({
+          nodes: [],
+          faults: [{ explanation: `${does} To remove a connection: disconnect ${edge}` }],
+        });
+    }
+    for (const line of ["disconnect", "disconnect " + edge, "disconnect land"])
+      expect(read(line, "script").faults).toMatchObject([
+        { explanation: "Type disconnect at a room's prompt." },
+      ]);
+  },
+  checks,
+);
+
 it.prop(
   "L9 carries the expected form from a token through its following gap",
   { gap, room: from(".", "../work", "/public/v.2", "~/bin"), entry: from(...entries) },
@@ -274,7 +331,7 @@ it.prop(
 it.prop(
   "L3 reads control names as declared inputs and outputs in either order",
   {
-    control: from("ps", "pause", "resume", "summon", "stop", "kill", "exit"),
+    control: from("ps", "pause", "resume", "summon", "stop", "kill", "disconnect", "exit"),
     ordinary: identifier,
     path: from(".", "..", "./work", "/public/v.2", "~/bin"),
     gap,

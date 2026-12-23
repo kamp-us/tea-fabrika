@@ -758,11 +758,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               remember();
               return undefined;
             },
-            canceled: (said) => {
+            canceled: ({ id: said, text }) => {
               remember();
-              // A repeated cancel is answered again.
-              mentions.delete(said.id);
-              show({ ...said, _tag: "request", project, room, at, reader });
+              for (const [n, line] of text.split("\n").entries()) {
+                const id = n ? JSON.stringify([said, n]) : said;
+                // A repeated cancel is answered again.
+                mentions.delete(id);
+                show({ id, text: line, _tag: "request", project, room, at, reader });
+              }
               return undefined;
             },
             pending: ({ request }) => {

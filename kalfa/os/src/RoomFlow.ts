@@ -5,6 +5,7 @@ import {
   type Placed,
   type Refusal,
   RemoteLedger,
+  Revision,
   RevisionConflict,
   type Transaction,
 } from "@kalfa/ledger";
@@ -33,6 +34,7 @@ import {
   KnownPrograms,
 } from "./Bindings.ts";
 import { connect, foresee, outside, type Room } from "./Connections.ts";
+import { choose, disconnect, type Typed } from "./Disconnect.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
@@ -526,6 +528,18 @@ export function roomHost<P extends readonly Program.Any[]>(
     Effect.mapError((cause) => failure("unavailable", cause)),
     Effect.catchDefect(unavailable),
   );
+  /** Which connection a typed line would remove, or what is connected here. It only reads. Nothing while the room's flow is not ready. */
+  const disconnecting = Effect.fnUntraced(
+    function* (room: string, typed?: Typed) {
+      return yield* ledger.transaction((tx) => {
+        const flow = choice(tx, room);
+        if (flow && !(typed ? flow.ready : flow.to)) return;
+        return choose(tx, wiring, flow?.to, typed);
+      });
+    },
+    Effect.mapError((cause) => failure("unavailable", cause)),
+    Effect.catchDefect(unavailable),
+  );
   const steps = (scripts: Rooming): FlowSteps["Service"] =>
     Effect.fnUntraced(function* (input, step) {
       if (Input.guards.look(input)) {
@@ -539,6 +553,13 @@ export function roomHost<P extends readonly Program.Any[]>(
       const senders = yield* deliveryOf(ledger, route, step, input, options.computer).pipe(
         Effect.orDie,
       );
+      if (Input.guards.disconnect(input)) {
+        const { runner } = yield* Effect.scoped(stamped(raw, senders));
+        const connection = Revision.make(input.connection);
+        const entry = EntryId.make(step.id);
+        yield* disconnect(runner, { ...route, entry, contributors: senders, connection });
+        return;
+      }
       if (Input.guards.edge(input)) {
         const { _tag, ...edge } = input;
         const entry = EntryId.make(step.id);
@@ -785,6 +806,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     matches,
     step,
     unwired,
+    disconnecting,
     last,
     canStart: (input: typeof Input.cases.start.Type) => startable(input) !== undefined,
     current,
@@ -814,6 +836,7 @@ export type Rooms = Pick<
   | "canStart"
   | "current"
   | "unwired"
+  | "disconnecting"
   | "last"
   | "resolve"
   | "local"

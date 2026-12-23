@@ -211,8 +211,9 @@ with the merged commit (Source control).
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-`ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit` are the seven words no **program** can take as
-its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `disconnect` and `exit` are the eight words no **program** can take
+as its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`disconnect` is the one that changes that flow.
 _Avoid_: builtin, command, keyword
 
 **Process control**:
@@ -220,6 +221,10 @@ A **fabsh word** that acts on a named **process**, as in `pause @t7`, `resume @t
 `pause @nightly` holds new work in the **schedule** and its **children**, while the **typed input** `@nightly pause`
 holds only future starts.
 _Avoid_: typed input, step
+
+**Disconnect**:
+To remove a connection, an **edge** a person typed at a **prompt**, so it sends nothing more.
+_Avoid_: stop, delete, unlink, unsubscribe
 
 **Summon**:
 Starting a process and handing it to the root program, so it outlives the flow that summoned it. `stop` or `kill`

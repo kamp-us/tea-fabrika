@@ -117,11 +117,12 @@ export type Input = typeof Input.Type;
 const Output = Schema.Struct({ name: Text, fields: Schema.Array(Text), range: Range });
 export type Output = typeof Output.Type;
 
+const edge = { from: From, to: Target, cap: Schema.optionalKey(Cap), range: Range };
 export const Line = Schema.TaggedUnion({
   start: Start.fields,
   summon: { start: Start, range: Range },
   input: { actor: Text, input: Text, args: Schema.Array(Argument), range: Range },
-  edge: { from: From, to: Target, cap: Schema.optionalKey(Cap), range: Range },
+  edge,
   imports: { room: Text, names: Schema.Array(Text), range: Range },
   requirement: { actor: Text, range: Range },
   post: { text: Schema.String, range: Range },
@@ -133,6 +134,8 @@ export const Line = Schema.TaggedUnion({
     range: Range,
   },
   cancel: { request: Text, range: Range },
+  /** The connection to remove, or with none a question: what is connected here? */
+  disconnect: { edge: Schema.optionalKey(Schema.TaggedStruct("edge", edge)), range: Range },
   args: { items: Schema.Array(Arg), range: Range },
   inputs: { items: Schema.Array(Input), range: Range },
   outputs: { items: Schema.Array(Output), range: Range },

@@ -343,6 +343,11 @@ export interface PayingHost extends QueueingHost {
    * `status` and `facts` answer nothing to whoever may not read the room.
    */
   readonly turns: ReturnType<typeof payments>;
+  /**
+   * Done once the whole project is open. When it does not open, whoever waits is interrupted and hears no answer. Never wait for it while
+   * installing, or in a step's call: a step that was cut off runs again before its project is open, so either would wait forever.
+   */
+  readonly opened: Effect.Effect<void>;
   /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
   readonly jobOf: ReturnType<typeof starts<typeof Process.Id.Type>>;
   /**
@@ -413,6 +418,7 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,
+  opened: PayingHost["opened"],
 ) {
   const computer = yield* Schema.decodeUnknownEffect(
     Computer,
@@ -616,6 +622,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       root,
       Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
     ),
+    opened,
     jobOf: starts(runner, computer, root, (...step) => ownerOf(...step).job),
     typedBy: starts(runner, computer, root, typedBy),
     messageBytes: limited.messageBytes,
@@ -829,10 +836,15 @@ export const openWith = <const P extends Programs, R>(
 > =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* install(options, provide).pipe(
+    const opened = yield* Deferred.make<void>();
+    return yield* install(options, provide, Deferred.await(opened)).pipe(
       Scope.provide(scope),
       Effect.catchDefect((cause) => Effect.fail(failed("program")(cause))),
-      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+      Effect.tap(() => Deferred.succeed(opened, undefined)),
+      // The waiting go first: a host may close only once its callers are done.
+      Effect.onError((cause) =>
+        Effect.andThen(Deferred.interrupt(opened), Scope.close(scope, Exit.failCause(cause))),
+      ),
     );
   });
 

@@ -2,7 +2,8 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
-import { Deferred, Effect, Fiber, type Scope } from "effect";
+import { EntryId, Ledger } from "@kalfa/ledger";
+import { Context, Deferred, Effect, Fiber, Schedule, Schema, type Scope, Stream } from "effect";
 
 import { released } from "./Confirmation.test-support.ts";
 import { connect, type Link } from "./Connection.ts";
@@ -18,6 +19,7 @@ import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stream as tree } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
 
 // Fixed: each case opens a laptop's own files on disk. Every kind of line and every step it can be lost at is listed instead.
 const draw = { id: 5, word: 7, order: false };
@@ -26,9 +28,12 @@ const lines = {
   resume: "resume @t7",
   input: "@t7 check --commit c1",
   edge: "@t7: progress -> @after.verify",
+  disconnect: "disconnect @t7: progress -> @after.verify",
 } as const;
 type Kind = keyof typeof lines;
 const kinds = Object.keys(lines) as Kind[];
+/** `disconnect` looks no name up. It finds a saved connection by its words, so a name nobody holds is nothing to it. */
+const named = kinds.filter((kind) => kind !== "disconnect");
 const controls = (kind: Kind) => kind === "pause" || kind === "resume";
 const offline = {
   _tag: "refused",
@@ -73,7 +78,14 @@ const room = Effect.gen(function* () {
     binding: j.binding,
     senders: [j.binding.sender],
   }).sync(link);
-  return { ...j, ask, open, prompt, rows, kept, sync };
+  /** Wait until the room has answered the connections typed so far. Only then can one be removed. */
+  const wired = Effect.repeat(
+    Effect.flatMap(Effect.orDie(Stream.runCollect(f.ledger.streams("os/connections/"))), (names) =>
+      names.length ? Effect.orDie(read(f.ledger, names[0]!)) : Effect.succeed([]),
+    ),
+    { until: (rows) => rows.length > 0, schedule: Schedule.spaced("10 millis") },
+  );
+  return { ...j, ask, open, prompt, rows, kept, sync, wired };
 });
 type Room = Effect.Success<typeof room>;
 // The first law of a file waits for the installed command to be built, which takes a busy machine half a minute.
@@ -90,6 +102,7 @@ law(
   (r) =>
     Effect.gen(function* () {
       for (const [n, kind] of kinds.entries()) {
+        if (kind === "disconnect") yield* r.wired;
         expect(yield* r.prompt.line(lines[kind]).pipe(r.ask), kind).toMatchObject({
           _tag: "accepted",
         });
@@ -129,7 +142,7 @@ law(
       };
       const prompt = yield* r.open(link);
       for (const name of ["nobody", "hidden", "step"])
-        for (const kind of kinds) {
+        for (const kind of named) {
           const line = lines[kind].replace("@t7", "@" + name);
           const reply = yield* prompt.line(line).pipe(r.ask);
           expect(reply, line).toMatchObject({ _tag: "refused", fault: missing });
@@ -144,7 +157,7 @@ law("J6 a line for a job that ended never reaches the next job of that name", (r
   Effect.gen(function* () {
     const { f, rooms } = r;
     let count = 2;
-    for (const kind of kinds) {
+    for (const kind of named) {
       const old = (yield* rooms.local(f.room, "t7"))!.to;
       const replace = Effect.gen(function* () {
         yield* r.prompt.line("@t7 finish").pipe(r.ask);
@@ -179,6 +192,11 @@ for (const kind of kinds)
         ? (["prepareControl", "decideControl"] as const)
         : (["prepare", "commit"] as const);
       let total = 0;
+      if (kind === "disconnect") {
+        yield* r.prompt.line(lines.edge).pipe(r.ask);
+        yield* r.wired;
+        total++;
+      }
       for (const after of [false, true]) {
         // Nothing has happened yet, so the person hears that and types again.
         const early = interrupt(r.link, first, after);
@@ -294,6 +312,88 @@ law("J3 a connection carries none of the prompt's imports, wherever they came fr
   }),
 );
 
+// Plants: carry the list as a refusal; ask an old project in a way it cannot read.
+law(
+  "J9 disconnect alone reads the same on a joined laptop, and an older project refuses it in its plain words",
+  (r) =>
+    Effect.gen(function* () {
+      const list = () => r.prompt.line("disconnect").pipe(r.ask);
+      const text = "Nothing is connected in this room.";
+      expect(yield* list()).toMatchObject({ _tag: "canceled", text });
+      yield* r.prompt.line(lines.edge).pipe(r.ask);
+      yield* r.wired;
+      const opening = "Connected here. Type a line to remove its connection:\n";
+      expect(yield* list()).toMatchObject({ _tag: "canceled", text: opening + lines.disconnect });
+      const wrong = "disconnect @after: progress -> @t7.verify";
+      expect(yield* r.prompt.line(wrong).pipe(r.ask)).toMatchObject({
+        _tag: "refused",
+        fault: {
+          explanation:
+            "not disconnected · no such connection here. To see them all, type disconnect",
+        },
+      });
+      // A project from before the word reads the line as the start of a program and says no more than this.
+      const old = yield* r.open({
+        ...r.link,
+        exchange: (op) =>
+          op._tag === "prepare"
+            ? Effect.succeed({ _tag: "failed", reason: "invalid" } as const)
+            : r.link.exchange(op),
+      });
+      for (const line of ["disconnect", lines.disconnect])
+        expect(yield* old.line(line).pipe(r.ask)).toMatchObject({
+          _tag: "refused",
+          fault: { explanation: "The project could not accept this line." },
+        });
+    }),
+);
+
+// Plants: say `pending` while the room is down; choose the connection when the line is tried again.
+law(
+  "J10 a disconnect typed on a laptop while the room is down is refused, and never removes a connection typed after it",
+  (r) =>
+    Effect.gen(function* () {
+      const { f } = r;
+      yield* r.prompt.line(lines.edge).pipe(r.ask);
+      yield* r.wired;
+      const [name] = yield* Stream.runCollect(f.ledger.streams("processes/rooms/"));
+      const life = (yield* read(f.ledger, name!)).findLast(({ type }) => type === "started")!;
+      const { pid } = Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.String }))(life.body);
+      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.host]);
+      yield* runner.append(name!, EntryId.make("down"), {
+        type: "exited",
+        body: { _tag: "exited", pid, reason: { _tag: "defect", class: "Error" }, down: true },
+      });
+      const key = delivery("early");
+      const early = r.prompt.line(lines.disconnect, key).pipe(r.ask);
+      const refused = {
+        _tag: "refused",
+        fault: {
+          explanation: "not disconnected · the room is not ready. Type this again in a moment.",
+        },
+      };
+      const first = yield* early;
+      yield* runner.append(name!, EntryId.make("up"), {
+        type: "started",
+        body: { ...Schema.decodeUnknownSync(Schema.JsonObject)(life.body), pid: "again" },
+      });
+      const [connections] = yield* Stream.runCollect(f.ledger.streams("os/connections/"));
+      const rows = (count: number) =>
+        Effect.repeat(read(f.ledger, connections!), {
+          until: (all) => all.length >= count,
+          schedule: Schedule.spaced("10 millis"),
+        });
+      for (const [i, line] of [lines.disconnect, lines.edge].entries()) {
+        expect(yield* r.prompt.line(line).pipe(r.ask)).toMatchObject({ _tag: "accepted" });
+        yield* rows(i + 2);
+      }
+      const again = yield* early;
+      if (again._tag === "accepted") yield* rows(4);
+      expect((yield* rows(3)).map(({ type }) => type)).toEqual(["decision", "removed", "decision"]);
+      expect([first, again]).toMatchObject([refused, refused]);
+    }),
+);
+
 // Plant: save the line on the laptop before the project has answered.
 law("J8 a line typed offline is refused at once, and a reconnect sends nothing", (r) =>
   Effect.gen(function* () {
@@ -315,6 +415,7 @@ const losses = [
   ["pause", "the room"],
   ["input", "the room"],
   ["edge", "the room"],
+  ["disconnect", "the room"],
 ] as const;
 /** The same project and lines, with a laptop in memory: this law opens one for every place on the way. */
 const quick = Effect.fnUntraced(function* (
@@ -344,8 +445,18 @@ const quick = Effect.fnUntraced(function* (
     yield* starter.line(f.line(n, alias));
     yield* decisions(f.ledger, n + 1);
   }
+  // What the room holds before the line under test: two starts, and the connection it removes.
+  let first = 2;
+  if (kind === "disconnect") {
+    yield* starter.line(lines.edge);
+    first = 3;
+    yield* Effect.repeat(
+      Effect.andThen(Effect.yieldNow, Stream.runCollect(f.ledger.streams("os/connections/"))),
+      { until: (names) => names.length > 0 },
+    );
+  }
   const saved = Effect.gen(function* () {
-    const sends = (yield* read(f.ledger, "os/sends")).slice(2);
+    const sends = (yield* read(f.ledger, "os/sends")).slice(first);
     return [...sends, ...(yield* read(f.ledger, "os/controls"))];
   });
   const revoked = Change.Revoked.make({ project: f.project, key: binding.sender.key });
