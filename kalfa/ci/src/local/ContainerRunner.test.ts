@@ -320,9 +320,9 @@ it.effect.prop(
   check,
 );
 
-// Plants: say `Gone` for a container that is not there; leave `data` out.
+// Plants: say `Gone` for a container that is not there; leave `data` out; refuse a removal that found nothing and no image.
 it.effect(
-  "R5 a down service is started over the folder of the options, and one without the image never says that a job is gone",
+  "R5 a down service is started over the folder of the options, and one without the image never says that a job is gone, and holds up no removal",
   () =>
     Effect.gen(function* () {
       const data = import.meta.dirname;
@@ -343,10 +343,15 @@ it.effect(
           };
         return asked === "image inspect" ? { code: 1, out: "" } : { code: 0, out: "[]" };
       });
-      const answer = yield* Local.JobRunner.use((runner) =>
-        Effect.result(runner.look(keyOf("one", "check"), START)),
+      const [answer, removed] = yield* Local.JobRunner.use((runner) =>
+        Effect.all([
+          Effect.result(runner.look(keyOf("one", "check"), START)),
+          Effect.result(runner.remove(keyOf("one", "check"))),
+        ]),
       ).pipe(Effect.provide(containerRunner({ ...options, data }).pipe(Layer.provide(layer))));
       expect(Result.isFailure(answer) && answer.failure.reason).toBe("image");
+      // A canceled build ends once its removal passes.
+      expect(Result.isSuccess(removed)).toBe(true);
       expect(ran.filter((args) => args[2] === "start")).toEqual([
         ["container", "system", "start", "--disable-kernel-install", "--app-root", data],
       ]);
