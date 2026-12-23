@@ -12,6 +12,7 @@ import { nameOf } from "./Pause.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
+import { noWayBack } from "./Requests.ts";
 import { setup as rooms } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
@@ -852,11 +853,11 @@ it.effect.prop(
         expect(job?.id).toBe(to.id);
         return job?.next;
       });
-      expect(yield* next()).toBe("stop");
+      expect(yield* next()).toBe(noWayBack);
       // A job can also break outside an input. This is the same real failure, with every row that
       // the input saved hidden, so that nothing is taken or waiting.
       const quiet = until(f.ledger, () => ready.position, stream);
-      expect(yield* next(quiet)).toBe("stop");
+      expect(yield* next(quiet)).toBe(noWayBack);
       const live = until(f.ledger, () => ready.position);
       expect(yield* next(live)).toBe("send input");
     }).pipe(Effect.scoped),
@@ -1315,7 +1316,7 @@ it.effect.prop(
         const [job] = yield* reader.jobs;
         return [job?.state, job?.next];
       });
-      expect(yield* says(...held)).toEqual(["exhausted", "stop"]);
+      expect(yield* says(...held)).toEqual(["exhausted", noWayBack]);
       const started = held.findLast((r) => r.type === "started")!;
       const approval = { id: to.id, request: "row", next: "another" };
       // The approval and the life it names are saved in one step, so the host that waits for an approval finds nothing to start.
@@ -1334,7 +1335,7 @@ it.effect.prop(
       expect(yield* says(...held, owed)).toEqual(["restarting", "wait"]);
       // Only a job with a life may be paused, so it is paused now and read as it was before.
       expect((yield* f.operator.control(to, "pause"))._tag).not.toBe("refused");
-      expect(yield* says(...held)).toEqual(["exhausted", "stop"]);
+      expect(yield* says(...held)).toEqual(["exhausted", noWayBack]);
       // Rows written by hand come after every real one.
       let at = 1_000_000;
       const after = (row: Entry) => ({ ...row, position: Position.make(++at) });
