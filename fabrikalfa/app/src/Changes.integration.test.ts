@@ -1202,6 +1202,74 @@ for (const when of ["the first look", "the answer"] as const)
     depth,
   );
 
+// Plants: read held as gone, and the first one's work ends while it is down; look again each poll while it is held.
+it.effect.prop(
+  "A8 while one process is down another's request is published and answered, the first is looked at no more as time goes by, and is answered once when it is back, though its request is sent again around the restart",
+  {
+    first: chain,
+    job: Arbitrary.schema(word),
+    again: Arbitrary.schema(Schema.Literals(["while down", "once back", "both"])),
+  },
+  ({ first, job, again }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const proposed = commitsOf("first", first);
+      const each = proposed.length + 1;
+      const down = yield* Deferred.make<void>();
+      const reached = yield* Deferred.make<void>();
+      const resends: Effect.Effect<void>[] = [];
+      const app = yield* f.open("caller", {
+        handed: ({ input, recipient }, call) =>
+          Effect.suspend(() => {
+            if (resends.length > 0) return call(input);
+            resends.push(
+              call(input).pipe(Effect.provideService(ProcessLedger.Recipient, recipient)),
+            );
+            return Effect.andThen(
+              Deferred.succeed(reached, undefined),
+              Effect.andThen(Deferred.await(down), call(input)),
+            );
+          }),
+      });
+      const held = yield* app.start("one", `fabrikalfa/held-${job}`);
+      const other = yield* app.start("two", `fabrikalfa/other-${job}`);
+      const data = { job, turn: "turn", base: f.root, commits: proposed };
+      const ask = Effect.fnUntraced(function* ({ to }: typeof held, id: string) {
+        expect((yield* app.submit(to, id, { _tag: "propose", data }))._tag).toBe("accepted");
+      });
+      const told = (target: typeof held.target) =>
+        Effect.repeat(Effect.andThen(Effect.sleep("5 millis"), app.answersTo(target)), {
+          until: (found) => found.length > 0,
+        }).pipe(Effect.timeoutOption("5 seconds"), Effect.andThen(app.answersTo(target)));
+      const pushed = { _tag: "pushed", patchSet: 1 };
+      yield* ask(held, "d1");
+      yield* Deferred.await(reached);
+      yield* app.fall(held.target);
+      yield* Deferred.succeed(down, undefined);
+      yield* ask(other, "d2");
+      expect(yield* told(other.target)).toMatchObject([{ request: "d2", answer: pushed }]);
+      if (again !== "once back") yield* resends[0]!;
+      yield* Effect.sleep(Duration.times(poll, 8));
+      const looks = app.looks();
+      yield* Effect.sleep(Duration.times(poll, 16));
+      expect(app.looks(), "a longer hold costs no more looks").toBe(looks);
+      expect(yield* app.answersTo(held.target)).toEqual([]);
+      expect(f.writes(), "the other one's request alone").toBe(each);
+      yield* app.rise(held.target);
+      if (again !== "while down") yield* resends[0]!;
+      const once = [{ request: "d1", answer: pushed }];
+      expect(yield* told(held.target)).toMatchObject(once);
+      yield* Effect.sleep(Duration.times(poll, 8));
+      expect(yield* app.answersTo(held.target)).toMatchObject(once);
+      expect(f.writes()).toBe(2 * each);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
 for (const why of ["closed", "never started", "name", "version"] as const)
   it.effect.prop(
     `A5 the work for a process that ended, or runs another program or version, stops (${why})`,
@@ -1285,7 +1353,14 @@ it.effect.prop(
       const app = yield* f.open("caller");
       app.starting();
       const { target, pushed } = yield* proposeOne(f, app, job, first);
-      yield* looked(app);
+      yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => app.looks() > 0 }).pipe(
+        Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no look came") }),
+      );
+      yield* Effect.sleep(Duration.times(poll, 8));
+      // It waits for the process's own facts, so time alone brings no further look.
+      const looks = app.looks();
+      yield* Effect.sleep(Duration.times(poll, 8));
+      expect(app.looks()).toBe(looks);
       expect(f.writes()).toBe(0);
       expect(yield* app.events(target, 0)).toEqual([]);
       app.starting(false);

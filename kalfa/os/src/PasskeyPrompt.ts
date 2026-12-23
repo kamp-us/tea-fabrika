@@ -13,7 +13,7 @@ import { check as checking, endings, terminal, visible } from "./ApprovalWords.t
 import { pageLink } from "./Opener.ts";
 import { type ConnectionFailed, failed, storage } from "./ProjectFile.ts";
 
-interface Prompting {
+export interface Prompting {
   readonly ask: (op: Operation) => Effect.Effect<Reply, ConnectionFailed>;
   readonly say: (line: string) => Effect.Effect<void>;
   /** The address in this laptop's saved connection file, which each question goes to. */
@@ -57,7 +57,8 @@ const read = Schema.decodeUnknownEffect(Row);
 const text = Schema.encodeSync(Signed.Json);
 
 /** The connection dropped, or a Ledger did not answer. Nobody can tell yet what the project saved. */
-const away = ({ reason }: ConnectionFailed) => reason === "temporary" || reason === "storage";
+export const away = ({ reason }: ConnectionFailed) =>
+  reason === "temporary" || reason === "storage";
 const unknown = endings(true, 0).unknown.line;
 
 type Of<T extends Reply["_tag"]> = Extract<Reply, { readonly _tag: T }>;

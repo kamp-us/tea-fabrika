@@ -1,5 +1,6 @@
 // A9 (ticket 4199): the installed command on a pretended Mac, with a stand-in for macOS's `security`. Setup names the trust,
-// then the passkey, and a kill at any of them leaves nothing that the next run does not know.
+// then the passkey, and a kill at any of them leaves nothing that the next run does not know. A9 is three laws, since one
+// alone took nearly its whole minute on a slow runner (ticket 4455).
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,8 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, type Scope } from "effect";
+import type { TestContext } from "vitest";
 
 import { earlier, secretsOf } from "./Authority.test-support.ts";
 import { authenticator, browser, skipped, visit } from "./Browser.test-support.ts";
@@ -55,189 +57,6 @@ const standIn = (folder: string) => {
   };
 };
 
-// Plants: leave `trusted` out of the prompt; let the other lines come before the question; look for the keychain in
-// $HOME; look `security` up on the path; put the key in the published file, a line or a row.
-it.live(
-  "A9 scenario (Linux only): the installed command on a pretended Mac names the trust, then the passkey, finishes only with both, and survives a kill while macOS waits for the password",
-  (context) =>
-    Effect.gen(function* () {
-      if (process.platform !== "linux") return context.skip(skipped);
-      const {
-        temp,
-        mini,
-        a,
-        b,
-        keychain,
-        heard,
-        on,
-        run,
-        opened,
-        pair,
-        join: joined,
-      } = yield* homes;
-      on.mac = true;
-      const mac = standIn(keychain);
-      const promise = Effect.promise;
-      const { projectComputer, ca } = yield* promise(async () => {
-        await pair();
-        return joined();
-      });
-      const chrome = yield* browser({ trusted: [ca], hosts: ["mini.local"] });
-      yield* promise(async () => {
-        let laptop = run(a, "up connection.json");
-        expect(await laptop.until("setup isn't finished")).toContain(nextTrust);
-        laptop.type("passkey");
-        await laptop.until("trust the page first with trust · then add your passkey");
-        laptop.type("passkey check");
-        await laptop.until(nextTrust);
-
-        // Any other line is a no, also one that would do something of its own.
-        laptop.type("trust");
-        expect(
-          (await laptop.until(last)).slice(-5).map((line) => line.replace(/\d+ \w+ \d+/u, "DAY")),
-        ).toEqual([
-          "Trust project's page on this Mac?",
-          "Your browser will open https://mini.local without a warning. It covers that name only, for you only.",
-          "It lasts until DAY.",
-          "Your Mac asks for your password. Undo it any time with kalfa trust stop.",
-          last,
-        ]);
-        laptop.type("offline");
-        await laptop.until("nothing changed");
-        laptop.type("sync");
-        await laptop.until('{"state":"synced"}');
-        expect(laptop.said.join()).not.toContain("offline");
-        expect(await mac.changes()).toBe(0);
-
-        // Killed while the password window is open: the certificate is saved, and nothing trusts it.
-        await mac.waits();
-        laptop.type("trust");
-        await laptop.until(last);
-        laptop.type("yes");
-        await mac.lost(laptop.kill);
-        expect(await mac.kept()).toEqual({ certificates: [ca], settings: {} });
-        laptop = run(a, "up");
-        expect(await laptop.until("setup isn't finished")).toContain(nextTrust);
-        laptop.type("trust stop");
-        await laptop.until(stopped);
-        expect(await mac.kept()).toEqual({ certificates: [], settings: {} });
-
-        // Killed while a stop waits: the next start says that it is still trusted.
-        laptop.type("trust");
-        await laptop.until(last);
-        laptop.type("yes");
-        await laptop.until(trusts);
-        await laptop.until(nextPasskey);
-        await mac.waits();
-        laptop.type("trust stop");
-        await mac.lost(laptop.kill);
-        laptop = run(a, "up");
-        await laptop.until("still trusted · run kalfa trust stop again");
-        await laptop.until(nextPasskey);
-        laptop.type("trust stop");
-        await laptop.until(stopped);
-        expect(await mac.kept()).toEqual({ certificates: [], settings: {} });
-        laptop.type("trust");
-        await laptop.until(last);
-        laptop.type("yes");
-        await laptop.until(nextPasskey);
-        return laptop;
-      }).pipe(
-        Effect.flatMap((laptop) =>
-          Effect.gen(function* () {
-            const { page } = yield* visit(chrome, `https://mini.local:${yield* homePort(mini)}`);
-            yield* authenticator(page);
-            laptop.type("passkey");
-            const [add] = yield* promise(opened);
-            yield* promise(() => page.goto(add!));
-            yield* promise(() =>
-              page.getByRole("button", { name: "Add passkey", exact: true }).click(),
-            );
-            const code = yield* promise(() => page.locator(".code").innerText());
-            yield* promise(async () => {
-              // The question about trust comes before the page's code, whatever is typed.
-              laptop.type("trust stop");
-              await laptop.until(stopped);
-              laptop.type("trust");
-              await laptop.until(last);
-              laptop.type(code);
-              await laptop.until("nothing changed");
-              expect(laptop.said.join()).not.toContain("passkey added");
-              // The passkey alone is not all of setup either.
-              laptop.type(code);
-              await laptop.until("passkey added for a on ");
-              await laptop.until(nextTrust);
-              expect(laptop.said).not.toContain("setup finished");
-              laptop.type("trust");
-              await laptop.until(last);
-              laptop.type("yes");
-              await laptop.until("setup finished");
-              await laptop.stop();
-              // By itself, and with the project away.
-              await projectComputer.stop();
-              const alone = async (args: string, typed: string | undefined, line: string) => {
-                const command = run(a, args);
-                if (typed !== undefined) command.type(typed);
-                await command.until(line);
-                expect(await command.close(), args).toBe(0);
-                return command.said;
-              };
-              expect(await alone("trust", undefined, "this Mac already trusts")).toHaveLength(1);
-              await alone("trust stop", undefined, stopped);
-              await alone("trust stop", undefined, "nothing changed");
-              const asked = run(a, "trust");
-              await asked.until(last);
-              expect(await asked.close()).toBe(0);
-              expect(asked.said.slice(5)).toEqual(["nothing changed"]);
-              await alone("trust", "no", "nothing changed");
-              expect(await mac.kept()).toEqual({ certificates: [], settings: {} });
-              expect((await alone("trust", "yes", trusts)).slice(5)).toEqual([trusts]);
-              expect((await mac.kept()).certificates).toEqual([ca]);
-
-              const bare = join(b, "..", "bare");
-              await mkdir(join(bare, ".kalfa", "personal"), { recursive: true, mode: 0o700 });
-              const before = (await mac.calls()).length;
-              for (const home of [mini, bare])
-                for (const args of ["trust", "trust stop"]) {
-                  const refused = run(home, args);
-                  await refused.until(
-                    "nothing to trust here · run it on the laptop you set up first",
-                  );
-                  expect(await refused.close()).toBe(1);
-                }
-              expect((await mac.calls()).length).toBe(before);
-              // The account's own home, and never the test home in $HOME.
-              for (const { home } of await mac.calls()) expect(home).toBe(userInfo().homedir);
-            });
-          }),
-        ),
-      );
-
-      // A5: after all of that, the key is in one file of the project computer and nowhere else.
-      yield* promise(async () => {
-        const authorities = join(mini, ".kalfa-mini", "authorities");
-        const [name, ...more] = await readdir(authorities);
-        expect(more).toEqual([]);
-        const path = join(authorities, name!);
-        expect((await stat(authorities)).mode & 0o777).toBe(0o700);
-        expect((await stat(path)).mode & 0o777).toBe(0o600);
-        const { key } = JSON.parse(await readFile(path, "utf8")) as { key: string };
-        const secrets = secretsOf(key);
-        const files = await readdir(temp, { recursive: true, withFileTypes: true });
-        const seen: string[] = [];
-        for (const file of files) {
-          const at = join(file.parentPath, file.name);
-          if (!file.isFile() || at === path || /\/(?:install|cache)\//u.test(at)) continue;
-          const text = await readFile(at, "latin1");
-          seen.push(at);
-          for (const secret of secrets) expect(text.includes(secret), at).toBe(false);
-        }
-        expect(seen.some((at) => at.endsWith("mini/.kalfa-mini/history.db"))).toBe(true);
-        expect(seen.some((at) => at.endsWith("a/connection.json"))).toBe(true);
-        for (const secret of secrets) expect(heard.join("\n").includes(secret)).toBe(false);
-      });
-    }).pipe(Effect.scoped),
-);
 /** The port of the project's page, from its own connection file. */
 const homePort = (home: string) =>
   Effect.promise(async () => {
@@ -246,6 +65,217 @@ const homePort = (home: string) =>
     };
     return new URL(address).port;
   });
+
+/** A5: the key is in one file of the project computer and nowhere else. */
+const oneKey = async ({ temp, mini, heard }: Effect.Success<typeof homes>) => {
+  const authorities = join(mini, ".kalfa-mini", "authorities");
+  const [name, ...more] = await readdir(authorities);
+  expect(more).toEqual([]);
+  const path = join(authorities, name!);
+  expect((await stat(authorities)).mode & 0o777).toBe(0o700);
+  expect((await stat(path)).mode & 0o777).toBe(0o600);
+  const { key } = JSON.parse(await readFile(path, "utf8")) as { key: string };
+  const secrets = secretsOf(key);
+  const files = await readdir(temp, { recursive: true, withFileTypes: true });
+  const seen: string[] = [];
+  for (const file of files) {
+    const at = join(file.parentPath, file.name);
+    if (!file.isFile() || at === path || /\/(?:install|cache)\//u.test(at)) continue;
+    const text = await readFile(at, "latin1");
+    seen.push(at);
+    for (const secret of secrets) expect(text.includes(secret), at).toBe(false);
+  }
+  expect(seen.some((at) => at.endsWith("mini/.kalfa-mini/history.db"))).toBe(true);
+  expect(seen.some((at) => at.endsWith("a/connection.json"))).toBe(true);
+  for (const secret of secrets) expect(heard.join("\n").includes(secret)).toBe(false);
+};
+
+/** A new project and its laptop on a pretended Mac. */
+const pretended = Effect.gen(function* () {
+  const all = yield* homes;
+  all.on.mac = true;
+  const { projectComputer, ca } = yield* Effect.promise(async () => {
+    await all.pair();
+    return all.join();
+  });
+  /** The laptop's first `kalfa up`, once its person said yes to the trust. The passkey is what is left. */
+  const trusting = async () => {
+    const laptop = all.run(all.a, "up connection.json");
+    await laptop.until(nextTrust);
+    laptop.type("trust");
+    await laptop.until(last);
+    laptop.type("yes");
+    await laptop.until(nextPasskey);
+    return laptop;
+  };
+  return { ...all, projectComputer, ca, mac: standIn(all.keychain), trusting };
+});
+/** One part of A9. Each part pairs again, and ends by looking at every call of `security` and for the key (A5). */
+const part =
+  <E>(commands: (home: Effect.Success<typeof pretended>) => Effect.Effect<void, E, Scope.Scope>) =>
+  (context: TestContext) =>
+    Effect.gen(function* () {
+      if (process.platform !== "linux") return context.skip(skipped);
+      const home = yield* pretended;
+      yield* commands(home);
+      yield* Effect.promise(async () => {
+        // The account's own home, and never the test home in $HOME.
+        for (const call of await home.mac.calls()) expect(call.home).toBe(userInfo().homedir);
+        await oneKey(home);
+      });
+    }).pipe(Effect.scoped);
+
+// Plants: leave `trusted` out of the prompt; let the other lines come before the question; look for the keychain in
+// $HOME; look `security` up on the path; put the key in the published file, a line or a row.
+it.live(
+  "A9 scenario (Linux only): the installed command on a pretended Mac names the trust, takes any other line as a no, and survives a kill while macOS waits for the password",
+  part(({ a, ca, mac, projectComputer, run }) =>
+    Effect.promise(async () => {
+      let laptop = run(a, "up connection.json");
+      expect(await laptop.until("setup isn't finished")).toContain(nextTrust);
+      laptop.type("passkey");
+      await laptop.until("trust the page first with trust · then add your passkey");
+      laptop.type("passkey check");
+      await laptop.until(nextTrust);
+
+      // Any other line is a no, also one that would do something of its own.
+      laptop.type("trust");
+      expect(
+        (await laptop.until(last)).slice(-5).map((line) => line.replace(/\d+ \w+ \d+/u, "DAY")),
+      ).toEqual([
+        "Trust project's page on this Mac?",
+        "Your browser will open https://mini.local without a warning. It covers that name only, for you only.",
+        "It lasts until DAY.",
+        "Your Mac asks for your password. Undo it any time with kalfa trust stop.",
+        last,
+      ]);
+      laptop.type("offline");
+      await laptop.until("nothing changed");
+      laptop.type("sync");
+      await laptop.until('{"state":"synced"}');
+      expect(laptop.said.join()).not.toContain("offline");
+      expect(await mac.changes()).toBe(0);
+
+      // Killed while the password window is open: the certificate is saved, and nothing trusts it.
+      await mac.waits();
+      laptop.type("trust");
+      await laptop.until(last);
+      laptop.type("yes");
+      await mac.lost(laptop.kill);
+      expect(await mac.kept()).toEqual({ certificates: [ca], settings: {} });
+      laptop = run(a, "up");
+      expect(await laptop.until("setup isn't finished")).toContain(nextTrust);
+      laptop.type("trust stop");
+      await laptop.until(stopped);
+      expect(await mac.kept()).toEqual({ certificates: [], settings: {} });
+
+      // Killed while a stop waits: the next start says that it is still trusted.
+      laptop.type("trust");
+      await laptop.until(last);
+      laptop.type("yes");
+      await laptop.until(trusts);
+      await laptop.until(nextPasskey);
+      await mac.waits();
+      laptop.type("trust stop");
+      await mac.lost(laptop.kill);
+      laptop = run(a, "up");
+      await laptop.until("still trusted · run kalfa trust stop again");
+      await laptop.until(nextPasskey);
+      laptop.type("trust stop");
+      await laptop.until(stopped);
+      expect(await mac.kept()).toEqual({ certificates: [], settings: {} });
+      laptop.type("trust");
+      await laptop.until(last);
+      laptop.type("yes");
+      await laptop.until(nextPasskey);
+      await laptop.stop();
+      await projectComputer.stop();
+    }),
+  ),
+);
+
+// Plants: leave `trusted` out of the prompt; let the other lines come before the question; put the key in the published
+// file, a line or a row.
+it.live(
+  "A9 scenario (Linux only): the installed command on a pretended Mac names the trust, then the passkey, and finishes setup only with both",
+  part(
+    Effect.fnUntraced(function* ({ mini, ca, opened, projectComputer, trusting }) {
+      const promise = Effect.promise;
+      const chrome = yield* browser({ trusted: [ca], hosts: ["mini.local"] });
+      const laptop = yield* promise(trusting);
+      const { page } = yield* visit(chrome, `https://mini.local:${yield* homePort(mini)}`);
+      yield* authenticator(page);
+      laptop.type("passkey");
+      const [add] = yield* promise(opened);
+      yield* promise(() => page.goto(add!));
+      yield* promise(() => page.getByRole("button", { name: "Add passkey", exact: true }).click());
+      const code = yield* promise(() => page.locator(".code").innerText());
+      yield* promise(async () => {
+        // The question about trust comes before the page's code, whatever is typed.
+        laptop.type("trust stop");
+        await laptop.until(stopped);
+        laptop.type("trust");
+        await laptop.until(last);
+        laptop.type(code);
+        await laptop.until("nothing changed");
+        expect(laptop.said.join()).not.toContain("passkey added");
+        // The passkey alone is not all of setup either.
+        laptop.type(code);
+        await laptop.until("passkey added for a on ");
+        await laptop.until(nextTrust);
+        expect(laptop.said).not.toContain("setup finished");
+        laptop.type("trust");
+        await laptop.until(last);
+        laptop.type("yes");
+        await laptop.until("setup finished");
+        await laptop.stop();
+        await projectComputer.stop();
+      });
+    }),
+  ),
+);
+
+// Plants: look for the keychain in $HOME; look `security` up on the path; put the key in the published file, a line or
+// a row.
+it.live(
+  "A9 scenario (Linux only): the installed command on a pretended Mac takes trust and trust stop each by itself with the project away, and refuses both in a home with nothing to trust",
+  part(({ mini, a, b, ca, mac, projectComputer, run, trusting }) =>
+    Effect.promise(async () => {
+      await (await trusting()).stop();
+      // By itself, and with the project away.
+      await projectComputer.stop();
+      const alone = async (args: string, typed: string | undefined, line: string) => {
+        const command = run(a, args);
+        if (typed !== undefined) command.type(typed);
+        await command.until(line);
+        expect(await command.close(), args).toBe(0);
+        return command.said;
+      };
+      expect(await alone("trust", undefined, "this Mac already trusts")).toHaveLength(1);
+      await alone("trust stop", undefined, stopped);
+      await alone("trust stop", undefined, "nothing changed");
+      const asked = run(a, "trust");
+      await asked.until(last);
+      expect(await asked.close()).toBe(0);
+      expect(asked.said.slice(5)).toEqual(["nothing changed"]);
+      await alone("trust", "no", "nothing changed");
+      expect(await mac.kept()).toEqual({ certificates: [], settings: {} });
+      expect((await alone("trust", "yes", trusts)).slice(5)).toEqual([trusts]);
+      expect((await mac.kept()).certificates).toEqual([ca]);
+
+      const bare = join(b, "..", "bare");
+      await mkdir(join(bare, ".kalfa", "personal"), { recursive: true, mode: 0o700 });
+      const before = (await mac.calls()).length;
+      for (const home of [mini, bare])
+        for (const args of ["trust", "trust stop"]) {
+          const refused = run(home, args);
+          await refused.until("nothing to trust here · run it on the laptop you set up first");
+          expect(await refused.close()).toBe(1);
+        }
+      expect((await mac.calls()).length).toBe(before);
+    }),
+  ),
+);
 
 // Plants: say nothing at the start; offer the trust of an authority with no limit.
 it.live(
