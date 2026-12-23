@@ -126,6 +126,7 @@ const stuck = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  nothing: "there is no edit to fix yet",
 } as const;
 const unverified = {
   other: "this is not an edit of this job",
@@ -303,8 +304,7 @@ const tables: Readonly<Record<string, Table>> = {
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
   }),
   "work/edit": table(edit.declaration, {
-    edited: ({ edit: { commits } }) =>
-      notice("edited: " + commits.length + (commits.length === 1 ? " commit" : " commits")),
+    edited: ({ made }) => notice("edited: " + made + (made === 1 ? " commit" : " commits")),
     stuck: ({ why }) => notice("stuck: " + stuck[why]),
   }),
   "work/verify": table(verify.declaration, {
@@ -467,10 +467,16 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   [
     "work/edit",
     "edited",
-    { edit: { ...edited, commits: [made, made] } },
+    { edit: { ...edited, commits: [made, made] }, made: 2 },
     notice("edited: 2 commits"),
   ],
-  ["work/edit", "edited", { edit: { ...edited, commits: [made] } }, notice("edited: 1 commit")],
+  // A fix: the edit is the job's whole line, and the room hears of the turn's own commits alone.
+  [
+    "work/edit",
+    "edited",
+    { edit: { ...edited, commits: [made, made, made] }, made: 1 },
+    notice("edited: 1 commit"),
+  ],
   ...Object.entries(stuck).map(
     ([why, words]) => ["work/edit", "stuck", { why }, notice("stuck: " + words)] as const,
   ),

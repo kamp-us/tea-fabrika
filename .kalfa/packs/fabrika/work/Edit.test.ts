@@ -1,7 +1,7 @@
 // The laws of `edit` and `verify` as programs: what each hands to its host, and what neither can ask for. What they say with the answer is
 // proven where a host answers, in `fabrikalfa/app/src/Edits.test.ts`.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Journal, Program } from "@kalfa/program";
+import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Result, Schema, SchemaAST, Stream } from "effect";
 
@@ -18,22 +18,36 @@ const check = Result.getOrThrow(
   Program.bind({ declaration: verify.declaration, implementation: verify.implementation }),
 );
 
-// Plant (P1): leave the builder out of what the host is asked; leave the edit out of it.
+// Plant (P1): leave the builder out of what the host is asked; leave the notes or the edit out of it.
 it.effect.prop(
   "P1 edit and verify ask their host once for each request, with all it said and its own id",
   {
     data: Arbitrary.schema(edit.declaration.inputs.write),
+    fix: Arbitrary.schema(edit.declaration.inputs.fix),
     checked: Arbitrary.schema(verify.declaration.inputs.check),
     id: Program.DeliveryId,
   },
-  ({ data, checked, id }) =>
+  ({ data, fix, checked, id }) =>
     Effect.gen(function* () {
       const asked: unknown[] = [];
       const note = (input: object) =>
         Effect.sync(() => {
           asked.push(input);
         });
-      yield* Stream.make(Program.deliver({ _tag: "write", data } as const, { id })).pipe(
+      const later = Program.DeliveryId.make("fix");
+      const messages = [
+        () => Program.deliver({ _tag: "write", data } as const, { id }),
+        // A fix needs an answer before it, whatever that says.
+        () => {
+          const { token } = asked[0] as typeof edit.write.input.Type;
+          const cut = edit.edited.success.cases.stuck.make({ why: "cut" });
+          return { _tag: "@edited", data: Tool.succeed(token, cut) } as const;
+        },
+        () => Program.deliver({ _tag: "fix", data: fix } as const, { id: later }),
+      ];
+      yield* Stream.fromIterable(messages).pipe(
+        Stream.rechunk(1),
+        Stream.map((message) => message()),
         write(args),
         Stream.runDrain,
         Effect.provideService(edit.Write, { contract: edit.write, call: note }),
@@ -46,7 +60,18 @@ it.effect.prop(
         Effect.provide(Journal.layerMemory),
       );
       expect(asked).toEqual([
-        { args, ...data, id, token: { tool: "edit.write", id: expect.any(String) } },
+        {
+          args,
+          ask: { _tag: "write", ...data },
+          id,
+          token: { tool: "edit.write", id: expect.any(String) },
+        },
+        {
+          args,
+          ask: { _tag: "fix", ...fix },
+          id: later,
+          token: { tool: "edit.write", id: expect.any(String) },
+        },
         { ...checked, id, token: { tool: "verify.check", id: expect.any(String) } },
       ]);
     }),
@@ -64,10 +89,13 @@ it.effect(
       expectTypeOf<
         (typeof verify.declaration.inputs.check.Type)["edit"]
       >().toEqualTypeOf<edit.Edit>();
+      // How many commits are new is for the room and the script. A check takes the edit alone, and a script leaves the number out.
+      const { edit: made, ...rest } = edit.declaration.events.edited.fields;
+      expect(Object.keys(rest)).toEqual(["made"]);
       const strict = { onExcessProperty: "error" } as const;
       const pairs = [
         [plan.check.events.ready, edit.declaration.inputs.write],
-        [edit.declaration.events.edited, verify.declaration.inputs.check],
+        [Schema.Struct({ edit: made }), verify.declaration.inputs.check],
       ] as const;
       for (const [from, to] of pairs)
         for (const [one, other] of [
@@ -92,19 +120,24 @@ const marked = (ast: SchemaAST.AST): readonly SchemaAST.AST[] => {
 };
 // A script joins two programs only where each checked part is the very same schema object, so a copy of a check cannot be joined. Plant (P1):
 // write the form of a commit as a pattern in each file.
-it("P1 a script can join a ready plan to edit and an accepted edit to verify", () => {
+it("P1 a script can join a ready plan to edit, an accepted edit to verify and the notes of a review to a fix", () => {
+  // What a review that asks for changes gives. Its program is not here yet.
+  const changes = Schema.Struct({ notes: Program.NonBlankString, commit: Program.NonBlankString });
+  expect(Object.keys(edit.declaration.inputs.fix.fields)).toEqual(["notes"]);
   for (const [from, to] of [
     [plan.check.events.ready, edit.declaration.inputs.write],
     [edit.declaration.events.edited, verify.declaration.inputs.check],
+    [changes, edit.declaration.inputs.fix],
   ] as const) {
     const theirs = marked(from.ast);
     expect(theirs.length).toBeGreaterThan(0);
+    expect(marked(to.ast).length).toBeGreaterThan(0);
     marked(to.ast).forEach((part, at) => expect(part === theirs[at], String(at)).toBe(true));
   }
 });
 
-// Plant (P1): let edit take a `fix`, which nothing answers before part 3.
-it.effect("P1 type: neither edit nor verify can push, and no script can count on a fix yet", () =>
+// Plant (P1): leave out the right to send a fix.
+it.effect("P1 type: edit takes a write and a fix, and neither edit nor verify can push", () =>
   Effect.gen(function* () {
     const told = [edit.declaration, verify.declaration].map((declaration) =>
       Result.getOrThrow(Program.inspect(declaration)),
@@ -114,7 +147,7 @@ it.effect("P1 type: neither edit nor verify can push, and no script can count on
       ["check"],
     ]);
     expect(told.map(({ inputs }) => Object.keys(inputs).toSorted())).toEqual([
-      ["@edited", "write"],
+      ["@edited", "fix", "write"],
       ["@verified", "check"],
     ]);
     // Nobody but the host may send the answer.

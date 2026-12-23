@@ -34,11 +34,12 @@ import { TicketAdmission, tracker } from "./Tracker.ts";
 
 type Origin = Parameters<Builders<Closed>["issue"]>[0];
 const NAME = "/packs/fabrika/build";
-/** A job that writes one edit and has it checked. */
+/** A job that writes one edit and has it checked. Its way to a fix is not named `fix`, since a script with that input promises more than this one does. */
 const JOB = `from ./work use edit, verify
 
 args    --ticket --by
 inputs  write worker.write
+        repair worker.fix
 outputs verified { edit, check }
         stopped { why }
 
@@ -186,6 +187,7 @@ export const scene = Effect.gen(function* () {
         }),
       outcome: () =>
         Effect.sync(() => (script.ends ? { how: "ended", reason: "end_turn" } : undefined)),
+      resume: () => Effect.succeed(true),
       home: real.home,
     };
     /** The project's tree: over the file until the runner has it open, and through the runner after that. */
@@ -223,7 +225,10 @@ export const scene = Effect.gen(function* () {
           files: guarded,
         },
         target,
-        rules: rulesOf({ commits: 2, tests: TESTS }),
+        rules: {
+          first: rulesOf({ commits: { least: 2, most: 2 }, tests: TESTS }),
+          fix: rulesOf({ commits: { least: 1, most: 4 }, tests: [] }),
+        },
         limit: { bytes: 1_000_000, time: Duration.minutes(1), commits: 10 },
         tries: 3,
         pause: Duration.millis(20),
@@ -264,31 +269,34 @@ export const scene = Effect.gen(function* () {
     const binding = [...job.versions].find(([program]) => Program.binding(program).name === NAME)!;
     const seen = publicationsOf(ledger, ...binding);
     return {
-      /** Types the job, which has the work from then on, and gives its builder the ticket and the plan. */
-      start: Effect.gen(function* () {
-        const prompt = yield* runner
-          .fabsh({
-            packs: new Map([["fabrika", pack]]),
-            script: () => Effect.succeed(job.declaration),
-          })
-          .prompt("/public");
-        const imported = yield* prompt.line("from /packs/fabrika use build");
-        if (imported._tag !== "local") return yield* Effect.die(imported);
-        const line = yield* prompt.line("build --ticket 1 --by @worker as job");
-        if (line._tag !== "accepted") return yield* Effect.die(line);
-        const sent = (yield* runner.find()).find(
-          ({ decision }) => decision._tag === "accepted" && decision.entry === line.entry,
-        )!;
-        const step = yield* Effect.repeat(runner.step(sent.send), { until: (value) => !!value });
-        if (step?.result._tag !== "started") return yield* Effect.die("not started");
-        const { to } = step.result;
-        holder = to;
-        yield* runner.submit(to, Program.DeliveryId.make("write"), {
-          _tag: "write",
-          data: { brief, plan: brief.plan! },
-        });
-        return Target.make({ name: to.name, id: to.id, owner: step.to.id });
-      }).pipe(live),
+      /** Types the job, which has the work from then on, and sends its builder these in order: the ticket with its plan, or a fix. */
+      start: (...sends: readonly ("write" | "fix")[]) =>
+        Effect.gen(function* () {
+          const prompt = yield* runner
+            .fabsh({
+              packs: new Map([["fabrika", pack]]),
+              script: () => Effect.succeed(job.declaration),
+            })
+            .prompt("/public");
+          const imported = yield* prompt.line("from /packs/fabrika use build");
+          if (imported._tag !== "local") return yield* Effect.die(imported);
+          const line = yield* prompt.line("build --ticket 1 --by @worker as job");
+          if (line._tag !== "accepted") return yield* Effect.die(line);
+          const sent = (yield* runner.find()).find(
+            ({ decision }) => decision._tag === "accepted" && decision.entry === line.entry,
+          )!;
+          const step = yield* Effect.repeat(runner.step(sent.send), { until: (value) => !!value });
+          if (step?.result._tag !== "started") return yield* Effect.die("not started");
+          const { to } = step.result;
+          holder = to;
+          const messages = {
+            write: { _tag: "write", data: { brief, plan: brief.plan! } },
+            fix: { _tag: "repair", data: { notes: "Use less milk." } },
+          } as const;
+          for (const send of sends)
+            yield* runner.submit(to, Program.DeliveryId.make(send), messages[send]);
+          return Target.make({ name: to.name, id: to.id, owner: step.to.id });
+        }).pipe(live),
       /** What the job published, once there is an event. */
       end: (job: typeof Target.Type) =>
         Effect.map(seen.published(job, 1), (all) => all.map(({ event }) => event)),
