@@ -92,6 +92,164 @@ it.effect("C1 the same use handed over twice at once is one request with one ans
   }).pipe(play),
 );
 
+// Plant: look for the job's earlier turn before the reads only, and not as `asked` is saved.
+it.effect("C1 two requests of one job at once buy one turn", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(planText());
+    const letters = [yield* at.prepare(job, brief), yield* at.prepare(job, brief)];
+    yield* at.until(() => letters.every((letter) => at.outcome(letter) !== undefined));
+    expect(yield* at.counts).toEqual(once);
+    expect(yield* at.rows("asked")).toHaveLength(1);
+    const outcomes = letters.map((letter) => at.outcome(letter));
+    expect(outcomes).toContainEqual(blocked("repeated"));
+    expect(outcomes).toContainEqual(expect.objectContaining({ _tag: "ready" }));
+  }).pipe(play),
+);
+
+// Plants: as `asked` is saved, look for the earlier turn alone; skip the words; skip the reservation; pay for a stopped step.
+it.effect("C1 whatever changes before the turn is saved, nothing is paid", () =>
+  Effect.gen(function* () {
+    const cases = {
+      changed: ({ at }: Begun) => reword(at),
+      lost: ({ at, job }: Begun) => at.end(job),
+      "lost by a stop": ({ at, job }: Begun) => at.halt(job),
+    };
+    for (const [name, change] of Object.entries(cases))
+      yield* Effect.gen(function* () {
+        const place = yield* scene();
+        const begun = yield* place.begin();
+        const { at, job, brief } = begun;
+        at.planner.state.says = ended(planText());
+        place.law.after.set("issue", change(begun));
+        const outcome = yield* at.finish(yield* at.prepare(job, brief));
+        expect([name, outcome]).toEqual([name, blocked(name.split(" ")[0]!)]);
+        expect([name, yield* at.counts]).toEqual([name, nothing]);
+      }).pipe(play);
+  }),
+);
+
+// Plants: pay for a paused step; publish for a paused step; end the request on a pause.
+it.effect("C1 a paused step pays nothing and publishes nothing until it goes on", () =>
+  Effect.forEach(["issue", "answered"], (moment) =>
+    Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      at.planner.state.says = ended(planText());
+      place.law.after.set(moment, at.control(job, "pause"));
+      const letter = yield* at.prepare(job, brief);
+      yield* at.until(() => at.passed.includes(moment));
+      yield* at.until(() => false, 4);
+      const paid = moment === "issue" ? nothing : { ...once, parts: 0, plans: 0 };
+      expect([moment, yield* at.counts]).toEqual([moment, paid]);
+      expect([moment, at.outcome(letter), yield* at.rows("planned")]).toEqual([
+        moment,
+        undefined,
+        [],
+      ]);
+      yield* at.control(job, "resume");
+      expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+      expect([moment, yield* at.counts]).toEqual([moment, once]);
+    }).pipe(play),
+  ),
+);
+
+// Plants: publish for a stopped step; save a pick for a stopped step.
+it.effect("C3 a stopped step publishes nothing and keeps no pick", () =>
+  Effect.gen(function* () {
+    yield* Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      at.planner.state.says = ended(planText());
+      place.law.after.set("answered", at.halt(job));
+      expect(yield* at.finish(yield* at.prepare(job, brief))).toEqual(blocked("lost"));
+      expect(yield* at.counts).toEqual({ ...once, parts: 0, plans: 0 });
+    }).pipe(play);
+    yield* Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, letter } = yield* begun(place);
+      yield* at.halt(job);
+      expect((yield* at.answer(job, letter.id, "support")).answer).toEqual(blocked("lost"));
+      expect(yield* at.rows("chosen")).toEqual([]);
+    }).pipe(play);
+  }),
+);
+
+// Plants: pay for a message of another kind; pay for other words than the saved ones.
+it.effect("C1 only the request that was saved is paid for", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(planText());
+    const { letter } = yield* at.answer(job, "none", "support");
+    yield* at.prepare(job, brief, letter);
+    // The step's saved request has the ticket's own words, and the use carries others.
+    yield* at.prepare(job, { ...brief, title: "Another title" }, at.asking(job, brief));
+    yield* at.until(() => false, 8);
+    expect(place.told).toEqual([]);
+    expect(yield* at.counts).toEqual(nothing);
+  }).pipe(play),
+);
+
+// Plant: end the request when the project cannot be asked for a turn.
+it.effect("C1 a paid turn that cannot be asked for now is asked for again, once", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(planText());
+    place.law.payAway = 3;
+    const letter = yield* at.prepare(job, brief);
+    yield* at.until(() => place.law.payAway <= 1);
+    expect([at.outcome(letter), yield* at.rows("answered")]).toEqual([undefined, []]);
+    expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+    expect(yield* at.counts).toEqual(once);
+  }).pipe(play),
+);
+
+// Plant: take the starter from the agent.
+it.effect("C1 a turn runs for the person who asked, and not for the agent's owner", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(planText());
+    yield* at.finish(yield* at.prepare(job, brief));
+    const { asker, agent } = place.people();
+    expect(asker.actsFor).not.toBe(agent.actsFor);
+    expect(yield* at.sessions).toMatchObject([{ work: { starter: asker.actsFor } }]);
+  }).pipe(play),
+);
+
+// Plant: tell a plan that was found for free, and save nothing.
+it.effect("C1 a request that was told of a plan it found for free buys nothing later", () =>
+  Effect.forEach([false, true], (moves) =>
+    Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      at.planner.state.says = ended(planText());
+      yield* at.finish(yield* at.prepare(job, brief));
+      const now = yield* at.tickets.brief(1);
+      yield* at.end(job);
+      const later = yield* at.start();
+      yield* at.hold(later, now);
+      const letter = yield* at.prepare(later, now);
+      const ready = { _tag: "ready", plan: now.plan };
+      expect(yield* at.finish(letter)).toMatchObject(ready);
+      expect(yield* at.counts).toEqual(once);
+      // The computer stops before the step took its answer in, so the program sends the same use again.
+      yield* at.crash;
+      place.told.length = 0;
+      if (moves) place.law.role.version = "role-2";
+      const next = yield* place.life();
+      next.planner.state.says = ended(planText());
+      yield* next.prepare(later, now, letter);
+      const again = yield* next.finish(letter);
+      expect([moves, yield* next.counts]).toEqual([moves, once]);
+      expect([moves, again]).toMatchObject([moves, moves ? { _tag: "blocked" } : ready]);
+    }).pipe(play),
+  ),
+);
+
 // Plants: send without a look at the reservation; pay for someone who may not write.
 it.effect(
   "C1 scenario: a job without the ticket's work, no agent, no brief or no right to write buys nothing",
@@ -633,6 +791,52 @@ it.effect("C4 the same question answered again in a later job counts with its la
   }).pipe(play),
 );
 
+// Plants: save the pick before the sender's rights are read; save the repeat of a question before they are.
+it.effect("C4 a pick is saved only for a sender who may write", () =>
+  Effect.gen(function* () {
+    for (const right of ["write", "use"] as const)
+      for (const [refused, allowed] of [
+        ["support", "vendor"],
+        ["vendor", "support"],
+        ["elsewhere", "support"],
+      ] as const)
+        yield* Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, job, letter } = yield* begun(place);
+          const { other } = place.people();
+          yield* at.right(other, right, "Delete");
+          const said = yield* at.answer(job, letter.id, refused, other);
+          expect([right, refused, said.answer]).toEqual([right, refused, blocked("denied")]);
+          expect([right, refused, yield* at.rows("chosen"), yield* at.rows("reasked")]).toEqual([
+            right,
+            refused,
+            [],
+            [],
+          ]);
+          // The next person who may write picks as if nothing was said.
+          const next = yield* at.answer(job, letter.id, allowed);
+          expect([right, refused, next.answer]).toMatchObject([
+            right,
+            refused,
+            allowed === "vendor" ? blocked("another") : { _tag: "ready", choice: allowed },
+          ]);
+          expect(yield* at.rows("chosen")).toMatchObject([{ choice: allowed }]);
+        }).pipe(play);
+  }),
+);
+
+// Plant: take the choice of the use, and not the one that the person wrote.
+it.effect("C4 only the choice that the person wrote counts", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, letter } = yield* begun(place);
+    const missed = yield* at.answer(job, letter.id, "elsewhere");
+    const said = yield* at.answer(job, letter.id, "support", job.by, missed.letter);
+    expect(said.answer).toEqual(blocked("denied"));
+    expect(yield* at.rows("chosen")).toEqual([]);
+  }).pipe(play),
+);
+
 // Plants: take the newest question of the ticket; skip the words of the ticket; skip the reservation.
 it.effect(
   "C4 an answer to another job's question, or to old words, or from a job that lost, records nothing",
@@ -738,6 +942,47 @@ it.effect("C6 scenario: a check never pays, and says only what it could prove", 
   }).pipe(play),
 );
 
+// Plants: check a message of another kind; check other words than the saved ones.
+it.effect("C6 only the check that was saved is answered", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    const denied = { _tag: "wait", reason: "denied" };
+    const { letter } = yield* at.answer(job, "none", "support");
+    expect(yield* at.check(job, brief, letter)).toEqual(denied);
+    const saved = at.asking(job, brief, "check");
+    expect(yield* at.check(job, { ...brief, title: "Another title" }, saved)).toEqual(denied);
+    expect(yield* at.check(job, brief, saved)).toEqual({ _tag: "absent" });
+  }).pipe(play),
+);
+
+// Plants: read every failure of the starting commit as one that passes; end the check on a failure that passes.
+it.effect(
+  "C6 a branch that is missing or refused ends the check, and one out of reach is asked again",
+  () =>
+    Effect.gen(function* () {
+      for (const head of ["missing", "refused"] as const)
+        yield* Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, job, brief } = yield* place.begin();
+          place.law.head = head;
+          const wait = { _tag: "wait", reason: "unverified" };
+          expect([head, yield* at.check(job, brief)]).toEqual([head, wait]);
+          const letter = yield* at.prepare(job, brief);
+          expect([head, yield* at.finish(letter)]).toEqual([head, blocked("unverified")]);
+          expect([head, yield* at.counts]).toEqual([head, nothing]);
+        }).pipe(play);
+      yield* Effect.gen(function* () {
+        const place = yield* scene();
+        const { at, job, brief } = yield* place.begin();
+        place.law.head = "down";
+        expect(yield* at.check(job, brief)).toEqual({ _tag: "unavailable" });
+        place.law.head = undefined;
+        expect(yield* at.check(job, brief)).toEqual({ _tag: "absent" });
+      }).pipe(play);
+    }),
+);
+
 const Listed = Schema.Struct({
   before: Holds,
   after: Holds,
@@ -828,4 +1073,41 @@ it.effect("C8 scenario: `new:` without a blank after it names a file that is not
       { files: { _tag: "unknown", why: "mismatch" } },
     ]);
   }).pipe(play),
+);
+
+// Plants: look for ever for a commit that is gone; end a paid plan because its files cannot be read.
+it.effect(
+  "C8 a starting commit that is gone after the turn costs nobody the plan or the question",
+  () =>
+    Effect.gen(function* () {
+      const files = { _tag: "unknown", why: "unreadable" };
+      yield* Effect.gen(function* () {
+        const place = yield* scene();
+        const { at, job, brief } = yield* place.begin();
+        at.planner.state.says = ended(planText());
+        place.law.after.set(
+          "send",
+          Effect.sync(() => (place.law.commitGone = true)),
+        );
+        const letter = yield* at.prepare(job, brief);
+        expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+        const now = yield* at.tickets.brief(1);
+        expect(textOf(now)).toBe(planText());
+        expect(yield* at.rows("answered")).toMatchObject([{ outcome: { _tag: "plan", files } }]);
+        expect(yield* at.rows("planned")).toMatchObject([{ files }]);
+        expect(yield* at.counts).toEqual(once);
+        expect(yield* at.check(job, now)).toMatchObject({ _tag: "ready" });
+      }).pipe(play);
+      yield* Effect.gen(function* () {
+        const place = yield* scene();
+        place.law.commitGone = true;
+        const { at, job, letter } = yield* begun(place);
+        expect(yield* at.rows("answered")).toMatchObject([
+          { outcome: { _tag: "question", files } },
+        ]);
+        expect((yield* at.answer(job, letter.id, "support")).answer).toMatchObject({
+          _tag: "ready",
+        });
+      }).pipe(play);
+    }),
 );

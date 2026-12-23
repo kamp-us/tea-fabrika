@@ -5,13 +5,14 @@ import { expect } from "@effect/vitest";
 import { NoSession, type StopReason } from "@kalfa/agents";
 import { AgentsUnavailable } from "@kalfa/agents/ledger";
 import type * as Agent from "@kalfa/agents/program";
+import { Errors } from "@kalfa/codehost";
 import type { brief } from "@kalfa/fabrika/tickets/read_ticket";
 import * as work from "@kalfa/fabrika/work/plan_work";
 import { Signature } from "@kalfa/git/Commit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/memory";
 import { toRef } from "@kalfa/git/Ref";
-import { Repository, TimedOut } from "@kalfa/git/Repository";
+import { NoSuchCommit, Repository, TimedOut } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import {
   AgentId,
@@ -33,7 +34,7 @@ import {
   StorageFailed,
 } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { BranchHosts, PaidTurns, SendDoor, SendFailed } from "@kalfa/os";
+import { BranchHosts, PaidTurns, SendDoor, SendFailed, TurnRefused } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -392,6 +393,12 @@ export const scene = Effect.fnUntraced(function* ({
     noBrief: false,
     /** Git answers no read of a file. */
     gitAway: false,
+    /** The repository answers, and has the starting commit no more. */
+    commitGone: false,
+    /** What the host says of the target branch instead of its commit. */
+    head: undefined as undefined | "missing" | "refused" | "down",
+    /** How many times the project cannot be asked for a paid turn. */
+    payAway: 0,
     /** What happens right after a point, while the host goes on. Each happens once. */
     after: new Map<string, Effect.Effect<unknown, unknown>>(),
   };
@@ -400,7 +407,20 @@ export const scene = Effect.fnUntraced(function* ({
     readFile: (...asked) =>
       law.gitAway
         ? Effect.fail(new TimedOut({ after: Duration.seconds(1) }))
-        : source.git.readFile(...asked),
+        : law.commitGone
+          ? Effect.fail(new NoSuchCommit({ id: asked[0] }))
+          : source.git.readFile(...asked),
+  });
+  const branches = BranchHosts.of({
+    ...source.branches,
+    head: (...asked) =>
+      Effect.suspend(() => {
+        if (law.head === "missing") return Effect.succeedNone;
+        if (law.head === "refused")
+          return Effect.fail(new Errors.HostRefused({ reason: "denied" }));
+        if (law.head === "down") return Effect.fail(new Errors.HostUnavailable({}));
+        return source.branches.head(...asked);
+      }),
   });
   let people: Effect.Success<ReturnType<typeof settle>>;
   let serial = 0;
@@ -515,7 +535,9 @@ export const scene = Effect.fnUntraced(function* ({
       turns: {
         ask: ([, , id], input) =>
           Effect.flatMap(lettersOf(id), (letter) =>
-            Effect.provideService(turns.ask(bound(letter), input), Ledger, ledger),
+            law.payAway-- > 0
+              ? Effect.fail(new TurnRefused({ reason: "unavailable" }))
+              : Effect.provideService(turns.ask(bound(letter), input), Ledger, ledger),
           ),
         status: ([, , id], reference) =>
           Effect.flatMap(lettersOf(id), (letter) =>
@@ -570,7 +592,7 @@ export const scene = Effect.fnUntraced(function* ({
       },
     ).pipe(
       Scope.provide(scope),
-      Effect.provideService(BranchHosts, source.branches),
+      Effect.provideService(BranchHosts, branches),
       Effect.provideService(Repository, git),
       Effect.provide(Digest.layerWebCrypto),
     );
@@ -730,8 +752,11 @@ export const scene = Effect.fnUntraced(function* ({
           }),
         );
     });
-    const check = (job: Job, brief: Brief) =>
-      call.check(post(job, job.by, { _tag: "check", data: { brief: encoded(brief) } }), brief);
+    /** A saved request that nobody has acted on yet. */
+    const asking = (job: Job, brief: Brief, kind: "check" | "prepare" = "prepare") =>
+      post(job, job.by, { _tag: kind, data: { brief: encoded(brief) } });
+    const check = (job: Job, brief: Brief, again = asking(job, brief, "check")) =>
+      call.check(again, brief);
     /** Asks for a plan. The same letter comes again after a crash, as the program sends it. */
     const prepare = Effect.fnUntraced(function* (
       job: Job,
@@ -739,8 +764,7 @@ export const scene = Effect.fnUntraced(function* ({
       again?: Mail,
       name?: string,
     ) {
-      const letter =
-        again ?? post(job, job.by, { _tag: "prepare", data: { brief: encoded(brief) } });
+      const letter = again ?? asking(job, brief);
       yield* call.prepare(letter, brief, name);
       return letter;
     });
@@ -817,9 +841,51 @@ export const scene = Effect.fnUntraced(function* ({
     /** The outermost job ends for good, as when a person stops it. Its steps may not know yet. */
     const end = (job: Job) =>
       fact(raw, job.owner, { _tag: "exited", pid: job.owner.pid, reason: { _tag: "killed" } });
+    /** The planner's own step is told to stop. The job still holds its ticket. */
+    const halt = ({ worker }: Job) =>
+      fact(raw, worker, {
+        _tag: "stopping",
+        process: worker.name,
+        id: worker.id,
+        operation: "stop",
+      });
+    /** A person pauses the planner's own step, or lets it go on. */
+    const control = Effect.fnUntraced(function* (job: Job, action: "pause" | "resume") {
+      const { name, id } = job.worker;
+      const senders = [owner];
+      const { issuer, local } = request(action + id);
+      const key = EntryId.make(issuer + ":" + local);
+      const { computer } = env.origin;
+      const to = { name, id, room: ROOM, computer };
+      const asked = { _tag: action, local, name, to };
+      const claim = { issuer, project, computer, senders, request: asked };
+      const policy = {
+        room: ROOM,
+        project: "allow",
+        everyone: "neutral",
+        roles: [],
+        individuals: [],
+      };
+      const metadata = { writer: { _tag: "runner" }, identity: { _tag: "stamped", senders } };
+      const prior = action === "pause" ? null : issuer + ":pause" + id;
+      const body = { claim, policy, prior };
+      const { revision, position } = yield* raw.append("os/pauses", key, {
+        type: action,
+        body,
+        metadata,
+      });
+      const decision = { _tag: "accepted", entry: key, revision, position };
+      yield* raw.append("os/controls", key, {
+        type: "pause",
+        body: { claim, policy, decision },
+        metadata,
+      });
+    }, Effect.orDie);
     return {
       store,
       book,
+      halt,
+      control,
       planner,
       earlier,
       tickets,
@@ -839,6 +905,7 @@ export const scene = Effect.fnUntraced(function* ({
       assign: (local: string) =>
         shelf.edit(local, { _tag: "assign", ticket: 1, expected: empty, assignee: member }),
       start,
+      asking,
       check,
       prepare,
       answer,
