@@ -3,6 +3,7 @@ import type { Database } from "@kalfa/ledger/sqlite";
 import {
   type Array as Arr,
   Context,
+  DateTime,
   Duration,
   Effect,
   Equal,
@@ -16,11 +17,11 @@ import {
 
 import { BuildId, type JobName } from "../Build.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
-import { Builds } from "../Builds.ts";
+import { Builds, type Note } from "../Builds.ts";
 import type { HostError } from "../Errors.ts";
-import { JobRunner } from "./JobRunner.ts";
+import { type JobKey, JobRunner } from "./JobRunner.ts";
 import * as Jobs from "./Jobs.ts";
-import { failure, open, type Request } from "./Store.ts";
+import { type Canceled, failure, open, type Request, type Store } from "./Store.ts";
 
 /** One scoped connection to the host database, outside the checkout. */
 export interface ClientOptions {
@@ -39,6 +40,15 @@ export interface HostOptions extends ClientOptions {
   readonly logWait: Duration.Duration;
   /** How long until the host tries again what its runner refused: the start of a job, or taking its place away. */
   readonly retry: Duration.Duration;
+  readonly tell?: Tell;
+}
+
+/** What a host tells whoever started it, while it runs. */
+export interface Tell {
+  /** The file is this host's now, and it takes builds. It says so once. */
+  readonly ready: Effect.Effect<void>;
+  /** Why a build does not go on, once for each change of it. A host that starts tells it again. */
+  readonly note: (build: BuildId, note: Note) => Effect.Effect<void>;
 }
 
 /** What another process may read of a build host's file. It starts, cancels and writes nothing. */
@@ -76,6 +86,32 @@ export const history = ({
     ),
   }));
 
+/** The jobs that go on in their places with no host. The next host reads their results. */
+export const running = Effect.fn("ci.local.running")(function* ({
+  database,
+}: Pick<ClientOptions, "database">): Effect.fn.Return<ReadonlyArray<JobKey>, HostError> {
+  const store = yield* open(database);
+  const keys: Array<JobKey> = [];
+  for (const { _tag, build } of yield* store.list(DateTime.makeUnsafe(0))) {
+    if (_tag !== "HostRunning") continue;
+    const found = Option.getOrUndefined(yield* store.read(build));
+    const at = found && (yield* store.standing(found.request));
+    // One with a note has not started, or nobody can say what became of it.
+    if (at?.job && at.launch?.start && !at.noted) keys.push({ build, job: at.job });
+  }
+  return keys;
+});
+
+/**
+ * A person's cancel of one build, which needs no project and no host that runs. It names no account. A build that a host has ends only once that
+ * host, or the next one, has seen to its job.
+ */
+export const cancel = (
+  { database }: Pick<ClientOptions, "database">,
+  build: BuildId,
+): Effect.Effect<Canceled, HostError> =>
+  Effect.flatMap(open(database), (store) => store.cancel(build));
+
 /** The project's connection. Closing it never stops the independent host. */
 export const layer = (
   options: ClientOptions,
@@ -94,7 +130,7 @@ export const layer = (
         }),
         ask: ({ build, commit, jobs }) => store.ask({ build, commit, jobs }),
         start: (build, commit, jobs) => store.start({ build, commit, jobs }),
-        cancel: ({ build }) => store.cancel(build, options.account),
+        cancel: ({ build }) => Effect.asVoid(store.cancel(build, options.account)),
         lookup: Effect.fn("ci.local.lookup")(function* ({ build, commit, jobs }) {
           const found = yield* store.read(build);
           if (Option.isNone(found)) return Option.none();
@@ -128,6 +164,21 @@ export const layer = (
     }),
   );
 
+/** The store for one build, which also tells each note that is not the one before it. */
+const telling = (store: Store, tell?: Tell): Store => {
+  if (!tell) return store;
+  let last: Note | undefined;
+  return {
+    ...store,
+    note: Effect.fnUntraced(function* (request, note) {
+      yield* store.note(request, note);
+      if (!note || Equal.equals(last, note)) return;
+      last = note;
+      yield* tell.note(request.build, note);
+    }),
+  };
+};
+
 /**
  * Run in a separate process, one for a file. While another process holds the file, it waits and goes on; only a fault that does not pass ends
  * it, or another host that takes the file over.
@@ -145,6 +196,7 @@ export const serve = (options: HostOptions): Effect.Effect<never, HostError, Job
     const store = yield* connect(options, { wait: options.poll });
     const runner = yield* JobRunner;
     const unfinished = yield* store.takeOver(Object.fromEntries(options.commands));
+    if (options.tell) yield* options.tell.ready;
 
     // Open while a place may be left that no job needs: at the start, and once one could not be taken away.
     const leftover = yield* Latch.make(true);
@@ -176,7 +228,7 @@ export const serve = (options: HostOptions): Effect.Effect<never, HostError, Job
         );
         const request = yield* take(id);
         if (request)
-          yield* Jobs.run(options, store, request, leftover.open).pipe(
+          yield* Jobs.run(options, telling(store, options.tell), request, leftover.open).pipe(
             Effect.ignore,
             Effect.forkScoped,
           );

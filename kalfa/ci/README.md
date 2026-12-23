@@ -361,6 +361,16 @@ While another process holds the file, `serve` waits and tries again, at its star
 trouble once. A running job goes on, and its result is saved once the file is free. A full disk or an I/O fault is
 waited for the same way. The wait reads the errors of a `node:sqlite` connection. Wrong settings, a file that is not a build host's and SQLite's other errors end it.
 
+Give `serve` a `tell` to show a person what it does. `tell.ready` runs once, when the file is the host's own. `tell.note`
+runs with a build and its [note](#when-something-goes-wrong) each time the note changes, and not at each try.
+
+Two calls need no project and no host that runs:
+
+| Call                      | What it does                                                                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `running({ database })`   | names the jobs that go on in their containers, for a host that has just stopped                                                                                                                     |
+| `cancel({ database }, b)` | ends the build `b` for a person, and names no account. `Done`: nobody had taken it, so it is over. `Asked`: its host ends it, now or at its next start. `Refused` says why, and then wrote nothing. |
+
 A file has one host. When a second `serve` opens it, the first one ends with `HostError` at its next step and writes
 nothing more.
 

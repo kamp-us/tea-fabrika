@@ -1,5 +1,4 @@
 /** The programs this project's computer has, with the hosts they need: the Fabrika pack, and what its `ci` asks for. */
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
@@ -22,6 +21,7 @@ import { Program } from "@kalfa/program";
 import { Effect, Layer, Schema } from "effect";
 
 import { ciServices, whyBytes } from "./CI.ts";
+import { buildsOf } from "./LocalHosts.ts";
 import { ticketHosts } from "./Tickets.ts";
 
 const group = SettingGroup.make(
@@ -84,7 +84,7 @@ const ciHost: ProjectHosts<ProjectPlace> = {
     const database = yield* Effect.acquireRelease(
       // The build host, a process of its own, writes to this file too.
       Effect.try({
-        try: () => new DatabaseSync(join(place.settings, "builds.db"), { timeout: 5_000 }),
+        try: () => new DatabaseSync(buildsOf(place.settings), { timeout: 5_000 }),
         catch: refuse(
           "The project's builds could not be opened. Stop any other kalfa and run this again.",
         ),

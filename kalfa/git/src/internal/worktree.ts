@@ -173,8 +173,8 @@ cat -- "$T/bundle"
 /** Why a take stopped, each by the exact line it prints in place of a bundle. No bundle starts like one. */
 export const stopped = { worktree: "kalfa: worktree\n", size: "kalfa: size\n" } as const;
 
-// Where the scripts look for programs. A Mac's own git can be old, so the folder of Homebrew comes first.
-const PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
+/** Where the scripts look for programs. A Mac's own git can be old, so the folder of Homebrew comes first. */
+export const PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
 
 /**
  * The command that runs a script with these arguments, and with `PATH` and the pinned set as its whole environment. None of it is a secret.

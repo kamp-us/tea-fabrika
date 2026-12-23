@@ -220,6 +220,35 @@ lint = { counts = true }
 
 A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
+## Run the builds
+
+The jobs of `ci` run in a process of their own, the build host. It starts and stops apart from the project: a kill of either leaves the other as it is. Each job runs in an Apple container, so the project computer needs Apple's `container` tool, and an image.
+
+1. Build the image from [`Containerfile`](../container/Containerfile), and take the digest that `image inspect` shows, as [the container package says](../container/README.md).
+2. Add these rows to `kalfa.toml`. Each job of `[ci.jobs]` needs a command here. A command starts in the commit's files and gets no environment, so one that needs `PATH` starts with `/usr/bin/env`.
+
+   ```toml
+   [ci.local]
+   image = "example/agent@sha256:DIGEST"
+
+   [ci.local.commands]
+   lint = ["/usr/bin/env", "PATH=/usr/bin:/bin", "make", "lint"]
+   ```
+
+3. Run `kalfa project configure` again with the new file, as above. A setup from before this version has no record of its approval that the build host can read, so it needs this once too, also when nothing changed.
+4. Bring the code with the `git push` that `serve` prints.
+5. In a terminal of its own, run `kalfa project serve builds`, and expect state `ready` with the role `build host`. In the first terminal run `kalfa project serve`. Either may start first. A check that is asked for with no build host waits, and runs once when the host is there.
+
+The build host says why a job waits, in a line with state `waiting`, and tries again by itself. State `unknown` is a job whose container stopped before its result was read. It is never run again and never counts as passed. The project prints the same words after `CI answer waits`.
+
+Type `stop` to stop it. Its jobs go on in their containers, and the line says how many. The next start reads their results.
+
+`kalfa project cancel build BUILD` ends one build, by the id in its line. It works with the project and the build host down. A build whose job runs ends once the build host has stopped that job. An id that is unknown or already over is refused, and nothing changes.
+
+Both commands take only the files that `configure` saved: a copy that somebody changed is refused.
+
+An app adds such a process in the third argument of `runCommand`, and such a cancel in the fourth, each under the word a person types. This package compares the approved files before the process opens and again before it runs, and says its lines.
+
 ## Name the rooms and who may use them
 
 The table `[access]` names every room under `/public` and every right in it.

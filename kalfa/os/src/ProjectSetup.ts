@@ -1,4 +1,5 @@
 /** Gives the project computer its start file and settings, and reads them back when it opens. */
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import { RefRuleSettings, RepositoryPath } from "@kalfa/codehost";
@@ -44,6 +45,8 @@ export interface ProjectPlace extends Saved {
   /** The project computer's own name in the project. */
   readonly computer: typeof Process.Place.Type;
 }
+/** What an app's own process beside the project works on. It is the approved setup, by the resolved path of its folder. */
+export type ApprovedPlace = Saved;
 interface Saved {
   readonly repository: RepositoryPath.RepositoryPath;
   /** The folder whose `.kalfa/kalfa.toml` is the project's. */
@@ -51,6 +54,10 @@ interface Saved {
   /** The project's bare Git repository. */
   readonly git: string;
 }
+
+/** What a person reads of a fault in the project's file that is not in one setting alone. */
+export const fileRefused = (problem: string) =>
+  new ProjectRefused({ reason: lines.settings(problem) });
 
 /** What a person reads of a settings problem: the place and the fault, without how an app's start would close it. */
 export const settingsRefused = (error: SettingGroup.SettingsError) => {
@@ -87,11 +94,16 @@ const placesOf = (folder: string) => {
     staging: join(root, "staging"),
     start: join(root, files.start),
     settings: join(root, files.settings),
+    approved: join(root, "approved.json"),
     git: join(root, "repository.git"),
   };
 };
 const hash = (text: string) =>
   Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)));
+/** The same row in a file, for a process that cannot read the history: the running project holds that alone. */
+const Record = Schema.fromJsonString(Setup);
+const encodeRecord = Schema.encodeEffect(Record);
+const decodeRecord = Schema.decodeUnknownEffect(Record);
 const newest = (ledger: Ledger["Service"]) =>
   ledger.read(stream, Revision.make(0)).pipe(
     Stream.runLast,
@@ -164,6 +176,10 @@ export const configure = Effect.fn("os.project.configure")(
         type: "setup",
         body: next,
       });
+    // Last, so it is only ever beside the files it is about. It is written again with each setup, since one from before has none.
+    const record = join(to.staging, "approved");
+    yield* fs.writeFileString(record, yield* encodeRecord(next), { mode: 0o600, flag: "wx" });
+    yield* fs.rename(record, to.approved);
     yield* fs.remove(to.staging, { recursive: true });
     return repository;
   },
@@ -189,6 +205,32 @@ export const configured = Effect.fn("os.project.configured")(
     const place: Saved = { repository: saved.repository, settings: folder, git: at.git };
     const approved: ApprovedFile = { text: settings, digest: saved.settings, revision };
     return { source, place, approved };
+  },
+  Effect.provide(Digest.layerWebCrypto),
+  Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
+);
+
+/**
+ * The finished setup of the project in this folder, for a process of the app's own beside it. It reads no history, so it runs while the project
+ * does. A setup that was cut, a copy that somebody changed, and a setup from before the record was kept are refused.
+ */
+export const approved = Effect.fn("os.project.approved")(
+  function* (folder: string) {
+    const fs = yield* FileSystem.FileSystem;
+    // Two spellings of one folder must be one place: a link, or on a Mac other letter case. Node's own answer sees both.
+    const real = yield* Effect.tryPromise({
+      try: () => realpath(folder),
+      catch: refuse(lines.noComputer),
+    });
+    const at = placesOf(real);
+    const saved = yield* read(at.approved).pipe(Effect.flatMap(decodeRecord));
+    const other = refuse(saved.revision ? lines.otherCopy(saved.revision) : lines.unfinished);
+    if (!(yield* fs.exists(at.git))) return yield* other();
+    for (const name of ["start", "settings"] as const) {
+      const copy = yield* read(at[name]).pipe(Effect.mapError(other));
+      if (saved[name] !== (yield* hash(copy))) return yield* other();
+    }
+    return { repository: saved.repository, settings: real, git: at.git } satisfies ApprovedPlace;
   },
   Effect.provide(Digest.layerWebCrypto),
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
