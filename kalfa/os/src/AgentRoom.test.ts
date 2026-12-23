@@ -749,13 +749,15 @@ it.effect.prop(
       // Reading is not using, and one agent's room says nothing of another's.
       expect(yield* may(noor.sender, "public", kite.id)).toBe(false);
       expect(yield* may(noor.sender, "public", AgentId.make("nobody"))).toBe(false);
-      // An agent of the owner needs a yes of its own, as for a typed line.
+      // An agent of the owner needs a yes of its own, as for a typed line. It has one in its own room alone.
       expect(yield* may(kite)).toBe(false);
+      expect(yield* may(scout)).toBe(true);
       yield* f.add("public", "job", "job", "own");
       yield* f.setup("job");
       for (const { sender } of [ada, noor]) expect(yield* may(sender, "job")).toBe(false);
       for (const who of ["human:ada", "human:noor"]) yield* f.grant("job", "user", who);
       for (const { sender } of [ada, noor]) expect(yield* may(sender, "job")).toBe(true);
+      expect(yield* may(scout, "job")).toBe(false);
       yield* let_("Delete");
       expect(yield* may(noor.sender, "job")).toBe(false);
       expect(yield* may(noor.sender)).toBe(false);
