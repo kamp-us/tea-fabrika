@@ -1,4 +1,4 @@
-import { checkPaths } from "@kalfa/fabsh";
+import { checkWithin } from "@kalfa/fabsh";
 import type { Row } from "@kalfa/fabsh/terminal";
 import type { Sender } from "@kalfa/identity";
 import { type Ledger, Revision, type Transaction } from "@kalfa/ledger";
@@ -6,7 +6,7 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
-import { borrows, scriptLines } from "./BorrowedLines.ts";
+import { borrows, lookWith, scriptLines } from "./BorrowedLines.ts";
 import { toldOf } from "./Connections.ts";
 import { toldOff } from "./Disconnect.ts";
 import type { Request } from "./Fabsh.ts";
@@ -107,14 +107,19 @@ function find(
   if (launch.borrowed.length || !launch.selections.every((s) => view.allowed(s.room)))
     return waiting(send);
   // A script may fill the role of a script it calls with a step of its own.
+  const look = lookWith(script.contract.paths.rest);
   const lines = scriptLines(
     tx,
     { executable: (start) => executable?.(start), contractOf },
     script.contract,
     [],
+    look,
   );
   const checked =
-    lines && Result.flatMap(lines, ({ paths }) => (borrows(paths) ? checkPaths(paths) : lines));
+    lines &&
+    Result.flatMap(lines, ({ paths }) =>
+      borrows(paths) ? checkWithin(paths, {}, look.work) : lines,
+    );
   if (!checked || Result.isFailure(checked)) return waiting(send);
   return {
     record,

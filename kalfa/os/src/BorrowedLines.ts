@@ -1,4 +1,15 @@
-import { checkPaths, type Fault, linedRoles, linesWith, rolesNeeded } from "@kalfa/fabsh";
+import {
+  type checkPaths,
+  checkWithin,
+  type Fault,
+  linedRoles,
+  linesWith,
+  rolesNeeded,
+  spend,
+  tooLarge,
+  within,
+  type Work,
+} from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -53,7 +64,7 @@ export interface Reading extends Programs {
     id: Id,
   ) => "live" | "held" | "gone";
   /** What stands in the room of this flow. */
-  readonly linesOf: (tx: Transaction, flow: To) => RoomLines;
+  readonly linesOf: (tx: Transaction, flow: To, look?: Look) => RoomLines;
 }
 type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>;
 /** The borrowed process at one slot of a script's lines. */
@@ -109,8 +120,50 @@ interface Programs {
   readonly executable: (start: ProcessLedger.Starting) => Program.Any | undefined;
   readonly contractOf: (program: Program.Any) => Inspected | undefined;
 }
+/**
+ * One look at a job's lines, with all it follows into the jobs behind its processes. It has the work of one start for all of them, and reads
+ * each process once, however many roles lead to it.
+ */
+export interface Look {
+  readonly work: Work;
+  readonly programs: Map<string, ReturnType<typeof readProgram>>;
+  readonly jobs: Map<string, Job | undefined>;
+}
+export const lookWith = (work: Work, { programs, jobs }: Partial<Look> = {}): Look => ({
+  work: { ...work },
+  programs: new Map(programs),
+  jobs: new Map(jobs),
+});
+/** What it takes to find one process in the ledger. */
+const READ = 200;
+const once = <A>(
+  { work }: Look,
+  known: Map<string, A>,
+  parts: readonly unknown[],
+  read: () => A,
+) => {
+  const key = JSON.stringify(parts);
+  spend(work);
+  if (!known.has(key)) {
+    spend(work, READ);
+    known.set(key, read());
+  }
+  return known.get(key)!;
+};
 /** The program behind one role, at the version the launch chose. A script comes with the lines of its own job. None when this host lacks it. */
-const programOf = (tx: Transaction, host: Programs, entry: Borrowed) => {
+const programOf = (tx: Transaction, host: Programs, entry: Borrowed, look: Look) =>
+  once(
+    look,
+    look.programs,
+    entry._tag === "process" ? [entry.to.id, entry.change] : [entry.name, entry.version],
+    () => readProgram(tx, host, entry, look),
+  );
+const readProgram = (
+  tx: Transaction,
+  host: Programs,
+  entry: Borrowed,
+  look: Look,
+): NonNullable<ReturnType<Parameters<typeof linesWith>[1]["get"]>> | undefined => {
   const { name, id } = entry._tag === "process" ? entry.to : { name: entry.name };
   const found = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
   const start = entry._tag === "process" ? found.original : found.starts.at(-1)?.start;
@@ -121,7 +174,7 @@ const programOf = (tx: Transaction, host: Programs, entry: Borrowed) => {
   const program = host.executable(saved);
   const declaration = program && Program.binding(program).declaration;
   if (!declaration) return undefined;
-  const job = host.contractOf(program) && jobOf(tx, host, saved);
+  const job = host.contractOf(program) && jobOf(tx, host, saved, look);
   if (host.contractOf(program) && !job) return undefined;
   return { registration, version: version ?? "", declaration, ...(job && { paths: job.paths }) };
 };
@@ -132,7 +185,10 @@ const numberOf = (known: object) => {
   numbers.set(known, number);
   return number;
 };
-const answers = new WeakMap<Paths, Map<string, Result.Result<Inspected, Fault>>>();
+const answers = new WeakMap<
+  Paths,
+  Map<string, { readonly lines: Inspected; readonly cost: number }>
+>();
 /**
  * A script's lines as one job of it runs them, read with the programs of the very processes that job saved, or why a line does not fit one of them.
  * Everybody who reads a job's lines asks here. None when this host has no such program now: another version's never stands in for it.
@@ -142,12 +198,28 @@ export const scriptLines = (
   host: Programs,
   contract: Inspected,
   borrowed: readonly Borrowed[],
+  look: Look = lookWith(contract.paths.rest),
+): Result.Result<Inspected, Fault> | undefined =>
+  borrows(contract.paths)
+    ? within(
+        look.work,
+        () => readLines(tx, host, contract, borrowed, look),
+        () => tooLarge(contract.range),
+      )
+    : Result.succeed(contract);
+const readLines = (
+  tx: Transaction,
+  host: Programs,
+  contract: Inspected,
+  borrowed: readonly Borrowed[],
+  look: Look,
 ): Result.Result<Inspected, Fault> | undefined => {
-  if (!borrows(contract.paths)) return Result.succeed(contract);
   const programs = new Map<string, NonNullable<ReturnType<typeof programOf>>>();
   for (const role of rolesNeeded(contract.paths).keys()) {
     const entry = borrowed.find((b) => b.role === role);
-    const found = entry && programOf(tx, host, entry);
+    const found = entry && programOf(tx, host, entry, look);
+    // A job behind it may have used up the work.
+    spend(look.work);
     if (entry && !found) return undefined;
     if (found) programs.set(role, found);
   }
@@ -159,17 +231,26 @@ export const scriptLines = (
       paths ? numberOf(paths) : 0,
     ]),
   );
-  const known = answers.get(contract.paths) ?? new Map<string, Result.Result<Inspected, Fault>>();
+  const known = answers.get(contract.paths) ?? new Map();
   answers.set(contract.paths, known);
-  const lines =
-    known.get(key) ??
-    Result.map(linesWith(contract.paths, programs), (paths) => {
-      const { routes, questions } = paths;
-      return { ...contract, routes: [...routes], questions: [...questions], paths };
-    });
-  known.set(key, lines);
-  return lines;
+  const kept = known.get(key);
+  if (kept) {
+    // It costs what it did, or the same start could pass once and be too large the next time.
+    spend(look.work, kept.cost);
+    return Result.succeed(kept.lines);
+  }
+  const { left } = look.work;
+  return Result.map(linesWith(contract.paths, programs, look.work), (paths) => {
+    const { routes, questions } = paths;
+    const lines = { ...contract, routes: [...routes], questions: [...questions], paths };
+    known.set(key, { lines, cost: left - look.work.left });
+    return lines;
+  });
 };
+/** The running scripts that this look came to. */
+const followed = ({ jobs }: Look) => [...jobs.values()].flatMap((job) => job ?? []);
+const faultOf = (checked: Result.Result<unknown, Fault>) =>
+  Result.isFailure(checked) ? checked.failure : undefined;
 /** Why a start with these processes cannot run its lines, before anybody looks at what runs beside it. */
 export const wrongLines = (
   tx: Transaction,
@@ -178,13 +259,14 @@ export const wrongLines = (
   borrowed: readonly Borrowed[],
 ): Fault | undefined => {
   if (!borrows(contract.paths)) return undefined;
-  const lines = scriptLines(tx, host, contract, borrowed);
+  const look = lookWith(contract.paths.rest);
+  const lines = scriptLines(tx, host, contract, borrowed, look);
   const checked =
     lines &&
     Result.flatMap(lines, ({ paths }) =>
-      checkPaths(paths, { bindings: bindingsOf(borrowed), alone: true }),
+      checkWithin(paths, { bindings: bindingsOf(borrowed), existing: followed(look) }, look.work),
     );
-  return checked && Result.isFailure(checked) ? checked.failure : undefined;
+  return checked && faultOf(checked);
 };
 
 /** The borrowed processes this script has lines on, as they are now. Saved ones stay the ones they were. */
@@ -327,20 +409,28 @@ export const jobOf = (
   tx: Transaction,
   host: Programs,
   start: ProcessLedger.Starting,
-): Job | undefined => {
-  const program = host.executable(start);
-  const contract = program && host.contractOf(program);
-  const launch = Option.getOrUndefined(Lent(start.args));
-  const lines = contract && launch && scriptLines(tx, host, contract, launch.borrowed);
-  if (!launch || !lines || Result.isFailure(lines)) return undefined;
-  const { paths } = lines.success;
-  return { start, process: start.id, paths, bindings: bindingsOf(launch.borrowed) };
-};
+  look: Look,
+): Job | undefined =>
+  once(look, look.jobs, [start.id, start.program, start.version], () => {
+    const program = host.executable(start);
+    const contract = program && host.contractOf(program);
+    const launch = Option.getOrUndefined(Lent(start.args));
+    const lines = contract && launch && scriptLines(tx, host, contract, launch.borrowed, look);
+    if (!launch || !lines || Result.isFailure(lines)) return undefined;
+    const { paths } = lines.success;
+    return { start, process: start.id, paths, bindings: bindingsOf(launch.borrowed) };
+  });
 /**
  * What runs beside a line: the scripts that share a process with these, and the lines typed in a room between them, however far. Both kinds
  * can lead to more of the other. Scripts are in the order they began to listen.
  */
-export const beside = (tx: Transaction, host: Reading, ends: Iterable<To>, without?: Id) => {
+export const beside = (
+  tx: Transaction,
+  host: Reading,
+  ends: Iterable<To>,
+  look: Look,
+  without?: Id,
+) => {
   const listening = Result.getOrThrow(rows(tx, STREAM)).flatMap(({ body }) => {
     const row = Schema.decodeUnknownSync(Listening)(body);
     // An outermost script's lines include those of every script it calls.
@@ -360,14 +450,14 @@ export const beside = (tx: Transaction, host: Reading, ends: Iterable<To>, witho
       const { original } = found;
       const runs = original && host.standingOf(found, job.id) !== "gone";
       // A host that lacks a job's program cannot run its lines either.
-      const one = runs ? jobOf(tx, host, found.effective(original)) : undefined;
+      const one = runs ? jobOf(tx, host, found.effective(original), look) : undefined;
       jobs.set(job.id, one);
       if (one) reach([job, ...given]);
     }
     const flow = flowOf(name);
     if (!flow) continue;
     const { room, near } = rooms.get(flow) ?? {
-      room: host.linesOf(tx, { ...at, id: flow, name: roomName(at.room) }),
+      room: host.linesOf(tx, { ...at, id: flow, name: roomName(at.room) }, look),
       near: new Set(),
     };
     rooms.set(flow, { room, near });
@@ -404,16 +494,26 @@ export const listen = (
   root: To | undefined,
   { paths }: Pick<Inspected, "paths">,
   borrowed: readonly Borrowed[],
+  /** The look that read these lines. This goes on with what it left. */
+  before = lookWith(paths.rest),
 ): Result.Result<void, Fault> => {
   if (read(tx, start.id)) return Result.void;
   const job = { name: start.process, id: start.id, room: start.room!, computer: start.place };
   const lent = borrowed.flatMap((b) => (b._tag === "process" ? [b.to] : []));
   if (!root) {
-    // A typed line may name this job already.
-    const near = beside(tx, host, [job, ...lent], start.id);
-    const existing = [...near.jobs, ...typedIn(near)];
-    const bindings = bindingsOf(borrowed);
-    const checked = checkPaths(paths, { process: start.id, bindings, existing });
+    // The transaction can run again, and then it starts from the same.
+    const look = lookWith(before.work, before);
+    const checked = within(
+      look.work,
+      () => {
+        // A typed line may name this job already.
+        const near = beside(tx, host, [job, ...lent], look, start.id);
+        const existing = [...followed(look), ...typedIn(near)];
+        const bindings = bindingsOf(borrowed);
+        return checkWithin(paths, { process: start.id, bindings, existing }, look.work);
+      },
+      () => tooLarge(paths.range),
+    );
     if (Result.isFailure(checked)) return Result.fail(checked.failure);
   }
   const first = root ? registered(tx, root).original! : start;
@@ -440,23 +540,43 @@ export const loopBeside = (
   where: (job: ProcessLedger.Starting) => string | undefined,
 ): Fault | undefined => {
   if (!borrows(contract.paths)) return undefined;
+  const look = lookWith(contract.paths.rest);
+  return within(
+    look.work,
+    () => loopWith(tx, host, contract, given, where, look),
+    () => faultOf(tooLarge(contract.range)),
+  );
+};
+const loopWith = (
+  tx: Transaction,
+  host: Reading,
+  contract: Inspected,
+  given: readonly (To & { readonly role: string })[],
+  where: (job: ProcessLedger.Starting) => string | undefined,
+  look: Look,
+): Fault | undefined => {
   const lent = given.map(({ role, ...to }) => lend(tx, role, to));
-  const lines = scriptLines(tx, host, contract, lent);
+  const lines = scriptLines(tx, host, contract, lent, look);
   // The job waits for a program that this host lacks.
   if (!lines) return undefined;
   if (Result.isFailure(lines)) return lines.failure;
   const { paths } = lines.success;
-  const near = beside(tx, host, given);
+  const behind = followed(look);
+  const near = beside(tx, host, given, look);
+  // A script that was lent and has not begun to listen yet is not among those.
+  const early = behind.filter((job) => near.jobs.every((one) => one.process !== job.process));
   const bindings = new Map(given.map(({ role, id }) => [role, id]));
+  const judge = (existing: readonly Connection[]) =>
+    checkWithin(paths, { bindings, existing: [...early, ...existing] }, look.work);
   /** The check as if only these jobs ran. A typed line to a job ends with it. */
   const check = (jobs: readonly Job[]) => {
     const over = near.jobs.flatMap((one) => (jobs.includes(one) ? [] : [one.start.id]));
-    return checkPaths(paths, { bindings, existing: [...jobs, ...typedIn(near, { over })] });
+    return judge([...jobs, ...typedIn(near, { over })]);
   };
   const found = check(near.jobs);
   if (Result.isSuccess(found)) return undefined;
   const { failure } = found;
-  if (failure.code !== "cycle") return failure;
+  if (failure.code !== "cycle" || faultOf(judge([]))?.code === "cycle") return failure;
   const places = new Map(near.jobs.map((one) => [one, where(one.start)]));
   // Keep only jobs the loop needs, so stopping the named one breaks it. The ones that cannot be named are left out first.
   const last = near.jobs.toReversed();
@@ -466,7 +586,10 @@ export const loopBeside = (
     ...last.filter((one) => places.get(one) !== undefined),
   ]) {
     const rest = needed.filter((other) => other !== one);
-    if (Result.isFailure(check(rest))) needed = rest;
+    const fault = faultOf(check(rest));
+    // It is a loop, and there is no work left to say through whom.
+    if (fault?.code === "size") return failure;
+    if (fault) needed = rest;
   }
   // A line typed in a room is no job, so there is none to name.
   if (!needed.length) {

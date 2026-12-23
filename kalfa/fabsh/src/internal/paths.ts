@@ -77,8 +77,6 @@ interface Connection {
 }
 export interface Options extends Omit<Connection, "paths"> {
   readonly existing?: readonly Connection[];
-  /** Nobody read the jobs behind these processes yet. Who fills the roles of a script among them is asked by the check that has them. */
-  readonly alone?: boolean;
 }
 
 // A derived declaration must travel with the checked file that produced it.
@@ -568,7 +566,7 @@ const apart =
   };
 
 /** Each connection's key and roles. A role that is another connection's process has the roles that process was given. */
-function startsOf(connections: readonly Connection[], alone = false) {
+function startsOf(connections: readonly Connection[]) {
   const running = new Map(
     connections.flatMap(({ process }, i) => (process === undefined ? [] : [[process, i] as const])),
   );
@@ -582,7 +580,7 @@ function startsOf(connections: readonly Connection[], alone = false) {
       return {
         key: own,
         known: true,
-        roles: at === undefined ? apart(own, alone) : starts[at]!.roles,
+        roles: at === undefined ? apart(own, false) : starts[at]!.roles,
       };
     };
     return { key, roles };
@@ -1411,7 +1409,7 @@ function check(paths: Paths, options: Options, work: Work) {
   return Result.gen(function* () {
     const connections = [{ paths, ...options }, ...(options.existing ?? [])];
     spend(work, options.existing?.length ?? 0);
-    const starts = startsOf(connections, options.alone);
+    const starts = startsOf(connections);
     const counts = yield* savedCounts(work, connections, starts);
     const expanded = (counting: boolean) =>
       Result.gen(function* () {
@@ -1510,19 +1508,24 @@ export function rolesNeeded(paths: Paths): ReadonlyMap<string, Range> {
 
 /**
  * A checked script's lines as one job runs them: read with the programs behind that job's roles, also in every script it calls. `programs` has the
- * program of each process the job was given. A line that does not fit its program is refused as the file's own check refuses one.
+ * program of each process the job was given. A line that does not fit its program is refused as the file's own check refuses one. Lines that
+ * were loaded with these very programs are not read again.
  */
-export function linesWith(paths: Paths, programs: ReadonlyMap<string, Selection>) {
+export function linesWith(
+  paths: Paths,
+  programs: ReadonlyMap<string, Selection>,
+  work: Work = { ...paths.rest },
+) {
   for (const [role, range] of rolesNeeded(paths))
     if (!programs.has(role)) return unsaid(role, range);
-  const work = { ...paths.rest };
+  const { left } = work;
   return within(
     work,
     () =>
       Result.map(
         fill(work, paths, (role) => programs.get(role)),
         (lines): Paths => {
-          if (lines !== paths) Object.assign(lines.rest, work);
+          if (lines !== paths) lines.rest.left -= left - work.left;
           return lines;
         },
       ),
@@ -1546,7 +1549,18 @@ function fill(
       slots.push(slot.paths ? { ...slot, paths: yield* fill(work, slot.paths, inner) } : slot);
     }
     const lined = new Set(linedRoles(paths).map(({ text }) => text));
-    if (!lined.size && slots.every((slot, i) => slot.paths === paths.slots[i]!.paths)) return paths;
+    const loaded = ({ alias: { text }, ...role }: Paths["roles"][number]) => {
+      const given = lined.has(text) ? programs(text) : undefined;
+      // One program can be a script whose jobs have other lines.
+      return (
+        !given ||
+        (given.declaration === role.declaration &&
+          given.version === role.version &&
+          given.paths === role.paths)
+      );
+    };
+    if (paths.roles.every(loaded) && slots.every((slot, i) => slot.paths === paths.slots[i]!.paths))
+      return paths;
     const roles = reading.nodes.filter(isRequirement).flatMap(({ actor: alias }) => {
       const loaded = paths.roles.find((role) => role.alias.text === alias.text);
       const selected = lined.has(alias.text) ? programs(alias.text) : loaded;

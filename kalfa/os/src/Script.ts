@@ -13,6 +13,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
 import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
+import { borrows } from "./BorrowedLines.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
 import { runsWith } from "./RunsWith.ts";
@@ -70,6 +71,7 @@ interface Plan extends Child {
     borrowed: readonly Lent[],
     /** The roles whose program an explicit `with` chose over the project's. */
     chosen?: readonly string[],
+    judged?: boolean,
   ) => Result.Result<Spec, Fault>;
 }
 
@@ -79,7 +81,11 @@ const launches = new WeakMap<
   {
     readonly spec: Plan["spec"];
     /** Whether a start with these values and lent processes can run. `spec` refuses for the same reasons. */
-    readonly check: (args: unknown, borrowed: readonly Lent[]) => Result.Result<unknown, Fault>;
+    readonly check: (
+      args: unknown,
+      borrowed: readonly Lent[],
+      judged?: boolean,
+    ) => Result.Result<unknown, Fault>;
     readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
     readonly choice: typeof Choice.Type;
     readonly selections: (typeof Launch.Type)["selections"];
@@ -210,8 +216,11 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     }).pipe(Effect.provideService(Tree, preparedTree));
     // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
     // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
+    // `judged` is for a caller that has the lines checked with the programs of the job's own processes: see `wrongLines`, `loopBeside` and
+    // `listen`. A line on a role can make a loop with the program the file was checked with, and none with those.
     let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
-    const check = (args: unknown, borrowed: readonly Lent[]) => {
+    const check = (args: unknown, borrowed: readonly Lent[], judged = false) => {
+      if (judged && borrows(contract.paths)) return checkGiven(contract, args);
       const bindings = bindingsOf(borrowed);
       const roles = JSON.stringify([...bindings]);
       if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
@@ -237,7 +246,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
       )(launch.args).pipe(runsWith());
-      const checked = yield* Effect.fromResult(check(args, launch.borrowed));
+      const checked = yield* Effect.fromResult(check(args, launch.borrowed, true));
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();
       const shape = shapeOf(contract, children);
@@ -251,7 +260,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (child.nested && child.validate) {
           const borrowed = sliceFor(child.uses ?? [], bindings, shape, owner, launch.borrowed);
           const nested = yield* Effect.fromResult(
-            child.nested(childName(owner, slot), launch.room, given, borrowed),
+            child.nested(childName(owner, slot), launch.room, given, borrowed, [], true),
           );
           const inner = yield* child.validate(nested.args, metadata);
           for (const [at, args] of inner.values) values.set(slot + "/" + at, args);
@@ -272,9 +281,9 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     const bind: Plan["bind"] = (children, catalogVersions) => {
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
-      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
+      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = [], judged = false) =>
         Result.gen(function* () {
-          const checked = yield* check(args, borrowed);
+          const checked = yield* check(args, borrowed, judged);
           return {
             name,
             room,
