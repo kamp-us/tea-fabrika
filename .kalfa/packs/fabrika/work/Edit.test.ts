@@ -212,7 +212,10 @@ it.effect("P1 type: edit takes a write and a fix, and neither edit nor verify ca
     // Nobody but the host may send the answer.
     for (const { inputs } of told)
       for (const [name, { actions }] of Object.entries(inputs))
-        expect(actions, name).toEqual(name.startsWith("@") ? [] : [name]);
+        // A builder is paid for a write and for a fix, so both say `turn` as well.
+        expect(actions, name).toEqual(
+          name.startsWith("@") ? [] : name === "check" ? [name] : ["turn", name],
+        );
     const [some] = yield* Arbitrary.sampleEffect(Arbitrary.schema(edit.Edit), { count: 1 });
     expect(Schema.is(edit.Edit)({ ...some, commits: [] })).toBe(false);
   }),

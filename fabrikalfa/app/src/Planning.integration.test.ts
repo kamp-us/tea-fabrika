@@ -181,9 +181,14 @@ it.effect(
       // A8 on a real project: the saved turn names the planner's brief of this build.
       expect(JSON.parse(about)).toMatchObject({ ticket: 1, roleBrief: versionOf(texts.planner) });
       expect(session!.origin.work.job).toBe(job + "/1");
-      expect(yield* f.type("@p1 answer --choice support", "pick")).toMatchObject({
-        _tag: "accepted",
-      });
+      // The person first reads what the answer does. The planner was paid once already, so this pays nobody.
+      const line = "@p1 answer --choice support";
+      const shown = yield* f.asks(line);
+      expect(shown.details.slice(3)).toEqual([
+        "worker may publish the plan with this choice.",
+        "After planner needs_plan: up to 0 more tries without asking.",
+      ]);
+      expect(yield* f.type(line, "pick", shown.id)).toMatchObject({ _tag: "accepted" });
       const [ready] = yield* f.published("ready", 3);
       expect(f.issued.size).toBe(1);
       const plans = yield* f.rows("plans/trial");

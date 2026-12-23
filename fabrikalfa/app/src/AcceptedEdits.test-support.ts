@@ -568,7 +568,7 @@ const Made = Schema.Array(Schema.Tuple([CommitId, TreeId]));
 const Said = Schema.Union([
   Schema.Struct({
     name: Schema.Literal("pushed"),
-    data: Schema.Struct({ commit: CommitId, turn: Schema.String }),
+    data: Schema.Struct({ commit: CommitId, asker: Schema.Struct({ turn: Schema.String }) }),
   }),
   Schema.Struct({
     name: Schema.Literal("refused"),

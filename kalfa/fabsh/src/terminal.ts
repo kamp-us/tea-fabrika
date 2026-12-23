@@ -1001,8 +1001,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             event._tag === "enter" && !("offset" in edit.focus)
               ? read(edit.text, "prompt").nodes[0]
               : undefined;
-          const waited = node?._tag === "input" ? answer() : undefined;
-          const confirming = (node?._tag === "control" && node.yes) || !!waited;
+          // A question in one row is a restart, which its line answers here. A script's question is shown here and answered by `exec`.
+          const waited = node?._tag === "input" && answer()?.tail !== undefined;
+          const confirming = (node?._tag === "control" && node.yes) || waited;
           if (confirming && checked) {
             // A synchronous authorization at Enter supersedes any observation
             // that began before this answer.

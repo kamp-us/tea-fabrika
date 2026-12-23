@@ -58,6 +58,31 @@ const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
 const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project: string) =>
   start.role === "root" && Equal.equals(identity, { _tag: "project", project, program: "root" });
 
+/** The person behind a job's start. The project's own start file has nobody behind it. */
+export function starterOf(
+  tx: Reads,
+  { project, computer }: Pick<Host, "project" | "computer">,
+  to: { readonly name: Member["name"]; readonly room: string },
+) {
+  const { holder, claimed, starts, effective } = registration(tx, to.name);
+  const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
+    (r) => r.position === claimed,
+  );
+  // A switch chose another version since. The row keeps the first one.
+  const first = starts.find((start) => start.position === claimed)?.start;
+  if (!row || !first || !Equal.equals(row.body, first) || !Equal.equals(effective(first), holder))
+    throw new Error("missing start");
+  const { id, parent } = first;
+  const name = roomName(to.room);
+  if (parent?.process === name)
+    return Result.getOrThrow(
+      roomStarter(tx, { name, id: parent.id!, room: to.room, computer }, { name: to.name, id }),
+    );
+  return startedByFile(first, row.metadata.identity, project)
+    ? undefined
+    : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
+}
+
 type Handoff = { readonly id: string; readonly revision: Revision };
 const handoffs = kept(() => new Map<Id, Handoff[]>());
 
@@ -98,7 +123,7 @@ export function inspect(
   const readers = readersOf(host.senders);
   const { gate, view, grants } = state;
   if (Result.isFailure(gate.check(to.room, "read"))) return "denied";
-  const { holder, life, claimed, starts, effective } = registration(tx, to.name, to.id);
+  const { holder, life, claimed } = registration(tx, to.name, to.id);
   if (
     !holder ||
     holder.id !== to.id ||
@@ -157,24 +182,7 @@ export function inspect(
       revision: "default",
     },
   );
-  const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
-    (r) => r.position === claimed,
-  );
-  // A switch chose another version since. The row keeps the first one.
-  const first = starts.find((start) => start.position === claimed)?.start;
-  if (!row || !first || !Equal.equals(row.body, first) || !Equal.equals(effective(first), holder))
-    throw new Error("missing start");
-  const starter = named
-    ? Result.getOrThrow(
-        roomStarter(
-          tx,
-          { name: roomName(to.room), id: holder.parent.id, room: to.room, computer },
-          { name: to.name, id: to.id },
-        ),
-      )
-    : startedByFile(holder, row.metadata.identity, project)
-      ? undefined
-      : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
+  const starter = starterOf(tx, host, to);
   const target = member(holder, claimed);
   const { owned, generation } = descendants(tx, target);
   const jobs = [target, ...owned];

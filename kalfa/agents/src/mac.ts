@@ -1,7 +1,7 @@
 import type { Refused } from "@kalfa/container";
 import type { Ledger } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { Agents } from "./Agents.ts";
 import type { AgentsUnavailable } from "./ledger/history.ts";
@@ -39,16 +39,22 @@ export const makeApart = <D extends Program.Declaration, S>(
   project: ProjectSide,
 ) =>
   Effect.flatMap(guardApart(book, host, local, project), (checked) =>
-    joined(book, checked, summonsFrom(project)),
+    joined(book, checked, summonsFrom(project), (agent, start) =>
+      Effect.map(
+        project.summoned({ agent }),
+        Option.exists(({ started, life }) => life === "over" && started.id === start),
+      ),
+    ),
   );
 
 const joined = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>(
   book: Ledger["Service"],
   checked: Effect.Success<ReturnType<typeof guardApart<D, S>>>,
   summons: Summons<R>,
+  over?: Parameters<typeof turnsOver<D, S, R>>[3],
 ) {
   const agents = yield* Effect.provide(Agents, yield* Layer.build(Agents.layer(checked.rows)));
-  const { release, ...turns } = yield* turnsOver(book, checked.callbacks, summons).pipe(
+  const { release, ...turns } = yield* turnsOver(book, checked.callbacks, summons, over).pipe(
     Effect.provideService(Agents, checked.protect(agents)),
   );
   const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {

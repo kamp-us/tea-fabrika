@@ -207,8 +207,15 @@ export class RefusedFix extends Schema.TaggedError<RefusedFix>()("RefusedFix", {
 export const declaration = Program.make("edit", {
   args,
   inputs: {
-    write: Work.annotate({ actions: ["write"] }),
-    fix: SentFix.annotate({ actions: ["fix"] }),
+    // `turn`, since a builder is paid for each write and each fix. A question that leads here names who pays.
+    write: Work.annotate({
+      actions: ["turn", "write"],
+      description: "Pay a builder to write the change.",
+    }),
+    fix: SentFix.annotate({
+      actions: ["turn", "fix"],
+      description: "Pay a builder to fix the change.",
+    }),
     "@edited": edited.answer.annotate({ actions: [] }),
   },
   events,

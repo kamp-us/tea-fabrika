@@ -19,7 +19,7 @@ import {
   type ControlFailed,
   TreeRefused,
 } from "@kalfa/kernel";
-import { EntryId, type Transaction } from "@kalfa/ledger";
+import type { EntryId, Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -27,6 +27,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { isProjects } from "./Access.ts";
+import { say } from "./Answer.ts";
 import { cannotFill } from "./Bindings.ts";
 import { loopBeside, type Reading } from "./BorrowedLines.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
@@ -36,6 +37,7 @@ import { oversize } from "./MessageSize.ts";
 import { named } from "./Names.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
+import { answered, chosen } from "./QuestionId.ts";
 import { Read, type reader } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -95,6 +97,8 @@ export interface Fabsh {
     /** The restarts that wait for a member, and the answer to one: its own line, which the row above the prompt gives. */
     readonly restarts?: {
       readonly waiting: Effect.Effect<readonly WaitingRestart[], SendFailed>;
+      /** The one line that answers this offer, or none when this prompt was never shown it. */
+      readonly lineOf: (offer: EntryId) => string | undefined;
       readonly answer: (offer: EntryId) => Effect.Effect<Reply>;
     };
     readonly requests?: Requests;
@@ -148,6 +152,9 @@ export const Request = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
+  /** The waiting question that a typed input answers, and whether it is only read again. */
+  question: Schema.optionalKey(Schema.NonEmptyString),
+  look: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
@@ -161,6 +168,15 @@ const faultOf = (
   range: Range,
   explanation = code === "NoProcess" ? noJob : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
+/** Each question a reply shows, with the line that answers it. */
+const asked = (reply: Reply, source: string) =>
+  (
+    ("question" in reply && reply.question && [reply.question]) ||
+    ("questions" in reply && reply.questions) ||
+    []
+  ).map(({ id, line, details }) =>
+    [...details, line.startsWith("@") ? source + " --answer " + id : line].join("\n"),
+  );
 const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
@@ -735,6 +751,7 @@ export function fabsh(
       work: Work,
       shared: boolean,
       receiver?: To,
+      input = false,
     ) {
       let to = receiver;
       if (shared && admission.resolve) {
@@ -755,6 +772,8 @@ export function fabsh(
         source: line.source,
         to,
         ...(shared ? { shared: true as const } : {}),
+        ...(input && line.question ? { question: line.question } : {}),
+        ...(input && line.look ? { look: true as const } : {}),
       });
       if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
         return { _tag: "confirmationRequired" } as const;
@@ -763,9 +782,17 @@ export function fabsh(
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
-        // The line answers the question it was shown with, so it is never a message to that service.
-        if (line.question !== undefined && node?._tag === "input" && options.remote?.restarts)
-          return yield* options.remote.restarts.answer(EntryId.make(line.question));
+        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
+        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
+        if (line.question !== undefined && node?._tag === "input") {
+          // The line answers the question it was shown with, so it is never an ordinary message.
+          const question = answered(line.question);
+          const restarts = options.remote?.restarts;
+          if (question._tag === "restart" && restarts?.lineOf(question.id) === line.source)
+            return yield* restarts.answer(question.id);
+          // The project takes no answer from a joined computer yet.
+          if (question._tag !== "script" || joined) return refuse("invalid", node.range);
+        }
         const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
         if (large) return large;
         // A host that answers controls itself keeps doing so.
@@ -785,8 +812,6 @@ export function fabsh(
           if (!("line" in prepared)) return prepared;
           line = prepared.line;
         }
-        // Jobs of a project room live on the project, so it looks up their names. This laptop's own history has none of them.
-        const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
         if (
           joined &&
           options.remote &&
@@ -910,6 +935,8 @@ export function fabsh(
         let filled: ReadonlyMap<string, Binding> = new Map();
         const alias = node._tag === "input" ? node.actor.text : undefined;
         const actor = alias === undefined ? undefined : yield* lookup(alias);
+        if (alias && !actor && line.question)
+          return refuse("NoProcess", node.range, say({ _tag: "ended", who: "@" + alias }));
         if (node._tag === "input" && !actor)
           return refuse("unknown-actor", node.actor.range, noJob);
         // Only a person who may start a job here hears which programs are there and what the project has for them.
@@ -1066,7 +1093,7 @@ export function fabsh(
           const fault = yield* admission.look(work, unfit).pipe(Effect.provideContext(proof));
           if (fault) return { _tag: "refused", fault } as const;
         }
-        return yield* dispatch(line, work, shared, to);
+        return yield* dispatch(line, work, shared, to, node._tag === "input");
       }).pipe(
         Effect.catch((cause) =>
           Effect.succeed(
@@ -1202,8 +1229,11 @@ export function fabsh(
     return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
-  const exec = (room: string, source: string) =>
-    Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.line(source)));
+  const exec = (room: string, line: string) => {
+    const [source = line, question] = chosen(line);
+    const input = question ? { source, question } : { source };
+    return Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.submit(input)));
+  };
   const run = Command.make(
     "exec",
     { room: Flag.String("room"), line: Argument.String("line") },
@@ -1216,11 +1246,10 @@ export function fabsh(
               ? Console.log(reply.text)
               : reply._tag === "pending" && reply.request
                 ? Effect.andThen(Console.log(reply.request.text), Effect.fail(reply))
-                : reply._tag === "confirmationRequired" && reply.question
-                  ? Console.log([...reply.question.details, reply.question.line].join("\n")).pipe(
-                      Effect.andThen(Effect.fail(reply)),
-                    )
-                  : Effect.fail(reply),
+                : Effect.andThen(
+                    Effect.forEach(asked(reply, chosen(line)[0]!), (text) => Console.log(text)),
+                    Effect.fail(reply),
+                  ),
         ),
       ),
   );
