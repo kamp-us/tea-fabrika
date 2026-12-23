@@ -191,3 +191,6 @@ export function readAnswer(answer: string, limits: Limits = usual): Answer {
     ? { _tag: "long" }
     : { _tag: "question", ...asked, text, files };
 }
+
+/** The rules of the answer, for the planner's prompt. */
+export const answerRules = (_limits: Limits = usual) => "";

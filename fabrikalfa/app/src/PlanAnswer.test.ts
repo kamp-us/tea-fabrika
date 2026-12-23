@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Schema } from "effect";
 
-import { readAnswer, split } from "./PlanAnswer.ts";
+import { answerRules, readAnswer, split } from "./PlanAnswer.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 40, full: 400 }) } };
 const upTo = (most: number, least = 0) =>
@@ -391,3 +391,35 @@ it("vector: the two examples of the plan are answers", () => {
     },
   });
 });
+
+// Plants: print a fixed limit; change a marker in an example; leave out the list of files.
+it.prop(
+  "A7 the rules a planner is given hold two answers that can be read, and name each limit",
+  { bytes: upTo(90_000, 1_000), choices: upTo(9, 2), files: upTo(400, 2), part: upTo(9_000, 100) },
+  (limits) => {
+    const rules = answerRules(limits);
+    const examples = [...rules.matchAll(/^~~~markdown\n([\s\S]*?)^~~~$/gmu)].map(([, text]) =>
+      readAnswer(text!, limits),
+    );
+    const files = {
+      _tag: "listed",
+      files: [
+        { path: "src/help.ts", isNew: false },
+        { path: "src/support.ts", isNew: true },
+      ],
+    };
+    expect(examples).toMatchObject([
+      { _tag: "plan", files },
+      {
+        _tag: "question",
+        choices: [{ name: "support", prepared: expect.any(String) }, { name: "outside" }],
+        files,
+      },
+    ]);
+    expect(examples[1]).not.toHaveProperty("choices.1.prepared");
+    // The longest question and the longest meaning are fixed. The others are settings.
+    for (const limit of [300, 100, limits.bytes, limits.choices, limits.files])
+      expect(rules.replaceAll(",", "")).toMatch(new RegExp(`\\b${limit}\\b`, "u"));
+  },
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);

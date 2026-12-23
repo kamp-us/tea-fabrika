@@ -1,0 +1,721 @@
+import { createHash } from "node:crypto";
+
+import { expect, it } from "@effect/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Effect, Logger, Schema } from "effect";
+
+import { proof, verified } from "./Criteria.test-support.ts";
+import {
+  contents,
+  drawn,
+  ended,
+  Holds,
+  type Life,
+  planText,
+  play,
+  points,
+  question,
+  questionText,
+  scene,
+} from "./Planning.test-support.ts";
+import { request } from "./Tracker.test-support.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } };
+type Begun = Effect.Success<ReturnType<Effect.Success<ReturnType<typeof scene>>["begin"]>>;
+const nothing = { turns: 0, messages: 0, ran: 0, parts: 0, plans: 0 };
+const once = { turns: 1, messages: 1, ran: 1, parts: 2, plans: 1 };
+const blocked = (why: string) => ({ _tag: "blocked", why });
+const textOf = (brief: Begun["brief"]) => brief.plan?.parts.map(({ text }) => text).join("");
+const reword = (at: Life, ticket = 1) =>
+  at.tickets.edit("reword", {
+    _tag: "reword",
+    ticket,
+    criterion: 1,
+    opening: 1,
+    version: 1,
+    words: "Other words",
+  });
+
+// Plants: send the prompt before `asked` is saved; make a new reference on a repeat; let a second `prepare` ask again.
+it.effect.prop(
+  "C1 one request buys one turn, one message and one plan, wherever the computer stops, and twice",
+  { first: Schema.Literals(points), second: Schema.Literals(points) },
+  ({ second }) =>
+    Effect.forEach(
+      points,
+      (first) =>
+        Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, job, brief } = yield* place.begin(first);
+          at.planner.state.says = ended(planText());
+          const letter = yield* at.prepare(job, brief);
+          yield* at.until(at.isDown);
+          expect([first, at.isDown()]).toEqual([first, true]);
+          yield* at.crash;
+          const next = yield* place.life(second);
+          next.planner.state.says = ended(planText());
+          yield* next.prepare(job, brief, letter);
+          yield* next.until(() => next.isDown() || next.outcome(letter) !== undefined);
+          yield* next.crash;
+          const last = yield* place.life();
+          last.planner.state.says = ended(planText());
+          yield* last.prepare(job, brief, letter);
+          // The program sends the same use again until it is answered.
+          yield* last.prepare(job, brief, letter);
+          const outcome = yield* last.finish(letter);
+          expect([first, second, outcome]).toMatchObject([first, second, { _tag: "ready" }]);
+          expect([first, second, yield* last.counts]).toEqual([first, second, once]);
+          const now = yield* last.tickets.brief(1);
+          expect(textOf(now)).toBe(planText());
+          expect(outcome).toMatchObject({ brief: now, plan: now.plan });
+          // Another request of the same job buys nothing.
+          const more = yield* last.prepare(job, now);
+          expect(yield* last.finish(more)).toEqual(blocked("repeated"));
+          expect(yield* last.counts).toEqual(once);
+        }).pipe(play),
+      { discard: true },
+    ),
+  depth,
+);
+
+// Plants: ask for the first `asked` row of the whole project; send without a look at the reservation.
+it.effect(
+  "C1 scenario: a job without the ticket's work, or no agent, or no brief, buys nothing",
+  () =>
+    Effect.gen(function* () {
+      const cases = [
+        { why: "lost", change: ({ at, job }: Begun) => at.end(job) },
+        {
+          why: "agent",
+          change: ({ place }: Begun & { place: Effect.Success<ReturnType<typeof scene>> }) =>
+            Effect.sync(() => (place.law.noAgent = true)),
+        },
+        {
+          why: "start",
+          change: ({ place }: Begun & { place: Effect.Success<ReturnType<typeof scene>> }) =>
+            Effect.sync(() => (place.law.noBrief = true)),
+        },
+        { why: "changed", change: ({ at }: Begun) => reword(at) },
+      ];
+      for (const { why, change } of cases)
+        yield* Effect.gen(function* () {
+          const place = yield* scene();
+          const begun = yield* place.begin();
+          yield* change({ ...begun, place });
+          const letter = yield* begun.at.prepare(begun.job, begun.brief);
+          expect(yield* begun.at.finish(letter)).toEqual(blocked(why));
+          expect([why, yield* begun.at.counts]).toEqual([why, nothing]);
+        }).pipe(play);
+    }),
+);
+
+// Plants: read `NoSession` as an end before the asker is checked; count a read that failed as an answer.
+it.effect("C1 reads that fail for a while are asked again, and pay once", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    place.law.away = 5;
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.away = true;
+    const letter = yield* at.prepare(job, brief);
+    yield* at.until(() => false, 8);
+    expect(at.outcome(letter)).toBeUndefined();
+    expect(yield* at.counts).toEqual(nothing);
+    at.planner.state.away = false;
+    yield* at.until(() => at.passed.includes("send"));
+    at.planner.state.away = true;
+    at.planner.state.says = ended(planText());
+    yield* at.until(() => false, 5);
+    expect(at.outcome(letter)).toBeUndefined();
+    at.planner.state.away = false;
+    expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+    expect(yield* at.counts).toEqual(once);
+  }).pipe(play),
+);
+
+const secret = "a word nobody may see";
+const said = {
+  max_tokens: ["stopped", ended(planText(secret), { reason: "max_tokens" })],
+  max_turn_requests: ["stopped", ended(planText(secret), { reason: "max_turn_requests" })],
+  refusal: ["stopped", ended(planText(secret), { reason: "refusal" })],
+  cancelled: ["stopped", ended(planText(secret), { reason: "cancelled" })],
+  "a piece is missing": ["unreadable", ended(planText(secret), { whole: false })],
+  "no plan": ["unreadable", ended(secret)],
+  "two plans": ["unreadable", ended(planText(secret) + planText(secret))],
+  "a question with one choice": [
+    "unreadable",
+    ended(`# Question\n${secret}?\n\n## Choice: one\nOne.\n\n${planText()}`),
+  ],
+  "too long": ["long", ended(planText(secret.repeat(30)))],
+  malformed: ["unreadable", { how: "malformed" }],
+  stuck: ["cut", { how: "stuck" }],
+  "refused before it asked": ["start", { how: "refused" }],
+} as const;
+
+// Plants: take a plan that ended with `max_tokens`; skip `whole`; save the text with the reason; print the text in a log.
+it.effect(
+  "C2 each ending without a plan is told with its own reason, and its text stays private",
+  () => {
+    const lines: string[] = [];
+    const log = Logger.make(({ message, cause }) => lines.push(JSON.stringify([message, cause])));
+    return Effect.gen(function* () {
+      for (const [name, [why, says]] of Object.entries(said))
+        yield* Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, job, brief } = yield* place.begin();
+          at.planner.state.says = says;
+          const letter = yield* at.prepare(job, brief);
+          expect([name, yield* at.finish(letter)]).toEqual([name, blocked(why)]);
+          const ran = says.how === "refused" ? 0 : 1;
+          expect([name, yield* at.counts]).toEqual([name, { ...once, ran, parts: 0, plans: 0 }]);
+          const seen = (yield* at.everything) + JSON.stringify(place.told) + lines.join("");
+          expect([name, seen.includes(secret), seen.includes(place.law.role.text)]).toEqual([
+            name,
+            false,
+            false,
+          ]);
+          // The reason is saved, so the same request hears it again and never pays for another turn.
+          yield* at.crash;
+          const next = yield* place.life();
+          next.planner.state.says = ended(planText());
+          place.told.length = 0;
+          yield* next.prepare(job, brief, letter);
+          expect([name, yield* next.finish(letter)]).toEqual([name, blocked(why)]);
+          expect([name, (yield* next.counts).turns]).toEqual([name, 1]);
+        }).pipe(play);
+    }).pipe(Effect.provide(Logger.layer([log])));
+  },
+);
+
+type Place = Effect.Success<ReturnType<typeof scene>>;
+/** Why a turn that was asked for did not run. The agent's side says only `refused`. */
+const refusals: Record<
+  string,
+  (at: Life, place: Place, begun: Begun) => Effect.Effect<unknown, unknown>
+> = {
+  payer: (at, place) => at.right(place.people().agent, "use", "Delete"),
+  start: (at, place) =>
+    Effect.sync(() => {
+      at.planner.state.owner = place.people().other;
+    }),
+  lost: (at, _, { job }) => at.end(job),
+  changed: (at) => reword(at),
+  cut: (at) =>
+    Effect.sync(() => {
+      at.planner.state.loses = true;
+    }),
+};
+
+// Plants: one reason for both kinds of `access`; end the step on `status` while `said` is empty; no look inside `started`.
+it.effect("C2 a refused turn is told with its cause", () =>
+  Effect.gen(function* () {
+    for (const [why, change] of Object.entries(refusals))
+      yield* Effect.gen(function* () {
+        const place = yield* scene();
+        const begun = yield* place.begin();
+        const { at, job, brief } = begun;
+        place.law.after.set("send", change(at, place, begun));
+        const letter = yield* at.prepare(job, brief);
+        expect([why, yield* at.finish(letter)]).toEqual([why, blocked(why)]);
+        expect([why, yield* at.counts]).toMatchObject([why, { turns: 1, parts: 0, plans: 0 }]);
+      }).pipe(play);
+  }),
+);
+
+// Plants: one reason for both kinds of `access`; tell a cut turn when the text may not be read; ask again once access is back.
+it.effect.prop(
+  "C2 an asker who lost access hears so once they may hear it, and it is saved before",
+  { refused: Schema.Boolean, action: Schema.Literals(["use", "read"]) },
+  ({ refused, action }) =>
+    Effect.gen(function* () {
+      const place = yield* scene();
+      const { at, job, brief } = yield* place.begin();
+      const { asker } = place.people();
+      const letter = yield* at.prepare(job, brief);
+      yield* at.until(() => at.passed.includes("send"));
+      if (!refused) at.planner.state.says = ended(planText());
+      // Before the turn starts, or after it: then its text is no longer for them.
+      if (!refused) yield* at.planner.step;
+      at.planner.state.barred = !refused;
+      yield* at.right(asker, "use", "Delete");
+      if (action === "read") yield* at.right(asker, "read", "Delete");
+      yield* at.until(() => at.passed.includes("answered"));
+      expect(yield* at.rows("answered")).toMatchObject([{ outcome: { why: "asker" } }]);
+      expect(at.outcome(letter)).toBeUndefined();
+      yield* at.right(asker, "use", "Write");
+      yield* at.right(asker, "read", "Write");
+      expect(yield* at.finish(letter)).toEqual(blocked("asker"));
+      expect(yield* at.counts).toMatchObject({ turns: 1, parts: 0, plans: 0 });
+    }).pipe(play),
+  depth,
+);
+
+// Plant: tell a sentence for a step that is gone.
+it.effect("C2 a stopped job hears nothing and stops looking", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    const letter = yield* at.prepare(job, brief);
+    yield* at.until(() => at.passed.includes("send"));
+    place.law.gone.add(job.worker.id);
+    at.planner.state.says = ended(planText());
+    yield* at.until(() => false, 5);
+    expect(at.outcome(letter)).toBeUndefined();
+    expect(yield* at.counts).toMatchObject({ turns: 1, parts: 0, plans: 0 });
+    expect(at.passed).not.toContain("said");
+  }).pipe(play),
+);
+
+/** What makes a turn wait, and what lets it go on. */
+const waits: Record<
+  string,
+  { dollars?: number; before?: (begun: Begun) => Effect.Effect<unknown, unknown>; by?: "other" }
+> = {
+  unset: { dollars: 0 },
+  running: { before: ({ at, job }) => at.earlier(job, { _tag: "open" }) },
+  unknown: { before: ({ at, job }) => at.earlier(job, { _tag: "unknown" }) },
+  spent: {
+    dollars: 0.5,
+    before: ({ at, job }) => at.earlier(job, { _tag: "ended", costs: ["USD"] }),
+  },
+  currency: {
+    before: ({ at, job }) => at.earlier(job, { _tag: "ended", costs: ["USD", "EUR"] }),
+  },
+  missing: {
+    before: ({ at, job }) =>
+      Effect.forEach([1, 2, 3], () => at.earlier(job, { _tag: "ended", costs: [null] })),
+  },
+  person: { by: "other" },
+};
+
+// Plants: end the step on a `spent` wait; ask for a new turn after a while; say that a waiting turn was cut off.
+it.effect(
+  "C2 a turn that waits keeps its job, says nothing and pays nothing, also after a stop",
+  () =>
+    Effect.gen(function* () {
+      for (const [why, { dollars = 20, before, by }] of Object.entries(waits))
+        yield* Effect.gen(function* () {
+          const place = yield* scene({ dollars });
+          const begun = yield* place.begin();
+          const { at, brief } = begun;
+          if (before) yield* before(begun);
+          const job = by ? { ...begun.job, by: place.people().other } : begun.job;
+          const { turns } = yield* at.counts;
+          at.planner.state.says = ended(planText());
+          const letter = yield* at.prepare(job, brief);
+          yield* at.until(() => false, 6);
+          expect([why, yield* at.standing(letter)]).toMatchObject([why, { _tag: "wait", why }]);
+          yield* at.crash;
+          const next = yield* place.life();
+          next.planner.state.says = ended(planText());
+          yield* next.prepare(job, brief, letter);
+          yield* next.until(() => false, 6);
+          expect([why, next.outcome(letter), yield* next.rows("answered")]).toEqual([
+            why,
+            undefined,
+            [],
+          ]);
+          expect([why, yield* next.counts]).toEqual([
+            why,
+            { ...nothing, turns: turns + 1, messages: 1 },
+          ]);
+        }).pipe(play);
+    }),
+);
+
+type Kind = "assign" | "evidence" | "reword" | "add" | "drop";
+const changes: Record<
+  Kind,
+  { same: boolean; make: (at: Life) => Effect.Effect<unknown, unknown> }
+> = {
+  assign: { same: true, make: (at: Life) => at.assign("assign") },
+  evidence: {
+    same: true,
+    make: (at: Life) =>
+      at.tickets.meet(
+        "meet",
+        { ticket: 1, criterion: 1, opening: 1 },
+        proof(),
+        verified(proof(), "Keyboard access"),
+      ),
+  },
+  reword: { same: false, make: (at: Life) => reword(at) },
+  add: {
+    same: false,
+    make: (at: Life) =>
+      Effect.flatMap(at.tickets.brief(1), ({ revision }) =>
+        at.tickets.edit("add", { _tag: "add", ticket: 1, expected: revision, words: "One more" }),
+      ),
+  },
+  drop: {
+    same: false,
+    make: (at: Life) => at.tickets.drop("drop", { ticket: 1, criterion: 1, opening: 1 }),
+  },
+};
+const Moment = Schema.Literals(["send", "said", "answered", "planned", "part", "part again"]);
+
+// Plants: compare the revision numbers; compare the words once, at the end of the turn; record on the revision the planner read.
+it.effect.prop(
+  "C3 a ticket that changes during the turn keeps its plan only while its words are the same",
+  {
+    edits: Schema.Array(
+      Schema.Struct({
+        change: Schema.Literals(["assign", "evidence", "reword", "add", "drop"]),
+        when: Moment,
+      }),
+    ).check(Schema.isMaxLength(3)),
+  },
+  ({ edits }) =>
+    Effect.forEach(
+      // Each kind of change once at each moment, by turns, and then the drawn ones.
+      [
+        edits,
+        ...Moment.literals.map(
+          (when, n) =>
+            [
+              { change: "reword", when },
+              ...(n % 2 ? [{ change: "assign", when }] : []),
+            ] as typeof edits,
+        ),
+      ],
+      (edits) =>
+        Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, job, brief } = yield* place.begin();
+          at.planner.state.says = ended(planText());
+          const made = new Map(edits.map(({ change, when }) => [change, when]));
+          for (const when of Moment.literals) {
+            const mine = [...made].filter(([, at]) => at === when);
+            if (mine.length)
+              place.law.after.set(
+                when,
+                Effect.forEach(mine, ([change]) => changes[change].make(at)),
+              );
+          }
+          const letter = yield* at.prepare(job, brief);
+          const outcome = yield* at.finish(letter);
+          const now = yield* at.tickets.brief(1);
+          const same = [...made.keys()].every((change) => changes[change].same);
+          if (same) {
+            expect([edits, outcome]).toMatchObject([edits, { _tag: "ready", brief: now }]);
+            expect(textOf(now)).toBe(planText());
+            // The plan is on the newest revision of the ticket.
+            expect(now.plan?.accepted).toBe(now.revision - 1);
+          } else {
+            expect([edits, outcome]).toEqual([edits, blocked("changed")]);
+            expect(now.plan).toBeUndefined();
+          }
+          expect(yield* at.counts).toMatchObject({ turns: 1, plans: same ? 1 : 0 });
+        }).pipe(play),
+      { discard: true },
+    ),
+  depth,
+);
+
+// Plants: save the plan without a look at the reservation; look once, before the first part.
+it.effect.prop(
+  "C3 a job that lost the ticket writes nothing over a newer plan",
+  { stop: Schema.Literals(["said", "answered", "planned", "part"]) },
+  () =>
+    Effect.forEach(
+      ["said", "answered", "planned", "part"] as const,
+      (stop) =>
+        Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, job, brief } = yield* place.begin();
+          at.planner.state.says = ended(planText("The old plan."));
+          let newer: string | undefined;
+          // The old job goes on, half way through its writes, after another job got the ticket and planned it.
+          place.law.after.set(
+            stop,
+            Effect.gen(function* () {
+              yield* at.end(job);
+              const next = yield* at.start();
+              yield* at.hold(next, brief);
+              at.planner.state.says = ended(planText("The new plan."));
+              const letter = yield* at.prepare(next, brief);
+              newer = letter.id;
+              expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+            }),
+          );
+          const letter = yield* at.prepare(job, brief);
+          yield* at.until(() => newer !== undefined && at.outcome(letter) !== undefined);
+          expect([stop, at.outcome(letter)]).toEqual([stop, blocked("lost")]);
+          expect(textOf(yield* at.tickets.brief(1))).toBe(planText("The new plan."));
+          expect((yield* at.counts).plans).toBe(1);
+          // It did not even start to save its own, which would make the newer plan look old while that one is saved.
+          const mine = stop === "planned" || stop === "part" ? 2 : 1;
+          expect(yield* at.rows("planned")).toHaveLength(mine);
+        }).pipe(play),
+      { discard: true },
+    ),
+  depth,
+);
+
+const asks = { _tag: "asks", ...question };
+const chosen = planText() + "\n\n# Choice: support\n\nBuild the support page.";
+const begun = Effect.fnUntraced(function* (place: Place) {
+  const { at, job, brief } = yield* place.begin();
+  at.planner.state.says = ended(questionText);
+  const letter = yield* at.prepare(job, brief);
+  expect(yield* at.finish(letter)).toEqual(asks);
+  return { at, job, brief, letter };
+});
+
+// Plants: take the newest question; ask for a turn; let the later answer win; offer the question again under its old id.
+it.effect("C4 the first answer to a question counts, and a prepared one is free", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, letter } = yield* begun(place);
+    const { other } = place.people();
+    const paid = { turns: 1, messages: 1, ran: 1 };
+    expect(yield* at.counts).toEqual({ ...paid, parts: 0, plans: 0 });
+    const missed = yield* at.answer(job, letter.id, "elsewhere");
+    expect(missed.answer).toEqual(asks);
+    expect(missed.letter.id).not.toBe(letter.id);
+    expect(yield* at.counts).toEqual({ ...paid, parts: 0, plans: 0 });
+    // The question came again under the id of that answer, and both ids name it.
+    const first = yield* at.answer(job, missed.letter.id, "support");
+    expect(first.answer).toMatchObject({ _tag: "ready", choice: "support" });
+    const now = yield* at.tickets.brief(1);
+    expect(textOf(now)).toBe(chosen);
+    expect(first.answer).toMatchObject({ brief: now, plan: now.plan });
+    const late = yield* at.answer(job, letter.id, "outside", other);
+    expect(late.answer).toEqual(first.answer);
+    // A repeat after a stop gives the same answer.
+    yield* at.crash;
+    const next = yield* place.life();
+    const again = yield* next.answer(job, missed.letter.id, "support", job.by, first.letter);
+    expect(again.answer).toEqual(first.answer);
+    expect(yield* next.counts).toMatchObject({ ...paid, plans: 1 });
+  }).pipe(play),
+);
+
+// Plants: ask for a turn; forget the answer; take it for the older of two answers.
+it.effect("C4 an answer that needs more thinking is kept for the next job, which pays for it", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief, letter } = yield* begun(place);
+    expect((yield* at.answer(job, letter.id, "outside")).answer).toEqual(blocked("another"));
+    expect((yield* at.answer(job, letter.id, "support")).answer).toEqual(blocked("another"));
+    expect(yield* at.counts).toMatchObject({ turns: 1, plans: 0 });
+    yield* at.end(job);
+    const later = yield* at.start();
+    yield* at.hold(later, brief);
+    expect(yield* at.check(later, brief)).toEqual({ _tag: "absent" });
+    at.planner.state.says = ended(planText());
+    const more = yield* at.prepare(later, brief);
+    expect(yield* at.finish(more)).toMatchObject({ _tag: "ready" });
+    const [, asked] = yield* at.rows("asked");
+    const answers = [{ question: question.question, answer: "outside" }];
+    expect(asked).toMatchObject({ reads: { answers } });
+    const prompts = yield* at.prompts;
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).not.toContain("outside");
+    for (const words of [
+      question.question,
+      "outside",
+      place.law.role.text,
+      brief.title,
+      brief.body,
+    ])
+      expect(prompts[1]).toContain(words);
+    // The plan was made with that answer, so it fits as long as the answer stands.
+    expect(yield* at.check(later, brief)).toMatchObject({ _tag: "ready" });
+  }).pipe(play),
+);
+
+// Plants: take the newest question of the ticket; skip the words of the ticket; skip the reservation.
+it.effect(
+  "C4 an answer to another job's question, or to old words, or from a job that lost, records nothing",
+  () =>
+    Effect.gen(function* () {
+      const wrong = {
+        denied: (
+          at: Life,
+          {
+            job,
+            brief,
+            letter,
+          }: { job: Begun["job"]; brief: Begun["brief"]; letter: { id: string } },
+        ) =>
+          Effect.gen(function* () {
+            yield* at.end(job);
+            const later = yield* at.start();
+            yield* at.hold(later, brief);
+            const mine = yield* at.prepare(later, brief);
+            expect(yield* at.finish(mine)).toEqual(asks);
+            return yield* at.answer(later, letter.id, "support");
+          }),
+        changed: (at: Life, { job, letter }: { job: Begun["job"]; letter: { id: string } }) =>
+          Effect.andThen(reword(at), at.answer(job, letter.id, "support")),
+        lost: (at: Life, { job, letter }: { job: Begun["job"]; letter: { id: string } }) =>
+          Effect.andThen(at.end(job), at.answer(job, letter.id, "support")),
+      };
+      for (const [why, answer] of Object.entries(wrong))
+        yield* Effect.gen(function* () {
+          const place = yield* scene();
+          const { at, ...rest } = yield* begun(place);
+          expect([why, (yield* answer(at, rest)).answer]).toEqual([why, blocked(why)]);
+          expect([why, (yield* at.counts).plans]).toEqual([why, 0]);
+        }).pipe(play);
+    }),
+);
+
+// Plants: start a later job from the plan's commit; leave `commit` out of the comparison; pin after the comparison.
+it.effect.prop(
+  "C6 a later job starts from the newest commit, and a plan fits only its own",
+  { moved: Schema.Boolean },
+  () =>
+    Effect.forEach(
+      [
+        { moved: false, later: false },
+        { moved: true, later: false },
+        { moved: false, later: true },
+        { moved: true, later: true },
+      ],
+      ({ moved, later }) =>
+        Effect.gen(function* () {
+          const place = yield* scene();
+          const [c1, c2] = place.source.commits;
+          const { at, job, brief } = yield* place.begin();
+          expect(yield* at.check(job, brief)).toEqual({ _tag: "absent" });
+          at.planner.state.says = ended(planText());
+          expect(yield* at.finish(yield* at.prepare(job, brief))).toMatchObject({ _tag: "ready" });
+          if (moved) yield* place.move(c2!);
+          const now = yield* at.tickets.brief(1);
+          let next = job;
+          if (later) {
+            yield* at.end(job);
+            next = yield* at.start();
+            yield* at.hold(next, now);
+          }
+          const found = yield* at.check(next, now);
+          const fits = !(moved && later);
+          expect([moved, later, found]).toMatchObject([
+            moved,
+            later,
+            { _tag: fits ? "ready" : "stale" },
+          ]);
+          if (fits) return;
+          const letter = yield* at.prepare(next, now);
+          expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+          const asked = yield* at.rows("asked");
+          expect(asked).toMatchObject([{ reads: { commit: c1 } }, { reads: { commit: c2 } }]);
+          expect(yield* at.sessions).toMatchObject([
+            { commit: c1, edits: false },
+            { commit: c2, edits: false },
+          ]);
+          expect(yield* at.check(next, yield* at.tickets.brief(1))).toMatchObject({
+            _tag: "ready",
+          });
+        }).pipe(play),
+      { discard: true },
+    ),
+  { arbitrary: { runs: 1 } },
+);
+
+// Plants: say `absent` for someone without access; say `absent` when a read does not answer; pay in `check`.
+it.effect("C6 scenario: a check never pays, and says only what it could prove", () =>
+  Effect.gen(function* () {
+    const place = yield* scene();
+    const { at, job, brief } = yield* place.begin();
+    place.law.away = 1;
+    expect(yield* at.check(job, brief)).toEqual({ _tag: "unavailable" });
+    expect(yield* at.check(job, brief)).toEqual({ _tag: "absent" });
+    yield* at.right(place.people().asker, "use", "Delete");
+    expect(yield* at.check(job, brief)).toMatchObject({ _tag: "wait", reason: "denied" });
+    expect(yield* at.counts).toEqual(nothing);
+  }).pipe(play),
+);
+
+const Listed = Schema.Struct({
+  before: Holds,
+  after: Holds,
+  /** The planner says that the plan creates this file. */
+  isNew: Schema.Boolean,
+});
+/** Git's own name for a file's bytes, by the rule of its manual and not by the product's code. */
+const blob = (content: Uint8Array) =>
+  createHash("sha1")
+    .update("blob " + content.length + "\0")
+    .update(content)
+    .digest("hex");
+/** Each kind of path once with the mark that is right for it. A drawn list then changes some of them. */
+const everyKind = Holds.literals.map((before, n) => ({
+  before,
+  after: Holds.literals[(n + 1) % Holds.literals.length]!,
+  isNew: before === "nothing",
+}));
+
+// Plants: read the files at the branch's newest commit; leave out a path that is not there; hash the bytes without Git's header.
+it.effect.prop(
+  "C8 a plan keeps what its commit held at each path, or says that the list is wrong",
+  { list: Schema.NonEmptyArray(Listed).check(Schema.isMaxLength(5)), away: Schema.Boolean },
+  ({ list, away }) =>
+    Effect.forEach(
+      [everyKind.slice(0, 4), everyKind.slice(4), list],
+      (list) =>
+        Effect.gen(function* () {
+          const paths = list.map((one, n) => ({ ...one, path: `area${n}/part/name-${n}.ts` }));
+          const [before, after] = (["before", "after"] as const).map((when) =>
+            contents(
+              paths.map((one) => ({ path: one.path, holds: one[when] })),
+              when,
+            ),
+          );
+          const source = yield* drawn([before!, after!]);
+          const place = yield* scene({ source, part: 1000 });
+          const { at, job, brief } = yield* place.begin();
+          const lines = paths.map(({ path, isNew }) => (isNew ? "- new: " : "- ") + path);
+          const text = planText("Add the link.", lines.join("\n"));
+          at.planner.state.says = ended(text);
+          place.law.after.set("pinned", place.move(source.commits[1]!));
+          place.law.gitAway = away;
+          const letter = yield* at.prepare(job, brief);
+          if (away) {
+            yield* at.until(() => at.passed.includes("said"));
+            yield* at.until(() => false, 4);
+            expect(at.outcome(letter)).toBeUndefined();
+            expect([yield* at.rows("answered"), yield* at.rows("planned")]).toEqual([[], []]);
+            place.law.gitAway = false;
+          }
+          expect(yield* at.finish(letter)).toMatchObject({ _tag: "ready" });
+          expect(textOf(yield* at.tickets.brief(1))).toBe(text);
+          const isWrong = paths.some(({ before, isNew }) => (before === "nothing") !== isNew);
+          const holds = { link: "link", folder: "folder", large: "large" } as const;
+          const files = paths.map(({ path, before: kind }) => ({
+            path,
+            held:
+              kind === "nothing"
+                ? { _tag: "nothing" }
+                : kind === "file" || kind === "empty"
+                  ? { _tag: "file", id: blob(before!.get(path)!.content) }
+                  : { _tag: "other", holds: kind === "below a link" ? "link" : holds[kind] },
+          }));
+          expect(yield* at.rows("planned")).toMatchObject([
+            {
+              files: isWrong ? { _tag: "unknown", why: "mismatch" } : { _tag: "known", files },
+              reads: { commit: source.commits[0] },
+            },
+          ]);
+          expect(yield* at.counts).toMatchObject({ turns: 1, plans: 1 });
+        }).pipe(play),
+      { discard: true },
+    ),
+  depth,
+);
+
+// Plants: read `new:` without its blank as a mark; keep the list and drop the odd line.
+it.effect("C8 scenario: `new:` without a blank after it names a file that is not there", () =>
+  Effect.gen(function* () {
+    const place = yield* scene({
+      source: yield* drawn([contents([{ path: "area/b.ts", holds: "file" }], "one")]),
+    });
+    const { at, job, brief } = yield* place.begin();
+    at.planner.state.says = ended(planText("Add it.", "- area/b.ts\n- new:a.ts"));
+    expect(yield* at.finish(yield* at.prepare(job, brief))).toMatchObject({ _tag: "ready" });
+    expect(yield* at.rows("planned")).toMatchObject([
+      { files: { _tag: "unknown", why: "mismatch" } },
+    ]);
+  }).pipe(play),
+);
