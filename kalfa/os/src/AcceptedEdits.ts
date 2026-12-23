@@ -45,8 +45,9 @@ export class AcceptedEdits extends Context.Service<
 >()("@kalfa/os/AcceptedEdits") {}
 
 /**
- * Where the named commits start in the edit, when they are all of it or its last ones in order. The last ones are for a publish that
- * stopped halfway. A first or middle part would publish tests without their change.
+ * Where the named commits start in the edit, when they are all of it or its last ones in order. After a fix an edit holds the job's whole
+ * line from its first commit, so its last ones are what is new. They are also what is left of a publish that stopped halfway. A first or
+ * middle part would publish tests without their change.
  */
 export const startIn = (
   { commits }: AcceptedEdit,

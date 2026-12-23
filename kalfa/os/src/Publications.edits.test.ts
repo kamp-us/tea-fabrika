@@ -359,6 +359,124 @@ it.effect.prop(
   depth,
 );
 
+const cutsReached = new Set<string>();
+// Plants: take the last ones on any head. Judge them by the files the whole edit was made on. Judge them one commit too early.
+it.effect.prop(
+  "N5 after a fix the edit is the job's whole line from its first commit, and its new commits alone go on what the branch holds",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      // How many commits the first publish has, and how many the first fix adds.
+      for (const before of [1, 2, 3]) {
+        // Each publish reads every row of its project, so a few share one world.
+        const w = yield* world(draw);
+        for (const added of [1, 2, 3]) {
+          const turnOf = (what: string | number) => ({
+            job: "job",
+            turn: ["line", before, added, what].join("-"),
+          });
+          // One propose, then two pushes, each with a line that holds all the ones before it.
+          const ends = [before, before + added, before + added + 1 + (draw.pick % 2)];
+          const { commits, after } = w.chain(
+            w.seed,
+            // Each commit changes a file, and no two leave the same files.
+            Array.from({ length: ends[2]! }, (_, n) => [{ slot: (n % 3) + 1, remove: false }]),
+          );
+          const ids = yield* w.make(commits, w.root);
+          const at = yield* w.site();
+          const sends = Effect.fnUntraced(function* (
+            to: Ready["at"],
+            named: readonly CommitId[],
+            base: CommitId,
+            change: number,
+            of: ReturnType<typeof turnOf>,
+          ) {
+            w.meet({});
+            const b = w.bindingOf(to, w.request());
+            const ask = naming({ at: to, base, change, head: change ? base : null }, named, of);
+            return { b, answer: yield* w.publish(b, ask) };
+          });
+          /** A wrong cut ends before the first write. */
+          const stays = Effect.fnUntraced(function* (
+            what: string,
+            why: "stale" | "edit",
+            ...asked: Parameters<typeof sends>
+          ) {
+            const [{ branch }, , head] = asked;
+            const label = [what, before, added, asked[4].turn].join(", ");
+            const moves = w.movesOf(branch);
+            const { b, answer } = yield* sends(...asked);
+            expect(answer, label).toEqual(refused(why, head));
+            expect(yield* w.causeOf(b), label).toBe(null);
+            expect(w.sends(), label).toBe(0);
+            expect(w.movesOf(branch), label).toEqual(moves);
+            expect(yield* w.headOf(branch), label).toBe(head);
+            cutsReached.add(what);
+          });
+          let head = w.root;
+          let change = 0;
+          let from = 0;
+          for (const [round, end] of ends.entries()) {
+            const of = turnOf(round);
+            const line = ids.slice(0, end);
+            if (isReadonlyArrayNonEmpty(line)) yield* w.accept(line, w.root, of);
+            const fresh = line.slice(from);
+            if (round > 0) {
+              const on = [head, change, of] as const;
+              yield* stays("one too many", "stale", at, line.slice(from - 1), ...on);
+              yield* stays("the whole line", "stale", at, line, ...on);
+              yield* stays("only what is published", "edit", at, line.slice(0, from), ...on);
+              if (fresh.length > 1) {
+                yield* stays("one too few at the start", "stale", at, fresh.slice(1), ...on);
+                yield* stays("one too few at the end", "edit", at, fresh.slice(0, -1), ...on);
+              }
+            }
+            const { answer } = yield* sends(at, fresh, head, change, of);
+            expect(answer).toMatchObject({ _tag: "pushed" });
+            yield* w.holds(
+              at.branch,
+              { commits: commits.slice(from, end), after: after.slice(from, end) },
+              head,
+            );
+            if (round < 2) cutsReached.add(`published ${from}, new ${fresh.length}`);
+            head = (yield* w.headOf(at.branch))!;
+            expect(head).not.toBe(line.at(-1));
+            change = (yield* w.changesOf(at.branch))[0]!.id.number;
+            from = end;
+          }
+
+          // The right new commits, on a branch that holds only the first of the ones before them.
+          if (before === 1) continue;
+          const short = yield* w.site();
+          const [first, ...rest] = ids.slice(0, before + added);
+          yield* w.accept([first!], w.root, turnOf("first"));
+          yield* sends(short, [first!], w.root, 0, turnOf("first"));
+          const stopped = (yield* w.headOf(short.branch))!;
+          const opened = (yield* w.changesOf(short.branch))[0]!.id.number;
+          const late = turnOf("late");
+          yield* w.accept([first!, ...rest], w.root, late);
+          const fresh = ids.slice(before, before + added);
+          yield* stays("a head too early", "stale", short, fresh, stopped, opened, late);
+        }
+      }
+    }),
+  depth,
+);
+
+it("N5 reached every wrong cut, and one to three commits on each side of the right one", () => {
+  expect([...cutsReached].sort()).toEqual(
+    [
+      "one too many",
+      "the whole line",
+      "only what is published",
+      "one too few at the start",
+      "one too few at the end",
+      "a head too early",
+      ...[0, 1, 2, 3].flatMap((from) => [1, 2, 3].map((n) => `published ${from}, new ${n}`)),
+    ].sort(),
+  );
+});
+
 const exited = new GitUnavailable({ reason: new Exited({ code: 128, stderr: "fatal" }) });
 const unreadable = new GitUnavailable({ reason: new Unreadable({ cause: new Error("short") }) });
 const down = {

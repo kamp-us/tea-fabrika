@@ -16,8 +16,8 @@ const Commit = Schema.NonEmptyString.annotate({ identifier: "commit" });
 const from = { job: Words, turn: Words };
 
 /**
- * The commits of one accepted edit, by id: all of it, or its last ones when an earlier publish stopped halfway. The host reads the files from
- * the project's own repository, so a request holds none. An id says nothing about who may name it: the host checks that.
+ * The commits of one accepted edit, by id: all of it, or its last ones when the branch holds the ones before them already, as after a fix.
+ * The host reads the files from the project's own repository, so a request holds none. An id says nothing about who may name it: the host checks that.
  */
 const named = Schema.Array(Commit);
 
