@@ -1,3 +1,4 @@
+import { NodeServices } from "@effect/platform-node";
 import { expect } from "@effect/vitest";
 import type { Sender } from "@kalfa/identity";
 import { type Entry, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
@@ -6,6 +7,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   type Array,
+  Console,
   Context,
   Deferred,
   Effect,
@@ -18,6 +20,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { Command } from "effect/cli";
 import { TestClock } from "effect/testing";
 
 import { readersOf } from "./Access.ts";
@@ -372,6 +375,21 @@ export const world = Effect.fnUntraced(function* (
       .pipe(Effect.provideService(SendDoor, sendDoor), Scope.provide(outer));
     yield* prompt.line("from /packs/sample use box, relay, retry");
     return prompt;
+  });
+  /** Run one line as `kalfa fabsh exec` does, and give what it prints. It fails as the command does. */
+  const exec = Effect.fnUntraced(function* (who: Who, line: string) {
+    const { p, sendDoor } = yield* connect(rooms, people[who]);
+    const printed: unknown[] = [];
+    const run = Command.runWith(p.fabsh(options).command, { version: "0", renderErrors: false });
+    yield* run(["fabsh", "exec", "--room", here.path, line]).pipe(
+      Effect.provideService(SendDoor, sendDoor),
+      Effect.provideService(Console.Console, {
+        ...globalThis.console,
+        log: (...parts: unknown[]) => void printed.push(...parts),
+      }),
+      Effect.provide(NodeServices.layer),
+    );
+    return printed;
   });
   /** Type a line. The reply is the prompt's own. */
   const type = Effect.fnUntraced(function* (who: Who, line: string, key?: Program.DeliveryId) {
@@ -831,6 +849,7 @@ export const world = Effect.fnUntraced(function* (
     removals,
     wire,
     off,
+    exec,
     follow,
     answered,
     mail,

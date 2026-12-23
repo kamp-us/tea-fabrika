@@ -11,6 +11,8 @@ type World = Effect.Success<ReturnType<typeof world>>;
 type Named = readonly [Step, string];
 const removes = (stream: string, type: string) =>
   stream.startsWith("os/connections/") && type === "removed";
+/** The flow has a message, and has saved nothing of its turn. A prompt that only reads passes. */
+const flowTurns = (stream: string, type: string) => flowSaves(stream) && type !== "read";
 const none = "Nothing is connected in this room.";
 const opening = "Connected here. Type a line to remove its connection:";
 const unknown = "not disconnected · no such connection here. To see them all, type disconnect";
@@ -47,7 +49,7 @@ it.effect.prop(
       expect((yield* t.drain()).sent).toBe(2);
       cases.hit("chosen");
       // A look stands before the `disconnect`. One word is older than it and one is newer, and the look hears neither for that line.
-      const busy = yield* f.pause(flowSaves);
+      const busy = yield* f.pause(flowTurns);
       const ahead = yield* f.post({ _tag: "look" });
       yield* busy.reached;
       yield* t.say("ada", a);
@@ -63,9 +65,20 @@ it.effect.prop(
       // The room chose this word and has not sent it. It keeps its fate, whatever is typed now, and also over a restart.
       const second = yield* t.wire("noor", a, b);
       yield* t.say("ada", a);
-      const sending = yield* f.pause((stream, type) => stream === "os/handoffs" && type !== "read");
+      // A look saves its message first and what it chose second. Stop it at its next read, between its two sends.
+      let saves = 0;
+      const sending = yield* f.pause((stream, type) => {
+        if (saves === 2 && type === "read") return ++saves === 3;
+        if (flowSaves(stream) && type === "message") saves++;
+        return false;
+      });
       const chosen = yield* f.post({ _tag: "look" });
       yield* sending.reached;
+      const to = yield* f.flow;
+      const choice = (yield* read(f.ledger, `journal/${to.name}#${to.id}`)).at(-1);
+      expect(JSON.stringify(choice?.body)).toContain("room-look");
+      // The first of its two sends is out. The one to `b` is chosen and not sent.
+      expect((yield* f.sends).slice(4).map((one) => one.to.id)).toEqual([c[0].id]);
       yield* place(yield* f.type("ada", off));
       if (draw.word % 2) yield* f.reopen;
       else yield* sending.release;
@@ -157,7 +170,7 @@ it.effect.prop(
       const person = { ada: f.guest.actsFor, noor: f.host.actsFor };
       const line = "@a: said -> @b.check";
       const wired = yield* t.wire(two, a, b);
-      const busy = yield* f.pause(flowSaves);
+      const busy = yield* f.pause(flowTurns);
       const replies = [];
       for (const who of [one, two])
         replies.push(yield* place(yield* f.type(who, "disconnect " + line)));
@@ -352,6 +365,7 @@ it.effect.prop(
             _tag: "canceled",
             text: listed(),
           });
+        expect(yield* f.exec("ada", "disconnect")).toEqual([listed()]);
         expect(yield* f.record).toEqual(saved);
         const next = lines.shift();
         if (!next) break;
@@ -372,11 +386,7 @@ it.effect.prop(
       type Shown = { who: string; text: string; position: number };
       const shown = ({ who, text, position }: Shown) => ({ who, text, position });
       const expected: Shown[] = [];
-      const [host, alone, joined] = [
-        yield* f.follow("noor"),
-        yield* f.follow("noor", false),
-        yield* f.follow("noor", false),
-      ];
+      const [host, joined] = [yield* f.follow("noor"), yield* f.follow("noor", false)];
       const seen: Shown[] = [];
       const check = Effect.gen(function* () {
         seen.push(...(yield* host.next).map(shown));
@@ -401,8 +411,9 @@ it.effect.prop(
       };
       yield* on("noor", lines.stays);
       yield* on("ada", lines.gone);
-      yield* joined.join;
+      // Without joining, a prompt shows only its own person's lines. After a join it shows everybody's from then on.
       expect((yield* joined.next).map(({ text }) => text)).toEqual(["connected " + lines.stays]);
+      yield* joined.join;
       yield* on("byAda", lines.both);
       yield* off("noor", lines.gone);
       yield* on("ada", lines.ends);
@@ -429,9 +440,6 @@ it.effect.prop(
         expect(late.map(shown)).toEqual(expected);
         expect(new Set(late.map(({ occurrence }) => occurrence)).size).toBe(late.length);
       }
-      // Without joining, a prompt shows only its own person's lines. After a join it shows everybody's from then on.
-      const mine = expected.filter(({ who }) => who === noor);
-      expect((yield* alone.next).map(({ text }) => text)).toEqual(mine.map(({ text }) => text));
       expect((yield* joined.next).map(({ text }) => text)).toEqual(
         expected.slice(2).map(({ text }) => text),
       );
@@ -480,7 +488,7 @@ it.effect.prop(
   depth,
 );
 
-// Fixed: no typed line can name a number that is not there. Plant: fail the turn.
+// Fixed: no typed line can name a number that is not there, and no client can send the message itself. Plant: fail the turn.
 it.effect(
   "R10 a number that names no connection saves nothing, and the next line still works",
   () =>
@@ -491,8 +499,9 @@ it.effect(
       const present = yield* f.wire("noor", "@a: said -> @b.check");
       const saved = yield* f.record;
       for (const connection of [99, present.number]) {
-        const sent = yield* f.submit({ _tag: "disconnect", connection });
-        expect(sent).toMatchObject({ _tag: "accepted" });
+        const message = { _tag: "disconnect", connection };
+        expect(yield* f.submit(message)).toMatchObject({ _tag: "refused", reason: "denied" });
+        yield* f.ended((yield* f.post(message)).step);
       }
       yield* f.look();
       expect(yield* f.record).toEqual(saved);
@@ -502,7 +511,7 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-// Plant: read only the connections that are saved.
+// Plants: read only the connections that are saved; take one that is going for the one that waits.
 it.effect.prop(
   "R13 a line the room has not answered yet is never said to be missing",
   draws,
@@ -516,7 +525,7 @@ it.effect.prop(
         yield* f.wire("ada", line);
         yield* f.off("ada", line);
       }
-      const busy = yield* f.pause(flowSaves);
+      const busy = yield* f.pause(flowTurns);
       const { at } = yield* place(yield* f.type("noor", line));
       yield* busy.reached;
       expect(why(yield* f.type("ada", "disconnect " + typed))).toBe(early);
@@ -525,6 +534,17 @@ it.effect.prop(
       const { number } = yield* f.answered((yield* f.mail(at)).send);
       expect((yield* f.off("ada", line)).connection).toBe(number);
       expect(why(yield* f.type("ada", "disconnect @a: said -> @b.note"))).toBe(unknown);
+      // Removed and typed again while the room is slow. The old one is going, so it is not taken for the new one.
+      yield* f.wire("ada", line);
+      const slow = yield* f.pause(flowTurns);
+      yield* place(yield* f.type("noor", "disconnect " + line));
+      yield* slow.reached;
+      expect(yield* f.type("ada", "disconnect")).toMatchObject({ _tag: "canceled", text: none });
+      const last = yield* place(yield* f.type("ada", line));
+      expect(why(yield* f.type("noor", "disconnect " + line))).toBe(early);
+      yield* slow.release;
+      const again = yield* f.answered((yield* f.mail(last.at)).send);
+      expect((yield* f.off("noor", line)).connection).toBe(again.number);
     }).pipe(Effect.scoped),
   depth,
 );

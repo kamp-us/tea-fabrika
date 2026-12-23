@@ -249,7 +249,7 @@ it.effect.prop(
           `${count} rows of the connections`,
           Effect.map(connections, (rows) => rows.length >= count),
         );
-      const sent: number[] = [];
+      const typed: { source: string; position: number }[] = [];
       yield* p.inside(
         Effect.gen(function* () {
           const prompt = yield* p.prompt;
@@ -261,7 +261,7 @@ it.effect.prop(
             const reply = yield* prompt.line(text);
             if (reply._tag !== "accepted")
               return yield* Effect.die(new Error(JSON.stringify(reply)));
-            sent.push(reply.position);
+            typed.push({ source: text, position: reply.position });
           });
           yield* type(line);
           yield* grown(1);
@@ -281,7 +281,7 @@ it.effect.prop(
           yield* p.open;
           const saved = { rows: yield* connections, sends: yield* p.saved("os/sends") };
           // The same two lines come once more, with the ids they had.
-          for (const position of sent) {
+          for (const { source, position } of typed) {
             const mail = (yield* p.saved(InboxLedger.streamOf(roomName(p.f.room)))).find(
               (row) => row.position === position,
             )!;
@@ -293,7 +293,18 @@ it.effect.prop(
               p.plan.programs,
               send.issuer,
             );
-            expect(yield* again.submit(to, send.local, message)).toMatchObject({
+            const { read: room } = yield* (yield* Tree).open(p.f.path);
+            const checked = {
+              source,
+              message,
+              room,
+              to,
+              range: { start: 0, end: source.length },
+              selections: [],
+              endpoints: [],
+              shared: true as const,
+            };
+            expect(yield* again.admit(to, send.local, message, checked)).toMatchObject({
               _tag: "accepted",
               position,
             });
