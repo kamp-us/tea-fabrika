@@ -191,12 +191,10 @@ const crashes: readonly Row[] = [
   ],
 ];
 // B4. Plants: make a send's id from the script's own turn; clear the sends of a turn before they are out; or save the progress in a later turn.
-for (const [half, points] of [
-  ["on the way to the provider", crashes.slice(0, 5)],
-  ["from there on", crashes.slice(5)],
-] as const)
+for (const first of [0, 2, 4, 6, 8]) {
+  const points = crashes.slice(first, first + 2);
   it.effect.prop(
-    `B4 property: a host that stops at any point of a line's way ${half}, and once more on the way back, loses no word and delivers none twice`,
+    `B4 property: a host that stops ${points.map(([when]) => when).join(" or ")}, and once more on the way back, loses no word and delivers none twice`,
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -225,6 +223,7 @@ for (const [half, points] of [
       }).pipe(Effect.scoped),
     times,
   );
+}
 
 // B5. Plants: keep a script's place or its record by the process; or give two scripts' sends one id.
 it.effect.prop(

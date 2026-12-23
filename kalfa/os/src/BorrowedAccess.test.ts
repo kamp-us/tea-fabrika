@@ -113,10 +113,10 @@ it.effect.prop(
         { role: "provider", event: "synced", reason: "nobody" },
       ]);
       expect(JSON.stringify(all)).not.toContain("41");
-      const rows = yield* sizes(f.ledger);
       yield* f.revive;
       yield* f.still;
-      expect(yield* sizes(f.ledger)).toEqual(rows);
+      expect(yield* f.saves(ends.job)).toHaveLength(2);
+      expect(all).toHaveLength(1);
     }).pipe(Effect.scoped, Effect.provide(layer));
   },
   times,

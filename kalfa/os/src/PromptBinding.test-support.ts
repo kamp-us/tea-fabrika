@@ -3,7 +3,7 @@ import type { Sender } from "@kalfa/identity";
 import { Ledger, RemoteLedger, Revision, EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
+import { type Array, Context, Effect, Exit, Fiber, Layer, Result, Schema, Scope } from "effect";
 
 import { job as ending, line as typed } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
@@ -226,8 +226,11 @@ export const lab = Effect.fnUntraced(function* (
     return { p, unchecked, down, lacking, registry, rooms, scope };
   });
   let live = yield* open;
-  const reopen = Effect.fnUntraced(function* () {
-    yield* Scope.close(live.scope, Exit.void);
+  /** Close the host and open it again. `during` runs while it closes. */
+  const reopen = Effect.fnUntraced(function* (during: Effect.Effect<unknown> = Effect.void) {
+    const closing = yield* Effect.forkIn(Scope.close(live.scope, Exit.void), outer);
+    yield* during;
+    yield* Fiber.join(closing);
     live = yield* open;
   });
   let count = 0;

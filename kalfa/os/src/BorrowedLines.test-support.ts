@@ -487,9 +487,9 @@ export const world = Effect.fnUntraced(function* (
         Option.toArray(Schema.decodeUnknownOption(Refused)(body)).map((r) => r.decision.reason),
       );
     });
-  /** What the room of a step answered to each typed line, with the number of its row. */
-  const wires = Effect.gen(function* () {
-    const found = yield* holder(roomName("public"));
+  /** What a room answered to each typed line, with the number of its row. */
+  const wires = Effect.fnUntraced(function* (room = "public") {
+    const found = yield* holder(roomName(room));
     const Row = Schema.Struct({
       result: Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String) }),
     });
@@ -531,14 +531,14 @@ export const world = Effect.fnUntraced(function* (
     refusals,
     wires,
     /** Take a typed line away, with the row its room will save for that. */
-    unwire: Effect.fnUntraced(function* (number: number) {
-      const { process: name, id } = (yield* holder(roomName("public")))!;
+    unwire: Effect.fnUntraced(function* (number: number, room = "public") {
+      const { process: name, id } = (yield* holder(roomName(room)))!;
       const send = { issuer: f.root, local: Program.DeliveryId.make("unwire" + count++) };
       yield* f.saving.append("os/connections/" + id, keyOf(send), {
         type: "removed",
         body: {
           send,
-          to: { name, id, room: "public", computer: f.computer },
+          to: { name, id, room, computer: f.computer },
           entry: EntryId.make(send.local),
           contributors: owner,
           connection: number,
@@ -652,6 +652,7 @@ export const world = Effect.fnUntraced(function* (
       ),
     /** The room's own program, which starts the jobs. It is there from the first line on. */
     room: Effect.map(holder(roomName("public")), (found) => found!.id),
+    flowIn: (room: string) => Effect.map(holder(roomName(room)), (found) => found!.id),
     /** Wait for an end that waits for nothing. A script looks around every ten seconds, so the clock moves by a few looks and no deadline. */
     ended: Effect.fnUntraced(function* (to: To) {
       for (let looks = 0; looks < 4 && !(yield* over(to)); looks++) yield* round;
@@ -681,8 +682,16 @@ export const world = Effect.fnUntraced(function* (
     }),
     /** Open the host again after a stop. */
     revive: Effect.suspend(() => {
+      const held = stop;
       stop = undefined;
-      return f.reopen();
+      // What waits at a stop breaks off once the host is closing. Otherwise the host gives it five real seconds to end first.
+      return f.reopen(
+        held &&
+          Effect.andThen(
+            Effect.repeat(Effect.yieldNow, { times: 200 }),
+            Deferred.interrupt(held.go),
+          ),
+      );
     }),
   };
 });
