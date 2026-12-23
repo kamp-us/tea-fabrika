@@ -1,9 +1,13 @@
 /** Gives the project computer its start file and settings, and reads them back when it opens. */
 import { join } from "node:path";
 
-import { RepositoryPath } from "@kalfa/codehost";
-import type { SettingGroup } from "@kalfa/config";
+import { RefRuleSettings, RepositoryPath } from "@kalfa/codehost";
+import { SettingGroup } from "@kalfa/config";
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/process";
+import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
+import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import type { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import type { Process } from "@kalfa/program";
@@ -189,3 +193,50 @@ export const configured = Effect.fn("os.project.configured")(
   Effect.provide(Digest.layerWebCrypto),
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
 );
+
+const rules = SettingGroup.make("kalfa", RefRuleSettings.rules);
+/** A look for a branch asks Git for one ref name. It reads no commit and writes none. */
+const look: GitSettings = {
+  limits: {
+    commits: 1_000,
+    refs: 1_000,
+    bytes: 1_000_000,
+    files: 1_000,
+    diff: 1_000_000,
+    blob: 1_000_000,
+    time: "10 seconds",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
+
+/** The target branches that the project's file has a rule for and its Git repository does not hold. */
+export const missingBranches = Effect.fn("os.project.missingBranches")(function* ({
+  settings,
+  git,
+}: Pick<ProjectPlace, "settings" | "git">) {
+  const branches = yield* rules.pipe(
+    Effect.provide(SettingGroup.layer(rules, { version: "0.0.0", repo: settings })),
+    Effect.map((values) => Object.keys(values.rules).map((name) => Ref.BranchName.make(name))),
+    // Only a file with no rules names no branch. Any other fault is said with its place.
+    Effect.catchTag("SettingsError", (error) =>
+      error.reason === "missing" ? Effect.succeed([]) : Effect.fail(settingsRefused(error)),
+    ),
+  );
+  if (!branches.length) return branches;
+  return yield* Effect.gen(function* () {
+    const repository = yield* Repository;
+    return yield* Effect.filter(branches, (branch) => {
+      const ref = Ref.toRef(branch);
+      // Git also answers with the refs under the name, which are other branches.
+      return repository
+        .readRefs(ref)
+        .pipe(Effect.map((refs) => refs.every(({ name }) => name !== ref)));
+    });
+  }).pipe(
+    Effect.provide(Git.layer({ path: git, settings: look })),
+    Effect.mapError(refuse(lines.noRead)),
+  );
+});

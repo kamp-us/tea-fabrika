@@ -189,6 +189,7 @@ export const fixture = Effect.fnUntraced(function* (
       }),
     authorize: (o, a) =>
       a === "start" && !grants.start ? new NoSession() : Effect.succeed(o.work),
+    look: (o) => Effect.succeed(o.work),
     open: (o) => ({
       folder: locate(o).place.folder.path,
       permissions: grants.permissions,

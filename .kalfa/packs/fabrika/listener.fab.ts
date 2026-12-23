@@ -216,7 +216,10 @@ const Watch = Schema.Struct({
   seen: Seen,
   read: Reading,
   credit: Schema.optionalKey(Credit),
-  /** A number for who asked, so that one joint read holds the watches of one asker only. A watch saved before there was one has none, and is read alone. */
+  /**
+   * A number for who asked, so that one joint read holds the watches of one asker only. A watch saved before there was one has none, and is
+   * read alone. It never decides who may cancel.
+   */
   asker: Schema.optionalKey(Schema.Int),
 });
 type Watch = typeof Watch.Type;
@@ -1035,6 +1038,17 @@ export const origin = {
   events: {},
 } as const;
 
+/** Whether the running step's own message is from the one who asked for this watch. The message itself cannot prove it. */
+export const fromAsker = {
+  role: "codehost",
+  path: [],
+  operation: "fromAsker",
+  version: "1",
+  input: Schema.Struct({ watch: WatchId }),
+  answer: Schema.Boolean,
+  events: {},
+} as const;
+
 /** Asks the host to go over the deliveries it could not hand over and have each sent again. It answers at once, and the pass runs on its own. */
 export const redeliver = {
   role: "codehost",
@@ -1051,6 +1065,8 @@ export class Reader extends Program.Service<
   Program.Provider<typeof read> & {
     /** A host that takes webhook deliveries gives this. Without it, or with one of another contract, no `delivered` counts. */
     readonly origin?: Program.Provider<typeof origin>;
+    /** A host that can tell who asked for a watch gives this. Without it, or with one of another contract, no `cancel` counts. */
+    readonly fromAsker?: Program.Provider<typeof fromAsker>;
     /** A host that can have failed deliveries sent again gives this. Without it, or with one of another contract, a catch-up only reads. */
     readonly redeliver?: Program.Provider<typeof redeliver>;
     /** A host that can answer several watches at once gives this. Without it, or with one of another contract, each watch is read alone. */
@@ -1065,6 +1081,16 @@ const fromReceiver = Tool.make("listener.fromReceiver", {
     Program.gen(function* () {
       const { origin: given } = yield* Reader;
       return given?.contract === origin && (yield* given.call(input));
+    }),
+});
+
+const isFromAsker = Tool.make("listener.fromAsker", {
+  parameters: fromAsker.input,
+  success: Schema.Boolean,
+  execute: (input) =>
+    Program.gen(function* () {
+      const { fromAsker: given } = yield* Reader;
+      return given?.contract === fromAsker && (yield* given.call(input));
     }),
 });
 
@@ -1112,7 +1138,7 @@ export const declaration = Program.make("listener", {
   outputs: { watches: Shown },
   startup: { actions: [] },
   provides: [watch],
-  needs: [{ service: Reader, contract: read, optional: { origin, redeliver, readAll } }],
+  needs: [{ service: Reader, contract: read, optional: { origin, fromAsker, redeliver, readAll } }],
 });
 
 const Saved = State.make("listening", { schema: Listening, defaultValue: () => empty });
@@ -1200,6 +1226,9 @@ export const implementation = Program.implement(declaration, {
       }),
     cancel: ({ watch }, { args }) =>
       Program.gen(function* () {
+        // Anybody who may use the room can send this input, so one from another asker does nothing at all.
+        const { watches } = yield* Saved;
+        if (!Object.hasOwn(watches, watch) || !(yield* isFromAsker({ watch }))) return;
         yield* run(args, { _tag: "Cancel", id: watch, ...(yield* here) });
       }),
     catch_up: (asked, { args }) =>

@@ -86,6 +86,11 @@ answer, or its hash and outline when it is large, and the last successful check,
 each change. A program asks it to watch; it never writes to the host.
 _Avoid_: poller, webhook receiver, codehost process, subscriber service
 
+**Asker** (watch):
+Who may cancel a watch: the job that asked for it, a script and all its steps being one job, or, when no job sent the
+request, the person or agent who did. A **joint read** groups by less than this: two jobs of one person share it.
+_Avoid_: owner, requester, subscriber
+
 **Known answer**:
 A watch's last answer, too large to save whole, kept as its hash and an outline: the same answer with its long texts
 taken out. The hash says whether the next answer differs. The outline says what the last one already showed, and is left

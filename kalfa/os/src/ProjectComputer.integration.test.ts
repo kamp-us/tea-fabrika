@@ -1,6 +1,7 @@
 // Tickets 4204 and 4190: a built kalfa, copied away from its checkout, starts a project's programs from its start file and
 // makes its rooms from its approved file. L9, L12, M1 and the installed run, over real processes and a real `git`. Each case is fixed: it is one path through one installation.
-import { spawn, spawnSync } from "node:child_process";
+// Ticket 4437: L3, the printed push of a missing target branch, run as it is printed.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
@@ -402,6 +403,61 @@ it("M1 the installed kalfa applies the approved file before it starts anything, 
   await third.stop();
 }, 120_000);
 
+// Fixed: one path. The home folder's name has a space and a quote, which the printed line must carry into a shell.
+it("L3 serve prints the push for a missing branch, that push as printed makes it, and the next serve prints none", async () => {
+  const home = await paired("an owner's");
+  const clone = join(temp, "clone");
+  const env = {
+    HOME: temp,
+    PATH: process.env["PATH"],
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "a",
+    GIT_AUTHOR_EMAIL: "a@localhost",
+    GIT_COMMITTER_NAME: "a",
+    GIT_COMMITTER_EMAIL: "a@localhost",
+  };
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: temp, env, encoding: "utf8" }).trimEnd();
+  git("init", "--quiet", clone);
+  const commit = (message: string) => {
+    git("-C", clone, "commit", "--quiet", "--allow-empty", "-m", message);
+    return git("-C", clone, "rev-parse", "HEAD");
+  };
+  const approved = commit("approved");
+  // The clone is past the approved commit, so the line cannot be right by luck.
+  commit("later");
+  const rules = "[codehost.rules.main]\nqualified = [1]\nneeds = []\n";
+  const repository = join(home, ".kalfa-mini", ".kalfa", "repository.git");
+  // The line is there also when the programs' hosts then refuse.
+  await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/shop", rules) });
+  await run(home, ...configure(home, approved)).all(0);
+  expect((await run(home, ...serve).all(1)).map(({ state }) => state)).toEqual([
+    "missing",
+    "refused",
+  ]);
+  await give(home, { "kalfa.toml": settings("sample/shop", jobs + rules) });
+  await run(home, ...configure(home, approved)).all(0);
+  const first = run(home, ...serve);
+  const said = await first.upTo("ready");
+  await first.stop();
+  expect(said.map(({ state }) => state)).toEqual(["missing", "program", "ready"]);
+  expect(said[0]).toEqual({
+    state: "missing",
+    branch: "main",
+    say: lines.noBranch("main", "sample/shop", approved, repository),
+  });
+  const [, command] = String(said[0]!["say"]).split(", run: ");
+  const pushed = spawnSync("sh", ["-c", command!], { cwd: clone, env, encoding: "utf8" });
+  expect(pushed.status, pushed.stderr).toBe(0);
+  expect(git("-C", repository, "for-each-ref", "--format=%(objectname) %(refname)")).toBe(
+    `${approved} refs/heads/main`,
+  );
+  const second = run(home, ...serve);
+  const again = await second.upTo("ready");
+  await second.stop();
+  expect(again.map(({ state }) => state)).toEqual(["program", "ready"]);
+}, 120_000);
+
 it("the kalfa of a checkout sets a project up, and says that it holds no programs", async () => {
   const home = await paired("plain");
   await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one") });
@@ -425,6 +481,33 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
     1,
     restart.notHere + "\n" + said({ state: "refused" }),
   ]);
+}, 120_000);
+
+// Plant: let the death in the `init` fail the open. Each serve then says `refused` and ends, and no other program ever runs.
+it("L30 a start file's program whose init throws is refused by name, and the project and its other programs run, now and at the next serve", async () => {
+  const home = await paired("broken");
+  const file =
+    "from /packs/sample use broken, worker\nsummon broken as bad\nsummon worker as one\n";
+  await give(home, { "start.fab": file, "kalfa.toml": settings("sample/one") });
+  await run(home, ...configure(home)).all(0);
+  // One quick restart, so the law does not sit through the usual 71 seconds of them.
+  const user = join(temp, "broken", "user");
+  await mkdir(user, { mode: 0o700 });
+  await give(user, { "kalfa.toml": '[project]\nrestart-after = ["10 millis"]\n' });
+  for (const status of ["started", "running"]) {
+    const serving = runWith({ KALFA_HOME: user }, home, ...serve);
+    expect(await serving.upTo("ready")).toEqual([
+      expect.objectContaining({
+        name: "bad",
+        status: "refused",
+        reason: "Initialization failed.",
+      }),
+      expect.objectContaining({ name: "one", status }),
+      { state: "ready", role: computer },
+    ]);
+    await serving.stop();
+  }
+  expect(await work(home)).toBe("began sample/one lint\n");
 }, 120_000);
 
 // Fixed: one line, whose own words show which command took it.

@@ -275,7 +275,7 @@ for (const kind of Object.keys(updates) as (keyof typeof updates)[]) {
     (draw) =>
       Effect.gen(function* () {
         const w = yield* world(draw);
-        yield* w.life();
+        const { host } = yield* w.life();
         const reference = yield* w.send();
         const wire = yield* w.next;
         w.spend(wire, 5);
@@ -301,6 +301,12 @@ for (const kind of Object.keys(updates) as (keyof typeof updates)[]) {
           ...Array.from({ length: draw.before }, (_, i) => "before " + i),
           ...Array.from({ length: draw.after }, (_, i) => "after " + i),
         ]);
+        const said = { how: "ended", reason: "end_turn" };
+        expect(yield* host.said(reference)).toEqual({
+          ...said,
+          text: texts.join(""),
+          whole: false,
+        });
         const session = rows.find((r) => r.type === "opened")!.stream.slice("session/".length);
         const saved = yield* read(w.local, session as SessionId);
         expect(Array.from(saved.turns.values(), (t) => t.end?.reason)).toEqual(["end_turn"]);
@@ -309,6 +315,7 @@ for (const kind of Object.keys(updates) as (keyof typeof updates)[]) {
         yield* w.answer(yield* w.next);
         yield* w.hears(next);
         expect(w.told(next)).toEqual(["end_turn"]);
+        expect(yield* host.said(next)).toEqual({ ...said, text: "", whole: true });
       }).pipe(Effect.provide(services)),
     { arbitrary: { runs: 4 } },
   );
@@ -809,7 +816,13 @@ for (const what of ["end-0", "cost-0", "unknown-0"] as const) {
   );
 }
 
-for (const name of ["agents/costs", "agents/closings", "agents/cancels", "agents/dispatch"]) {
+for (const name of [
+  "agents/costs",
+  "agents/whole",
+  "agents/closings",
+  "agents/cancels",
+  "agents/dispatch",
+]) {
   it.effect.prop(
     "A25 an unreadable row where a turn writes its own holds no other job: " + name,
     inputs,
@@ -824,6 +837,7 @@ for (const name of ["agents/costs", "agents/closings", "agents/cancels", "agents
         const session = opened.stream.slice("session/".length);
         const id = {
           "agents/costs": child(EntryName.make("cost-0"), yield* idOf(session, turn)),
+          "agents/whole": yield* idOf(session, turn),
           "agents/cancels": yield* idOf(key(w.origin), turn),
         }[name];
         yield* w.local.append(name, id ?? EntryId.make(reference), {
@@ -831,7 +845,7 @@ for (const name of ["agents/costs", "agents/closings", "agents/cancels", "agents
           body: { [marker]: 1 },
         });
         yield* one.letGo;
-        const ran = name === "agents/costs";
+        const ran = name === "agents/costs" || name === "agents/whole";
         if (ran) {
           const wire = yield* w.next;
           w.spend(wire, 5);
@@ -841,6 +855,8 @@ for (const name of ["agents/costs", "agents/closings", "agents/cancels", "agents
         // Nothing says how a turn went whose own claim cannot be read.
         if (name !== "agents/dispatch")
           expect(w.told(reference)).toEqual([ran ? "end_turn" : "refused"]);
+        if (ran)
+          expect(yield* one.host.said(reference)).toMatchObject({ whole: name === "agents/costs" });
         const next = yield* w.send(undefined, { ...w.work, job: "next" });
         yield* w.answer(yield* w.next);
         yield* w.hears(next);
