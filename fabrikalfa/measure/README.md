@@ -10,15 +10,20 @@ pnpm measure delivery --json --window 7d
 pnpm measure delivery --json --from 2026-12-22T08:00:00Z --to 2026-12-23
 ```
 
-The answer goes to standard output and everything else to standard error. It ends 0 when it answered and 1 when not. It
-needs `gh`, signed in. The page comes in a later pull request.
+The answer goes to standard output and everything else to standard error. It needs `gh`, signed in. The page comes in a
+later pull request.
+
+It ends 0 when it answered and 1 when not. **0 does not mean that the answer is fresh:** a read that failed or stopped
+early leaves the older answer in place. Standard error then says from when it is and how old, and that newer work is
+missing. A script reads `read.at` and `read.lastTry.failed` instead.
 
 ## Reading the answer
 
 - `DeliveryAnswer` in [`src/Delivery.ts`](./src/Delivery.ts) is its whole shape. Times are UTC, lengths are minutes.
 - `null` means unknown. `unknown` counts each gap and names the pull requests behind it.
 - A total such as `queue.tries` leaves out the pull requests in its gap, so with a gap above 0 it may be too low.
-- `window.covered` is false when the file reaches over only a part of the window. `window.holds` is that part.
+- `window.covered` is false when the file reaches over only a part of the window. `window.holds` is that part. When it is
+  null the file holds none of it, and everything about merged pull requests is null too.
 - `read.lastTry.failed` says why the last read stopped early. The answer then comes from what was whole.
 
 ```sh

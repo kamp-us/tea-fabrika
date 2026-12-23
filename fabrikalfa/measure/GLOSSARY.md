@@ -16,7 +16,8 @@ _Avoid_: agent hours, effort, cycle time
 A member's comment that starts with `merge-ready` or `changes: <n>`, as the
 [review skill](../../.agents/skills/review/SKILL.md#the-answer) writes it, or that has it under one heading or note. It
 counts for the commit it says it read: the one after "head", or the only one that the first sentence with a commit names
-besides those it compares with. When the text leaves a doubt, the commit is **unknown**.
+besides those it compares with. When the text leaves a doubt, the commit is **unknown**. An
+older answer for the newest commit still stands when the later ones without a commit say the same.
 _Avoid_: verdict (Delivery's word), approval
 
 **Part**:
@@ -56,7 +57,7 @@ _Avoid_: ticket to merge (most pull requests close none)
 
 **Unknown**:
 GitHub did not say, or gave only part of a list. Counted and named, never guessed. A total is null when nothing is
-known, never zero.
+known, never zero. That holds too for a **window** that the saved file has no part of.
 _Avoid_: n/a, 0
 
 **Middle** and **slowest tenth**:

@@ -27,9 +27,12 @@ import { resolve, type Window } from "./Window.ts";
 const Minutes = Schema.Finite;
 const Numbers = Schema.Array(Schema.Int);
 
-/** The nearest-rank middle and 90th percentile. Under 10 values there is no 90th, and `values` holds them all. */
+/**
+ * The nearest-rank middle and 90th percentile. Under 10 values there is no 90th, and `values` holds them all. All of it
+ * is null when the file holds no part of the window.
+ */
 const Spread = Schema.Struct({
-  n: Schema.Int,
+  n: Schema.NullOr(Schema.Int),
   middle: Schema.NullOr(Minutes),
   slowestTenth: Schema.NullOr(Minutes),
   longest: Schema.NullOr(Minutes),
@@ -62,7 +65,10 @@ export const DeliveryAnswer = Schema.Struct({
   window: Schema.Struct({
     from: Time,
     to: Time,
-    /** False when the file reaches over only a part of the window. Then `holds` is that part, or null for none. */
+    /**
+     * False when the file reaches over only a part of the window. Then `holds` is that part, or null for none. With none,
+     * everything about merged pull requests is null: that there were none is not known either.
+     */
     covered: Schema.Boolean,
     holds: Schema.NullOr(Schema.Struct({ from: Time, to: Time })),
   }),
@@ -90,30 +96,32 @@ export const DeliveryAnswer = Schema.Struct({
   }),
   merged: Schema.Struct({
     openedToMerged: Spread,
-    pullRequests: Schema.Array(
-      Schema.Struct({
-        ...link,
-        openedAt: Time,
-        mergedAt: Time,
-        minutes: Minutes,
-        parts: Schema.NullOr(Schema.Record(Part, Minutes)),
-        answers: Schema.NullOr(
-          Schema.Array(
-            Schema.Struct({
-              at: Time,
-              says: Schema.Literals(["merge-ready", "changes"]),
-              /** The commit it says it read. Null when its text leaves a doubt. */
-              commit: Schema.NullOr(Schema.String),
-              url: Schema.String,
-            }),
+    pullRequests: Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          ...link,
+          openedAt: Time,
+          mergedAt: Time,
+          minutes: Minutes,
+          parts: Schema.NullOr(Schema.Record(Part, Minutes)),
+          answers: Schema.NullOr(
+            Schema.Array(
+              Schema.Struct({
+                at: Time,
+                says: Schema.Literals(["merge-ready", "changes"]),
+                /** The commit it says it read. Null when its text leaves a doubt. */
+                commit: Schema.NullOr(Schema.String),
+                url: Schema.String,
+              }),
+            ),
           ),
-        ),
-        tries: Schema.NullOr(
-          Schema.Array(Schema.Struct({ from: Time, to: Time, ended: Ending, minutes: Minutes })),
-        ),
-        machineWait: Schema.NullOr(Minutes),
-        build: Schema.NullOr(Schema.String),
-      }),
+          tries: Schema.NullOr(
+            Schema.Array(Schema.Struct({ from: Time, to: Time, ended: Ending, minutes: Minutes })),
+          ),
+          machineWait: Schema.NullOr(Minutes),
+          build: Schema.NullOr(Schema.String),
+        }),
+      ),
     ),
   }),
   /**
@@ -149,7 +157,11 @@ export const DeliveryAnswer = Schema.Struct({
     ),
   }),
   unknown: Schema.Array(
-    Schema.Struct({ what: Schema.String, count: Schema.Int, pullRequests: Numbers }),
+    Schema.Struct({
+      what: Schema.String,
+      count: Schema.NullOr(Schema.Int),
+      pullRequests: Schema.NullOr(Numbers),
+    }),
   ),
 });
 export type DeliveryAnswer = typeof DeliveryAnswer.Type;
@@ -161,12 +173,13 @@ export const GAPS = {
   tries: "merged pull requests whose tries in the queue are not known",
   machineWait: "merged pull requests whose machine wait is not known",
   tickets: "merged pull requests whose ticket links are not known",
-  commit: "pull requests with a review answer that does not say which commit it read",
+  commit: "merged pull requests with a review answer that does not say which commit it read",
+  openCommit: "open pull requests with a review answer that does not say which commit it read",
   waitsFor: "open pull requests where it is not known what they wait for",
   since: "open pull requests where it is not known since when they wait",
 } as const;
 
-type Row<K extends "merged" | "open"> = DeliveryAnswer[K]["pullRequests"][number];
+type Row<K extends "merged" | "open"> = NonNullable<DeliveryAnswer[K]["pullRequests"]>[number];
 
 const millis = DateTime.toEpochMillis;
 const total = (values: ReadonlyArray<number>) => values.reduce((sum, each) => sum + each, 0);
@@ -329,12 +342,18 @@ const machineWait = ({ createdAt, jobs }: Build): number | null => {
   return wait;
 };
 
+/** How a total is made: null when what it would rest on is not known. */
+interface Totals {
+  readonly resting: <A>(rest: ReadonlyArray<unknown>, value: A) => A | null;
+  readonly spreadOf: (milliseconds: ReadonlyArray<number>) => Spread;
+}
+
 /** How long after a merge its tickets may close and still count as closed by it. */
 const CLOSES_WITHIN = 120_000;
 
 const tickets = (
   merged: ReadonlyArray<Merged>,
-  resting: <A>(rows: ReadonlyArray<unknown>, value: A) => A | null,
+  { resting, spreadOf }: Totals,
 ): DeliveryAnswer["tickets"] => {
   const linked = merged.filter(({ closes }) => closes._tag === "Known");
   const links = new Set<number>();
@@ -362,7 +381,7 @@ const tickets = (
 
   return {
     links: resting(linked, links.size),
-    filedToMerged: spread(each.map(({ time }) => time)),
+    filedToMerged: spreadOf(each.map(({ time }) => time)),
     closed: resting(
       linked,
       each.map(({ ticket: { number, title, url }, by, time }) => ({
@@ -442,15 +461,22 @@ const waits = (open: Open, required: ReadonlyArray<string>): Waiting => {
   const failed = ends.filter(({ result }) => result === "failed" || result === "cancelled");
   const answers = open.answers._tag === "Known" ? open.answers.value : undefined;
   const latest = latestAnswer(answers ?? []);
-  // The last answer may be about the newest commit without saying so. Then no answer before it is sure to hold.
-  const isUnsettled = latest !== undefined && Option.isNone(latest.commit);
-  const newest = isUnsettled
-    ? undefined
-    : latestAnswer(
-        (answers ?? []).filter(({ commit }) =>
-          Option.exists(commit, (named) => open.newest.startsWith(named)),
-        ),
-      );
+  const named = latestAnswer(
+    (answers ?? []).filter(({ commit }) =>
+      Option.exists(commit, (each) => open.newest.startsWith(each)),
+    ),
+  );
+  // The last answer may be about the newest commit without saying so. Then an older one is sure to stand only when no
+  // such answer after it says another word: whichever of them read the newest commit, the word is the same.
+  const isUnsettled =
+    latest !== undefined &&
+    Option.isNone(latest.commit) &&
+    (named === undefined ||
+      (answers ?? []).some(
+        ({ at, commit, says }) =>
+          Option.isNone(commit) && millis(at) >= millis(named.at) && says !== named.says,
+      ));
+  const newest = isUnsettled ? undefined : named;
   const changes = newest?.says === "changes" ? newest : undefined;
 
   if (failed.length > 0 || changes !== undefined) {
@@ -532,9 +558,16 @@ export const answer = (snapshot: Snapshot, window: Window): DeliveryAnswer => {
   });
   const known = <A>(values: ReadonlyArray<A | null>): ReadonlyArray<A> =>
     values.filter((value) => value !== null);
+  const isHeld = millis(low) < millis(high);
+  /** What is said of merged work. When the file holds no part of the window, nothing is. */
+  const ofMerged = <A>(value: A): A | null => (isHeld ? value : null);
   /** A total over the rows that are known. When there are rows and none is known, it is unknown, never 0. */
-  const resting = <A>(rest: ReadonlyArray<unknown>, value: A): A | null =>
-    rows.length > 0 && rest.length === 0 ? null : value;
+  const resting: Totals["resting"] = (rest, value) =>
+    rows.length > 0 && rest.length === 0 ? null : ofMerged(value);
+  const spreadOf: Totals["spreadOf"] = (values) => ({
+    ...spread(values),
+    ...(isHeld ? {} : { n: null, values: null }),
+  });
 
   const parts = known(rows.map((each) => each.parts));
   const allTime = total(parts.flatMap((each) => Object.values(each)));
@@ -555,13 +588,13 @@ export const answer = (snapshot: Snapshot, window: Window): DeliveryAnswer => {
     ...waits(each, snapshot.required),
   }));
 
-  const gap = (what: string, pullRequests: ReadonlyArray<number>) => ({
+  const gap = (what: string, pullRequests: ReadonlyArray<number> | null) => ({
     what,
-    count: pullRequests.length,
+    count: pullRequests === null ? null : pullRequests.length,
     pullRequests,
   });
   const missing = (test: (row: (typeof rows)[number]) => boolean) =>
-    rows.filter(test).map(({ merged }) => merged.number);
+    ofMerged(rows.filter(test).map(({ merged }) => merged.number));
   const unsettled = ({ answers }: Pick<Merged, "answers">) =>
     answers._tag === "Known" && answers.value.some(({ commit }) => Option.isNone(commit));
   const stuck = (test: (row: Row<"open">) => boolean) =>
@@ -575,7 +608,7 @@ export const answer = (snapshot: Snapshot, window: Window): DeliveryAnswer => {
       from,
       to,
       covered: millis(low) === millis(from) && millis(high) === millis(to),
-      holds: millis(low) < millis(high) ? { from: low, to: high } : null,
+      holds: isHeld ? { from: low, to: high } : null,
     },
     read: {
       at: snapshot.at,
@@ -590,35 +623,37 @@ export const answer = (snapshot: Snapshot, window: Window): DeliveryAnswer => {
       pullRequests: open,
     },
     merged: {
-      openedToMerged: spread(rows.map(({ time }) => time)),
-      pullRequests: rows.map(({ merged, time, walked, parts: mine, wait }): Row<"merged"> => ({
-        number: merged.number,
-        title: merged.title,
-        url: merged.url,
-        openedAt: merged.openedAt,
-        mergedAt: merged.mergedAt,
-        minutes: inMinutes(time),
-        parts: mine && Record.map(mine, inMinutes),
-        answers:
-          merged.answers._tag === "Known"
-            ? merged.answers.value.map(({ at, says, commit, url }) => ({
-                at,
-                says,
-                commit: Option.getOrNull(commit),
-                url,
-              }))
-            : null,
-        tries:
-          walked &&
-          walked.tries.map((each) => ({
-            from: DateTime.makeUnsafe(each.from),
-            to: DateTime.makeUnsafe(each.to),
-            ended: each.ended,
-            minutes: inMinutes(each.to - each.from),
-          })),
-        machineWait: wait === null ? null : inMinutes(wait),
-        build: merged.build._tag === "Known" ? merged.build.value.url : null,
-      })),
+      openedToMerged: spreadOf(rows.map(({ time }) => time)),
+      pullRequests: ofMerged(
+        rows.map(({ merged, time, walked, parts: mine, wait }): Row<"merged"> => ({
+          number: merged.number,
+          title: merged.title,
+          url: merged.url,
+          openedAt: merged.openedAt,
+          mergedAt: merged.mergedAt,
+          minutes: inMinutes(time),
+          parts: mine && Record.map(mine, inMinutes),
+          answers:
+            merged.answers._tag === "Known"
+              ? merged.answers.value.map(({ at, says, commit, url }) => ({
+                  at,
+                  says,
+                  commit: Option.getOrNull(commit),
+                  url,
+                }))
+              : null,
+          tries:
+            walked &&
+            walked.tries.map((each) => ({
+              from: DateTime.makeUnsafe(each.from),
+              to: DateTime.makeUnsafe(each.to),
+              ended: each.ended,
+              minutes: inMinutes(each.to - each.from),
+            })),
+          machineWait: wait === null ? null : inMinutes(wait),
+          build: merged.build._tag === "Known" ? merged.build.value.url : null,
+        })),
+      ),
     },
     parts: PARTS.map((part) => {
       const times = parts.map((each) => each[part]);
@@ -638,10 +673,12 @@ export const answer = (snapshot: Snapshot, window: Window): DeliveryAnswer => {
           .filter(({ count }) => count > 0)
           .map(({ word, ...rest }) => ({ reason: word, ...rest })),
       ),
-      queueTime: spread(queued.map(({ tries }) => total(tries.map((each) => each.to - each.from)))),
-      machineWait: spread(known(rows.map(({ wait }) => wait))),
+      queueTime: spreadOf(
+        queued.map(({ tries }) => total(tries.map((each) => each.to - each.from))),
+      ),
+      machineWait: spreadOf(known(rows.map(({ wait }) => wait))),
     },
-    tickets: tickets(inWindow, resting),
+    tickets: tickets(inWindow, { resting, spreadOf }),
     unknown: [
       gap(
         GAPS.noTicket,
@@ -663,10 +700,14 @@ export const answer = (snapshot: Snapshot, window: Window): DeliveryAnswer => {
         GAPS.tickets,
         missing(({ merged: { closes } }) => closes._tag === "Unknown"),
       ),
-      gap(GAPS.commit, [
-        ...missing(({ merged }) => unsettled(merged)),
-        ...snapshot.open.filter(unsettled).map(({ number }) => number),
-      ]),
+      gap(
+        GAPS.commit,
+        missing(({ merged }) => unsettled(merged)),
+      ),
+      gap(
+        GAPS.openCommit,
+        snapshot.open.filter(unsettled).map(({ number }) => number),
+      ),
       gap(
         GAPS.waitsFor,
         stuck(({ waitsFor }) => waitsFor === "unknown"),

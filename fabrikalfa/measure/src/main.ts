@@ -144,6 +144,18 @@ const deliver = Effect.fnUntraced(function* (
   }
 
   const found = answer(now, window);
+  const lastTry = now.tries.at(-1);
+  // A later read stopped before it reached the present, so the answer is still that of the one before.
+  if (
+    lastTry !== undefined &&
+    DateTime.isGreaterThan(lastTry.at, now.at) &&
+    (lastTry.failed !== null || Option.isSome(now.ahead))
+  ) {
+    const minutes = Duration.toMinutes(DateTime.distance(now.at, yield* DateTime.now));
+    yield* Console.error(
+      `This answer is from ${DateTime.formatIso(now.at)}, so it is ${Duration.format(Duration.minutes(Math.floor(minutes)))} old. What happened since then is missing.`,
+    );
+  }
   if (!found.window.covered) {
     const { from, to } = found.window;
     const clock = yield* DateTime.now;
