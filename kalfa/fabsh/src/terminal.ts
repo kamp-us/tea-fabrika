@@ -9,7 +9,7 @@ import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { answerLine, parse, read } from "./internal/read.ts";
 import { after, counts, type Reminder, type Reminders } from "./internal/Reminders.ts";
-import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
+import { safe, format, Row, type Spoken, stepLine } from "./internal/Rows.ts";
 import { fit, screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
@@ -24,7 +24,12 @@ export type Submit = (
   id: Program.DeliveryId,
   question?: string,
 ) => Effect.Effect<Reply & { readonly occurrence?: string }>;
-type Offer = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
+type Question = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
+/** A line that answers a waiting question. With `tail` it is one row by itself: the line, then who may answer and for how long it waits. */
+type Offer = Question & { readonly tail?: string };
+/** The same question, however long it has waited by now. */
+const same = (a: Offer | undefined, b: Offer | undefined) =>
+  !!a && !!b && a.id === b.id && a.line === b.line && Equal.equals(a.details, b.details);
 type Membership = { readonly joined: boolean; readonly revision: number };
 /** A checked page. Acknowledge only after the writer has applied the rows. */
 export interface RoomFrame<E, R> {
@@ -185,11 +190,18 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       edit = (yield* change({ _tag: "clear" })).edit;
     }
   });
+  const above = (offer: Offer) => (offer.tail === undefined ? offer.details.map(safe) : []);
+  const choiceRow = (offer: Offer, marked: boolean) => {
+    if (offer.tail === undefined) return (marked ? "? Tab  " : "?      ") + safe(offer.line);
+    const line = (marked ? "? <tab> " : "?       ") + safe(offer.line);
+    // A narrow pane loses the end of the row, never the line that answers.
+    return fit(graphemes(line + "   " + safe(offer.tail)), edit.columns - 1);
+  };
   const fits = (offer: Offer, rows: number) =>
     canPrompt &&
     !("offset" in edit.focus) &&
-    rows >= offer.details.length + 2 &&
-    ["? Tab  " + offer.line, ...offer.details].every(
+    rows >= above(offer).length + 2 &&
+    [(offer.tail === undefined ? "? Tab  " : "? <tab> ") + offer.line, ...above(offer)].every(
       (line) => CliOutput.displayWidth(safe(line)) < edit.columns,
     );
   const held = (menu: string) => {
@@ -201,11 +213,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     if (!fits(offer, rows)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
     painted = offer;
     const list = [...offers.values()];
-    const count = Math.min(3, rows - offer.details.length - 1);
+    const count = Math.min(3, rows - above(offer).length - 1);
     const first = Math.max(0, list.indexOf(offer) - count + 1);
-    const choices = list
-      .slice(first, first + count)
-      .map((q) => (q.id === offer.id ? "? Tab  " : "?      ") + safe(q.line));
+    const choices = list.slice(first, first + count).map((q) => choiceRow(q, q.id === offer.id));
     const extra = list.length - first - count;
     if (extra > 0) {
       const last = choices.length - 1;
@@ -213,7 +223,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       if (CliOutput.displayWidth(text) < edit.columns) choices[last] = text;
     }
     return [
-      ...offer.details.map(safe),
+      ...above(offer),
       ...choices.filter((line) => CliOutput.displayWidth(line) < edit.columns),
     ];
   };
@@ -315,13 +325,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const show = (row: Row, approved = false) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
       return false;
-    if (Row.guards.mention(row)) {
+    if (Row.guards.mention(row) || Row.guards.request(row)) {
       const previous = mentions.get(row.id);
       if (previous === row.text) return false;
       // A new state or narrower view supersedes the old text in look-back.
       if (previous !== undefined) output.remove(row.id);
       mentions.set(row.id, row.text);
-      output.append({ id: row.id, text: row.text, post: true }, render(row));
+      const own = Row.guards.request(row) ? { local: true } : { post: true };
+      output.append({ id: row.id, text: row.text, ...own }, render(row));
       return true;
     }
     if (Row.guards.removed(row)) {
@@ -356,7 +367,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       receipts.delete(row.id);
       if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
       if (Row.guards.line(row)) history.set(row.id, row);
-      const text = Row.guards.talk(row) ? "#" + row.text : row.text;
+      const text = Row.guards.talk(row)
+        ? "#" + row.text
+        : Row.guards.step(row)
+          ? stepLine(row).join("")
+          : row.text;
       output.append(
         {
           id: row.id,
@@ -743,7 +758,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               remember();
               return undefined;
             },
-            pending: () => {
+            canceled: (said) => {
+              remember();
+              // A repeated cancel is answered again.
+              mentions.delete(said.id);
+              show({ ...said, _tag: "request", project, room, at, reader });
+              return undefined;
+            },
+            pending: ({ request }) => {
+              if (request) {
+                remember();
+                show({ ...request, _tag: "request", project, room, at, reader });
+                return undefined;
+              }
               if (!seen.has(occurrence)) pending.add(occurrence);
               return undefined;
             },
@@ -971,7 +998,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             event._tag === "enter" && !("offset" in edit.focus)
               ? read(edit.text, "prompt").nodes[0]
               : undefined;
-          const confirming = node?._tag === "control" && node.yes;
+          // A question in one row is a restart, which its line answers here. A script's question is shown here and answered by `exec`.
+          const waited = node?._tag === "input" && answer()?.tail !== undefined;
+          const confirming = (node?._tag === "control" && node.yes) || waited;
           if (confirming && checked) {
             // A synchronous authorization at Enter supersedes any observation
             // that began before this answer.
@@ -1010,7 +1039,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             selected.line === answerLine(read(edit.text, "prompt"))
           ) {
             input = { _tag: "clear" };
-          } else if (event._tag === "enter" && offered && !Equal.equals(painted, offered)) {
+          } else if (event._tag === "enter" && offered && !same(painted, offered)) {
             selected = bind(offered);
             before = undefined;
             openedAt = undefined;

@@ -4,12 +4,11 @@ import { Base64Url } from "effect/encoding";
 
 import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
-import { Guard } from "./guard.ts";
+import { deny, Guard, refuseTool, unlessRefused } from "./guard.ts";
+import { hostSave, hostWork, ownWork } from "./hostWork.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
-import { SelfKey } from "./self.ts";
+import { SelfKey, UseKey } from "./self.ts";
 import type { Link } from "./timers.ts";
-
-class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
 
 /** Whether the process may still ask for whoever sent its message. A paused job waits here. */
 export const mayRetry = Effect.gen(function* () {
@@ -18,11 +17,11 @@ export const mayRetry = Effect.gen(function* () {
   const self = yield* Effect.serviceOption(SelfKey);
   const metadata = Option.getOrUndefined(self)?.source;
   return !!metadata && (yield* guard.retry(metadata));
-});
+}).pipe(hostWork);
 
 /** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
 export const beforeRetry = Effect.gen(function* () {
-  if (!(yield* mayRetry)) return yield* Effect.die(new HandoffDenied({}));
+  if (!(yield* mayRetry)) return yield* deny;
 });
 
 /** A tool's key: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, a Ledger entry id as it is. `Tool.Key` is this schema. */
@@ -75,7 +74,7 @@ export class Uses {
     this.delivery = delivery;
     this.saved = saved;
     this.definitions = definitions;
-    this.keep = keep;
+    this.keep = (answered, part) => hostSave(keep(answered, part));
   }
 
   /** The next use's number, taken when the use starts, so it never depends on when the use answers. */
@@ -170,6 +169,7 @@ const runUse = (
   { n, part }: { n: number; part: number },
 ): Effect.Effect<unknown, unknown, unknown> =>
   Effect.gen(function* () {
+    yield* unlessRefused;
     const saved = uses.saved.find((answered) => answered.use === n);
 
     if (saved !== undefined) {
@@ -208,6 +208,7 @@ const runUse = (
     // The parameters go to their JSON form first, so one the schema cannot save is a defect before any outside work.
     const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
       Effect.orDie,
+      ownWork,
     );
     const guard = yield* Guard;
     if (
@@ -217,8 +218,13 @@ const runUse = (
         (yield* SelfKey).source,
       ))
     )
-      return yield* new HandoffDenied({});
-    const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
+      return yield* refuseTool;
+    const exit = yield* Effect.suspend(() => tool.execute(params, key)).pipe(
+      Effect.provideService(UseKey, key),
+      Effect.exit,
+    );
+    // A tool can catch the interrupt of a refusal and answer all the same.
+    yield* unlessRefused;
     const answer = yield* answerOf(tool, exit);
 
     if (Option.isSome(answer)) {
@@ -237,6 +243,7 @@ const runUse = (
 
     return yield* exit;
   }).pipe(
+    hostWork,
     Effect.withSpan(tool.name, {
       attributes: {
         "kalfa.program.name": uses.program,
@@ -267,6 +274,7 @@ export const use = (tool: Declared, params: unknown): Effect.Effect<unknown, unk
 export const handOff = (tool: Definition, params: unknown) =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.gen(function* () {
+      yield* unlessRefused;
       const uses = usesIn(context);
       if (uses === undefined)
         return yield* Effect.die(new Error("tool " + tool.name + " was used outside a step"));
@@ -276,6 +284,7 @@ export const handOff = (tool: Definition, params: unknown) =>
       const saved = uses.saved.find((one) => one.use === n && one._tag !== "returned");
       const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
         Effect.orDie,
+        ownWork,
       );
       if (
         saved !== undefined &&
@@ -300,8 +309,9 @@ export const handOff = (tool: Definition, params: unknown) =>
       };
       if (uses.saved.some((one) => one.use === n && one._tag === "returned")) return;
       yield* uses.keep(request, part);
-      if (guard && !(yield* guard.handoff(request, source))) return yield* new HandoffDenied({});
+      if (guard && !(yield* guard.handoff(request, source))) return yield* refuseTool;
       const failure = yield* Effect.flatten(prepare(uses.program, tool, request));
+      yield* unlessRefused;
       yield* uses.keep(
         {
           _tag: "returned",
@@ -311,5 +321,5 @@ export const handOff = (tool: Definition, params: unknown) =>
         },
         part + 1,
       );
-    }),
+    }).pipe(hostWork),
   );

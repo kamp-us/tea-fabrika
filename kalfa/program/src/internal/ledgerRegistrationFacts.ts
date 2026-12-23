@@ -27,6 +27,8 @@ export const factsIn = (
   let claimed = 0;
   let exhausted = false;
   let resumedAfterEnd = false;
+  // Where the last life began that a saved approval gave this job.
+  let approved: number | undefined;
   const retries: { position: number; decision?: facts.LocalDecision }[] = [];
   for (const entry of entries) {
     const fact = Option.getOrUndefined(facts.decode(entry.body));
@@ -37,7 +39,7 @@ export const factsIn = (
       ("request" in fact && answers.has(fact.request))
     )
       return Result.fail(`the facts stream ${stream} holds an invalid entry at ${entry.revision}`);
-    const { holder } = life;
+    const { holder, approval } = life;
     life = facts.advance(life, fact);
     switch (fact._tag) {
       case "selected":
@@ -50,6 +52,7 @@ export const factsIn = (
         first = undefined;
         retries.length = 0;
         resumedAfterEnd = false;
+        approved = undefined;
         claimed = entry.position;
         exhausted = false;
         break;
@@ -96,7 +99,8 @@ export const factsIn = (
         }
         break;
       case "started":
-        resumedAfterEnd ||= exhausted;
+        resumedAfterEnd ||= exhausted && !approval;
+        if (approval) approved = entry.position;
         first ??= entry.position;
         exhausted = false;
         if (holder !== undefined && !answers.has(holder.request))
@@ -127,6 +131,7 @@ export const factsIn = (
     claimed,
     exhausted,
     resumedAfterEnd,
+    approved,
     retries,
   });
 };

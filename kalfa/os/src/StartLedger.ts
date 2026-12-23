@@ -1,9 +1,11 @@
+import { read } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
+import { Answers, latestActivation, startup } from "./Defaults.ts";
 import { Launch } from "./ScriptRunner.ts";
 import {
   ChangeResult,
@@ -17,9 +19,12 @@ import {
 import { File, Line } from "./StartFile.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
-import { startup } from "./Writers.ts";
 
-type Host = StartupHost["Service"];
+export { Answers, latestActivation };
+/** Where a project's start history is, which is all its book needs. */
+type Host = Pick<StartupHost["Service"], "root"> & {
+  readonly computer: Pick<StartupHost["Service"]["computer"], "project" | "place">;
+};
 type Name = typeof Process.Name.Type;
 export const Report = Schema.Struct({
   ...Line.fields,
@@ -41,7 +46,8 @@ export type Report = typeof Report.Type;
 const Use = Schema.Struct({ request: EntryId, names: Schema.Array(Process.Name) });
 const Record = Schema.TaggedUnion({
   changed: { answer: ChangeResult },
-  activated: { file: File },
+  /** A start file the project accepted, and what its programs answer with it. */
+  activated: { file: File, answers: Schema.optionalKey(Answers) },
   requested: { choice: Choice },
   confirmed: { start: Start },
   refused: { request: EntryId },
@@ -152,6 +158,14 @@ export function evidence(tx: Transaction, host: Host, c: Choice, position: numbe
   return { start: { ...c, id, pid: answer.pid, at: ready.arrivedAt }, position: ready.position };
 }
 
+/** Whether a person stopped or killed this exact start before it was ready. */
+export function endedByPerson(tx: Transaction, host: Host, c: Choice) {
+  const { starts, facts } = registration(tx, c.name);
+  const request = call(host, c);
+  const start = starts.find((s) => s.start.request === request)?.start;
+  return !!start && facts.some((row) => row.id === "stopping:" + start.id);
+}
+
 const runnerBuild = Schema.decodeUnknownSync(
   Schema.Struct({ registration: Schema.Literal("/bin/runner"), version: ProgramVersion }),
   strict,
@@ -160,6 +174,7 @@ export function book(tx: Transaction, host: Host) {
   const { project, place } = host.computer;
   const changes = new Map<EntryId, ChangeResult>();
   const files = new Map<EntryId, File>();
+  const accepted = new Map<EntryId, Answers | undefined>();
   const pending = new Map<Name, { choice: Choice; position: number }>();
   const actual = new Map<Name, Start>();
   const starts = new Map<EntryId, Start>();
@@ -241,8 +256,9 @@ export function book(tx: Transaction, host: Host) {
         actual.set(name, current);
         starts.set(prior.request, current);
       },
-      activated: ({ file }) => {
+      activated: ({ file, answers }) => {
         if (files.has(file.request)) throw history();
+        accepted.set(file.request, answers);
         files.set(file.request, file);
         active = file;
       },
@@ -333,6 +349,8 @@ export function book(tx: Transaction, host: Host) {
     changes,
     active,
     files,
+    /** The answers accepted with each file, by its request. */
+    accepted,
     actual,
     /** Every start by its request, with the last version it ran. */
     starts,
@@ -357,4 +375,30 @@ export function book(tx: Transaction, host: Host) {
       return reports;
     },
   };
+}
+
+/**
+ * Whether a script may count on the project for this name, from the start history alone: the start file read last has a
+ * `summon` line for it, and no other process holds the name. A process that is down still counts, since a run waits for it.
+ */
+export function summoned(
+  tx: Transaction,
+  host: Host,
+  name: Name,
+): "ready" | "no-line" | "name-taken" {
+  const { active, actual, pending } = book(tx, host);
+  const handle = { path: "/etc/start.fab", revision: active?.deploy ?? "" };
+  const line = active?.source.split(/\r?\n/u).some((text) => {
+    const { nodes, faults } = read(text, "exec", handle);
+    const node = nodes[0];
+    return !faults.length && node?._tag === "summon" && node.start.alias?.text === name;
+  });
+  if (!line) return "no-line";
+  const { holder } = registration(tx, name);
+  if (!holder || holder.id === actual.get(name)?.id) return "ready";
+  // A line's process holds its name from its claim on, before its start is confirmed.
+  const claim = pending.get(name);
+  const proof = claim && evidence(tx, host, claim.choice, claim.position);
+  if (!proof || proof === "refused") return "name-taken";
+  return proof === "starting" || proof.start.id === holder.id ? "ready" : "name-taken";
 }

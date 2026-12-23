@@ -7,6 +7,27 @@ import * as Repository from "../Repository.ts";
 import type * as Settings from "../Settings.ts";
 import { fit, joined, PAST_THE_CUT, readText } from "./bytes.ts";
 
+// The empty tree, which every merge reads its attributes from: no tree's `.gitattributes` and no `attr.tree` steers a merge. git
+// before 2.43 ignores the variable and reads no tree's attributes in a bare repository.
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/**
+ * Beside PATH, the only variables a command sees: no user or system config, no prompt, no lock taken to refresh, one language, and no attributes from any tree.
+ *
+ * @internal
+ */
+export const PINNED = {
+  GIT_ATTR_SOURCE: EMPTY_TREE,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_ATTR_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_NO_REPLACE_OBJECTS: "1",
+  LC_ALL: "C",
+};
+
 // What git's merge reads from a repository's own config, written out at git's defaults, so no config steers a merge. The rename limit
 // is git's default 7000 (merge-ort reads a value of 0 or less as 7000): `merge.renameLimit` beats `diff.renameLimit`.
 const MERGE_PINS = [

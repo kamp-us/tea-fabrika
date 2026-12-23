@@ -1,10 +1,11 @@
 /** What a project saves about paid turns, and what those rows come to. */
-import { HumanId, ProjectId, Sender } from "@kalfa/identity";
+import { HumanId, KeyId, ProjectId, Sender } from "@kalfa/identity";
 import { child, type Entry, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Equal, Result, Schema } from "effect";
+import { type Array, Equal, Result, Schema } from "effect";
 
 import { Outside } from "./Job.ts";
+import { access } from "./Read.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 type Reads = Pick<Transaction, "read" | "head" | "get">;
@@ -12,6 +13,8 @@ export const turns = "os/turns";
 export const budgets = "os/budgets";
 /** Every budget is in this currency. A cost in another one cannot be compared with it. */
 const currency = "USD";
+/** After this many turns with no cost in dollars the next one waits until the job's person looks. */
+const unpricedLimit = 10;
 
 const Uuid = Schema.String.check(Schema.isUUID(4));
 const TurnId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u));
@@ -116,7 +119,8 @@ export const Evidence = Schema.Struct({
 });
 export type Evidence = typeof Evidence.Type;
 const Decided = Schema.TaggedUnion({
-  yes: { ...Ask.fields, evidence: Evidence, at: Schema.Finite },
+  /** `computer` is the key that asked. The first yes ties the turn to it. */
+  yes: { ...Ask.fields, computer: KeyId, evidence: Evidence, at: Schema.Finite },
   no: { ...Ask.fields, why: Why, evidence: Evidence, at: Schema.Finite },
 });
 const Told = Schema.TaggedStruct("told", { report: Report, at: Schema.Finite });
@@ -150,11 +154,14 @@ export interface Turn {
   revision: Revision;
   /** The turn id comes from inside the agent's program, so the first row that names it ties it. */
   turn?: string;
-  yes: boolean;
+  /** The computer that heard the first yes. The turn is that one's alone, and there is none before a yes. */
+  computer?: KeyId;
   no?: typeof Why.Type;
   end?: Exclude<Report["_tag"], "cost" | "unknown">;
   unknown: boolean;
   costs: number;
+  /** Where its first cost report stands, with or without an amount. */
+  told?: number;
   /** The most that was reported in the budget's currency. It never goes down or away. */
   known?: { readonly amount: number; readonly position: number };
   /** The most that was reported in each other currency, and where the first of them stands. */
@@ -169,13 +176,14 @@ export interface Turn {
 }
 /** Settled once nothing more is owed. A turn that never started has no cost to wait for. */
 const settled = ({ end, costs }: Turn) => end === "refused" || (!!end && costs > 0);
-export const open = (turn: Turn) => turn.yes && !settled(turn);
+export const open = (turn: Turn) => turn.computer !== undefined && !settled(turn);
 
 const take = (turn: Turn, report: Report, position: number) => {
   if (report._tag === "unknown") turn.unknown = true;
   else if (report._tag !== "cost") turn.end = report._tag;
   else {
     turn.costs++;
+    turn.told ??= position;
     const { cost, seen } = report;
     const said = seen?.otherCurrency;
     // Each later report says it again. Only a new amount asks a person to look again.
@@ -211,7 +219,6 @@ export const book = (tx: Pick<Transaction, "read" | "head">) =>
         all.set(body.reference, {
           asked: body,
           revision: row.revision,
-          yes: false,
           unknown: false,
           costs: 0,
         });
@@ -226,7 +233,7 @@ export const book = (tx: Pick<Transaction, "read" | "head">) =>
       if (body._tag === "told") take(turn, body.report, row.position);
       else {
         attempts.set(body.attempt, body);
-        if (body._tag === "yes") turn.yes = true;
+        if (body._tag === "yes") turn.computer ??= body.computer;
         else turn.no ??= body.why;
       }
     }
@@ -248,35 +255,66 @@ export const budgetOf = (tx: Pick<Transaction, "read" | "head">, key: EntryId) =
 // Whole millionths of a dollar. Sums of fractions drift, and a drift may not start a turn.
 export const micros = (amount: number) =>
   Math.min(Number.MAX_VALUE, Math.round(amount * 1_000_000) / 1_000_000);
-/** What one budget paid so far, as reported. A missing cost is counted, never taken as zero. */
-export function spend(turnsOf: Iterable<Turn>, key: EntryId) {
+/** What one budget paid so far, as reported. A missing cost is counted, never taken as zero.
+ * `looked` is where the budget's newest row stands: its person was shown everything before it. */
+export function spend(turnsOf: Iterable<Turn>, key: EntryId, looked = 0) {
   let known = 0;
   let missing = 0;
+  const unpriced = { at: 0, count: 0, waits: false };
   let mixed = 0;
   const others: (typeof Cost.Type)[] = [];
   for (const turn of turnsOf) {
     if (turn.asked.budget.key !== key) continue;
     if (turn.known) known = Math.min(Number.MAX_VALUE, known + turn.known.amount);
-    else if (turn.end !== "refused" && turn.costs > 0) missing++;
+    else if (turn.end !== "refused" && turn.told !== undefined) {
+      missing++;
+      unpriced.at = Math.max(unpriced.at, turn.told);
+      if (turn.told > looked) unpriced.count++;
+    }
     for (const [currency, amount] of turn.other?.most ?? []) others.push({ amount, currency });
     // Two currencies for one turn cannot be compared, so a person has to look.
     if (turn.foreign) mixed = Math.max(mixed, turn.foreign.position);
     if (turn.known && turn.other) mixed = Math.max(mixed, turn.known.position, turn.other.position);
   }
-  return { known: micros(known), missing, others, mixed };
+  unpriced.waits = unpriced.count >= unpricedLimit;
+  return { known: micros(known), missing, others, mixed, unpriced };
 }
 
-/** What one job's budget stands at, for whoever shows it or raises it. Its reader checks the job's room first. */
-export function facts(job: typeof Process.Id.Type, tx: Pick<Transaction, "read" | "head">) {
+/** The rooms these people may enter now, or nothing when one of them is no member. A ledger nobody can read is a failure. */
+export const gateOf = (
+  tx: Pick<Transaction, "read" | "head">,
+  project: ProjectId,
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+) =>
+  Result.match(access(tx, project, senders), {
+    onSuccess: ({ gate }) => Result.succeed(gate),
+    onFailure: (error) =>
+      error.reason === "unavailable" ? Result.fail(error) : Result.succeed(undefined),
+  });
+
+/** What one job's budget stands at, for whoever shows it or raises it. Each of these people must be able to read every room
+ * it is spent in. If not, they hear nothing, as for a job that asked for no turn or does not exist. */
+export function facts(
+  reader: { readonly project: ProjectId; readonly senders: Array.NonEmptyReadonlyArray<Sender> },
+  job: typeof Process.Id.Type,
+  tx: Pick<Transaction, "read" | "head">,
+) {
   return Result.gen(function* () {
+    const gate = yield* gateOf(tx, reader.project, reader.senders);
     const { all } = yield* book(tx);
     const key = EntryId.make(job);
-    const saved = yield* budgetOf(tx, key);
     const own = [...all.values()].filter(({ asked }) => asked.budget.key === key);
-    const { mixed, ...spent } = spend(own, key);
+    const [first] = own;
+    const canRead = own.every(
+      ({ asked }) => gate && Result.isSuccess(gate.check(asked.room, "read")),
+    );
+    if (!first || !canRead) return undefined;
+    const saved = yield* budgetOf(tx, key);
+    const looked = saved?.row.position ?? 0;
+    const { mixed, unpriced, ...spent } = spend(own, key, looked);
     return {
-      /** Who alone may raise it. Null for a job of the start file, or one that asked for no turn. */
-      person: own[0]?.asked.budget.person ?? null,
+      /** Who alone may raise it. Null for a job of the start file. */
+      person: first.asked.budget.person,
       /** The row a raise starts from. There is none before the first paid start. */
       budget: saved ? { row: saved.row.id, amount: saved.amount } : null,
       ...spent,
@@ -285,9 +323,12 @@ export function facts(job: typeof Process.Id.Type, tx: Pick<Transaction, "read" 
         /** Where the newest of it stands. A raise sends it back, so it never covers what its person was not shown. */
         at: mixed,
         /** Nobody looked at it yet, so no paid turn starts. */
-        waits: mixed > (saved?.row.position ?? 0),
+        waits: mixed > looked,
         totals: own.flatMap(({ foreign }) => (foreign ? [foreign.total] : [])),
       },
+      /** The turns behind `missing`: where the newest stands, how many nobody looked at yet, and whether those hold the
+       * next turn. A raise sends back `missing` and `at`, which together name exactly the turns its person was shown. */
+      unpriced,
       open: own.filter(open).map(({ asked, unknown, end }) => ({
         reference: asked.reference,
         payer: asked.payer,

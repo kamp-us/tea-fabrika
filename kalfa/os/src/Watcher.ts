@@ -52,12 +52,14 @@ export function watcher(ledger: Ledger["Service"]) {
       // The heads come first, so a row saved during the look brings another one.
       const heads = yield* ledger.transaction((tx) => {
         const { holder, life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
+        // One whose restarts ran out can get another life. Until then it takes no message, and its news waits.
+        if (holder?.id === to.id && ProcessLedger.isHeld(life)) return "held";
         if (holder?.id !== to.id || life.closing || life.stopping || life.fate._tag === "gone")
           return;
         return JSON.stringify(names.map((name) => [name, tx.head(name).revision]));
       });
       if (heads === undefined) return "gone";
-      if (heads === seen) return "nothing";
+      if (heads === "held" || heads === seen) return "nothing";
       const found = yield* look;
       seen = found === "nothing" ? heads : undefined;
       yield* say(typeof found === "object" && "blocked" in found ? found.blocked : undefined);

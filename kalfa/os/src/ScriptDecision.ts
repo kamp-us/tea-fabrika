@@ -4,6 +4,8 @@ import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, type Option, Result, Schema } from "effect";
 
+import { Pinned } from "./Defaults.ts";
+
 /**
  * Where a message to a step came from, saved beside it by the runner that sent it: a script's own line, by the event it heard,
  * or a line that somebody typed. A message from before this mark was saved counts as typed.
@@ -22,6 +24,8 @@ export const ScriptAction = Schema.Struct({
   origin: Schema.optionalKey(Origin),
   /** The step that this message goes to after it waited behind a question, or as an answer to one, by its name in the script. */
   held: Schema.optionalKey(Schema.String),
+  /** The place of the event behind a room's send. Everyone behind the send must have kept use from there on when it goes out. */
+  since: Schema.optionalKey(Schema.Natural),
 });
 type Action = typeof ScriptAction.Type;
 
@@ -29,6 +33,14 @@ export type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
 export type Occurrence = View["events"][number];
 type Route = Inspected["routes"][number];
+type Name = { readonly text: string };
+interface Named {
+  readonly start: { readonly alias?: Name; readonly program: Name };
+}
+/** What a choice reads of a checked script. A room's connections are checked as one too. */
+interface Wiring extends Pick<Inspected, "questions" | "routes"> {
+  readonly slots: readonly (Pick<Inspected["slots"][number], "declaration"> & Named)[];
+}
 type Id = typeof Process.Id.Type;
 const strict = { onExcessProperty: "error" } as const;
 
@@ -78,10 +90,15 @@ export type Question = typeof Question.Type;
 export const Saved = Schema.Struct({
   /** What lines sent to an input while a question waited there, in order. The answer goes first. */
   held: Schema.optionalKey(Schema.Array(ScriptAction)),
+  /** The arguments its start left out, each with the default the job took. A job never asks for them again. */
+  defaults: Schema.optionalKey(Schema.Array(Pinned)),
   questions: Schema.optionalKey(Schema.Array(Question)),
   children: Schema.Array(ProcessLedger.Addressed.fields.to),
   activation: Program.Metadata,
-  progress: Schema.Array(progress),
+  /** The last event taken from each source. A room keeps one for each connection, by its number in `line`. */
+  progress: Schema.Array(
+    Schema.Struct({ ...progress.fields, line: Schema.optionalKey(Schema.Natural) }),
+  ),
   actions: Schema.Array(ScriptAction),
   answer: Schema.optionalKey(ProcessLedger.Event),
   timer: Schema.optionalKey(Process.Ref),
@@ -128,12 +145,12 @@ export const heldAt = ({ held = [], children }: Saved, { slot, input }: Place) =
       to.id === children[slot]?.id &&
       Schema.is(Schema.Struct({ _tag: Schema.Literal(input) }))(message),
   );
-export const stepAlias = ({ slots }: Pick<Inspected, "slots">, slot: number) => {
+export const stepAlias = ({ slots }: { readonly slots: readonly Named[] }, slot: number) => {
   const { alias, program } = slots[slot]!.start;
   return (alias ?? program).text;
 };
 type Event = typeof ProcessLedger.Event.Type;
-export const heardAs = (contract: Inspected, slot: number, event: Event) => {
+export const heardAs = (contract: Parameters<typeof stepAlias>[0], slot: number, event: Event) => {
   const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
   return stepAlias(contract, slot) + " " + name;
 };
@@ -167,7 +184,7 @@ function shape(occurrence: Occurrence, route: Route) {
 function decide(
   owner: Id,
   state: Saved,
-  contract: Inspected,
+  contract: Pick<Wiring, "slots">,
   step: Program.DeliveryId,
   cause: typeof trigger.Type,
 ) {
@@ -278,7 +295,7 @@ export const forward = Effect.fnUntraced(function* (
 });
 
 export function select(
-  contract: Inspected,
+  contract: Pick<Wiring, "routes">,
   state: Saved,
   slot: number,
   name: string,
@@ -316,17 +333,20 @@ export function select(
   return { selected, counts: [...counts].map(([line, remaining]) => ({ line, remaining })) };
 }
 
-export const choose = Effect.fnUntraced(function* (
+/** Choose what one event starts, and save nothing. `next` is the state after it, with the final answer it may give. */
+export const pick = Effect.fnUntraced(function* (
   owner: Id,
   state: Saved,
-  contract: Inspected,
+  contract: Wiring & Partial<Pick<Inspected, "declaration" | "events">>,
   current: Occurrence,
   slot: number,
+  metadataFor: (route: Route) => Program.Metadata,
+  /** Which of the sends of one event this is. A room can take an event more than once, for other lines each time. */
+  part: (route: Route, i: number) => number = (_, i) => i,
 ) {
   const { source, event, turn, position, revision, index } = current;
   const point = { source, revision, index, position };
   const progress = [...state.progress.filter((p) => p.source !== source), point];
-  const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
   const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
   const cause: typeof trigger.cases.event.Type = {
     _tag: "event",
@@ -336,10 +356,6 @@ export const choose = Effect.fnUntraced(function* (
   };
   const choice = decide(owner, state, contract, (yield* Program.Step).id, cause);
   const { selected, counts } = select(contract, state, slot, name, choice.branches);
-  if (!selected.length && ProcessLedger.Event.guards.ended(event)) {
-    yield* save({ ...choice.finish(event), progress, counts }, "idle");
-    return yield* ProcessLedger.propagate(event.reason);
-  }
   let answer: typeof ProcessLedger.Event.cases.ending.Type | undefined;
   // A step that ended takes no answer. What waited for it goes on to today's saved refusal, which its sender reads.
   if (name === "ended") choice.close((q) => q.slot === slot);
@@ -374,12 +390,12 @@ export const choose = Effect.fnUntraced(function* (
       )(fields).pipe(Effect.orDie);
       choice.send(route.send, {
         to: state.children[target]!,
-        local: local("edge-" + source + "-" + index + "-" + i, turn),
+        local: local("edge-" + source + "-" + index + "-" + part(route, i), turn),
         message: { _tag: input, data },
-        metadata,
+        metadata: metadataFor(route),
         origin: { by: "line", words: heardAs(contract, slot, event) },
       });
-    } else if ("event" in route.target) {
+    } else if ("event" in route.target && contract.declaration && contract.events) {
       const emitted = route.target.event.text;
       if (Object.hasOwn(contract.declaration.outputs, emitted)) {
         const data = yield* Schema.encodeUnknownEffect(
@@ -387,10 +403,34 @@ export const choose = Effect.fnUntraced(function* (
           strict,
         )(fields).pipe(Effect.orDie);
         answer = { _tag: "ending", name: emitted, data };
-      } else yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadata);
+      } else
+        yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadataFor(route));
     }
   }
-  yield* save({ ...choice.finish(answer), progress, counts }, "again");
+  const next = (answer?: typeof ProcessLedger.Event.Type): Saved => ({
+    ...choice.finish(answer),
+    progress,
+    counts,
+  });
+  return { next, answer, matched: selected.length > 0 };
+});
+
+export const choose = Effect.fnUntraced(function* (
+  owner: Id,
+  state: Saved,
+  contract: Inspected,
+  current: Occurrence,
+  slot: number,
+) {
+  const { event } = current;
+  const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
+  const choice = yield* pick(owner, state, contract, current, slot, () => metadata);
+  if (!choice.matched && ProcessLedger.Event.guards.ended(event)) {
+    yield* save(choice.next(event), "idle");
+    return yield* ProcessLedger.propagate(event.reason);
+  }
+  const { answer } = choice;
+  yield* save(choice.next(answer), "again");
   if (answer) {
     const data = yield* Schema.decodeUnknownEffect(
       Schema.toCodecJson(contract.events[answer.name]!),

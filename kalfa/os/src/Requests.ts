@@ -36,6 +36,8 @@ import { refuses } from "./SendResult.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
+/** What `ps` says of a held service where no page can approve a restart. The old name stays stopped for good. */
+export const noWayBack = "stop, then start it under a new name";
 export const Query = Schema.Struct({ read: Read, job: Schema.optionalKey(Schema.NonEmptyString) });
 export type Query = typeof Query.Type;
 const { send, to } = ProcessLedger.Addressed.fields;
@@ -87,6 +89,12 @@ export const Snapshot = Schema.Struct({
   team: Schema.Array(Item),
   jobs: Schema.Array(Job),
   available: Schema.Boolean,
+  /** Launches that never left the asker's own computer. Only that computer adds them. */
+  unsent: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ id: Schema.String, source: Schema.String, detail: Schema.String }),
+    ),
+  ),
 });
 export type Snapshot = typeof Snapshot.Type;
 type Computer = Parameters<typeof authenticate>[2];
@@ -402,19 +410,23 @@ function details(
   const first = picture.steps[0]!;
   const { life, released } = Result.getOrThrow(ProcessLedger.registration(frozen(facts), name, id));
   const live = life.started?.id === id && !released;
+  // Out of restarts: it keeps its work and takes no input until it is given another life.
+  const held = live && life.final === false && life.fate._tag === "gone";
   const last = facts.findLast((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
   const pid = last && Schema.decodeUnknownSync(ProcessLedger.Started)(last.body).pid;
   const restart = live ? (life.decision ?? life.local) : undefined;
   const state =
     released || first.activity === "ended"
       ? "ended"
-      : live && life.closing
+      : live && (life.closing || (held && life.stopping))
         ? "stopping"
         : live && ["down", "owed"].includes(life.fate._tag)
           ? "restarting"
-          : paused
-            ? "paused"
-            : first.activity;
+          : held
+            ? "exhausted"
+            : paused
+              ? "paused"
+              : first.activity;
   const children = picture.steps.slice(1).map(({ name, id, program, version, activity }) => ({
     name,
     id,
@@ -471,10 +483,13 @@ function details(
       ? "resume"
       : state === "ended"
         ? "none"
-        : // A held job, or one that was taken over, has no life here and refuses input.
-          state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
-          ? "send input"
-          : "wait";
+        : // No deadline and no new version moves a held service: only a stop, or a member where the host has a page.
+          state === "exhausted" && start.role === "root"
+          ? noWayBack
+          : // A held job, or one that was taken over, has no life here and refuses input.
+            state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
+            ? "send input"
+            : "wait";
   return {
     id,
     name: source.label,

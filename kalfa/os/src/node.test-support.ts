@@ -1,3 +1,6 @@
+import dns from "node:dns";
+import { realpath } from "node:fs/promises";
+
 import { AgentId, AgentName, HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { Door, Target } from "@kalfa/kernel";
 import { Ledger, Revision } from "@kalfa/ledger";
@@ -5,6 +8,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, FileSystem, Path, Schema, Result, Stream } from "effect";
+import { vi } from "vitest";
 
 import { acquire } from "./Computer.ts";
 import { SendDoor } from "./index.ts";
@@ -44,13 +48,18 @@ export const delivery = Program.DeliveryId.make;
 export const started = Schema.decodeUnknownSync(
   Schema.TaggedStruct("started", { id: Process.Id, pid: Process.Pid }),
 );
+/**
+ * Look until a delivery is there. A delivery may go through a real disk, which takes real time and any number of turns, so this waits in real
+ * time, also under the test clock. After a failure a property law runs smaller cases and waits again in each. When every case fails they fit
+ * inside Vitest's 60 seconds, and the law says what was missing. When only some do, there can be more cases than fit, and it ends as a timeout.
+ */
 export const waitFor = (done: () => boolean) =>
   Effect.gen(function* () {
-    for (let i = 0; i < 2000; i++) {
-      if (done()) return;
-      yield* Effect.yieldNow;
+    const limit = performance.now() + 5000;
+    while (!done()) {
+      if (performance.now() > limit) return yield* Effect.die(new Error("missing delivery"));
+      yield* Effect.promise(() => new Promise<void>((next) => setImmediate(next)));
     }
-    return yield* Effect.die(new Error("missing delivery"));
   });
 
 const sender = Sender.cases.agent.make({
@@ -102,4 +111,23 @@ export const isolated = SendDoor.of(() =>
     senders: [sender],
     gate: { check: () => Result.void },
   }),
+);
+
+/** A folder of its own, by its real path. */
+export const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* fs.makeTempDirectoryScoped();
+  return yield* Effect.promise(() => realpath(path));
+});
+
+/** Sends `mini.local` to this machine. */
+export const loopback = Effect.acquireRelease(
+  Effect.sync(() => {
+    const original = dns.lookup;
+    return vi.spyOn(dns, "lookup").mockImplementation((host, ...args) => {
+      if (host !== "mini.local" && host !== "127.0.0.1") throw new Error("unexpected network");
+      Reflect.apply(original, dns, ["127.0.0.1", ...args]);
+    });
+  }),
+  (spy) => Effect.sync(() => spy.mockRestore()),
 );

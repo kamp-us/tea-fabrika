@@ -21,7 +21,7 @@ import { answersOnce } from "./declaration.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
-import { Guard } from "./guard.ts";
+import { Guard, isDenied, refusable } from "./guard.ts";
 import { lifeOn, storeFor, timerOrigin } from "./journal.ts";
 import {
   type Part,
@@ -108,6 +108,7 @@ interface LifeOf {
   };
   readonly refusal?: (cause: Cause.Cause<unknown>) => string;
   readonly died?: (delivery: DeliveryId, cause: Cause.Cause<unknown>) => void;
+  readonly broke?: Hooks["broke"] | undefined;
   readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
 }
@@ -193,6 +194,7 @@ export const runProcess = (
     Effect.gen(function* () {
       yield* parts.prepare?.(options) ?? Effect.void;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      hooks.opened?.(opened);
       const feed = yield* feedOf(input);
       const pid = yield* Effect.tap(mintPid, hooks.begin);
 
@@ -201,6 +203,7 @@ export const runProcess = (
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
         resume: hooks.resume,
+        broke: hooks.broke,
         link: hooks.link,
       });
     }),
@@ -425,6 +428,7 @@ export const bootLife = (
             }
 
             lived.died?.(delivery.id, exit.cause);
+            lived.broke?.(exit.cause);
             return Effect.die(new StepFailed({ cause: exit.cause }));
           },
         ),
@@ -456,6 +460,7 @@ export const bootLife = (
           }
 
           initFailure ??= exit.cause;
+          lived.broke?.(exit.cause);
 
           return Effect.die(new StepFailed({ cause: exit.cause }));
         }),
@@ -774,13 +779,15 @@ export const bootLife = (
             const { id, source } = request;
             if (guard && !(yield* guard.handoff(request, source))) continue;
             // The step that handed this off is over, so its delivery and its sender come from the request.
-            const failure = yield* retry.run.pipe(
+            const failure = yield* refusable(retry.run).pipe(
               Effect.provideService(Step, { id, metadata: source ?? {} }),
               Effect.provideService(SelfKey, {
                 ...lived.self,
                 ...(source && { source }),
                 delivery: id,
               }),
+              // The step is over, so only this one request is refused.
+              Effect.catchIf(isDenied, () => Effect.undefined),
             );
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;

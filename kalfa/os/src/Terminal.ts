@@ -70,6 +70,8 @@ type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
       | "inspect"
       | "resolve"
       | "starts"
+      | "restarts"
+      | "waiting"
     >
   >;
 type Bound = Pick<Prompt, "line" | "postId"> &
@@ -147,7 +149,7 @@ function occurrences(pin: Read, update: Update): Row[] {
   return rows;
 }
 
-function requests({ local, team, jobs, available }: Snapshot) {
+function requests({ local, team, jobs, available, unsent = [] }: Snapshot) {
   const entry = (where: string) => (item: Snapshot["team"][number]) => {
     const { send, source, receipt, work, outcome, name, operation } = item;
     const placed = Match.valueTags(receipt, {
@@ -230,6 +232,7 @@ function requests({ local, team, jobs, available }: Snapshot) {
     }),
   );
   return [
+    ...unsent.map(({ id, source, detail }) => ({ id, text: source, source, detail: [detail] })),
     ...local.map(entry("Local pending")),
     ...team.map(entry("Team")),
     ...(!team.length
@@ -248,7 +251,7 @@ function requests({ local, team, jobs, available }: Snapshot) {
 
 const jobLine = (pin: Read, row: JobRow): Row => ({
   ...(row.result
-    ? { _tag: "step", result: row.result }
+    ? { _tag: "step", result: row.result, ...(row.step ? { step: row.step } : {}) }
     : { _tag: row.question ? "question" : "notice" }),
   project: pin.project,
   room: pin.room,
@@ -340,17 +343,38 @@ export const inTerminal = Effect.fnUntraced(function* (
     read,
     notices = Effect.succeed([]),
     confirmations = Effect.succeed([]),
+    restarts = Effect.succeed([]),
     resolve,
     answered,
     issuer,
     inspect,
     starts,
+    waiting,
     refresh: project,
     followJobs,
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<boolean>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const questionChanges = yield* Queue.sliding<void>(1);
+  // These lines come from this computer, so they show with no connection too.
+  const waitingRows = waiting
+    ? Stream.concat(Stream.succeed(undefined), Stream.tick(recheck)).pipe(
+        Stream.mapEffect(() =>
+          waiting.pipe(Effect.catchTag("SendFailed", () => Effect.succeed([]))),
+        ),
+        Stream.flattenIterable,
+        Stream.mapEffect((line) =>
+          Effect.map(Clock.currentTimeMillis, (at): Row => ({
+            ...line,
+            _tag: "request",
+            project: pin.project,
+            room: pin.room,
+            at,
+            reader: identity(pin),
+          })),
+        ),
+      )
+    : Stream.empty;
   // Each merge can hold one more update back, so the updates pass only one.
   const signals = Stream.merge(
     Stream.map(updates, (update) => ({ update, recheck: true })),
@@ -359,9 +383,24 @@ export const inTerminal = Effect.fnUntraced(function* (
       Stream.fromQueue(refresh).pipe(Stream.map((recheck) => ({ update: undefined, recheck }))),
     ),
   );
+  const restartRows = restarts.pipe(
+    Effect.map((all) =>
+      all.map(({ id, at, by, text }): Row => ({
+        _tag: "question",
+        id: "restart:" + id,
+        room: pin.room,
+        project: pin.project,
+        at,
+        senders: [by],
+        text,
+      })),
+    ),
+    // The room's own rows never wait for this question.
+    Effect.orElseSucceed((): Row[] => []),
+  );
   const privateRows = Effect.gen(function* () {
     const at = yield* Clock.currentTimeMillis;
-    return (yield* notices).map(({ id, actor, text }): Row => ({
+    const own = (yield* notices).map(({ id, actor, text }): Row => ({
       _tag: "notice",
       transient: true,
       id,
@@ -371,6 +410,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       senders: [human(actor)],
       text,
     }));
+    return [...(yield* restartRows), ...own];
   });
   const wakes = questions
     ? signals.pipe(Stream.tap(() => Queue.offer(questionChanges, undefined)))
@@ -449,7 +489,19 @@ export const inTerminal = Effect.fnUntraced(function* (
         temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
     ),
-    recovered: confirmations.pipe(
+    recovered: Effect.gen(function* () {
+      const jobs = yield* confirmations;
+      const waiting = yield* restarts;
+      return [
+        ...jobs,
+        ...waiting.map(({ id, line, text, waits }) => ({
+          id,
+          line,
+          details: [text] as const,
+          tail: waits,
+        })),
+      ];
+    }).pipe(
       Effect.catchTag("SendFailed", (cause) =>
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
@@ -527,7 +579,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     );
     return yield* runWithCompletion(
       { ...options, finalRead: refreshRows(undefined, true) },
-      Stream.concat(Stream.fromIterable(initial), personal),
+      Stream.merge(Stream.concat(Stream.fromIterable(initial), personal), waitingRows),
     );
   }
   // A temporary interruption after the pin leaves the editor available.
@@ -791,7 +843,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         ),
       ),
     },
-    producer,
+    Stream.merge(producer, waitingRows),
   );
 }, Effect.scoped);
 

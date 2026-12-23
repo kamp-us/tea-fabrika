@@ -7,11 +7,13 @@ import { type Array, Effect, Result, Schema } from "effect";
 import { PaidTurns, type TurnHosts } from "./index.ts";
 import type { Binding } from "./PaidTurns.ts";
 import { lab as paused, nameOf } from "./Pause.test-support.ts";
-import { id, read } from "./Send.test-support.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 export { draws };
 const version = "a".repeat(64);
+/** How many turns with no cost in dollars a job may run before its person has to look. */
+export const TEN = 10;
 export const uuid = () => crypto.randomUUID();
 export const ids = (reference: string = uuid(), attempt: string = uuid()) => ({
   reference,
@@ -19,9 +21,15 @@ export const ids = (reference: string = uuid(), attempt: string = uuid()) => ({
   attempt,
 });
 export type Ids = ReturnType<typeof ids>;
+/** The facts a yes sends back. */
+export type Shown = Pick<
+  NonNullable<Effect.Success<ReturnType<ReturnType<typeof PaidTurns.make>["facts"]>>>,
+  "mixed" | "missing" | "unpriced"
+>;
 
-/** Two jobs, a step each, and a script the first job calls with a step of its own. */
-export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[0]) {
+/** Two jobs, a step each, and a script the first job calls with a step of its own. With `own`, the project was opened with
+ * one command key: the one of its first member. */
+export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[0], own = false) {
   const f = yield* paused(draw);
   yield* f.add("public", f.room, f.name, "own");
   yield* f.setup(f.room);
@@ -101,7 +109,8 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[
           }),
     budget: () => Result.succeed(work.budget),
   };
-  const turns = PaidTurns.make({ project: f.project, computer: f.computer, root: f.root }, hosts);
+  const scope = { project: f.project, computer: f.computer, root: f.root };
+  const turns = PaidTurns.make({ ...scope, ...(own ? { own: f.host.key } : {}) }, hosts);
   const on = <A, E, R>(run: Effect.Effect<A, E, R>) => Effect.provideService(run, Ledger, f.runner);
   const pausing = (action: "pause" | "resume") =>
     Effect.suspend(() =>
@@ -140,16 +149,26 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[
   /** The payer's own computer. */
   const admit = (input: unknown, owner: Sender = f.guest) => on(turns.admit(owner, input));
   const record = (input: unknown, owner: Sender = f.guest) => on(turns.record(owner, input));
-  const cost = (of: Ids, amount: number | null, count = 0, currency = "USD", seen?: object) =>
-    record({
-      _tag: "cost",
-      ...of,
-      count,
-      cost: amount === null ? null : { amount, currency },
-      ...(seen ? { seen } : {}),
-    });
-  const end = (of: Ids, _tag = "ended") =>
-    record({ _tag, ...of, ...(_tag === "ended" ? { reason: "end_turn" } : {}) });
+  const cost = (
+    of: Ids,
+    amount: number | null,
+    count = 0,
+    currency = "USD",
+    seen?: object,
+    owner?: Sender,
+  ) =>
+    record(
+      {
+        _tag: "cost",
+        ...of,
+        count,
+        cost: amount === null ? null : { amount, currency },
+        ...(seen ? { seen } : {}),
+      },
+      owner,
+    );
+  const end = (of: Ids, _tag = "ended", owner?: Sender) =>
+    record({ _tag, ...of, ...(_tag === "ended" ? { reason: "end_turn" } : {}) }, owner);
   /** One turn from the request to its cost. */
   const run = Effect.fnUntraced(function* (
     amount: number | null,
@@ -166,17 +185,43 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[
   });
   const rows = read(f.runner, "os/turns");
   const amounts = read(f.runner, "os/budgets");
-  /** `mixed` is what the person was shown: by default all there is now. */
+  const status = (reference: string, by = binding()) => on(turns.status(by, reference));
+  /** What these people are told of one job's budget. */
+  const told = (of = job.id, senders: Binding["senders"] = [f.guest]) =>
+    on(turns.facts(senders, of));
+  /** The same, of a job that asked for a turn in a room its reader may read. */
+  const facts = (of = job.id) =>
+    Effect.flatMap(told(of), (known) =>
+      known ? Effect.succeed(known) : Effect.die("no facts of " + of),
+    );
+  /** `shown` is what the person was shown: by default all there is now. */
   const raise = Effect.fnUntraced(function* (
     amount: number,
     from: EntryId,
     by = binding(),
     to = job.id,
-    mixed?: number,
+    shown?: Shown,
   ) {
-    const at = mixed ?? (yield* on(turns.facts(to))).mixed.at;
-    return yield* on(turns.raise(by, { job: to, from, amount, mixed: at }));
+    const { mixed, missing, unpriced } = shown ?? (yield* facts(to));
+    const sent = { mixed: mixed.at, missing, unpriced: unpriced.at };
+    return yield* on(turns.raise(by, { job: to, from, amount, ...sent }));
   });
+  /** The same project, where the start file started this job, so nobody stands behind it. */
+  const filed = (name: string) => {
+    const identity = { _tag: "project", project: f.project, program: "root" };
+    return wrap(f.runner, (tx) => ({
+      ...tx,
+      read: (stream, ...rest) => {
+        const page = tx.read(stream, ...rest);
+        if (stream !== "processes/" + name) return page;
+        const entries = page.entries.map((row) => ({
+          ...row,
+          metadata: { ...row.metadata, identity },
+        }));
+        return { ...page, entries };
+      },
+    }));
+  };
   const shown = (of = job.id) => f.ledger.transaction((tx) => PaidTurns.outside(of, tx));
   return {
     ...f,
@@ -205,7 +250,11 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[
     run,
     rows,
     amounts,
+    status,
+    told,
+    facts,
     raise,
+    filed,
     shown,
   };
 });

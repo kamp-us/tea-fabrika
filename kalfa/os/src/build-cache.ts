@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import type { Digest } from "effect/crypto";
 
 import { checksum, input, services, synchronous } from "./build-proof.ts";
-import type { BuildError } from "./BuildError.ts";
+import { type BuildError, SourceChanged } from "./BuildError.ts";
 import { ProgramVersion } from "./version.ts";
 
 const Versions = Schema.Struct({
@@ -98,7 +98,7 @@ export function reader(source: Source) {
     const { versions, files } = hit ?? (yield* calculate(source));
     const tree = yield* source.snapshot(files);
     if ((hit ? tree : yield* source.snapshot(undefined, files)) !== initial)
-      return yield* input(new Error("The loaded host changed"));
+      return yield* input(new SourceChanged());
     if (source.verify) yield* source.verify(files);
     if (!hit) {
       const data = { versions, files, tree };

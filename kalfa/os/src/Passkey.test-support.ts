@@ -74,11 +74,13 @@ export const house = Effect.fnUntraced(function* (
     readonly mayAdd?: PageOptions["mayAdd"];
     readonly name?: string;
     readonly wait?: Duration.Duration;
+    /** The people of a project that a law made already. */
+    readonly fixture?: Fixture;
     /** Opens the project another way than in memory. */
     readonly open?: (f: Fixture) => ReturnType<typeof plain>;
   } = {},
 ) {
-  const f = yield* fixture(draw);
+  const f = options.fixture ?? (yield* fixture(draw));
   const clock = yield* Clock.Clock;
   const { raw, register: join, base, page } = yield* options.open?.(f) ?? plain(f);
   // A law may act just before any call of the project's Ledger.
@@ -146,7 +148,8 @@ export const house = Effect.fnUntraced(function* (
   const session = (
     from: Computer,
     how: {
-      readonly trusted?: Effect.Effect<boolean>;
+      /** Yes, unless a law says more. Nothing where kalfa can't tell. */
+      readonly trusted?: Effect.Effect<boolean> | undefined;
       readonly fault?: (n: number) => Fault | undefined;
       /** Runs with each line, as it is said. */
       readonly heard?: (line: string) => Effect.Effect<unknown>;
@@ -189,7 +192,7 @@ export const house = Effect.fnUntraced(function* (
       address: Effect.succeed(how.address ?? policy.origin.replace("https:", "wss:") + "/"),
       device: from.device,
       ledger: from.ledger,
-      ...(how.trusted ? { trusted: how.trusted } : {}),
+      trusted: "trusted" in how ? how.trusted : Effect.succeed(true),
     });
     return { prompt, said, opened, asked };
   };
@@ -229,6 +232,7 @@ export const house = Effect.fnUntraced(function* (
     theirs,
     open,
     ask,
+    reach,
     replies,
     session,
     claim,

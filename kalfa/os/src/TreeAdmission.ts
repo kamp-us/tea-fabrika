@@ -3,10 +3,22 @@ import * as Identity from "@kalfa/identity/ledger";
 import { type Access, type Directory } from "@kalfa/kernel";
 import { type LedgerAdmission } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Context, Layer, Result, Schema } from "effect";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { allows, type Grants, model } from "./Access.ts";
-import { apply, author, changes, layout, rows, stream, strict, take } from "./TreeLedger.ts";
+import { Approved } from "./AccessFile.ts";
+import {
+  accessStream,
+  apply,
+  author,
+  changes,
+  layout,
+  rows,
+  settled,
+  stream,
+  strict,
+  take,
+} from "./TreeLedger.ts";
 
 class Admission extends Context.Service<Admission, LedgerAdmission.LedgerAdmission>()(
   "@kalfa/os/TreeAdmission",
@@ -70,32 +82,63 @@ function allowed(
     return false;
   const rules = grants.index.get("room:" + room);
   const owner = rules?.get("owner");
-  if (relation === "owner") return type === "First" && installer;
+  const person = personAt(view, room);
+  // Under a person's folder nobody else owns a room, whoever asks.
+  if (relation === "owner")
+    return type === "First" && installer && (person === undefined || subject === "human:" + person);
   const action = access.get(relation);
   if (!action) return false;
-  if (subject.startsWith("role:") && !grants.index.get(subject)?.has("owner")) return false;
+  if (subject.startsWith("role:")) {
+    const lender = grants.index.get(subject)?.get("owner");
+    // A change of a role is checked in each room that has it. So a role gets into a person's room only by its own owner:
+    // otherwise that person could keep the role's owner from changing it.
+    if (!lender || (person !== undefined && !lender.has(caller))) return false;
+  }
   // The installer may seed an explicit policy only until the First owner closes setup.
   return owner === undefined
     ? installer
     : owner.has(caller) && allows(view, grants, caller, room, action);
 }
 
+/** The name of the person's folder that a room is in. */
+function personAt(view: Directory, room: string) {
+  const [, top, folder] = view.route(room);
+  if (top !== "users" || folder === undefined) return undefined;
+  return [...view.rooms.get(top)!.entries.values()].find((entry) => entry.id === folder)?.name;
+}
+
+const isApproval = Schema.is(Approved);
+/** The host writes its own streams before the first member joins, so their rule is the writer's. */
+const members = Layer.effect(
+  Identity.Admission,
+  Effect.map(Identity.Admission, ({ admit }) =>
+    Identity.Admission.of({
+      admit: (entry, tx, prefix) =>
+        entry.stream === Identity.STREAM || settled.has(entry.stream)
+          ? admit(entry, tx, prefix)
+          : Result.void,
+    }),
+  ),
+).pipe(Layer.provide(Identity.admission));
+
 /**
  * Install all three rules on the same private Ledger. Only the host stamps Identity.
  * Tree.stream takes type "changed" with a TreeChange body. It and Permissions.STREAM
  * both take metadata.tree = { project, sentAt } beside the stamp.
  * Seed each own room's grants before First names its owner. Roles are project-wide and use role:<id>.
+ * With no installer key, nobody changes the tree or a room's owner.
  */
-export function treeAdmissions(project: ProjectId, key: KeyId) {
+export function treeAdmissions(project: ProjectId, key: KeyId | undefined) {
   const identify = (entry: LedgerAdmission.Incoming) => author(entry, project);
   const guard = Layer.succeed(
     Admission,
     Admission.of({
       admit: (entry, tx) => {
-        if (entry.stream !== stream && entry.stream !== Permissions.STREAM) return Result.void;
+        if (!settled.has(entry.stream)) return Result.void;
         const sender = identify(entry);
         const no = Result.fail("invalid project change");
-        if (!sender) return no;
+        // The host stamps a writer on what a program, a client or a room line sends. The installer has none.
+        if (!sender || entry.metadata.writer !== undefined) return no;
         const installer = sender.key === key;
         const state = layout();
         const saved = changes(tx);
@@ -107,6 +150,10 @@ export function treeAdmissions(project: ProjectId, key: KeyId) {
         if (Result.isFailure(initial) || initial.success.id !== project) return no;
         for (const row of saved.success)
           if (Result.isFailure(state.advance(row, project))) return no;
+        if (entry.stream === accessStream)
+          return installer && entry.type === "approved" && isApproval(entry.body)
+            ? Result.void
+            : no;
         if (entry.stream === stream)
           return installer && Result.isSuccess(apply(state.view, entry)) ? Result.void : no;
         const change = decode({ type: entry.type, body: entry.body });
@@ -133,6 +180,6 @@ export function treeAdmissions(project: ProjectId, key: KeyId) {
   });
   return {
     list: [Identity.Admission, Permissions.Admission, Admission] as const,
-    layer: Layer.mergeAll(Identity.admission, rules, guard),
+    layer: Layer.mergeAll(members, rules, guard),
   };
 }

@@ -19,6 +19,8 @@ const Question = Schema.Struct({
   line: Schema.NonEmptyString,
   details: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
+/** One private line for the asker. A later line with the same id takes its place. */
+const Said = Schema.Struct({ id: Schema.NonEmptyString, text: Schema.NonEmptyString });
 const Receipt = {
   actor: Schema.optionalKey(Schema.NonEmptyString),
   risks: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
@@ -30,6 +32,8 @@ const Receipt = {
 };
 const Reply = Schema.TaggedUnion({
   local: {},
+  /** A launch that waited and was canceled before it left. */
+  canceled: Said.fields,
   accepted: {
     stream: Schema.String,
     entry: Schema.String,
@@ -40,7 +44,8 @@ const Reply = Schema.TaggedUnion({
   confirmationRequired: { question: Schema.optionalKey(Question) },
   ending: Receipt,
   ended: Receipt,
-  pending: {},
+  /** With a request, this computer keeps the launch and nothing has left yet. */
+  pending: { request: Schema.optionalKey(Said) },
 });
 export type Reply = typeof Reply.Type;
 const Ref = Schema.Struct({

@@ -79,6 +79,64 @@ export const besideFrom = Effect.fnUntraced(function* (pack: Pack, name: string)
   return { programs: [program], versions: new Map([[program, version]]) } satisfies Beside;
 });
 
+/** The facts of a process's life, written by a law in place of the runner that would. */
+export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
+  /** Saves one fact of a process, as the runner itself does. */
+  const state = Effect.fnUntraced(function* (
+    process: typeof Process.Name.Type,
+    key: string,
+    body: Schema.Json & { readonly _tag: string },
+  ) {
+    const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+      Effect.provide(Identity.stamp),
+      Effect.provideService(Identity.Senders, Effect.succeed(senders)),
+    );
+    yield* ledger.append(
+      ProcessLedger.streamOf(process),
+      EntryId.make(key),
+      stamp({ type: body._tag, body, metadata: { writer: { _tag: "runner" } } }),
+    );
+  });
+  /** Closes a process for good, by the fact the runner writes when it stops one. */
+  const close = ({ name, id }: typeof Target.Type, type: "closing" | "released" = "closing") =>
+    state(name, type + ":" + id, { _tag: type, process: name, id });
+  /** The newest start of a process. */
+  const lifeOf = Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
+    const life = (yield* read(ledger, ProcessLedger.streamOf(name)))
+      .map((row) => row.body)
+      .filter(Schema.is(ProcessLedger.Started))
+      .findLast((row) => row.id === id);
+    return life ?? (yield* Effect.die("missing process life"));
+  });
+  /** One of its restarts went wrong and none is left: no pid is live, and it still holds its name. */
+  const fall = Effect.fnUntraced(function* (target: typeof Target.Type) {
+    const { pid } = yield* lifeOf(target);
+    const reason = { _tag: "defect", class: "Stop" };
+    const exited = { _tag: "exited", pid, down: true, reason };
+    yield* state(target.name, "exited:" + pid, exited);
+    yield* state(target.name, "ended:" + pid, { _tag: "ended", pid });
+  });
+  /** The same process under a new pid, as an approved restart starts it. */
+  const rise = Effect.fnUntraced(function* (target: typeof Target.Type) {
+    const life = yield* lifeOf(target);
+    const pid = Process.Pid.make(crypto.randomUUID());
+    yield* state(target.name, "started:" + pid, {
+      ...Schema.decodeUnknownSync(Schema.JsonObject)(life),
+      _tag: "started",
+      pid,
+    });
+  });
+  /** One more life for a process that has no restart left, by the fact a member's approval saves. */
+  const approve = Effect.fnUntraced(function* (target: typeof Target.Type) {
+    const { pid } = yield* lifeOf(target);
+    const next = Process.Pid.make(crypto.randomUUID());
+    const approval = { id: target.id, request: "approved:" + pid, next };
+    yield* state(target.name, "owed:" + pid, { _tag: "owed", pid, approval });
+    return next;
+  });
+  return { close, fall, rise, approve };
+}
+
 export function handsOn({
   runner,
   ledger,
@@ -174,7 +232,7 @@ export function handsOn({
     /** From now on nobody may use the room, though all stay members. */
     close: change({ _tag: "restricted", room: "team" }),
     /** Every member may use the closed room again. */
-    reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+    reopen: Effect.forEach(["reader", "user", "owner"], (relation) =>
       append(Permissions.STREAM, relation === "owner" ? "First" : "Write", {
         object: "room:team",
         relation,
@@ -192,50 +250,6 @@ export function handsOn({
     const change = Change.Revoked.make({ project, key: alternate.key });
     yield* members.submit(yield* Signed.make(change, device));
   });
-  /** Saves one fact of a process, as the runner itself does. */
-  const state = Effect.fnUntraced(function* (
-    process: typeof Process.Name.Type,
-    key: string,
-    body: Schema.Json & { readonly _tag: string },
-  ) {
-    const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-      Effect.provide(Identity.stamp),
-      Effect.provideService(Identity.Senders, Effect.succeed(senders)),
-    );
-    yield* ledger.append(
-      ProcessLedger.streamOf(process),
-      EntryId.make(key),
-      stamp({ type: body._tag, body, metadata: { writer: { _tag: "runner" } } }),
-    );
-  });
-  /** Closes a process for good, by the fact the runner writes when it stops one. */
-  const close = ({ name, id }: typeof Target.Type, type: "closing" | "released" = "closing") =>
-    state(name, type + ":" + id, { _tag: type, process: name, id });
-  /** The newest start of a process. */
-  const lifeOf = Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
-    const life = (yield* read(ledger, ProcessLedger.streamOf(name)))
-      .map((row) => row.body)
-      .filter(Schema.is(ProcessLedger.Started))
-      .findLast((row) => row.id === id);
-    return life ?? (yield* Effect.die("missing process life"));
-  });
-  /** One of its restarts went wrong and none is left: no pid is live, and it still holds its name. */
-  const fall = Effect.fnUntraced(function* (target: typeof Target.Type) {
-    const { pid } = yield* lifeOf(target);
-    const reason = { _tag: "defect", class: "Stop" };
-    const exited = { _tag: "exited", pid, down: true, reason };
-    yield* state(target.name, "exited:" + pid, exited);
-    yield* state(target.name, "ended:" + pid, { _tag: "ended", pid });
-  });
-  /** The same process under a new pid, as an approved restart starts it. */
-  const rise = Effect.fnUntraced(function* (target: typeof Target.Type) {
-    const life = yield* lifeOf(target);
-    const pid = Process.Pid.make(crypto.randomUUID());
-    yield* state(target.name, "started:" + pid, {
-      ...Schema.decodeUnknownSync(Schema.JsonObject)(life),
-      _tag: "started",
-      pid,
-    });
-  });
+  const { close, fall, rise } = livesOn(ledger, senders);
   return { door, events, start, submit, control, close, fall, rise, team, revoke };
 }

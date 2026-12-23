@@ -1,6 +1,6 @@
 /** The project's yes to a paid turn, and what each turn came to. One Ledger step reads every fact and saves the answer. */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
-import { type ProjectId, Sender } from "@kalfa/identity";
+import { type KeyId, type ProjectId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, type Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
@@ -9,11 +9,9 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Clock, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { barred, standing } from "./BranchWrites.ts";
-import { pauses, registration, roomName, waiting } from "./Pause.ts";
-import { access } from "./Read.ts";
-import { roomStarter } from "./RoomFlow.ts";
-import { stamp } from "./Send.ts";
-import { rows, strict, stream as tree } from "./TreeLedger.ts";
+import { ownerOf } from "./JobOwner.ts";
+import { pauses, waiting } from "./Pause.ts";
+import { strict, stream as tree } from "./TreeLedger.ts";
 import {
   Ask,
   Asked,
@@ -24,6 +22,7 @@ import {
   budgets,
   type Evidence,
   facts,
+  gateOf,
   micros,
   open,
   outside,
@@ -37,7 +36,6 @@ import {
   turns,
   type Why,
 } from "./TurnRows.ts";
-import { projectOf } from "./Writers.ts";
 
 export class TurnRefused extends Schema.TaggedError<TurnRefused>()("TurnRefused", {
   reason: Schema.Literals(["invalid", "denied", "changed", "ended", "unavailable"]),
@@ -74,9 +72,11 @@ export interface Scope {
   readonly project: ProjectId;
   readonly computer: typeof Process.Place.Type;
   readonly root: typeof Process.Id.Type;
+  /** The command key the project was opened with, when it was opened with one. It asks for the agents summoned here. */
+  readonly own?: KeyId;
 }
 /** The process and the people behind one saved request, as the host finds them. */
-export interface Binding extends Omit<Scope, "root"> {
+export interface Binding extends Omit<Scope, "root" | "own"> {
   readonly room: string;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly name: typeof Process.Name.Type;
@@ -99,7 +99,8 @@ type Held =
   | "unknown"
   | "currency"
   | "unset"
-  | "spent";
+  | "spent"
+  | "missing";
 export type Decision =
   | { readonly _tag: "yes" }
   | { readonly _tag: "no"; readonly why: typeof Why.Type }
@@ -125,11 +126,19 @@ function lineOf(
   asked: Asked,
   { known, missing }: Pick<Evidence["spend"], "known" | "missing">,
   amount: number | undefined,
+  /** How many of the missing nobody looked at yet. */
+  since: number,
   /** The unknown turn is one of another job, so stopping this one frees nothing. */
   foreign: boolean,
 ) {
   const { person } = asked;
   const raiser = asked.budget.person;
+  // The turn of two currencies may itself be one of the missing, so only a spent budget says "more".
+  const silent = (more: string) =>
+    missing
+      ? ` ${missing}${more} turn${missing === 1 ? "" : "s"} reported no cost in dollars.`
+      : "";
+  const looks = raiser ? raiser + " looks and confirms the budget, or " : "";
   const others = [...new Set(asked.senders.map((s) => s.actsFor))].filter((id) => id !== person);
   switch (why) {
     case "restarting":
@@ -145,51 +154,13 @@ function lineOf(
         return "It is not known how an earlier job's turn on this work went. It may still run and cost money, so this one waits. Look at that turn on its computer.";
       return "It is not known how an earlier turn went. It may still run and cost money, so this one waits. Look at that turn on its computer, or stop the job.";
     case "currency":
-      return `A turn reported its cost in two currencies. No further turn starts until ${raiser ? raiser + " looks and confirms the budget, or " : ""}someone stops the job.`;
+      return `A turn reported its cost in two currencies.${silent("")} No further turn starts until ${looks}someone stops the job.`;
     case "unset":
       return "The budget is $0, so no paid turn starts. Raise turns.budget in .kalfa/kalfa.toml.";
     case "spent":
-      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${missing ? ` ${missing === 1 ? "1 more turn" : missing + " more turns"} reported no cost in dollars.` : ""} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
-  }
-}
-
-/** The outermost job a step works for, and the person who started it: none for a job of the start file. */
-function ownerOf(tx: Transaction, { root, computer }: Scope, step: Pick<Binding, "name" | "id">) {
-  const seen = new Set<string>();
-  let current = { name: step.name, id: step.id };
-  for (;;) {
-    if (seen.has(current.id)) throw new Error("cyclic process owner");
-    seen.add(current.id);
-    const { holder, claimed, starts, effective } = registration(tx, current);
-    const parent = holder?.parent;
-    if (!holder || holder.id !== current.id || holder.place !== computer || !parent?.id)
-      throw new Error("missing process owner");
-    const above = { name: Process.Name.make(parent.process), id: parent.id };
-    if (above.id === root) {
-      const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(current.name))).find(
-        ({ position }) => position === claimed,
-      );
-      // A service may run a newer version since. Its row keeps the first one.
-      const first = starts.find(({ position }) => position === claimed)?.start;
-      if (
-        !row ||
-        !first ||
-        !Equal.equals(row.body, first) ||
-        !Equal.equals(effective(first), holder)
-      )
-        throw new Error("missing start");
-      if (projectOf(row.metadata)._tag === "Some") return { job: current.id, person: null };
-      const chain = stamp(row.metadata.identity);
-      if (chain._tag === "None") throw new Error("missing starter");
-      return { job: current.id, person: chain.value.senders[0].actsFor };
-    }
-    const flow = registration(tx, above).holder;
-    if (flow?.room && flow.role === "flow" && above.name === roomName(flow.room)) {
-      const room = { ...above, room: flow.room, computer };
-      const starter = Result.getOrThrow(roomStarter(tx, room, current));
-      return { job: current.id, person: starter.actsFor };
-    }
-    current = above;
+      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${silent(" more")} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
+    case "missing":
+      return `${missing} turns reported no cost in dollars${since < missing ? `, ${since} of them since ${raiser} last looked` : ""}, and ${dollars(known)} of ${dollars(amount ?? 0)} is known to be spent. No further turn starts until ${looks}someone stops the job.`;
   }
 }
 
@@ -202,7 +173,8 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
     const saved = yield* budgetOf(tx, budget.key);
     const first = saved ? undefined : yield* hosts.budget(tx, asked.project, asked.room);
     const amount = saved?.amount ?? (first || undefined);
-    const { mixed, ...spent } = spend(all.values(), budget.key);
+    const looked = saved?.row.position ?? 0;
+    const { mixed, unpriced, ...spent } = spend(all.values(), budget.key, looked);
     const running = [...all.values()].filter(
       (other) =>
         other !== turn &&
@@ -255,11 +227,13 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
                 : "running"
               : amount === undefined
                 ? "unset"
-                : mixed > (saved?.row.position ?? 0)
+                : mixed > looked
                   ? "currency"
                   : spent.known >= micros(amount)
                     ? "spent"
-                    : undefined;
+                    : unpriced.waits
+                      ? "missing"
+                      : undefined;
     if (!why) return { evidence, answer: { _tag: "yes" } as const };
     return {
       evidence,
@@ -272,6 +246,7 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
           asked,
           spent,
           amount,
+          unpriced.count,
           !running.some((other) => other.unknown && !other.end && other.asked.job === asked.job),
         ),
       } as const,
@@ -279,13 +254,15 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
   });
 }
 
-/** The paying computer is one of the payer's own, and it is still a member. */
-const pays = (tx: Transaction, { project }: Scope, owner: Sender, { payer }: Asked) =>
-  Result.match(access(tx, project, [owner]), {
-    onSuccess: () => Result.succeed(!Sender.guards.agent(owner) && owner.actsFor === payer),
-    onFailure: (error) =>
-      error.reason === "unavailable" ? Result.fail(unavailable(error)) : Result.succeed(false),
-  });
+/** A turn is asked for and reported by a computer of its payer, or by the project's own for an agent without a key: such an
+ * agent was summoned there and runs there. An agent never asks. */
+const runs = (
+  { own }: Scope,
+  owner: Sender,
+  { payer, agent }: Asked,
+): owner is Exclude<Sender, { readonly _tag: "agent" }> =>
+  !Sender.guards.agent(owner) &&
+  (owner.actsFor === payer || (owner.key === own && agent.key === undefined));
 const tiedTo = ({ tied }: Book, turn: Turn, id: string) =>
   (turn.turn ?? id) === id && (tied.get(id) ?? turn.asked.reference) === turn.asked.reference;
 
@@ -361,11 +338,16 @@ function make(scope: Scope, hosts: TurnHosts) {
       Result.gen(function* () {
         const { reference, turn: id, attempt } = asking;
         const found = yield* known(tx, reference);
-        // These ids belong to another request, or this computer does not pay. Nothing is saved for it.
+        // These ids belong to another request, or this computer may not ask. Nothing is saved for it.
         const other = { _tag: "no", why: "changed" } as const;
         if (!found) return other;
         const { read, turn } = found;
-        if (!(yield* pays(tx, scope, owner, turn.asked)))
+        // The first yes tied the turn to one computer. Another one hears no answer that was saved for it either.
+        if (
+          !runs(scope, owner, turn.asked) ||
+          (turn.computer ?? owner.key) !== owner.key ||
+          !(yield* gateOf(tx, scope.project, [owner]))
+        )
           return { _tag: "no", why: "payer" } as const;
         const prior = read.attempts.get(attempt);
         if (prior) {
@@ -375,7 +357,8 @@ function make(scope: Scope, hosts: TurnHosts) {
         if (!tiedTo(read, turn, id)) return other;
         const { evidence, answer } = yield* look(tx, scope, hosts, read.all, turn);
         if (answer._tag === "wait") return answer;
-        yield* put(tx, turns, EntryId.make(attempt), { ...asking, ...answer, evidence, at });
+        const by = answer._tag === "yes" ? { computer: owner.key } : {};
+        yield* put(tx, turns, EntryId.make(attempt), { ...asking, ...answer, ...by, evidence, at });
         const { budget } = evidence;
         const { key } = turn.asked.budget;
         if (answer._tag === "yes" && budget && !budget.row)
@@ -385,15 +368,18 @@ function make(scope: Scope, hosts: TurnHosts) {
     );
   });
 
-  /** How a requested turn stands, for the step that shows it. Nothing is saved. A yes may be on its way, lost or running, and
-   * the project cannot tell which. So it also says what the turn would hear if it was asked for again. */
-  const status = (reference: string) =>
+  /** How a requested turn stands, for a step of the same room that shows it there. Nothing is saved. A yes may be on its way,
+   * lost or running, and the project cannot tell which. So it also says what the turn would hear if it was asked for again.
+   * Someone who may not read the room hears nothing, as for a turn that does not exist. */
+  const status = ({ room, senders }: Pick<Binding, "room" | "senders">, reference: string) =>
     step((tx): Result.Result<Status | undefined, unknown> =>
       Result.gen(function* () {
+        const gate = yield* gateOf(tx, scope.project, senders);
         const found = yield* known(tx, reference);
-        if (!found) return undefined;
+        if (!found || found.turn.asked.room !== room) return undefined;
+        if (!gate || Result.isFailure(gate.check(room, "read"))) return undefined;
         const { answer } = yield* look(tx, scope, hosts, found.read.all, found.turn);
-        return found.turn.yes && !found.turn.no
+        return found.turn.computer !== undefined && !found.turn.no
           ? ({ _tag: "started", again: answer } as const)
           : answer._tag === "yes"
             ? ({ _tag: "ready" } as const)
@@ -407,12 +393,16 @@ function make(scope: Scope, hosts: TurnHosts) {
     return yield* step((tx, at) =>
       Result.gen(function* () {
         const found = yield* known(tx, report.reference);
-        if (
-          !found ||
-          Sender.guards.agent(owner) ||
-          owner.actsFor !== found.turn.asked.payer ||
-          !tiedTo(found.read, found.turn, report.turn)
-        )
+        if (!found || !runs(scope, owner, found.turn.asked))
+          return yield* Result.fail(refused("denied"));
+        const { computer } = found.turn;
+        if (computer !== owner.key) {
+          // Without a yes of its own nothing ran there, so `refused` is all such a computer can say.
+          if (report._tag !== "refused") return yield* Result.fail(refused("denied"));
+          // It does not end the turn of the computer that heard yes. It is taken, since a worker repeats a failed report.
+          if (computer !== undefined) return undefined;
+        }
+        if (!tiedTo(found.read, found.turn, report.turn))
           return yield* Result.fail(refused("denied"));
         const id = reportId(report);
         // The first one counts. A report that comes again changes nothing.
@@ -424,7 +414,7 @@ function make(scope: Scope, hosts: TurnHosts) {
   });
 
   /** The job's own person sets a new amount for the exact budget row and costs they were shown. The same amount again
-   * says they looked at a cost that cannot be compared. */
+   * says they looked at the costs that are missing or cannot be compared. */
   const raise = Effect.fnUntraced(function* (binding: Binding, input: unknown) {
     const to = yield* Effect.fromResult(decode(Raise, input));
     return yield* step((tx, at) =>
@@ -452,8 +442,14 @@ function make(scope: Scope, hosts: TurnHosts) {
           return yield* Result.fail(refused("ended"));
         const newest = yield* budgetOf(tx, key);
         const { all } = yield* book(tx);
-        const { mixed } = spend(all.values(), key);
-        if (newest?.row.id !== to.from || mixed !== to.mixed || to.amount < newest.amount)
+        const { mixed, missing, unpriced } = spend(all.values(), key);
+        if (
+          newest?.row.id !== to.from ||
+          mixed !== to.mixed ||
+          missing !== to.missing ||
+          unpriced.at !== to.unpriced ||
+          to.amount < newest.amount
+        )
           return yield* Result.fail(refused("changed"));
         yield* put(tx, budgets, binding.request, body);
         return undefined;
@@ -482,7 +478,8 @@ function make(scope: Scope, hosts: TurnHosts) {
     record,
     raise,
     changed,
-    facts: (job: typeof Process.Id.Type) => step((tx) => facts(job, tx)),
+    facts: (senders: Binding["senders"], job: typeof Process.Id.Type) =>
+      step((tx) => facts({ project: scope.project, senders }, job, tx)),
   };
 }
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -491,6 +488,9 @@ const Raise = Schema.Struct({
   /** The budget row, and the newest cost that cannot be compared, as `facts` showed them. */
   from: EntryId,
   mixed: Schema.Natural,
+  /** How many costs are missing, and where the newest of them stands. The count alone could be the same for other turns. */
+  missing: Schema.Natural,
+  unpriced: Schema.Natural,
   amount: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
 export const PaidTurns = { make, outside, facts };

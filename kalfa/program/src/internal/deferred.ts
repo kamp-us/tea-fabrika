@@ -1,7 +1,9 @@
 import { Cause, Effect, Exit, Option, Schema, SchemaAST, Tracer } from "effect";
 
+import { hostWork } from "./hostWork.ts";
 import type { Requested } from "./machine.ts";
 import type { Parts } from "./parts.ts";
+import { UseKey } from "./self.ts";
 import type { Key } from "./tool.ts";
 
 export const TokenId = Schema.String.check(Schema.isUUID(4)).pipe(
@@ -142,7 +144,10 @@ const attempt = Effect.fnUntraced(function* (
   request: Requested,
   params: unknown,
 ) {
-  const exit = yield* Effect.suspend(() => tool.execute(params, request.key, request.token)).pipe(
+  const exit = yield* hostWork(
+    Effect.suspend(() => tool.execute(params, request.key, request.token)),
+  ).pipe(
+    Effect.provideService(UseKey, request.key),
     Effect.withSpan(tool.name, {
       ...(request.link === undefined ? {} : { parent: Tracer.externalSpan(request.link) }),
       attributes: {

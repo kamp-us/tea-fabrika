@@ -9,8 +9,8 @@
  */
 import type { Context, Result } from "effect";
 
-import type { Entry, Revision } from "./Entry.ts";
-import type { Transaction } from "./Ledger.ts";
+import type { Entry } from "./Entry.ts";
+import type { Prefix, Transaction } from "./Ledger.ts";
 
 /**
  * An entry on its way in: the stream, id, type, body and metadata it will be kept with, before the Ledger gives it a place. What an admission is asked about.
@@ -19,16 +19,7 @@ import type { Transaction } from "./Ledger.ts";
  */
 export type Incoming = Pick<Entry, "stream" | "id" | "type" | "body" | "metadata">;
 
-/**
- * The stream revision committed before this atomic change, and a key unique to this provider.
- * Only valid inside this admission. Without it, read the whole stream.
- *
- * @category models
- */
-export type Prefix = (stream: string) => {
-  readonly ledger: object;
-  readonly committed: Revision;
-};
+export type { Prefix };
 
 /**
  * One admission's rule: synchronous, inside the append's transaction. `Result.void` lets the entry in; a failure refuses it, with its reason as short text a

@@ -336,7 +336,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const agent = yield* f.summon;
   const raw = Context.make(Ledger, ledger);
   const computer = { project: f.project, place: f.computer };
-  const rooms = roomHost({ programs, versions, computer }, f.runner, f.root, raw);
+  const rooms = roomHost({ build: undefined, programs, versions, computer }, f.runner, f.root, raw);
   const authority = options.authority?.();
   const services = new Map<string, NonNullable<ReturnType<NonNullable<Fabsh["top"]>>>>();
   const shell: Fabsh = {
@@ -417,7 +417,8 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const runs = Effect.fnUntraced(function* (source: Ledger["Service"], open?: typeof rooms) {
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, [f.guest]);
-    const own = open ?? roomHost({ programs, versions, computer }, runner, f.root, raw);
+    const own =
+      open ?? roomHost({ build: undefined, programs, versions, computer }, runner, f.root, raw);
     const { p } = yield* as([f.guest], source);
     return yield* own
       .recover(p.sendFrom, p.scripts)

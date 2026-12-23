@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { Position, Revision } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -24,6 +24,7 @@ import { missingReply } from "./Requests.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
+import type { JobRow } from "./RoutingLedger.ts";
 import { send as sinkRoute } from "./ScriptOrder.test-support.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
@@ -844,7 +845,7 @@ it.effect.prop(
             ? tx.read(name, after, { limit: 1 })
             : tx.read(name, after, options),
       }));
-      const reader = yield* f.install([f.guest], source);
+      const reader = yield* f.install([f.guest], source, undefined, undefined, false, 1);
       const author = yield* f.install([f.host]);
       const shell = reader.p.fabsh({});
       const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
@@ -1039,6 +1040,10 @@ const readers = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0], sh
               ? tx.read(name, after, { limit: 1 })
               : tx.read(name, after, options),
         })),
+        undefined,
+        undefined,
+        false,
+        1,
       )
     : f;
   const shell = reader.p.fabsh({});
@@ -1493,7 +1498,7 @@ it.effect.prop(
       const f = yield* setupShell(draw);
       yield* f.installEntry("/bin", "bin", "land", {
         ticket: Schema.Int,
-        builder: ActorName,
+        builder: Program.ActorName,
         note: Schema.String,
       });
       const visible = ["scout", "forge", "t7", "t8", "t9"];
@@ -2522,6 +2527,122 @@ it.effect.prop(
         ["?", "Proceed?"],
         ["!", "failed", "broke"],
       ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A prompt whose project answers with these rows of one job. */
+const told = Effect.fnUntraced(function* (
+  draw: Parameters<typeof setupJobs>[0],
+  job: string,
+  lines: readonly Partial<JobRow>[],
+) {
+  const f = yield* setupJobs(draw, [sinkRoute]);
+  const reader = yield* f.reader();
+  const prompt = yield* reader.run(reader.shell.prompt("/public"));
+  const view = yield* reader.run(prompt.display);
+  const rows = lines.map((line, i) => ({
+    text: "",
+    ...line,
+    source: f.to.id,
+    at: 0,
+    job: { id: f.to.id, name: job, starter: "ada" },
+    occurrence: "row" + i,
+    position: Position.make(i + 1),
+  }));
+  const after = { through: Position.make(1), jobs: [] };
+  const display = Effect.succeed({
+    ...view,
+    followJobs: () => Effect.succeed({ rows, after, more: false }),
+  });
+  return yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+});
+
+// Plants: put the step's name after the result; say the result again before a text that starts with it; take the result off a longer
+// word that begins like it; leave a space after a result with no text.
+it.effect.prop(
+  "W12 a job's line says whose step it is, then its result once, then the rest",
+  { ...inputs, result: Schema.Literals(["running", "passed", "failed", "canceled"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { result } = draw;
+      const step = "ci";
+      const lines = [
+        [{ step, result, text: result + " tests" }, "ci: " + result + " tests"],
+        [{ step, result, text: "tests" }, "ci: " + result + " tests"],
+        [{ step, result, text: "" }, "ci: " + result],
+        [{ step, result, text: " " }, "ci: " + result],
+        [{ result, text: result + " to land" }, result + " to land"],
+        [{ result, text: result + ". Nobody knows why." }, result + ". Nobody knows why."],
+        [{ result, text: result + "through ok" }, result + " " + result + "through ok"],
+        [{ text: "ci: told" }, "ci: told"],
+        [{ text: "ci: Proceed?", question: true }, "ci: Proceed?"],
+      ] as const;
+      const tab = yield* told(
+        draw,
+        "t7",
+        lines.map(([row]) => row),
+      );
+      yield* tab.see("Proceed?");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      const shown = tab.log.flatMap((line) => /t7 +[·+!?] {2}(.*)$/u.exec(line)?.[1] ?? []);
+      expect(shown).toEqual(lines.map(([, line]) => line));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const unsafe = {
+  "\u001b[2J": "\\u001b[2J",
+  "\u009b2K": "\\u009b2K",
+  "\u0007": "\\u0007",
+  "\r": "\\u000d",
+  "\n": "\\u000a",
+  "\u202e": "\\u202e",
+  "\u2066": "\\u2066",
+  "\u200f": "\\u200f",
+  "\u2028": "\\u2028",
+};
+// A line can hold a name from outside, such as an account or a commit of a code host. It must not redraw the screen or turn its text around.
+// Plant: print the text, the step's name or the job's name as it came.
+it.effect.prop(
+  "W13 a job's line shows control characters and direction marks as text, in the log and in look-back",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const marks = Object.keys(unsafe);
+      for (const [i, mark] of marks.entries()) {
+        const other = marks[(i + 1 + (draw.word % (marks.length - 1))) % marks.length]!;
+        // Each has its own edges, so that what stands between them can be read back from the screen.
+        const outside = (edge: string) => "<" + edge + mark + "x" + other + edge + ">";
+        const tab = yield* told(draw, outside("J"), [
+          { result: "canceled", text: "canceled by " + outside("A") },
+          { step: outside("S"), result: "failed", text: outside("B") },
+          { text: outside("N") },
+          { text: outside("Q"), question: true },
+        ]);
+        yield* tab.see("Q>");
+        const printed = tab.output.join("");
+        tab.output.length = 0;
+        yield* tab.send(key("pageup"));
+        yield* tab.resize(100, 24);
+        yield* tab.see("Join for updates");
+        yield* tab.latest;
+        const back = tab.output.join("");
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        const safe = [mark, other].map((one) => unsafe[one as keyof typeof unsafe]).join("x");
+        for (const [screen, edges] of [
+          [printed, "JASBNQ"],
+          [back, "JASBNQ"],
+        ] as const)
+          for (const edge of edges) {
+            const found = [
+              ...screen.matchAll(new RegExp("<" + edge + "(.*?)" + edge + ">", "gsu")),
+            ];
+            expect(new Set(found.map((match) => match[1])), edge).toEqual(new Set([safe]));
+          }
+      }
     }).pipe(Effect.scoped),
   depth,
 );

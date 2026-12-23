@@ -23,6 +23,7 @@ import {
   place as at,
   project,
   publicationsOf,
+  put,
   Target,
 } from "./CI.test-support.ts";
 import { Place } from "./LocalHosts.ts";
@@ -131,9 +132,7 @@ const run = Effect.fnUntraced(function* (
       }),
     );
   const tell = Effect.fnUntraced(function* (seen: Omit<typeof Seen.Type, "ports">) {
-    writeFileSync(inside("seen.part"), Schema.encodeSync(Seen)({ ...seen, ports }));
-    // Nobody reads half of it.
-    writeFileSync(inside(mode + ".json"), readFileSync(inside("seen.part")));
+    put(inside(mode + ".json"), Schema.encodeSync(Seen)({ ...seen, ports }));
     return yield* Effect.never;
   });
   if (mode === "back") {
@@ -166,7 +165,7 @@ const run = Effect.fnUntraced(function* (
   const builds = yield* checker.start("ci as builds");
   yield* checker.submit(builds.to, "check", { _tag: "check", data: { commit } });
   const [built] = yield* eventsOf("ci", builds.target);
-  writeFileSync(inside("built"), commit);
+  put(inside("built"), commit);
   yield* Effect.repeat(Effect.sleep("20 millis"), { until: () => existsSync(inside("go")) });
 
   const { to, target } = yield* lander.start("deliver as merger");
@@ -242,7 +241,7 @@ if (import.meta.main) {
     ).pipe(
       Effect.tapCause((cause) =>
         Effect.sync(() => {
-          writeFileSync(root + "/error", Cause.pretty(cause));
+          put(root + "/error", Cause.pretty(cause));
         }),
       ),
       Effect.scoped,

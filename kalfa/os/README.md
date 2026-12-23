@@ -42,35 +42,40 @@ The trusted operator transfers only the named files into the recipient's test ho
 5. On A run `kalfa project finish answer.json`. Give `members.json` to the project computer.
 6. On the project computer run `kalfa project serve invitation.json answer.json members.json`. Wait for `ready`. Give the identical public `connection.json` to A and B. In a fourth empty private home with only that file, `kalfa up connection.json` must print `refused` and exit.
 7. On A and B run `kalfa up connection.json`. Each reports `ready`, its role, issuer and target. Record the two distinct issuers and targets. A second runner in either home must be refused.
-8. Only for a project with an [approval page](#give-the-project-an-approval-page): `kalfa up` then says what setup still needs. On each laptop type `passkey`. Your browser opens a page. Add the passkey there, then type the code that the page shows. Kalfa says when the passkey was added, then `setup finished`. Every later `kalfa up` asks the project again, and says `setup finished` or what is missing. You can stop here and go on later: everything but approving works without a passkey.
+8. `kalfa up` then says in a plain sentence what setup still needs. On each Mac type `trust`. Kalfa says which name it covers and how long it lasts. Type `yes`, then give your Mac's password. Your browser can now open the project's [approval page](#the-approval-page). On another system kalfa can't look, so it says that and goes on: if your browser warns, stop there.
+9. On each laptop type `passkey`. Your browser opens the page. Add the passkey there, then type the code that the page shows. Kalfa says when the passkey was added, then `setup finished`. Every later `kalfa up` looks again, and says `setup finished` or what is missing. You can stop here and go on later: everything but approving works without steps 8 and 9.
 
-## Give the project an approval page
+## The approval page
 
-Some things need a yes from one person, made with their own passkey. The project computer shows such a request on a page, and that person's browser signs exactly what the page shows. There is no page by default. To get one, set its full address on the project computer before you start it, with the same name and port that it listens on:
+Some things need a yes from one person, made with their own passkey. The project computer shows such a request on a page, and that person's browser signs exactly what the page shows. A new project has this page at once, at the name and port that it listens on.
 
-```sh
-export KALFA_APPROVAL_ADDRESS="https://$HOSTNAME_LOCAL:$PORT"
-```
-
-- **The browser must trust the address.** The project makes its own certificate, and no command here makes a laptop trust it yet. A browser that shows a warning can't use a passkey, so leave the address empty until your laptops trust the page. The first pull request of [ticket 4199](https://github.com/kamp-us/tea-fabrika/issues/4199) brings a command for that trust, so there is none to look for now.
-- **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet.
-- **Some addresses can't have a page:** one of numbers, plain http, one with a path, and one with another name or port than the project listens on. The project then refuses to start. A laptop opens only a page at the address it already connects to.
+- **The browser must trust the page.** The project makes its own certificate authority, and it can vouch only for the project computer's name and names under it: for no other name and for no address of numbers. `trust` lets one person's Mac trust it, for web pages only. It never uses `sudo`. A browser that shows a warning can't use a passkey.
+- **To undo it, run `kalfa trust stop`.** It takes out exactly what `trust` added, also after a run that was cut. By hand, open Keychain Access, choose "login" and delete `Kalfa project` with your project's id.
+- **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet. The project also refuses to start under a name that its authority does not cover.
+- **An older home has no page.** Its authority has no limit, so nobody is asked to trust it. Its laptops connect as before, nothing in it changes, and `kalfa project serve` says to set up again in a new, empty home.
+- **An address of your own must be the one the project listens on:** https, with the same name and port, and no path. With any other the project refuses to start.
 
 These settings go in `~/.kalfa/kalfa.toml` or the environment, on the project computer:
 
-| Setting               | Default      | What it does                                                             |
-| --------------------- | ------------ | ------------------------------------------------------------------------ |
-| `approval.address`    | empty        | The page's address. Empty means no page, and nothing asks for a passkey. |
-| `approval.wait`       | `5 minutes`  | How long a page waits for an answer.                                     |
-| `approval.grace`      | `15 seconds` | How long a closed page may take to come back, so a reload is not a no.   |
-| `approval.body-bytes` | `65536`      | The most bytes a page may post.                                          |
+| Setting                  | Default      | What it does                                                              |
+| ------------------------ | ------------ | ------------------------------------------------------------------------- |
+| `approval.address`       | empty        | The page's address. Empty means the name and port the project listens on. |
+| `approval.wait`          | `5 minutes`  | How long a page waits for an answer.                                      |
+| `approval.grace`         | `15 seconds` | How long a closed page may take to come back, so a reload is not a no.    |
+| `approval.body-bytes`    | `65536`      | The most bytes a page may post.                                           |
+| `project.authority-life` | `104 weeks`  | How long a new project's authority lasts. `trust` shows the last day.     |
 
 On a laptop, each command runs alone while `kalfa up` is stopped, and without `kalfa` as a line in the running `kalfa up`:
 
-| Command               | What it does                                                                                                    |
-| --------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `kalfa passkey`       | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
-| `kalfa passkey check` | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+| Command                         | What it does                                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `kalfa trust`                   | Lets this Mac trust the page. It asks first, and only `yes` goes on. It works while the project is away.        |
+| `kalfa trust stop`              | Takes that trust out again, and says what is left if your Mac refuses.                                          |
+| `kalfa passkey`                 | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
+| `kalfa passkey check`           | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+| `kalfa program restart @<name>` | Asks you to approve one more attempt for a service that ran out of restarts. `@root` is the project itself.     |
+
+Your Mac can show its password window only to a person who sits at it, so over SSH `trust` changes nothing. Kalfa trusts for your own account, whatever `$HOME` says.
 
 Kalfa opens the page itself and prints its link too. Over SSH it opens nothing: open the link on the computer you sit at. A link works once and for one person. For an approval, check that the page shows the same code as the terminal. These commands answer in plain sentences, not in JSON.
 
@@ -78,7 +83,7 @@ If the project says it is too old for passkeys, update the project computer firs
 
 ## Use the running terminals
 
-Type one line at a time on the named computer. Each line but `passkey` and `passkey check` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
+Type one line at a time on the named computer. Each line but `trust`, `trust stop`, `passkey`, `passkey check` and `program restart` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
 | Computer         | Input                                          | Expected result                                                                                                                           |
 | ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -123,6 +128,15 @@ Page Up, then `e`, saves the history to a file. A bare file name lands in the fo
 
 The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone.
 
+## Bring a stopped service back
+
+A service of the start file that keeps failing uses up its own restarts. `ps` then shows it as `exhausted` with what to do next, and it takes no messages.
+
+- **With an approval page,** any member can give it one more attempt. Type `@<name> restart` in a room, or `kalfa program restart @<name>` in a terminal, and approve on the page. The attempt runs the work that failed first. If that fails again, it needs a new approval.
+- **Without a page,** stop it with `stop @<name>` and then `stop @<name> --yes` in a room. The old name in the start file stays stopped, so give its line a new name, such as `summon tracker as tracker2`, and open the project again.
+
+A room that keeps failing comes back by itself, after the waits in the project computer's `project.recover-after`: 10 seconds, then 5 minutes twice by default. The count starts again once the room gets something done, or when the project runs another build.
+
 ## Restart and revoke
 
 1. Type `stop` on both laptops, then the project computer. Wait for each process to exit. EOF also stops it. Move the transferred `connection.json` out of the way on both laptops with `mv connection.json connection.saved`.
@@ -153,16 +167,60 @@ summon ci as ci
 ```toml
 [access]
 repository = "OWNER/NAME"
+roles = []
+relationships = []
+
+[access.controls]
+pause = "allow"
+resume = "allow"
+stop = "allow"
+kill = "allow"
+
+[[access.rooms]]
+id = "hall"
+path = "/public/hall"
+follows = true
+
+[[access.rooms]]
+id = "work"
+path = "/public/work"
+read = ["human:b"]
+write = ["human:b"]
+use = ["human:b"]
 
 [ci.jobs]
 lint = { counts = true }
 ```
 
-1. Run `kalfa project configure start.fab kalfa.toml`. Expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. A setup that was cut short is finished by running it again.
-2. Run `kalfa project serve`. It prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
-3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`.
+`kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
-A project keeps its repository for good. The start file may change: stop `kalfa`, run step 1 again, and the next `serve` starts each new name once. A refused line shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts.
+1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.
+2. Run `kalfa project serve`. It applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
+3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
+
+A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
+
+## Name the rooms and who may use them
+
+The table `[access]` names every room under `/public` and every right in it.
+
+| Row                        | What it says                                                                                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository`               | The one repository the project works on                                                                                                                                                                               |
+| `roles`                    | Groups of people and agents: an `id`, and `members` as `human:<id>` or `agent:<id>`                                                                                                                                   |
+| `controls`                 | Whether people who may read and use a room may `pause`, `resume`, `stop` and `kill` its jobs                                                                                                                          |
+| `[[access.rooms]]`         | One room: an `id` that never changes, a `path` whose last name may change, and either `follows = true` or the lists `read`, `write` and `use`. A list holds `human:<id>`, `agent:<id>` and `role:<id>`                |
+| A control in a room        | That room's own rule, as `kill = { everyone = "deny", allow = ["human:b"], deny = ["agent:scout"] }`. `everyone` replaces the project's rule. Then the roles count, where an allow wins, and a rule for one name wins |
+| `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                       |
+
+- A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
+- The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.
+- An agent also needs its person in the list, by name or through a role. `serve` prints a line with state `idle` for an agent whose person is not there.
+- A person or agent who has not joined may be named. The right waits for that id. `serve` prints them in a line with state `waiting`.
+- Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and when `serve` changes a room it also prints how many there are, in a line with state `untouched`.
+- A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
+- An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
+- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can.
 
 ## Remove a lost laptop
 

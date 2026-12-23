@@ -23,7 +23,7 @@ import {
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import type { ProjectHost, TerminalUpdate } from "@kalfa/os/node";
+import type { RootedHost, TerminalUpdate } from "@kalfa/os/node";
 import manifest from "@kalfa/os/package.json" with { type: "json" };
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
@@ -116,7 +116,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
 
   const home = yield* scratch;
   const prepared = yield* os.prepare(f.project, f.member, f.other, home);
-  let installer: ProjectHost | undefined;
+  let installer: RootedHost | undefined;
   const project = yield* os.openWith({ ...options, programs: [program] as const }, (host) => {
     installer = host;
     return Effect.succeed(
@@ -308,7 +308,16 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     Context.add(Agent.Turns, roles),
   );
   mac = yield* make.pipe(Effect.provideContext(services));
-  const calls = Agent.make({ signer: f.device, error: Schema.Never, program });
+  const calls = Agent.make({
+    signer: f.device,
+    error: Schema.Never,
+    program,
+    home: {
+      caller: { name: "root", pid: Process.Pid.make(crypto.randomUUID()) },
+      root: installer!.root,
+      room: () => Effect.succeed("public"),
+    },
+  });
   const targets = yield* Effect.forEach(workers, ({ agent }) =>
     Effect.gen(function* () {
       const { id: start } = yield* calls

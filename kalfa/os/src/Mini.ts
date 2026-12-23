@@ -20,7 +20,9 @@ import {
   Stream,
 } from "effect";
 
-import { terminal } from "./ApprovalWords.ts";
+import { Approval } from "./AccessFile.ts";
+import { restart, terminal, trust } from "./ApprovalWords.ts";
+import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
@@ -49,8 +51,10 @@ import {
   signed,
   submit,
 } from "./MiniMember.ts";
-import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
+import { passkeyCommand, passkeyLines, trustCommand } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
+import { restartCommand, restartLines } from "./MiniRestart.ts";
+import { bin, setUp } from "./node.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import { up as connect } from "./ProjectConnection.ts";
@@ -63,9 +67,10 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
-import { configure, configured, type ProjectPlace } from "./ProjectSetup.ts";
+import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
+import { restartLine } from "./RestartPrompt.ts";
 import { runRoom } from "./RoomCommand.ts";
 import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
@@ -119,20 +124,40 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
   const setup = yield* configured(folder, ledger).pipe(Effect.provide(NodeServices.layer));
   return { sender, computer, first: members.computer, second: answer.computer, options, setup };
 }, Effect.scoped);
+/** Loads the project's programs, then makes its rooms and rights what the approved file says. Nothing has started yet. */
+const prepared = Effect.fnUntraced(function* (
+  { approved, place }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
+  sender: Effect.Success<ReturnType<typeof bootstrap>>["sender"],
+  computer: typeof Computer.cases.project.Type,
+  programs?: ProjectPrograms<ProjectPlace>,
+) {
+  if (!programs?.packs.length) return yield* new ProjectRefused({ reason: lines.noPrograms });
+  const loaded = yield* prepareProject(programs, {
+    restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+  });
+  // A prompt lists `help` and `deps` only when the project tree has them.
+  const installed = [...loaded.changes, ...bin.changes];
+  const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
+    Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
+  );
+  for (const room of access.changed) yield* say("room", { ...room });
+  if (access.waiting.length) yield* say("waiting", { people: access.waiting });
+  for (const row of access.idle) yield* say("idle", { ...row });
+  if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
+  for (const program of access.outdated) yield* say("outdated", { program });
+  return {
+    place: { ...place, project: computer.project, computer: computer.place },
+    prepared: loaded,
+    access,
+  };
+});
 const serve = Effect.fnUntraced(function* (
   importing: boolean,
   programs?: ProjectPrograms<ProjectPlace>,
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
-  const start = setup && {
-    place: { ...setup.place, project: computer.project, computer: computer.place },
-    prepared: yield* programs?.packs.length
-      ? prepareProject(programs, {
-          restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
-        })
-      : Effect.fail(new ProjectRefused({ reason: lines.noPrograms })),
-  };
-  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  const start = setup && (yield* prepared(setup, sender, computer, programs));
+  const { gateway, records: ledger, startup } = yield* host(computer, sender, folder, start);
   if (setup && startup)
     for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {
@@ -163,6 +188,8 @@ const serve = Effect.fnUntraced(function* (
   yield* pin(ledger, "published", connection);
   yield* publish("connection", connection);
   yield* say("ready", { role: words.computer });
+  if (limit(connection.ca, { ...connection, hostname: options.hostname }) === "none")
+    yield* Console.log(trust.oldHome);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "pair a.json b.json") {
@@ -336,9 +363,11 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
   const name = (yield* history(ledger)).saved?.file.name;
   if (!name) return yield* storage();
+  const restarts = yield* restartLines(ledger, p);
   yield* listen(
     folder,
     prompts({
+      restarts: restarts.rooms,
       line: () => project,
       wakes,
       scope: yield* Effect.scope,
@@ -354,6 +383,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const passkey = yield* passkeyLines(ledger, p);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
+      // An open question about trust takes the next line, whatever that would do otherwise.
+      if (passkey.asking()) return yield* Effect.asVoid(passkey.take(line));
       if (line === "offline" && worker) {
         yield* Fiber.interrupt(worker);
         yield* Scope.close(scope, Exit.void);
@@ -398,6 +429,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         prepared: p,
       });
       if (removal) return yield* say(removal.state, { say: removal.say });
+      if (yield* restarts.take(line)) return;
       // A page's code is one word too, so every other line of one word comes first.
       if (yield* passkey.take(line)) return;
       const [op, id, name, ...extra] = line.split(" ");
@@ -441,8 +473,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
 });
 
-/** Gives the project computer its start file and settings. */
-const configureProject = Effect.gen(function* () {
+/** Gives the project computer its start file and its settings, as they were approved. */
+const configureProject = Effect.fnUntraced(function* (approval: Approval) {
   const { intent, ledger } = yield* profile().pipe(
     Effect.mapError(
       ({ reason }) =>
@@ -450,14 +482,23 @@ const configureProject = Effect.gen(function* () {
     ),
   );
   if (intent._tag !== "mini") return yield* new ProjectRefused({ reason: lines.noComputer });
-  return yield* configure(homedir(), folder, ledger).pipe(Effect.provide(NodeServices.layer));
+  return yield* configure(homedir(), folder, ledger, approval, Console.log).pipe(
+    Effect.provide(NodeServices.layer),
+  );
 });
+const readApproval = Schema.decodeUnknownOption(Approval);
 export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
   const personal = !existsSync(folder) && existsSync(localHome());
   if (args[0] === "up" && personal) return connect(args.slice(1));
-  if (args[0] === "passkey" && args.length === 1 && personal) {
+  const page = args[0] === "trust" ? trust : terminal;
+  if (((args[0] === "passkey" && args.length === 1) || page === trust) && personal) {
     // This home holds only its computer's own key. The person's key is on the laptop they set up first.
-    console.log(terminal.noDevice);
+    console.log(page.noDevice);
+    process.exitCode = 1;
+    return;
+  }
+  if (args[0] === "program" && args[1] === "restart" && personal) {
+    console.log(restart.notHere);
     process.exitCode = 1;
     return;
   }
@@ -465,9 +506,16 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
   process.umask(0o077);
   const program = Effect.gen(function* () {
     const line = args.join(" ");
-    if (line === words.configure + " " + Object.values(words.files).join(" "))
-      return yield* say("saved", { repository: yield* configureProject });
-    if (line.startsWith(words.configure)) return yield* new ProjectRefused({ reason: lines.usage });
+    if (line.startsWith(words.configure)) {
+      const [revision, digest] = args.slice(-2);
+      const approval = readApproval({ revision, digest });
+      if (
+        Option.isNone(approval) ||
+        line !== [words.configure, ...Object.values(words.files), revision, digest].join(" ")
+      )
+        return yield* new ProjectRefused({ reason: lines.usage });
+      return yield* say("saved", { repository: yield* configureProject(approval.value) });
+    }
     if (args.some((arg) => /\s/u.test(arg))) return yield* invalid();
     const [command, action, host, bind, port] = args;
     if (line === "up" || line === "up connection.json") return yield* up(!!action);
@@ -476,7 +524,10 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
       line === "project serve invitation.json answer.json members.json"
     )
       return yield* serve(!!host, programs);
+    const service = restartLine(line);
+    if (service) return yield* restartCommand(service);
     if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);
+    if (line === "trust" || line === "trust stop") return yield* trustCommand(!!action);
     if (command === "project" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
     else if (line === "project invite project.json candidate.json") yield* prepare("invite");

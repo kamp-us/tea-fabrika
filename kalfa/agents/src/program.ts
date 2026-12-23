@@ -8,8 +8,8 @@ export {
   supervise,
   whereis,
 } from "./program/agent.ts";
-export { make } from "./program/lifecycle.ts";
+export { type Home, make } from "./program/lifecycle.ts";
 export { Turns, operation, type TurnOperation } from "./program/turn.ts";
 export { type Ask, type Decision, makeTurns } from "./program/host.ts";
 export type { Report } from "./program/reports.ts";
-export type { PrivateRequest, Reply } from "./program/work.ts";
+export { key, type Origin, type PrivateRequest, type Reply } from "./program/work.ts";

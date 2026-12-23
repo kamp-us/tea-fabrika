@@ -1,15 +1,29 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
 import { dirname } from "node:path";
 
-import { Sender } from "@kalfa/identity";
+import { type AgentId, Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Journal, Process, Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
+import {
+  type Array,
+  Context,
+  Deferred,
+  Effect,
+  Equal,
+  Exit,
+  Layer,
+  Redacted,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { type Applied, applyAccess, approvedIn, isApplied } from "./AccessSetup.ts";
+import { agentRooms } from "./AgentRoom.ts";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
@@ -20,6 +34,7 @@ import { projectHost } from "./Gateway.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
 import { command, project } from "./InstalledBindings.ts";
+import { ownerOf } from "./JobOwner.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
@@ -37,8 +52,9 @@ import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { requestOf, ScriptHost } from "./Send.ts";
+import { requestOf, ScriptHost, SendFailed } from "./Send.ts";
 import type { StartupHost } from "./Start.ts";
+import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -63,6 +79,8 @@ interface Installation<P extends Programs> extends Local {
   readonly mentionTargets?: readonly MentionTarget[];
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
+  /** The wait before each life the project gives a room's flow that gets nothing done. */
+  readonly recover?: NonNullable<Parameters<typeof roomHost>[0]["recover"]>;
   readonly file: string;
   readonly authorityHome?: string;
   readonly deployment?: string;
@@ -72,6 +90,8 @@ interface Installation<P extends Programs> extends Local {
   readonly programs: P;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly authority?: ControlAuthority;
+  /** What `setUp` gave this project. A project that has an approved file does not open without it. */
+  readonly access?: Applied;
   readonly versions?: ReadonlyMap<Program.Any, string>;
   /** The programs of the project's start file. They join the one recovery, and the runner's `startup` reads the file. */
   readonly startup?: Pick<
@@ -84,6 +104,7 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
+  | "named"
   | "notices"
   | "sendFrom"
   | "scripts"
@@ -179,19 +200,43 @@ const queuer =
       Effect.provideService(Ledger, runner),
     );
 
-/** Paid turns on the runner's Ledger. Only `ask` and `raise` name a saved request, and its people are looked up here. */
+/**
+ * What a summon needs from the project. `home` makes an agent the project's own: it starts in its own room and under the
+ * project's root, so the project takes it back when it opens again. `services` holds the project's own registry, which runs
+ * an agent with what the installer gave its program.
+ */
+export interface AgentHost {
+  readonly home: {
+    readonly root: typeof Process.Id.Type;
+    readonly caller: NonNullable<Parameters<Process["Service"]["startChild"]>[1]["caller"]>;
+    readonly room: (agent: AgentId) => ReturnType<ReturnType<typeof agentRooms>>;
+  };
+  readonly services: Context.Context<Process | Journal | Supervisor>;
+}
+/** Paid turns on the runner's Ledger. `ask`, `raise` and `status` name a saved request, and its people are looked up here.
+ * `sender` is the one command key a project was opened with. */
 const payments =
-  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+  (
+    runner: Ledger["Service"],
+    computer: typeof Computer.Type,
+    root: typeof Process.Id.Type,
+    sender: typeof Sender.cases.command.Type | undefined,
+  ) =>
   (hosts: TurnHosts) => {
     const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
-      { project: computer.project, computer: computer.place, root },
+      {
+        project: computer.project,
+        computer: computer.place,
+        root,
+        ...(sender ? { own: sender.key } : {}),
+      },
       hosts,
     );
     const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
       Effect.provideService(run, Ledger, runner);
     const asked =
-      <A, E>(use: (asker: Asker, input: unknown) => Effect.Effect<A, E, Ledger>) =>
-      (request: Request, input: unknown) =>
+      <I, A, E>(use: (asker: Asker, input: I) => Effect.Effect<A, E, Ledger>) =>
+      (request: Request, input: I) =>
         on(
           Effect.flatMap(requesterOf(runner, computer, request), (asker) =>
             use(
@@ -209,11 +254,36 @@ const payments =
       ask: asked(ask),
       raise: asked(raise),
       admit: (...args: Parameters<typeof admit>) => on(admit(...args)),
-      status: (reference: string) => on(status(reference)),
+      status: asked(status),
       record: (...args: Parameters<typeof record>) => on(record(...args)),
       changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
-      facts: (job: Parameters<typeof facts>[0]) => on(facts(job)),
+      facts: (...args: Parameters<typeof facts>) => on(facts(...args)),
+      /** The project's own computer, for the agents summoned on it. Nothing when the project was not opened with one command
+       * key. The installer never says who asks. */
+      own: sender && {
+        admit: (ask: unknown) => on(admit(sender, ask)),
+        changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
+        record: (report: unknown) => on(record(sender, report)),
+      },
     };
+  };
+
+const jobs =
+  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+  (request: Request) => {
+    const scope = { project: computer.project, computer: computer.place, root };
+    const lost = (cause: unknown) =>
+      Schema.is(SendFailed)(cause)
+        ? cause
+        : new SendFailed({ reason: "unavailable", cause: Redacted.make(cause) });
+    return requesterOf(runner, computer, request).pipe(
+      Effect.flatMap((step) => runner.transaction((tx) => ownerOf(tx, scope, step))),
+      Effect.map(({ job }) => job),
+      Effect.mapError(lost),
+      Effect.catchDefect((cause) => Effect.fail(lost(cause))),
+      // A person's room and process belong in the project's rows, not in a trace.
+      Effect.withTracerEnabled(false),
+    );
   };
 
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
@@ -221,6 +291,8 @@ export interface ProjectHost {
   /** A summoned worker must write through the project's stamped process ledger
    * so the project can verify its start. Only project installers receive it. */
   readonly agentLedger?: Ledger["Service"];
+  /** How this project summons agents, once it has opened: an installer that waits for it while it installs waits forever. */
+  readonly agents?: Effect.Effect<AgentHost>;
   readonly contribution?: Effect.Success<ReturnType<typeof installFiles>>["contribution"];
   readonly installShares?: Effect.Success<ReturnType<typeof projectHost>>["installShares"];
   readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
@@ -228,6 +300,8 @@ export interface ProjectHost {
   readonly bind: ReturnType<typeof commands>["bind"];
   /** The most bytes one message may hold as saved. */
   readonly messageBytes?: number;
+  /** The repository and the programs' rights in the project's approved file. No program is told them. */
+  readonly access?: Pick<Applied, "relationships" | "repository">;
 }
 /** The host an installer is given: with the id the project itself sends as. */
 export interface RootedHost extends ProjectHost {
@@ -255,14 +329,72 @@ export interface QueueingHost extends PublishingHost {
 export interface PayingHost extends QueueingHost {
   /**
    * `PaidTurns` on the runner's Ledger. A step saves its request with `ask` before it sends the prompt. The computer that pays
-   * then asks with `admit` and reports with `record`, each time as itself. `status` and `facts` check no reader: whoever shows
-   * them checks the room first.
+   * then asks with `admit` and reports with `record`, each time as itself. `own` does both as the project's own computer.
+   * `status` and `facts` answer nothing to whoever may not read the room.
    */
   readonly turns: ReturnType<typeof payments>;
+  /** The outermost job that a step's saved request is for: the one its paid turn is counted for. No caller states it. */
+  readonly jobOf: ReturnType<typeof jobs>;
 }
 type Services<P extends Programs, R> = (
   host: PayingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
+/** The one command key a project is opened with. Any other caller changes no room and no right. */
+const isAlone = (
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+): senders is readonly [typeof Sender.cases.command.Type] =>
+  senders.length === 1 && Sender.guards.command(senders[0]);
+const installerOf = (senders: Array.NonEmptyReadonlyArray<Sender>) =>
+  isAlone(senders) ? senders[0].key : undefined;
+/** The rights a host runs with are those of the approval that its project saved last. */
+const checkAccess = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  computer: typeof Computer.Type,
+  applied: Applied | undefined,
+) {
+  const last = yield* ledger.transaction(approvedIn).pipe(
+    Effect.mapError(failed("storage")),
+    Effect.flatMap((read) => Effect.fromResult(read).pipe(Effect.mapError(failed("history")))),
+  );
+  if (applied === undefined ? last === undefined : isSame(computer, applied, last)) return;
+  return yield* new OpenFailed({ reason: "access" });
+});
+const isSame = (
+  computer: typeof Computer.Type,
+  applied: Applied,
+  last: Result.Result.Success<ReturnType<typeof approvedIn>>,
+) =>
+  isApplied(applied) &&
+  applied.project === computer.project &&
+  applied.revision === last?.revision &&
+  applied.digest === last.digest;
+
+/**
+ * Makes the project's rooms and rights what its approved file says, before it opens. `openWith` takes the answer. It
+ * holds the project's file while it runs, so no host of the project is open.
+ */
+export const setUp = Effect.fn("os.node.setUp")(function* ({
+  file,
+  computer: { project },
+  sender,
+  ...given
+}: {
+  readonly file: string;
+  readonly computer: typeof Computer.cases.project.Type;
+  readonly sender: typeof Sender.cases.command.Type;
+  readonly approved: Parameters<typeof applyAccess>[1]["file"];
+  readonly installed: Parameters<typeof applyAccess>[1]["installed"];
+}) {
+  const store = Sqlite.fromNodeSqlite(yield* acquire(file));
+  const tree = treeAdmissions(project, sender.key);
+  const ledger = yield* Ledger.pipe(
+    Effect.provide(Sqlite.layer(store, defaults, tree.list).pipe(Layer.provide(tree.layer))),
+    Effect.mapError(failed("storage")),
+  );
+  const { approved, installed } = given;
+  return yield* applyAccess(ledger, { file: approved, project, sender, installed });
+}, Effect.scoped);
+
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,
@@ -297,16 +429,35 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       : chosen;
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
-  const bound = yield* controls(computer, senders, options.authority);
+  const { access: applied } = options;
+  // One value for every way in: the host's own controls and the gateway that laptops reach.
+  // A project always tells of its open paid turns, whether or not its installer thought of them.
+  const authority: ControlAuthority | undefined = Computer.guards.project(computer)
+    ? {
+        verify: () => Result.fail("denied"),
+        policy: () => ({}),
+        outside: PaidTurns.outside,
+        ...options.authority,
+        ...(applied ? { policy: applied.policy } : {}),
+      }
+    : options.authority;
+  const bound = yield* controls(computer, senders, authority);
   const admitted = rules([...installed, (options.flow ?? shared).program], bound.mayStop, (start) =>
     rooms.executable(start),
   );
+  const store = Sqlite.fromNodeSqlite(db);
+  const tree = Computer.guards.project(computer)
+    ? treeAdmissions(computer.project, installerOf(senders))
+    : undefined;
   const raw = yield* Layer.build(
-    Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, admitted.list).pipe(
-      Layer.provide(admitted.layer),
-    ),
+    tree
+      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list]).pipe(
+          Layer.provide(Layer.merge(tree.layer, admitted.layer)),
+        )
+      : Sqlite.layer(store, defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
   ).pipe(Effect.mapError(failed("storage")));
   admitted.install(Context.get(raw, Ledger));
+  yield* checkAccess(Context.get(raw, Ledger), computer, applied);
   const build = {
     ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
@@ -364,6 +515,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       computer,
       programs: installed,
       versions,
+      build: build.version,
       mentions: mentionInstaller(options.mentionTargets ?? []),
     },
     runner,
@@ -427,12 +579,13 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         {
           rooms,
           host: build,
-          ...(options.authority ? { authority: options.authority } : {}),
+          ...(authority ? { authority } : {}),
           options: shell(options.shell),
         },
         content,
       )
     : undefined;
+  const agents = yield* Deferred.make<AgentHost>();
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -442,10 +595,24 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         bind,
         publish: publisher(runner, computer),
         queue: queuer(runner, computer, limited.messageBytes),
-        turns: payments(runner, computer, root),
+        turns: payments(
+          runner,
+          computer,
+          root,
+          Computer.guards.project(computer) && isAlone(senders) ? senders[0] : undefined,
+        ),
+        jobOf: jobs(runner, computer, root),
         messageBytes: limited.messageBytes,
+        ...(applied
+          ? { access: { repository: applied.repository, relationships: applied.relationships } }
+          : {}),
         ...(host
-          ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
+          ? {
+              ...(isAlone(senders) ? { agents: Deferred.await(agents) } : {}),
+              agentLedger: runner,
+              bindShares: host.bindShares,
+              installShares: host.installShares,
+            }
           : {}),
         ...(personal ? { contribution: personal.contribution } : {}),
       }).pipe(
@@ -460,11 +627,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       ),
     ),
   );
-  const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
-    rooms.recover(sendFrom, scripts, joined).pipe(
-      Effect.provideContext(joined ? Context.merge(services, joined.services) : services),
+  let running: Context.Context<never> = yield* Effect.context();
+  const recover = Effect.fnUntraced(function* (joined?: Parameters<StartHost["registry"]>[0]) {
+    const given = joined ? Context.merge(services, joined.services) : services;
+    running = Context.merge(running, given);
+    return yield* rooms.recover(sendFrom, scripts, joined).pipe(
+      Effect.provideContext(given),
       Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
     );
+  });
   const started =
     startup && Computer.guards.project(computer)
       ? yield* startProject(startup, {
@@ -485,6 +656,27 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       recovery(Context.get(raw, Ledger), computer, root, content, rooms, senders, build).watch,
     );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
+  if (Computer.guards.project(computer) && isAlone(senders))
+    yield* Deferred.succeed(agents, {
+      home: {
+        root,
+        caller,
+        room: agentRooms(ledger, { project: computer.project, sender: senders[0] }),
+      },
+      services: Context.add(
+        provided,
+        Process,
+        Process.of({
+          ...processes,
+          // Nothing of whoever summons reaches the agent: it runs with what it gets when the project takes it back.
+          startChild: (child, call) =>
+            // Only an installed program starts, and the installer gave each of those what it needs.
+            processes
+              .startChild(child, call)
+              .pipe(ProcessLedger.callWith(Context.add(running, Process, processes))),
+        }),
+      ),
+    });
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
     if (
@@ -558,9 +750,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     );
     const saved = yield* home.saved;
     if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
+    const calls = routing({ ...route, binding, inputs, mounts });
     return connection(
       home,
-      routing({ ...route, binding, inputs, mounts }),
+      { ...calls, door: personal.joined(calls.door) },
       (link) => personal.shares(link, binding),
       (link, room) => personal.questions(link, binding, room),
     );

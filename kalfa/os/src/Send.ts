@@ -36,6 +36,7 @@ import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
 import { oversize } from "./MessageSize.ts";
+import { ownOutcomes } from "./Notices.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
@@ -44,8 +45,9 @@ import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { aliasOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
 import { ScriptHost, wake } from "./ScriptRunner.ts";
-import { type Notice, outcomeOf, sentence, type SendResult, unsent } from "./SendResult.ts";
+import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
+import type { Rooming } from "./RoomTurn.ts";
 import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -100,15 +102,18 @@ const Saved = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
 });
 type Saved = typeof Saved.Type;
+/** What a room's own host asks of its flow. */
+const ask = Input.cases.look.make({});
 /**
  * Whether this is the message by which a host tells a waiting job that it has news. It goes out in the name of the person behind the job, who
- * neither sent it nor hears of it. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
+ * neither sent it nor hears of it. A room's flow is told the same way. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
  */
 export const isWakeUp = ({
   saved,
   message,
 }: Pick<Evidence, "saved"> & { readonly message?: Schema.Json | undefined }) =>
-  saved.send.issuer === saved.to.id && (message === undefined || Equal.equals(message, wake));
+  saved.send.issuer === saved.to.id &&
+  (message === undefined || Equal.equals(message, wake) || Equal.equals(message, ask));
 export const permitted = (
   tx: Transaction,
   { saved, message }: Evidence,
@@ -120,18 +125,20 @@ export const permitted = (
   Option.isNone(tx.get("os/post-mentions", keyOf(saved.send))) &&
   (Equal.equals(saved.requester, requester) ||
     (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
-export type Visible = Pick<Saved, "send" | "to" | "decision" | "held"> & {
-  readonly outcome?: SendResult;
-};
+type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
 export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+const readableAddress = Schema.decodeUnknownOption(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,
 );
 export const keyOf = ({ issuer, local }: Send) =>
   child(EntryName.make(issuer), EntryId.make(local));
+/** Whether a post reserved this send for a name in it. A post from before intents were saved has its links alone. */
+const isOfPost = (tx: Transaction, key: EntryId) =>
+  ["os/post-intents", "os/post-mentions"].some((stream) => Option.isSome(tx.get(stream, key)));
 type Computer = {
   readonly project: ProjectId;
   readonly place: typeof Process.Place.Type;
@@ -274,13 +281,14 @@ export function current(tx: Transaction, to: Destination) {
 
 /**
  * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
- * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away.
+ * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away. One that a person
+ * stopped or killed never comes back, though its host may still be closing it.
  */
 export const standingOf = (
   { holder, life }: Pick<ReturnType<typeof resolve>, "holder" | "life">,
   id: typeof Process.Id.Type,
 ) => {
-  if (holder?.id !== id || life.closing) return "gone";
+  if (holder?.id !== id || life.closing || life.stopping) return "gone";
   return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
 };
 
@@ -293,6 +301,8 @@ type Typed<V> = (
   place: (from?: Mark["origin"]) => ReturnType<typeof decide>,
 ) => V | ReturnType<typeof decide> | undefined;
 type Mode = "normal" | "answer" | "step" | "route" | "private";
+/** A room asks who is behind a send in the transaction that admits it. */
+type Routed = (tx: Transaction) => "route" | "private";
 
 // A room reads its lines strictly, so a line with anything more is refused here.
 const readLine = Schema.decodeUnknownOption(Input, strict);
@@ -324,12 +334,7 @@ function decide(
 ) {
   const { send } = claim;
   const key = keyOf(send);
-  if (
-    isMention(message) ||
-    Option.isSome(tx.get("os/post-intents", key)) ||
-    Option.isSome(tx.get("os/post-mentions", key))
-  )
-    return Result.fail(failure("invalid"));
+  if (isMention(message) || isOfPost(tx, key)) return Result.fail(failure("invalid"));
   const previous = Option.getOrUndefined(tx.get(stream, key));
   if (previous) return Result.succeed(evidence(tx, previous));
   if (replay) return Result.fail(failure("unavailable"));
@@ -396,6 +401,8 @@ function decide(
   if (!canUse) return deny();
   const line = shared ? Option.getOrUndefined(readLine(message)) : undefined;
   if (shared && !line) return refuse("invalid");
+  // The room could only refuse this start later, so its sender hears it now.
+  if (line && Input.guards.start(line) && rooms && !rooms.canStart(line)) return refuse("invalid");
   if (
     send.local.startsWith("timer:") ||
     !ProcessLedger.acceptsInput(
@@ -486,10 +493,9 @@ export function commands(
     // The prompt may be browsing a read-only pack. Use belongs to the actual
     // recipient at admission and to the shared room at its first claim.
     if (!same(checked.room)) return false;
-    const starts = Schema.is(Schema.Struct({ start: Schema.Json }))(checked.message);
     for (const { to, registration, version } of checked.endpoints) {
-      // A start uses the services its `with` names. An edge only names its ends.
-      if (starts && Result.isFailure(state.gate.check(to.room, "use"))) return false;
+      // A start uses the services its `with` names, and an edge its ends.
+      if (Result.isFailure(state.gate.check(to.room, "use"))) return false;
       const actor = current(tx, to);
       if (!actor || actor.holder.program !== registration || actor.holder.version !== version)
         return false;
@@ -523,7 +529,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
-      mode: Mode = "normal",
+      mode: Mode | Routed = "normal",
       origin?: typeof Process.Name.Type,
       mark?: Mark,
       typed?: Typed<V>,
@@ -663,10 +669,11 @@ export function commands(
                 programs,
                 gate,
                 replay,
-                !!checked?.shared,
+                // Only a line may enter a room, and what its own host asks of it.
+                !!checked?.shared || (issuer === claim.to.id && Equal.equals(message, ask)),
                 owned,
                 rooms,
-                mode,
+                typeof mode === "function" ? mode(tx) : mode,
                 computer.messageBytes,
                 guard,
                 checked?.source,
@@ -697,7 +704,7 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
-      if (mode === "route") return pending;
+      if (mode === "route" || typeof mode === "function") return pending;
       const first = answer.after;
       if (first === undefined) return pending;
       const wait = Effect.gen(function* () {
@@ -821,6 +828,8 @@ export function commands(
         .transaction((tx) =>
           Result.gen(function* () {
             const gate = yield* authenticate(tx, door, computer, senders);
+            // The result of a mention is read beside its post, and only there. The answer is the same for every name.
+            if (send && isOfPost(tx, keyOf(send))) return yield* Result.fail(failure("denied"));
             const all = send
               ? Option.toArray(tx.get(stream, keyOf(send)))
               : yield* Result.mapError(rows(tx, stream), unavailable);
@@ -850,7 +859,7 @@ export function commands(
       const checked = yield* Effect.forEach(
         visible,
         Effect.fnUntraced(function* (record): Effect.fn.Return<Visible, SendFailed> {
-          const { send, to, decision, held } = yield* verify(record);
+          const { send, to, decision } = yield* verify(record);
           const outcome =
             outcomes && decision._tag === "accepted" && to.id && record.message !== undefined
               ? yield* outcomeOf(
@@ -861,7 +870,7 @@ export function commands(
                   record.message,
                 )
               : undefined;
-          return { send, to, decision, ...(held && { held }), ...(outcome && { outcome }) };
+          return { send, to, decision, ...(outcome ? { outcome } : {}) };
         }),
       );
       return yield* ledger
@@ -899,8 +908,45 @@ export function commands(
   });
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  /** Send what a script or a room chose, as the people behind it. */
+  const sendAs = Effect.fnUntraced(function* (
+    issuer: typeof Process.Id.Type,
+    { to, local, message, metadata, ...mark }: typeof ScriptAction.Type,
+    mode: Mode | Routed,
+  ) {
+    const chain = chainOf(metadata);
+    if (!chain || (!raw && !Equal.equals(chain, senders)))
+      return yield* Effect.die(failure("unauthenticated"));
+    return yield* execute(
+      issuer,
+      to,
+      local,
+      message,
+      SendDoor.bound(project, home, chain),
+      chain,
+      false,
+      undefined,
+      true,
+      mode,
+      undefined,
+      mark,
+    ).pipe(Effect.orDie);
+  });
+  const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
+    const chain = chainOf(metadata);
+    return (
+      !!chain &&
+      Result.match(access(tx, project, chain), {
+        onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+        onFailure: () => false,
+      })
+    );
+  };
   const watches = watcher(ledger);
-  /** Where the wake-up with this id stands. One refused or set aside, since its sender had lost access, leaves its place to the next id. */
+  /**
+   * Where the wake-up with this id stands. One refused or set aside, since its sender had lost access or a room's look changed nothing, leaves
+   * its place to the next id.
+   */
   const standing = (tx: Transaction, job: typeof To.Type, first: Program.DeliveryId) => {
     let id = first;
     for (;;) {
@@ -913,64 +959,56 @@ export function commands(
       id = Program.DeliveryId.make(child(EntryName.make("again"), EntryId.make(id)));
     }
   };
+  /** Put one message of its own host in a waiting job's inbox, in the name of these people. */
+  const tell = Effect.fnUntraced(function* (
+    job: typeof To.Type,
+    first: Program.DeliveryId,
+    message: Schema.Json,
+    chain: Chain | undefined,
+  ) {
+    if (!chain) return yield* Effect.die(failure("unauthenticated"));
+    const { id, sent, paused } = yield* ledger
+      .transaction((tx) => ({
+        ...standing(tx, job, first),
+        paused: held(tx, job, { project, computer: home }),
+      }))
+      .pipe(Effect.orDie);
+    if (sent) return "told";
+    if (paused === false) return "gone";
+    // A paused job hears its news after the resume, so nothing is saved for it before.
+    if (paused !== undefined) return "later";
+    const door = SendDoor.bound(project, home, chain);
+    const reply = yield* execute(
+      job.id,
+      job,
+      id,
+      message,
+      door,
+      chain,
+      false,
+      undefined,
+      false,
+      "step",
+      job.name,
+    ).pipe(Effect.orDie);
+    if (reply._tag === "accepted") return "told";
+    // Lost access can come back. Nothing else that refuses such a message can.
+    return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
+  });
   const scripts = ScriptHost.of({
     unwatch: watches.end,
     watch: (job, metadata, wait) =>
-      watches.set(
-        job,
-        wait && {
-          ...wait,
-          tell: Effect.fnUntraced(function* (first) {
-            const chain = chainOf(metadata);
-            if (!chain) return yield* Effect.die(failure("unauthenticated"));
-            const { id, sent, paused } = yield* ledger
-              .transaction((tx) => ({
-                ...standing(tx, job, first),
-                paused: held(tx, job, { project, computer: home }),
-              }))
-              .pipe(Effect.orDie);
-            if (sent) return "told";
-            if (paused === false) return "gone";
-            // A paused job hears its news after the resume, so nothing is saved for it before.
-            if (paused !== undefined) return "later";
-            const door = SendDoor.bound(project, home, chain);
-            const reply = yield* execute(
-              job.id,
-              job,
-              id,
-              wake,
-              door,
-              chain,
-              false,
-              undefined,
-              false,
-              "step",
-              job.name,
-            ).pipe(Effect.orDie);
-            if (reply._tag === "accepted") return "told";
-            // Lost access can come back. Nothing else that refuses a wake-up can.
-            return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
-          }),
-        },
-      ),
+      watches.set(job, wait && { ...wait, tell: (id) => tell(job, id, wake, chainOf(metadata)) }),
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
-    verify: (metadata, room) => {
-      const chain = chainOf(metadata);
-      if (!chain) return Effect.succeed(false);
-      return ledger.transaction((tx) =>
-        Result.match(access(tx, project, chain), {
-          onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
-          onFailure: () => false,
-        }),
-      );
-    },
     answers: (job, id, questions) =>
       ledger.transaction((tx) => {
         const mail = addressed(tx, job, id);
         return mail && questions.find((q) => Equal.equals(arrival(tx, q), mail.send));
       }),
+    permits,
+    verify: (metadata, room) => ledger.transaction((tx) => permits(tx, metadata, room)),
     wasSetAside: (tx, job, id) => {
       const mail = addressed(tx, job, id);
       return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));
@@ -986,57 +1024,83 @@ export function commands(
           });
         })
         .pipe(Effect.orDie),
-    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata, ...mark }) {
-      const chain = chainOf(metadata);
-      if (!chain || (!raw && !Equal.equals(chain, senders)))
-        return yield* Effect.die(failure("unauthenticated"));
-      const reply = yield* execute(
-        issuer,
-        to,
-        local,
-        message,
-        SendDoor.bound(project, home, chain),
-        chain,
-        false,
-        undefined,
-        true,
-        "step",
-        undefined,
-        mark,
-      ).pipe(Effect.orDie);
+    dispatch: Effect.fnUntraced(function* (issuer, action) {
+      const reply = yield* sendAs(issuer, action, "step");
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
   });
+  const offer: Rooming["offer"] = (issuer, action, refused) =>
+    Effect.map(
+      sendAs(issuer, action, (tx) => (refused(tx) ? "private" : "route")),
+      (reply) => reply._tag !== "pending",
+    );
+  const attend: Rooming["attend"] = (room, look) => {
+    // Each look names the streams its answer rests on, the room's own record among them. So a round in which none of them grew reads only
+    // where they end.
+    let last: Effect.Success<typeof look> | undefined;
+    return watches.set(room, {
+      streams: Effect.sync(() => last?.streams ?? []),
+      look: Effect.map(look, (found) => {
+        last = found;
+        const { id, blocked } = found;
+        return id ? { id } : blocked ? { blocked } : "nothing";
+      }),
+      tell: (id) => tell(room, id, ask, last?.behind),
+    });
+  };
   const notices = Effect.fnUntraced(function* (
     pin: Read,
   ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
     const original = reader(ledger, project, home, senders);
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
     const controlsHere = bound ?? (yield* controls(computer, senders));
-    const history = yield* find(pin.room);
-    const output: Notice[] = [];
-    const show = (id: string, actor: string, text: string, risks?: readonly string[]) => {
-      output.push({ id, actor, text });
-      for (const risk of risks ?? [])
-        output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
-    };
-    const actor = readersOf(senders)[0].id;
-    const { endings, lines } = yield* ledger
-      .transaction((tx) => ({
-        endings: controlsHere.ended(tx, pin.room),
-        lines: history.map((sent) => unsent(tx, sent)),
-      }))
-      .pipe(Effect.mapError(unavailable));
-    for (const [i, { send, outcome }] of history.entries()) {
-      const text = lines[i] ?? (outcome && sentence(send, outcome));
-      if (text) show("send:" + keyOf(send), actor, text, lines[i] ? [] : outcome?.risks);
-    }
-    for (const item of endings) show("end:" + item.id, item.actor, item.text, item.risks);
+    const door = yield* SendDoor;
+    const issuer = yield* ProcessLedger.Recipient;
+    const enter = (tx: Transaction) => authenticate(tx, door, computer, senders);
+    const actor = readersOf(senders)[0];
+    const own = yield* ownOutcomes(ledger, enter, {
+      project,
+      requester: actor,
+      room: pin.room,
+      issuer,
+    });
+    const output = yield* ledger
+      .transaction((tx, prefix) =>
+        Result.map(enter(tx), (gate) => {
+          const output: Notice[] = [];
+          const show = (id: string, actor: string, text: string, risks: readonly string[]) => {
+            output.push({ id, actor, text });
+            for (const risk of risks)
+              output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
+          };
+          const jobs = controlsHere.consequences(tx, prefix);
+          const readable = Result.isSuccess(gate.check(pin.room, "read"));
+          for (const { key, send, job, ...told } of readable ? own : [])
+            if ("text" in told) show("send:" + key, actor.id, told.text, []);
+            else
+              show(
+                "send:" + key,
+                actor.id,
+                sentence(send, told.outcome),
+                bound ? jobs.risks(job) : [],
+              );
+          for (const item of jobs.ended(pin.room))
+            show("end:" + item.id, item.actor, item.text, item.risks);
+          return output;
+        }),
+      )
+      .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
     return output;
   });
   const inspect = inspection(ledger, computer, senders, executable);
   const starts = startReader(ledger, computer, senders, executable);
+  const mayDo = (tx: Transaction, door: SendDoor["Service"], work: Work) =>
+    Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
+      Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
+        ? Result.fail(failure("denied"))
+        : Result.void,
+    );
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
@@ -1064,14 +1128,19 @@ export function commands(
         const door = yield* SendDoor;
         return yield* rooms!.resolve(
           work.room.room,
-          (tx) =>
-            Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
-              Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
-                ? Result.fail(failure("denied"))
-                : Result.void,
-            ),
+          (tx) => mayDo(tx, door, work),
           options.confirm,
         );
+      }),
+      look: Effect.fnUntraced(function* (work, read) {
+        const door = yield* SendDoor;
+        return yield* ledger
+          .transaction((tx) => Result.map(mayDo(tx, door, work), () => read(tx)))
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          );
       }),
       open: Effect.gen(function* () {
         const door = yield* SendDoor;
@@ -1178,7 +1247,7 @@ export function commands(
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
-  const prepare = (options: Fabsh, path: string) => shell(options).host(path);
+  const prepare = (options: Fabsh, path: string, pin: Read) => shell(options).host(path, pin);
   const client = (options: Fabsh) => {
     const { prompt, exec, command } = shell(options);
     return { prompt, exec, command };
@@ -1245,11 +1314,18 @@ export function commands(
     step,
     follow,
     observer,
-    scripts,
+    scripts: { ...scripts, offer, attend },
     bind,
     prepare,
     notices,
     fabsh: client,
+    /** The process that holds this name in the room now, if these senders may see it. */
+    named: (options: Fabsh, read: Read, name: string) =>
+      shell(options)
+        .jobAt(read, name)
+        .pipe(
+          Effect.mapError((cause) => (cause._tag === "SendFailed" ? cause : unavailable(cause))),
+        ),
   };
 }
 
@@ -1363,7 +1439,7 @@ export const requestOf = Effect.fnUntraced(
 
 /** What may become of the answer to a deferred use. Read in this order, so a held process without access is held. */
 export type Asker = Data.TaggedEnum<{
-  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or is not the one that was asked. */
+  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or holds no such message. */
   Gone: {};
   /** The process may come back: keep the answer, write nothing outside, and look again. Access is judged when it is back. */
   Held: {};
@@ -1374,30 +1450,39 @@ export type Asker = Data.TaggedEnum<{
 }>;
 export const Asker = Data.taggedEnum<Asker>();
 
-/** Reads who waits for the answer to a deferred use of this program. A read that failed is a `SendFailed`, and says nothing. */
-export const askers = (
+interface Looked {
+  readonly asker: Asker;
+  /** The process that was asked, and how many of its facts this look has seen. Left out: nobody waits. */
+  readonly at?: { readonly process: typeof Process.Name.Type; readonly seen: Revision };
+}
+const looking = (
   ledger: Ledger["Service"],
   computer: Computer,
   program: { readonly name: string; readonly version: string },
 ) =>
   Effect.fnUntraced(
     function* (id: Program.DeliveryId) {
+      const gone: Looked = { asker: Asker.Gone() };
       const recipient = yield* ProcessLedger.Recipient;
-      if (!recipient) return Asker.Gone();
+      if (!recipient) return gone;
       const found = yield* ledger.transaction((tx) => {
         const mail = acceptedOf(tx, recipient, id);
         if (!mail) return;
         const { decision } = mail;
-        const { body, metadata } = Option.getOrThrow(tx.get(decision.stream, decision.entry));
-        const { to, send, message } = readAddress(body);
+        const entry = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        const { type, body, metadata } = entry;
+        const address = Option.getOrUndefined(readableAddress(body));
+        // A saved entry never changes. One that is no message to this process is none on the next look either.
+        if (type !== "addressed" || address?.to.id !== recipient) return;
+        const { to, send, message } = address;
         return { route: { to, send }, message, metadata };
       });
-      if (!found) return Asker.Gone();
+      if (!found) return gone;
       const { route, message, metadata } = found;
       const { to } = route;
       const senders = yield* deliveryOf(ledger, route, { id, metadata }, message, computer);
       // Life and access are read together. A process that goes down in between would else pass for one without access.
-      const asker = yield* ledger.transaction((tx): Result.Result<Asker, SendFailed> => {
+      const who = (tx: Transaction): Result.Result<Asker, SendFailed> => {
         const saved = resolve(tx, to.name);
         const { holder } = saved;
         const standing = standingOf(saved, recipient);
@@ -1415,12 +1500,47 @@ export const askers = (
               : Result.succeed(Asker.Lost({ message })),
           onSuccess: () => Result.succeed(Asker.Live({ message })),
         });
+      };
+      const looked = yield* ledger.transaction((tx) => {
+        const seen = tx.head(ProcessLedger.streamOf(to.name)).revision;
+        return Result.map(who(tx), (asker): Looked => ({ asker, at: { process: to.name, seen } }));
       });
-      return yield* Effect.fromResult(asker);
+      return yield* Effect.fromResult(looked);
     },
     Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
+
+/** Reads who waits for the answer to a deferred use of this program. A read that failed is a `SendFailed`, and says nothing. */
+export const askers = (...where: Parameters<typeof looking>) => {
+  const look = looking(...where);
+  return (id: Program.DeliveryId) => Effect.map(look(id), ({ asker }) => asker);
+};
+
+/**
+ * Reads who waits, as `askers` does, once the process is up or gone. While it is held this waits for that process's own facts to
+ * change, and not on a clock, so a hold of days costs no more looks than one of a second. `held` hears its name once.
+ */
+export const answering = (
+  ledger: Ledger["Service"],
+  computer: Computer,
+  program: { readonly name: string; readonly version: string },
+) => {
+  const look = looking(ledger, computer, program);
+  return Effect.fnUntraced(function* (
+    id: Program.DeliveryId,
+    held: (process: typeof Process.Name.Type) => Effect.Effect<void> = () => Effect.void,
+  ) {
+    for (let told = false; ; told = true) {
+      const { asker, at } = yield* look(id);
+      if (asker._tag === "Gone" || !at) return Asker.Gone();
+      const { process, seen } = at;
+      if (asker._tag !== "Held") return { ...asker, process };
+      if (!told) yield* held(process);
+      yield* ledger.wait(ProcessLedger.streamOf(process), seen).pipe(Effect.mapError(unavailable));
+    }
+  });
+};
 
 /** An accepted message to a process of one program. */
 export interface Accepted {

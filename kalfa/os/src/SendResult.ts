@@ -11,7 +11,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
 import { Origin } from "./ScriptDecision.ts";
-import { evidence, failure, keyOf, type Visible } from "./Send.ts";
+import { evidence, failure, keyOf } from "./Send.ts";
 
 export const Notice = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -69,7 +69,14 @@ const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.N
 /** What the sender of a message to a script reads when a question, or the end of a step, is why it went nowhere. */
 export function unsent(
   tx: Pick<Transaction, "get">,
-  { send, decision, held, outcome }: Visible,
+  {
+    send,
+    decision,
+    held,
+    outcome,
+  }: Pick<ReturnType<typeof evidence>["saved"], "send" | "decision" | "held"> & {
+    readonly outcome?: SendResult;
+  },
 ): string | undefined {
   const answers = held?.by.startsWith("answer");
   if (held && decision._tag === "refused" && decision.reason === "NoProcess")
@@ -146,6 +153,23 @@ export function settle(
     return { _tag: admitted || taken ? "interrupted" : "untouched", position: ending } as const;
 }
 
+/** What the sender hears, from what became of the delivery and what the runner saved for the same inbox entry. */
+export function told(
+  entry: EntryId,
+  result: Parameters<typeof settle>[0] | undefined,
+  take: Entry | undefined,
+  refusal: Entry | undefined,
+): SendResult | undefined {
+  const refused = inTime(refusal, result?.ending);
+  if (refused) return { _tag: "refused", entry: refused.id };
+  const settled = result && settle(result, !!inTime(take, result.ending));
+  if (!settled) return;
+  if (settled._tag === "answered") return settled;
+  if (settled._tag !== "refused") return { _tag: settled._tag };
+  const { position: _, ...rest } = settled;
+  return { ...rest, entry };
+}
+
 export const outcomeOf = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   send: Parameters<typeof keyOf>[0],
@@ -170,13 +194,5 @@ export const outcomeOf = Effect.fnUntraced(function* (
       };
     })
     .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
-  const result = Option.getOrUndefined(yield* read);
-  const refused = inTime(refusal, result?.ending);
-  if (refused) return { _tag: "refused", entry: refused.id };
-  const settled = result && settle(result, !!inTime(take, result.ending));
-  if (!settled) return;
-  if (settled._tag === "answered") return settled;
-  if (settled._tag !== "refused") return { _tag: settled._tag };
-  const { position: _, ...rest } = settled;
-  return { ...rest, entry: decision.entry };
+  return told(decision.entry, Option.getOrUndefined(yield* read), take, refusal);
 });

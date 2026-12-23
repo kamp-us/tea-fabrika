@@ -150,11 +150,12 @@ export { Listing, Read } from "./Read.ts";
 export { Tree, SendDoor } from "./Tree.ts";
 export { treeAdmissions } from "./TreeAdmission.ts";
 export { TreeChange } from "./TreeLedger.ts";
+export { Answers } from "./Defaults.ts";
 export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { waiting as waitingOnPause } from "./Pause.ts";
 export { roomStarter } from "./RoomFlow.ts";
-export { acceptedOn, Asker, askers, SendFailed } from "./Send.ts";
+export { acceptedOn, answering, Asker, askers, SendFailed } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";

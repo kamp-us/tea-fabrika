@@ -9,6 +9,10 @@ import { permissions } from "./Access.ts";
 import { ProgramVersion } from "./version.ts";
 
 export const stream = "os/tree";
+/** The approvals that a project applied, oldest first. */
+export const accessStream = "os/access";
+/** These say themselves who may write a row, in `TreeAdmission.ts`: only the installer, before or outside the host's own writers. */
+export const settled = new Set([stream, Permissions.STREAM, accessStream]);
 export const strict = { onExcessProperty: "error" } as const;
 const readStamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", {
@@ -45,16 +49,25 @@ export const apply = (view: Directory, entry: LedgerAdmission.Incoming) => {
   return view.apply(change.success);
 };
 
-/** A stream may skip positions, never revisions. A frozen read can stop at an earlier inclusive revision. */
-export const rows = (tx: Pick<Transaction, "read" | "head">, name: string, through?: Revision) =>
+/**
+ * A stream may skip positions, never revisions. A frozen read can stop at an earlier inclusive revision. A read that goes on from `last`, a row it had
+ * before, gives only what follows it.
+ */
+export const rows = (
+  tx: Pick<Transaction, "read" | "head">,
+  name: string,
+  through?: Revision,
+  last?: Entry,
+) =>
   Result.gen(function* () {
     const head = tx.head(name);
-    let after = Revision.make(0);
-    let position = Position.make(0);
+    let after = last?.revision ?? Revision.make(0);
+    let position = last?.position ?? Position.make(0);
     const entries: Entry[] = [];
     if (through !== undefined && through > head.revision) return yield* Result.fail(unavailable());
     const bound = through !== undefined && through < head.revision ? through : undefined;
-    if (bound === 0) return entries;
+    if (bound === 0 || (last && after === head.revision && position === head.position))
+      return entries;
     while (true) {
       const page = tx.read(name, after, bound === undefined ? undefined : { limit: bound - after });
       for (const e of page.entries) {

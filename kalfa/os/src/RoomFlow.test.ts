@@ -32,7 +32,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const { p, prompt, run, registry, client } = yield* f.memory();
+      const { p, prompt, run, registry, client, rooms } = yield* f.memory();
       const q = yield* prompt();
       for (const line of [
         "",
@@ -105,7 +105,7 @@ it.effect.prop(
           to: { id, name, computer: f.computer, room: "public" },
         });
       }
-      const edge = "@a: ready -> @b.check max 3 per @c: again then -> @d.check";
+      const edge = "@a: progress -> @b.verify max 3 per @c: progress then -> @d.verify";
       const before = yield* facts(f.ledger);
       status(
         yield* (yield* prompt(f.path, {
@@ -116,16 +116,24 @@ it.effect.prop(
       expect(yield* facts(f.ledger)).toEqual(before);
       status(
         yield* (yield* prompt(f.path, { top: (name) => top.get(name) })).line(edge),
-        "accepted",
+        "refused",
       );
-      const [receipt] = yield* run(p.find());
+      // The ends are steps of this room, each started here by its own line.
+      const steps = new Map<string, string>();
+      for (const alias of top.keys()) {
+        status(yield* q.line(`ci --ticket ${draw.id} as ${alias}`), "accepted");
+        yield* decisions(f.ledger, steps.size + 1);
+        steps.set(alias, (yield* rooms.local(f.room, alias))!.to.id);
+      }
+      status(yield* q.line(edge), "accepted");
+      const receipt = (yield* run(p.find())).at(-1);
       const inbox = InboxLedger.streamOf(receipt!.to.name);
-      const [row] = yield* read(f.ledger, inbox);
+      const row = (yield* read(f.ledger, inbox)).at(-1);
       const mail = mailOf(row!);
       expect(mail.message).toMatchObject({
-        from: { id: top.get("a")!.to.id },
-        to: { id: top.get("b")!.to.id },
-        cap: { otherwise: { id: top.get("d")!.to.id }, refill: { id: top.get("c")!.to.id } },
+        from: { id: steps.get("a") },
+        to: { id: steps.get("b") },
+        cap: { otherwise: { id: steps.get("d") }, refill: { id: steps.get("c") } },
       });
       expect(yield* run(p.submit(mail.to, delivery("raw"), mail.message))).toMatchObject({
         _tag: "refused",
@@ -135,7 +143,7 @@ it.effect.prop(
           client.append(stream, EntryId.make("forged"), { type: "message", body: mail.message }),
         );
       }
-      expect(yield* read(f.ledger, inbox)).toHaveLength(1);
+      expect(yield* read(f.ledger, inbox)).toHaveLength(steps.size + 1);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -61,6 +61,8 @@ export interface ControlAuthority {
     data: Schema.Json | undefined,
     tx: Reads,
   ) => Cost | undefined;
+  /** What a job left running outside, or could. A project shows its open paid turns when this is left out, so one that brings
+   * its own adds `PaidTurns.outside` to it. */
   readonly outside?: (job: typeof Process.Id.Type, tx: Reads) => readonly Outside[];
   readonly verify: (claim: Claim, tx: Reads) => Result.Result<Evidence, "denied" | "unavailable">;
   readonly policy: (

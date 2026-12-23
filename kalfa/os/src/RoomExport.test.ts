@@ -33,7 +33,7 @@ import { projectPosts } from "./Posts.ts";
 import { builds, decisions, setup as jobs, Told } from "./RoomFlow.test-support.ts";
 import { shared, stepDecision, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
-import { type Outcome } from "./RoutingLedger.ts";
+import { type JobQuery, type Outcome } from "./RoutingLedger.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { digest, type SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -396,7 +396,7 @@ it.effect.prop(
           if (!restore) {
             const hidden = yield* exportBoth(f);
             for (const file of hidden) {
-              expect(file.body).toContain("Mention 1 refused");
+              expect(file.body).toContain("@scoped refused. No recipient. Check the name.");
               expect(file.body).not.toContain("Use denied");
             }
             yield* grant("Write");
@@ -698,10 +698,15 @@ for (const next of ["read", "submit"] as const)
   );
 
 /** One room with a published job, posts around it, and the files each reader gets. */
-const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+const withJob = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  /** A job of a program that answers once. It has no other event, so it says nothing before it ends. */
+  answersOnce = false,
+) {
   const f = yield* jobs(draw, Effect.void, shared, "vault", {
     mayStop: () => Result.succeed(undefined),
     once: true,
+    answersOnce,
   });
   const memory = yield* f.memory(undefined, undefined, [f.host]);
   const content = memoryContent();
@@ -734,10 +739,11 @@ const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   yield* decisions(f.ledger, 1);
   const job = (yield* memory.rooms.local(f.room, "after"))!.to;
   yield* say("second");
-  expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
+  // A step tells that it runs once it has worked, also when that work says nothing.
+  const [commit, last] = answersOnce ? ["c1", "running"] : ["publish", "failed job-words"];
+  expect((yield* owner.exec("@after check --commit " + commit))._tag).toBe("accepted");
   yield* Effect.repeat(owner.files(), {
-    until: (files) =>
-      files.every((file) => rowsOf(file).some((row) => row.text === "failed job-words")),
+    until: (files) => files.every((file) => rowsOf(file).some((row) => row.text === last)),
   });
   yield* say("third");
   const started = (yield* read(f.ledger, "processes/" + job.name))[0]!;
@@ -801,22 +807,27 @@ const answered = (ledger: Ledger["Service"]) =>
 const Sent = Schema.Struct({ send: Schema.Struct({ local: Schema.String }) });
 const lost =
   "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
+/** What is done to the job, and the line its end leaves when no event of its own says so. */
 const states = {
-  running: undefined,
-  paused: "pause @after",
-  finished: "@after finish",
-  crashed: "@after crash",
-  stopped: "shutdown",
-  killed: "kill",
+  running: [],
+  paused: ["pause @after"],
+  finished: ["@after finish", "ended (normal)"],
+  crashed: ["@after crash", "ended (defect)"],
+  refused: ["@after refuse", "ended without an answer"],
+  stopped: ["shutdown", "ended (shutdown)"],
+  killed: ["kill", "ended (killed)"],
 } as const;
 
-for (const [state, act] of Object.entries(states))
+for (const [state, [act, end]] of Object.entries(states))
   it.effect.prop(
     "E17 a " + state + " job without its version leaves one row in its place, for its readers only",
     inputs,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* withJob(draw);
+        // A refusal ends only a program that answers once, so that job has no words before its end.
+        const refused = state === "refused";
+        const words = refused ? [] : ["failed job-words"];
+        const f = yield* withJob(draw, refused);
         const { job, member, reader } = f;
         yield* f.grant("vault", "reader");
         if (act === "shutdown" || act === "kill") {
@@ -832,9 +843,21 @@ for (const [state, act] of Object.entries(states))
         expect(rowsOf(whole[0]!).map((row) => row.text)).toEqual([
           "first",
           "second",
-          "failed job-words",
+          "running",
+          ...words,
           "third",
+          ...(end ? [end] : []),
         ]);
+        // The joined prompt ends with the same line. It tells only a person who could read the job since it started.
+        const pin = yield* member.run(member.client().open(f.path));
+        const query = { read: pin, follow: delivery("prompt"), history: true } as const;
+        const { rows } = yield* member.run(member.client().followJobs(query));
+        expect(rows.map((row) => row.text)).toEqual(["running", ...words, ...(end ? [end] : [])]);
+        // Who asked reads why it was refused, in a line of their own. Nobody else does.
+        const why = "ci was refused: you may not do this here.";
+        for (const file of yield* member.files())
+          expect(rowsOf(file).some((row) => row.text === why)).toBe(refused);
+        expect(JSON.stringify([whole, rows])).not.toMatch(/refused|denied|may not/u);
         yield* f.grant("vault", "reader", f.them, "Delete");
         const hidden = yield* reader.files();
         for (const build of ["updated", "missing"]) {
@@ -850,12 +873,12 @@ for (const [state, act] of Object.entries(states))
             job: job.id,
             starter: f.owner,
           };
-          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "failed job-words");
+          const keep = rowsOf(whole[0]!).filter((row) => row.job === undefined);
           const [first, ...rest] = keep;
           expect(rowsOf(json!), build).toEqual([first, gap, ...rest]);
           const row = rowsOf(json!)[1]!;
           const line = [row.occurrence, row.at, "gap", "after", job.id, "started by " + f.owner];
-          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "failed job-words");
+          const lines = rowsOf(whole[1]!).filter((item) => !String(item.line).includes(job.id));
           expect(rowsOf(text!)).toEqual([
             lines[0],
             { line: line.join(" · ") + ": " + lost, text: lost },
@@ -942,7 +965,7 @@ it.effect.prop(
       const f = yield* withJob(draw);
       const { reader } = f;
       const { runner } = reader;
-      // Another folder takes the old path, so only the recorded folder names the source.
+      // Another folder takes the old path. Only the folder that held it counts.
       yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "old" });
       yield* f.add("public", "vault2", "vault", "own");
       yield* f.setup("vault2");
@@ -952,9 +975,13 @@ it.effect.prop(
       expect(rowsOf(without[0]!).map((row) => row.text)).toEqual(["first", "second", "third"]);
       const drop = (room: string) => f.grant(room, "reader", f.them, "Delete");
       yield* f.grant("vault", "reader");
-      expect(rowsOf((yield* reader.files(updated))[0]!)[1]).toMatchObject({ _tag: "gap" });
+      const full = (yield* reader.files(updated)).map(rowsOf);
+      expect(full[0]![1]).toMatchObject({ _tag: "gap" });
       const released: string[] = [];
+      // Only the folder the path named when the job was asked for decides.
+      const allowed: string[] = [];
       for (const [i] of formats.entries()) {
+        allowed.push("vault2 lost", "vault2 restored");
         for (const room of ["vault", "vault2"])
           for (const restored of [false, true]) {
             const change = Effect.andThen(
@@ -971,6 +998,7 @@ it.effect.prop(
             });
             const file = yield* one(reader, f.path, updated, ledger, i);
             if (Result.isSuccess(file)) released.push(room + (restored ? " restored" : " lost"));
+            if (room === "vault2") expect(rowsOf(file)).toEqual(full[i]);
             if (!restored) yield* f.grant(room, "reader");
           }
         for (const [from, to] of [
@@ -1009,12 +1037,12 @@ it.effect.prop(
         const file = yield* one(reader, f.path, updated, altered, i);
         if (Result.isSuccess(file)) released.push("altered record");
       }
-      expect(released.join("; ")).toBe("");
+      expect(released.join("; ")).toBe(allowed.join("; "));
     }).pipe(Effect.scoped),
   depth,
 );
 it.effect.prop(
-  "E25 a job's rows need the program's recorded folder and the folder now at its path",
+  "E25 a job's rows need the folder its program's path named when the job was asked for, and no other",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -1033,12 +1061,16 @@ it.effect.prop(
       const same = (rows: readonly string[]) => [rows, rows];
       const posts = ["first", "second", "third"];
       const without = [same(posts), same(posts)];
-      const whole = [
-        same(["first", "second", "failed job-words", "third"]),
+      const told = ["first", "second", "running", "failed job-words", "third"];
+      const wholeOf = (state: string) => [
+        same(state === "finished" ? [...told, "ended (normal)"] : told),
         same(["first", lost, ...posts.slice(1)]),
       ];
       const kept: string[] = [];
+      const allowed: string[] = [];
       for (const state of ["running", "finished"]) {
+        const whole = wholeOf(state);
+        for (const format of formats) allowed.push([state, "vault2", format].join(" "));
         if (state === "finished") {
           expect((yield* member.exec("@after finish"))._tag).toBe("accepted");
           yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
@@ -1048,7 +1080,9 @@ it.effect.prop(
         expect(yield* files(), state + ", neither").toEqual(without);
         for (const room of ["vault", "vault2"]) {
           yield* f.grant(room, "reader");
-          expect(yield* files(), state + ", only " + room).toEqual(without);
+          expect(yield* files(), state + ", only " + room).toEqual(
+            room === "vault" ? whole : without,
+          );
           yield* drop(room);
         }
         for (const room of ["vault", "vault2"]) yield* f.grant(room, "reader");
@@ -1066,10 +1100,12 @@ it.effect.prop(
             });
             const file = yield* one(reader, f.path, f.memory.rooms, ledger, i);
             if (Result.isSuccess(file)) kept.push([state, room, formats[i]].join(" "));
+            if (room === "vault2")
+              expect(rowsOf(file).map((row) => row.text)).toEqual(whole[0]![i]);
           }
         for (const room of ["vault", "vault2"]) yield* drop(room);
       }
-      expect(kept).toEqual([]);
+      expect(kept).toEqual(allowed);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -1112,7 +1148,7 @@ it.effect.prop(
           const files = yield* caller.files(f.builds[build]!);
           for (const [i, file] of files.entries()) {
             const [first, ...rest] = rowsOf(whole[i]!).filter(
-              (row) => row.text !== "failed job-words",
+              (row) => row.job === undefined && !String(row.line).includes(f.job.id),
             );
             const rows = rowsOf(file);
             expect(rows[1], who + " " + build).toMatchObject({ text: lost });
@@ -1327,7 +1363,9 @@ it.effect.prop(
           expect(yield* files(ledger), build + ", private").toEqual(both(posts));
         yield* f.grant("vault", "reader");
         const own =
-          build === "installed" ? ["first", "second", "failed job-words", "third"] : posts;
+          build === "installed"
+            ? ["first", "second", "running", "failed job-words", "third"]
+            : posts;
         expect(yield* files(side), build + ", other folder private").toEqual(both(own));
         yield* f.grant("side", "reader");
         const open = build === "installed" ? own : ["first", lost, "second", "third"];
@@ -1392,13 +1430,13 @@ it.effect.prop(
           yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
             until: (rows) => rows.some((row) => row.type === "released"),
           });
-          // The end adds nothing the room shares. Only the sender's own receipts are complete now.
+          // The end is one more row that the room shares, and what was there before stays as it was. The sender's own receipts are complete now.
           const done = yield* host.files();
           for (const [i, file] of done.entries()) {
             const rows = rowsOf(file);
-            expect(rows.filter((row) => !receipt(row))).toEqual(
-              rowsOf(seen[i]!).filter((row) => !receipt(row)),
-            );
+            const shared = rows.filter((row) => !receipt(row));
+            expect(shared.slice(0, -1)).toEqual(rowsOf(seen[i]!).filter((row) => !receipt(row)));
+            expect(shared.at(-1)).toMatchObject({ text: "ended (normal)" });
             expect(
               rows
                 .filter(receipt)
@@ -1437,6 +1475,21 @@ const spoken = (kind: (typeof Told.Type)["kind"], text: string) => {
       return undefined;
   }
 };
+/** Keeps what the host logs while an effect runs. */
+const recorder = () => {
+  const logged: unknown[] = [];
+  const logger = Logger.make((entry) => {
+    logged.push({
+      level: entry.logLevel,
+      message: entry.message,
+      ...entry.fiber.getRef(References.CurrentLogAnnotations),
+    });
+  });
+  return {
+    logged,
+    record: Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+  };
+};
 /** One job tells these events between two posts. Gives its rows in both files, and what the export logged. The sender's own receipts are left out. */
 const tell = Effect.fnUntraced(function* (
   draw: Parameters<typeof lab>[0],
@@ -1458,17 +1511,8 @@ const tell = Effect.fnUntraced(function* (
     }),
     { until: (rows) => rows.length > 0 },
   );
-  const logged: unknown[] = [];
-  const logger = Logger.make((entry) => {
-    logged.push({
-      level: entry.logLevel,
-      message: entry.message,
-      ...entry.fiber.getRef(References.CurrentLogAnnotations),
-    });
-  });
-  const saves = yield* f.member
-    .files()
-    .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  const { logged, record } = recorder();
+  const saves = yield* record(f.member.files());
   const bodies = saves.map((file) => Result.getOrThrow(file).body);
   const all = saves.map((file, i) => shared(file).slice(before[i]!.length));
   expect(all.map((rows) => rows.at(-1)?.text)).toEqual(["job-is-done", "job-is-done"]);
@@ -1479,11 +1523,9 @@ const tell = Effect.fnUntraced(function* (
   return { f, json: json!, text: text!, bodies, logged, at };
 });
 
-// Until the joined prompt and this file share one reader (part 2 of ticket 4255), an event with no words, or with broken words, leaves no
-// row. Part 2 shows its bare name instead, and changes this law openly.
-// Plant: let the error of a words function out; log or show its text.
+// Plant: let the error of a words function out; log or show its text; leave out an event with no words.
 it.effect.prop(
-  "W2 broken words never stop a file or leak: the event leaves no row, the other rows stay, and the host logs the program and the event by name",
+  "W2 broken words never stop a file or leak: the event shows its bare name, as one with no words does, and the host logs the program and the event by name",
   { ...inputs, told },
   (draw) =>
     Effect.gen(function* () {
@@ -1499,12 +1541,17 @@ it.effect.prop(
       ];
       const { json, text, bodies, logged } = yield* tell(draw, events);
       const expected = events.flatMap((event) => {
-        const said = event === "no words" ? undefined : spoken(event.kind, event.text);
-        return said ? [said] : [];
+        const bare = (text: string) => [{ row: { _tag: "notice", text }, line: text }];
+        if (event === "no words") return bare("progress");
+        if (event.kind === "quiet") return [];
+        const said = spoken(event.kind, event.text);
+        return said ? [said] : bare("told");
       });
       expect(json).toMatchObject(expected.map(({ row }) => row));
       expect(json).toHaveLength(expected.length);
       expect(text).toHaveLength(expected.length);
+      for (const [i, { line }] of expected.entries())
+        if (line === "told" || line === "progress") expect(text[i]).toMatchObject({ text: line });
       for (const body of bodies) expect(body).not.toContain("sentinel");
       const bad = events.filter(
         (event) => event !== "no words" && broken.some((kind) => kind === event.kind),
@@ -1518,7 +1565,51 @@ it.effect.prop(
   depth,
 );
 
-// Plant: treat a quiet event as one with no words that is then logged or shown; put a colon back after the result.
+// Plant: log nothing for the prompt; log all of a job's broken words again each time it has news.
+it.effect.prop(
+  "W2 a joined prompt that keeps asking logs each event with broken words once, by name and without its data",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const broken = (["throws", "blank", "unknown kind", "extra key"] as const).map((kind) => ({
+        kind,
+        text: "broken-sentinel" + draw.text,
+      }));
+      const { f } = yield* tell(draw, broken);
+      const { logged, record } = recorder();
+      const read = yield* f.member.run(f.member.client().open(f.path));
+      const texts: string[] = [];
+      let after: JobQuery["after"];
+      const poll = Effect.gen(function* () {
+        const query = { read, follow: delivery("prompt"), history: true } as const;
+        const reply = yield* f.member.run(
+          f.member.client().followJobs({ ...query, ...(after ? { after } : {}) }),
+        );
+        after = reply.after;
+        texts.push(...reply.rows.map((row) => row.text));
+      }).pipe(record);
+      const line = (event: string) =>
+        expect.objectContaining({ program: "/public/vault/ci", event });
+      yield* poll;
+      yield* poll;
+      expect(logged).toEqual(broken.map(() => line("told")));
+      // The job goes on, so its whole history is read again. Only what is new is logged.
+      for (const [i, events] of [[], broken.slice(0, 1)].entries()) {
+        f.telling.splice(0, Infinity, ...events, { kind: "notice", text: "more " + i });
+        expect((yield* f.member.exec("@after check --commit tell"))._tag).toBe("accepted");
+        yield* Effect.repeat(poll, { until: () => texts.includes("more " + i) });
+        yield* poll;
+        expect(logged).toHaveLength(broken.length + i);
+      }
+      expect(logged.at(-1)).toEqual(line("told"));
+      expect(texts.filter((text) => text === "told")).toHaveLength(broken.length + 1);
+      expect(JSON.stringify([logged, texts])).not.toContain("sentinel");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: treat a quiet event as one with no words that is then logged or shown; put a colon back after the result; leave out the result
+// before a longer word that begins like it.
 it.effect.prop(
   "W11 a quiet event leaves no row in either file, also between rows that show, and each step reads on from its result",
   { ...inputs, told },
@@ -1528,6 +1619,8 @@ it.effect.prop(
       const quiet = { kind: "quiet", text: "quiet-sentinel" } as const;
       const events = [
         quiet,
+        // It only begins like the result, so the result still goes before it.
+        { kind: "result apart", text: "passedthrough ok" } as const,
         ...shows.flatMap((kind) => [{ kind, text: "told" }, quiet]),
         ...draw.told.map(({ kind, end }, i) =>
           shows.some((each) => each === kind) ? { kind, text: "told " + i + end } : quiet,

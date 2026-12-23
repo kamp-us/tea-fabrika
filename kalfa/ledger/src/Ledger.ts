@@ -92,12 +92,27 @@ export interface Transaction {
 }
 
 /**
- * A transaction's step: a plain function of the handle. A step that answers a `Promise` is no step, so its answer type is `never`. A helper generic in its step's
+ * The stream revision committed before this atomic change, and a key unique to this provider. A reader that keeps what it worked out from a stream may keep
+ * it up to `committed`, under `ledger`, and next time read only what follows: a step's own appends may still be lost. Only valid inside this step or admission.
+ * Without it, read the whole stream.
+ *
+ * @category models
+ */
+export type Prefix = (stream: string) => {
+  readonly ledger: object;
+  readonly committed: Revision;
+};
+
+/**
+ * A transaction's step: a plain function of the handle, and of what was committed before it. A step that answers a `Promise` is no step, so its answer type is `never`. A helper generic in its step's
  * answer types its parameter with this, and hands it on to `transaction` as it is.
  *
  * @category models
  */
-export type Step<A> = (tx: Transaction) => A extends PromiseLike<unknown> ? never : A;
+export type Step<A> = (
+  tx: Transaction,
+  prefix?: Prefix,
+) => A extends PromiseLike<unknown> ? never : A;
 
 /**
  * The Ledger as a client reaches it over a connection: append, read, wait, follow and streams, and no transaction (decision 1878). A package's read code asks for this,

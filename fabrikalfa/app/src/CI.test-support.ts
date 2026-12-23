@@ -1,3 +1,4 @@
+import { renameSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { Agents } from "@kalfa/agents";
@@ -161,8 +162,10 @@ export const prepare = Effect.fnUntraced(function* (
   poll: Duration.Duration,
   uncounted: Build.JobName | false = false,
   why = 8192,
+  /** Where the project keeps its own keys. With it, a member's computer can connect. */
+  authorityHome?: string,
 ) {
-  const { caller, alternate } = yield* mounted(file, pack, initial);
+  const { caller, alternate, device } = yield* mounted(file, pack, initial);
   const senders = [caller] as const;
   const tree = Tree.layer({ project, computer: place, senders });
   const settings: Settings.Values = {
@@ -219,6 +222,7 @@ export const prepare = Effect.fnUntraced(function* (
         versions: new Map<Program.Any, string>([[hosted, version], ...beside.versions]),
         senders: different ? [alternate] : senders,
         ...(messageBytes === undefined ? {} : { messageBytes }),
+        ...(authorityHome === undefined ? {} : { authorityHome }),
       },
       (host) => {
         trusted = host;
@@ -308,10 +312,20 @@ export const prepare = Effect.fnUntraced(function* (
     open,
     beside: (name: string) => onTree(besideFrom(pack, name)),
     caller,
+    device,
     door: SendDoor.bound(project, place, senders),
     version,
   };
 });
+
+/**
+ * Writes a file that a law in another process waits for. The rename puts it there whole, so the law never reads an empty or half written one,
+ * and never kills its writer in between.
+ */
+export const put = (path: string, text: string) => {
+  writeFileSync(path + ".part", text);
+  renameSync(path + ".part", path);
+};
 
 export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
 export const start = Effect.fnUntraced(function* (

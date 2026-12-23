@@ -63,6 +63,8 @@ const treeFixture = Effect.fnUntraced(function* (
   programs: readonly Program.Any[] = [],
   mayStop?: ProcessLedger.MayStop,
   resolve?: Parameters<typeof rules>[2],
+  /** A project host's ledger, which its own runner writes too. It has the rules of its processes, and not the members' own. */
+  hosted = false,
 ) {
   const project = ProjectId.make("p" + draw.id);
   const computer = Process.Place.make("place:" + draw.word);
@@ -73,7 +75,7 @@ const treeFixture = Effect.fnUntraced(function* (
   const inputs = rules(programs, mayStop, resolve);
   const ledger = yield* Ledger.pipe(
     Effect.provide(
-      Memory.layer(defaults, [...admitted.list, ...inputs.list]).pipe(
+      Memory.layer(defaults, [...(hosted ? [] : admitted.list), ...inputs.list]).pipe(
         Layer.provide(Layer.merge(admitted.layer, inputs.layer)),
       ),
     ),

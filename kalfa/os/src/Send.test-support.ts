@@ -26,8 +26,9 @@ export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   programs: readonly Program.Any[] = [text],
   mayStop?: ProcessLedger.MayStop,
+  hosted = false,
 ) {
-  const f = yield* fixture(draw, programs, mayStop);
+  const f = yield* fixture(draw, programs, mayStop, undefined, hosted);
   const { project, computer: place, ledger, guest, bind } = f;
   const root = id();
   const content = memoryContent();
@@ -39,6 +40,7 @@ export const lab = Effect.fnUntraced(function* (
     home = place,
     scope = project,
     standIn = false,
+    pageRows?: number,
   ) {
     const { runner, client } = yield* stamped(Context.make(Ledger, source), senders);
     const check = standIn
@@ -68,6 +70,9 @@ export const lab = Effect.fnUntraced(function* (
           senders,
           content,
           options,
+          undefined,
+          undefined,
+          pageRows,
         ).client,
     );
     const run = <A, E, R>(effect: Effect.Effect<A, E, SendDoor | R>) =>
