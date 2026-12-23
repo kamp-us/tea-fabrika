@@ -138,6 +138,7 @@ const stuck = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  nothing: "there is no edit to fix yet",
   no_planner_brief:
     "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
   no_builder_brief:
@@ -168,6 +169,7 @@ const sentences = [
   "The plan check was refused.",
   "Verify the plan and its inputs before continuing.",
   "Choose which plan to check.",
+  "This kalfa has no plan_work, so it cannot check the saved plan. Install a kalfa that has it.",
 ];
 /**
  * Why planning ended without a plan. The words are the approved table of ticket 3837, with the five of its second amendment and then the
@@ -379,8 +381,7 @@ const tables: Readonly<Record<string, Table>> = {
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
   }),
   "work/edit": table(edit.declaration, {
-    edited: ({ edit: { commits } }) =>
-      notice("edited: " + commits.length + (commits.length === 1 ? " commit" : " commits")),
+    edited: ({ made }) => notice("edited: " + made + (made === 1 ? " commit" : " commits")),
     stuck: ({ why }) => notice("stuck: " + stuck[why]),
   }),
   "work/verify": table(verify.declaration, {
@@ -613,10 +614,16 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
   [
     "work/edit",
     "edited",
-    { edit: { ...edited, commits: [made, made] } },
+    { edit: { ...edited, commits: [made, made] }, made: 2 },
     notice("edited: 2 commits"),
   ],
-  ["work/edit", "edited", { edit: { ...edited, commits: [made] } }, notice("edited: 1 commit")],
+  // A fix: the edit is the job's whole line, and the room hears of the turn's own commits alone.
+  [
+    "work/edit",
+    "edited",
+    { edit: { ...edited, commits: [made, made, made] }, made: 1 },
+    notice("edited: 1 commit"),
+  ],
   ...Object.entries(stuck).map(
     ([why, words]) => ["work/edit", "stuck", { why }, notice("stuck: " + words)] as const,
   ),
@@ -946,7 +953,12 @@ it("W6 each input that can buy a paid turn says so, and no other", () => {
       ([name, { actions }]) => (actions.includes("turn") ? [path + " " + name] : []),
     ),
   );
-  expect(paid.toSorted()).toEqual(["review check", "work/edit write", "work/plan_work prepare"]);
+  expect(paid.toSorted()).toEqual([
+    "review check",
+    "work/edit fix",
+    "work/edit write",
+    "work/plan_work prepare",
+  ]);
 });
 /** Characters a reader does not see, or that turn or break the line: control, direction, zero width, a tag, half a pair, line and paragraph ends. */
 const unseen = [

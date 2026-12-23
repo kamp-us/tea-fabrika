@@ -84,6 +84,7 @@ ${WRITES}
         propose_deep inner.propose_deep
         push_deep inner.push_deep
         write worker.write
+        repair worker.fix
         check checker.check
 
 ${WRITER}
@@ -243,6 +244,7 @@ export const publishing = Effect.gen(function* () {
         }),
       outcome: (reference) =>
         Effect.sync(() => (over.has(reference) ? { how: "ended", reason: "end_turn" } : undefined)),
+      resume: () => Effect.succeed(true),
       home: on.real.home,
     };
     const { plan, writing, publishes } = yield* Effect.gen(function* () {
@@ -281,9 +283,16 @@ export const publishing = Effect.gen(function* () {
           target,
           briefs,
           rules: {
-            text: "",
-            // Each edit holds the job's whole line, so the number of its commits grows with each fix.
-            judge: (...args) => rulesOf({ commits: script.commits, tests: TESTS }).judge(...args),
+            first: {
+              text: () => "",
+              // A second write holds the job's whole line too, so the number of its commits grows with each one.
+              judge: (...args) =>
+                rulesOf({
+                  commits: { least: script.commits, most: script.commits },
+                  tests: TESTS,
+                }).judge(...args),
+            },
+            fix: rulesOf({ commits: { least: 1, most: 4 }, tests: [] }),
           },
           limit: { bytes: 64 * 1024 * 1024, time: Duration.minutes(1), commits: 10 },
           tries: 3,
@@ -417,12 +426,11 @@ export const publishing = Effect.gen(function* () {
       (all) => Schema.decodeUnknownSync(Rows)(all).filter(({ _tag }) => _tag === "verified").length,
     );
     /** Has the job's builder do one turn, and gives the turn's name and what is saved of it once the turn has an end. */
-    const write = Effect.fnUntraced(function* (job: Job, commits: number, text: string) {
+    const turnOf = Effect.fnUntraced(function* (job: Job, message: Schema.Json, text: string) {
       holder = job.to;
-      script.commits = commits;
       on.turn.turn = text;
       const before = new Set(turns.keys());
-      yield* submit(job, { _tag: "write", data: { brief, plan: brief.plan! } } as Schema.Json);
+      yield* submit(job, message);
       const turn = yield* eventually(
         "the turn",
         Effect.sync(() => [...paid].find((each) => !before.has(each))),
@@ -440,6 +448,15 @@ export const publishing = Effect.gen(function* () {
       const last = all.at(-1);
       return { turn, edit: last?._tag === "accepted" ? last.edit : undefined };
     });
+    /** A first edit, or another write on top of what is there, which is so many commits by then. */
+    const write = (job: Job, commits: number, text: string) =>
+      Effect.suspend(() => {
+        script.commits = commits;
+        const data = { brief, plan: brief.plan! };
+        return turnOf(job, { _tag: "write", data } as Schema.Json, text);
+      });
+    const fix = (job: Job, text: string) =>
+      turnOf(job, { _tag: "repair", data: { notes: "Use less milk." } }, text);
     /** Has the job's accepted edit checked, and waits for the yes. */
     const check = Effect.fnUntraced(function* (job: Job, accepted: typeof Edited.Type) {
       holder = job.to;
@@ -502,6 +519,7 @@ export const publishing = Effect.gen(function* () {
       arrived,
       start,
       write,
+      fix,
       check,
       submit,
       ask,
