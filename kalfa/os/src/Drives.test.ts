@@ -17,6 +17,7 @@ import { controls } from "./Control.ts";
 import {
   type Crash,
   driver,
+  elsewhere,
   type Job,
   lab,
   missingRow,
@@ -59,7 +60,9 @@ const points = {
     stream === "os/sends" && text.includes('"start-0'),
   "the event": (stream: string, text: string) =>
     stream.startsWith("journal/flow/") && text.includes('"made"'),
-  "the event's receipt": (stream: string) => stream === "os/sends",
+  // The send that carries the event to the second step. The start message and the script's own wake-ups go elsewhere.
+  "the event's receipt": (stream: string, text: string) =>
+    stream === "os/sends" && /"name":"flow\/[^/"]+\/1"/u.test(text) && text.includes('"accepted"'),
 } as const;
 type Point = keyof typeof points;
 const pointNames = Object.keys(points) as [Point, ...Point[]];
@@ -112,6 +115,15 @@ it.effect.each(deathsOf)(
         const f = yield* lab({ id: at + 1, word: at, order: saved });
         const first = yield* f.life(row, (p) => p.deploy(line(f)), crashAt(point, saved));
         expect(first.died, "the first host reaches " + point).toBe(true);
+        if (point === "the event's receipt") {
+          // The death is at the send that carries the event itself, and the event is there only when that was saved.
+          const b = yield* f.stepOf((yield* jobOf(f)).id, 1);
+          expect(count(yield* f.inbox(b.name), '"take"')).toBe(saved ? 1 : 0);
+          expect((yield* f.sends).filter(({ to }) => to.name === b.name)).toHaveLength(
+            saved ? 1 : 0,
+          );
+          expect(f.taken).toEqual([]);
+        }
         if (next) {
           // The second host does not reach a write that the first one had saved already.
           yield* f.life(row, (p) => p.deploy(line(f)), crashAt(next, at % 2 === 0));
@@ -229,10 +241,28 @@ it.effect.prop(
         const b = yield* f.stepOf(job.id, 1);
         yield* f.life(rows, (p) =>
           Effect.gen(function* () {
+            // The person's job runs the same script, and still may not send as the program.
+            const [step] = byPerson;
+            const { issuer } = step!.send;
+            yield* Effect.exit(
+              p.p.scripts.dispatch(
+                issuer as Job["id"],
+                {
+                  to: { ...step!.to, room: f.room, computer: f.computer },
+                  local: "own" as never,
+                  message: { _tag: "take", data: { n: 8 } },
+                  metadata: stampOf(f.project),
+                } as never,
+              ),
+            );
             const guest = yield* p.as(f.guest);
             yield* guest.send(job, "asked", { _tag: "again", data: { n: 7 } });
           }),
         );
+        const accepted = (yield* f.history).filter(({ stream }) =>
+          stream.startsWith("inbox/flow/"),
+        );
+        expect(accepted.filter(({ body }) => JSON.stringify(body).includes('"n":8'))).toEqual([]);
         const after = (yield* f.sends).filter(({ to }) => to.name === b.name);
         expect(after.map(({ senders }) => senders)).toEqual([[program("drive")], [person]]);
       }
@@ -387,6 +417,36 @@ it.effect.prop(
 );
 
 it.effect(
+  "R4 scenario: only a start line's own script begins on a timer. One that a script calls and one that a person starts begin by their start message",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 2, word: 3, order: true }, ["outer", "drive"]);
+      yield* f.life([driver("outer"), driver("drive")], (p) =>
+        Effect.gen(function* () {
+          yield* p.deploy(f.file("first", ["summon outer as job"]));
+          const guest = yield* p.as(f.guest);
+          expect((yield* guest.line("drive", "mine"))._tag).toBe("accepted");
+        }),
+      );
+      const job = yield* jobOf(f);
+      const inner = yield* f.stepOf(job.id, 0);
+      // What each process saved when it was born: the timer that begins it, or nothing.
+      const births = (yield* f.history).flatMap(({ stream, body }) => {
+        const text = JSON.stringify(body);
+        return stream.startsWith("journal/") && text.includes('"init_ok"')
+          ? [{ stream, timer: text.includes('"begin":{"timer"') }]
+          : [];
+      });
+      expect(births, "the line's script, the one it calls and the person's").toHaveLength(3);
+      expect(births.filter(({ timer }) => timer)).toEqual([
+        { stream: `journal/job#${job.id}`, timer: true },
+      ]);
+      expect(yield* f.startsOf((yield* f.stepOf(inner.id, 0)).name)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it.effect(
   "R6 scenario: a script sends as its program to its own steps, and to no other process",
   () =>
     Effect.gen(function* () {
@@ -420,6 +480,82 @@ it.effect(
   { timeout: 120_000 },
 );
 
+it.effect.each([{ rows: [] }, { rows: [driver("starter")] }])(
+  "R6 scenario: a native program that starts a child is refused, and sends nothing as the project, with these rows: $rows",
+  ({ rows }) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 3, word: 4, order: true });
+      yield* f.life(rows, (p) =>
+        Effect.gen(function* () {
+          const [report] = yield* p.deploy(f.file("first", [f.starterLine("job")]));
+          expect(report).toMatchObject({ name: "job", status: "started" });
+          yield* f.settle();
+          const job = yield* jobOf(f);
+          expect(f.tried, "its timer asked for the child").not.toEqual([]);
+          const step = `flow/${job.id}/0`;
+          expect(yield* f.startsOf(step), "as the project").toEqual([]);
+          // A person may start it through the program, as that person. It is still no step of a script.
+          const guest = yield* p.as(f.guest);
+          yield* guest.send(job, "asked", { _tag: "begin", data: {} });
+          yield* f.settle();
+          const [start] = yield* f.startsOf(step);
+          expect(start?.metadata.initiator).toMatchObject({ identity: { _tag: "stamped" } });
+          const to = { ...(yield* f.stepOf(job.id, 0)), room: f.room, computer: f.computer };
+          for (const [at, metadata] of [stampOf(f.project), start!.metadata.initiator].entries())
+            yield* Effect.exit(
+              p.p.scripts.dispatch(job.id, {
+                to,
+                local: ("own" + at) as never,
+                message: { _tag: "take", data: { n: 5 } },
+                metadata,
+              } as never),
+            );
+          expect(yield* f.inbox(step)).toEqual([]);
+          const permits = (room: string) =>
+            f.ledger.transaction((tx) =>
+              p.p.scripts.permits(tx, stampOf(f.project) as never, room, job),
+            );
+          expect(yield* permits(elsewhere.room), "another room").toBe(false);
+        }),
+      );
+      expect(f.taken).toEqual([]);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+it.effect(
+  "R6 scenario: a script begins with a process that its line lent it from another room, and sends nothing there",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 5, word: 7, order: false }, ["lender"]);
+      yield* f.life([driver("lender")], (p) =>
+        Effect.gen(function* () {
+          yield* p.deploy(
+            f.file("first", [
+              "summon keeper as board",
+              "summon lender with { provider: @board } as job",
+            ]),
+          );
+          yield* f.settle();
+          const [job, board] = [yield* jobOf(f), yield* jobOf(f, "board")];
+          const { room } = f.installation.entries.get(packed + "far/keeper")!.source;
+          expect(room).not.toBe(f.room);
+          expect(yield* f.startsOf((yield* f.stepOf(job.id, 0)).name)).toHaveLength(1);
+          yield* Effect.exit(
+            p.p.scripts.dispatch(job.id, {
+              to: { ...board, room, computer: f.computer },
+              local: "own" as never,
+              message: { _tag: "take", data: { n: 6 } },
+              metadata: stampOf(f.project),
+            } as never),
+          );
+        }),
+      );
+      expect(yield* f.inbox("board")).toEqual([]);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
 /** Everything a program does: a start, a send, a message it takes, and a message put aside. */
 const doings = (rows: readonly Row[]) =>
   rows
@@ -440,18 +576,14 @@ it.effect.each([
   ([point, saved]) =>
     Effect.gen(function* () {
       const f = yield* lab({ id: 7, word: 8, order: saved });
-      const at = points[point];
-      // The first receipt is the start message's. The event's is the one to the sink.
-      const crash: Crash = {
-        saved,
-        at: (stream, entry) => {
-          const text = JSON.stringify(entry.body);
-          return at(stream, text, entry) && (stream !== "os/sends" || !text.includes('"start-0'));
-        },
-      };
+      const crash = crashAt(point, saved);
       const first = yield* f.life(row, (p) => p.deploy(line(f)), crash);
       expect(first.died).toBe(true);
       const job = yield* jobOf(f);
+      if (point === "the event's receipt") {
+        const mail = yield* f.inbox((yield* f.stepOf(job.id, 1)).name);
+        expect(count(mail, '"take"'), "the event waits at the step").toBe(saved ? 1 : 0);
+      }
       const before = doings(yield* f.history);
       const away = yield* f.life([], (p) => p.deploy(line(f, "second")));
       expect(Option.getOrThrow(away.value)).toMatchObject([
@@ -463,6 +595,37 @@ it.effect.each([
       expect(Option.getOrThrow(back.value)).toMatchObject([
         { name: "job", status: "running", actual: { id: job.id } },
       ]);
+      expect((yield* begunOnce(f, point)).job).toEqual(job);
+    }).pipe(Effect.scoped),
+  { timeout: 120_000 },
+);
+
+const waitsAt = (["the timer's own step", "the event's receipt"] as const).flatMap((point) =>
+  (["its grant", "its version", "its program"] as const).map((gone) => ({ point, gone })),
+);
+it.effect.each(waitsAt)(
+  "R7 scenario: with $gone away at $point, nothing starts, nothing is sent and waiting mail stays. It comes back, and the same process goes on",
+  ({ point, gone }) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ id: 4, word: 6, order: true });
+      const saved = point === "the event's receipt";
+      const first = yield* f.life(row, (p) => p.deploy(line(f)), crashAt(point, saved));
+      expect(first.died).toBe(true);
+      const job = yield* jobOf(f);
+      const before = doings(yield* f.history);
+      if (gone === "its grant") f.denied.add(packed + "drive");
+      // A deploy may put another program at the path of the script, or leave the path empty.
+      const other = {
+        "its grant": undefined,
+        "its version": "a plain program",
+        "its program": "nothing",
+      } as const;
+      const on = other[gone] && (yield* f.without(other[gone]));
+      yield* f.life(row, () => Effect.void, undefined, on);
+      expect(doings(yield* f.history)).toEqual(before);
+      expect(f.taken).toEqual([]);
+      f.denied.clear();
+      yield* f.life(row, () => Effect.void);
       expect((yield* begunOnce(f, point)).job).toEqual(job);
     }).pipe(Effect.scoped),
   { timeout: 120_000 },

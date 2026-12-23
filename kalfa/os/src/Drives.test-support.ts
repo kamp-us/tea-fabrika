@@ -3,7 +3,7 @@
 import type { Sender } from "@kalfa/identity";
 import { defaults, EntryId, Ledger, type NewEntry, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Process, Program } from "@kalfa/program";
+import { Journal, Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   type Array as Arrays,
@@ -15,6 +15,7 @@ import {
   Layer,
   Option,
   Schema,
+  SchemaGetter,
   Scope,
   Stream,
 } from "effect";
@@ -28,7 +29,7 @@ import { roomHost, shared } from "./RoomFlow.ts";
 import { childName } from "./ScriptRunner.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
-import { prepareStartup } from "./StartFile.ts";
+import { type Installation, prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rules, stamped } from "./Writers.ts";
 
@@ -69,6 +70,70 @@ const sink = Program.make("sink", {
   events: {},
 });
 
+const watch = {
+  role: "provider",
+  operation: "watch",
+  path: ["tickets"],
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Int,
+  events: {},
+};
+class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()("test/drives/Watch") {}
+/** Runs in a room of its own, `far`, and serves what `asker` needs. */
+const keeper = Program.make("keeper", {
+  ...common,
+  inputs: { take: N.annotate({ actions: [] }) },
+  events: {},
+  provides: [watch],
+});
+const asker = Program.make("asker", {
+  ...common,
+  inputs: {},
+  events: {},
+  needs: [{ service: Watch, contract: watch }],
+});
+/** The provider that a line names after `with`, which answers every call with nothing. */
+const lending = (
+  { bindings }: { readonly bindings: ReadonlyArray<{ readonly role: string }> },
+  need: Program.Operation,
+) =>
+  bindings.some(({ role }) => role === need.role)
+    ? { contract: need, call: () => Effect.succeed(0) }
+    : undefined;
+/** An argument that the line writes as `x`, and whose saved form is this value. */
+const saved = (value: Schema.Json) =>
+  Schema.Json.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform(() => "x"),
+      encode: SchemaGetter.transform(() => value),
+    }),
+  );
+/** A process in another room. */
+export const elsewhere = {
+  name: "elsewhere",
+  id: "6f5c63b6-6fc8-4a90-925d-b0746b9a32f4",
+  room: "public",
+};
+/** A native program that starts a child, in its timer's step and when it is asked. */
+const starter = Program.make("starter", {
+  ...common,
+  args: {
+    registration: Schema.String,
+    version: Schema.String,
+    name: Schema.String,
+    room: Schema.String,
+    source: Schema.String,
+    args: saved({}),
+    interpreter: saved({ registration: "/bin/interpreter", version: version(5) }),
+    owned: saved([{ path: [0], registration: packed + "sink", version: version(2) }]),
+    selections: saved([]),
+    borrowed: saved([{ ...elsewhere, computer: "place:1", role: "provider" }]),
+  },
+  inputs: { begin: empty },
+  events: {},
+});
+
 const ordinary = [
   "from . use source, sink",
   "inputs again a.again",
@@ -85,6 +150,8 @@ const scripts = {
   outer: ["from . use drive, sink", "drive as inner", "sink as end"].join("\n"),
   /** Its steps say nothing by themselves. */
   still: ["from . use sink", "inputs take b.take", "sink as b"].join("\n"),
+  /** Its step needs a provider, which the line lends it. */
+  lender: ["from . use asker", "asker as a"].join("\n"),
 };
 type ScriptName = keyof typeof scripts;
 
@@ -157,9 +224,23 @@ export const lab = Effect.fnUntraced(function* (
 ) {
   /** Which process took which number, across every open. A step that is run again is counted again, so laws read the inbox instead. */
   const taken: Array<{ id: Id | undefined; n: number }> = [];
+  /** What the native program was told each time it asked to start its child. */
+  const tried: Array<Exit.Exit<unknown, unknown>> = [];
+  let step: { readonly program: Program.Any; readonly room: string } | undefined;
+  // Its declaration names no need for the registry, but its step runs beside one.
+  const begin = Effect.contextWith((context: Context.Context<never>) =>
+    Effect.gen(function* () {
+      const self = yield* ProcessLedger.Recipient;
+      const child = { ...step!, name: childName(self!, 0), version: version(2) };
+      tried.push(yield* Effect.exit(Process.startChildren([child] as never)));
+    }).pipe(
+      Effect.provideService(Process, Context.getUnsafe(context, Process)),
+      Effect.provideService(Journal, Context.getUnsafe(context, Journal)),
+    ),
+  );
   const wrote = new Set<ScriptName>(names);
   if (wrote.has("outer")) wrote.add("drive");
-  const pack = yield* build([
+  const natives = [
     native("source", {
       declaration: source,
       implementation: Program.implement(source, {
@@ -184,26 +265,62 @@ export const lab = Effect.fnUntraced(function* (
       },
       version(2),
     ),
-    ...[...wrote].map((name) => script(name, scripts[name])),
-  ]);
+    native("asker", {
+      declaration: asker,
+      implementation: Program.implement(asker, { inputs: {} }),
+    }),
+    native("far/keeper", {
+      declaration: keeper,
+      implementation: Program.implement(keeper, { inputs: { take: () => Effect.void } }),
+    }),
+    native("starter", {
+      declaration: starter,
+      implementation: Program.implement(starter, {
+        init: () => Effect.asVoid(Process.startTimer(0)),
+        inputs: { begin: () => begin },
+        timeout: () => begin,
+      }),
+    }),
+  ];
+  const files = [...wrote].map((name) => script(name, scripts[name]));
+  const pack = yield* build([...natives, ...files]);
   const f = yield* fixture(draw, [shared.program]);
   for (const change of pack.changes) yield* f.change(change);
   // The guest may use the pack's room, so what they send there is theirs to send.
   yield* f.grant("packs", "user", f.them);
   const tree = yield* f.browser();
-  const installation = yield* prepareStartup({
-    packs: [pack],
-    changes: [],
-    direct: [],
-    restart: ProcessLedger.restartAfter([0, 0]),
-    script: ({ path }) =>
-      Script.prepare(pack, "/packs/sample", path.slice(packed.length)).pipe(
-        Effect.provideService(Tree, tree),
-        Effect.orDie,
-      ),
-  });
+  const installed = (own: typeof pack) =>
+    prepareStartup({
+      packs: [own],
+      changes: [],
+      direct: [],
+      restart: ProcessLedger.restartAfter([0, 0]),
+      script: ({ path }) =>
+        Script.prepare(own, "/packs/sample", path.slice(packed.length)).pipe(
+          Effect.provideService(Tree, tree),
+          Effect.orDie,
+        ),
+    });
+  const installation = yield* installed(pack);
+  const drive = Program.make("drive", { ...common, inputs: {}, events: {} });
+  const plain = native(
+    "drive",
+    { declaration: drive, implementation: Program.implement(drive, { inputs: {} }) },
+    version(7),
+  );
+  /** What a deploy installs that leaves the script `drive` out: nothing at its path, or a plain program. */
+  const without = (what: "nothing" | "a plain program") =>
+    Effect.flatMap(
+      build([
+        ...natives,
+        ...files.filter(({ path }) => path !== "drive.fab"),
+        ...(what === "nothing" ? [] : [plain]),
+      ]),
+      installed,
+    );
   const all = [...installation.programs, shared.program];
   const { room } = installation.entries.get(packed + "sink")!.source;
+  step = { program: installation.entries.get(packed + "sink")!.program, room };
   const admitted = rules(all);
   const base = yield* Layer.build(
     Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
@@ -219,6 +336,7 @@ export const lab = Effect.fnUntraced(function* (
     rows: readonly unknown[],
     host: Effect.Success<ReturnType<typeof mortal>>,
     opener: Arrays.NonEmptyReadonlyArray<Sender> = [f.guest],
+    on?: Installation,
   ) {
     const raw = Context.make(Ledger, host.ledger);
     const { runner } = yield* stamped(raw, opener);
@@ -227,8 +345,8 @@ export const lab = Effect.fnUntraced(function* (
       {
         build: undefined,
         computer: place,
-        programs: installation.programs,
-        versions: installation.versions,
+        programs: (on ?? installation).programs,
+        versions: (on ?? installation).versions,
       },
       runner,
       root,
@@ -284,7 +402,7 @@ export const lab = Effect.fnUntraced(function* (
     /** What the start file and the rows let a program do, as the rooms' guard is given it. */
     let given: Parameters<typeof rooms.recover>[2];
     const startup = yield* start(
-      { installation },
+      { installation: on ?? installation },
       {
         ...extra,
         build: { registration: "/bin/runner", version: version(91) },
@@ -292,11 +410,11 @@ export const lab = Effect.fnUntraced(function* (
         root,
         ledger: host.ledger,
         services,
-        contracts: new Map(),
+        contracts: new Map<string, Program.Operation>([[Watch.key, watch]]),
         available: () => true,
         authorize: () => true,
         grants: (_, project, path) => project === f.project && !denied.has(path),
-        supply: () => undefined,
+        supply: lending,
         catalog: rooms.installed,
         registry: ({ services: chosen, ...rest }) => {
           given = rest;
@@ -348,11 +466,12 @@ export const lab = Effect.fnUntraced(function* (
     rows: readonly unknown[],
     use: (p: Open) => Effect.Effect<A, E, Scope.Scope>,
     crash?: Crash,
+    on?: Installation,
   ) {
     const scope = yield* Scope.make();
     const host = yield* mortal(ledger, crash);
     const work = Effect.gen(function* () {
-      const p = yield* open(rows, host);
+      const p = yield* open(rows, host, undefined, on);
       const value = yield* use(p);
       yield* settle(Deferred.isDone(host.died));
       return value;
@@ -375,8 +494,30 @@ export const lab = Effect.fnUntraced(function* (
   const file = (request: string, lines: readonly string[]) => ({
     request: EntryId.make(request),
     deploy: request,
-    source: [`from /packs/sample use ${names.join(", ")}, source, sink`, ...lines].join("\n"),
+    source: [
+      `from /packs/sample use ${names.join(", ")}, source, sink, starter`,
+      "from /packs/sample/far use keeper",
+      ...lines,
+    ].join("\n"),
   });
+  /** The line of the native program that starts a child. */
+  const starterLine = (name: string) => {
+    const { version: own } = installation.entries.get(packed + "starter")!;
+    const args = {
+      registration: packed + "starter",
+      version: own,
+      name,
+      room,
+      ...Object.fromEntries(
+        ["source", "args", "interpreter", "owned", "selections", "borrowed"].map((arg) => [
+          arg,
+          "x",
+        ]),
+      ),
+    };
+    const words = Object.entries(args).map(([arg, value]) => `--${arg} ${JSON.stringify(value)}`);
+    return ["summon starter", ...words, "as " + name].join(" ");
+  };
   /** The starts that were ever saved under a name. */
   const startsOf = (name: string) =>
     Effect.map(rowsOf(ProcessLedger.streamOf(nameOf(name))), (rows) =>
@@ -408,7 +549,9 @@ export const lab = Effect.fnUntraced(function* (
     room,
     root,
     denied,
+    without,
     taken,
+    tried,
     open,
     life,
     settle,
@@ -419,5 +562,6 @@ export const lab = Effect.fnUntraced(function* (
     sends,
     inbox,
     file,
+    starterLine,
   };
 });
