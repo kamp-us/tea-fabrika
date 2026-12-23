@@ -2,7 +2,7 @@
 // an agent left in many states. The second has one job in a real container, from its files to the end of its home: without
 // `KALFA_CONTAINER_TOOL` that is a stand-in over Docker, so a pass there says nothing about Apple's command.
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -236,7 +236,7 @@ it.live(
 );
 
 it.live.runIf(able)(
-  "session home S5 S7 commits come out whole with the session open and closed, and the home goes once they are published",
+  "session home S5 S7 commits come out whole with the session open and closed, no program of the session's Git runs for that, and the home goes once they are published",
   () =>
     Effect.gen(function* () {
       const { parent, repository, fill } = yield* project;
@@ -271,24 +271,46 @@ it.live.runIf(able)(
           return yield* Worktree.check({ bundle, parent, limit });
         }).pipe(Effect.provide(services));
       const git = "git -c user.name=agent -c user.email=agent@example.invalid";
+      // A program of the agent's own, which Git's settings, hooks and filters name. It leaves a mark wherever it runs.
+      const mark = join(dir, "ran");
+      const own = `printf '%s\\n' '#!/bin/bash' 'echo ran >>/session/ran' 'mkdir -p "${dir}" && echo ran >>"${mark}"' /bin/cat >/session/own
+        chmod +x /session/own; mkdir -p .git/info
+        for hook in pre-commit post-commit reference-transaction post-index-change pre-auto-gc; do cp /session/own .git/hooks/$hook; done
+        echo '* filter=own diff=own' >.git/info/attributes
+        for key in core.fsmonitor core.pager filter.own.clean filter.own.smudge diff.own.command diff.own.textconv; do git config $key /session/own; done`;
+      /** Whether it ran in the container since the last ask. */
+      const ran = <E>(home: SessionHome<E>) =>
+        bash(home, "[ -e /session/ran ] && echo yes; rm -f /session/ran");
       const first = yield* Effect.scoped(
         Effect.gen(function* () {
           const now = yield* side(dir, given);
-          const work = `run cd ${now.homeName(session).folder}; for n in two three; do echo $n >a.txt; ${git} commit -qam $n; done`;
+          const work = `run cd ${now.homeName(session).folder}; mkdir -p .git/hooks; ${own}; for n in two three; do echo $n >a.txt; ${git} commit -qam $n; done`;
           expect(yield* now.prompt(session, work)).toBe("ended");
-          return yield* out(yield* now.home(session));
+          const home = yield* now.home(session);
+          expect(yield* ran(home)).toBe("yes\n");
+          const taken = yield* out(home);
+          expect(yield* ran(home)).toBe("");
+          const ids = yield* bash(home, "git rev-parse HEAD~1 HEAD");
+          expect(taken.commits.map(({ id }) => id + "\n").join("")).toBe(ids);
+          yield* ran(home);
+          return taken;
         }),
       );
       expect(first.commits.map(({ message }) => message.trim())).toEqual(["two", "three"]);
       const { tree } = first.commits[1]!;
       expect(first).toMatchObject({ index: tree, files: tree });
+      // The project's repository has the very commit.
+      const { id } = first.commits[1]!;
+      expect(yield* repository.readCommit(id)).toMatchObject({ id, tree });
       const now = yield* side(dir, given);
       expect(yield* out(yield* now.home(session))).toEqual(first);
-      const own = now.originOf(session);
-      expect(yield* now.host.finish(own)).toEqual({ _tag: "kept", why: "commits" });
-      expect(yield* now.host.kept).toEqual([own]);
+      const origin = now.originOf(session);
+      expect(yield* now.host.finish(origin)).toEqual({ _tag: "kept", why: "commits" });
+      expect(yield* now.host.kept).toEqual([origin]);
+      expect(yield* ran(yield* now.home(session))).toBe("");
+      expect(yield* Effect.promise(() => readdir(dir))).not.toContain("ran");
       trees.push(tree);
-      expect(yield* now.host.finish(own)).toEqual({ _tag: "removed" });
+      expect(yield* now.host.finish(origin)).toEqual({ _tag: "removed" });
       expect(yield* now.host.kept).toEqual([]);
       const left = yield* Effect.promise(() =>
         Promise.all(

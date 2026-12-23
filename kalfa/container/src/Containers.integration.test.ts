@@ -2,8 +2,10 @@
 // a pass there says nothing about Apple's command, its kernel or its network. Where the machine has no IPv6, the start
 // test finds none, and only the scripted laws cover the other way.
 import { execFile } from "node:child_process";
+import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
@@ -160,6 +162,58 @@ law(
         expect(counted).toBeGreaterThan(0);
         yield* tries(guest, "1.1.1.1", 443);
         expect(yield* packets).toBe(counted);
+      }),
+    ),
+);
+
+/**
+ * The same tool, but once `skips` is there it does not run the step that loads the rules, and says that it went well. It
+ * writes down how each other call ended, and for whom: the agent's user, or the word the tool was called with.
+ */
+const careless = (folder: string) => `#!/bin/bash
+case " $* " in *" /usr/sbin/nft -f - "*)
+  if [ -e '${folder}/skips' ]; then /bin/cat >/dev/null; echo skipped >>'${folder}/log'; exit 0; fi;; esac
+'${tool}' "$@"
+code=$?
+case " $* " in *" --reuid=1000 "*) who=agent;; *) who=$1;; esac
+echo "$who $code" >>'${folder}/log'
+exit $code
+`;
+law(
+  "C3 a tool that says it loaded the rules and did not is refused, and no program runs after",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { containers: plain, spec, name } = yield* place;
+        const folder = yield* Effect.acquireRelease(
+          Effect.promise(() => mkdtemp(join(tmpdir(), "kalfa-careless-"))),
+          (path) => Effect.promise(() => rm(path, { recursive: true })),
+        );
+        const path = join(folder, "tool");
+        yield* Effect.promise(async () => {
+          await writeFile(path, careless(folder));
+          await chmod(path, 0o755);
+        });
+        const log = Effect.promise(async () =>
+          (await readFile(join(folder, "log"), "utf8")).trim().split("\n"),
+        );
+        yield* plain.make(spec);
+        const containers = yield* make({ tool: path });
+        // It passes everything else on, so it opens as long as it loads the rules.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const guest = yield* containers.open(spec);
+            expect(yield* said(guest, "/usr/bin/bash", "-c", "echo here")).toBe("here\n");
+          }),
+        );
+        expect(yield* log).toContain("agent 0");
+        yield* Effect.promise(() => appendFile(join(folder, "skips"), ""));
+        expect(yield* reason(containers.open(spec))).toBe("rules");
+        const calls = yield* log;
+        const after = calls.slice(calls.indexOf("skipped") + 1);
+        // The next one for the agent's user ended in our own check, which starts nothing. Then the container stops.
+        expect(after).toEqual(["agent 97", "stop 0"]);
+        expect((yield* by("inspect", name)).out).toMatch(/"state"\s*:\s*"stopped"/);
       }),
     ),
 );

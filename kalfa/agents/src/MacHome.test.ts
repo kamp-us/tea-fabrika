@@ -170,62 +170,73 @@ it.effect.prop(
   few,
 );
 
-it.effect.prop(
-  "session home S3 another caller or another job is refused before any call to the container tool",
-  { ...inputs, started: Schema.Boolean },
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* fixture(draw);
-      const { origin, work, host } = f;
-      const reference = draw.started ? (yield* f.finish())!.reference : yield* f.issue();
-      const calls = f.box.calls.length;
-      const entered = f.entered.length;
-      const auth = f.current(origin);
-      const strangers = [
-        { ...origin, caller: "other" },
-        ...[
-          { starter: f.human },
-          { agent: AgentId.make(draw.id + "x") },
-          { room: "other" },
-          { job: "other" },
-          { role: "other" },
-        ].map((change) => ({ ...origin, work: { ...work, ...change } })),
-      ];
-      for (const stranger of strangers) {
-        yield* Effect.flip(host.home(stranger));
-        // The receiver knows the real asker, whatever this origin says.
-        f.change.current = () => auth;
-        yield* Effect.flip(host.issue(stranger, f.prompt));
-        yield* Effect.flip(host.reopen(stranger, reference));
-        // And if it is taken in, the saved home still has one owner.
-        f.change.current = f.current;
-        yield* Effect.flip(host.reopen(stranger, reference));
-      }
-      yield* Effect.flip(host.issue(strangers[0]!, f.prompt));
-      for (const patch of [
-        ...strangers.map((stranger) => ({ origin: stranger })),
-        { senders: [] },
-        { senders: [f.senders[0]!] },
-        { owner: f.other },
-        { payer: f.other },
-      ]) {
-        f.change.current = () => ({ ...auth, ...patch });
-        yield* Effect.flip(host.issue(origin, f.prompt));
-        yield* Effect.flip(host.state(reference));
-        yield* Effect.flip(host.reopen(origin, reference));
-      }
-      f.change.current = () => ({ ...auth, payer: f.other });
-      if (!draw.started) {
-        yield* f.deliver(reference);
-        yield* reach("a refusal", () => f.errors.length > 0 || f.replies.length > 0);
-      }
-      yield* look;
-      expect(f.box.calls).toHaveLength(calls);
-      expect(f.entered).toHaveLength(entered);
-      expect(f.refusals.every((words) => words === "access")).toBe(true);
-    }).pipe(Effect.provide(services)),
-  few,
-);
+for (const restarted of [false, true])
+  it.effect.prop(
+    "session home S3 another caller or another job is refused before any call to the container tool" +
+      (restarted ? ", also after a restart" : ""),
+    { ...inputs, started: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        const { origin, work } = f;
+        const old = yield* f.life();
+        const reference = draw.started ? (yield* f.finish())!.reference : yield* f.issue();
+        if (restarted) old.end();
+        const { host } = restarted ? yield* f.life() : old;
+        const homes = draw.started ? [origin] : [];
+        yield* rest;
+        const calls = f.box.calls.length;
+        const entered = f.entered.length;
+        const auth = f.current(origin);
+        const strangers = [
+          { ...origin, caller: "other" },
+          ...[
+            { starter: f.human },
+            { agent: AgentId.make(draw.id + "x") },
+            { room: "other" },
+            { job: "other" },
+            { role: "other" },
+          ].map((change) => ({ ...origin, work: { ...work, ...change } })),
+        ];
+        for (const stranger of strangers) {
+          yield* Effect.flip(host.home(stranger));
+          expect(yield* Effect.flip(host.finish(stranger))).toMatchObject({ _tag: "NoSession" });
+          // The receiver knows the real asker, whatever this origin says.
+          f.change.current = () => auth;
+          yield* Effect.flip(host.issue(stranger, f.prompt));
+          yield* Effect.flip(host.reopen(stranger, reference));
+          // And if it is taken in, the saved home still has one owner.
+          f.change.current = f.current;
+          yield* Effect.flip(host.reopen(stranger, reference));
+        }
+        yield* Effect.flip(host.issue(strangers[0]!, f.prompt));
+        for (const patch of [
+          ...strangers.map((stranger) => ({ origin: stranger })),
+          { senders: [] },
+          { senders: [f.senders[0]!] },
+          { owner: f.other },
+          { payer: f.other },
+        ]) {
+          f.change.current = () => ({ ...auth, ...patch });
+          yield* Effect.flip(host.issue(origin, f.prompt));
+          yield* Effect.flip(host.state(reference));
+          yield* Effect.flip(host.reopen(origin, reference));
+        }
+        f.change.current = () => ({ ...auth, payer: f.other });
+        if (!draw.started) {
+          yield* f.deliver(reference);
+          yield* reach("a refusal", () => f.errors.length > 0 || f.replies.length > 0);
+        }
+        yield* look;
+        // The saved home is still there for its one owner, and for nobody else.
+        expect(yield* host.kept).toEqual(homes);
+        for (const one of homes) yield* host.home(one);
+        expect(f.box.calls).toHaveLength(calls);
+        expect(f.entered).toHaveLength(entered);
+        expect(f.refusals.every((words) => words === "access")).toBe(true);
+      }).pipe(Effect.provide(services)),
+    few,
+  );
 
 for (const at of ["after make", "after began", "after filled"] as const)
   it.effect.prop(
