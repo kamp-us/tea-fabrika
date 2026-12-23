@@ -179,6 +179,12 @@ function check(
     }
     const { declaration, paths, uses, worstCase, outcomes, caps, questions } = file.success;
     const answer = { worstCase, outcomes: [...outcomes], caps, questions };
+    // Both walks answer through the same code, so the order is held here and not by the comparison.
+    const names = Object.keys(declaration.events);
+    for (const [input, found] of outcomes) {
+      const events = found.map(({ event }) => event);
+      expect(events, `${input}\n${show(one)}`).toEqual(names.filter((n) => events.includes(n)));
+    }
     steps.push({ ...step, answer });
     done.set(one, { ...native(declaration), paths, uses });
     const onRest = [["rest", new Map<string, string>()]] as const;
