@@ -584,9 +584,6 @@ importers:
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../../kalfa/cli
-      '@kalfa/fabsh':
-        specifier: workspace:*
-        version: link:../../kalfa/fabsh
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../kalfa/quality

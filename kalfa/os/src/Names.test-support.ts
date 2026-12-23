@@ -92,7 +92,7 @@ const scripts = {
   relay:
     "from . use bot\nargs --planner bot.by\ninputs note p.note\noutputs over {}\nbot --by $planner as p\n@p: told -> over!",
 };
-export const imports = "from /packs/sample use bot, given, relay";
+const imports = "from /packs/sample use bot, given, relay";
 
 /**
  * How a person's agent can stand. `live`, `down` and `replaced` can be reached: one that is down keeps its name and may come back. One that

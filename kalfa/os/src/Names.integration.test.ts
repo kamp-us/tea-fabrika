@@ -1,16 +1,22 @@
+import dns from "node:dns";
+import { realpath } from "node:fs/promises";
+import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { AgentId, AgentName, Change } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Cause, Context, Effect, Exit, Result, Schedule, Schema } from "effect";
+import { Cause, Context, Effect, Exit, FileSystem, Result, Schedule, Schema, Stream } from "effect";
+import { vi } from "vitest";
 
 import { acquire } from "./Computer.ts";
 import { SendDoor, Tree } from "./index.ts";
 import { bot, implementation } from "./Names.test-support.ts";
 import { delivery, fileOf, seed } from "./node.test-support.ts";
-import { openWith, type ProjectHost } from "./node.ts";
+import { Computer, openWith, prepare, type ProjectHost } from "./node.ts";
+import { place } from "./Routing.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { fixture } from "./Tree.test-support.ts";
 
@@ -250,5 +256,182 @@ law(
     const at = yield* w.open;
     expect(yield* at.saved).toEqual({ starts: 1, targets: 1 });
     expect(yield* at.found).toBe("accepted");
+  }).pipe(Effect.scoped, files, Effect.orDie),
+);
+
+const By = Schema.Struct({
+  by: Schema.Struct({
+    name: Schema.String,
+    to: Schema.Struct({ name: Schema.String, id: Schema.String }),
+  }),
+});
+// Fixed: one path through a real file and a real socket. Plant: save no registration.
+law(
+  "C1 story: each person's @scout is their own agent, from a joined laptop, as an argument, after a reopen and after it is summoned again",
+  Effect.gen(function* () {
+    const original = dns.lookup;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(dns, "lookup").mockImplementation((host, ...args) => {
+          if (host !== "mini.local" && host !== "127.0.0.1") throw new Error("unexpected network");
+          Reflect.apply(original, dns, ["127.0.0.1", ...args]);
+        }),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+    const fs = yield* FileSystem.FileSystem;
+    const scratch = Effect.flatMap(fs.makeTempDirectoryScoped(), (path) =>
+      Effect.promise(() => realpath(path)),
+    );
+    const f = yield* fixture(draw);
+    yield* f.add("public", f.room, f.name);
+    const ada = { human: f.owner, key: f.device };
+    const noor = { human: f.member, key: f.other };
+    type Person = typeof ada;
+    const agentOf = Effect.fnUntraced(function* (person: Person, id: string) {
+      const item = { id: AgentId.make(id), name: AgentName.make("scout") };
+      yield* f.submit(Change.Joined.make({ project: f.project, agent: item }), person.key);
+    });
+    yield* agentOf(ada, "ada-1");
+    yield* agentOf(noor, "noor-1");
+    yield* f.change({
+      _tag: "added",
+      parent: "bin",
+      entry: { kind: "program", id: version, name: "bot" },
+    });
+    const file = yield* fileOf;
+    const authorityHome = yield* scratch;
+    const program = Result.getOrThrow(
+      Program.bind({ declaration: bot, implementation }, { name: "/bin/bot" }),
+    );
+    let host: ProjectHost;
+    const project = openWith(
+      {
+        file,
+        authorityHome,
+        computer: { _tag: "project", project: f.project, place: f.computer },
+        programs: [program],
+        versions: new Map<Program.Any, string>([[program, version]]),
+        senders: [f.host],
+        shell: { direct: new Map([["/bin/bot", { room: "bin", version, declaration: bot }]]) },
+      },
+      (given) => {
+        host = given;
+        return Effect.succeed(Context.empty());
+      },
+    );
+    yield* Effect.scoped(project);
+    yield* seed(file, f.ledger);
+    const open = Effect.gen(function* () {
+      const { gateway } = yield* project;
+      const { ledger } = host;
+      const { home, services }: Agents = yield* host.agents!;
+      const setup = yield* gateway!.setup({
+        name: "names",
+        hostname: "mini.local",
+        bind: "127.0.0.1",
+        port: 0,
+      });
+      const jobs = Effect.gen(function* () {
+        const names = yield* Stream.runCollect(ledger.streams("processes/"));
+        const rows = yield* Effect.forEach(names, (name) => read(ledger, name));
+        return rows
+          .flat()
+          .sort((a, b) => a.position - b.position)
+          .map((row) => row.body)
+          .filter(Schema.is(ProcessLedger.Starting))
+          .flatMap(({ args }) => (Schema.is(By)(args) ? [args.by.to.id] : []));
+      });
+      return {
+        summon: Effect.fnUntraced(function* (person: Person, agent: string) {
+          const answer = yield* Context.get(services, Process)
+            .startChild(
+              {
+                name: Process.Name.make(person.human + "/scout"),
+                program,
+                version,
+                room: yield* home.room(AgentId.make(agent)),
+                args: { agent },
+              } as unknown as Startable[0],
+              { root: home.root, caller: home.caller, id: id() } as Startable[1],
+            )
+            .pipe(Effect.provideContext(services));
+          if (answer._tag !== "started") return yield* Effect.die(new Error(answer._tag));
+          return answer.id;
+        }),
+        stop: (person: Person) =>
+          Context.get(services, Process)
+            .terminateChild(Process.Name.make(person.human + "/scout"), {
+              root: home.root,
+              caller: home.caller,
+              id: id(),
+            })
+            .pipe(Effect.provideContext(services)),
+        /** The process that each started job got as an argument, oldest first. */
+        jobs: (count: number) =>
+          Effect.repeat(jobs, {
+            until: (all) => all.length >= count,
+            schedule: Schedule.spaced("20 millis"),
+          }),
+        /** The prompt of a laptop of this person that joined the project over the socket. */
+        laptop: Effect.fnUntraced(function* (person: Person) {
+          const own = yield* scratch;
+          const binding = yield* gateway!.register(
+            yield* prepare(f.project, person.human, person.key, own),
+          );
+          const personal = yield* openWith(
+            {
+              computer: Computer.cases.personal.make({
+                project: f.project,
+                place,
+                owner: person.human,
+              }),
+              file: join(own, "history.db"),
+              programs: [],
+              senders: [binding.sender],
+            },
+            () => Effect.succeed(Context.empty()),
+          );
+          const calls = yield* personal.attach(binding, []);
+          const { remote } = yield* calls.connect(JSON.stringify(setup));
+          const typed = Effect.provideService(SendDoor, calls.door);
+          const prompt = yield* personal.fabsh({ remote }).prompt(f.path).pipe(typed);
+          expect(yield* prompt.line("from /bin use bot").pipe(typed)).toEqual({ _tag: "local" });
+          return (line: string) => prompt.line(line).pipe(typed);
+        }),
+      };
+    });
+    const typed = "bot --by @scout";
+    const saved = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const at = yield* open;
+        const hers = yield* at.summon(ada, "ada-1");
+        const his = yield* at.summon(noor, "noor-1");
+        const adas = yield* at.laptop(ada);
+        const noors = yield* at.laptop(noor);
+        expect(yield* adas("bot --by @nobody")).toMatchObject({
+          _tag: "refused",
+          fault: { explanation: "No @nobody here. Check the name and try again." },
+        });
+        expect(yield* adas(typed)).toMatchObject({ _tag: "accepted" });
+        yield* at.jobs(1);
+        expect(yield* noors(typed)).toMatchObject({ _tag: "accepted" });
+        expect(yield* at.jobs(2)).toEqual([hers, his]);
+        return { hers, his };
+      }),
+    );
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const at = yield* open;
+        const adas = yield* at.laptop(ada);
+        expect(yield* adas(typed)).toMatchObject({ _tag: "accepted" });
+        yield* at.jobs(3);
+        yield* at.stop(ada);
+        const next = yield* at.summon(ada, "ada-1");
+        expect(next).not.toBe(saved.hers);
+        expect(yield* adas(typed)).toMatchObject({ _tag: "accepted" });
+        expect(yield* at.jobs(4)).toEqual([saved.hers, saved.his, saved.hers, next]);
+      }),
+    );
   }).pipe(Effect.scoped, files, Effect.orDie),
 );
