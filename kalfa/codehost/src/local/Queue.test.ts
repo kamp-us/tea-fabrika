@@ -1202,6 +1202,152 @@ describe("the local host's queue: taking an entry out", () => {
       }),
   );
 
+  // QW1, asked once. Plant: look only at the row's state, and not at the whole row, before a turn saves the merge again.
+  it.effect(
+    "QW1 scenario: a withdrawal asked once, at every Git call and row of a turn over an entry already on its way, is never lost to what that turn saves: it ends out under its asker once the target moves on, or merged as the move that landed",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+
+        for (const lands of [false, true]) {
+          for (const moment of ["before", "after"] as const) {
+            let reachedCuts = 0;
+
+            for (let cut = 1; reachedCuts === cut - 1; cut += 1) {
+              const label = `${moment} call ${cut}, ${lands ? "the move lands" : "the target moves on"}`;
+              yield* Effect.gen(function* () {
+                const held = yield* World;
+                const at = yield* allowed(fixed);
+                const queued = Result.getOrThrow(yield* queue(askOf(at)));
+                // This turn dies as it moves the target, and so does the next one, which saves the merge again.
+                yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+                yield* merge(world);
+                yield* after(
+                  cut,
+                  Effect.gen(function* () {
+                    reachedCuts += 1;
+                    expect(
+                      yield* withdraw(withdrawalOf(at)).pipe(
+                        Effect.provide(host(settings, at.ada)),
+                      ),
+                      label,
+                    ).toEqual(Result.succeed({ _tag: "Pending" }));
+                  }),
+                  moment,
+                );
+                yield* merge(world);
+                yield* held.hook({ trouble: Option.none(), cut: Option.none() });
+
+                if (reachedCuts < cut) {
+                  return;
+                }
+
+                const [left] = yield* onTheirWay;
+
+                if (lands && left !== undefined) {
+                  yield* land(at, left);
+                } else {
+                  yield* pushTarget(world, "one");
+                }
+
+                Result.getOrThrow(yield* merge(world));
+                expect(yield* mergesOf(world, at.c1), label).toEqual(lands ? [left?.as] : []);
+                expect((yield* change(at.id))._tag, label).toBe(lands ? "Merged" : "Open");
+                expect(yield* withdrawn(at.id), label).toEqual(
+                  lands
+                    ? []
+                    : [
+                        {
+                          entry: queued,
+                          request: Option.some("withdraw ask-1"),
+                          account: Option.some(at.ada),
+                        },
+                      ],
+                );
+              }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+            }
+
+            expect(reachedCuts, "the turn was caught in the middle").toBeGreaterThan(5);
+          }
+        }
+      }),
+  );
+
+  // QW1, the note alone. Plant: fail as a write that changed nothing.
+  it.effect(
+    "QW1 scenario: a withdrawal that is noted and then cannot read the target says it may have applied, and the next turn that can read settles it with no second ask",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const held = yield* World;
+        const at = yield* allowed(fixed);
+        yield* queue(askOf(at));
+        yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+        yield* merge(world);
+        yield* held.hook({ trouble: Option.none() });
+        // The target branch names a commit the repository lost.
+        yield* pointBranch(world.repository, world.target, Option.some(world.absent));
+        expect(wordOf(yield* withdraw(withdrawalOf(at)))).toBe("WriteMayHaveApplied");
+        yield* pointBranch(world.repository, world.target, Option.some(world.base));
+        yield* pushTarget(world, "one");
+        expect(Result.getOrThrow(yield* merge(world)), "settled").toEqual(Option.none());
+        expect((yield* withdrawn(at.id)).map((each) => each.request)).toEqual([
+          Option.some("withdraw ask-1"),
+        ]);
+        expect(yield* mergesOf(world, at.c1)).toEqual([]);
+      }).pipe(Effect.provide(hostAndWorld(fixed.world.seed, settings))),
+  );
+
+  // QW1, the last write of a merge. Plant: write over whatever is there.
+  it.effect(
+    "QW1 scenario: a turn whose move was forced off the target, and whose entry another turn took out before the first one saved, saves no merge: out stays out and the change stays open",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const at = yield* allowed(fixed);
+        const { ask, settled } = taking(at);
+        const move = moveIndex(yield* callsOf(fixed, "merge")) + 1;
+        yield* queue(askOf(at));
+        yield* after(
+          move,
+          Effect.gen(function* () {
+            expect((yield* mergesOf(world, at.c1)).length, "it had moved").toBe(1);
+            yield* pointBranch(world.repository, world.target, Option.some(world.base));
+            yield* pushTarget(world, "forced");
+            expect(yield* ask("forced back")).toBe("Pending");
+            Result.getOrThrow(yield* merge(world));
+            expect(yield* ask("another turn")).toBe("Out");
+          }),
+        );
+        expect(Result.getOrThrow(yield* merge(world)), "it says no merge").toEqual(Option.none());
+        expect(yield* settled("the end")).toBe("Out");
+        expect(yield* mergedEntry(at.id)).toBe(undefined);
+      }).pipe(Effect.provide(hostAndWorld(fixed.world.seed, settings))),
+  );
+
+  // QW1, the same write. Plant: save the merge only while the row is the one the turn saved.
+  it.effect(
+    "QW1 scenario: a turn that lands its merge saves it at once, though a withdrawal was noted just before or just after its move",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const move = moveIndex(yield* callsOf(fixed, "merge")) + 1;
+
+        for (const moment of ["before", "after"] as const) {
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(fixed);
+            const { ask, settled } = taking(at);
+            yield* queue(askOf(at));
+            yield* after(move, Effect.asVoid(ask(moment)), moment);
+            const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+            expect(merged.mergedAs, `${moment} the move`).toBe(yield* targetAt(world));
+            expect(yield* change(at.id), `${moment} the move: saved`).toEqual(merged);
+            expect(yield* settled(moment)).toBe("Merged");
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
+
   const STEPS = [
     "turn",
     "killed turn",
@@ -1209,6 +1355,7 @@ describe("the local host's queue: taking an entry out", () => {
     "ask",
     "late move",
     "push the target",
+    "lose the target",
     "push the source",
     "take the source back",
     "dismiss",
@@ -1260,6 +1407,19 @@ describe("the local host's queue: taking an entry out", () => {
               pushes += 1;
               yield* pushTarget(world, String(pushes));
               break;
+            case "lose the target": {
+              const now = yield* targetAt(world);
+
+              // Once it holds the merge, a branch that is gone says nothing of this law.
+              if ((yield* mergesOf(world, at.c1)).length === 0) {
+                yield* pointBranch(world.repository, world.target, Option.none());
+                count("QW1 any", `the target was gone: ${yield* ask(name)}`);
+                expect(Result.getOrThrow(yield* merge(world)), name).toEqual(Option.none());
+                yield* pointBranch(world.repository, world.target, Option.fromUndefinedOr(now));
+              }
+
+              break;
+            }
             case "push the source":
               yield* breaks.push.run(at);
               break;
@@ -1319,13 +1479,15 @@ describe("the local host's queue: taking an entry out", () => {
     run,
   );
 
-  it("QW1 scenario: the drawn orders held kills, moves that landed after a withdrawal was asked, and both ends", () => {
+  it("QW1 scenario: the drawn orders held kills, moves that landed after a withdrawal was asked, a target that was gone, and both ends", () => {
     expect(reached("QW1 any")).toEqual([
       "Merged",
       "Out",
       "killed",
       "landed after an ask",
       "landed before any ask",
+      "the target was gone: Out",
+      "the target was gone: Pending",
     ]);
   });
 
