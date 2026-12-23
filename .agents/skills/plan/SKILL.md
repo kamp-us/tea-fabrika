@@ -20,6 +20,9 @@ Trace one value from the real public call through to its result. Show what the c
 separately typed inputs. What would disprove the central claim? Name the input, the place in the code and the
 observable wrong answer. A search for in-tree uses can miss a valid consumer.
 
+When the change saves state or acts on the outside world, ask: if work stops between any two of those effects, what
+survives, who resumes it under the promised recovery alone, and what prevents a repeat? Each gap that can fail gets a law.
+
 ## What the builder needs
 
 - Link the decision and original caller. State each [departure](#departures) with evidence or `Departures: none`.
