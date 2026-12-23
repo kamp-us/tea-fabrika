@@ -20,6 +20,7 @@ import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledg
 import {
   AcceptedEdits,
   acceptedOn,
+  sentTo,
   askers,
   BranchHosts,
   Pack,
@@ -262,6 +263,12 @@ const sentAs = edit.write.input.fields.ask.match({
   fix: ({ notes }) => SentFix.make({ data: { notes } }),
 });
 const sameCheck = Schema.toEquivalence(SentCheck);
+/** The answer to a check, as its own process is sent it. It names the use of the tool, and for a no it says nothing of which check that was. */
+const readVerified = Schema.decodeUnknownOption(
+  Schema.TaggedStruct("@verified", {
+    data: Schema.Struct({ token: Schema.Struct({ id: Schema.String }) }),
+  }),
+);
 
 const WORK = Ref.RefName.make("refs/heads/work");
 const stream = (project: Checked["project"]) => "edits/" + project;
@@ -438,7 +445,7 @@ interface Desk {
   readonly ledger: Ledger["Service"];
   readonly turns: Pick<ReturnType<PayingHost["turns"]>, "ask">;
   readonly asker: (name: string, version: string) => ReturnType<typeof askers>;
-  /** Every check that a process may still hear the answer of, in the order they were asked. */
+  /** Every check of a process that is there, in the order they were asked, also one that was answered long ago. */
   readonly waiting: Effect.Effect<
     readonly {
       readonly recipient: typeof Process.Id.Type;
@@ -446,8 +453,19 @@ interface Desk {
     }[],
     Effect.Error<ReturnType<ReturnType<typeof acceptedOn>>>
   >;
+  /** The uses of the check tool whose answer this step has taken in, in any life. */
+  readonly answered: (
+    step: typeof Process.Id.Type,
+  ) => Effect.Effect<readonly string[], Effect.Error<ReturnType<Ledger["Service"]["transaction"]>>>;
   readonly bind: PayingHost["bind"];
   readonly jobOf: PayingHost["jobOf"];
+}
+/** What one life of the project knows of the requests to one program. */
+interface Life {
+  /** The requests with an outcome, told or not, and those that need none. */
+  readonly worked: ReadonlySet<string>;
+  /** Each request that this life was handed, by its use of the tool. */
+  readonly handed: ReadonlyMap<string, string>;
 }
 interface Installed {
   readonly name: string;
@@ -898,16 +916,25 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
     /**
      * Waits until each earlier check of the same step is worked out: verified late, an edit would have been pushed with the next one already. The
      * order is the one the project saved, since a new life can hand the checks over in another.
+     *
+     * This life is handed each open check, and never one that was answered in an earlier life. No row names those, but their answers are there. So
+     * once there is an answer from an earlier life for each check that this life was not handed, none of them is still to come.
      */
     const inOrder = Effect.fnUntraced(function* (
       id: Check["id"],
       step: typeof Process.Id.Type,
-      worked: ReadonlySet<string>,
+      { worked, handed }: Life,
     ) {
       for (;;) {
         const own = (yield* desk.waiting).filter(({ recipient }) => recipient === step);
         const at = own.findIndex((other) => other.id === id);
-        if (own.slice(0, Math.max(0, at)).every((other) => worked.has(other.id))) return;
+        const open = own.slice(0, Math.max(0, at)).filter((other) => !worked.has(other.id));
+        if (open.length === 0) return;
+        const ids = new Set(handed.values());
+        if (!open.some((other) => ids.has(other.id))) {
+          const answers = (yield* desk.answered(step)).filter((use) => !handed.has(use));
+          if (own.filter((other) => !ids.has(other.id)).length <= answers.length) return;
+        }
         yield* Effect.sleep(poll);
       }
     });
@@ -920,19 +947,20 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
         input: I,
         step: typeof Process.Id.Type,
         bound: Request,
-        worked: ReadonlySet<string>,
+        life: Life,
       ) => Effect.Effect<unknown, F>,
     ) =>
       Effect.gen(function* () {
         const scope = yield* Effect.scope;
         const waiting = new Set<string>();
-        /** The requests with an outcome, told or not, and those that need none. */
         const worked = new Set<string>();
+        const handed = new Map<string, string>();
         const read = desk.asker(name, version);
         return Effect.fnUntraced(function* (input: I) {
           const { id, token } = input;
           if (waiting.has(token.id)) return;
           waiting.add(token.id);
+          handed.set(token.id, id);
           let reply: Schema.Json | undefined;
           /** Whether the request is over. False means look again. */
           const once = Effect.gen(function* () {
@@ -950,7 +978,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
             const bound: Request = [name, version, id, asker.message];
             // The work goes to its end, whoever may hear of it.
             reply ??= yield* Effect.flatMap(
-              work(input, step, bound, worked),
+              work(input, step, bound, { worked, handed }),
               Schema.decodeUnknownEffect(Schema.Json),
             );
             worked.add(id);
@@ -1001,19 +1029,16 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
           Option.exists(readCheck(message), (sent) =>
             sameCheck(sent, { _tag: "check", data: { edit } }),
           ),
-        (input, step, _, worked) =>
-          Effect.map(
-            Effect.andThen(inOrder(input.id, step, worked), check(input, step)),
-            (why) => ({
-              _tag: "@verified",
-              data: Tool.succeed(
-                input.token,
-                why
-                  ? { _tag: "failed", why }
-                  : { _tag: "verified", edit: input.edit, check: input.id },
-              ),
-            }),
-          ),
+        (input, step, _, life) =>
+          Effect.map(Effect.andThen(inOrder(input.id, step, life), check(input, step)), (why) => ({
+            _tag: "@verified",
+            data: Tool.succeed(
+              input.token,
+              why
+                ? { _tag: "failed", why }
+                : { _tag: "verified", edit: input.edit, check: input.id },
+            ),
+          })),
       );
       return Context.make(edit.Write, { contract: edit.write, call: writing }).pipe(
         Context.add(verify.Check, { contract: verify.check, call: checking }),
@@ -1046,6 +1071,27 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
         asker: (name, version) =>
           askers(host.ledger, { project, place: computer }, { name, version }),
         waiting: acceptedOn(host.ledger, checking)((message) => Option.isSome(readCheck(message))),
+        answered: (step) =>
+          host.ledger
+            .transaction(
+              (tx) =>
+                sentTo(tx, checking).sent.find(({ to }) => to.id === step)?.to.journal ??
+                Effect.succeedNone,
+            )
+            .pipe(
+              Effect.flatten,
+              Effect.map(
+                Option.match({
+                  onNone: () => [],
+                  onSome: ({ inputs }) =>
+                    inputs.flatMap(({ input }) =>
+                      Option.toArray(
+                        Option.map(readVerified(input.message), ({ data }) => data.token.id),
+                      ),
+                    ),
+                }),
+              ),
+            ),
         bind: host.bind,
         jobOf: host.jobOf,
       })({ edit: writing, verify: checking }),

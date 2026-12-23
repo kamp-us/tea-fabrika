@@ -711,6 +711,15 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real, step = "Warm
             : [],
         ),
       ),
+      answered: (step) =>
+        Effect.sync(() =>
+          answers.flatMap(({ id }) =>
+            steps.get(id) === step &&
+            (messages.get(id) as { readonly _tag: string })._tag === "check"
+              ? [useOf(id)]
+              : [],
+          ),
+        ),
       bind: (_name, _version, id) =>
         Effect.succeed({
           recipient: origin.recipient,
