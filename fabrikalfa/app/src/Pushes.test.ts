@@ -800,10 +800,10 @@ it.effect.each(["the false one looks first", "the true one looks first"] as cons
         yield* h.submit(yield* s.verified(life, h.job, line.slice(0, 1)));
         yield* h.next("publisher");
         const said = yield* h.next("writer");
-        const { request, commit } = said.data;
-        const wrong = { name: "refused", data: { request: request!, why: "busy" } };
+        const { request, commit } = receipt(said.data);
+        const wrong = { name: "refused", data: { request, why: "busy" } };
         s.breaks("fails");
-        const all = [wrong, said, said, { name: "moved", data: { request: request! } }];
+        const all = [wrong, said, said, { name: "moved", data: { request } }];
         for (const each of how === "the false one looks first" ? all : all.toReversed())
           yield* h.report(each);
         expect(yield* h.silent("receipts")).toBe(true);

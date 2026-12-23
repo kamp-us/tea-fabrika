@@ -59,7 +59,9 @@ import {
   publicationsOf,
   read,
 } from "./CI.test-support.ts";
+import { acceptedEdits } from "./Edits.ts";
 import { installPushes } from "./Pushes.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 
 type Edit = (typeof push.declaration.inputs.submit.Type)["edit"];
 const text = (value: string) => new TextEncoder().encode(value);
@@ -261,35 +263,10 @@ export const scene = Effect.gen(function* () {
       return answer;
     }),
   });
-  const edits: Edit[] = [];
-  /** Which verified edit a request may name. Its rules are laws of `Publications`, and its reader is another ticket's. */
+  // The product's own reader, on the rows of `verified`. A person at the prompt stands in for another process of the job in some laws, so the one
+  // thing not asked here is where the sender runs. That is a law of the reader's own.
   const accepted = AcceptedEdits.of({
-    find: (_tx, { job, turn, commits }) =>
-      Result.succeed(
-        Option.map(
-          Option.fromUndefinedOr(
-            edits.findLast(
-              (each) =>
-                each.job === job &&
-                each.turn === turn &&
-                commits.every((id) => each.commits.some(({ commit }) => commit === id)),
-            ),
-          ),
-          ({ request, job, turn, parent, commits: all }) => ({
-            edit: EntryId.make(request),
-            job,
-            turn,
-            parent: parent as CommitId,
-            commits: all.map((one) => ({
-              commit: one.commit as CommitId,
-              tree: one.tree as TreeId,
-            })) as unknown as readonly [
-              { readonly commit: CommitId; readonly tree: TreeId },
-              ...{ readonly commit: CommitId; readonly tree: TreeId }[],
-            ],
-          }),
-        ),
-      ),
+    find: (tx, asked) => acceptedEdits.find(tx, { ...asked, issuer: Process.Id.make(asked.job) }),
   });
   const hosts = Context.add(host.context, AcceptedEdits, accepted);
 
@@ -674,11 +651,11 @@ export const scene = Effect.gen(function* () {
       version: slotsOf.get(job.ticket)?.version ?? 1,
       reference: edit.turn,
       parent,
+      roleBrief: versionOf("builder"),
     });
     yield* save(ledger, "accepted", { request, edit: edit as unknown as Schema.JsonObject });
     const check = "check-" + n;
     if (checked) yield* save(ledger, "verified", { request: check, edit: request });
-    edits.push(edit);
     return { edit, check } satisfies Made;
   });
   return {
