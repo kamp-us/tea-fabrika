@@ -2,7 +2,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as pending_updates from "@kalfa/fabrika/tickets/pending_updates";
-import { child, EntryId, EntryName, Ledger, Revision } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -26,7 +26,7 @@ import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { computer, database, mounted, place, project, read } from "./CI.test-support.ts";
-import { TicketAdmission, tracker } from "./Tracker.ts";
+import { tracker } from "./Tracker.ts";
 
 const look = Duration.millis(20);
 const hour = Duration.hours(1);
