@@ -145,11 +145,26 @@ function downOf(
   const start = saved.actual.get(name);
   const claim = saved.pending.get(name)?.choice;
   const choice = start && status(tx, host, start) !== "stopped" ? start : claim;
-  const why = choice && absence(host, choice);
+  const why =
+    choice &&
+    (absence(host, choice) ??
+      (start && host.catalog?.unread.has(start.id) ? ("unread" as const) : undefined));
   if (!why) return undefined;
   // A line whose program is not here reads as a fault, and it is still in the file.
   const fault = definitions.has(name) ? undefined : faults.find((f) => f.line === choice.line);
   return { name, fault, reason: down(name, why, definitions.has(name) || !!fault) };
+}
+/** The same, also for a job that waits for a process it still needs: then for the reason that process does not run. */
+function downFor(tx: Transaction, host: Host, saved: Book, file: Reviewed, name: Name) {
+  const seen = new Set<Name>();
+  for (let at: Name | undefined = name; at !== undefined && !seen.has(at);) {
+    const own = downOf(tx, host, saved, file, at);
+    if (own) return own;
+    seen.add(at);
+    const { holder } = registration(tx, at);
+    at = holder && host.catalog?.waitsFor.get(holder.id);
+  }
+  return undefined;
 }
 /** The first program a saved start was given that is down here. One that has ended for good is no longer what is behind its name. */
 function downUnder(tx: Transaction, host: Host, saved: Book, file: Reviewed, choice: Choice) {
@@ -427,7 +442,6 @@ function choose(
     let waiting: Missing | undefined;
     const plan = host.installation.entries.get(def.program)?.plan;
     const borrowed = [];
-    const chosen: string[] = [];
     const declared = host.installation.entries.get(def.program)?.declaration.needs ?? [];
     for (const need of needs) {
       const { role, chosen: named } = need;
@@ -454,14 +468,11 @@ function choose(
       }
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
-      const { program: registration, version, room } = target;
-      const declaration = entryOf(host, target)?.declaration;
-      const found = { registration, version, room, declaration };
-      // Every operation a nested step needs of this role, before anything starts.
-      const wrong = plan && cannotFill(plan, need.role, need.name, found, need.chosen);
+      const { program: registration, version } = target;
+      const found = { registration, version, declaration: entryOf(host, target)?.declaration };
+      // Every default and every operation that the script asks of this role, before anything starts.
+      const wrong = plan && cannotFill(plan, need.role, need.name, found);
       if (wrong) return refused(name, wrong);
-      // Saved also when both are the same now: the project may name another one before the script first runs.
-      if (need.chosen && plan) chosen.push(need.role);
       const none =
         plan &&
         unaccepted(tx, plan.uses, Object(def.args), need.role, need.name, {
@@ -497,7 +508,7 @@ function choose(
         strict,
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
-      const spec = plan.spec(name, def.room, args.success, borrowed, chosen, true);
+      const spec = plan.spec(name, def.room, args.success, borrowed, [], true);
       if (Result.isFailure(spec)) return refused(name, spec.failure.explanation);
       launch = spec.success.args;
     }
@@ -678,7 +689,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       ? status(tx, host, actual) === "stopped" ||
         ProcessLedger.isHeld(registration(tx, name, actual.id).life)
       : isEnded(tx, host, saved, name);
-    const own = downOf(tx, host, saved, reviewed, name);
+    const own = downFor(tx, host, saved, reviewed, name);
     if (own) return { reason: own.reason };
     if (claim && !allowed(tx, host, claim))
       return { reason: barred(tx, host, saved, reviewed, claim).reason };
@@ -743,7 +754,9 @@ export const openStartup = Effect.fnUntraced(function* (build: {
                     result.program === def.program
                   ? "running"
                   : "changed";
-          return { name, line, number, status: statusNow, actual: result } satisfies Report;
+          const under = statusNow === "waiting" && downFor(tx, host, saved, reviewed, name);
+          const why = under ? { reason: under.reason } : {};
+          return { name, line, number, status: statusNow, ...why, actual: result } satisfies Report;
         });
         if ("dispatch" in answer) {
           yield* launch(answer.dispatch);
@@ -764,7 +777,8 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         if (definitions.has(name) || (!("id" in start) && (actual || !own))) continue;
         const status = own?.fault ? "waiting" : "removed";
         const number = own?.fault ? own.fault.number : start.number;
-        const about = { status, ...(own && { reason: own.reason }) } as const;
+        const why = own ?? downFor(tx, host, saved, reviewed, name);
+        const about = { status, ...(why && { reason: why.reason }) } as const;
         reports.push({ name, line, number, ...about, ...(actual && { actual }) });
       }
       // A selection can commit between two lines. Report that start's version at publication, whoever holds its name by then.

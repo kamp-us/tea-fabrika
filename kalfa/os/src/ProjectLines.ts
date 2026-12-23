@@ -20,6 +20,7 @@ const absent = {
   version: "this kalfa has another version of it",
   part: "this kalfa has another version of a program it runs",
   gone: "this kalfa does not have its program",
+  unread: "this kalfa cannot read its saved state",
 } as const;
 export type Absent = keyof typeof absent;
 const again = ', or give the line a new name after "as"';

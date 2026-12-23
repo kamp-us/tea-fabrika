@@ -147,8 +147,6 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
   yield* f.grant("closed", "reader", f.them);
   const { tree, sendDoor } = yield* f.bind([f.guest]);
   const registration = "/packs/services/listener";
-  const room = services.changes.find(({ entry }) => entry.name === "listener")!.parent;
-  const own = { declaration: listener.declaration, registration, version: version(7), room };
   const installation = yield* prepareStartup({
     packs: [pack, services, closed],
     script: ({ path }) =>
@@ -156,8 +154,6 @@ const projectOf = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]
         path.startsWith(root) ? pack : services,
         path.slice(0, path.lastIndexOf("/")),
         path.slice(path.lastIndexOf("/") + 1),
-        // Only a script that asks the role for an age is checked with the program that answers.
-        new Map(path === root + "/aged" ? [["own", own]] : []),
       ).pipe(
         Effect.provideService(Tree, tree),
         Effect.mapError(() => ({ _tag: "code" }) as const),

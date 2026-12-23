@@ -222,7 +222,7 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
     );
     for (const { actor } of requirements) {
       const selected = file.actors.get(actor.text);
-      // A role the project does not name stays open for the caller.
+      // A role with no program here gets one from each job, whose own start names it.
       if (!selected) continue;
       if (!selected.version || Result.isFailure(described(selected.declaration)))
         return yield* invalid(actor.range);
@@ -257,20 +257,18 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
       const role = asked.actor.text;
       const want = { arg: name.text, operation: asked.field.text, answer };
       const selected = actors.get(role);
+      // With no program for the role yet, whoever starts the script checks the one it gets.
       const why = !requirements.some(({ actor }) => actor.text === role)
         ? `Add "use @${role}" to this script, so --${want.arg} can ask it.`
-        : !selected
-          ? `The project names no program for @${role}, so --${want.arg} has nobody to ask.`
-          : cannotAnswer(want, role, selected.declaration, work);
-      if (why || !selected) return yield* Result.fail(fault("default", why ?? "", asked.range));
-      defaults.push({ ...want, role, version: selected.version });
+        : selected && cannotAnswer(want, role, selected.declaration, work);
+      if (why) return yield* Result.fail(fault("default", why, asked.range));
+      defaults.push({ ...want, role });
       fields.set(name.text, answer);
     }
     const slots: Slot[] = starts.map((start) => ({
       start,
       declaration: programs.get(start.program.text)!.declaration,
     }));
-    // An edge to a role with no program yet has nothing to check against, so `connections` refuses it.
     const roles = requirements.flatMap(({ actor: alias }) => {
       const selected = actors.get(alias.text);
       return selected ? [{ alias, ...selected }] : [];
@@ -280,6 +278,7 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
       slots,
       nodes.filter(isOutputs).flatMap((n) => n.items),
       roles,
+      requirements.flatMap(({ actor }) => (actors.has(actor.text) ? [] : [actor.text])),
       work,
     );
     const other = nodes.find(

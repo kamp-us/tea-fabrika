@@ -57,7 +57,6 @@ it.effect.prop(
       const f = yield* lab(draw, {
         source:
           "from . use pull\nuse @own\ninputs go p.go\npull with { changes: @own } as p\npull as q",
-        roles: [],
       });
       // Each service has the other role's name.
       const actors = { changes: yield* f.serve("a"), own: yield* f.serve("b") };
@@ -200,7 +199,7 @@ pull --age $age as p`;
         ["from . use inner\ninner", { inner }, undefined, "so --age of inner cannot ask it."],
         ["from . use inner\ninner --age 45sec as i", { inner }, "", own],
       ] as const) {
-        const f = yield* lab(draw, { source, called, roles: ["config"], ages: true });
+        const f = yield* lab(draw, { source, called, ages: true });
         const accept = yield* accepting(f);
         const at = "closed" + draw.id;
         yield* f.add("public", at, at, "own");
@@ -254,8 +253,15 @@ pull --age $age as p`;
         expect(yield* read(f.ledger, "os/steps")).toEqual([]);
         expect((yield* facts(f.ledger)).length).toBe(before);
         if (value !== undefined) status(yield* p.line(line("spare", value)), "accepted");
-        else if (draw.order) status(yield* p.line(line("config")), "accepted");
-        else {
+        else if (draw.order) {
+          // The role's own name is a choice like any other: it needs its program's answer too.
+          expect(yield* p.line(line("config"))).toMatchObject({
+            _tag: "refused",
+            fault: { explanation: "@config has no accepted answer for maxAge, " + ending },
+          });
+          yield* accept("own", [answer("listener", 7)]);
+          status(yield* p.line(line("config")), "accepted");
+        } else {
           yield* accept("last", [answer("urgent", 9)]);
           status(yield* p.line(line("spare")), "accepted");
           yield* f.appended("os/defaults");
@@ -470,7 +476,6 @@ inputs go q.go
 pull with { changes: @x } as q
 pull with { changes: @y } as r`,
   },
-  roles: ["a", "b"],
 };
 
 // I5. Plants: start the job without the change that admission saved; hand a called script its entries without theirs.
@@ -522,7 +527,6 @@ use @b
 inputs go p.go
 pull with { changes: @a } as p
 @a: told -> @b.go {}`,
-        roles: ["a", "b"],
       };
       const f = yield* lab(draw, loop, { role: "own", switches: true });
       let svc = yield* f.serve("svc");
