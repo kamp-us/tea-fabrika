@@ -118,6 +118,11 @@ const publish = {
   target: "a change cannot go from a branch to itself",
   host: "the code host refused it",
 } as const;
+/** The two ways a delivery ends that a repair can answer. */
+const undelivered = {
+  conflict: "it conflicts with the target branch",
+  checks: "a required check failed after it was queued",
+} as const;
 /** The approved sentence for each way a builder's edit is not taken. */
 const stuck = {
   cut: "the builder's turn was cut off",
@@ -252,7 +257,7 @@ const tables: Readonly<Record<string, Table>> = {
   }),
   deliver: table(deliver.declaration, {
     landed: ({ commit }) => notice("landed as " + short(commit)),
-    failed: () => failed("failed to deliver"),
+    failed: ({ why }) => failed("failed to deliver: " + undelivered[why]),
     replaced: ({ commit }) =>
       notice("another commit took its place in the queue: " + short(commit)),
     withdrawn: ({ account }) => by(account),
@@ -530,7 +535,18 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
       ] as const,
   ),
   ["deliver", "landed", { commit }, notice("landed as 3f2a9c1")],
-  ["deliver", "failed", { why: "the queue refused it" }, failed("failed to deliver")],
+  [
+    "deliver",
+    "failed",
+    { why: "conflict" },
+    failed("failed to deliver: it conflicts with the target branch"),
+  ],
+  [
+    "deliver",
+    "failed",
+    { why: "checks" },
+    failed("failed to deliver: a required check failed after it was queued"),
+  ],
   ["deliver", "withdrawn", { account: "octocat" }, canceled("canceled by octocat")],
   [
     "deliver",
@@ -709,12 +725,13 @@ it("W4 vector: each listed reason and each example of the table has its own line
 
 // Plant (P1): show `why` as free text, so any reason fits.
 it.prop(
-  "P1 a reason that is not in the list of edit or verify is no reason at all",
+  "P1 a reason that is not in the list of edit, verify or deliver is no reason at all",
   { drawn: Schema.String },
   ({ drawn }) => {
     const lists = [
       [edit.declaration.events.stuck, stuck],
       [verify.declaration.events.failed, unverified],
+      [deliver.declaration.events.failed, undelivered],
     ] as const;
     for (const [event, list] of lists) {
       for (const why of [drawn, "", "constructor", ...Object.values(list)])
@@ -761,7 +778,6 @@ const planned = (data: Schema.Json, recorded: Schema.Json) => {
 const kept: Readonly<Record<string, readonly string[]>> = {
   ci: ["why"],
   changerequest: ["job", "turn", "request", "repository", "account"],
-  deliver: ["why"],
   review: ["notes", "why"],
   listener: ["why", "watch", "answer", "name"],
   "tickets/file_ticket": ["why"],
@@ -799,6 +815,7 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
   // Their reasons are a closed list, so no `why` of theirs can hold a free text. A commit holds none either, by law P1 in `work/Edit.test.ts`.
   // Only a secret that is itself 40 lowercase hex digits still fits there, and W4 keeps that one out of a line.
+  deliver: [],
   "work/edit": ["job", "turn", "request", "tree"],
   "work/verify": ["job", "turn", "request", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],

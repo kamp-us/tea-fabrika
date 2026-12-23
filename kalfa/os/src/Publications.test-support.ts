@@ -200,7 +200,7 @@ interface Plan {
 }
 
 /** This world runs no program, so its inboxes take no mail. The requests are kept beside them, and are read as the inbox here. */
-const asksOf = (stream: string) => stream.replace(/^inbox\//u, "asks/");
+export const asksOf = (stream: string) => stream.replace(/^inbox\//u, "asks/");
 export const withMail = (tx: Transaction): Transaction => ({
   ...tx,
   get: (stream, id) => tx.get(asksOf(stream), id),
