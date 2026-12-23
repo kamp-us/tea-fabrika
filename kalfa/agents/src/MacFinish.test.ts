@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
 import type { Ledger } from "@kalfa/ledger";
-import { Deferred, Effect, Schema, Scope, Stream } from "effect";
+import { Deferred, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { NoSession, SessionId } from "./index.ts";
@@ -27,7 +27,7 @@ const refused = (reason: Refused["reason"]) =>
   Effect.fail(new Refused({ reason, detail: "private-detail" }));
 
 /** An effect that may never end, and what it has answered so far. */
-const started = <A, E>(effect: Effect.Effect<A, E>) =>
+const started = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.forkDetach(effect, { startImmediately: true }), (fiber) => ({
     exit: () => fiber.pollUnsafe(),
     answer: (what: string) =>
@@ -76,11 +76,11 @@ const closed = Effect.fnUntraced(function* (f: World, reference: string, host: H
   const entered = f.entered.length;
   const noSession = { _tag: "NoSession" } satisfies Partial<NoSession>;
   expect(yield* Effect.flip(host.home(f.origin))).toMatchObject(noSession);
-  yield* Effect.flip(host.reopen(f.origin, reference));
+  expect(yield* Effect.flip(host.reopen(f.origin, reference))).toMatchObject(noSession);
   const late = yield* f.send(f.work, "too late");
   yield* answered(f, late);
   expect(outcomes(f, late)).toEqual(["refused"]);
-  yield* Effect.flip(host.reopen(f.origin, reference));
+  expect(yield* Effect.flip(host.reopen(f.origin, reference))).toMatchObject(noSession);
   expect(f.box.calls).toHaveLength(calls);
   expect(f.entered).toHaveLength(entered);
   expect(prompts(f)).not.toContain("too late");
@@ -129,28 +129,26 @@ it.effect.prop(
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* fixture(draw);
+      const f = yield* fixture(draw, undefined, 3);
       const old = yield* f.life("before remove");
       yield* ended(f);
       yield* finishing(f, f.origin, old.host);
       yield* reach("the end of the process", old.gone);
-      const next = Effect.fnUntraced(function* (text: string) {
-        // The scope of the law, so that the process lives on after its start.
-        const scope = yield* Effect.scope;
-        const start = yield* started(f.life().pipe(Effect.provideService(Scope.Scope, scope)));
+      const next = Effect.fnUntraced(function* (nth: 1 | 2) {
+        const start = yield* started(f.life());
         const life = yield* start.answer("the start of the process");
         // Another job works as ever.
-        yield* ended(f, f.jobs[1]!.work, text);
+        yield* ended(f, f.jobs[nth]!.work, "other");
         return life;
       });
       f.parts.at = (moment) => (moment === "before remove" ? Effect.never : Effect.void);
-      const slow = yield* next("one");
+      const slow = yield* next(1);
       expect(f.box.count("remove")).toBe(2);
       expect(gone(f)).toBe(false);
       expect(f.errors).toEqual([]);
       slow.end();
       f.parts.at = (moment) => (moment === "before remove" ? refused("missing") : Effect.void);
-      const now = yield* next("two");
+      const now = yield* next(2);
       expect(f.errors.flatMap((cause) => cause.reasons)).toMatchObject([
         { _tag: "Fail", error: { reason: "missing", detail: "private-detail" } },
       ]);
@@ -411,14 +409,15 @@ for (const how of ["just after a turn", "in a turn", "before a restart"] as cons
   );
 
 it.effect.prop(
-  "session home S7 a cost that comes late is still heard before the session closes",
-  inputs,
+  "session home S7 a cost that comes late is still heard before the session closes, also when the agent is stopped meanwhile",
+  { ...inputs, stopped: Schema.Boolean },
   (draw) =>
     Effect.gen(function* () {
       const f = yield* fixture(draw);
       const reference = yield* ended(f);
       const asked = yield* finishing(f);
       yield* rest;
+      if (draw.stopped) yield* stop(f);
       yield* TestClock.adjust("20 seconds");
       f.job.wires[0]!.notify({
         sessionUpdate: "usage_update",
@@ -619,7 +618,7 @@ it.effect.prop(
       let going = 0;
       f.parts.harness = Effect.gen(function* () {
         going += (yield* saved(f, "removing")).length;
-      });
+      }).pipe(Effect.orDie);
       const { reference } = yield* f.host.issue(f.origin, { _tag: "config", model: "any" });
       f.origins.set(reference, f.origin);
       yield* f.process.send(f.address, { _tag: "config", data: { reference } }, { id: reference });

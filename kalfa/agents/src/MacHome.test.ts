@@ -5,7 +5,7 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Refused, Spec } from "@kalfa/container";
 import { AgentId } from "@kalfa/identity";
-import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { image } from "./Containers.test-support.ts";
@@ -94,7 +94,8 @@ const kept = (f: World) => {
 
 const few = { arbitrary: { runs: 4 } };
 /** From here the prompt may have reached the harness, so nothing sends it again. */
-const claimed = (at: Point) => points.indexOf(at) >= points.indexOf("after dispatch");
+const claimed = (at: (typeof points)[number]) =>
+  points.indexOf(at) >= points.indexOf("after dispatch");
 for (const at of points)
   it.effect.prop(
     "session home S1 a process that ends " + at + " loses nothing, and the next one goes on",
@@ -985,7 +986,7 @@ const wrong = [
 ];
 it.effect.prop(
   "session home S10 a spec that no container could be made from fails at once, and not in each turn",
-  { ...inputs, wrong: Schema.Literals(wrong.keys().toArray()) },
+  { ...inputs, wrong: Schema.Literals([...wrong.keys()]) },
   (draw) =>
     Effect.gen(function* () {
       const f = yield* fixture(draw);
@@ -994,7 +995,7 @@ it.effect.prop(
       const made = yield* Effect.exit(f.connect(f.local, { spec: { ...spec, ...given } }));
       expect(Exit.isFailure(made), inspect(given)).toBe(true);
       // Whoever starts the project reads what is wrong.
-      expect(inspect(made, { depth: null })).toContain(
+      expect(Exit.isFailure(made) && Cause.pretty(made.cause)).toContain(
         "memory" in given && given.memory.endsWith("M")
           ? "a tmp that is below the memory"
           : `["${Object.keys(given)[0]}"]`,
