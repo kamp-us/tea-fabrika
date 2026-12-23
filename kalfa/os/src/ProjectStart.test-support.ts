@@ -295,7 +295,7 @@ export const lab = Effect.fnUntraced(function* (
       const f = yield* fixture(draw);
       for (const change of pack.changes) yield* f.change(change);
       const tree = yield* f.browser();
-      return yield* Script.prepare(pack, "/packs/sample", options.script!, new Map()).pipe(
+      return yield* Script.prepare(pack, "/packs/sample", options.script!).pipe(
         Effect.provideService(Tree, tree),
       );
     });

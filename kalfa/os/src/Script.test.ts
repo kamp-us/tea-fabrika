@@ -160,14 +160,7 @@ task --ticket $ticket as job
     script("loop", "from . use loop\nloop"),
   ]);
   const select = (name: string) =>
-    Script.prepare(
-      pack,
-      root,
-      name,
-      new Map([
-        ["service", { room, version: "unmatched", registration: "unmatched", declaration: edit }],
-      ]),
-    ).pipe(Effect.provideService(Tree, tree));
+    Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
   yield* Effect.flip(select("broken"));
   yield* Effect.flip(select("loop"));
   const plan = yield* select(

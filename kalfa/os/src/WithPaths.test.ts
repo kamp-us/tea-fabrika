@@ -17,14 +17,8 @@ const make = (name: string) =>
     startup: { actions: [] },
     needs: [],
   });
-const [edit, github] = [make("edit"), make("github")];
+const edit = make("edit");
 const room = "public";
-const role = (declaration: Program.Declaration, at: number) => ({
-  declaration,
-  room,
-  registration: root + "/" + declaration.name,
-  version: version(at),
-});
 const owner = Process.Id.make("00000000-0000-4000-8000-000000000001");
 const process = (name: string, id: number, as: string): Lent => ({
   role: as,
@@ -37,9 +31,6 @@ const process = (name: string, id: number, as: string): Lent => ({
 const prepared = Effect.fnUntraced(function* (
   draw: Parameters<typeof install>[0],
   scripts: Readonly<Record<string, string>>,
-  actors: NonNullable<Parameters<typeof Script.prepare>[3]>,
-  /** The one script the project names for role `a`. */
-  given?: string,
 ) {
   const { pack, tree } = yield* install(draw, [
     native("edit", {
@@ -48,14 +39,7 @@ const prepared = Effect.fnUntraced(function* (
     }),
     ...Object.entries(scripts).map(([name, source]) => script(name, source)),
   ]);
-  const prepare = (name: string, by: typeof actors) =>
-    Script.prepare(pack, root, name, by).pipe(Effect.provideService(Tree, tree));
-  if (given === undefined) return yield* prepare("job", actors);
-  const { declaration, paths, uses, registration, version } = yield* prepare(given, new Map());
-  return yield* prepare(
-    "job",
-    new Map(actors).set("a", { declaration, paths, uses, registration, version, room }),
-  );
+  return yield* Script.prepare(pack, root, "job").pipe(Effect.provideService(Tree, tree));
 });
 const code = (result: Result.Result<unknown, unknown>) =>
   Result.isFailure(result) ? (result.failure as { readonly code: string }).code : "opens";
@@ -65,22 +49,15 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const plan = yield* prepared(
-        draw,
-        {
-          inner: "use @a\nuse @b\n@a: pushed -> @b.apply { notes: commit }",
-          job: `from . use edit, inner
+      const plan = yield* prepared(draw, {
+        inner: "use @a\nuse @b\n@a: pushed -> @b.apply { notes: commit }",
+        job: `from . use edit, inner
 edit as one
 edit as two
 inner with { a: @one, b: @two } as step
 @one: pushed -> seen
 @two: pushed -> seen`,
-        },
-        new Map([
-          ["a", role(edit, 1)],
-          ["b", role(edit, 1)],
-        ]),
-      );
+      });
       const child = plan.children[2]!;
       // What the runner hands the called script, by its own slice of this launch.
       const launch = (b: string) =>
@@ -119,22 +96,21 @@ edit as s
 @w: pushed -> pushed
 @w: pushed -> @s.apply { notes: commit } max ${count} then -> seen
 @s: pushed -> seen`;
-      const plan = yield* prepared(
-        draw,
-        {
-          chosen: caller(limit),
-          usual: caller(limit + 3),
-          reader: "use @a\n@a: pushed -> @a.apply { notes: commit } max 2 then -> heard",
-          job: `from . use chosen, reader
+      const plan = yield* prepared(draw, {
+        chosen: caller(limit),
+        usual: caller(limit + 3),
+        reader: `from . use edit
+use @a
+edit as e
+@a: pushed -> @a.apply { notes: commit } max 2 then -> @e.apply { notes: commit }
+@e: pushed -> heard`,
+        job: `from . use chosen, reader
 chosen as c
 reader with { a: @c } as r
 @c: pushed -> pushed
 @c: seen -> seen
 @r: heard -> heard`,
-        },
-        new Map(),
-        "usual",
-      );
+      });
       const { check, contract } = scriptStart(plan.program)!;
       expect(contract.worstCase).toEqual({ _tag: "known", rounds: 2 + limit });
       // `with` can only change the limit through an arrow on its role, which the runner cannot deliver yet. The prompt asks this
@@ -149,20 +125,17 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const plan = yield* prepared(
-        draw,
-        {
-          inner: "use @changes\n@changes: pushed -> heard",
-          job: `from . use inner
+      const plan = yield* prepared(draw, {
+        inner: `from . use edit
+use @changes
+edit as e
+@changes: pushed -> @e.apply { notes: commit }
+@e: pushed -> heard`,
+        job: `from . use inner
 use @github
 inner with { changes: @github } as i
 @i: heard -> heard`,
-        },
-        new Map([
-          ["changes", role(edit, 1)],
-          ["github", role(github, 3)],
-        ]),
-      );
+      });
       const launch = (borrowed: readonly Lent[]) =>
         code(plan.spec(Process.Name.make("job"), room, {}, borrowed));
       // The program fits. What stops this start is the arrow, which the runner cannot deliver yet.

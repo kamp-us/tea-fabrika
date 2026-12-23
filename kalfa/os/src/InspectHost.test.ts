@@ -59,11 +59,6 @@ const listenerAt = (path: string) =>
     declaration: listener,
     implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
   });
-/** The project's program for the script's own `use @watcher`. */
-const watcherAt = (registration: string) =>
-  new Map([
-    ["watcher", { declaration: listener, registration, version: version(1), room: "public" }],
-  ]);
 const uses = "use @watcher\ninputs go p.go\npush with { changes: @watcher } as p";
 const files = [
   script("task", "from ./child use push\n" + uses),
@@ -102,12 +97,9 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const source = yield* install(draw, files);
-      const plan = yield* Script.prepare(
-        source.pack,
-        root,
-        "task",
-        watcherAt(root + "/other/listener"),
-      ).pipe(Effect.provideService(Tree, source.tree));
+      const plan = yield* Script.prepare(source.pack, root, "task").pipe(
+        Effect.provideService(Tree, source.tree),
+      );
       for (const { hidden, reader, lands, agent, shown } of cases) {
         const f = yield* lab(draw);
         for (const change of (yield* build(files)).changes) yield* f.change(change);
@@ -306,14 +298,9 @@ pull --age $age as p`;
           implementation: Program.implement(config, { inputs: {} }),
         }),
       ]);
-      const registration = root + "/other/config";
-      const actor = { declaration: config, registration, version: version(1), room: "public" };
-      const plan = yield* Script.prepare(
-        pack.pack,
-        root,
-        "task",
-        new Map([["config", actor]]),
-      ).pipe(Effect.provideService(Tree, pack.tree));
+      const plan = yield* Script.prepare(pack.pack, root, "task").pipe(
+        Effect.provideService(Tree, pack.tree),
+      );
       const g = yield* lab(draw);
       for (const change of pack.pack.changes) yield* g.change(change);
       const other = (yield* (yield* g.browser()).open(root + "/other")).read.room;
@@ -512,10 +499,9 @@ it.effect.prop(
       yield* f.run(f.p.submit(to, f.local, "go"));
       const [mail] = yield* read(f.ledger, f.inbox);
       const registration = root + "/listener";
-      const actors = watcherAt(registration);
       const lent = { ...to, name: Process.Name.make("svc"), role: "watcher" };
       for (const name of ["plain", "edge"]) {
-        const plan = yield* Script.prepare(source.pack, root, name, actors).pipe(
+        const plan = yield* Script.prepare(source.pack, root, name).pipe(
           Effect.provideService(Tree, source.tree),
         );
         const start = plan.spec(Process.Name.make("job"), "public", {}, [lent]);

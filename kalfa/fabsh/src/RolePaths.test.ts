@@ -1,9 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
-import { Schema } from "effect";
+import { Arbitrary, Result, Schema } from "effect";
 
 import { checkPaths, checkScript, inspectScript, type ScriptFile } from "./index.ts";
-import { refusal, success } from "./Line.test-support.ts";
+import { checks, from, identifier, integer, refusal, success } from "./Line.test-support.ts";
 
 const blank = {
   args: {},
@@ -21,6 +21,7 @@ const pick = (declaration: Program.Declaration) => ({
   registration: "/sample/" + declaration.name,
   room: "sample",
 });
+type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type Choice = ScriptFile["programs"] extends ReadonlyMap<string, infer C> ? C : never;
 const script = (
   name: string,
@@ -34,10 +35,12 @@ const script = (
   programs: new Map(choices.map((c) => [c.declaration.name, c])),
   actors: new Map(roles.map((role) => [role, pick(worker)])),
 });
-const nested = (file: ScriptFile) => {
-  const { declaration, paths, uses } = success(inspectScript(file));
-  return { ...pick(declaration), paths, uses };
-};
+const nestedAs = ({ declaration, paths, uses }: Inspected) => ({
+  ...pick(declaration),
+  paths,
+  uses,
+});
+const nested = (file: ScriptFile) => nestedAs(success(inspectScript(file)));
 const inner = nested(
   script("inner", "use @a\nuse @b\n@a: edited -> @b.edit { notes: commit }", [], ["a", "b"]),
 );
@@ -64,10 +67,372 @@ it("joint a called script's two aliases cannot feed the same process without a l
 it("joint a caller can tie both ends of a child route to a single role", () => {
   expect(refusal(inspectScript(outer("x"))).code).toBe("cycle");
 });
-it("joint an open role with no selected declaration cannot be used as a source", () => {
-  expect(refusal(inspectScript(script("absent", "use @a\n@a: edited -> x", []))).code).toBe(
-    "contract",
+const text = (file: ScriptFile, range: { readonly start: number; readonly end: number }) =>
+  file.source.slice(range.start, range.end);
+/** Lines that name `@x`, or a role that is not `@x`. Each is written from a step `w` or to it. */
+const lines = {
+  to: "@w: edited -> @x.edit { notes: commit }",
+  from: "@x: edited -> @s.edit { notes: commit }",
+  through: "@x: edited -> @x.edit { notes: commit } max 2 then -> @s.edit { notes: commit }",
+  ended: "@x: ended -> alone",
+  refill: "@w: edited -> seen max 1 per @x: edited then -> late",
+  otherwise: "@w: edited -> seen max 1 then -> @x.edit { notes: commit }",
+  asked: "@w: edited -> ? -> @x.edit",
+  own: "@w: edited -> @s.edit { notes: commit }",
+  said: "@w: edited -> seen",
+};
+type Kind = keyof typeof lines;
+const kinds = Object.keys(lines) as [Kind, ...Kind[]];
+const isOpen = (kind: Kind) => kind !== "own" && kind !== "said";
+// Plants: forget the open line, count its place among open lines alone, and do not count its event as connected.
+it.prop(
+  "joint a line to a role with no program is kept open at its place in the file, and its event counts as connected",
+  { drawn: Arbitrary.array(from(...kinds), { minLength: 1, maxLength: 6 }), role: identifier },
+  ({ drawn, role }) => {
+    const chosen = [...new Set(drawn)].map((kind) => ({
+      kind,
+      line: lines[kind].replaceAll("@x", "@" + role),
+    }));
+    const heard = chosen.some(({ line }) => line.startsWith("@w: edited"));
+    const source = `from . use worker, sink\nuse @${role}\nworker as w\nsink as s\n${chosen.map(({ line }) => line).join("\n")}`;
+    const file = script("reader", source, [pick(worker), pick(sink)]);
+    if (!heard) {
+      // A step's own event still needs a line, however many open lines stand beside it.
+      expect(refusal(inspectScript(file)).code).toBe("contract");
+      return;
+    }
+    const inspected = success(inspectScript(file));
+    const expected = chosen.flatMap(({ kind, line }) => (isOpen(kind) ? [line] : []));
+    expect(inspected.open.map((range) => text(file, range))).toEqual(expected);
+    expect(inspected.paths.open).toEqual(inspected.open);
+    // No route stands for an open line, and every other line has its own.
+    expect([...new Set(inspected.routes.map(({ line }) => line))]).toEqual(
+      chosen.flatMap(({ kind }, at) => (isOpen(kind) ? [] : [at])),
+    );
+  },
+  checks,
+);
+it("joint scenario: what an open line says of this script's own steps is still checked at load", () => {
+  const send = "@x.edit { notes: commit }";
+  for (const [source, wrong, code = "contract"] of [
+    ["@x: edited -> @s.absent { notes: commit }", "absent"],
+    ["@x: edited -> @nobody.edit { notes: commit }", "nobody"],
+    ["@x: edited -> @x.edit { notes: commit } max 1 then -> @s.absent", "absent"],
+    ["@x: edited -> @x.edit { notes: commit } max 1 per @nobody: edited then -> @s.edit", "nobody"],
+    ["@x: edited -> @x.edit { notes: commit } max 1 per @w: absent then -> @s.edit", "absent"],
+    ["@x: ended -> alone { why: absent }", "alone { why: absent }"],
+    ["@x: ended -> ? -> @x.edit", "@x.edit"],
+    ["@nobody: edited -> " + send, "nobody"],
+    ["@w: absent -> " + send, "absent"],
+    ["@w: edited -> @x.edit { notes: absent }", "@x.edit { notes: absent }"],
+    ["@w: edited -> @x.edit { notes: commit, notes: commit }", "notes", "duplicate"],
+    [`@w: edited -> ${send} max 1 then -> stuck { why: absent }`, "stuck { why: absent }"],
+    [`@w: edited -> ${send} max 1 then -> @s.absent`, "absent"],
+    [`@w: edited -> ${send} max 1 then -> @nobody.edit`, "nobody"],
+    [`@w: edited -> ${send} max 1 then -> stuck!`, "stuck"],
+    [`@w: edited -> ${send} max 1 then -> done`, "done"],
+    [`@w: edited -> ${send} max 1 then -> ended`, "ended"],
+    [`@w: edited -> done!\n@w: edited -> ${send} max 1 then -> done!`, "done!"],
+    [`@w: edited -> ${send} max 1 per @nobody: edited then -> done!`, "nobody"],
+    [`@w: edited -> ${send} max 1 per @w: absent then -> done!`, "absent"],
+    [`@w: edited -> ${send} max 1 per @x: ended then -> done!`, "ended"],
+    [`@w: edited -> ${send} max 0 then -> done!`, "0", "count"],
+    ["@w: edited -> @s.absent max 1 per @x: edited then -> done!", "absent"],
+  ] as const) {
+    const file = script(
+      "reader",
+      `from . use worker, sink\nuse @x\noutputs done { commit }\nworker as w\nsink as s\n@w: edited -> heard\n@w: edited -> done! max 1 then -> heard\n${source}`,
+      [pick(worker), pick(sink)],
+    );
+    const fault = refusal(inspectScript(file));
+    expect(fault.code, source).toBe(code);
+    expect(text(file, fault.range), source).toContain(wrong);
+  }
+});
+const talker = Program.make("worker", {
+  ...blank,
+  inputs: { ...blank.inputs, ping: Schema.Struct({}).annotate({ actions: [] }) },
+  events: {
+    edited: Schema.Struct({ commit: Schema.String }),
+    asked: Schema.Struct({ commit: Schema.String, why: Schema.Int }),
+  },
+});
+/** Every word a script says: its forms, each with its fields and what they hold, and whether it is an ending. */
+const wordsOf = ({ declaration }: { readonly declaration: Program.Declaration }) =>
+  Object.entries(declaration.events)
+    .map(([name, event]) => {
+      const forms = "members" in event ? (event.members as readonly unknown[]) : [event];
+      return {
+        name,
+        final: Schema.resolveAnnotations(event)?.final === true,
+        forms: forms
+          .map((form) =>
+            Object.entries((form as { fields: Record<string, Schema.Top> }).fields)
+              .map(([field, { ast }]) => field + ": " + ast._tag)
+              .sort()
+              .join(", "),
+          )
+          .sort(),
+      };
+    })
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+/** The same script while its roles have no program, and once each has one. */
+const both = (source: string) => {
+  const file = script("one", source, [pick(talker)]);
+  const actors = new Map(["x", "y"].map((role) => [role, pick(talker)]));
+  return [inspectScript(file), inspectScript({ ...file, actors })] as const;
+};
+const unknown = { _tag: "unknown" };
+// Plants: set the whole open line aside; let a refill by a role count as none; give every role with no program one number.
+it.prop(
+  "joint a script says the same words in the same forms, and has the same faults of its own, while its roles have no program and once they have one",
+  {
+    drawn: Arbitrary.array(
+      Arbitrary.schema(
+        Schema.Struct({
+          from: Schema.Literals([
+            "@s: edited",
+            "@s: asked",
+            "@t: edited",
+            "@x: ended",
+            "@y: ended",
+            "@x: edited",
+          ]),
+          to: Schema.Literals(["@x", "@t", "word"]),
+          cap: Schema.Literals([
+            "",
+            " max 1",
+            " max 2",
+            " max 2 per @x: edited",
+            " max 2 per @y: edited",
+            " max 1 per @t: edited",
+          ]),
+          otherwise: Schema.Literals(["@y", "@t", "word"]),
+          word: Schema.Literals(["seen", "seen { why: commit }", "seen { why: absent }", "done!"]),
+        }),
+      ),
+      { minLength: 1, maxLength: 4 },
+    ),
+  },
+  ({ drawn }) => {
+    const lines = drawn.map(({ from, to, cap, otherwise, word }) => {
+      const ended = from.endsWith("ended");
+      // A word of a role's own is another law's. Only its ending says the same for every program.
+      const said = ended ? word.replace("commit", "reason").replace("done!", "seen") : word;
+      const end = (at: string) =>
+        at === "word" && from !== "@x: edited"
+          ? said
+          : at.replace("word", "@t") + (ended ? ".ping" : ".edit { notes: commit }");
+      return `${from} -> ${end(to)}${cap && `${cap} then -> ${end(otherwise)}`}`;
+    });
+    const source = `from . use worker
+use @x
+use @y
+outputs done { commit }
+worker as s
+worker as t
+${lines.join("\n")}
+@s: edited -> heard
+@s: asked -> heard
+@t: edited -> heard
+@t: asked -> heard
+@t: asked -> done!`;
+    const [open, known] = both(source);
+    if (Result.isFailure(known) && known.failure.code === "contract") {
+      expect(refusal(open).code, source).toBe("contract");
+      expect(refusal(open).range, source).toEqual(known.failure.range);
+      return;
+    }
+    const loaded = success(open);
+    if (loaded.open.length) expect(loaded.worstCase, source).toEqual(unknown);
+    if (Result.isSuccess(known)) expect(wordsOf(loaded), source).toEqual(wordsOf(known.success));
+  },
+  checks,
+);
+const steps = (roles: string, outputs: string, body: string) =>
+  `from . use worker
+use @x
+${outputs && `outputs ${outputs}\n`}${roles}
+${body}`;
+const send = "edit { notes: commit }";
+const one = "worker as s";
+const two = "worker as s\nworker as t";
+const rest = "@t: asked -> asked";
+/** What the same lines do once @x has a program, beside the script itself. */
+const rows = {
+  "a word said after `then` and by another step has both forms": [
+    steps(
+      one,
+      "",
+      `@s: edited -> @x.${send} max 3 then -> stuck { why: commit }\n@s: asked -> stuck`,
+    ),
+    3,
+  ],
+  "an ending said only after `then`": [
+    steps(
+      one,
+      "stuck { commit }",
+      `@s: edited -> @x.${send} max 3 then -> stuck!\n@s: asked -> asked`,
+    ),
+    3,
+  ],
+  "an ending said after a limit that a role fills again": [
+    steps(
+      two,
+      "stuck { commit }",
+      `@s: edited -> @t.${send} max 3 per @x: edited then -> stuck!\n@s: asked -> asked\n@t: edited -> edited\n${rest}`,
+    ),
+    undefined,
+  ],
+  "a fix that reaches its result only through a role": [
+    steps(
+      "inputs fix s.edit\n" + two,
+      "done { commit }",
+      `@s: edited -> @x.${send}\n@s: asked -> asked\n@x: edited -> @t.${send}\n@t: edited -> done!\n${rest}`,
+    ),
+    0,
+  ],
+  "a loop that an open line's ending stops": [
+    steps(
+      two,
+      "stuck { commit }",
+      `@s: edited -> @x.${send} max 3 then -> stuck!\n@s: edited -> @t.${send}\n@t: edited -> @s.${send}\n@s: asked -> asked\n${rest}`,
+    ),
+    3,
+  ],
+  "a loop through a role, with a limit": [
+    steps(
+      one,
+      "",
+      `@s: edited -> @x.${send} max 3 then -> asked\n@s: asked -> asked\n@x: edited -> @s.${send}`,
+    ),
+    3,
+  ],
+  "an ending of a role": [
+    steps(one, "", `@s: edited -> seen\n@s: asked -> seen\n@x: ended -> alone`),
+    0,
+  ],
+} as const;
+for (const [what, [source, rounds]] of Object.entries(rows))
+  it(
+    "joint scenario: a script loads with its whole declaration while its role has no program: " +
+      what,
+    () => {
+      const [open, known] = both(source).map(success);
+      expect(known!.worstCase).toEqual(rounds === undefined ? unknown : { _tag: "known", rounds });
+      expect(wordsOf(open!)).toEqual(wordsOf(known!));
+      expect(open!.worstCase).toEqual(unknown);
+    },
   );
+// Plants: judge a script by its own lines alone, and look one call down and no further.
+it.prop(
+  "joint no script with an open line, in it or in a script it calls at any depth, is judged by its loops, its fix or its rounds, and the same one without is",
+  { depth: integer(0, 3), shape: from("loop", "fix", "neither"), open: from("yes", "no") },
+  ({ depth, shape, open }) => {
+    /** The top script has the shape, and the deepest one has the open line. Each calls the one below it. */
+    const inspected = (level: number): ReturnType<typeof inspectScript> => {
+      const below = level < depth ? [nestedAs(success(inspected(level + 1)))] : [];
+      const mine = level ? "neither" : shape;
+      const ends = open === "yes" && level === depth;
+      const source = [
+        `from . use worker${below.length ? ", callee" + (level + 1) : ""}`,
+        ...(ends ? ["use @x"] : []),
+        `inputs ${mine === "fix" ? "fix" : "go"} s.edit`,
+        ...(mine === "fix" ? ["outputs done { commit }"] : []),
+        "worker as s",
+        "worker as t",
+        ...(below.length ? [`callee${level + 1} as c`, "@c: told -> told"] : []),
+        `@s: edited -> ${mine === "loop" ? "@t.edit { notes: commit }" : "told"}`,
+        `@t: edited -> ${mine === "loop" ? "@s.edit { notes: commit }" : mine === "fix" ? "done!" : "told"}`,
+        ...(ends ? ["@x: edited -> @s.edit { notes: commit }"] : []),
+      ];
+      return inspectScript(
+        script(level ? "callee" + level : "top", source.join("\n"), [pick(worker), ...below]),
+      );
+    };
+    const top = inspected(0);
+    if (open === "yes") expect(success(top).worstCase).toEqual(unknown);
+    else if (shape === "neither")
+      expect(success(top).worstCase).toEqual({ _tag: "known", rounds: 0 });
+    else expect(refusal(top).code).toBe(shape === "loop" ? "cycle" : "fix");
+  },
+  checks,
+);
+// Plants: let the word through, and look for the word only when no step says it.
+it.prop(
+  "joint a role's word cannot be the script's own word while its program is unknown, also when a step says the same word",
+  {
+    event: identifier,
+    own: identifier,
+    form: from("event", "ending", "after a limit", "with fields"),
+    beside: from("nothing", "above", "below"),
+    role: identifier,
+  },
+  ({ event, own, form, beside, role }) => {
+    const ends = form === "ending";
+    const written = {
+      event: `@${role}: ${event} -> ${own}`,
+      ending: `@${role}: ${event} -> ${own}!`,
+      "after a limit": `@${role}: ${event} -> @s.edit { notes: commit } max 1 then -> ${own}`,
+      "with fields": `@${role}: ${event} -> ${own} { commit: hash }`,
+    }[form];
+    const step = `@w: edited -> ${own}${ends ? "!" : ""}`;
+    const body = { nothing: [written], above: [step, written], below: [written, step] }[beside];
+    const file = script(
+      "reader",
+      `from . use worker, sink
+use @${role}
+${ends ? `outputs ${own} { commit }\n` : ""}${beside === "nothing" ? "" : "worker as w\n"}sink as s
+${body.join("\n")}`,
+      [pick(worker), pick(sink)],
+    );
+    const fault = refusal(inspectScript(file));
+    expect(fault.code).toBe("contract");
+    expect(fault.range.start).toBeGreaterThanOrEqual(file.source.indexOf(written));
+    expect(fault.range.end).toBeLessThanOrEqual(file.source.indexOf(written) + written.length);
+    expect(fault.explanation).toBe(
+      `"${own}" cannot be a word of this script, because what @${role} says with it is known only when a job starts. Send it to a step, and let the step say it.`,
+    );
+  },
+  checks,
+);
+it("joint scenario: the way out of that refusal loads, and `ended` needs no way out", () => {
+  const file = script(
+    "reader",
+    `from . use worker
+use @x
+worker as w
+@x: synced -> @w.edit { notes: commit }
+@w: edited -> synced
+@x: ended -> alone`,
+    [pick(worker)],
+  );
+  const { declaration, open } = success(inspectScript(file));
+  expect(Object.keys(declaration.events).sort()).toEqual(["alone", "synced"]);
+  expect(open.map((range) => text(file, range))).toEqual(
+    file.source.split("\n").filter((line) => line.startsWith("@x")),
+  );
+});
+it("joint scenario: a script that calls one with an open line loads, whether or not its `with` gives the role a program", () => {
+  const reader = nested(
+    script(
+      "reader",
+      "from . use sink\nuse @a\nsink as s\n@a: edited -> @s.edit { notes: commit }",
+      [pick(sink)],
+    ),
+  );
+  for (const call of [
+    "reader as r",
+    "use @x\nreader with { a: @x } as r",
+    "worker as p\nreader with { a: @p } as r\n@p: edited -> heard",
+  ]) {
+    const { open, paths } = success(
+      inspectScript(script("host", "from . use reader, worker\n" + call, [reader, pick(worker)])),
+    );
+    // The line stays the called script's own.
+    expect(open, call).toEqual([]);
+    expect(paths.slots.flatMap(({ paths }) => paths?.open ?? [])).toHaveLength(1);
+  }
 });
 it("joint a shadowed actor role leaves an owned fix reachable and a disconnected fix refused", () => {
   const child = nested(

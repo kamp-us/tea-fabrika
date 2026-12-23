@@ -254,8 +254,15 @@ pull --age $age as p`;
         expect(yield* read(f.ledger, "os/steps")).toEqual([]);
         expect((yield* facts(f.ledger)).length).toBe(before);
         if (value !== undefined) status(yield* p.line(line("spare", value)), "accepted");
-        else if (draw.order) status(yield* p.line(line("config")), "accepted");
-        else {
+        else if (draw.order) {
+          // The role's own name is a choice like any other: it needs its program's answer too.
+          expect(yield* p.line(line("config"))).toMatchObject({
+            _tag: "refused",
+            fault: { explanation: "@config has no accepted answer for maxAge, " + ending },
+          });
+          yield* accept("own", [answer("listener", 7)]);
+          status(yield* p.line(line("config")), "accepted");
+        } else {
           yield* accept("last", [answer("urgent", 9)]);
           status(yield* p.line(line("spare")), "accepted");
           yield* f.appended("os/defaults");

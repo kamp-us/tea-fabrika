@@ -809,7 +809,7 @@ it.effect.prop(
         },
       });
       expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);
-      // With no `with`, a script's own `use @provider` means the project's program, and another one of that name is refused.
+      // With no `with`, a script's own `use @provider` is the program its own job names so, whichever that is.
       const own = yield* lab(id, 0, "script", order);
       const [, other] = yield* (yield* own.open).deploy(
         file(
@@ -818,8 +818,7 @@ it.effect.prop(
             "summon config as provider\nsummon sync_tickets as mine",
         ),
       );
-      expect(other).toMatchObject({ name: name("mine"), status: "refused" });
-      for (const word of ["provider", "differs: program"]) expect(other?.reason).toContain(word);
+      expect(other).toMatchObject({ name: name("mine"), status: "started" });
     }),
   depth,
 );
@@ -856,35 +855,30 @@ it.effect.prop(
   depth,
 );
 
-// O42. Plants: compare the program of an explicit `with` with the project's; leave the choice out of the launch, and the run refuses it;
-// leave a role the project does not name out of what a line must bind.
+// O42. Plants: compare the program of an explicit `with` with one the project names; leave a role with no program out of what a line must
+// bind.
 it.effect.prop(
-  "O42 property: a start file's with chooses the program for a script's own use @provider, whatever the project names for it or when it names none, and the script runs with it",
+  "O42 property: a start file's with chooses the program for a script's own use @provider, which the project names no program for, and the script runs with it",
   draws,
   ({ id, order }) =>
-    Effect.forEach(
-      ["script", "unmapped"],
-      (mode) =>
-        Effect.gen(function* () {
-          const { open, member, calls } = yield* lab(id, 0, mode, order);
-          const p = yield* open;
-          const board =
-            "from . use config\nfrom /packs/fabrika use sync_tickets\nsummon config as board\n";
-          const alone = yield* p.deploy(file("alone", board + "summon sync_tickets as mine"));
-          expect(alone.at(-1), mode).toMatchObject({ name: name("mine"), status: "refused" });
-          const [, mine] = yield* p.deploy(
-            file("with", board + "summon sync_tickets with { provider: @board } as mine"),
-          );
-          expect(mine, mode).toMatchObject({ name: name("mine"), status: "started" });
-          yield* member.append("inbox/mine", key("wake"), {
-            type: "message",
-            body: { _tag: "@wake" },
-          });
-          const started = yield* Effect.exit(waitFor(() => calls.includes("tick")));
-          expect(started._tag, mode + ": its step started").toBe("Success");
-        }).pipe(Effect.scoped),
-      { discard: true },
-    ),
+    Effect.gen(function* () {
+      const { open, member, calls } = yield* lab(id, 0, "script", order);
+      const p = yield* open;
+      const board =
+        "from . use config\nfrom /packs/fabrika use sync_tickets\nsummon config as board\n";
+      const alone = yield* p.deploy(file("alone", board + "summon sync_tickets as mine"));
+      expect(alone.at(-1)).toMatchObject({ name: name("mine"), status: "refused" });
+      const [, mine] = yield* p.deploy(
+        file("with", board + "summon sync_tickets with { provider: @board } as mine"),
+      );
+      expect(mine).toMatchObject({ name: name("mine"), status: "started" });
+      yield* member.append("inbox/mine", key("wake"), {
+        type: "message",
+        body: { _tag: "@wake" },
+      });
+      const started = yield* Effect.exit(waitFor(() => calls.includes("tick")));
+      expect(started._tag, "its step started").toBe("Success");
+    }).pipe(Effect.scoped),
 );
 
 // S12. Plant: take the mark off a provider's call, and the start is answered for good.
@@ -1024,9 +1018,9 @@ it.effect.prop(
   depth,
 );
 
-// D15. Plants: leave the check out; ask it of the project's own program too; ask it although the line gives a value; look for the program's name alone.
+// D15. Plants: leave the check out; skip it for a line with no `with`; ask it although the line gives a value; look for the program's name alone.
 it.effect.prop(
-  "D15 property: a start line whose `with` chooses a program with no accepted answer is refused before it starts, and takes that program's own answer once there is one",
+  "D15 property: a start line whose program has no accepted answer is refused before it starts, chosen by a `with` or by the role's own name, and takes that program's own answer once there is one",
   draws,
   ({ id, order }) =>
     Effect.gen(function* () {
@@ -1063,11 +1057,11 @@ it.effect.prop(
           ...file("none" + i, source),
           ...(answers && { answers }),
         });
-        // The project's own program is asked by the job itself, as without a `with`.
-        expect(reports.map((r) => r.status)).toEqual([
-          ...Array(4).fill(i ? "running" : "started"),
-          "refused",
-        ]);
+        const old = i ? "running" : "started";
+        // The role's own name is a choice like any other: it starts once its own program's answer is there.
+        const plain = i < 2 ? "refused" : i === 2 ? "started" : "running";
+        expect(reports.map((r) => r.status)).toEqual([old, old, plain, old, "refused"]);
+        if (i < 2) expect(reports[2]!.reason).toBe(why.replace("@spare", "@config"));
         expect(reports.at(-1)!.reason).toBe(why);
       }
       const seconds = 30 + id;
@@ -1250,7 +1244,14 @@ it.effect.prop(
 from /packs/fabrika use land
 summon config as config
 summon land as t7`;
-      const [, job] = yield* p.deploy({ ...file("x", lines), answers: [] });
+      const accepted = {
+        program: "/etc/config",
+        operation: "maxAge",
+        version: version(1),
+        answer: { _tag: "Millis", value: 1000 },
+        source: "project file" as const,
+      };
+      const [, job] = yield* p.deploy({ ...file("x", lines), answers: [accepted] });
       const start = job!.actual!;
       expect(land.plan?.defaults.map(({ arg }) => arg)).toEqual(["age"]);
       const change = { name: start.name, id: start.id, registration, from: start.version, to };

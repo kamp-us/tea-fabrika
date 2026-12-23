@@ -102,19 +102,11 @@ export const lab = Effect.fnUntraced(function* (
     other: { ...service("other", []), version: version(8) },
     urgent: { ...service("urgent", [maxAge]), version: version(9) },
   };
-  const { declaration: listener } = kinds.listener;
-  const actor = {
-    declaration: listener,
-    registration: "listener",
-    version: version(7),
-    room: "public",
-  };
-  const actors = new Map(named?.roles.map((role) => [role, actor]));
   const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
   for (const name of ["task", ...(named ? ["named"] : [])])
     plans.set(
       name,
-      yield* Script.prepare(pack, root, name, actors).pipe(Effect.provideService(Tree, tree)),
+      yield* Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree)),
     );
   const programs = [
     ...[...plans.values()].flatMap((plan) => plan.programs),

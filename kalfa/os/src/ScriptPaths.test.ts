@@ -93,15 +93,7 @@ use @${to}
         script("job", "from . use record, left, right\nrecord as first\nleft\nright"),
       ]);
       const room = "public";
-      const actors = new Map(
-        roles.map((role) => [
-          role,
-          { declaration, room, registration: root + "/edit", version: version(1) },
-        ]),
-      );
-      const plan = yield* Script.prepare(pack, root, "job", actors).pipe(
-        Effect.provideService(Tree, tree),
-      );
+      const plan = yield* Script.prepare(pack, root, "job").pipe(Effect.provideService(Tree, tree));
       const bind = (end: number) =>
         plan.spec(
           Process.Name.make("job"),
