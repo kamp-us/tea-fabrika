@@ -35,7 +35,8 @@ import {
 import { signalId, writer } from "./ControlAdmission.ts";
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
-import { pauses, registration, waiting } from "./Pause.ts";
+import { ownerOf, Unowned } from "./JobOwner.ts";
+import { pauses, registration, roomName, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
 import { endsWait } from "./ScriptRunner.ts";
@@ -46,7 +47,6 @@ import {
   evidence,
   isWakeUp,
   failure,
-  fromItsFlow,
   keyOf,
   refusals,
   type SendFailed,
@@ -135,11 +135,6 @@ export function standaloneDoors() {
   };
 }
 
-/** The mark saved on a line that a room's flow takes: the process of that flow. */
-const Taken = Schema.decodeUnknownOption(
-  Schema.Struct({ to: Schema.Struct({ id: ProcessLedger.Addressed.fields.to.fields.id }) }),
-);
-
 /** Whether the project's start file started this process. */
 export type Starts = (tx: Transaction, job: Job) => boolean;
 
@@ -159,17 +154,21 @@ export function guardFor(
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
     Option.exists(projectOf(metadata), ({ project }) => project === computer.project);
+  /** Whether the start file started the outermost job this process works for. Saved starts that cannot say mean no. */
+  function ofStartFile(tx: Transaction, job: Job) {
+    try {
+      return ownerOf(tx, { ...scope, root }, job).person === null;
+    } catch (cause) {
+      if (cause instanceof Unowned) return false;
+      throw cause;
+    }
+  }
   /**
-   * Whether the sender may use the job's room, or `at`, another one, for the job. With `work`, what is asked is the job's
-   * own work, which takes the right to start there.
+   * Whether the sender may use the job's room, or `at`, another one, for the job. Work in the job's own room is the job
+   * going on, so it takes the right to start there, unless the project's start file started the outermost job. Another
+   * room the job calls into takes `use`.
    */
-  function allowed(
-    tx: Transaction,
-    job: Job,
-    metadata: Program.Metadata,
-    at?: string,
-    work = false,
-  ) {
+  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
     // Nobody sends a signal. The operation behind it names whom its step acts for.
@@ -191,25 +190,32 @@ export function guardFor(
       if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
       if (!door) return doors.wait();
     }
-    // Starting something takes more than `use`: a line that a room's flow takes, and what a job's flow sends the job. The
-    // line's mark names that flow, so a job it started still asks only `use` of a room it calls into. A message from
-    // anybody else carries neither. A standalone host has no project's rooms.
-    const line = Option.exists(Taken(metadata.flow), ({ to }) => to.id === job.id);
-    const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
+    // A standalone host has no project's rooms, and its door says only who may use one.
+    const current: Result.Result<
+      RoomDoor["Service"] & {
+        readonly run?: (room: string) => Result.Result<void, TreeRefused>;
+      },
+      TreeRefused | SendFailed
+    > =
       standalone && door
         ? authenticate(tx, door, computer, senders)
-        : Result.map(access(tx, computer.project, senders), ({ gate }) =>
-            work || line ? { check: gate.run } : gate,
-          );
+        : Result.map(access(tx, computer.project, senders), ({ gate }) => gate);
     if (Result.isFailure(current)) {
       if (current.failure.reason === "unavailable") throw current.failure;
       if (standalone) return doors.wait();
       return false;
     }
-    const permission = current.success.check(at ?? holder.room, "use");
-    if (Result.isFailure(permission) && permission.failure.reason === "unavailable")
-      throw permission.failure;
-    return Result.isSuccess(permission);
+    const room = at ?? holder.room;
+    const permission = current.success.check(room, "use");
+    if (Result.isFailure(permission)) {
+      if (permission.failure.reason === "unavailable") throw permission.failure;
+      return false;
+    }
+    const { run } = current.success;
+    if (room !== holder.room || !run || Result.isSuccess(run(room))) return true;
+    // A room's own flow only ever works to start something.
+    const flow = holder.role === "flow" && job.name === roomName(room);
+    return !flow && ofStartFile(tx, job);
   }
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked, program) => {
     // Whether an installed script runner runs here: the program itself, as the host runs it. A name in a record or a message says nothing.
@@ -386,9 +392,7 @@ export function guardFor(
         const after = waiting(tx, job, scope, root);
         if (!reply && typeof after === "number") return after;
         if (after === false) return false;
-        const { holder } = registration(tx, job);
-        const own = !!holder && fromItsFlow(tx, send.issuer, holder, to);
-        const permit = allowed(tx, job, metadata, undefined, own);
+        const permit = allowed(tx, job, metadata);
         if (permit === true)
           Result.getOrThrow(
             tx.append("os/takes", receipt, {
