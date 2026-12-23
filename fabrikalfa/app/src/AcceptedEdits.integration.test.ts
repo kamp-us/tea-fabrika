@@ -451,7 +451,7 @@ git commit -q -m change
 `;
 // Both stops are clean ones: the runner's scope closes in this process. `LocalPrograms.integration.test.ts` kills a real project between the
 // check and the publish, and A3 in `Changes.integration.test.ts` kills one inside a publish.
-// Plants: keep no ref for an accepted edit; give the runner's Git the 1 megabyte limit for a file that `ci` had.
+// Plants: keep no ref for an accepted edit; give the hosts' Git the 1 megabyte limit for a file that `ci` had.
 it.live(
   "N12 whole: a large edit is written, checked and published with the project stopped between the check and the publish and in the middle of the publish, and with Git's own clean-up each time, and the branch then holds exactly the accepted files",
   () =>
