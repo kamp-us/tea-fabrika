@@ -15,4 +15,4 @@ A person needs to start their own agent from any room and to end it again, with 
 ## Consequences
 
 - A project is asked about an agent only after the room said that it has no such job. The answer comes in two steps, and a lost connection between them reads as not known yet.
-- The project keeps every job name a room ever had. A name used for a job once makes the prompt ask from then on.
+- The project keeps every job name a room ever had. In that room, a name that a job once had makes the prompt ask from then on.
