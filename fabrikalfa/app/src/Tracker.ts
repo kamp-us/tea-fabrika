@@ -17,6 +17,7 @@ import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect"
 import { edits } from "./Criteria.ts";
 import { comparePlan, PlanSource } from "./Plans.ts";
 import { ownerOf, reservations, writable } from "./Reservations.ts";
+import { prefix as sessionPrefix, sessionFiles } from "./SessionFiles.ts";
 import {
   type Checked,
   decide,
@@ -186,13 +187,15 @@ const session = Effect.gen(function* () {
       );
 });
 
+/** The streams that only this installation may write. */
+const guarded = ["tracker/", "reservations/", sessionPrefix];
+
 /** One installation owns its admission and the local, synchronous write path together. */
 export function tracker() {
   let authorized: LedgerAdmission.Incoming | undefined;
   const admission = TicketAdmission.of({
     admit: (entry) => {
-      if (!entry.stream.startsWith("tracker/") && !entry.stream.startsWith("reservations/"))
-        return Result.void;
+      if (!guarded.some((name) => entry.stream.startsWith(name))) return Result.void;
       if (!Equal.equals(authorized, entry)) return Result.fail("No checked ticket change");
       authorized = undefined;
       return Result.void;
@@ -219,6 +222,7 @@ export function tracker() {
     }
   };
   const { current, release, take } = reservations(append);
+  const files = sessionFiles(append);
 
   const change = Effect.fnUntraced(function* (
     run: Effect.Success<typeof session>,
@@ -605,5 +609,6 @@ export function tracker() {
     editCriterion,
     current,
     release,
+    files,
   };
 }
