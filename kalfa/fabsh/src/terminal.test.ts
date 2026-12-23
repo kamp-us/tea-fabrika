@@ -1168,9 +1168,14 @@ it.effect.prop(
         yield* s.until("denied");
         yield* s.show({ invalidate: true });
         yield* s.until("other cost");
-        yield* s.send(back, key("up"), type("r"));
-        // Its own question is on the screen again, where it still waits. Only then can an Enter answer it.
-        yield* s.until(live ? "original cost" : "> ");
+        yield* s.send(back, key("up"));
+        // One frame for each key.
+        yield* s.until("r reuse");
+        yield* s.until("r reuse");
+        // The first frame after these is drawn when the line is back in the prompt, or when it is refused there.
+        // So nothing is in flight behind the Enter, and only the check of the reused line can hold it back.
+        yield* s.send(type("r"), key("left"));
+        expect(strip(yield* s.next)).toContain(live ? "original cost" : "r reuse");
         yield* s.send(enter);
         yield* s.end;
         yield* Fiber.join(s.fiber);

@@ -86,7 +86,10 @@ it.effect.prop(
       absent.program = "/packs/sample/deliver";
       yield* blocks(...version("deliver"));
       absent.program = "/packs/sample/land";
+      const [, why] = version("t7");
       yield* refuses(ada.answer(fix, id), ...version("t7"));
+      // It may be installed again, so the question is not over.
+      expect(yield* ada.look(fix, id)).toEqual({ _tag: "away", why });
       delete absent.program;
       yield* f.report(to, 1, "failed", "c5");
       yield* refuses(

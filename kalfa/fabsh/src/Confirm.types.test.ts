@@ -1,7 +1,15 @@
 import type { Effect } from "effect";
 import { expectTypeOf, it } from "vitest";
 
-import type { confirms, deliver, Confirmed, Offer, Press, Shown } from "./internal/Confirm.ts";
+import type {
+  confirms,
+  deliver,
+  Confirmed,
+  Offer,
+  Press,
+  Shown,
+  Stamp,
+} from "./internal/Confirm.ts";
 import type { Look, Looked, Submit } from "./terminal.ts";
 
 it("CF4 type: a look has no way to say that something was sent", () => {
@@ -19,5 +27,14 @@ it("CF4 type: only an Enter on a question that was shown can send an answer", ()
   expectTypeOf<Shown>().not.toExtend<Confirmed>();
   expectTypeOf<{ readonly question: Offer }>().not.toExtend<Confirmed>();
   expectTypeOf<{ readonly question: Offer }>().not.toExtend<Shown>();
-  expectTypeOf<Press["shown"]>().toEqualTypeOf<Shown | undefined>();
+  expectTypeOf<Press["stamp"]>().toEqualTypeOf<Stamp>();
+});
+
+it("CF4 type: a question that may be on the screen is never read as none", () => {
+  expectTypeOf<Stamp["_tag"]>().toEqualTypeOf<"full" | "unsure" | "none">();
+  type At<Tag> = Extract<Stamp, { _tag: Tag }>;
+  expectTypeOf<At<"full">["shown"]>().toEqualTypeOf<Shown>();
+  // It names the question, so it cannot pass for a pane without one. It is not `Shown`, so it confirms nothing.
+  expectTypeOf<At<"unsure">["question"]>().toEqualTypeOf<Offer>();
+  expectTypeOf<At<"none">>().toEqualTypeOf<{ readonly _tag: "none" }>();
 });

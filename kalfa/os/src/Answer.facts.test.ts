@@ -849,6 +849,15 @@ it.effect.prop(
         _tag: "refused",
         fault: { explanation: "@t7 is restarting. Nothing was sent." },
       });
+      // Its question may wait again, so a prompt keeps it. One that ended is over.
+      expect(yield* g.ada.look(fix, asked.id)).toEqual({
+        _tag: "away",
+        why: "@t7 is restarting. Nothing was sent.",
+      });
+      expect(yield* ada.look(fix, shown.id)).toEqual({
+        _tag: "over",
+        why: "@t7 ended. Your notes weren't sent.",
+      });
       for (const h of [f, g]) {
         expect(h.calls).toEqual([]);
         expect(yield* h.rows).toEqual([]);

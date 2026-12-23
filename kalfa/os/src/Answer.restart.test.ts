@@ -82,9 +82,17 @@ it.effect.prop(
       const shown = yield* f.ada.question(line);
       let approved = 0;
       let answered = 0;
-      for (const move of [...draw.waits.moves, "restart", "answer"] as const) {
+      for (const move of [
+        ...draw.waits.moves,
+        "restart",
+        "restart",
+        "restart",
+        "answer",
+      ] as const) {
         if (move === "restart") {
-          expect(yield* answer(line, row.id, "restart")).toEqual({ _tag: "local" });
+          // Tab after a whole word adds a space, and the line still says the same.
+          const typed = [line, line + " ", "@t7  restart"][approved % 3]!;
+          expect(yield* answer(typed, row.id, "restart"), typed).toEqual({ _tag: "local" });
           approved++;
         } else if (move === "answer") {
           const reply = yield* answer(line, shown.id, "script");
@@ -92,7 +100,8 @@ it.effect.prop(
           answered = 1;
         } else if (move === "crossed")
           // The id of a restart, with another line than the one that its row gave.
-          expect(yield* answer("@t7 fix --notes again", row.id, "restart")).toMatchObject(no);
+          for (const words of ["@t7 fix --notes again", line + " --notes again", "@t8 restart"])
+            expect(yield* answer(words, row.id, "restart"), words).toMatchObject(no);
         else {
           // Only the kind says who takes an answer. Without one, or with the kind of the other, no id is right.
           const other = move === "other";
