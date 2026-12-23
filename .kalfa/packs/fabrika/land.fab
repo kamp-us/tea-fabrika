@@ -1,0 +1,29 @@
+from ./work use prepare_change, build_change, finish_change
+use @config
+
+args    --ticket --planner --builder --reviewer
+        --reviewMaxAge = @config.reviewMaxAge
+inputs  answer start.answer
+        fix builder.fix
+outputs done { commit }
+        stopped {}
+
+prepare_change --ticket $ticket --by $planner as start
+build_change --ticket $ticket --by $builder --reviewMaxAge $reviewMaxAge as builder
+finish_change --by $reviewer --reviewMaxAge $reviewMaxAge as checks
+
+@start: ready      -> @builder.write
+@start: open       -> @checks.observe
+@start: delivering -> @checks.follow
+@start: stopped    -> stopped!
+
+@builder: pushed   -> @checks.check
+@builder: stuck    -> @builder.fix { notes: why } max 1 then -> stopped!
+@checks: failed    -> @builder.fix { notes: why } max 3 per @checks: changes
+                      then -> stopped!
+@checks: changes   -> @builder.fix max 2
+                      then -> ? -> @builder.fix
+@checks: merge_failed -> @builder.fix { notes: why } max 1 then -> stopped!
+
+@checks: landed    -> done!
+@checks: stopped   -> stopped!

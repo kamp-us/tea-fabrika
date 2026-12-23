@@ -20,7 +20,16 @@ import type { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import { latin1 } from "./internal/bytes.ts";
 import { unavailable, unreadable } from "./internal/command.ts";
-import { command, OPEN, SEED, stopped, strayed, STRAYS, TAKE } from "./internal/worktree.ts";
+import {
+  command,
+  OPEN,
+  PATH as folders,
+  SEED,
+  stopped,
+  strayed,
+  STRAYS,
+  TAKE,
+} from "./internal/worktree.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
@@ -90,6 +99,17 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
     ]),
   },
 ) {}
+
+/**
+ * The folders each program of `seed`, `open`, `take` is looked for in, written as `PATH` is. No other `PATH` is read.
+ *
+ * **When to use**
+ *
+ * Use as the `PATH` of a check of git, such as the one a layer of `@kalfa/git/process` makes, so it is the git that `seed` runs.
+ *
+ * @category constants
+ */
+export const PATH: string = folders;
 
 const refused = (reason: Refused["reason"]) => new Refused({ reason });
 

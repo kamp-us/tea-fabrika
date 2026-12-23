@@ -98,6 +98,7 @@
     "@peculiar/asn1-x509": "catalog:",
     "@peculiar/x509": "catalog:",
     "esbuild": "catalog:",
+    "fast-sha256": "catalog:",
     "oxc-parser": "catalog:",
     "selfsigned": "catalog:",
     "ws": "catalog:"
