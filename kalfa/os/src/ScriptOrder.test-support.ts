@@ -22,6 +22,7 @@ import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
+import { closing } from "./Still.test-support.ts";
 
 const input = Schema.Struct({ head: Schema.String, count: Schema.Int }).annotate({ actions: [] });
 const commit = Schema.Struct({ commit: Schema.String });
@@ -396,6 +397,6 @@ export const setup = Effect.fnUntraced(function* (
     appliedAnswer,
     unblock: Deferred.succeed(controls.resume, undefined),
     paused: Deferred.await(controls.arrived),
-    reopen: Effect.andThen(Scope.close(scope, Exit.void), open),
+    reopen: Effect.andThen(closing(Scope.close(scope, Exit.void)), open),
   };
 });
