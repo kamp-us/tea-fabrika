@@ -25,6 +25,7 @@ import { buildFor, JobName, RequestId } from "../Build.ts";
 import { BuildHost } from "../BuildHost.ts";
 import { Start } from "../Slots.ts";
 import * as Local from "./index.ts";
+import { processRunner } from "./ProcessRunner.test-support.ts";
 
 it.live(
   "L5 scenario: the original commit and both exits survive a branch move and client exit",
@@ -133,7 +134,6 @@ it.live(
       };
       yield* Local.serve({
         ...options,
-        gitDirectory: `${root}/.git`,
         commands: new Map(
           jobs.map((job) => [
             job,
@@ -142,7 +142,8 @@ it.live(
         ),
         logBytes: 100,
         logWait: Duration.millis(500),
-      }).pipe(Effect.forkScoped);
+        retry: Duration.seconds(30),
+      }).pipe(Effect.provide(processRunner(`${root}/.git`)), Effect.forkScoped);
       const build = buildFor(RequestId.make("loud"));
       const saved = yield* Effect.gen(function* () {
         yield* BuildHost.use((host) => host.start(build, commit, jobs));
