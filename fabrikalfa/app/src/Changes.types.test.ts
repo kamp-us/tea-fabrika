@@ -1,5 +1,6 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as changerequest from "@kalfa/fabrika/changerequest";
+import type { AcceptedEdits, BranchHosts, ChangeHosts } from "@kalfa/os";
 import type { Context, Effect, Scope } from "effect";
 
 import type { installChanges } from "./Changes.ts";
@@ -12,4 +13,12 @@ it("A7 type: a runner gets the ports of `changerequest` and nothing else, and ne
     Context.Context<changerequest.Publish | changerequest.Outcome>
   >();
   expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
+});
+
+// Plants: give `AcceptedEdits` a default inside the installer; hold back that the service is needed.
+it("A7 type: the writer cannot be installed by a caller that does not say which accepted edits a sender may name", () => {
+  type Needs = Effect.Services<ReturnType<typeof installChanges>>;
+  expectTypeOf<Extract<Needs, AcceptedEdits>>().toEqualTypeOf<AcceptedEdits>();
+  expectTypeOf<Extract<Needs, BranchHosts>>().toEqualTypeOf<BranchHosts>();
+  expectTypeOf<Extract<Needs, ChangeHosts>>().toEqualTypeOf<ChangeHosts>();
 });

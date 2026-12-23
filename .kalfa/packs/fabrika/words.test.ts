@@ -107,6 +107,8 @@ const publish = {
   busy: "another publish is still running",
   stale: "it builds on an older commit of the branch",
   moved: "the branch was moved, and nobody has answered that yet",
+  edit: "this is not a verified edit of this job",
+  gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
   denied: "this program may not write that branch",

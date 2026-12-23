@@ -292,7 +292,7 @@ export const scene = Effect.fnUntraced(function* (path: string, pack: Pack, says
       trusted = opened;
       return Effect.andThen(
         readBy.pipe(Effect.provideService(Ledger, opened.ledger)),
-        services(opened),
+        Effect.map(services(opened), Context.add(Tree, tree)),
       );
     },
   ).pipe(Effect.provideService(Tree, tree));

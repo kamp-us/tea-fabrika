@@ -454,6 +454,20 @@ const commitReads = () => {
     readonly before: CommitId;
     readonly commit: CommitId;
   }>();
+  // Plant (T11, ticket 4446): let `readChanges` fail as `readFiles` does.
+  expectTypeOf<ReturnType<typeof CommitEdit.readChanges>>().toEqualTypeOf<
+    Effect.Effect<
+      Diff,
+      | CommitEdit.NeedsMode
+      | Repository.NoSuchCommit
+      | Repository.NotUtf8
+      | Repository.NotAFile
+      | Repository.TooMany
+      | Repository.DiffTooLarge
+      | Fails,
+      Repository.Repository
+    >
+  >();
   expectTypeOf<ReturnType<typeof CommitEdit.readEdit>>().toEqualTypeOf<
     Effect.Effect<
       Repository.Edit,

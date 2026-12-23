@@ -31,8 +31,8 @@ interface Given {
   readonly device: People["device"];
 }
 
-/** A `probe` program, which notes the name of every service it can reach when it starts. */
-export const probe = () => {
+/** A `probe` program, which notes the name of every service it can reach when it starts. It declares these needs, and is given no more. */
+export const probe = (needs: Program.Declaration["needs"]) => {
   const found: string[][] = [];
   const declaration = Program.make("probe", {
     args: {},
@@ -40,7 +40,8 @@ export const probe = () => {
     events: {},
     outputs: {},
     startup: { actions: [] },
-    needs: [],
+    // A type cannot check the contracts of a list it does not know.
+    needs: needs as [],
   });
   const implementation = Program.implement(declaration, {
     init: () =>
