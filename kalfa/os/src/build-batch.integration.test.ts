@@ -64,6 +64,8 @@ const graphs = Arbitrary.all({
       folder: below(3),
       links: Arbitrary.array(link, { minLength: 1, maxLength: 3 }),
       extra: percent,
+      other: percent,
+      runs: flag,
     }),
     { minLength: 2, maxLength: 5 },
   ),
@@ -129,7 +131,7 @@ const written = ({
     files.set(`m${i}.ts`, lines.join("\n"));
   }
   const programs: Array<string> = [];
-  for (const [i, { folder, links, extra }] of entries.entries()) {
+  for (const [i, { folder, links, extra, other, runs }] of entries.entries()) {
     const up = at(["./", "../", "../../"], folder);
     const lines: Array<string> = [];
     const uses: Array<string> = [];
@@ -145,10 +147,18 @@ const written = ({
     if (extra < 8) {
       lines.push(`import data from "${up}data.json"${extra < 4 ? ' with { type: "json" }' : ""};`);
       uses.push("data");
-    } else if (extra < 25 && i > 0) {
-      lines.push(`import { declaration as other } from "${up}${programs[0]}";`);
-      uses.push("other");
     }
+    if (other < 40 && i > 0) {
+      const from = JSON.stringify(up + at(programs, other));
+      if (other < 20) lines.push(`import ${from};`);
+      else {
+        lines.push(`import { declaration as other } from ${from};`);
+        uses.push("other");
+      }
+    }
+    // A program that runs a statement of its own emits code even for one that only imports it.
+    const run = runs ? uses.splice(0, 1) : [];
+    if (run.length > 0) lines.push(`globalThis.program${i} = ${run[0]};`);
     lines.push(entry(String(i), `() => [${uses.join(", ")}]`));
     const file = at(["", "sub/", "sub/deep/"], folder) + `program${i}.ts`;
     programs.push(file);
@@ -187,6 +197,15 @@ const forward = 'export { value } from "./common.ts";';
 const common = "export const value = () => 1;";
 const asks = (name: string, from: string) =>
   `import { ${name} } from "FOLDER/${from}";` + entry("1", `() => ${name}`);
+const other = "export const other = () => 2;";
+/** A program that uses `value` in a statement of its own, and one that imports that program. */
+const runsValue = (from: string) =>
+  `import { value } from "${from}"; import { other } from "FOLDER/other.ts"; globalThis.ran = value;` +
+  entry("1", "() => other()");
+const importsFirst =
+  'import { value } from "FOLDER/common.ts"; import { other } from "FOLDER/other.ts";' +
+  'import "FOLDER/forward.ts"; import "FIRST";' +
+  entry("2", "() => [value(), other()]");
 /** Each neighbor could spoil the shared runs in a way of its own. `first` builds alone unless `refused` says so. */
 const neighbors: ReadonlyArray<{
   readonly kind: string;
@@ -195,7 +214,30 @@ const neighbors: ReadonlyArray<{
   readonly second: string;
   readonly refused?: true;
   readonly link?: true;
+  /** The package's `sideEffects` where only one of its two forms can show the fault. */
+  readonly sideEffects?: boolean;
 }> = [
+  {
+    // The probe says nothing of the side effects of an entry's own file. The second gets the package's word for it.
+    kind: "imports it, in a package without side effects",
+    files: { "common.ts": common, "forward.ts": forward, "other.ts": other },
+    first: runsValue("FOLDER/forward.ts"),
+    second: importsFirst,
+    sideEffects: false,
+  },
+  {
+    kind: "keeps another one of the files they both reach",
+    files: { "common.ts": common, "left.ts": forward, "right.ts": forward },
+    first: 'import "FOLDER/right.ts";' + asks("value", "left.ts"),
+    second: 'import "FOLDER/left.ts";' + asks("value", "right.ts"),
+  },
+  {
+    kind: "starts the same file through one that only imports it",
+    files: { "init.ts": "globalThis.started = 1;", "quiet.ts": 'import "./init.ts"; export {};' },
+    first: 'import "FOLDER/quiet.ts";' + entry("1", "2"),
+    second: 'import "FOLDER/quiet.ts";' + entry("2", "3"),
+    sideEffects: true,
+  },
   {
     kind: "has no implementation",
     files: { "common.ts": common, "forward.ts": forward },
@@ -312,17 +354,17 @@ const neighbors: ReadonlyArray<{
     link: true,
   },
 ];
-for (const { kind, files, first, second, refused, link } of neighbors) {
+for (const { kind, files, first, second, refused, link, sideEffects: pinned } of neighbors) {
   it.effect.prop(
     `B1 an entry has its own answer beside one that ${kind}`,
-    { sideEffects: flag, folders: Arbitrary.all([flag, flag]), reversed: flag },
-    ({ sideEffects, folders, reversed }) =>
+    { drawn: flag, folders: Arbitrary.all([flag, flag]) },
+    ({ drawn, folders }) =>
       Effect.gen(function* () {
         const tree = yield* checkout("neighbor");
         const manifest = packageJson(
           "programs",
           "1.0.0",
-          sideEffects ? {} : { sideEffects: false },
+          (pinned ?? drawn) ? {} : { sideEffects: false },
         );
         yield* tree.write("package.json", manifest);
         for (const [name, source] of Object.entries(files)) yield* tree.write(name, source);
@@ -330,18 +372,19 @@ for (const { kind, files, first, second, refused, link } of neighbors) {
         const source = (text: string, deep: boolean) =>
           text.replaceAll("FOLDER", deep ? "../.." : ".");
         const [firstFile, secondFile] = [place("first", folders[0]), place("second", folders[1])];
+        const importing = second.replaceAll("FIRST", `FOLDER/${firstFile}`);
         yield* tree.write(firstFile, source(first, folders[0]));
         if (link) {
           yield* tree.fs.makeDirectory(tree.path.dirname(tree.file(secondFile)), {
             recursive: true,
           });
           yield* tree.fs.symlink(tree.file(second), tree.file(secondFile));
-        } else yield* tree.write(secondFile, source(second, folders[1]));
+        } else yield* tree.write(secondFile, source(importing, folders[1]));
         const asked = [tree.file(firstFile), tree.file(secondFile)];
         const expected = yield* Effect.forEach(asked, alone);
         expect("program" in expected[0]!).toBe(refused === undefined);
-        const given = reversed ? asked.toReversed() : asked;
-        expect(yield* together(given, asked)).toEqual(expected);
+        for (const given of [asked, asked.toReversed()])
+          expect(yield* together(given, asked)).toEqual(expected);
       }).pipe(Effect.provide(services), Effect.scoped),
     depth,
   );
@@ -365,9 +408,15 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 it.effect("B2 format: the versions of a batch hash the rows the format names", () =>
   Effect.gen(function* () {
     const tree = yield* checkout("format");
-    for (const [name, source] of Object.entries(fixture)) yield* tree.write(name, source);
+    const sources = {
+      ...fixture,
+      "decide.ts": entry('"decide"', '() => import("./lazy.ts")'),
+      "lazy.ts": "export const answer = 1;",
+    };
+    for (const [name, source] of Object.entries(sources)) yield* tree.write(name, source);
     const expected = (
-      rows: ReadonlyArray<readonly [keyof typeof fixture, ...ReadonlyArray<number>]>,
+      rows: ReadonlyArray<readonly [keyof typeof sources, ...ReadonlyArray<number>]>,
+      kind = "import-statement",
     ) =>
       sha256(
         JSON.stringify([
@@ -378,8 +427,8 @@ it.effect("B2 format: the versions of a batch hash the rows the format names", (
             ["own", name],
             "esm",
             true,
-            sha256(fixture[name]),
-            edges.map((to) => ["import-statement", to]),
+            sha256(sources[name]),
+            edges.map((to) => [kind, to]),
           ]),
         ]),
       );
@@ -398,7 +447,7 @@ it.effect("B2 format: the versions of a batch hash the rows the format names", (
         ["shared.ts", 2],
         ["cycle.ts", 1],
       ]),
-      expected([["decide.ts"]]),
+      expected([["decide.ts", 1], ["lazy.ts"]], "dynamic-import"),
     ];
     const versionsOf = (built: ReadonlyArray<ReturnType<typeof seen>>) =>
       built.map((each) => ("program" in each ? each.program.version : each));
@@ -451,6 +500,40 @@ it.effect.prop(
       expect(yield* versions).toEqual(before);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
+);
+
+it.effect(
+  "B3 scenario: a program that imports another keeps its version when only that one changes its imports",
+  () =>
+    Effect.gen(function* () {
+      const tree = yield* checkout("importing");
+      const local = (text: string) => text.replaceAll("FOLDER", ".").replaceAll("FIRST", "./a.ts");
+      const sources = {
+        "package.json": packageJson("programs", "1.0.0", { sideEffects: false }),
+        "common.ts": common,
+        "forward.ts": forward,
+        "other.ts": other,
+        "a.ts": local(runsValue("FOLDER/forward.ts")),
+        "b.ts": local(importsFirst),
+      };
+      for (const [name, source] of Object.entries(sources)) yield* tree.write(name, source);
+      const [a, b] = [tree.file("a.ts"), tree.file("b.ts")];
+      const expected = yield* alone(b);
+      expect(expected).toHaveProperty("program");
+      const answers = Effect.forEach(
+        [
+          [a, b],
+          [b, a],
+        ],
+        (given) => together(given, [b]),
+      );
+      const unmoved = [[expected], [expected]];
+      expect(yield* answers).toEqual(unmoved);
+      yield* tree.write("forward.ts", forward + "// revised");
+      expect(yield* answers).toEqual(unmoved);
+      yield* tree.write("a.ts", local(runsValue("FOLDER/common.ts")));
+      expect(yield* answers).toEqual(unmoved);
+    }).pipe(Effect.provide(services), Effect.scoped),
 );
 
 // The reader's order: a folder's own files by name, then the folders in it.
@@ -529,4 +612,26 @@ it.effect(
       // The files, the export table and the binding probe.
       expect(runs).toEqual([3, 3, 3]);
     }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect("B5 a pack takes the same number of compiler runs, however many programs it holds", () =>
+  Effect.gen(function* () {
+    const runs = [];
+    for (const count of [2, 5, 9]) {
+      const tree = yield* checkout("pack-sharing");
+      yield* tree.write("package.json", packageJson("programs", "1.0.0", { sideEffects: false }));
+      yield* tree.write("common.ts", common);
+      yield* tree.write("forward.ts", forward);
+      for (let index = 0; index < count; index++)
+        yield* tree.write(
+          `pack/p${index}.fab.ts`,
+          'import { value } from "../forward.ts";' + entry(`${index}`, "value"),
+        );
+      vi.mocked(Esbuild.build).mockClear();
+      const { files } = yield* compilePack(pathToFileURL(tree.file("pack") + "/"), target);
+      runs.push(vi.mocked(Esbuild.build).mock.calls.length);
+      expect(files).toHaveLength(count);
+    }
+    expect(runs).toEqual([3, 3, 3]);
+  }).pipe(Effect.provide(services), Effect.scoped),
 );
