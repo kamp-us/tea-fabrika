@@ -49,6 +49,11 @@ at the exact commit the request names, and it has no change request. From then o
 writer, and a later push by hand is found as a move.
 _Avoid_: adopt, import
 
+**Outside patch set**:
+A patch set that no request of the change's writer made. While the change is open the project looks for them, and wakes
+the writer, which tells each one once.
+_Avoid_: foreign push, manual push, unknown push
+
 **Publish**:
 One accepted request carried to its last commit and, the first time, to an open change request.
 _Avoid_: push (one of the requests), deploy, release

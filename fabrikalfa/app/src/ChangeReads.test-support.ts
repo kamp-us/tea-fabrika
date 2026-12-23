@@ -49,6 +49,7 @@ const failing = Result.getOrThrow(
             }),
           push: () => Effect.void,
           "@published": () => Effect.void,
+          "@wake": () => Effect.void,
         },
         outputs: () =>
           Effect.succeed({
@@ -283,6 +284,10 @@ export const world = Effect.gen(function* () {
         }),
         Effect.provideService(changerequest.Outcome, {
           contract: changerequest.outcome,
+          call: () => Effect.succeed(null),
+        }),
+        Effect.provideService(changerequest.Outside, {
+          contract: changerequest.outside,
           call: () => Effect.succeed(null),
         }),
         Effect.provide(

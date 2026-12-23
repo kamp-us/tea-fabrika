@@ -271,6 +271,78 @@ changerequest --repository example/app --branch help --target main as writer
   }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );
 
+// Plant: make the asker's `request` a `DeliveryId`, whose name only the very same schema carries.
+it.effect(
+  "O3 scenario: a script hands a pushed event, with or without an asker, to a step that writes the event's fields itself",
+  () =>
+    Effect.gen(function* () {
+      const { Script }: typeof import("@kalfa/os") = load("@kalfa/os");
+      const { Program }: typeof import("@kalfa/program") = load("@kalfa/program");
+      const { Schema: S, NonBlankString: Words } = Program;
+      const changerequest: typeof ChangeRequest = load(
+        fileURLToPath(new URL("changerequest.fab.ts", source)),
+      );
+      const { asker, account, ...rest } = changerequest.declaration.events.pushed.fields;
+      const written = S.Struct({ job: Words, turn: Words, request: Words });
+      const prepared = Effect.fnUntraced(function* (receipt: Schema.Struct.Fields) {
+        const push = Program.make("push", {
+          args: {},
+          inputs: { receipt: S.Struct({ ...rest, ...receipt }).annotate({ actions: ["receive"] }) },
+          outputs: {},
+          events: {},
+          startup: { actions: [] },
+          needs: [],
+        });
+        const real = {
+          changerequest,
+          push: {
+            declaration: push,
+            implementation: Program.implement(push, { inputs: { receipt: () => Effect.void } }),
+          },
+        };
+        const made = yield* assemble("fabrika", [
+          ...Object.entries(real).map(([name, module], n) => {
+            const version = ProgramVersion.make((n + 1).toString(16).repeat(64));
+            return {
+              path: name + ".fab.ts",
+              version,
+              load: Effect.succeed({ ...module, version }),
+            };
+          }),
+          {
+            path: "land.fab",
+            bytes: new TextEncoder().encode(`from . use changerequest, push
+
+changerequest --repository example/app --branch help --target main as writer
+push as push
+
+@writer: pushed -> @push.receipt
+@writer: refused -> refused
+@writer: moved -> moved
+`),
+          },
+        ]);
+        return yield* Script.prepare(made, "/packs/fabrika", "land").pipe(
+          Effect.provideService(Tree, yield* treeOf(made)),
+          Effect.map((plan) => plan.children.map((child) => child.registration)),
+          Effect.result,
+        );
+      });
+      const steps = ["/packs/fabrika/changerequest", "/packs/fabrika/push"];
+      const fits = [
+        { asker: S.NullOr(written), account: S.NullOr(Words) },
+        { asker, account },
+      ];
+      for (const receipt of fits)
+        expect(yield* prepared(receipt)).toMatchObject({ _tag: "Success", success: steps });
+      // A step that takes only our own pushes does not get those of others.
+      expect(yield* prepared({ asker: written, account: S.NullOr(Words) })).toMatchObject({
+        _tag: "Failure",
+        failure: { code: "contract" },
+      });
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+);
+
 const { scene }: typeof PlanWork = load("./PlanWork.test-support.ts");
 // Plants: give `plan_work` a fifth event; make its `by` text.
 it.effect(

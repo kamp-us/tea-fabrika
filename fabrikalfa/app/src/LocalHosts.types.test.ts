@@ -58,6 +58,7 @@ type Four =
   | ci.Check
   | changerequest.Publish
   | changerequest.Outcome
+  | changerequest.Outside
   | deliver.Follow
   | reader.Follow;
 // Plant: add the hosts to what the runner is given.

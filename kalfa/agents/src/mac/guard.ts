@@ -78,7 +78,7 @@ const plain = ({ start, work, caller }: Origin): Origin => ({ start, work, calle
 const deny = () => new NoSession();
 /** It may be there at the next look. */
 const away = (what: string) => unavailable(new Unreachable({ cause: Redacted.make(what) }));
-/** Only who may refuses a prompt that never started. After any other failure it waits. */
+/** Only who may refuses a request that never started. After any other failure it waits. */
 const later =
   (prompt: Unstarted | boolean) =>
   <A, E extends { readonly _tag: string }, R>(check: Effect.Effect<A, E, R>) =>
@@ -102,8 +102,9 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     })),
   );
 });
-/** The check, with the project in another process. That one knows by itself whom it refused, so it is told only what it cannot
- * know: why this computer started no container. */
+/** The check, with the project in another process. It is told only why this computer started no container. It knows its own no by
+ * itself. A no that is made here is not told to it: a harness that is signed out or not in the settings, the host's own
+ * `authorize`, a home of someone else. Its person then hears only that the step was refused. */
 export const guardApart = <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
@@ -175,8 +176,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
     const { refuse, allowed } = yield* ask({ origin: plain(origin), reference, action });
     // A step that runs again after a restart hands its prompt over before its process is up. It
     // would never be up if that stopped the step.
-    const starting = prompt === "starting" ? away("the agent's process") : deny();
-    const down = prompt === "queued" ? undefined : starting;
+    const down = prompt === "queued" ? undefined : prompt ? away("the agent's process") : deny();
     const auth = yield* may(origin, allowed, down, host.authorize(origin, action, prompt)).pipe(
       Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
       Effect.tap(() => Effect.sync(() => heard.get(key(origin))?.delete("access"))),
@@ -264,7 +264,8 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           ...caller,
           check: (sender: S, action: Parameters<typeof caller.check>[1]) =>
             Effect.flatMap(Effect.isSuccess(authorize(origin, "session")), (ok) =>
-              ok ? caller.check(sender, action) : Effect.succeed(false),
+              // `ready` is the job's, so the check of this very request is asked of the host.
+              ok ? host.open(origin).caller.check(sender, action) : Effect.succeed(false),
             ),
         },
       };
@@ -327,7 +328,7 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
           // No harness ran, so a change of the settings that came first costs the job nothing.
           Effect.catchTag("NoSession", (error) =>
-            action === "open" && !prompt ? Effect.die(error) : Effect.fail(error),
+            action === "open" && prompt !== "starting" ? Effect.die(error) : Effect.fail(error),
           ),
         );
       heard.delete(key(origin));
@@ -342,8 +343,9 @@ const guardOver = Effect.fnUntraced(function* <D extends Program.Declaration, S,
           launches.delete(folder);
           if (!entry) return yield* deny();
           const { spawner } = yield* enter(entry).pipe(
-            // An open that fails goes to the provider with its cause. A reopen answers its caller, so the cause stays here.
-            later(entry.action === "open"),
+            // One for a request that waits goes to the provider with its cause. A `reopen` answers its caller, so the cause
+            // stays here.
+            later(entry.action === "open" || entry.prompt),
             Effect.tapError((error) =>
               error._tag === "NoSession" ? Effect.void : host.failure(Cause.fail(error)),
             ),

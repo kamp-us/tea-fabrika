@@ -20,7 +20,9 @@ import {
   id,
   itself,
   moves,
+  moving,
   pick,
+  play,
   type Played,
   propose,
   recording,
@@ -57,8 +59,16 @@ const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) =>
     : { _tag: "@published" as const, data: Tool.succeed(token, { request, answer }) };
 };
 
-/** A host where no request has ended yet. C11 has one where some have. */
-const none = writer.Outcome.of({ contract: writer.outcome, call: () => Effect.succeed(null) });
+/** A host that knows how these requests ended, and no other one. */
+const outcomes = (known: ReadonlyMap<string, writer.Answer> = new Map()) =>
+  writer.Outcome.of({
+    contract: writer.outcome,
+    call: ({ request }) => Effect.succeed(known.get(request) ?? null),
+  });
+const none = outcomes();
+/** A host that says this of what others pushed. */
+const outside = (found: writer.Found | null = null) =>
+  writer.Outside.of({ contract: writer.outside, call: () => Effect.succeed(found) });
 
 /** One memory journal, a recording host, and lives run on both. */
 const lab = Effect.gen(function* () {
@@ -75,13 +85,14 @@ const lab = Effect.gen(function* () {
       }),
   });
   /** One life: its last outputs, after its messages. */
-  const life = (messages: ReadonlyArray<Input>) =>
+  const life = (messages: ReadonlyArray<Input>, known = none, found = outside()) =>
     Stream.fromIterable(messages).pipe(
       program(args),
       Stream.runCollect,
       Effect.provide(journal),
       Effect.provideService(writer.Publish, host),
-      Effect.provideService(writer.Outcome, none),
+      Effect.provideService(writer.Outcome, known),
+      Effect.provideService(writer.Outside, found),
       Effect.map((outputs) => outputs.at(-1)),
     );
   return { calls, host, life };
@@ -91,7 +102,7 @@ const J1 = { job: "J1", turn: "t1" };
 
 // C1. Plant: import `@kalfa/codehost` in the pack file.
 it.effect(
-  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and two needs the plans name, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and three needs the plans name, no caller may send `@published`, `@wake` holds nothing, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
@@ -104,7 +115,9 @@ it.effect(
         Object.fromEntries(
           Object.entries(description.inputs).map(([name, input]) => [name, input.actions]),
         ),
-      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [] });
+      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [], "@wake": [] });
+      expect(Schema.is(writer.declaration.inputs["@wake"])({})).toBe(true);
+      expect(Schema.is(writer.declaration.inputs["@wake"])({ sets: [] })).toBe(false);
       expect(Object.keys(description.events).toSorted()).toEqual(["moved", "pushed", "refused"]);
       expect(Object.keys(description.outputs).toSorted()).toEqual([
         "change",
@@ -116,6 +129,7 @@ it.effect(
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "publish"],
         ["codehost", "outcome"],
+        ["codehost", "outside"],
       ]);
       expect(pack.exports["./changerequest"]).toBe("./changerequest.fab.ts");
 
@@ -127,6 +141,7 @@ it.effect(
         Stream.runDrain,
         Effect.provide(Journal.layerMemory),
         Effect.provideService(writer.Outcome, none),
+        Effect.provideService(writer.Outside, outside()),
       );
       for (const provider of [
         undefined,
@@ -276,7 +291,15 @@ const places: Readonly<
   "push commits": [inputs.push, (one) => ({ ...J1, parent: whole, commits: [whole, one] })],
   "event pushed commit": [
     events.pushed,
-    (commit) => ({ ...who, ...told, repository: args.repository, commit }),
+    (commit) => ({ ...told, asker: who, repository: args.repository, commit }),
+  ],
+  "event outside commit": [
+    events.pushed,
+    (commit) => ({ ...told, asker: null, repository: args.repository, commit }),
+  ],
+  "found commit": [
+    writer.outside.answer,
+    (commit) => ({ change: 1, sets: [{ patchSet: 2, commit, account: null }] }),
   ],
   "event refused head": [events.refused, (head) => ({ ...who, why: "host", head })],
   "event moved expected": [events.moved, (expected) => ({ ...who, ...ways, expected })],
@@ -396,7 +419,7 @@ it.effect.prop(
         const asker = { job, turn, request };
         if (answer._tag === "pushed") {
           const { _tag, ...confirmed } = answer;
-          expect(events).toEqual([{ _tag, repository: args.repository, ...asker, ...confirmed }]);
+          expect(events).toEqual([{ _tag, repository: args.repository, asker, ...confirmed }]);
           expect(after.patchSets.length).toBe(before.patchSets.length + 1);
           expect(after.patchSets.at(-1)).toMatchObject({
             ...asker,
@@ -418,28 +441,54 @@ it.effect.prop(
 
 const words = Arbitrary.schema(Program.NonBlankString);
 
+const receipts = Arbitrary.all({
+  repository: words,
+  change: between(1, 99),
+  patchSet: between(1, 99),
+  commit: Arbitrary.schema(Program.CommitId),
+  job: words,
+  request: pick(["d1", "d2"].map(id)),
+  turn: words,
+});
+const accounts = Arbitrary.schema(Schema.NullOr(Program.NonBlankString));
+/** The event that a receipt is read from. */
+const eventOf = (
+  { repository, change, patchSet, commit, ...asker }: writer.PushReceipt,
+  account: string | null,
+) => ({ repository, change, patchSet, commit, asker, account });
+
 // C7. Plant: leave out `turn`.
 it.prop(
   "C7 property: `isReceiptFor` is true for the exact receipt, whatever account pushed it, and false when any one of its seven fields differs",
-  {
-    receipt: Arbitrary.all({
-      repository: words,
-      change: between(1, 99),
-      patchSet: between(1, 99),
-      commit: Arbitrary.schema(Program.CommitId),
-      job: words,
-      request: pick(["d1", "d2"].map(id)),
-      turn: words,
-    }),
-    account: words,
-  },
+  { receipt: receipts, account: accounts },
   ({ receipt, account }) => {
-    const event = { ...receipt, account };
+    const event = eventOf(receipt, account);
     expect(writer.isReceiptFor(event, receipt)).toBe(true);
     for (const [field, other] of Object.entries(changed(receipt))) {
       expect(writer.isReceiptFor(event, { ...receipt, ...other }), field).toBe(false);
-      expect(writer.isReceiptFor({ ...event, ...other }, receipt), field).toBe(false);
+      expect(writer.isReceiptFor(eventOf({ ...receipt, ...other }, account), receipt), field).toBe(
+        false,
+      );
     }
+  },
+  check(50, 300),
+);
+
+// O3. https://github.com/kamp-us/tea-fabrika/issues/3838: a patch set that nobody here asked for proves nothing about any request.
+// Plant: compare without `asker`.
+it.prop(
+  "O3 property: a `pushed` event with no asker is a real event of this program, and the receipt for no request, also for one on the same patch set and commit; an asker is whole or null",
+  { receipt: receipts, account: accounts },
+  ({ receipt, account }) => {
+    const { pushed } = writer.declaration.events;
+    const own = eventOf(receipt, account);
+    const outside = { ...own, asker: null };
+    expect([own, outside].map((event) => Schema.is(pushed)(event))).toEqual([true, true]);
+    expect(writer.isReceiptFor(outside, receipt)).toBe(false);
+    for (const other of Object.values(changed(receipt)))
+      expect(writer.isReceiptFor(outside, { ...receipt, ...other })).toBe(false);
+    const { turn: _turn, ...half } = own.asker;
+    expect(Schema.is(pushed)({ ...own, asker: half })).toBe(false);
   },
   check(50, 300),
 );
@@ -664,8 +713,9 @@ it.effect.prop(
               asked.push(of);
               return known;
             }),
+          found: () => Effect.succeed(null),
         });
-        const waits = { writer: before, kept: [] };
+        const waits = { ...writer.starting, writer: before };
         // Nobody can say yet how it ended, so the next one is refused and nothing is lost.
         const still = yield* writer.turn(host(null), args, waits, next);
         expect(still).toEqual(waits);
@@ -679,11 +729,81 @@ it.effect.prop(
         const late = yield* writer.turn(host(null), args, taken, msg);
         expect(late.writer).toEqual(after);
         expect(take()).toEqual({ asks: [], events: one.events });
-        expect(yield* writer.turn(host(null), args, late, msg)).toEqual(late);
+        const again = yield* writer.turn(host(null), args, late, msg);
+        expect(again).toEqual(late);
         expect(take()).toEqual({ asks: [], events: [] });
       }
     }),
   check(200, 1000),
+);
+
+// O2. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: tell what the host found without a look at the last place told; save no
+// place; go back to no place at a wake with no news; let a wake settle a request.
+it.effect.prop(
+  "O2 property: over any run of requests and wakes, also wakes with no news and a host that names older sets again, the writer tells exactly the sets past the last one told, once and in order, and a wake leaves everything else as it was",
+  { run: moving },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const { ports, take } = recording();
+      let state = writer.starting;
+      for (const { msg, known, found, events } of play(run)) {
+        const before = state;
+        let asked = 0;
+        state = yield* writer.turn(
+          {
+            ...ports,
+            outcome: (request) => Effect.succeed(known.get(request) ?? null),
+            found: () =>
+              Effect.sync(() => {
+                asked++;
+                return found;
+              }),
+          },
+          args,
+          state,
+          msg,
+        );
+        expect(take().events).toEqual(events);
+        // Only a wake asks what others pushed, so nothing else waits for that answer.
+        expect(asked).toBe(msg._tag === "Woken" ? 1 : 0);
+        if (msg._tag !== "Woken") continue;
+        const { told, ...rest } = state;
+        expect({ ...rest, told: before.told }).toEqual(before);
+        if (!events.length) expect(told).toBe(before.told);
+      }
+    }),
+  check(200, 1000),
+);
+
+// O2, the shell half. What each step saves is read in the app's `ChangeWriter.test.ts`, which has a ledger. Plant: let a wake settle a request.
+it.effect.prop(
+  "O2 property: the real program, stopped and started again between any two messages, asks its host once at each wake, and shows the writer as it was after one",
+  { run: moving },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const { calls, life } = yield* lab;
+      const tokens = new Map<string, Call["token"]>();
+      let shown: unknown = writer.empty;
+      for (const { msg, known, found } of play(run)) {
+        let asked = 0;
+        const asks = writer.Outside.of({
+          contract: writer.outside,
+          call: () =>
+            Effect.sync(() => {
+              asked++;
+              return found;
+            }),
+        });
+        const input =
+          msg._tag === "Woken" ? { _tag: "@wake" as const, data: {} } : inputOf(msg, tokens);
+        const outputs = yield* life([input!], outcomes(known), asks);
+        if (msg._tag === "Woken") expect(outputs ?? shown).toEqual(shown);
+        expect(asked).toBe(msg._tag === "Woken" ? 1 : 0);
+        shown = outputs ?? shown;
+        for (const call of calls.splice(0)) tokens.set(call.id, call.token);
+      }
+    }).pipe(Effect.scoped),
+  check(40, 200),
 );
 
 /** What the room reads of the one event a message gave. */
