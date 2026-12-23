@@ -233,11 +233,11 @@ export const world = Effect.gen(function* () {
     yield* start(who.pid);
     /** The same process under a new pid, as a restart starts it. */
     /** Its first publish on a branch takes that branch for good. */
-    const claims = (branch: string) =>
+    const claims = (branch: string, repository = who.args.repository) =>
       append("os/branch-outcomes", "claimed" + ++serial, "claimed", {
         _tag: "claimed",
         project,
-        repository: who.args.repository,
+        repository,
         branch,
         name: who.name,
         id,
