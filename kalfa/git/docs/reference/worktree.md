@@ -17,7 +17,11 @@ works, and takes the exact contents of that worktree back out.
 - Some harmless worktrees are refused too, to be safe. One is a new `.gitignore` that another rule hides while its folder
   is not ignored, as the rule `q/*` does to `q/.gitignore` and the rule `q/` does not. Another is a new `.gitignore` in an
   ignored folder that also holds a tracked file: such a folder may hold a repository only deeper down, in a folder with
-  no tracked file. A new `.gitignore` in a folder with a line break in its path is refused as well.
+  no tracked file. A new `.gitignore` in a folder with a line break in its path is refused as well, and so
+  is a sparse index with folded folders. A folder that belongs to another account and is closed to this one is refused
+  also when it is ignored.
+- A step of `take` that fails never makes a worktree look clean. A full disk under `scratch` is answered as `"worktree"`
+  or as the read's own failure, though it may not be the worktree's fault.
 
 ## Where each call runs
 
@@ -29,7 +33,7 @@ works, and takes the exact contents of that worktree back out.
 | `check` | in your own repository | The `Snapshot`.                                                                    |
 
 The first three run one fixed `sh` script each, through a `Read` you give. The place needs `/usr/bin/env`, `/bin/sh`,
-`find`, `sed`, `grep`, `tr`, `dd`, `sort`, `comm`, `cmp`, and git 2.41 or newer. With an older git `open` and `take` fail with the read's own
+`find`, `sed`, `tr`, `dd`, `sort`, `comm`, `cmp`, the plain ones such as `cp`, `cat`, `ls` and `wc`, and git 2.41 or newer. With an older git `open` and `take` fail with the read's own
 failure: they never go on with the attributes of the files in force.
 
 ## `Read<E>`

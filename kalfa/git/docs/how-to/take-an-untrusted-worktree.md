@@ -44,7 +44,8 @@ const work = Effect.gen(function* () {
 
 Then point a ref of yours at the last commit with `moveRef`, so git keeps the commits.
 
-`Refused` is about the worktree, so the same take gives it again: tell the program, or give up. The read's own failure, and
+`Refused` is about the worktree, so the same take gives it again: tell the program, or give up. One case is not: a full
+disk under `scratch` gives `"worktree"` too, so look there first when it makes no sense. The read's own failure, and
 `GitUnavailable` and `TimedOut` from `check`, are most often about the machines, so you can try again, but only a few
 times: a worktree can be made to reach the time limit each time, and then it is the worktree's fault. See
 [`Worktree`](../reference/worktree.md) for every reason and for what is promised.
