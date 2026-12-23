@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11 to LJ19: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ20: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -8,6 +8,7 @@ import { Check, CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listeners from "@kalfa/fabrika/listener";
 import { StorageFailed } from "@kalfa/ledger";
+import { InboxLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Exit, FileSystem, Layer, Redacted, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
@@ -32,6 +33,7 @@ const { failed, lookalikes, scene, until }: typeof Project = load(
   "./Listener.project.test-support.ts",
 );
 const { jointBytes }: typeof import("./Listener.ts") = load("./Listener.ts");
+const { read }: typeof import("./CI.test-support.ts") = load("./CI.test-support.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
 let pack: Effect.Success<ReturnType<typeof buildPacks>>;
@@ -1367,4 +1369,60 @@ it.effect.each(["from the start", "lowered while the joint read is in flight"] a
       { host: host.host, readWait: LONG, readTimeout: LONG },
     );
   },
+);
+
+// LJ20. Plants: read held as gone, and the read's work ends while its listener is down; look again each `answerRetry` while it is held.
+it.effect.prop(
+  "LJ20 property: while one listener is down with a read answered, another listener is told, the first is looked at no more as time goes by, and is told once when it is back, though its read is handed over again around the restart",
+  {
+    again: Arbitrary.schema(Schema.Literals(["while down", "once back", "both"])),
+    one: pick(KINDS),
+    two: pick(KINDS),
+  },
+  ({ again, one, two }) => {
+    let looks = 0;
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const first = yield* app.start("10min");
+          const second = yield* app.start("10min", "other");
+          let closed = true;
+          f.gate.before = Effect.suspend(() =>
+            closed ? Effect.asVoid(when(() => !closed)) : Effect.void,
+          );
+          const w1 = yield* app.send(first, "w1", watchOf({ ...f.local.subjects[one] }));
+          yield* when(() => f.reads.length === 1);
+          const input = app.asked[0]!;
+          // (the project that saw it go down runs it no more, so what it is told is read where the project saves it)
+          const mail = Effect.map(
+            read(app.ledger, InboxLedger.streamOf(first.target.name)),
+            (rows) => rows.length,
+          );
+          const saved = yield* mail;
+          yield* app.fall(first);
+          closed = false;
+          const w2 = yield* app.send(second, "w2", watchOf({ ...f.local.subjects[two] }));
+          yield* told(app, second, w2, 1);
+          if (again !== "once back") yield* app.hand(first.to.id, input);
+          yield* Effect.sleep("500 millis");
+          const before = looks;
+          yield* Effect.sleep("1 second");
+          expect(looks, "a longer hold costs no more looks").toBe(before);
+          const taken = () => app.offers.filter(({ watch, took }) => watch === w1 && took === true);
+          expect(taken(), "nothing while it is down").toEqual([]);
+          yield* app.rise(first);
+          if (again !== "while down") yield* app.hand(first.to.id, input);
+          yield* when(() => taken().length > 0);
+          yield* Effect.sleep("1 second");
+          const keys = new Set(
+            app.offers.filter(({ watch }) => watch === w1).map(({ key }) => key),
+          );
+          expect(keys.size, "one answer").toBe(1);
+          expect(yield* mail, "told once").toBe(saved + 1);
+        }),
+      { reading: Effect.sync(() => void (looks += 1)) },
+    );
+  },
+  depth,
 );
