@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { ChangeRequest, Check, Read } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { EntryId } from "@kalfa/ledger";
-import { Arbitrary, Effect, Exit, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Option, Result, Schema } from "effect";
 
 import {
   account,
