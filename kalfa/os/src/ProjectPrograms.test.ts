@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { EntryId, Ledger, type LedgerAdmission } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Result, Schema } from "effect";
 import * as esbuild from "esbuild";
@@ -13,7 +13,7 @@ import * as esbuild from "esbuild";
 import * as config from "./fixtures/config.fab.ts";
 import * as worker from "./fixtures/sample/worker.fab.ts";
 import type { PayingHost, ProjectHost } from "./node.ts";
-import { native, script, version } from "./Pack.test-support.ts";
+import { limits as limitsOf, native, script, source, version } from "./Pack.test-support.ts";
 import type { PackRefused } from "./Pack.ts";
 import type { TurnHosts } from "./PaidTurns.ts";
 import {
@@ -24,7 +24,10 @@ import {
   type ProjectPrograms,
   ProjectRefused,
 } from "./Project.ts";
-import { lines } from "./ProjectLines.ts";
+import { lines, unloaded } from "./ProjectLines.ts";
+import { installedTree } from "./ProjectScripts.ts";
+import type { Unloaded } from "./StartFile.ts";
+import { Tree } from "./Tree.ts";
 
 const root = path.dirname(import.meta.dirname);
 /** Bundles an entry the way a Worker is bundled, and answers what it still imports and which files it carries. */
@@ -99,7 +102,7 @@ it("T0 type: a host in the list has the project's paid turns and cannot name a b
   expect([paying, plain]).toHaveLength(2);
 });
 
-const limits = { restart: ProcessLedger.restartAfter([0]) };
+const limits = limitsOf([0]);
 const sha = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 })));
 // C2. Plant: hand over a fixed version.
 it.effect.prop(
@@ -151,7 +154,6 @@ it.effect.each<{
   file?: Pack["files"][number];
   own?: Effect.Effect<unknown, PackRefused>;
 }>([
-  { why: "a pack with text that is no program", file: script("broken", "))") },
   { why: "a pack with a module without a program", file: native("broken", {}) },
   {
     why: "a pack with a module that does not start",
@@ -353,3 +355,239 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+/** The operation that a drawn step needs. The small config offers it, and so does the pack's own `offer`. */
+const asked = "reviewMaxAge";
+class Age extends Program.Service<Age, Program.Provider<typeof ageOf>>()("test/project/Age") {}
+const ageOf = { ...config.reviewMaxAge, role: "age", path: [] };
+const asker = Program.make("asker", {
+  args: {},
+  inputs: {},
+  events: {},
+  outputs: {},
+  startup: { actions: [] },
+  needs: [{ service: Age, contract: ageOf }],
+});
+const natives = [
+  native("task", source("task", "task", []), version(1)),
+  native(
+    "asker",
+    { declaration: asker, implementation: Program.implement(asker, { inputs: {} }) },
+    version(2),
+  ),
+];
+const offer = native("offer", source("offer", "offer", [], [config.reviewMaxAge]), version(3));
+const ownConfig = {
+  file: { version: version(4), load: Effect.succeed({ ...config, version: version(4) }) },
+  answers: () => Effect.succeed([]),
+};
+const Drawn = Schema.Struct({
+  kind: Schema.Literals(["clean", "clean", "clean", "role", "typo", "asks", "syntax", "bytes"]),
+  /** Which of the scripts before it are its steps, in this order. */
+  calls: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))).check(
+    Schema.isMaxLength(2),
+  ),
+});
+const at = (name: string) => "/packs/sample/" + name;
+
+/** A script whose bytes are no UTF-8 text: a letter of Latin-1. */
+const latin = (name: string) => ({ path: name + ".fab", bytes: Uint8Array.of(0x2f, 0x2f, 0xe9) });
+
+// S1. Plants: load a script that names a role; load one whose step a running process could serve; keep no reason; stop at the first script
+// that does not load; refuse the pack for a script that cannot be read; take such a script for a whole one.
+it.effect.prop(
+  "S1 property: a pack with a bad script still loads the others, and every program that did not load is named once with its reason",
+  {
+    drawn: Arbitrary.schema(Schema.NonEmptyArray(Drawn).check(Schema.isMaxLength(6))),
+    offered: Arbitrary.schema(Schema.Literals(["nobody", "a program", "the config"])),
+    /** The pack may list a script before the ones it calls. */
+    turned: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ drawn, offered, turned }) =>
+    Effect.gen(function* () {
+      const bad = new Map<string, Unloaded>();
+      const files = drawn.map(({ kind, calls }, n) => {
+        const name = "s" + n;
+        const called = [...new Set(calls.filter((call) => call < n))].map((call) => "s" + call);
+        const step = kind === "asks" ? "asker" : "task";
+        const text = [
+          `from . use ${[...called, step].join(", ")}`,
+          ...(kind === "role" ? ["use @helper"] : []),
+          ...called.map((call) => `${call} as ${call}step`),
+          step + " as own",
+          ...(kind === "typo" ? ["", "@own: nowhere -> @own.accept"] : []),
+          ...(kind === "syntax" ? ["", "))"] : []),
+        ];
+        const lost = called.find((call) => bad.has(at(call)));
+        // What cannot be read says nothing of its calls.
+        if (kind === "bytes") {
+          bad.set(at(name), { _tag: "text" });
+          return latin(name);
+        }
+        if (kind === "syntax")
+          bad.set(at(name), { _tag: "fault", line: text.length, problem: expect.any(String) });
+        else if (kind === "role") bad.set(at(name), { _tag: "role", role: "helper" });
+        else if (lost) bad.set(at(name), { _tag: "calls", program: at(lost) });
+        else if (kind === "typo")
+          bad.set(at(name), { _tag: "fault", line: text.length, problem: expect.any(String) });
+        else if (kind === "asks" && offered !== "nobody")
+          bad.set(at(name), { _tag: "borrows", operation: asked });
+        return script(name, text.join("\n"));
+      });
+      const { installation, changes } = yield* prepare(
+        {
+          packs: [
+            {
+              name: "sample",
+              files: [
+                ...(turned ? files.toReversed() : files),
+                ...natives,
+                ...(offered === "a program" ? [offer] : []),
+              ],
+              documents: [],
+            },
+          ],
+          hosts: [],
+          ...(offered === "the config" ? { config: ownConfig } : {}),
+        },
+        limits,
+      );
+      const { entries, unloaded } = installation;
+      expect(Object.fromEntries(unloaded)).toEqual(Object.fromEntries(bad));
+      const programs = [
+        ...drawn.map((_, n) => at("s" + n)),
+        at("task"),
+        at("asker"),
+        ...(offered === "a program" ? [at("offer")] : []),
+        ...(offered === "the config" ? ["/etc/config"] : []),
+      ];
+      expect([...entries.keys()].toSorted()).toEqual(
+        programs.filter((path) => !bad.has(path)).toSorted(),
+      );
+      // The rooms list all of them, so a later kalfa finds what it can load.
+      expect(changes.filter(({ entry }) => entry.kind === "program")).toHaveLength(programs.length);
+    }),
+  depth,
+);
+
+// Fixed: the two ways a script cannot be read. Plants: refuse the pack for one; let `inspect` answer with what was read of it.
+it.effect.each([
+  {
+    why: "a syntax fault",
+    file: script("broken", "from . use task\n))"),
+    said: /^Line 2: .+ Correct the script, then build this kalfa again\.$/u,
+  },
+  {
+    why: "bytes that are no text",
+    file: latin("broken"),
+    said: /^It is not UTF-8 text\. Correct the script, then build this kalfa again\.$/u,
+  },
+])(
+  "S1 scenario: a script with $why is left out with its reason, the project opens, and nobody is handed what was read of it",
+  ({ file, said }) =>
+    Effect.gen(function* () {
+      const { installation } = yield* prepare(
+        {
+          packs: [
+            {
+              name: "sample",
+              files: [
+                file,
+                script("caller", "from . use broken\nbroken as step"),
+                script("fine", "from . use task\ntask as step"),
+                ...natives,
+              ],
+              documents: [],
+            },
+          ],
+          hosts: [],
+        },
+        limits,
+      );
+      const { entries, packs, tree, unloaded: left } = installation;
+      expect([...left.keys()].toSorted()).toEqual([at("broken"), at("caller")]);
+      expect(unloaded(left.get(at("broken"))!)).toMatch(said);
+      expect(left.get(at("caller"))).toEqual({ _tag: "calls", program: at("broken") });
+      expect(entries.has(at("fine"))).toBe(true);
+      const sample = packs.get("sample")!;
+      const asked = (name: string) =>
+        Effect.result(sample.inspect("/packs/sample", name)).pipe(
+          Effect.provideService(Tree, installedTree(tree, limits.scripts)),
+        );
+      expect(yield* asked("fine")).toMatchObject({ success: { _tag: "script" } });
+      expect(yield* asked("broken")).toMatchObject({
+        failure: { _tag: "PackRefused", reason: "invalid" },
+      });
+    }),
+);
+
+// Fixed: each names one way a script can name what is not there.
+it.effect.each([
+  {
+    why: "itself",
+    files: { one: "from . use one\none as step" },
+    said: { one: { _tag: "circle", program: at("one") } },
+  },
+  {
+    why: "one that calls it",
+    files: { one: "from . use two\ntwo as step", two: "from . use one\none as step" },
+    said: {
+      one: { _tag: "calls", program: at("two") },
+      two: { _tag: "circle", program: at("one") },
+    },
+  },
+  {
+    why: "a name that is not there",
+    files: { one: "from .. use task\ntask as step" },
+    said: { one: { _tag: "missing", program: "/packs/task" } },
+  },
+  {
+    why: "a program of another pack",
+    files: { one: "from ../other use task\ntask as step" },
+    said: { one: { _tag: "missing", program: "/packs/other/task" } },
+  },
+])("S1 scenario: a script that calls $why is named, and the project opens", ({ files, said }) =>
+  Effect.gen(function* () {
+    const scripts = Object.entries(files).map(([name, text]) => script(name, text));
+    const { installation } = yield* prepare(
+      {
+        packs: [
+          { name: "sample", files: [...scripts, ...natives], documents: [] },
+          { name: "other", files: natives, documents: [] },
+        ],
+        hosts: [],
+      },
+      limits,
+    );
+    expect(Object.fromEntries(installation.unloaded)).toEqual(
+      Object.fromEntries(Object.entries(said).map(([name, why]) => [at(name), why])),
+    );
+    expect(installation.entries.has(at("task"))).toBe(true);
+  }),
+);
+
+// Fixed: these are the words a person reads, one for each reason. Each ends with what would load the program.
+it("S1 format: each reason says what is wrong and what would load the program", () => {
+  const later = "This kalfa cannot start such a script. It needs a later kalfa.";
+  const mend = "Correct the script, then build this kalfa again.";
+  const said: readonly (readonly [Unloaded, string])[] = [
+    [{ _tag: "role", role: "helper" }, `It names a role with "use @helper". ${later}`],
+    [
+      { _tag: "borrows", operation: "watch" },
+      `Its step needs "watch" from another process. ${later}`,
+    ],
+    [{ _tag: "fault", line: 8, problem: "No such word." }, `Line 8: No such word. ${mend}`],
+    [
+      { _tag: "calls", program: at("x") },
+      `It uses ${at("x")}, which did not load. It loads once ${at("x")} does.`,
+    ],
+    [{ _tag: "circle", program: at("x") }, `It uses ${at("x")}, which uses it too. ${mend}`],
+    [
+      { _tag: "missing", program: at("x") },
+      `It uses ${at("x")}, which its pack does not have. ${mend}`,
+    ],
+    [{ _tag: "text" }, `It is not UTF-8 text. ${mend}`],
+    [{ _tag: "code" }, "Its code could not be loaded. Install this kalfa again."],
+  ];
+  for (const [why, words] of said) expect(unloaded(why)).toBe(words);
+});

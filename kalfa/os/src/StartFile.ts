@@ -6,27 +6,44 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { type Inspection, installed, mount, type PackRefused } from "./Pack.ts";
+import { type Inspection, installed, mount, type Unread } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Direct = Parameters<typeof native>[2] & { readonly room: string };
-type Script = Omit<Direct, "load"> & { readonly reading: Reading };
-type Plan = Effect.Success<ReturnType<ReturnType<typeof prepareWithInterpreter>>>;
+export type Script = Omit<Direct, "load"> & { readonly reading: Reading };
+export type Plan = Effect.Success<ReturnType<ReturnType<typeof prepareWithInterpreter>>>;
 export type Entry = Selected & {
   readonly plan?: Plan;
   readonly program: Program.Any;
   readonly version: ProgramVersion;
   readonly source: { room: string; registration: string };
 };
+/** Why a program did not load. `ProjectLines.ts` has the words. */
+export type Unloaded =
+  | { readonly _tag: "role"; readonly role: string }
+  | { readonly _tag: "borrows"; readonly operation: string }
+  | Unread
+  | { readonly _tag: "calls" | "circle" | "missing"; readonly program: string }
+  | { readonly _tag: "code" };
+/** Loads one script. By then every other program of the installation that can load is in `entries`. */
+export type LoadScript = (
+  script: Script,
+  installed: {
+    readonly entries: ReadonlyMap<string, Entry>;
+    readonly scripts: ReadonlyMap<string, Script>;
+    readonly tree: Directory;
+    readonly unloaded: ReadonlyMap<string, Unloaded>;
+  },
+) => Effect.Effect<Plan, Unloaded>;
 const prepared = new WeakSet<Entry>();
 export const isNative = (entry: Entry) => prepared.has(entry);
 export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options: {
   readonly changes: ReadonlyArray<typeof TreeChange.cases.added.Type>;
   readonly direct: readonly Direct[];
   readonly packs: readonly ReturnType<typeof mount>[];
-  readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused>;
+  readonly script?: LoadScript;
   readonly restart: ProcessLedger.Restart;
 }) {
   const { restart } = options;
@@ -36,6 +53,8 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   const entries = new Map<string, Entry>();
   const versions = new Map<Program.Any, string>();
   const natives = new Map<string, Program.Any>();
+  const files = new Map<string, Script>();
+  const unloaded = new Map<string, Unloaded>();
   const scripts = new Map<string, { plan: Plan; room: string; version: ProgramVersion }>();
   const packs = options.packs.map(installed);
   const changes = [...options.changes, ...options.packs.flatMap((p) => p.changes)];
@@ -59,19 +78,9 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
       if (checked) {
         if (direct.length || checked.version !== version || checked.path !== path) return;
         if (checked.load) return yield* checked.load;
-        if (!options.script) return;
-        const file = { path, version, room, reading: checked.detail.reading };
-        const plan = yield* options.script(file);
-        if (
-          plan.registration !== path ||
-          plan.version !== version ||
-          plan.source !== file.reading.source ||
-          plan.declaration.name !== entry.name ||
-          plan.versions.get(plan.program) !== version ||
-          !(yield* ProcessLedger.prepared(plan.program, path, plan.declaration, undefined))
-        )
-          return;
-        scripts.set(path, { plan, room, version });
+        const { detail } = checked;
+        if (detail._tag === "unreadable") unloaded.set(path, detail.why);
+        else files.set(path, { path, version, room, reading: detail.reading });
         return;
       } else if (
         !path.startsWith("/packs/") &&
@@ -83,7 +92,10 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
       }
     });
     const loaded = Option.getOrUndefined(yield* Effect.option(load));
-    if (!loaded || loaded.name !== path || loaded.version !== version) continue;
+    if (!loaded || loaded.name !== path || loaded.version !== version) {
+      if (!files.has(path) && !unloaded.has(path)) unloaded.set(path, { _tag: "code" });
+      continue;
+    }
     natives.set(path, loaded.program);
     const program = loaded.supervise({ restart });
     versions.set(program, version);
@@ -96,6 +108,26 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     prepared.add(executable);
     entries.set(path, executable);
   }
+  if (options.script)
+    for (const [path, file] of files) {
+      const beside = { entries, scripts: files, tree, unloaded };
+      const loaded = yield* Effect.result(options.script(file, beside));
+      if (Result.isFailure(loaded)) {
+        unloaded.set(path, loaded.failure);
+        continue;
+      }
+      const { success: plan } = loaded;
+      const { version, room, reading } = file;
+      if (
+        plan.registration === path &&
+        plan.version === version &&
+        plan.source === reading.source &&
+        plan.declaration.name === path.slice(path.lastIndexOf("/") + 1) &&
+        plan.versions.get(plan.program) === version &&
+        (yield* ProcessLedger.prepared(plan.program, path, plan.declaration, undefined))
+      )
+        scripts.set(path, { plan, room, version });
+    }
   // Each prepared root has a private runner for every imported script. Link from
   // the leaves up so the registry, startup and nested launches all use one runner.
   const link = (path: string): Plan | undefined => {
@@ -138,6 +170,9 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     return linked;
   };
   for (const path of scripts.keys()) link(path);
+  if (options.script)
+    for (const path of files.keys())
+      if (!entries.has(path) && !unloaded.has(path)) unloaded.set(path, { _tag: "code" });
   // A room selects from these packs, so it runs the very program the registry holds.
   const registered = options.packs.map((pack, index) =>
     mount(
@@ -162,6 +197,8 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   );
   return {
     entries,
+    /** Each program that did not load, with why. A host that loads no scripts has none of them here. */
+    unloaded,
     versions,
     programs: Array.from(versions.keys()),
     tree,
@@ -175,7 +212,10 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     ),
   };
 });
-export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
+export type Installation = Effect.Success<ReturnType<typeof prepareStartup>> & {
+  /** Its start lines refuse a script. Goes with https://github.com/kamp-us/tea-fabrika/pull/4518, which begins such a script. */
+  readonly onlyAtPrompt?: true;
+};
 /**
  * The declaration of the very script that the project's start file runs, by its room and name. Its version needs no look: the installation's
  * own pack inspected it.

@@ -27,6 +27,7 @@ import { limit } from "./Authority.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
+import { interpreter } from "./InstalledBindings.ts";
 import {
   credential,
   file,
@@ -149,7 +150,14 @@ const prepared = Effect.fnUntraced(function* (
   if (!programs?.packs.length) return yield* new ProjectRefused({ reason: lines.noPrograms });
   const loaded = yield* prepareProject(programs, {
     restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+    scripts: {
+      interpreter: yield* interpreter,
+      project: computer.project,
+      computer: computer.place,
+    },
   });
+  for (const [program, why] of loaded.installation.unloaded)
+    yield* say("unloaded", { program, reason: words.unloaded(why) });
   const place = { ...saved, project: computer.project, computer: computer.place };
   // Before the rooms: a fault in these settings changes nothing.
   const answers = yield* loaded.answers(place);
