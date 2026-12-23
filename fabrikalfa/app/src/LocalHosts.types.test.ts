@@ -35,6 +35,7 @@ it("T1 type: a runner gets the ports of the four programs and no host, and needs
     | ci.Check
     | changerequest.Publish
     | changerequest.Outcome
+    | changerequest.Outside
     | deliver.Follow
     | reader.Follow
   >();

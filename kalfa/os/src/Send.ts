@@ -47,7 +47,7 @@ import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { scriptStart } from "./Script.ts";
 import { aliasOf, type Mark, markOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
-import { ScriptHost, wake } from "./ScriptRunner.ts";
+import { namedWake, ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import type { Rooming } from "./RoomTurn.ts";
@@ -116,7 +116,7 @@ export const isWakeUp = ({
   message,
 }: Pick<Evidence, "saved"> & { readonly message?: Schema.Json | undefined }) =>
   saved.send.issuer === saved.to.id &&
-  (message === undefined || Equal.equals(message, wake) || Equal.equals(message, ask));
+  (message === undefined || [wake, namedWake, ask].some((own) => Equal.equals(message, own)));
 export const permitted = (
   tx: Transaction,
   { saved, message }: Evidence,
@@ -449,6 +449,25 @@ export function placeMail(
   );
   return Decision.cases.accepted.make({ stream: inbox, entry, position, revision });
 }
+
+/** One saved request of a program: its name, its version, the id of the request and the message as it was saved. */
+type Saying = readonly [
+  program: string,
+  version: string,
+  id: Program.DeliveryId,
+  input: Schema.Json,
+];
+/** The last number that is there, or 0. They count from 1 with no gap, so a long row is found in few looks. */
+const lastOf = (isThere: (count: number) => boolean) => {
+  let [low, high] = [0, 1];
+  while (isThere(high)) [low, high] = [high, high * 2];
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (isThere(middle)) low = middle;
+    else high = middle;
+  }
+  return low;
+};
 
 /** The accepted send behind a message of this job. A timer, and mail no command sent, has none. */
 function addressed(
@@ -983,21 +1002,16 @@ export function commands(
       id = Program.DeliveryId.make(child(EntryName.make("again"), EntryId.make(id)));
     }
   };
-  /** Put one message of its own host in a waiting job's inbox, in the name of these people. */
-  const tell = Effect.fnUntraced(function* (
+  /** Puts one message of its own host in a job's inbox, in the name of these people. */
+  const put = Effect.fnUntraced(function* (
     job: typeof To.Type,
-    first: Program.DeliveryId,
+    id: Program.DeliveryId,
     message: Schema.Json,
-    chain: Chain | undefined,
+    chain: Chain,
   ) {
-    if (!chain) return yield* Effect.die(failure("unauthenticated"));
-    const { id, sent, paused } = yield* ledger
-      .transaction((tx) => ({
-        ...standing(tx, job, first),
-        paused: held(tx, job, { project, computer: home }),
-      }))
-      .pipe(Effect.orDie);
-    if (sent) return "told";
+    const paused = yield* ledger
+      .transaction((tx) => held(tx, job, { project, computer: home }))
+      .pipe(Effect.mapError(unavailable));
     if (paused === false) return "gone";
     // A paused job hears its news after the resume, so nothing is saved for it before.
     if (paused !== undefined) return "later";
@@ -1014,10 +1028,23 @@ export function commands(
       false,
       "step",
       job.name,
-    ).pipe(Effect.orDie);
+    );
     if (reply._tag === "accepted") return "told";
     // Lost access can come back. Nothing else that refuses such a message can.
     return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
+  });
+  /** Tells a waiting job its news once, whatever became of a try that was refused. */
+  const tell = Effect.fnUntraced(function* (
+    job: typeof To.Type,
+    first: Program.DeliveryId,
+    message: Schema.Json,
+    chain: Chain | undefined,
+  ) {
+    if (!chain) return yield* Effect.die(failure("unauthenticated"));
+    const { id, sent } = yield* ledger
+      .transaction((tx) => standing(tx, job, first))
+      .pipe(Effect.orDie);
+    return sent ? "told" : yield* Effect.orDie(put(job, id, message, chain));
   });
   const scripts = ScriptHost.of({
     unwatch: watches.end,
@@ -1256,18 +1283,22 @@ export function commands(
       return yield* failure("denied");
     return result;
   });
+  /** A saved request and the people behind it, once they may still use its room. */
+  const usable = Effect.fnUntraced(function* (...request: Saying) {
+    const saved = yield* requestOf(ledger, computer, ...request);
+    yield* ledger
+      .transaction((tx) => mayUse(tx, computer, saved.to.room, saved.senders))
+      .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+    return saved;
+  });
   /**
    * The saved request, for a sender who may still use the room. It fails `denied` when that sender may not, and also when the
    * process is only held, so no failure here says that the request is over. `askers` tells those apart.
    */
   const bind = Effect.fnUntraced(
-    function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
-      const saved = yield* requestOf(ledger, computer, program, version, id, input);
-      const { recipient, to, senders: chain } = saved;
+    function* (...request: Saying) {
+      const { recipient, to, senders: chain } = yield* usable(...request);
       const door = SendDoor.bound(project, home, chain);
-      yield* ledger
-        .transaction((tx) => mayUse(tx, computer, to.room, chain))
-        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       return {
         recipient,
         senders: chain,
@@ -1286,6 +1317,41 @@ export function commands(
           ).pipe(Effect.map((outcome) => outcome._tag === "accepted")),
       };
     },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+  /**
+   * Tells the process that got this request that its host has news, in the name of the people behind the request. The message holds nothing, so
+   * whoever is woken asks its host. One is under way at a time for each request. One that is over leaves its place to the next, however it
+   * ended, so a host that asks again for as long as it has news is heard in the end. It fails as `bind` does.
+   */
+  const wakeFor = Effect.fnUntraced(
+    function* (...request: Saying) {
+      const { recipient, to, senders: chain } = yield* usable(...request);
+      const idOf = (count: number) =>
+        Program.DeliveryId.make(child(EntryName.make("wake-" + count), EntryId.make(request[2])));
+      const { last, fate } = yield* ledger.transaction((tx) => {
+        const key = (count: number) => keyOf({ issuer: recipient, local: idOf(count) });
+        const last = lastOf((count) => Option.isSome(tx.get(stream, key(count))));
+        const row = Option.getOrUndefined(tx.get(stream, key(last)));
+        const decision = row && evidence(tx, row).saved.decision;
+        // One that was refused, before it was saved or by the process, is over.
+        if (decision?._tag !== "accepted" || Option.isSome(tx.get(refusals, key(last))))
+          return { last };
+        const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        return {
+          last,
+          fate: ProcessLedger.deliveryResult(tx, to.name, recipient, mail, namedWake),
+        };
+      });
+      if (fate) {
+        const found = Option.getOrUndefined(yield* fate);
+        if (found?.answered === undefined && found?.refused === undefined) return;
+      }
+      // It ended just now, or it is a program that takes no such message.
+      if ((yield* put(to, idOf(last + 1), namedWake, chain)) === "gone")
+        return yield* failure("denied");
+    },
+    Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
   const prepare = (options: Fabsh, path: string, pin: Read) => shell(options).host(path, pin);
@@ -1357,6 +1423,7 @@ export function commands(
     observer,
     scripts: { ...scripts, offer, attend },
     bind,
+    wake: wakeFor,
     prepare,
     notices,
     fabsh: client,
