@@ -5,7 +5,7 @@ import { RoomId } from "@kalfa/kernel";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Layer, Schema } from "effect";
+import { type Array, Context, Effect, Layer, Schedule, Schema } from "effect";
 
 import { agentRooms } from "./AgentRoom.ts";
 import { connect, type Link } from "./Connection.ts";
@@ -13,6 +13,7 @@ import { controls } from "./Control.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
+import { appendChecked } from "./JobAdmission.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { delivery, started } from "./node.test-support.ts";
@@ -88,21 +89,25 @@ export const implementation = Program.implement(bot, {
 const scripts = {
   /** Takes a process for a role. */
   given: "from . use taker\nuse @own\ninputs go p.go\ntaker with { changes: @own } as p",
+  /** Leaves a role to its caller, or to the project's process of that name, which none can have. */
+  loose: "from . use taker\nuse @Own\ninputs go p.go\ntaker with { changes: @Own } as p",
   /** Hands an argument on to its step. */
   relay:
     "from . use bot\nargs --planner bot.by\ninputs note p.note\noutputs over {}\nbot --by $planner as p\n@p: told -> over!",
 };
-const imports = "from /packs/sample use bot, given, relay";
+const imports = "from /packs/sample use bot, given, relay, loose";
 
 /**
  * How a person's agent can stand. `live`, `down` and `replaced` can be reached: one that is down keeps its name and may come back. One that
- * only joined, that `ended`, or that was started before agents were registered is here and cannot be reached.
+ * only joined, that `ended`, that is `stopping` while it still has its name, or that was started before agents were
+ * registered is here and cannot be reached.
  */
 export const states = [
   "none",
   "live",
   "down",
   "joined",
+  "stopping",
   "unregistered",
   "ended",
   "left",
@@ -257,6 +262,27 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
       });
       return to;
     }
+    if (state === "stopping") {
+      // The row that a person's stop writes first. Its host has not ended the process yet.
+      const entry = {
+        type: "stopping",
+        body: { _tag: "stopping", process: to.name, id: to.id, operation: "stop" },
+      };
+      const key = EntryId.make("stopping:" + to.id);
+      const identity = { _tag: "stamped", senders: [f.host] };
+      yield* runner.transaction((tx) =>
+        appendChecked(
+          runner,
+          tx,
+          ProcessLedger.streamOf(to.name),
+          key,
+          entry,
+          identity,
+          () => true,
+        ),
+      );
+      return;
+    }
     yield* end(to);
     if (state === "ended") return;
     yield* leave(person, first.id);
@@ -292,7 +318,16 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
   /** A started step of the room. */
   const step = Effect.fnUntraced(function* (name: string) {
     expect(yield* host.line("bot as " + name)).toMatchObject({ _tag: "accepted" });
-    yield* settled;
+    // Only this one: a script that was given a process that is down waits for it, so not everything settles.
+    const own = "/" + Buffer.from(name).toString("hex");
+    yield* Effect.repeat(facts(f.ledger), {
+      until: (rows) =>
+        rows.some(
+          ({ type, stream }) =>
+            type === "started" && stream.startsWith("processes/steps/") && stream.endsWith(own),
+        ),
+      schedule: Schedule.spaced("5 millis"),
+    });
     const found = yield* rooms.local(f.room, name);
     return found!.to;
   });
@@ -338,6 +373,11 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>
     people,
     connected,
     offer,
+    /** Another name for a process of the installer. */
+    alias: (name: string, to: To) =>
+      Effect.sync(() => tops.set(name, { ...tops.get(to.name.slice("top/".length))!, to })),
+    /** A job of the shared room that the project started under this name, as a start file does. */
+    job: (name: string) => Effect.map(place(name, f.room), ({ to }) => to),
     agent,
     join,
     live: (agent: typeof Sender.cases.agent.Type) => Effect.map(live(agent), ({ to }) => to),

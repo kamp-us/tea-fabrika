@@ -15,6 +15,7 @@ import {
 } from "./Names.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { failed } from "./ProjectFile.ts";
+import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const fixed = { id: 5, word: 7, order: false };
@@ -30,6 +31,7 @@ const reach = (step: To | undefined, state: State, agent: To | undefined, top: T
       return agent!.id;
     // It is here and cannot be reached, so nobody else may answer to its name.
     case "joined":
+    case "stopping":
     case "unregistered":
     case "ended":
       return "nobody";
@@ -39,7 +41,7 @@ const reach = (step: To | undefined, state: State, agent: To | undefined, top: T
   }
 };
 
-// Plants: drop the asker; swap the step and the agent; go on after an agent that cannot be reached; keep the old order in Posts.ts.
+// Plants: drop the asker; swap the step and the agent; go on after an agent that cannot be reached; reach one whose stop has begun; keep the old order in Posts.ts.
 it.live.prop(
   "C1.1 one order for every way to name: a step of the room, then the asker's own agent, then the installer's name",
   draws,
@@ -55,7 +57,7 @@ it.live.prop(
         { of: "noor", person: noor, prompt: yield* f.connected([helper, f.guest]), agent: true },
       ] as const;
       let way = draw.id + draw.word;
-      const half = states.length / 2;
+      const half = Math.floor(states.length / 2);
       for (const index of states.slice(half).keys()) {
         const name = "n" + index;
         // Between them the two people's agents stand in every way.
@@ -261,9 +263,9 @@ it.live(
     }).pipe(Effect.scoped),
 );
 
-const controls = ["pause", "resume", "stop"].map((word) => ({
+const controls = ["pause", "resume", "stop", "kill"].map((word) => ({
   kind: word,
-  line: (name: string) => `${word} @${name}${word === "stop" ? " --yes" : ""}`,
+  line: (name: string) => `${word} @${name}${/stop|kill/u.test(word) ? " --yes" : ""}`,
 }));
 const all = [...kinds.map((kind) => ({ kind, line: ways[kind]!.line })), ...controls];
 
@@ -294,6 +296,190 @@ it.live.prop(
               missing,
             );
         }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** What a person can type after `@` in fabsh, and no process can have as its name. */
+const typed = Schema.String.check(
+  Schema.isPattern(/^(?:[A-Z_][A-Za-z0-9_-]{0,6}|[a-z0-9][a-z0-9-]{0,3}[A-Z][A-Za-z0-9_-]{0,3})$/u),
+);
+const holders = ["nobody", "an agent of the asker", "a step"] as const;
+
+// Plants: make a process name of the typed word in the refusal, in the look-up of an agent, of a job, and of a job to stop.
+for (const holder of holders)
+  it.live.prop(
+    `C1.7 a name that no process can have, and that ${holder} has, is answered like any other for every way to name, and the next line works, on the project and on a laptop`,
+    { ...draws, name: typed },
+    ({ name, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw);
+        const { noor } = f.people;
+        yield* f.step("base");
+        // An agent whose name no process can have never runs, and the installer's process does not answer in its place.
+        if (holder === "an agent of the asker") {
+          yield* f.join(noor, name);
+          yield* f.alias(name, yield* f.offer("spare"));
+        }
+        const step = holder === "a step" ? yield* f.step(name) : undefined;
+        const older = yield* f.joined(noor, (exchange) => (op) => {
+          const { names: _, ...rest } = op as typeof op & { names?: true };
+          return exchange(rest as typeof op);
+        });
+        const project = yield* f.connected([f.guest]);
+        const places = { project, laptop: yield* f.joined(noor), older };
+        for (const [place, prompt] of Object.entries(places)) {
+          for (const { kind, line } of all) {
+            const told = [place, holder, line(name)].join(", ");
+            const way = ways[kind];
+            // A stop ends the step, so the last place alone would find it gone.
+            if (step && !way) continue;
+            const before = yield* f.settled.pipe(Effect.andThen(f.rows));
+            const reply = yield* prompt.line(line(name));
+            if (step) expect(yield* meant(f, reply, way!.at), told).toBe(step.id);
+            else {
+              const said = way ? way.no(name) : words.job;
+              const plain = place === "older" && naming.includes(kind) && !kind.startsWith("input");
+              expect(text(reply), told).toBe(
+                plain ? "The project could not accept this line." : said,
+              );
+              if (way) expect(yield* f.rows, told).toEqual(before);
+            }
+            expect(yield* prompt.line("@base note"), told).toMatchObject({ _tag: "accepted" });
+          }
+          expect(yield* prompt.line("bot"), place).toMatchObject({ _tag: "accepted" });
+        }
+        const [mention] = yield* project.post("@" + name + " hello");
+        expect(mention?.to?.id, holder).toBe(
+          holder === "an agent of the asker" ? undefined : step?.id,
+        );
+        if (step)
+          for (const { kind, line } of controls.slice(0, 3))
+            expect(text(yield* project.line(line(name))), kind).not.toBe(words.job);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// Fixed: the whole class of names is drawn above. This is the one path through a lost connection.
+it.live(
+  "C1.7 scenario: a launch typed offline with a name that no process can have is refused on the reconnect, and the next line works",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab(fixed);
+      let down = false;
+      const laptop = yield* f.joined(
+        f.people.noor,
+        (exchange) => (op) =>
+          Effect.suspend(() => (down ? Effect.fail(failed("temporary")()) : exchange(op))),
+      );
+      for (const [index, name] of ["Nobody", "_x"].entries()) {
+        down = true;
+        const id = delivery("offline" + index);
+        expect(text(yield* laptop.line("bot --by @" + name, id))).toBe("pending");
+        down = false;
+        yield* laptop.sync;
+        expect(text(yield* laptop.line("bot --by @" + name, id))).toBe(
+          `r${index + 1} not sent · ${words.named(name)}`,
+        );
+        expect(yield* laptop.line("bot")).toMatchObject({ _tag: "accepted" });
+      }
+    }).pipe(Effect.scoped),
+);
+
+// Fixed: one script. Plant: make a process name of the role.
+it.live(
+  "C1.7 scenario: a script whose role no process can fill is refused until a binding fills it",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab(fixed);
+      yield* f.step("base");
+      const older = yield* f.joined(f.people.noor, (exchange) => (op) => {
+        const { names: _, ...rest } = op as typeof op & { names?: true };
+        return exchange(rest as typeof op);
+      });
+      const places = {
+        project: yield* f.connected([f.guest]),
+        laptop: yield* f.joined(f.people.noor),
+        older,
+      };
+      for (const [place, { line }] of Object.entries(places)) {
+        const reply = yield* line("loose");
+        expect(text(reply), place).toBe(
+          place === "older" ? "The project could not accept this line." : words.named("Own"),
+        );
+        expect(yield* line("loose with { Own: @base }"), place).toMatchObject({ _tag: "accepted" });
+      }
+    }).pipe(Effect.scoped),
+);
+
+// Plants: ask for the agent before the job; ask for the job alone.
+it.live.prop(
+  "C1.8 pause, resume and stop mean a job of the room before the asker's own agent, and never the agent",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { ada, noor } = f.people;
+      const job = yield* f.job("scout");
+      yield* f.agent(noor, "scout", "live");
+      yield* f.agent(noor, "kite", "live");
+      yield* f.offer("kite");
+      const prompts = {
+        ada: yield* f.connected([f.host]),
+        noor: yield* f.connected([f.guest]),
+        "ada's laptop": yield* f.joined(ada),
+        "noor's laptop": yield* f.joined(noor),
+      };
+      for (const [who, { line }] of Object.entries(prompts)) {
+        for (const word of ["pause", "resume"]) {
+          const reply = yield* line(word + " @scout");
+          expect(reply, who + ", " + word).toMatchObject({ _tag: "accepted" });
+          const held = (yield* read(f.ledger, "os/pauses")).at(-1)!;
+          expect(JSON.stringify(held.body), who + ", " + word).toContain(job.id);
+          if (who.startsWith("noor"))
+            expect(text(yield* line(word + " @kite")), who + ", " + word).toBe(words.job);
+        }
+        const stop = yield* line("stop @scout");
+        expect(JSON.stringify(stop), who).toContain("Job " + job.id);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: check `use` for a start alone; check it for an edge too.
+it.live.prop(
+  "C1.9 an argument, a binding and an input need the use of the process they name, and the ends of a connection only its name",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const base = yield* f.step("base");
+      yield* f.add("public", "closed", "closed", "own");
+      const hidden = yield* f.offer("hidden", "closed");
+      yield* f.grant("closed", "reader");
+      const places = {
+        project: yield* f.connected([f.guest]),
+        laptop: yield* f.joined(f.people.noor),
+      };
+      const ends = ["from", "to", "refill"];
+      for (const may of [false, true]) {
+        if (may) yield* f.grant("closed", "user");
+        for (const [place, prompt] of Object.entries(places))
+          for (const kind of kinds) {
+            const { line, at } = ways[kind]!;
+            const told = [place, kind, may ? "may use" : "may read"].join(", ");
+            const before = yield* f.settled.pipe(Effect.andThen(f.jobs));
+            const mail = yield* read(f.ledger, "inbox/" + base.name);
+            const reply = yield* prompt.line(line("hidden"));
+            if (may || ends.includes(kind)) {
+              expect(yield* meant(f, reply, at), told).toBe(hidden.id);
+              continue;
+            }
+            expect(reply, told).toMatchObject({ _tag: "refused" });
+            expect(yield* f.settled, told).toEqual(before);
+            expect(yield* read(f.ledger, "inbox/" + base.name), told).toEqual(mail);
+          }
+      }
     }).pipe(Effect.scoped),
   depth,
 );
