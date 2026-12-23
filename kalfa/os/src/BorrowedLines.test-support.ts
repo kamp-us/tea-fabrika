@@ -803,6 +803,7 @@ export const world = Effect.fnUntraced(function* (
       stop = undefined;
       // What waits at a stop breaks off once the host is closing. Otherwise the host gives it five real seconds to end first.
       return f.reopen(
+        undefined,
         held &&
           Effect.andThen(
             Effect.repeat(Effect.yieldNow, { times: 200 }),

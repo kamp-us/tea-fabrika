@@ -2,6 +2,7 @@ import { inspectScript, isName } from "@kalfa/fabsh";
 import { type ProjectId, Sender } from "@kalfa/identity";
 import { STREAM as members } from "@kalfa/identity/ledger";
 import {
+  type Entry,
   EntryId,
   type Ledger,
   Position,
@@ -26,8 +27,10 @@ import {
   already,
   author,
   connected,
+  counted,
   type Edge,
   overlaps,
+  partsOf,
   type Reason,
   refusal,
   render,
@@ -75,7 +78,7 @@ const Decision = Schema.Struct({
   }),
 });
 type Decided = typeof Decision.Type;
-const Removed = Schema.Struct({ ...line, connection: Revision });
+export const Removed = Schema.Struct({ ...line, connection: Revision });
 const readDecision = Schema.decodeUnknownSync(Decision, strict);
 const readRemoved = Schema.decodeUnknownSync(Removed, strict);
 export const connectionsOf = (flow: Id) => "os/connections/" + flow;
@@ -94,10 +97,11 @@ export interface Room extends Known {
   };
 }
 
-/** Every line a flow answered, by its number, and the numbers that were removed. Rows are never changed. */
-function recordOf(tx: Transaction, flow: Id) {
-  const decided = new Map<RevisionType, Decided>();
-  const removed = new Set<RevisionType>();
+type Of<A> = A & { readonly row: Entry };
+/** Every line a flow answered, by its number, and the first removal of each number. Rows are never changed. */
+export function recordOf(tx: Transaction, flow: Id) {
+  const decided = new Map<RevisionType, Of<Decided>>();
+  const removed = new Map<RevisionType, Of<typeof Removed.Type>>();
   for (const row of Result.getOrThrow(rows(tx, connectionsOf(flow)))) {
     const value = row.type === "removed" ? readRemoved(row.body) : readDecision(row.body);
     if (
@@ -106,8 +110,8 @@ function recordOf(tx: Transaction, flow: Id) {
       !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: value.contributors })
     )
       throw new Error("invalid connection");
-    if ("connection" in value) removed.add(value.connection);
-    else decided.set(row.revision, value);
+    if (!("connection" in value)) decided.set(row.revision, { ...value, row });
+    else if (!removed.has(value.connection)) removed.set(value.connection, { ...value, row });
   }
   return { decided, removed };
 }
@@ -190,14 +194,8 @@ export function endOf(
 }
 export type End = NonNullable<ReturnType<typeof endOf>>;
 export const targetsOf = ({ to, cap }: Edge) => [to, ...(cap ? [cap.otherwise] : [])];
-/** The line with its count written the one way a count is written: a person may type `max 03`. A count that is none stays as it is. */
-const plain = (edge: Edge): Edge => {
-  const { cap } = edge;
-  const count = cap && /^\d+$/u.test(cap.count) ? Number(cap.count) : 0;
-  return cap && count > 0 && Number.isSafeInteger(count)
-    ? { ...edge, cap: { ...cap, count: String(count) } }
-    : edge;
-};
+const plain = (edge: Edge): Edge =>
+  edge.cap ? { ...edge, cap: { ...edge.cap, count: counted(edge.cap.count) } } : edge;
 /** The processes a line names. */
 export const endsOf = (edge: Edge) => [
   edge.from,
@@ -298,20 +296,8 @@ const twins = (a: Edge, b: Edge) => {
   return Equal.equals(work(a), work(b));
 };
 const alike = (a: Edge, b: Edge) => {
-  const sorted = (end: Edge["to"]) =>
-    "map" in end && end.map
-      ? { ...end, map: end.map.toSorted((x, y) => (x.field < y.field ? -1 : 1)) }
-      : end;
-  const text = ({ from, to, cap }: Edge) =>
-    render(
-      {
-        from,
-        to: sorted(to),
-        ...(cap ? { cap: { ...cap, otherwise: sorted(cap.otherwise) } } : {}),
-      },
-      ({ id }) => id,
-    );
-  return text(a) === text(b);
+  const parts = (edge: Edge) => partsOf<Pick<Edge["from"], "id">>(edge, ({ id }) => id, true);
+  return Equal.equals(parts(a), parts(b));
 };
 
 /** The live lines of one room as a check of others' lines reads them. A step that is gone carries no line on. */
@@ -504,7 +490,8 @@ export const foresee = Effect.fnUntraced(function* (room: Room, flow: To, line: 
     if (!fault) return;
     const declared = (id: string) => ends.get(Process.Id.make(id))?.found?.declaration;
     const text = refusal(fault, edge, declared, actor);
-    return { fault, text };
+    // At a prompt `ended` says that the path leads to another room now, and hides every other word.
+    return { fault: fault === "ended" ? "finished" : fault, text };
   }
 });
 

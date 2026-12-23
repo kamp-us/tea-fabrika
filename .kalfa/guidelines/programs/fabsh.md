@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the seven words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the eight words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Approved 2026-12-19.**
@@ -204,7 +204,7 @@ line                         it is                 goes to            example
 //                           a quiet comment       nobody             // try the footer first
 from                         names brought in      this prompt        from /bin use join
 use                          refused here          nobody             use @changes
-one of seven words           a fabsh word          see below          pause @t7
+one of eight words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -303,6 +303,19 @@ watch_request --request 42 as normal
 - At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
   keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
   with a `with` is refused for now.
+- A typed `@x` means the room's own step `x`. If the room has none, it means your own agent `x`, also while nobody can
+  reach it, and then the process the start file's line `x` started.
+  A step has its name as soon as its line is accepted, so until it starts, `@x` is refused as unknown. A choice that cannot
+  be used is refused. It never gives way to another process. A connection such as `@x: done -> @y.check` joins only the
+  room's own steps, so a process of the start file is refused there.
+- A script typed at the prompt gets each role no `with` fills from the start file's process of that name, by its id. A room
+  step or an agent with the same name neither fills the role nor hides it. The process has to be the program, version and room the
+  script was checked with, serve what the steps ask of the role, and be in a room the sender may use. Otherwise the line is
+  refused before anything starts and says why. If the process is not running, that is:
+  `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
+  as running. It keeps running when the job ends.
+- A role that only a step's operation names is filled the same way, unless the project itself answers that step or the
+  start file has no such line.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
@@ -770,17 +783,29 @@ a project ticket and need no provider argument. An outside issue is brought into
   The steps it owns end then, last started first, each asked first and then killed. A restart leaves them alone
   ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
-<a name="the-eight-words"></a>
+<a name="the-seven-words"></a>
 <a name="the-nine-words"></a>
 
-### The seven words
+### The eight words
 
-- The [seven words](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) fabsh reserves
-  are `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`.
+- The eight words fabsh reserves are the [first seven](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675),
+  `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`, and
+  [`disconnect`](https://github.com/kamp-us/tea-fabrika/issues/3852#issuecomment-7974619850).
   A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
+  `disconnect` is the one that changes the flow: it takes a connection out.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
   `summon` stays a word and `schedule` is a program in `/bin` ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- `disconnect @ci: passed -> @reviewer.check` removes that connection. Anybody who may start a job in the room may type it,
+  whoever connected it: that is `use` on the room, and in `/etc` and `/packs` no visitor has it. From the moment the project saved the line, the room chooses nothing more for the connection. What was
+  chosen before keeps its fate ([3852](https://github.com/kamp-us/tea-fabrika/issues/3852)).
+- The line is found by its words, so it can still be removed when a step is gone. The newest one goes first. If its map or
+  limit differs, fabsh says what differs and shows the line to copy. Typing the connection again starts a new one.
+- While the room is down the line is refused, and the person types it again. A line that waits always knows its connection.
+- `disconnect` alone lists what is connected, oldest first, each as the line that removes it. It works at a prompt and
+  through `exec`, never in a `.fab` file.
+- The room says who connected and who disconnected each line. When somebody behind a connection loses `use`, it ends
+  for good, and the room says so once.
 - The kernel handles the [process controls](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862193635)
   `pause`, `resume`, `stop` and `kill` with the same permission checks at the prompt and through `exec`. They reach
   named work only. Neither a private step inside a script nor the room's shared flow is a target.

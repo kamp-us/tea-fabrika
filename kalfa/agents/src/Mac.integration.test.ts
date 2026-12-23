@@ -7,7 +7,7 @@
 // `KALFA_KEEP=<that folder>` it goes on with them, as after a restart of the computer, and removes them once it passed. If
 // it fails, it leaves them all and says where they are.
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -271,6 +271,12 @@ law(
         const { dir, start } = yield* desk;
         const outside = word();
         yield* Effect.promise(() => writeFile(join(dir, "private"), outside));
+        // The project's own folder on this computer.
+        const folder = join(dir, "project");
+        yield* Effect.promise(async () => {
+          await mkdir(folder);
+          await writeFile(join(folder, "file"), outside);
+        });
         const { port } = yield* service(outside);
         const roles = ["planner", "builder", "reviewer"].map((role) => ({
           session: { role, job: "one job" },
@@ -339,6 +345,13 @@ law(
                   "",
                   home.folder,
                 );
+              // The agent itself writes to this computer, by the full paths. Each role can do this in its own container alone.
+              expect(
+                yield* now.prompt(
+                  one.session,
+                  `run mkdir -p '${folder}'; for path in '${dir}/private' '${folder}/file' '${folder}/new'; do echo intruder >"$path"; done; rm -f '${folder}/file'`,
+                ),
+              ).toBe("ended");
               const hear = (address: string, at: number) =>
                 bash(one.home, HEAR, "", address, String(at));
               // Each listens, and hears itself. Nobody else does.
@@ -350,6 +363,11 @@ law(
         );
         for (const { home, file } of guests)
           expect(yield* bash(home, "cat file; ls -A")).toBe(`${file}\nfile\n`);
+        const texts = [join(dir, "private"), join(folder, "file")].map((path) =>
+          readFile(path, "utf8"),
+        );
+        expect(yield* Effect.promise(() => Promise.all(texts))).toEqual([outside, outside]);
+        expect(yield* Effect.promise(() => readdir(folder))).toEqual(["file"]);
         // This computer does hear its own service.
         const { stdout } = yield* Effect.promise(() =>
           exec("bash", ["-c", HEAR, "law", addresses[0]!, String(port)]),
@@ -531,6 +549,53 @@ law(
         ].join("\n");
         expect(shown).toContain(now.homeName(session).digest);
         for (const text of spelled(secret)) expect(shown).not.toContain(text);
+      }),
+    ),
+  120_000,
+);
+
+law(
+  "session home S1 S7 a removal that the tool refused goes on by itself, and nothing of the home is left",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { dir, start } = yield* desk;
+        const session = { role: "builder", job: "finished" };
+        const other = { role: "planner", job: "finished" };
+        const first = yield* start();
+        expect(yield* first.prompt(session, "first")).toBe("ended");
+        expect(yield* first.prompt(other, "first")).toBe("ended");
+        const { name } = first.homeName(session);
+        yield* first.close;
+        // The tool, which will not delete a container.
+        const stuck = join(dir, "tool");
+        yield* Effect.promise(async () => {
+          await writeFile(stuck, `#!/bin/bash\n[ "$1" = delete ] && exit 1\nexec '${tool}' "$@"\n`);
+          await chmod(stuck, 0o755);
+        });
+        const old = yield* start({ tool: stuck });
+        const origin = old.originOf(session);
+        expect(yield* old.host.finish(origin)).toEqual({ _tag: "kept", why: "failed" });
+        expect(yield* old.host.kept).toHaveLength(2);
+        const listed = (what: string) =>
+          Effect.map(by(what, "list", "--format", "json"), ({ out }) => out.includes(name));
+        expect((yield* by("inspect", name)).ok).toBe(true);
+        expect(yield* listed("volume")).toBe(true);
+        expect(yield* listed("network")).toBe(true);
+        yield* old.close;
+        const now = yield* start();
+        // Its row is saved a moment after the container went.
+        yield* eventually(
+          "the end of the removal",
+          Effect.map(now.host.kept, (kept) => kept.length === 1),
+        );
+        expect(yield* now.host.kept).toEqual([now.originOf(other)]);
+        expect((yield* by("inspect", name)).ok).toBe(false);
+        expect(yield* listed("volume")).toBe(false);
+        expect(yield* listed("network")).toBe(false);
+        expect(yield* now.host.finish(origin)).toEqual({ _tag: "removed" });
+        expect(now.failures).toEqual([]);
+        expect((yield* by("inspect", now.homeName(other).name)).ok).toBe(true);
       }),
     ),
   120_000,

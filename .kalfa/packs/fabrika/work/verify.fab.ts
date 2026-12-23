@@ -7,8 +7,8 @@ const Edit = Schema.Struct({
   job: Words,
   turn: Words,
   request: Words,
-  parent: Words,
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
+  parent: Program.CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
   tree: Words,
 });
 /** Each way an edit is not verified, with its sentence for the room. */
