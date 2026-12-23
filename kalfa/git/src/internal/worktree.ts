@@ -32,6 +32,8 @@ file() { [ -f "$1" ] && [ ! -L "$1" ]; }
  */
 export const SEED = String.raw`${start("")}
 D=$1
+# In a repository that is not bare, a git before 2.41 looks for the attributes of the commit's paths from the folder it stands in.
+cd -- "$D" || exit 1
 printf '%s\n' "--shallow $2" "$2" | g pack-objects --revs --stdout --quiet
 `;
 
