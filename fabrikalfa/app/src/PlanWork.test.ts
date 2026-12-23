@@ -8,7 +8,7 @@ import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program, Tool } from "@kalfa/program";
 import { JournalLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Result, Schema, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 type Checked = typeof work.check.answer.Type;
@@ -21,6 +21,7 @@ const start = Result.getOrThrow(
   Program.bind({ declaration: work.declaration, implementation: work.implementation }),
 );
 
+// Plant: drop a check of the copied schemas, such as the one that a revision is above zero.
 it("B2 type: a host can give only the outcomes of the plan, and an answer names the question it is for", () => {
   expectTypeOf<Prepared["_tag"]>().toEqualTypeOf<"ready" | "asks" | "blocked">();
   expectTypeOf<Answered["_tag"]>().toEqualTypeOf<"ready" | "asks" | "blocked" | "unavailable">();
@@ -45,6 +46,13 @@ it("B2 type: a host can give only the outcomes of the plan, and an answer names 
   expectTypeOf<Extract<Answered, { _tag: "blocked" }>["why"]>().toEqualTypeOf<
     "denied" | "unverified" | "ambiguous" | "long" | "changed" | "another" | "lost"
   >();
+  // A program imports no other program, so this one writes these schemas again.
+  expect(Schema.toJsonSchemaDocument(work.check.answer)).toEqual(
+    Schema.toJsonSchemaDocument(comparison.answer),
+  );
+  expect(Schema.toJsonSchemaDocument(work.check.input.fields.brief)).toEqual(
+    Schema.toJsonSchemaDocument(comparison.input.fields.brief),
+  );
   const { inputs, events, args } = Result.getOrThrow(Program.inspect(work.declaration));
   expect(Object.keys(args)).toEqual(["ticket", "by"]);
   expect(Object.keys(events).toSorted()).toEqual(["asks", "blocked", "needs_plan", "ready"]);
