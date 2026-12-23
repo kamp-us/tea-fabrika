@@ -6,13 +6,14 @@ import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
 import { AgentId } from "@kalfa/identity";
 import { Process } from "@kalfa/program";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import * as Mac from "./mac.ts";
 import { apart, minute } from "./MacApart.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { Turns } from "./program.ts";
+import { reach } from "./ProgramTurn.test-support.ts";
 
 it.effect.prop(
   "A2 a turn goes through the two halves: one session, one prompt, one answer",
@@ -178,6 +179,47 @@ it.effect.prop(
       // Its name works for another one now, which changes nothing for the first.
       yield* f.summon(AgentId.make("next" + draw.n));
       expect(yield* life).toEqual(Option.some("over"));
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A11 a tool call is checked for the people behind the turn that runs now, not behind the session's first one",
+  { ...inputs, gone: Schema.Literals(["the first", "the second"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* apart(draw);
+      const [person, starter] = [f.senders[0]!, f.senders[1]!];
+      const first = yield* f.issue();
+      const second = yield* f.issue();
+      // One of the two prompts has a second person behind it, who loses the right to use the agent.
+      const theirs = draw.gone === "the first" ? first : second;
+      f.door.people = ({ reference }, usual) => ({
+        ...usual,
+        senders: reference === theirs ? [person, starter] : [starter],
+      });
+      yield* f.deliver(first);
+      yield* minute;
+      expect(f.answers(first)).toEqual(["ended"]);
+      f.harness.prompt = () => {};
+      yield* f.deliver(second);
+      yield* reach("the second prompt", () => f.job.wires.length > 1);
+      f.grants.room = false;
+      f.door.asks.length = 0;
+      const { structuredContent } = yield* f.clients[0]!.callTool({
+        name: "note",
+        arguments: { data: { line: draw.text } },
+      });
+      const under = f.door.asks.map((ask) => [
+        ask.reference === second ? "the second" : "another",
+        ask.action,
+      ]);
+      expect(under).toEqual([["the second", "session"]]);
+      expect(structuredContent).toMatchObject({
+        _tag: draw.gone === "the first" ? "taken" : "refused",
+      });
+      expect(f.messages).toHaveLength(draw.gone === "the first" ? 1 : 0);
+      expect(f.p.started).toHaveLength(1);
     }).pipe(Effect.provide(services)),
   runs,
 );
