@@ -283,15 +283,69 @@ function reach(on: Machines, start: Place) {
   };
 }
 
-const absent = (step: string, line: string) =>
-  `The version of ${step} this job uses is not installed, so ${line} cannot be answered.`;
+type NoVersion = { readonly _tag: "noVersion"; readonly step: string; readonly line: string };
+/** Why nobody can give this answer yet. `hidden` says no more than that, to a program too. */
+export type Block =
+  | NoVersion
+  | { readonly _tag: "hidden" }
+  | { readonly _tag: "noPayer"; readonly line: string }
+  | { readonly _tag: "undescribed"; readonly step: string; readonly input: string };
+/** Why a line was not taken as an answer. A program reads the tag, and a person reads what `say` makes of it. */
+export type Refusal =
+  | NoVersion
+  /** The sender may not use the job, and hears no more than that. */
+  | { readonly _tag: "denied" }
+  /** `who` is the job, or the step that the answer was for. */
+  | { readonly _tag: "ended"; readonly who: string }
+  | { readonly _tag: "restarting"; readonly job: string }
+  | {
+      readonly _tag: "answered";
+      readonly who: string;
+      readonly line: string;
+      readonly work?: string;
+    }
+  | { readonly _tag: "notWaiting"; readonly line: string }
+  | { readonly _tag: "severalOpen"; readonly line: string; readonly count: number }
+  | { readonly _tag: "mayNot"; readonly who: string; readonly line: string }
+  | { readonly _tag: "waits"; readonly line: string };
+/** What a sender reads who may not know more. */
+export const plain = "The accepting computer refused this request.";
+/** A prompt that showed a question only looks at its input from then on, so another line there needs a new prompt. */
+const reopen = "Open the prompt again to send to it.";
+export const say = (why: Refusal | Block): string => {
+  switch (why._tag) {
+    case "denied":
+      return plain;
+    case "ended":
+      return `${why.who} ended. Your notes weren't sent.`;
+    case "restarting":
+      return `@${why.job} is restarting. Nothing was sent.`;
+    case "answered":
+      return `${why.who} answered ${why.line}${why.work ? " for " + why.work : ""}. Your notes weren't sent.`;
+    case "notWaiting":
+      return `${why.line} is not waiting for an answer now. ` + reopen;
+    case "severalOpen":
+      return `${why.count} questions take ${why.line}.`;
+    case "mayNot":
+      return `${why.who} may not answer ${why.line}.`;
+    case "waits":
+      return `${why.line} waits for an answer. Nothing was sent.`;
+    case "noVersion":
+      return `The version of ${why.step} this job uses is not installed, so ${why.line} cannot be answered.`;
+    case "hidden":
+      return "This answer can do something you may not see, so you cannot give it.";
+    case "noPayer":
+      return `The payer and cost are not available yet, so ${why.line} cannot be answered.`;
+    case "undescribed":
+      return `${why.step} does not say what ${why.input} does. This cannot be answered yet.`;
+  }
+};
 const money = ({ payer, amount, budget }: Cost) => {
   const known = budget ? `$${budget.from} to $${budget.to}` : `$${amount}`;
   return `${payer} pays · ${budget || amount !== null ? known : "cost not reported"}`;
 };
-const hidden = "This answer can do something you may not see, so you cannot give it.";
 
-type Effects = { blocked: boolean; details: Shown["details"]; facts: Schema.Json };
+type Effects = { blocked: Block | undefined; details: Shown["details"]; facts: Schema.Json };
 /** Everything this answer can do, in the words its person reads, or why nobody can give it yet. */
 function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const { tx, host, state, line } = on;
@@ -303,7 +357,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const texts: string[] = [];
   const costs: Cost[] = [];
   const versions: Schema.Json[] = [];
-  let missing: string | undefined;
+  let missing: Block | undefined;
   let unpaid = false;
   const at = (level: Level, slot: number) => {
     const { room } = holderOf(on, childOf(level, slot)) ?? childOf(level, slot);
@@ -325,15 +379,15 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     const alias = aliasAt({ level, slot });
     const child = level.script.children[slot];
     if (!child) {
-      missing ??= absent(alias, line);
+      missing ??= { _tag: "noVersion", step: alias, line };
       continue;
     }
     const { declaration, program } = child;
     const { actions } = Result.getOrThrow(Program.inspect(declaration)).inputs[input]!;
     const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[input]!.ast);
-    if (!holder || !on.executable(holder)) missing ??= absent(alias, line);
+    if (!holder || !on.executable(holder)) missing ??= { _tag: "noVersion", step: alias, line };
     else if (scriptStart(program) || (actions.length && !says))
-      missing ??= `${alias} does not say what ${input} does. This cannot be answered yet.`;
+      missing ??= { _tag: "undescribed", step: alias, input };
     if (actions.length) texts.push(`${alias} may ${lower(says ?? "")}`);
     if (!actions.includes("turn")) continue;
     const cost = host.authority?.cost?.(step, input, typed ? data : undefined, tx);
@@ -344,8 +398,11 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const canSee = (room: string) =>
     Result.isSuccess(state.gate.check(room, "read")) &&
     Result.isSuccess(proof(state, room, host.project, host.computer, readers));
-  if (![...rooms].every(canSee)) return { blocked: true, details: [hidden], facts: "hidden" };
-  if (unpaid) missing = `The payer and cost are not available yet, so ${line} cannot be answered.`;
+  if (![...rooms].every(canSee)) {
+    const hidden: Block = { _tag: "hidden" };
+    return { blocked: hidden, details: [say(hidden)], facts: "hidden" };
+  }
+  if (unpaid) missing = { _tag: "noPayer", line };
   const waiting = heldAt(place.level.state, place);
   const another = waitingAt(place.level.state, place).some(
     (q) => !Equal.equals(q, question) && !answerTo(tx, place.level.job.id, questionId(q)),
@@ -362,10 +419,10 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
     return `After ${aliasAt({ level, slot })} ${route.event}: ${tries}`;
   });
   const details = missing
-    ? [missing]
+    ? [say(missing)]
     : [...new Set([...costs.map(money), ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
   return {
-    blocked: !!missing,
+    blocked: missing,
     details: [...header(on, place, question), ...details],
     facts: [details, versions, wires, another ? [] : waiting.map((h) => h.local)],
   };
@@ -407,24 +464,24 @@ function header(on: Here, { level }: Place, question: Question): [string, ...str
 
 type Shown = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
 export type Verdict =
-  | { readonly _tag: "confirmationRequired"; readonly question: Shown }
+  | {
+      readonly _tag: "confirmationRequired";
+      readonly question: Shown;
+      /** For a program on this host. The schema of the person's reply leaves it out, and one of the lines says it. */
+      readonly blocked?: Block;
+    }
   | {
       readonly _tag: "refused";
       readonly reason: "question";
-      readonly why: string;
+      readonly why: Refusal;
       readonly questions?: readonly [Shown, ...Shown[]];
     };
-const refused = (why: string) => ({ _tag: "refused", reason: "question", why }) as const;
-/** What a sender reads who may not know more. */
-export const plain = "The accepting computer refused this request.";
-const settled = (line: string) => `${line} is not waiting for an answer now.`;
-/** A prompt that showed a question only looks at its input from then on, so another line there needs a new prompt. */
-const reopen = "Open the prompt again to send to it.";
+const refused = (why: Refusal) => ({ _tag: "refused", reason: "question", why }) as const;
 interface Asked {
   readonly facts: string;
   /** What the person who answers had read. Undefined when nobody answers yet. */
   readonly seen: string | undefined;
-  readonly blocked: boolean;
+  readonly blocked: Block | undefined;
   readonly shown: Shown;
   readonly question: Question;
   /** From the job that the line names down to the one that asked. */
@@ -453,9 +510,9 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
   const [want, seen] = given?.split(".") ?? [];
   const now = (state: State): Asked | Verdict | undefined => {
     if (Result.isFailure(state.gate.check(to.room, "use")))
-      return given || look ? refused(plain) : undefined;
+      return given || look ? refused({ _tag: "denied" }) : undefined;
     const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
-    const ended = refused(`@${name} ended. Your notes weren't sent.`);
+    const ended = refused({ _tag: "ended", who: "@" + name });
     if (life.holder?.id !== to.id || life.closing || life.stopping)
       return given || look ? ended : undefined;
     const top = levelOf(on, to);
@@ -469,25 +526,23 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const open = at
       ? waitingAt(at.level.state, at).filter((question) => !won(questionId(question)))
       : [];
-    if (!open.length && !given) return look ? refused(settled(line) + " " + reopen) : undefined;
+    if (!open.length && !given) return look ? refused({ _tag: "notWaiting", line }) : undefined;
     if (!mayAnswer(host.senders)) {
       const agent = host.senders.find(Sender.guards.agent)!;
-      const waits = `${line} waits for an answer. Nothing was sent.`;
-      return refused(given ? `${agent.name} may not answer ${line}.` : waits);
+      return refused(given ? { _tag: "mayNot", who: agent.name, line } : { _tag: "waits", line });
     }
-    if (!on.executable(life.holder)) return refused(absent(name, line));
-    if (life.fate._tag !== "live" || !top)
-      return refused(`@${name} is restarting. Nothing was sent.`);
+    if (!on.executable(life.holder)) return refused({ _tag: "noVersion", step: name, line });
+    if (life.fate._tag !== "live" || !top) return refused({ _tag: "restarting", job: name });
     const answer = want && won(want);
     if (answer) {
-      const work = answer.work ? " for " + answer.work : "";
-      return refused(`${answer.senders[0].id} answered ${line}${work}. Your notes weren't sent.`);
+      const { senders, work } = answer;
+      return refused({ _tag: "answered", who: senders[0].id, line, ...(work ? { work } : {}) });
     }
     const chosen = open.filter((question) => !want || questionId(question) === want);
     if (!at || !chosen.length) {
       // The job goes on, so the step that asked for this answer is what ended.
       const own = places.find(({ level }) => want?.startsWith(ownerTag(level.job.id)));
-      return own ? refused(`${aliasAt(own)} ended. Your notes weren't sent.`) : ended;
+      return own ? refused({ _tag: "ended", who: aliasAt(own) }) : ended;
     }
     const way = places.slice(0, depth + 1);
     const here = { ...on, state, line };
@@ -501,7 +556,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const [first, ...others] = chosen.map(shape);
     return others.length
       ? {
-          ...refused(`${chosen.length} questions take ${line}.`),
+          ...refused({ _tag: "severalOpen", line, count: chosen.length }),
           questions: [first!.shown, ...others.map(({ shown }) => shown)],
         }
       : first;
@@ -509,7 +564,11 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
   return {
     now,
     shown: ({ seen, blocked }) => (look || blocked || seen === undefined ? undefined : [seen]),
-    display: ({ shown }) => ({ _tag: "confirmationRequired", question: shown }),
+    display: ({ shown, blocked }) => ({
+      _tag: "confirmationRequired",
+      question: shown,
+      ...(blocked ? { blocked } : {}),
+    }),
     commit: ({ facts, question, way }) => {
       const placed = place({ by: "answer", words: line });
       if (Result.isFailure(placed) || !Schema.is(Accepted)(placed.success)) return placed;

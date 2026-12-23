@@ -28,7 +28,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
-import { arrival, plain, type Verdict } from "./Answer.ts";
+import { arrival, plain, say, type Verdict } from "./Answer.ts";
 import { lend } from "./Bindings.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
@@ -1189,7 +1189,7 @@ export function commands(
             fault: {
               code: outcome.reason,
               range: request.range,
-              explanation: "why" in outcome ? outcome.why : plain,
+              explanation: "why" in outcome ? say(outcome.why) : plain,
               related: [],
             },
             ...("questions" in outcome ? { questions: outcome.questions } : {}),

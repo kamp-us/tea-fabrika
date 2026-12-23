@@ -23,6 +23,7 @@ import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { say } from "./Answer.ts";
 import type { Binding as JobBinding } from "./Confirmation.ts";
 import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
@@ -702,7 +703,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const alias = node._tag === "input" ? node.actor.text : undefined;
         const actor = alias === undefined ? undefined : yield* lookup(alias);
         if (alias && !actor && line.question)
-          return refuse("NoProcess", node.range, `@${alias} ended. Your notes weren't sent.`);
+          return refuse("NoProcess", node.range, say({ _tag: "ended", who: "@" + alias }));
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
