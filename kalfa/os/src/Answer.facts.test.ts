@@ -1,9 +1,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { EntryId } from "@kalfa/ledger";
+import { EntryId, TooBig } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Option, Result, Schema } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 
@@ -667,6 +667,15 @@ it.effect.prop(
       yield* f.report(to, 1, "failed", "c4");
       const shown = yield* ada.question(fix);
       expect(yield* look(ada)).toEqual({ _tag: "confirmationRequired", question: shown });
+      const input = { _tag: "fix", data: { notes: "" } };
+      // A look sends nothing, also with the very facts that an answer would have.
+      const looked = yield* ada.arrives(to, input, { question: shown.id, look: true });
+      expect(looked.verdict).toEqual({ _tag: "confirmationRequired", question: shown });
+      // An answer that the inbox did not take is not saved as one, so the question stays.
+      const { verdict } = yield* ada.arrives(to, input, { question: shown.id });
+      expect(verdict).toMatchObject({ success: { _tag: "refused", reason: "invalid" } });
+      expect(yield* f.rows).toEqual([]);
+      expect(yield* look(ada)).toEqual({ _tag: "confirmationRequired", question: shown });
       // An input that nobody asked about gets the same words.
       expect(yield* look(ada, "@t7 end")).toMatchObject(over("@t7 end"));
       expect((yield* noor.answer(fix, shown.id))._tag).toBe("accepted");
@@ -679,7 +688,6 @@ it.effect.prop(
         _tag: "refused",
         fault: { explanation: "The accepting computer refused this request." },
       });
-      const input = { _tag: "fix", data: { notes: "" } };
       // No fact of the job is in the reason. A line that is no answer is left to the check of every line.
       for (const asked of [{ question: shown.id }, { look: true }])
         expect((yield* noor.arrives(to, input, asked)).verdict).toEqual({
@@ -897,6 +905,65 @@ for (const end of ["replaced", "stop", "kill", "over"])
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "Q2 an answer that cannot be saved sends nothing, and a row that this decision did not write is no answer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, to } = f;
+      const stream = "os/question-answers";
+      yield* f.report(to, 1, "failed", "c4");
+      const { id } = yield* ada.question(fix);
+      const full = yield* f.as(
+        [f.host],
+        wrap(f.ledger, (tx) => ({
+          ...tx,
+          append: (at, ...rest) =>
+            at === stream
+              ? Result.fail(new TooBig({ bytes: 2, limit: 1 }))
+              : tx.append(at, ...rest),
+        })),
+      );
+      expect(yield* full.answer(fix, id)).toEqual({ _tag: "pending" });
+      yield* f.quiet;
+      expect(yield* f.inbox(to)).toEqual([]);
+      expect(yield* ada.question(fix)).toMatchObject({ id });
+      expect((yield* f.noor.answer(fix, id))._tag).toBe("accepted");
+      yield* f.quiet;
+      const says = {
+        fault: { explanation: f.member + " answered @t7 fix for c4. Your notes weren't sent." },
+      };
+      expect(yield* ada.answer(fix, id)).toMatchObject(says);
+      for (const changed of [
+        { type: "other" },
+        { metadata: { writer: { _tag: "person" } } },
+        { body: { question: "another" } },
+      ]) {
+        const other = yield* f.as(
+          [f.host],
+          wrap(f.ledger, (tx) => ({
+            ...tx,
+            get: (at, key) =>
+              Option.map(tx.get(at, key), (row) => {
+                if (at !== stream) return row;
+                const body = Schema.decodeUnknownSync(Schema.JsonObject)(row.body);
+                return {
+                  ...row,
+                  ...changed,
+                  body: { ...body, ...changed.body },
+                  metadata: { ...row.metadata, ...changed.metadata },
+                };
+              }),
+          })),
+        );
+        expect(yield* other.answer(fix, id)).toEqual({ _tag: "pending" });
+      }
+      expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "Q5 a job that the project's own start file started has no person to name",

@@ -90,13 +90,15 @@ it.effect.prop(
       yield* line("@one: paid -> @three.note");
       const third = yield* again(second, second.details.slice(3));
       // A script of the room goes on inside itself, and says what it hears there back to the room.
-      yield* line("@one: paid -> @inner.go");
+      // Each word that comes back fills the limit again, so nobody can count these tries.
+      yield* line("@one: paid -> @inner.go max 1 per @inner: told then -> @three.note");
       yield* line("@inner: told -> @two.go");
       const deep = yield* ada.question(fix);
       expect(new Set(deep.details.slice(3))).toEqual(
         new Set([
           ...third.details.slice(3),
           "deep may start a paid turn.",
+          "After one paid: how many more tries is not known.",
           "two may start a paid turn.",
         ]),
       );
@@ -127,7 +129,7 @@ it.effect.prop(
       yield* end("two");
       const without = yield* again(
         spent,
-        spent.details.slice(3).filter((text) => !/^two |^After /u.test(text)),
+        spent.details.slice(3).filter((text) => !/^two |^After .* 1 more try/u.test(text)),
       );
       yield* end("one");
       const last = yield* again(without, own);

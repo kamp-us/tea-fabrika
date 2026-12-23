@@ -431,7 +431,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       client,
       prompt: run(client.prompt(at)),
       exec: (line: string) => run(client.exec(at, line)),
-      /** What becomes of a line that reaches the job at this moment, whatever its prompt saw before. Nothing is sent. */
+      /** What becomes of a line that reaches the job at this moment, whatever its prompt saw before. Its message is refused, as one that the job cannot take. */
       arrives: (
         to: To,
         input: { readonly _tag: string; readonly data: Schema.Json },
@@ -447,7 +447,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
             input,
             ...(question ? { question } : {}),
           } as const;
-          const place = () => Result.succeed("placed" as const);
+          const place = () => Result.succeed({ _tag: "refused", reason: "invalid" } as const);
           const issuer = to.id;
           return {
             verdict: installed.answer({
