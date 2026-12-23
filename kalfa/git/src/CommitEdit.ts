@@ -1,14 +1,15 @@
 /**
- * Commits an edit: the commit that replaces or removes files of one commit, written with no working copy.
+ * Commits an edit, the commit that replaces or removes files of one commit, written with no working copy, and reads a commit back as an edit.
  *
  * **Details**
  *
- * It is written once over the `Repository` service, as `MergeCommit.mergeCommit` is, so every adapter makes the same commit and the committer rule stays in `writeCommit`. It moves no ref: the caller points one at the commit, with `moveRef`, only if it is still where the caller read it.
+ * Each is written once over the `Repository` service, as `MergeCommit.mergeCommit` is, so every adapter makes the same commit and the committer rule stays in `writeCommit`. Neither moves a ref: the caller points one at the commit, with `moveRef`, only if it is still where the caller read it.
  */
-import { Effect, type Result, Schema } from "effect";
+import { Effect, Predicate, type Result, Schema } from "effect";
 
 import type * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
+import type { FileChange } from "./Diff.ts";
 import * as Lookup from "./internal/lookup.ts";
 import * as Repository from "./Repository.ts";
 
@@ -95,4 +96,74 @@ export const commitEdit = Effect.fn("git.commitEdit")(function* (edit: {
   yield* Effect.annotateCurrentSpan({ "kalfa.git.commit": commit.id });
 
   return commit;
+});
+
+/**
+ * The commit adds an executable, changes a mode, or touches a link. An edit cannot carry that.
+ *
+ * @category errors
+ */
+export class NeedsMode extends Schema.TaggedError<NeedsMode, { readonly brand: unique symbol }>()(
+  "NeedsMode",
+  {},
+) {}
+
+// An edit makes a new file plain and keeps the mode of one it replaces, and it never touches a link.
+const keepsModes = (file: FileChange): boolean => {
+  const before = Predicate.isTagged(file, "New") ? "100644" : file.before.mode;
+  const after = Predicate.isTagged(file, "Deleted") ? before : file.after.mode;
+
+  return before === after && before !== "120000";
+};
+
+/**
+ * Reads what `commit` changes on `before` as an edit: each file that differs, with its bytes in `commit`, or `"absent"` when `commit` does not hold it.
+ *
+ * **When to use**
+ *
+ * Use to send a commit that is already made somewhere that takes whole files, such as a code host's API.
+ *
+ * **Details**
+ *
+ * `before` need not be the parent of `commit`. The edit made on `before` holds the files of `commit`, so `editTree` gives `commit`'s own tree id, except for a tree another tool wrote with an old mode such as `100664`, which reads as a plain file's. `editTree` still refuses, with `NotAFile`, an edit that puts a file where `before` holds a folder.
+ *
+ * It asks for `diff` and then `readFiles`, and fails as they do: `NotUtf8` for a text file that is not UTF-8, `NotAFile` for a submodule. It fails `NeedsMode` after `diff` answered and before a file is read.
+ *
+ * @category constructors
+ */
+export const readEdit = Effect.fn("git.readEdit")(function* (range: {
+  readonly before: CommitId;
+  readonly commit: CommitId;
+}) {
+  yield* Effect.annotateCurrentSpan({
+    "vcs.ref.base.revision": range.before,
+    "vcs.ref.head.revision": range.commit,
+  });
+  const repo = yield* Repository.Repository;
+  const changed = yield* repo.diff(range.before, range.commit);
+
+  if (!changed.every(keepsModes)) {
+    return yield* new NeedsMode();
+  }
+
+  const kept = changed.filter((file) => !Predicate.isTagged(file, "Deleted"));
+  const files = yield* repo.readFiles(
+    range.commit,
+    kept.map((file) => file.path),
+  );
+
+  // Each was in the commit a moment ago. One that is not there now is never taken as removed.
+  if (files.size !== kept.length) {
+    return yield* new Repository.GitUnavailable({
+      reason: new Repository.Unreadable({ cause: new Error("a file of the commit is gone") }),
+    });
+  }
+
+  const edit: Repository.Edit = new Map(
+    changed.map((file) => [file.path, files.get(file.path) ?? "absent"] as const),
+  );
+
+  yield* Effect.annotateCurrentSpan({ "kalfa.git.changes": edit.size });
+
+  return edit;
 });

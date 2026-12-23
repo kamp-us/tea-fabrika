@@ -19,10 +19,16 @@ listed name by its bytes. No path ever reaches git's command line or stdin, so n
 reads the file `foo`), quoting or path config can act. It asks `cat-file --batch-check` for the file's size, then runs
 `cat-file blob <id>`, whose bytes must be exactly that many.
 
+`readFiles` reads many files with the same steps, each run once for all of them: one `ls-tree -z` for each folder on the
+way to any path, one `--batch-check` for every size, and one `cat-file --batch` for every content. A content that sits at
+several paths is asked for once. git gets object ids on stdin and never a path. Its answer must hold each asked id in
+turn, with as many bytes as the size said, or the call fails `GitUnavailable` with `Unreadable`.
+
 | Command                  | Could change what it prints                                                                                                                                                                          | Pinned on the call                       |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | `ls-tree -z <tree-ish>`  | `core.quotePath`, `core.precomposeUnicode`, `core.ignoreCase`, pathspec magic and `GIT_*_PATHSPECS`: each acts only on quoting or on path arguments                                                  | `-z`, and no path argument is ever given |
 | `cat-file --batch-check` | none: it prints the stored object's type and size                                                                                                                                                    | nothing more                             |
+| `cat-file --batch`       | the same as `cat-file blob`, below                                                                                                                                                                   | none of the flags below is given         |
 | `cat-file blob <id>`     | `core.autocrlf`, `core.eol`, `core.safecrlf`, `filter.<driver>.smudge`, `core.attributesFile`, `info/attributes`, `core.bigFileThreshold`: each acts only with `--filters`, `--textconv` or `--path` | none of those flags is given             |
 
 ## Making a tree from an edit
