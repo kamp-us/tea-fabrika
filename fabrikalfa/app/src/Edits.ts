@@ -12,8 +12,8 @@ import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Worktree from "@kalfa/git/Worktree";
 import { AgentId, type Sender } from "@kalfa/identity";
-import { child, EntryId, EntryName, type Ledger, type Transaction } from "@kalfa/ledger";
-import { askers, Pack, PackRefused, SendFailed, type TurnHosts } from "@kalfa/os";
+import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
+import { askers, BranchHosts, Pack, PackRefused, SendFailed, type TurnHosts } from "@kalfa/os";
 import type { PayingHost } from "@kalfa/os/node";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -96,10 +96,8 @@ export interface Home<E> {
 /** This project has no builder of that name for the job. */
 export class NoBuilder extends Schema.TaggedError<NoBuilder>()("NoBuilder", {}) {}
 
-/** What the caller hands over: who builds, on which commit, and the computer that pays. */
+/** What the caller hands over: who builds, and the computer that pays. */
 export interface Builders<E> {
-  /** The commit the job starts from. */
-  readonly base: (job: typeof Process.Id.Type) => Effect.Effect<CommitId, Fault>;
   readonly find: (
     by: typeof Program.ActorName.Type,
     job: typeof Process.Id.Type,
@@ -116,11 +114,14 @@ export interface Builders<E> {
   readonly home: (origin: Origin) => Effect.Effect<Home<E | NoSession>, NoSession>;
 }
 
+type Files = ReturnType<ReturnType<typeof tracker>["files"]>;
 interface Options<E> {
   readonly project: Checked["project"];
   readonly computer: Checked["computer"];
   readonly builders: Builders<E>;
-  readonly tickets: Pick<ReturnType<typeof tracker>, "current">;
+  readonly tickets: Pick<ReturnType<typeof tracker>, "current" | "files">;
+  /** The branch each job starts from. */
+  readonly target: Parameters<Files["pin"]>[1];
   readonly rules: ReturnType<typeof rulesOf>;
   /** The values of `EditSettings`, but the tests, which are in the rules. */
   readonly limit: Worktree.Limit & { readonly commits: number };
@@ -175,8 +176,6 @@ const Row = Schema.TaggedUnion({
     job: Process.Id,
     /** The step that asked. */
     step: Process.Id,
-    /** The job name of the builder's session. A session is one job's, and so is its worktree. */
-    home: Schema.NonEmptyString,
     agent: AgentId,
     ticket: Program.PositiveInt,
     revision: Program.PositiveInt,
@@ -274,6 +273,7 @@ interface Desk {
   readonly turns: Pick<ReturnType<PayingHost["turns"]>, "ask" | "status">;
   readonly asker: (name: string, version: string) => ReturnType<typeof askers>;
   readonly bind: PayingHost["bind"];
+  readonly jobOf: PayingHost["jobOf"];
 }
 interface Installed {
   readonly name: string;
@@ -282,14 +282,16 @@ interface Installed {
 
 /** The work behind both programs, on one desk. It goes on from the saved rows, so a crash costs a second look and no second turn. */
 export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
-  const { project, computer, builders, tickets, rules, limit, tries, pause, poll } = options;
+  const { project, computer, builders, tickets, target, rules, limit, tries, pause, poll } =
+    options;
   const hosts = yield* Effect.context<
-    Repository.Repository | FileSystem.FileSystem | Digest.Digest
+    Repository.Repository | FileSystem.FileSystem | Digest.Digest | BranchHosts
   >();
   const git = Context.get(hosts, Repository.Repository);
   const digest = Context.get(hosts, Digest.Digest);
 
   return (desk: Desk) => {
+    const files = tickets.files({ project, jobOf: desk.jobOf });
     const on = <A, F>(step: (tx: Transaction) => Result.Result<A, F>) =>
       desk.ledger
         .transaction((tx) => ({ found: step(tx) }))
@@ -334,7 +336,11 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       if (from !== to) yield* git.moveRef({ ref, from: Option.fromUndefinedOr(from), to });
     }, Effect.withTracerEnabled(false));
 
-    const begin = Effect.fnUntraced(function* (input: Write, step: typeof Process.Id.Type) {
+    const begin = Effect.fnUntraced(function* (
+      input: Write,
+      step: typeof Process.Id.Type,
+      bound: Request,
+    ) {
       const { args, brief } = input;
       const { ticket } = args;
       const held = yield* on((tx) =>
@@ -348,29 +354,41 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       if (!held) return yield* new NoBuilder();
       const { holder: job, version } = held;
       const { agent, origin } = yield* builders.find(args.by, job);
-      const parent = yield* builders.base(job);
       const text = promptOf(input, rules.text);
-      const { reference } = yield* (
-        builders
-          .issue(origin, { _tag: "prompt", text })
+      const { parent, reference } = yield* Effect.gen(function* () {
+        // One commit for the outermost job, so every edit of it stands on the same one.
+        const parent = yield* files.pin(yield* desk.jobOf(bound), target);
+        const { reference } = yield* files.ask(
+          bound,
+          origin,
+          { _tag: "prompt", text },
+          { commit: parent, edits: true },
+          builders.issue,
+        );
+        return { parent, reference };
+      }).pipe(
+        Effect.provideContext(hosts),
+        Effect.provideService(Ledger, desk.ledger),
+        Effect.catchTags({
           // The builder may not work here, so no turn of it is asked for.
-          .pipe(Effect.catchTag("NoSession", () => Effect.fail(new NoBuilder())))
+          NoSession: () => Effect.fail(new NoBuilder()),
+          // There is no such commit or branch, or the session stands on another commit. No later look can change that.
+          TicketFailure: (error) =>
+            Effect.fail(error.reason === "unavailable" ? error : new NoBuilder()),
+        }),
       );
       return yield* on((tx) =>
         Result.gen(function* () {
-          const { asked } = yield* saved(tx, project);
           const row = Row.cases.asked.make({
             request: EntryId.make(input.id),
             job,
             step,
-            home: origin.work.job,
             agent: agent.id,
             ticket,
             revision: brief.revision,
             version,
             reference,
-            // Every edit of a job stands on the commit its first one did, since they share a worktree.
-            parent: asked.find((other) => other.job === job)?.parent ?? parent,
+            parent,
           });
           yield* save(tx, project, row);
           return row;
@@ -416,7 +434,7 @@ export const editing = Effect.fnUntraced(function* <E>(options: Options<E>) {
       const stuck = (why: Why) => end(Row.cases.stuck.make({ request, why }));
       return yield* Effect.gen(function* () {
         const asked =
-          before.asked.find((row) => row.request === request) ?? (yield* begin(input, step));
+          before.asked.find((row) => row.request === request) ?? (yield* begin(input, step, bound));
         const { job, reference, parent } = asked;
         const cut = cutBy(yield* run(input, asked, bound));
         if (cut) return yield* stuck(cut);
@@ -616,6 +634,7 @@ export const installEdits = Effect.fn("fabrikalfa.edits.install")(function* <E>(
         asker: (name, version) =>
           askers(host.ledger, { project, place: computer }, { name, version }),
         bind: host.bind,
+        jobOf: host.jobOf,
       })({ edit: writing, verify: checking }),
   };
 });
@@ -625,25 +644,21 @@ const identity = new TextEncoder().encode("[user]\n\tname = kalfa\n\temail = kal
 const small = { bytes: 1000, time: Duration.seconds(10) };
 
 /**
- * Fills a session's folder with the commit its job starts from, before any agent runs there. Each step can run again on what a stopped one
- * left. A fault of our own side is a defect, so the turn waits and its asker is not told.
+ * Fills a session's folder with the commit that session was asked for with, before any agent runs there, whatever its role. Each step can
+ * run again on what a stopped one left. A fault of our own side is a defect, so the turn waits and its asker is not told.
  */
-export const filling =
-  <O>(
-    ledger: Ledger["Service"],
-    project: Checked["project"],
-    /** Our repository, and a way to run a program beside it. */
-    ours: { readonly store: string; readonly read: Worktree.Read<O> },
-    limit: Worktree.Limit,
-  ) =>
-  <E>({ work }: Origin, { folder, read }: Pick<Home<E>, "folder" | "read">) =>
+export const filling = Effect.fnUntraced(function* <O>(
+  files: Pick<Files, "of">,
+  /** Our repository, and a way to run a program beside it. */
+  ours: { readonly store: string; readonly read: Worktree.Read<O> },
+  limit: Worktree.Limit,
+) {
+  const context = yield* Effect.context<Ledger | Digest.Digest>();
+  return <E>(origin: Origin, { folder, read }: Pick<Home<E>, "folder" | "read">) =>
     Effect.gen(function* () {
-      const { asked } = yield* ledger
-        .transaction((tx) => Result.getOrThrow(saved(tx, project)))
-        .pipe(Effect.orDie);
-      const row = asked.find(({ home, agent }) => home === work.job && agent === work.agent);
-      if (!row) return yield* new NoSession();
-      const commit = row.parent;
+      const session = yield* files.of(origin).pipe(Effect.orDie, Effect.provideContext(context));
+      if (Option.isNone(session)) return yield* new NoSession();
+      const { commit } = session.value;
       const seed = yield* Worktree.seed(ours.read, { store: ours.store, commit, limit }).pipe(
         Effect.orDie,
       );
@@ -652,3 +667,4 @@ export const filling =
       yield* read(["/bin/mkdir", "-p", `${folder}/.git/objects`], small);
       yield* Worktree.open(read, { folder, commit, seed, limit });
     });
+});
