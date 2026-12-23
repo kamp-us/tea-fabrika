@@ -286,8 +286,14 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
         .start(origin, project, (home) =>
           signIn
             ? Effect.suspend(() => signIn(home, { origin, owner })).pipe(
-                Effect.catchTag("ContainerRefused", ({ reason }) =>
-                  Effect.fail(new Refused({ reason, detail: "at the sign-in" })),
+                Effect.catchTag("ContainerRefused", ({ reason, rebuild }) =>
+                  Effect.fail(
+                    new Refused({
+                      reason,
+                      detail: "at the sign-in",
+                      ...(rebuild ? { rebuild } : {}),
+                    }),
+                  ),
                 ),
                 Effect.catchDefect(() => Effect.die(new Error("the sign-in died"))),
               )
