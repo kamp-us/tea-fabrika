@@ -815,6 +815,16 @@ it.effect.prop(
           yield* reply.open;
           yield* pass(1000);
           expect(states(next)).toEqual([connection + " · " + w.launch]);
+          // What it said stays until the answer, also while the first reply is on its way.
+          const back = yield* gate;
+          w.net.before = (op) => (op._tag === "followJobs" ? back.wait : Effect.void);
+          yield* w.connect(w.s);
+          yield* pass(3000);
+          expect(states(next)).toEqual([answer + " · " + w.launch]);
+          yield* door.open;
+          yield* back.open;
+          yield* inTime("answered", () => running(next.output) > 0);
+          oneOf(next.output, w.launch);
           return;
         }
         yield* reply.open;
@@ -851,6 +861,34 @@ it.effect.prop(
         expect(shown.output.join("").split(why)).toHaveLength(2);
         expect(shown.output.join("")).not.toContain("not started");
         expect(shown.output.slice(at).flatMap(statesIn)).toEqual([]);
+      }),
+    ),
+  slow,
+);
+
+// Plants: hold back how a start ended, as its state is.
+it.effect.prop(
+  "U21 property: how a start ended is said by the first prompt that reads it, also one that closes before the project was heard",
+  draws,
+  (draw) =>
+    alone(
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const first = yield* w.tab(w.s);
+        const door = yield* gate;
+        w.net.before = (op) => (op._tag === "commit" ? door.wait : Effect.void);
+        w.net.says = (op) =>
+          op._tag === "commit" ? { _tag: "refused", reason: "denied" } : undefined;
+        yield* first.send(type(w.launch), enter);
+        yield* settle;
+        yield* first.send(key("d", "d", true));
+        yield* door.open;
+        yield* pass(2000);
+        const reply = yield* gate;
+        w.net.before = (op) => (op._tag === "followJobs" ? reply.wait : Effect.void);
+        const next = yield* w.tab(w.s, false);
+        yield* pass(500);
+        expect(next.log.filter((line) => line.includes("not started"))).toHaveLength(1);
       }),
     ),
   slow,
