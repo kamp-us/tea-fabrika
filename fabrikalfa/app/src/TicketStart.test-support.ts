@@ -22,6 +22,7 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
+import { repository } from "./Tickets.test-support.ts";
 import { ticketHosts } from "./Tickets.ts";
 import { tracker } from "./Tracker.ts";
 
@@ -72,15 +73,16 @@ export const scene = Effect.fnUntraced(function* (
   ]);
   const installed = (name: string) =>
     [...versions].find(([program]) => Program.binding(program).name === name)!;
+  /** A program that is not here gets a version no program has, which the project refuses. */
+  const versionOf = (path: string) =>
+    ProgramVersion.make(installed("/packs/fabrika/" + path)?.[1] ?? "0".repeat(64));
 
   const tickets = tracker();
-  const hosts = ticketHosts(
-    (path) => Effect.succeed(ProgramVersion.make(installed("/packs/fabrika/" + path)[1])),
-    tickets,
-  );
+  const hosts = ticketHosts((path) => Effect.succeed(versionOf(path)), tickets);
+  const at = { project, computer: place, repository };
   const services = Effect.fnUntraced(function* (opened: Node.PayingHost) {
-    const given = yield* hosts.install({ project, computer: place }, opened);
-    // SAFETY: these are the two services the host is for.
+    const given = yield* hosts.install(at, opened);
+    // SAFETY: these are two of the services the host is for.
     const own = given as Context.Context<FileTicket | ReadTicket>;
     const reading = Context.get(own, ReadTicket);
     const call = yield* reserving(opened, tickets);
