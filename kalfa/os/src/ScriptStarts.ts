@@ -1,3 +1,4 @@
+import { checkPaths } from "@kalfa/fabsh";
 import type { Row } from "@kalfa/fabsh/terminal";
 import type { Sender } from "@kalfa/identity";
 import { type Ledger, Revision, type Transaction } from "@kalfa/ledger";
@@ -5,6 +6,7 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
+import { borrows, scriptLines } from "./BorrowedLines.ts";
 import { toldOf } from "./Connections.ts";
 import { toldOff } from "./Disconnect.ts";
 import type { Request } from "./Fabsh.ts";
@@ -13,7 +15,7 @@ import { Input } from "./programs/Flow.ts";
 import { Read } from "./Read.ts";
 import { enter, flowStart, join, unavailable } from "./Requests.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf, scriptStart } from "./Script.ts";
 import { type authenticate, failure, keyOf, permitted, type SendFailed, verify } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
@@ -104,6 +106,16 @@ function find(
   const launch = Schema.decodeUnknownSync(Launch, strict)(original.args);
   if (launch.borrowed.length || !launch.selections.every((s) => view.allowed(s.room)))
     return waiting(send);
+  // A script may fill the role of a script it calls with a step of its own.
+  const lines = scriptLines(
+    tx,
+    { executable: (start) => executable?.(start), contractOf },
+    script.contract,
+    [],
+  );
+  const checked =
+    lines && Result.flatMap(lines, ({ paths }) => (borrows(paths) ? checkPaths(paths) : lines));
+  if (!checked || Result.isFailure(checked)) return waiting(send);
   return {
     record,
     report: {
@@ -112,7 +124,7 @@ function find(
       id: original.id,
       name: start.alias ?? start.start.program.name,
       at: decision.row.arrivedAt,
-      worstCase: script.contract.worstCase,
+      worstCase: checked.success.worstCase,
     },
   };
 }

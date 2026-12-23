@@ -44,7 +44,7 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { scriptStart } from "./Script.ts";
+import { contractOf } from "./Script.ts";
 import type { ScriptAction } from "./ScriptDecision.ts";
 import { ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
@@ -944,7 +944,7 @@ export function commands(
     executable: Object.assign((start: ProcessLedger.Starting) => executable?.(start), {
       given: (program: object) => executable?.given(program) ?? Context.empty(),
     }),
-    contractOf: (program) => scriptStart(program)?.contract,
+    contractOf,
     standingOf,
     linesOf: (tx, flow) => rooms?.linesOf(tx, flow) ?? { lines: [], connections: () => [] },
   };

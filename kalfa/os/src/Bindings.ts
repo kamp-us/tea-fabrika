@@ -104,7 +104,7 @@ type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registra
 const changesOf = ({ selections }: Registered, id: Id) =>
   Array.from(selections.values(), ({ fact }) => fact).filter((fact) => fact.id === id);
 /** The program and version a launch's choice of a process saw, and whether the process has changed version since. */
-const launched = (read: Registered, { to, change }: Lone) => {
+export const launched = (read: Registered, { to, change }: Lone) => {
   const changes = changesOf(read, to.id);
   const saved = changes.find((fact) => fact.change === change);
   if (!read.original || (change !== undefined && !saved)) return;

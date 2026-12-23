@@ -131,6 +131,11 @@ export const lab = Effect.fnUntraced(function* (
     readonly builds?: readonly Entry[];
     readonly config?: number;
     readonly updated?: readonly Part[];
+    /** Scripts of the law itself, by name, with the programs they use. */
+    readonly own?: {
+      readonly scripts: Readonly<Record<string, string>>;
+      readonly programs: Readonly<Record<string, Parameters<typeof native>[1]>>;
+    };
   } = {},
 ) {
   const at = (part: Part, n: number) => version(later.updated?.includes(part) ? n + 40 : n);
@@ -226,7 +231,8 @@ export const lab = Effect.fnUntraced(function* (
   };
   // In `default`, a script asks `@config` for the argument its line leaves out.
   const defaults = mode === "default";
-  const scripts = defaults || ["script", "imports", "relay"].includes(mode);
+  const { own } = later;
+  const scripts = !!own || defaults || ["script", "imports", "relay"].includes(mode);
   const build = Program.make("build", {
     ...common,
     args: { age: Schema.Duration },
@@ -330,6 +336,10 @@ export const lab = Effect.fnUntraced(function* (
       Effect.succeed(source("broken", "wrong", calls)),
     ),
     ...(reverse ? programs.reverse() : programs),
+    ...Object.entries(own?.programs ?? {}).map(([path, pair], i) =>
+      native(path, pair, version(50 + i)),
+    ),
+    ...Object.entries(own?.scripts ?? {}).map(([name, text]) => script(name, text)),
   ]).pipe(Effect.provide(Digest.layerWebCrypto));
   const f = yield* fixture({ id: n, word: n, order: false });
   for (const change of pack.changes) yield* f.change(change);
@@ -337,11 +347,12 @@ export const lab = Effect.fnUntraced(function* (
     if (!scripts) return;
     const tree = yield* f.browser();
     const plans = new Map<string, Effect.Success<ReturnType<typeof Script.prepare>>>();
-    for (const name of defaults
+    const base = defaults
       ? Object.keys(asking)
       : mode === "relay"
         ? ["relay"]
-        : ["sync_tickets", ...(mode === "script" ? ["outer"] : [])])
+        : ["sync_tickets", ...(mode === "script" ? ["outer"] : [])];
+    for (const name of [...base, ...Object.keys(own?.scripts ?? {})])
       plans.set(
         "/packs/fabrika/" + name,
         yield* Script.prepare(pack, "/packs/fabrika", name).pipe(Effect.provideService(Tree, tree)),

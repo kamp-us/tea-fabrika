@@ -28,6 +28,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { BindingRecheck, BindingWait, type Borrowed, KnownPrograms } from "./Bindings.ts";
+import { wrongLines } from "./BorrowedLines.ts";
 import { connect, foresee, linesOf, outside, type Room } from "./Connections.ts";
 import { choose, disconnect, type Typed } from "./Disconnect.ts";
 import { reopened } from "./Ending.ts";
@@ -42,6 +43,7 @@ import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { recoverAfter, recovering } from "./Restart.ts";
 import { look, oldest, type Rooming } from "./RoomTurn.ts";
 import { runsWith } from "./RunsWith.ts";
+import { contractOf } from "./Script.ts";
 import { Selected, startMessage } from "./ScriptRunner.ts";
 import {
   current as running,
@@ -624,6 +626,15 @@ export function roomHost<P extends readonly Program.Any[]>(
             const change = changes.get(b.role);
             return [{ _tag: "process", role: b.role, to: b.to, ...(change && { change }) }];
           });
+          const { contract } = found.script!;
+          // A line that does not fit names what its process says and takes. Whoever may not use that process does not hear it: their job
+          // asks for the right first, and reads its lines after that.
+          const wrong = yield* ledger.transaction((tx) =>
+            lent.every((b) => "name" in b || scripts.permits(tx, step.metadata, b.to.room))
+              ? wrongLines(tx, { executable: installed.executable, contractOf }, contract, lent)
+              : undefined,
+          );
+          if (wrong) return yield* Effect.fail(wrong);
           const roles = bindings.flatMap((b) => ("to" in b && !b.project ? [b.role] : []));
           return yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles));
         }),
