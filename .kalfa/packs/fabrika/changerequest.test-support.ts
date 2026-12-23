@@ -14,6 +14,8 @@ import {
   type Ports,
   type PushReceipt,
   step,
+  type turn,
+  type Watched,
   type Why,
   type Writer,
 } from "./changerequest.fab.ts";
@@ -408,3 +410,151 @@ export const changed = (
   request: { request: id(`${receipt.request}x`) },
   turn: { turn: `${receipt.turn}x` },
 });
+
+// ---- (w) runs of a writer whose change people push to as well
+
+const watchMove = Arbitrary.all({
+  /** Ours, ours with the answer after the next request, news of the change, or news from a watch that a newer push replaced. */
+  kind: pick(["own", "late", "late alone", "news", "news", "news", "replaced"] as const),
+  asker,
+  /** How many sets people made since the last move, which nobody has told yet. */
+  outside: between(0, 3),
+  /** Whether the host tells older sets again. */
+  again: pick([true, false]),
+  over: pick([true, false, false]),
+  account: pick(["octocat", null]),
+});
+export const watched = Arbitrary.all({
+  length: between(1, 8),
+  all: Arbitrary.array(watchMove, { minLength: 8, maxLength: 8 }),
+}).pipe(Arbitrary.map(({ length, all }) => all.slice(0, length)));
+
+/** One message to a watching writer, with every event it must tell and every watch it must ask for. */
+interface Heard {
+  readonly msg: Msg | Watched;
+  /** What the host says when it is asked how a request ended. */
+  readonly known: ReadonlyMap<string, Answer>;
+  readonly events: ReadonlyArray<Event>;
+  readonly asks: ReadonlyArray<Parameters<Parameters<typeof turn>[0]["watch"]>[0]>;
+}
+
+/** The messages of a run, each made from what the writer must hold by then. The first push of ours opens the change. */
+export const play = (
+  run: ReadonlyArray<typeof watchMove extends Arbitrary.Arbitrary<infer A> ? A : never>,
+): ReadonlyArray<Heard> => {
+  const heard: Array<Heard> = [];
+  const none: ReadonlyMap<string, Answer> = new Map();
+  let serial = 0;
+  let newest = 0;
+  let head = BASE;
+  let told = 0;
+  /** The sets that people made, as the host gives them. */
+  const outside: Array<Watched["sets"][number]> = [];
+  let watch: { readonly id: DeliveryId; readonly own: number } | undefined;
+  /** The own set of each watch that a newer one replaced and that has no answer yet. */
+  const replaced: Array<number> = [];
+  const question = () => ({ args, change: CHANGE, ...watch!, after: told });
+  const starts = (id: DeliveryId, own: number) => {
+    if (watch && watch.own > own) return [];
+    if (watch) replaced.push(watch.own);
+    watch = { id, own };
+    return [question()];
+  };
+  const people = (count: number, account: string | null) => {
+    for (let n = 0; n < count; n++)
+      outside.push({ patchSet: ++newest, commit: `x${newest}`, account });
+  };
+  const request = (from: Asker) => {
+    const id_ = id(`w${++serial}`);
+    const commits = goodCommits(1, id_);
+    const message =
+      head === BASE ? propose(from, BASE, commits) : push(from, head, nonEmpty(commits));
+    const answer: Extract<Answer, { _tag: "pushed" }> = {
+      _tag: "pushed",
+      change: CHANGE,
+      patchSet: ++newest,
+      commit: `c${newest}`,
+      account: "fabrika-bot",
+    };
+    head = answer.commit;
+    const event: Event = {
+      ...answer,
+      repository: args.repository,
+      asker: { ...from, request: id_ },
+    };
+    const known = new Map([[String(id_), answer]]);
+    return { id: id_, message, answer, event, known };
+  };
+  const news = (own: number, all: Watched["sets"], over: boolean): Watched => ({
+    _tag: "Watched",
+    own,
+    sets: all,
+    over,
+  });
+  for (const { kind, asker: from, outside: count, again, over, account } of run) {
+    if (kind === "own" || kind === "late" || kind === "late alone" || (!watch && kind === "news")) {
+      people(head === BASE ? 0 : count, account);
+      const a = request(from);
+      heard.push({
+        msg: { _tag: "Asked", request: a.id, message: a.message },
+        known: none,
+        events: [],
+        asks: [],
+      });
+      const answered = (one: typeof a) => ({
+        msg: { _tag: "Answered", request: one.id, answer: one.answer } as const,
+        known: none,
+        events: [one.event],
+        asks: starts(one.id, one.answer.patchSet),
+      });
+      if (kind === "late") {
+        const b = request({ job: "J9", turn: "t9" });
+        heard.push({
+          msg: { _tag: "Asked", request: b.id, message: b.message },
+          known: a.known,
+          events: [],
+          asks: [],
+        });
+        heard.push(answered(b));
+      } else if (kind === "late alone") {
+        const refused = { job: "J9", turn: "t9" };
+        const id_ = id(`w${++serial}`);
+        heard.push({
+          msg: { _tag: "Asked", request: id_, message: propose(refused, BASE) },
+          known: a.known,
+          events: [{ _tag: "refused", ...refused, request: id_, why: "exists", head }],
+          asks: [],
+        });
+      }
+      heard.push(answered(a));
+      continue;
+    }
+    if (kind === "replaced") {
+      const own = replaced.shift();
+      if (own === undefined) continue;
+      people(count, account);
+      heard.push({ msg: news(own, [...outside], over), known: none, events: [], asks: [] });
+      continue;
+    }
+    if (!watch) continue;
+    people(over ? count : Math.max(1, count), account);
+    const fresh = outside.filter(({ patchSet }) => patchSet > told);
+    const msg = news(watch.own, again ? [...outside] : fresh, over);
+    told = fresh.at(-1)?.patchSet ?? told;
+    const asks = over ? [] : [question()];
+    if (over) watch = undefined;
+    heard.push({
+      msg,
+      known: none,
+      events: fresh.map((set) => ({
+        _tag: "pushed",
+        repository: args.repository,
+        change: CHANGE,
+        asker: null,
+        ...set,
+      })),
+      asks,
+    });
+  }
+  return heard;
+};

@@ -20,6 +20,7 @@ import {
   itself,
   moves,
   pick,
+  play,
   type Played,
   propose,
   recording,
@@ -28,6 +29,7 @@ import {
   standing,
   Standing,
   started,
+  watched,
   writerOf,
 } from "./changerequest.test-support.ts";
 import pack from "./package.json" with { type: "json" };
@@ -46,6 +48,8 @@ const program = Result.getOrThrow(
 type Call = typeof writer.publish.input.Type;
 type Input = Stream.Success<Parameters<ReturnType<typeof program>>[0]>;
 
+type Question = typeof writer.watch.input.Type;
+
 /** A message as the real program takes it. An answer needs the token of the publish it is for, so one never handed over has none. */
 const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) => {
   if (msg._tag === "Asked") return Program.deliver(msg.message, { id: msg.request });
@@ -56,8 +60,22 @@ const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) =>
     : { _tag: "@published" as const, data: Tool.succeed(token, { request, answer }) };
 };
 
-/** A host where no request has ended yet. C11 has one where some have. */
-const none = writer.Outcome.of({ contract: writer.outcome, call: () => Effect.succeed(null) });
+/** A host that knows how these requests ended, and no other one. */
+const outcomes = (known: ReadonlyMap<string, writer.Answer> = new Map()) =>
+  writer.Outcome.of({
+    contract: writer.outcome,
+    call: ({ request }) => Effect.succeed(known.get(request) ?? null),
+  });
+const none = outcomes();
+/** A host that takes each watch, and tells nothing by itself. */
+const looks = (asked: Array<Question> = []) =>
+  writer.Watch.of({
+    contract: writer.watch,
+    call: (question) =>
+      Effect.sync(() => {
+        asked.push(question);
+      }),
+  });
 
 /** One memory journal, a recording host, and lives run on both. */
 const lab = Effect.gen(function* () {
@@ -66,6 +84,7 @@ const lab = Effect.gen(function* () {
   );
   const journal = Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
   const calls: Array<Call> = [];
+  const watches: Array<Question> = [];
   const host = writer.Publish.of({
     contract: writer.publish,
     call: (input) =>
@@ -74,23 +93,24 @@ const lab = Effect.gen(function* () {
       }),
   });
   /** One life: its last outputs, after its messages. */
-  const life = (messages: ReadonlyArray<Input>) =>
+  const life = (messages: ReadonlyArray<Input>, known = none) =>
     Stream.fromIterable(messages).pipe(
       program(args),
       Stream.runCollect,
       Effect.provide(journal),
       Effect.provideService(writer.Publish, host),
-      Effect.provideService(writer.Outcome, none),
+      Effect.provideService(writer.Outcome, known),
+      Effect.provideService(writer.Watch, looks(watches)),
       Effect.map((outputs) => outputs.at(-1)),
     );
-  return { calls, host, life };
+  return { calls, watches, host, life };
 });
 
 const J1 = { job: "J1", turn: "t1" };
 
 // C1. Plant: import `@kalfa/codehost` in the pack file.
 it.effect(
-  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and two needs the plans name, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and three needs the plans name, no caller may send `@published` or `@watched`, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
@@ -103,7 +123,7 @@ it.effect(
         Object.fromEntries(
           Object.entries(description.inputs).map(([name, input]) => [name, input.actions]),
         ),
-      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [] });
+      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [], "@watched": [] });
       expect(Object.keys(description.events).toSorted()).toEqual(["moved", "pushed", "refused"]);
       expect(Object.keys(description.outputs).toSorted()).toEqual([
         "change",
@@ -115,6 +135,7 @@ it.effect(
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "publish"],
         ["codehost", "outcome"],
+        ["codehost", "watch"],
       ]);
       expect(pack.exports["./changerequest"]).toBe("./changerequest.fab.ts");
 
@@ -126,6 +147,7 @@ it.effect(
         Stream.runDrain,
         Effect.provide(Journal.layerMemory),
         Effect.provideService(writer.Outcome, none),
+        Effect.provideService(writer.Watch, looks()),
       );
       for (const provider of [
         undefined,
@@ -546,8 +568,9 @@ it.effect.prop(
               asked.push(of);
               return known;
             }),
+          watch: () => Effect.void,
         });
-        const waits = { writer: before, kept: [] };
+        const waits = { ...writer.starting, writer: before };
         // Nobody can say yet how it ended, so the next one is refused and nothing is lost.
         const still = yield* writer.turn(host(null), args, waits, next);
         expect(still).toEqual(waits);
@@ -561,11 +584,76 @@ it.effect.prop(
         const late = yield* writer.turn(host(null), args, taken, msg);
         expect(late.writer).toEqual(after);
         expect(take()).toEqual({ asks: [], events: one.events });
-        expect(yield* writer.turn(host(null), args, late, msg)).toEqual(late);
+        const again = yield* writer.turn(host(null), args, late, msg);
+        expect([again.writer, again.kept]).toEqual([late.writer, late.kept]);
         expect(take()).toEqual({ asks: [], events: [] });
       }
     }),
   check(200, 1000),
+);
+
+// O2. https://github.com/kamp-us/tea-fabrika/issues/3838. Plants: save the place in another step than the event; take an answer of a
+// replaced watch; start no watch for an event that came late; let an older push of ours replace a newer watch.
+it.effect.prop(
+  "O2 property: each push of ours starts a watch from the last place told, unless a newer one runs; its answer tells exactly the sets past that place, once and in order, and asks again until the change is over; an answer to a replaced watch tells nothing, and none of it changes the writer",
+  { run: watched },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const { ports, take } = recording();
+      let state = writer.starting;
+      for (const { msg, known, events, asks } of play(run)) {
+        const questions: Array<unknown> = [];
+        const before = state;
+        state = yield* writer.turn(
+          {
+            ...ports,
+            outcome: (request) => Effect.succeed(known.get(request) ?? null),
+            watch: (question) => Effect.sync(() => void questions.push(question)),
+          },
+          args,
+          state,
+          msg,
+        );
+        expect(take().events).toEqual(events);
+        expect(questions).toEqual(asks);
+        if (msg._tag === "Watched") expect(state.writer).toEqual(before.writer);
+      }
+    }),
+  check(200, 1000),
+);
+
+// O2, the shell half. Plants: keep the place in a variable of the module, not in the saved state; hand the host the first place again.
+it.effect.prop(
+  "O2 property: the real program, stopped and started again between any two messages, asks its host the same watches, each open one again with its own token, and shows the writer as it was after an answer to one",
+  { run: watched },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const { calls, watches, life } = yield* lab;
+      const tokens = new Map<string, Call["token"]>();
+      /** Every watch without an answer. */
+      let open: ReadonlyArray<Question> = [];
+      let shown: unknown;
+      for (const { msg, known, asks } of play(run)) {
+        const { own, sets, over } = msg._tag === "Watched" ? msg : { own: 0, sets: [], over: true };
+        const asked = open.findLast((question) => question.own === own);
+        const input =
+          msg._tag !== "Watched"
+            ? inputOf(msg, tokens)
+            : { _tag: "@watched" as const, data: Tool.succeed(asked!.token, { own, sets, over }) };
+        const outputs = yield* life([input!], outcomes(known));
+        if (msg._tag === "Watched") expect(outputs ?? shown).toEqual(shown);
+        shown = outputs ?? shown;
+        for (const call of calls.splice(0)) tokens.set(call.id, call.token);
+        const handed = watches.splice(0);
+        const again = handed.filter(({ token }) => open.some((one) => one.token.id === token.id));
+        // A wake hands over what is open before it takes the message in.
+        expect(again).toEqual(open);
+        const first = handed.filter((question) => !again.includes(question));
+        expect(first.map(({ token: _token, ...question }) => question)).toEqual(asks);
+        open = [...open.filter((question) => question !== asked), ...first];
+      }
+    }).pipe(Effect.scoped),
+  check(40, 200),
 );
 
 /** What the room reads of the one event a message gave. */
