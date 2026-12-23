@@ -42,7 +42,7 @@ import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
-import { start as startProject, type StartHost } from "./Project.ts";
+import { admitting, type HostAdmission, start as startProject, type StartHost } from "./Project.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
@@ -91,6 +91,8 @@ interface Installation<P extends Programs> extends Local {
   /** What `setUp` gave this project. A project that has an approved file does not open without it. */
   readonly access?: Applied;
   readonly versions?: ReadonlyMap<Program.Any, string>;
+  /** The rules its own hosts bring. They run after the ones every project has, and take none of those away. */
+  readonly admissions?: readonly HostAdmission[];
   /** The programs of the project's start file. They join the one recovery, and the runner's `startup` reads the file. */
   readonly startup?: Pick<
     StartHost,
@@ -406,12 +408,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const tree = Computer.guards.project(computer)
     ? treeAdmissions(computer.project, installerOf(senders))
     : undefined;
+  const own = admitting(options.admissions ?? []);
   const raw = yield* Layer.build(
     tree
-      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list]).pipe(
-          Layer.provide(Layer.merge(tree.layer, admitted.layer)),
+      ? Sqlite.layer(store, defaults, [...tree.list, ...admitted.list, ...own.list]).pipe(
+          Layer.provide(Layer.mergeAll(tree.layer, admitted.layer, own.layer)),
         )
-      : Sqlite.layer(store, defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
+      : Sqlite.layer(store, defaults, [...admitted.list, ...own.list]).pipe(
+          Layer.provide(Layer.merge(admitted.layer, own.layer)),
+        ),
   ).pipe(Effect.mapError(failed("storage")));
   admitted.install(Context.get(raw, Ledger));
   yield* checkAccess(Context.get(raw, Ledger), computer, applied);

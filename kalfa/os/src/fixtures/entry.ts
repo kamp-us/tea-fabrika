@@ -24,26 +24,31 @@ const group = SettingGroup.make(
 );
 const programs: ProjectPrograms<ProjectPlace> = {
   packs,
-  install: (place) =>
-    group.pipe(
-      Effect.provide(
-        SettingGroup.layer(group, { version: "0.0.0", repo: place.settings }).pipe(
-          Layer.provide(NodeServices.layer),
-        ),
-      ),
-      Effect.mapError(settingsRefused),
-      Effect.map(({ jobs }) =>
-        Context.make(worker.Work, {
-          contract: worker.work,
-          call: (what) =>
-            Effect.sync(() =>
-              appendFileSync(
-                join(place.settings, "work"),
-                [what, place.repository, ...Object.keys(jobs)].join(" ") + "\n",
-              ),
+  hosts: [
+    {
+      admissions: [],
+      install: (place) =>
+        group.pipe(
+          Effect.provide(
+            SettingGroup.layer(group, { version: "0.0.0", repo: place.settings }).pipe(
+              Layer.provide(NodeServices.layer),
             ),
-        }),
-      ),
-    ),
+          ),
+          Effect.mapError(settingsRefused),
+          Effect.map(({ jobs }) =>
+            Context.make(worker.Work, {
+              contract: worker.work,
+              call: (what) =>
+                Effect.sync(() =>
+                  appendFileSync(
+                    join(place.settings, "work"),
+                    [what, place.repository, ...Object.keys(jobs)].join(" ") + "\n",
+                  ),
+                ),
+            }),
+          ),
+        ),
+    },
+  ],
 };
 runCommand(process.argv.slice(2), programs);

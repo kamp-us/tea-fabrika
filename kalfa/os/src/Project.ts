@@ -3,9 +3,9 @@
  * this one part, so nothing here, or reached from here, exists only in Node. It takes a Ledger and a recovery, and opens
  * neither.
  */
-import { EntryId } from "@kalfa/ledger";
+import { EntryId, type LedgerAdmission } from "@kalfa/ledger";
 import type { ProcessLedger } from "@kalfa/program/ledger";
-import { type Context, Effect, Schema, type Scope } from "effect";
+import { Context, Effect, Layer, Schema, type Scope } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
@@ -29,15 +29,50 @@ export interface Pack {
   readonly name: string;
   readonly files: Parameters<typeof assemble>[1];
 }
-/** The packs a project has and the hosts they need, as one value: nothing can name a program and forget its host. */
-export interface ProjectPrograms<in Place> {
-  readonly packs: readonly Pack[];
-  /** Opens the hosts these programs need, for one project. */
+/** A rule on every entry the project saves, and the tag that names it in a refusal. */
+export interface HostAdmission {
+  readonly tag: LedgerAdmission.AnyAdmission;
+  readonly admission: LedgerAdmission.LedgerAdmission;
+}
+/** The hosts that answer some of the programs, with the rules on what those hosts save. */
+export interface ProjectHosts<in Place> {
+  /** The project's Ledger takes these when it opens, before `install` runs. */
+  readonly admissions: readonly HostAdmission[];
+  /** Opens these hosts for one project. */
   readonly install: (
     place: Place,
     host: ProjectHost,
   ) => Effect.Effect<Context.Context<never>, OpenFailed | ProjectRefused, Scope.Scope>;
 }
+/** The packs a project has and the hosts they need, as one value: nothing can name a program and forget its host. */
+export interface ProjectPrograms<in Place> {
+  readonly packs: readonly Pack[];
+  readonly hosts: readonly ProjectHosts<Place>[];
+}
+
+interface Admissions {
+  readonly _: unique symbol;
+}
+/** The list and the Layer a Ledger takes, for rules whose tags are known only when the project opens. */
+export const admitting = (admissions: readonly HostAdmission[]) => ({
+  list: admissions.map(({ tag }) =>
+    Context.Service<Admissions, LedgerAdmission.LedgerAdmission>(tag.key),
+  ),
+  layer: Layer.succeedContext(
+    Context.makeUnsafe<Admissions>(
+      new Map(admissions.map(({ tag, admission }) => [tag.key, admission])),
+    ),
+  ),
+});
+const isRepeated = (names: readonly string[]) => new Set(names).size < names.length;
+/** The services of all hosts. Two that give the same service would leave open which one answers. */
+const installAll = <Place>(hosts: readonly ProjectHosts<Place>[]) =>
+  Effect.fnUntraced(function* (...given: Parameters<ProjectHosts<Place>["install"]>) {
+    const services = yield* Effect.forEach(hosts, ({ install }) => install(...given));
+    if (isRepeated(services.flatMap(({ mapUnsafe }) => [...mapUnsafe.keys()])))
+      return yield* new ProjectRefused({ reason: lines.notLoaded });
+    return Context.mergeAll(...services);
+  });
 export interface Limits {
   /** The waits before a program that died starts again. */
   readonly restart: ProcessLedger.Restart;
@@ -46,11 +81,14 @@ export interface Limits {
 /** Check and load every program of the packs once. The rooms and the start file use the same values. */
 export const prepare = Effect.fn("os.project.prepare")(
   function* <Place>(programs: ProjectPrograms<Place>, limits: Limits) {
+    const admissions = programs.hosts.flatMap((host) => host.admissions);
+    if (isRepeated(admissions.map(({ tag }) => tag.key)))
+      return yield* new ProjectRefused({ reason: lines.notLoaded });
     const packs = yield* Effect.forEach(programs.packs, ({ name, files }) => assemble(name, files));
     const installation = yield* prepareStartup({ packs, changes: [], direct: [], ...limits });
     // The project tree lists what the packs bring, so that a member can start it by name.
     const changes = packs.flatMap((pack) => pack.changes);
-    return { installation, changes, install: programs.install };
+    return { installation, changes, admissions, install: installAll(programs.hosts) };
   },
   Effect.provide(Digest.layerWebCrypto),
   Effect.mapError(() => new ProjectRefused({ reason: lines.notLoaded })),
