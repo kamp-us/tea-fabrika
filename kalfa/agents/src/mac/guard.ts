@@ -203,10 +203,14 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   });
   const look = Effect.fnUntraced(
     function* (origin: Origin) {
-      const auth = yield* workers.current(origin, "state");
       const down = away("the agent's process");
-      const { place } = yield* may(origin, auth, down, host.look(origin));
+      const allowed = Effect.flatMap(workers.current(origin, "state"), (auth) =>
+        may(origin, auth, down, host.look(origin)),
+      );
+      const { place } = yield* allowed;
       yield* separate(origin, place).pipe(Effect.mapError(() => away("the folder check")));
+      // The folders take a while, and access can go away in that time.
+      yield* allowed;
       return origin.work;
     },
     // A read asks the book to keep nothing, so there is nothing to refuse.
