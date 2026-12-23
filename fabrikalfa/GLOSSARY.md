@@ -36,10 +36,10 @@ The commit of the target branch that a job took the first time it needed the cod
 _Avoid_: base, launch commit, head
 
 **Accepted edit**:
-The exact commits that one paid turn of a builder left for a job, once they kept every rule the builder was told. They
-stand in one line on the job's **starting commit** and are kept in the project's own repository, where the builder
-cannot change them. An edit is accepted once and never changes. Whether the builder's worktree still holds it is
-checked again each time.
+All of a job's commits as one paid turn of its builder left them, once that turn kept every rule it was told. They
+stand in one line on the job's **starting commit**: a fix adds its commits to the edit before it. They are kept in the
+project's own repository, where the builder cannot change them. An edit is accepted once and never changes. Whether the
+builder's worktree still holds it is checked again each time.
 _Avoid_: patch, diff, change, verified edit
 
 **Health check**:
