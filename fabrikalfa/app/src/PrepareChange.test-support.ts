@@ -14,7 +14,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts, SendDoor } from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts, QueueHosts, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
@@ -428,22 +428,29 @@ export const world = Effect.fnUntraced(function* (
   const { local } = code;
   const writer = Context.get(local, CodeHost.CommitWriter);
   const opener = Context.get(local, CodeHost.OpenWriter);
-  /** While one of these is closed a push has no end. `push`: nothing of it is at the code host. `opened`: all of it is, but no answer came. */
-  const gates = { push: yield* Latch.make(true), opened: yield* Latch.make(true) };
+  /** While one of these is closed a push has no end. `look`: nothing of it is saved. `push`: nothing of it is at the code host. `opened`: all of it is, but no answer came. */
+  const gates = {
+    look: yield* Latch.make(true),
+    push: yield* Latch.make(true),
+    opened: yield* Latch.make(true),
+  };
   /** What the first job had built and checked before it asks for its change. */
   const edits = editsOf(git);
+  const branches = BranchHosts.local(
+    repository,
+    git,
+    Effect.succeed(
+      CodeHost.CommitWriter.of({ write: (push) => gates.push.whenOpen(writer.write(push)) }),
+    ),
+  );
+  /** The branch that the project's file says a change goes to, from the next time it opens. */
+  let target = "main";
   const hosts = Context.make(QueueHosts, code.hosts).pipe(
     Context.add(AcceptedEdits, edits.service),
-    Context.add(
-      BranchHosts,
-      BranchHosts.local(
-        repository,
-        git,
-        Effect.succeed(
-          CodeHost.CommitWriter.of({ write: (push) => gates.push.whenOpen(writer.write(push)) }),
-        ),
-      ),
-    ),
+    Context.add(BranchHosts, {
+      ...branches,
+      head: (...at) => gates.look.whenOpen(branches.head(...at)),
+    }),
     Context.add(
       ChangeHosts,
       ChangeHosts.local(repository, git, {
@@ -475,18 +482,22 @@ export const world = Effect.fnUntraced(function* (
       opened: () => opened!,
     }).install.pipe(Effect.provideService(Repository, git));
     const poll = Duration.seconds(1);
-    const changes = yield* installChanges(pack, {
-      repository,
-      target: Ref.BranchName.make("main"),
-      poll,
-      relationships: [
-        {
-          subject: "program:fabrika/changerequest",
-          relation: "pusher",
-          object: `branches:${repository}/fabrikalfa/**`,
-        },
-      ],
-    });
+    /** The project's file is read again each time it opens, so this is too. */
+    const changing = Effect.suspend(() =>
+      installChanges(pack, {
+        repository,
+        target: Ref.BranchName.make(target),
+        poll,
+        relationships: [
+          {
+            subject: "program:fabrika/changerequest",
+            relation: "pusher",
+            object: `branches:${repository}/fabrikalfa/**`,
+          },
+        ],
+      }),
+    ).pipe(Effect.provideContext(hosts), Effect.provideService(Tree, yield* Tree));
+    const changes = yield* changing;
     const reads = yield* installChangeReads(pack, { repository, poll });
     const programs = new Map<Program.Any, string>([
       [changes.program, changes.version],
@@ -575,7 +586,9 @@ export const world = Effect.fnUntraced(function* (
               }).pipe(Effect.orDie),
           }),
           Context.merge(yield* planner.services(host)),
-          Context.merge(Context.merge(yield* changes.services(host), yield* reads.services(host))),
+          Context.merge(
+            Context.merge(yield* (yield* changing).services(host), yield* reads.services(host)),
+          ),
         );
       }).pipe(Effect.orDie);
     return {
@@ -725,6 +738,17 @@ export const world = Effect.fnUntraced(function* (
     stops,
     outcomes,
     moves,
+    /** Saves one more row of a publish while the project is closed. */
+    saves: Effect.fnUntraced(function* (type: string, body: Schema.JsonObject) {
+      const ledger = yield* Ledger.pipe(
+        Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)))),
+      );
+      yield* ledger.append("os/branch-outcomes", EntryId.make(type), { type, body });
+    }, Effect.scoped),
+    /** Changes the target in the project's file, as a person does while the project is down. */
+    aims: (at: string) => {
+      target = at;
+    },
     base: s.base,
     bare: s.bare,
     gates,

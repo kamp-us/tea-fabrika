@@ -5,10 +5,12 @@ import { createRequire } from "node:module";
 
 import { beforeAll, expect, inject, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
+import { InboxLedger } from "@kalfa/program/ledger";
 import { Effect, type Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { first } from "./ChangeReads.process.test-support.ts";
+import type * as CI from "./CI.test-support.ts";
 import { repository } from "./LocalHosts.test-support.ts";
 import type * as PrepareChange from "./PrepareChange.test-support.ts";
 import type * as ScriptStage from "./ScriptStage.test-support.ts";
@@ -16,6 +18,7 @@ import type * as ScriptStage from "./ScriptStage.test-support.ts";
 // Keep Node's versioned module and the host in a single ESM graph, outside Vitest's module cache.
 const load = createRequire(import.meta.url);
 const { loadPack }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
+const { project, read: rowsOf }: typeof CI = load("./CI.test-support.ts");
 const { world }: typeof PrepareChange = load("./PrepareChange.test-support.ts");
 const { passes, run, until }: typeof ScriptStage = load("./ScriptStage.test-support.ts");
 
@@ -195,6 +198,72 @@ it.effect(
         yield* passes(25);
         expect(f.bare("rev-parse", name)).toBe(head);
         expect(branchesOf(f)).toEqual([name]);
+      }),
+    ),
+);
+
+// Plants (N1): take the target of the project's file over the saved one; ask the publish again when the request has its saved end.
+it.effect.each(["asked", "answered"] as const)(
+  "N1 scenario: a request that was %s before the project got another target ends as it was saved, and the next one goes to the new target",
+  (saved) =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* world(bare, undefined, "");
+        const gate = f.gates[saved === "asked" ? "push" : "look"];
+        const { begun, request } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const life = yield* f.open;
+            yield* f.file(life);
+            const begun = yield* f.begins(life);
+            yield* gate.close;
+            yield* proposes(f, life, begun);
+            const { name } = begun.writer;
+            const request = yield* until(
+              "the request",
+              Effect.map(
+                saved === "asked"
+                  ? rowsOf(life.ledger, "os/branch-outcomes")
+                  : rowsOf(life.ledger, InboxLedger.streamOf(name)),
+                (rows) =>
+                  saved === "asked"
+                    ? rows.find(({ type }) => type === "asked")?.id
+                    : rows.find(({ type }) => type === "addressed")?.id,
+              ),
+            );
+            return { begun, request };
+          }),
+        );
+        const { name, id } = begun.writer;
+        // The end of a request that never got as far as `asked`. Its content names the target, so under another one it reads as another request.
+        if (saved === "answered")
+          yield* f.saves("answered", {
+            _tag: "answered",
+            project,
+            repository,
+            branch: nameOf(begun),
+            name,
+            id,
+            request,
+            content: "content",
+            answer: { _tag: "refused", why: "denied", head: null },
+            cause: null,
+          });
+        f.bare("branch", "next", f.base);
+        f.aims("next");
+        yield* gate.open;
+        const life = yield* f.open;
+        const ended = yield* told(life, begun);
+        expect(ended).toMatchObject(
+          saved === "asked" ? { name: "pushed" } : { name: "refused", data: { why: "denied" } },
+        );
+        const targets = Effect.map(f.outcomes(life), (rows) =>
+          rows.filter((row) => row["_tag"] === "asked").map((row) => row["target"]),
+        );
+        expect(yield* targets).toEqual(saved === "asked" ? ["main"] : []);
+        if (saved === "asked") return;
+        yield* proposes(f, life, begun, { turn: "2" });
+        expect(yield* told(life, begun, 2)).toMatchObject({ name: "pushed" });
+        expect(yield* targets).toEqual(["next"]);
       }),
     ),
 );
