@@ -80,7 +80,7 @@ export const besideFrom = Effect.fnUntraced(function* (pack: Pack, name: string)
 });
 
 /** The facts of a process's life, written by a law in place of the runner that would. */
-export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
+export function livesOn(ledger: Given["ledger"], senders: readonly [Sender, ...Sender[]]) {
   /** Saves one fact of a process, as the runner itself does. */
   const state = Effect.fnUntraced(function* (
     process: typeof Process.Name.Type,
@@ -126,6 +126,11 @@ export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
       pid,
     });
   });
+  /** Ends a process for good, by the fact the runner writes when it kills one. */
+  const kill = Effect.fnUntraced(function* (target: typeof Target.Type) {
+    const { pid } = yield* lifeOf(target);
+    yield* state(target.name, "exited:" + pid, { _tag: "exited", pid, reason: { _tag: "killed" } });
+  });
   /** One more life for a process that has no restart left, by the fact a member's approval saves. */
   const approve = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { pid } = yield* lifeOf(target);
@@ -134,7 +139,7 @@ export function livesOn(ledger: Given["ledger"], senders: readonly [Sender]) {
     yield* state(target.name, "owed:" + pid, { _tag: "owed", pid, approval });
     return next;
   });
-  return { close, fall, rise, approve };
+  return { close, fall, rise, approve, kill };
 }
 
 export function handsOn({

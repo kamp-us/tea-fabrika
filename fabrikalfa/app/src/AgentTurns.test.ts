@@ -1,9 +1,11 @@
 import { expect, it } from "@effect/vitest";
+import { Revision } from "@kalfa/ledger";
+import { TurnRefused } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Fiber, Schema } from "effect";
 
-import { turnFor, turnHosts } from "./AgentTurns.ts";
+import { agentTurns, turnFor, turnHosts } from "./AgentTurns.ts";
 import { member } from "./Work.test-support.ts";
 import { empty, fact, operations, setup, startJob } from "./Work.test-support.ts";
 
@@ -63,4 +65,63 @@ it.effect.prop(
       expect(yield* look(undefined, before, { about: other.about })).toMatchObject({ same: false });
     }),
   depth,
+);
+
+const uuid = "00000000-0000-4000-8000-000000000000";
+const after = {
+  pauses: Revision.make(1),
+  turns: Revision.make(2),
+  budgets: Revision.make(3),
+};
+// Plants: answer at once; leave the wait out of one of the three.
+it.effect.prop(
+  "W1 the project's side of a worker answers no question before the project is open, and none when it never opens",
+  {
+    call: Arbitrary.schema(Schema.Literals(["admit", "changed", "record"])),
+    opens: Schema.Boolean,
+    fails: Schema.Boolean,
+  },
+  ({ call, opens, fails }) =>
+    Effect.gen(function* () {
+      const opened = yield* Deferred.make<void>();
+      const asked: unknown[] = [];
+      const answer = <A>(input: unknown, value: A) =>
+        Effect.suspend(() => {
+          asked.push(input);
+          return fails ? Effect.fail(new TurnRefused({ reason: "ended" })) : Effect.succeed(value);
+        });
+      const project = agentTurns(
+        {
+          opened: Deferred.await(opened),
+          turns: {
+            own: {
+              admit: (ask) => answer(ask, { _tag: "yes" } as const),
+              changed: (row) => Effect.sync(() => void asked.push(row)),
+              record: (report) => answer(report, undefined),
+            },
+          },
+        },
+        ({ reason }) => "again: " + reason,
+      );
+      const input = { reference: uuid };
+      const run: Effect.Effect<unknown, string> =
+        call === "changed" ? project.changed(after) : project[call](input);
+      const waiting = yield* Effect.forkChild(run);
+      for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+      expect([waiting.pollUnsafe(), asked]).toEqual([undefined, []]);
+      yield* opens ? Deferred.succeed(opened, undefined) : Deferred.interrupt(opened);
+      const said = yield* Fiber.await(waiting);
+      if (!opens) {
+        expect(said).toMatchObject({
+          _tag: "Failure",
+          cause: { reasons: [{ _tag: "Interrupt" }] },
+        });
+        expect(asked).toEqual([]);
+        return;
+      }
+      expect(asked).toEqual([call === "changed" ? after : input]);
+      if (call !== "changed" && fails) expect(said).toEqual(Exit.fail("again: ended"));
+      else expect(said).toEqual(Exit.succeed(call === "admit" ? { _tag: "yes" } : undefined));
+    }),
+  { arbitrary: { runs: runsFor({ fast: 30, full: 200 }) } },
 );

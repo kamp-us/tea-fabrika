@@ -241,8 +241,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         Context.add(Agent.Turns, provider),
       );
       const paid = agentTurns(
-        turns(hosts),
-        caller,
+        { opened: host!.opened, turns: { own: turns(hosts).own! } },
         (cause) =>
           new AgentsUnavailable({ reason: new StorageFailed({ cause: Redacted.make(cause) }) }),
       );
