@@ -347,6 +347,8 @@ The project's agents run in a process of their own too, the agents process. Each
 
 A line with state `waiting` says what its agents wait for, once: the project does not run or runs another version of `kalfa`, the container service is down, or the image is not there. It goes on by itself, but for another version: stop both and start them from the same one. A line that something failed holds no more than that, since the reason could hold a prompt.
 
+The process starts a container service that is down, as the build host does, over the folder in `containers.data` if you set one ([the data folder](#run-the-builds)). If the image seems to be gone, look at that folder before you build it again.
+
 A second agents process for the same project is refused. So is a file that lacks a row or has a wrong one, with the name of the row.
 
 Type `stop` to stop it. A turn that runs is cut, and its container stops. The session's files stay on this computer for the next start.
