@@ -84,6 +84,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "ActorName",
     "AskWait",
     "Clock",
+    "CommitId",
     "DateTime",
     "DeliveryId",
     "Duration",
@@ -116,7 +117,9 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "refusal",
     "retryWhile",
     "say",
+    "sayWait",
     "supervise",
+    "waitsFrom",
     "wordsFrom",
   ]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);

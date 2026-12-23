@@ -110,10 +110,16 @@ export interface Settings {
   readonly bytes: number;
   /** How long a job that is stopped has to end by itself, before it is killed. */
   readonly stopWait: Duration.Duration;
+  /**
+   * The folder the container service keeps its data in, as an absolute path, where that is not the tool's own default. It
+   * is used only to start a service that is down.
+   */
+  readonly data?: string;
 }
 
 const MESSAGES = {
   missing: "The container tool did not start. Check that it is installed.",
+  service: "The container service was not there, and no start of it has worked yet.",
   image: "The container image is not on this computer, or it is not the approved one.",
   foreign: "Something else already has this container's name, so it was left alone.",
   lost: "The container's volume is gone, and with it the files. No empty one was made in its place.",
@@ -133,6 +139,7 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
   {
     reason: Schema.Literals([
       "missing",
+      "service",
       "image",
       "foreign",
       "lost",
@@ -231,6 +238,10 @@ export interface Containers {
   ) => Effect.Effect<{ readonly start: Start; readonly value: A }, Refused | E, R>;
   /** The job of a start that `keep` gave, in this process or in one before it. */
   readonly kept: (spec: Spec, start: Start) => Kept;
-  /** Removes the container, then the volume with its files, then the network. It can run again after a crash. */
-  readonly remove: (spec: Spec) => Effect.Effect<void, Refused>;
+  /**
+   * Removes the container, then the volume with its files, then the network. It can run again after a crash. `unsure` when
+   * there was nothing to remove and the spec's image is not there either: the service may run over another data folder, and
+   * the files may still be in the right one.
+   */
+  readonly remove: (spec: Spec) => Effect.Effect<"gone" | "unsure", Refused>;
 }

@@ -420,7 +420,7 @@ export const installChangeReads = Effect.fn("fabrikalfa.change_reads.install")(f
       const ask = { project, repository, writer, ticket, asker: recipient };
       const found = yield* look(host.ledger, hosts, ask);
       if (seen && reader.isSameLook(seen, found)) return false;
-      // Said once for each change of reason. A person cannot read what a step shows yet.
+      // Said once for each change of reason, for the host's log. A person reads the same reason in the job list, in the reader's own words.
       if (found._tag === "waiting" || found._tag === "refused")
         yield* Effect.logInfo("change read has no answer", { ticket, look: found });
       // It may be down or without access by now. Then this fails, and the next look says which.

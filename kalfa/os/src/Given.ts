@@ -17,6 +17,8 @@ export interface Supplies {
   /** The services the host itself has that a declaration may name. */
   readonly host: Services;
 }
+/** Every service a declaration can find here. One that the host has itself comes before the installer's. */
+export const known = ({ installer, host }: Supplies): Services => Context.merge(installer, host);
 /** What the start file's programs get by their declarations, each with the checks of its own start line. */
 export type Checked = ReadonlyMap<object, Services>;
 
@@ -31,11 +33,12 @@ export const namedBy = (program: Program.Any, services: Services): Services =>
 
 /** Each program's whole context beside the runtime's parts. `runner` is what only a script's runner holds. */
 export const contextOf = (
-  { installer, host }: Supplies,
+  supplies: Supplies,
   runner: Services,
   checked: Checked = new Map(),
 ): Answer => {
-  const known = Context.merge(host, installer);
+  const { installer, host } = supplies;
+  const services = known(supplies);
   // A script's runner reads its launch's rooms again with the project tree the installer gave.
   const tree = Context.pick(Tree)(installer) as Services;
   const own = Context.merge(installer, Context.pick(Program.Follow)(host) as Services);
@@ -43,7 +46,7 @@ export const contextOf = (
     // SAFETY: a registry asks only for the programs its host installed.
     const program = given as Program.Any;
     if (!Program.binding(program).declaration) return own;
-    const named = checked.get(program) ?? namedBy(program, known);
+    const named = checked.get(program) ?? namedBy(program, services);
     return scriptStart(program) ? Context.mergeAll(named, runner, tree) : named;
   };
 };
