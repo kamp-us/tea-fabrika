@@ -86,7 +86,7 @@ export const planText = (body = "Add the link.", files = "- src/help.ts") =>
   `# Plan\n\n${body}\n\n# Files this plan relies on\n\n${files}\n`;
 /** A question with one pick that needs no more thinking and one that does. */
 export const questionText = `# Question
-Where does Help go?
+Which page does Help open?
 
 ## Choice: support
 Our own page at /support.
@@ -94,15 +94,15 @@ Our own page at /support.
 ### Then
 Build the support page.
 
-## Choice: outside
-The chat provider's page.
+## Choice: vendor
+The page of the chat vendor.
 
 ${planText()}`;
 export const question = {
-  question: "Where does Help go?",
+  question: "Which page does Help open?",
   choices: [
     { name: "support", means: "Our own page at /support." },
-    { name: "outside", means: "The chat provider's page." },
+    { name: "vendor", means: "The page of the chat vendor." },
   ],
 };
 
@@ -147,10 +147,13 @@ const settle = Effect.fnUntraced(function* (store: Store) {
       Change.Granted.make({ project, key: own.key, kind: "human", invite: invite.key }),
       device,
     );
-    return yield* login(human, own);
+    const sender = yield* login(human, own);
+    return { sender, key: own.key };
   });
-  const asker = yield* join("bo");
-  const other = yield* join("cy");
+  const { sender: asker, key: askerKey } = yield* join("bo");
+  const { sender: other } = yield* join("cy");
+  /** The asker is no member any more: the one key that made them one is taken out. */
+  const leave = submit(Change.Revoked.make({ project, key: askerKey }), device);
   const named = { id: AgentId.make("agent:scribe"), name: AgentName.make("scribe") };
   yield* submit(Change.Joined.make({ project, agent: named }), device);
   const agent = Sender.cases.agent.make({ ...named, actsFor: ada });
@@ -203,7 +206,7 @@ const settle = Effect.fnUntraced(function* (store: Store) {
   for (const who of [owner, asker, other, agent])
     for (const action of ["use", "read", "write"] as const)
       yield* right(store.ledger, who, action, "Write");
-  return { owner, asker, other, agent, right };
+  return { owner, asker, other, agent, right, leave };
 });
 
 type Actor = Parameters<typeof fact>[1];
@@ -224,6 +227,8 @@ interface Mail {
   readonly sender: Command;
   readonly request: ReturnType<typeof request>;
   readonly message: Schema.Json;
+  /** The use that waits for the answer. A repeat of the message is the same use. */
+  readonly token: string;
 }
 export interface Job {
   readonly owner: Actor;
@@ -585,6 +590,7 @@ export const scene = Effect.fnUntraced(function* ({
         sender,
         request: request(local, job.helper.id),
         message,
+        token: crypto.randomUUID(),
       };
       mail.set(letter.id, letter);
       return letter;
@@ -662,10 +668,8 @@ export const scene = Effect.fnUntraced(function* ({
       return { owner: top, helper, step, worker, work: "land", by: sender };
     });
     const { Check, Prepare, Answer } = work;
-    const token = Schema.decodeUnknownSync(work.prepared.token)({
-      tool: "plan_work.prepare",
-      id: "00000000-0000-4000-8000-00000000abcd",
-    });
+    const tokenOf = ({ token: id }: Mail) =>
+      Schema.decodeUnknownSync(work.prepared.token)({ tool: "plan_work.prepare", id });
     const call = {
       check: (letter: Mail, brief: Brief) =>
         as(letter, Context.get(services, Check).call({ ...given(letter, brief.ticket), brief })),
@@ -675,7 +679,7 @@ export const scene = Effect.fnUntraced(function* ({
           Context.get(services, Prepare).call({
             ...given(letter, brief.ticket, name),
             brief,
-            token,
+            token: tokenOf(letter),
           }),
         ),
       answer: (letter: Mail, question: string, choice: string) =>
