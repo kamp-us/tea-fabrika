@@ -79,13 +79,14 @@ const small = { bytes: 1000, time: Duration.seconds(30) };
 /** How long a refused start is not tried again. A waiting turn asks every few seconds, and each try restarts a container. */
 const PAUSE = Duration.minutes(1);
 
-/** `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
+/** `making` is saved before anything is made: from there a removal knows of the home, whatever was made of it. A home of an
+ * older version has only `began`. `began` is saved before a container first opens: from there a volume that is missing is lost, and none is made. `filled`
  * is saved after `fill`: from there the files are the agent's. `removing` is saved once nothing in the home is needed: from
  * there nothing starts or reads in it, and only its removal goes on. `removed` is saved after the removal, or when nothing of
  * the home is found where the image of today's settings is. A wrong data folder with that image is not noticed. */
-const Began = Schema.Struct({ project: ProjectId });
+const Placed = Schema.Struct({ project: ProjectId });
 const Empty = Schema.Struct({});
-const rows = { began: Began, filled: Empty, removing: Empty, removed: Empty };
+const rows = { making: Placed, began: Placed, filled: Empty, removing: Empty, removed: Empty };
 const streamOf = (kind: keyof typeof rows) => "agents/homes/" + kind;
 
 export const makeHomes = Effect.fnUntraced(function* (
@@ -102,6 +103,10 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* Schema.decodeUnknownEffect(schema)(row.value.body, {
       onExcessProperty: "error",
     }).pipe(Effect.mapError(bad));
+  });
+  /** Whose project a home is of, once anything of it may be on this computer. */
+  const placed = Effect.fnUntraced(function* (digest: string) {
+    return (yield* get("making", digest)) ?? (yield* get("began", digest));
   });
   const save = (kind: keyof typeof rows, digest: string, body: { project?: ProjectId }) =>
     write(book.append(streamOf(kind), EntryId.make(digest), { type: kind, body }));
@@ -187,6 +192,8 @@ export const makeHomes = Effect.fnUntraced(function* (
     return yield* Effect.gen(function* () {
       if (live.has(digest)) return yield* new Unready();
       if (!(yield* get("began", digest))) {
+        // A refused `make` may have made some of it, and nobody else knows.
+        if (!(yield* get("making", digest))) yield* save("making", digest, { project });
         yield* containers.make(specOf(digest, project));
         yield* save("began", digest, { project });
       }
@@ -264,9 +271,9 @@ export const makeHomes = Effect.fnUntraced(function* (
     release: Effect.Effect<boolean, E>,
   ) {
     const digest = yield* digestOf(origin);
-    const began = yield* get("began", digest);
-    if (!began || !(yield* owns(book, digest, origin))) return yield* new NoSession();
-    const { project } = began;
+    const home = yield* placed(digest);
+    if (!home || !(yield* owns(book, digest, origin))) return yield* new NoSession();
+    const { project } = home;
     const kept = (why: Extract<Finished, { _tag: "kept" }>["why"]): Finished => ({
       _tag: "kept",
       why,
@@ -292,17 +299,21 @@ export const makeHomes = Effect.fnUntraced(function* (
       alone(digest),
     );
   });
-  /** The homes with a row of one kind and none of `removed`. */
-  const left = <A>(kind: "began" | "removing", use: (tx: Transaction, digest: EntryId) => A) =>
+  /** The homes with a row of one of these kinds and none of `removed`. */
+  const left = <A>(
+    kinds: ReadonlyArray<"making" | "began" | "removing">,
+    use: (tx: Transaction, digest: EntryId) => A,
+  ) =>
     write(
-      book.transaction((tx) =>
-        every(tx, streamOf(kind))
-          .filter(({ id }) => Option.isNone(tx.get(streamOf("removed"), id)))
-          .map(({ id }) => use(tx, id)),
-      ),
+      book.transaction((tx) => {
+        const ids = new Set(kinds.flatMap((kind) => every(tx, streamOf(kind)).map(({ id }) => id)));
+        return [...ids]
+          .filter((id) => Option.isNone(tx.get(streamOf("removed"), id)))
+          .map((id) => use(tx, id));
+      }),
     );
-  /** The jobs whose home was saved as begun and not as removed, by the book alone. */
-  const kept = left("began", originOf).pipe(
+  /** The jobs of which something may be on this computer, by the book alone. */
+  const kept = left(["began", "making"], originOf).pipe(
     Effect.flatMap(
       Effect.forEach(
         Option.match({
@@ -317,12 +328,12 @@ export const makeHomes = Effect.fnUntraced(function* (
     const quiet = Effect.catchCause((cause: Cause.Cause<unknown>) =>
       Cause.hasInterruptsOnly(cause) ? Effect.interrupt : failure(cause),
     );
-    return left("removing", (_, digest) => digest.toString()).pipe(
+    return left(["removing"], (_, digest) => digest.toString()).pipe(
       Effect.flatMap(
         Effect.forEach(
           (digest) =>
-            Effect.flatMap(get("began", digest), (began) =>
-              began ? remove(digest, began.project) : bad("a home that never began"),
+            Effect.flatMap(placed(digest), (home) =>
+              home ? remove(digest, home.project) : bad("a home that was never made"),
             ).pipe(alone(digest), quiet),
           { discard: true },
         ),
