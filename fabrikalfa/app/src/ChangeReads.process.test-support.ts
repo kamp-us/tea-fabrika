@@ -42,8 +42,11 @@ import { localPrograms } from "./LocalPrograms.ts";
 import { reservations } from "./Reservations.ts";
 import { history, unavailable } from "./TicketHistory.ts";
 
-/** What the first job does before it is stopped: ask for a change that the host refuses, publish one, or push a second time as well. */
-export const Work = Schema.Literals(["refused", "propose", "push"]);
+/**
+ * What the first job does before it is stopped: ask for a change that the host refuses, publish one, or push a second time as well. `own`: it
+ * publishes one and is not stopped, and asks for the change itself while its writer lives.
+ */
+export const Work = Schema.Literals(["refused", "propose", "push", "own"]);
 /** `ask` does all the work and waits for its answer. `back` only comes back after it was killed. */
 export const Mode = Schema.Literals(["ask", "back"]);
 /** What the job list says of the second job. */
@@ -125,6 +128,37 @@ read_change_request as change
 @change: merged -> merged!
 @change: closed -> closed!
 `;
+/** One job that does both: its own step publishes, and lives on while another one reads. */
+const own = (repository: string) => `from . use changerequest
+from ./work use read_change_request, reserve
+
+inputs  take slot.take
+        propose writer.propose
+        read change.read
+outputs busy { why }
+        failed { why }
+        absent { brief }
+        open { commit }
+        queued { commit }
+        merged { commit }
+        closed { why }
+
+reserve --work land as slot
+changerequest --repository ${repository} --branch ${BRANCH} --target main as writer
+read_change_request as change
+
+@slot: held      -> held
+@slot: busy      -> busy!
+@slot: failed    -> failed!
+@writer: pushed  -> pushed
+@writer: refused -> refused
+@writer: moved   -> moved
+@change: absent  -> absent!
+@change: open    -> open!
+@change: queued  -> queued!
+@change: merged  -> merged!
+@change: closed  -> closed!
+`;
 const packed = (repository: string) =>
   assemble("fabrika", [
     ...Object.entries({
@@ -141,6 +175,7 @@ const packed = (repository: string) =>
     })),
     { path: "first.fab", bytes: text(first(repository)) },
     { path: "next.fab", bytes: text(next) },
+    { path: "own.fab", bytes: text(own(repository)) },
   ]);
 const saved = Schema.fromJsonString(Target);
 const Started = Schema.Struct({
@@ -260,6 +295,7 @@ const run = Effect.fnUntraced(function* (
       plans: {
         first: yield* Script.prepare(pack, "/packs/fabrika", "first"),
         next: yield* Script.prepare(pack, "/packs/fabrika", "next"),
+        own: yield* Script.prepare(pack, "/packs/fabrika", "own"),
       },
     };
   }).pipe(Effect.provideService(Tree, tree));
@@ -268,6 +304,7 @@ const run = Effect.fnUntraced(function* (
     ...installed.versions,
     ...plans.first.versions,
     ...plans.next.versions,
+    ...plans.own.versions,
   ])
     if (!known.has(Program.binding(program).name))
       known.set(Program.binding(program).name, [program, at]);
@@ -321,9 +358,9 @@ const run = Effect.fnUntraced(function* (
     const { _tag } = yield* live(runner.submit(to, Program.DeliveryId.make(id), message));
     if (_tag !== "accepted") return yield* Effect.die(`${id}: ${_tag}`);
   });
-  /** The endings the second job told. An event of the script itself is one, and so is the bare end after a refusal. */
-  const ends = (target: typeof Target.Type) => {
-    const [program, at] = known.get("/packs/fabrika/next")!;
+  /** The endings the job that asks told. An event of the script itself is one, and so is the bare end after a refusal. */
+  const ends = (target: typeof Target.Type, name: "next" | "own" = "next") => {
+    const [program, at] = known.get("/packs/fabrika/" + name)!;
     return Effect.map(publicationsOf(held, program, at).events(target), (rows) =>
       rows.flatMap(({ event }) => (event._tag === "event" ? [] : [event])),
     );
@@ -355,7 +392,7 @@ const run = Effect.fnUntraced(function* (
       _tag: "take",
       data: Schema.encodeSync(Schema.Struct({ brief }))({ brief: about }),
     };
-    const { to } = yield* start("first");
+    const { to, target } = yield* start(work === "own" ? "own" : "first");
     yield* send(to, "take", take);
     yield* eventually(
       "the reservation",
@@ -379,6 +416,15 @@ const run = Effect.fnUntraced(function* (
     yield* send(to, "propose", { _tag: "propose", data: { ...asker, base: parent, commits } });
     const proposed = yield* answers(1);
     tell("proposed", proposed);
+    if (work === "own") {
+      yield* send(to, "read", { ...take, _tag: "read" });
+      yield* eventually(
+        "the ending",
+        Effect.map(ends(target, work), (all) => all[0]),
+      );
+      tell("told", yield* ends(target, work));
+      return yield* Effect.never;
+    }
     yield* wait("push");
     if (work === "push") {
       const more = [{ message: "More tea", edit: write("tea", "2") }];
