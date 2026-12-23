@@ -353,7 +353,18 @@ it("the README's own rows for the builds make a build host ready", async () => {
     .join("\n")
     .replace("OWNER/NAME", "sample/one")
     .replace("DIGEST", "a".repeat(64));
-  const home = await computer("readme", text);
+  const home = join(temp, "readme");
+  await mkdir(home, { mode: 0o700 });
+  await run(home, `project init mini.local 127.0.0.1 ${await free()}`).only(0);
+  await give(home, { "start.fab": "# nothing yet\n", "kalfa.toml": text });
+  // The rows name a room, and `configure` says each room in plain words before its one line.
+  const digest = createHash("sha256").update(text).digest("hex");
+  const words = ["project", "configure", "start.fab", "kalfa.toml", COMMIT, digest];
+  const { stdout } = await exec(process.execPath, [join(kalfa, "kalfa"), ...words], {
+    cwd: home,
+    env: { HOME: home, PATH: process.env["PATH"] },
+  });
+  expect(stdout).toContain('"state":"saved"');
   const host = run(home, "project serve builds");
   await host.sees("ready");
   expect(await host.stop()).toEqual({ state: "stopped" });
@@ -686,9 +697,13 @@ it.runIf(able)(
       const check = async (commit: string, ...before: string[]) => {
         const known = evidence(home).map(({ request }) => request.build);
         const next = () => evidence(home).find(({ request }) => !known.includes(request.build));
-        // The room says that the job is there before a line for it is typed.
+        // A prompt sends its next line once the one before it was taken, and shows a line that was refused. A binding that took shows
+        // nothing. The start after it shows that it was answered, so then both are there.
         await prompt(
-          { types: before, there: (text) => /mine +· +running/u.test(text) },
+          {
+            types: before,
+            there: (text) => before.length === 0 || text.includes(" was answered."),
+          },
           { types: ["@mine check --commit " + commit], there: () => !!next() },
         );
         expect(next()!.request.commit).toBe(commit);
