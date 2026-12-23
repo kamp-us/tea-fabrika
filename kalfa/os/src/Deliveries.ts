@@ -8,7 +8,7 @@ import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 import { model, permissions, readersOf } from "./Access.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
-import { append, type End, landedAs, type Row, saved } from "./DeliveryLedger.ts";
+import { append, type End, isOver, landedAs, type Row, saved } from "./DeliveryLedger.ts";
 import { waiting as paused } from "./Pause.ts";
 import { madeBy } from "./PublicationLedger.ts";
 import { Pending } from "./Publications.ts";
@@ -584,4 +584,6 @@ export const Deliveries = {
   bind,
   /** The change a commit is the verified merge of, from what earlier looks saved. It asks no host. */
   landed: landedAs,
+  /** Whether the delivery that one message began has ended, from what earlier looks saved. It asks no host. */
+  over: isOver,
 };

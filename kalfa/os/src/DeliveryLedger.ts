@@ -116,6 +116,27 @@ export const saved = (tx: Transaction, owner: EntryId) =>
     };
   });
 
+const isEnd = Schema.is(Schema.Literals(["landed", "left"]));
+/** Whether one delivery has its end on record. Before that it can still say another one than what the host shows now. */
+export const isOver = (
+  view: Pick<Transaction, "read" | "head">,
+  at: Pick<Row, "project" | "name" | "id" | "request">,
+) =>
+  Result.gen(function* () {
+    for (const { type, body } of yield* rows(view, stream)) {
+      if (!isEnd(type)) continue;
+      const row = yield* Schema.decodeUnknownResult(Row, strict)(body);
+      if (
+        row.project === at.project &&
+        row.name === at.name &&
+        row.id === at.id &&
+        row.request === at.request
+      )
+        return true;
+    }
+    return false;
+  });
+
 const isTag = Schema.is(Schema.Literals(["found", "landed"]));
 
 /** The one change whose verified merge this commit is, and the commit the host was asked to land, or none. Two deliveries of one merge name the same. */

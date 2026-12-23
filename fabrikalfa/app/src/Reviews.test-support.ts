@@ -6,6 +6,7 @@ import { Check, CodeHost, Errors, Read, RepositoryPath } from "@kalfa/codehost";
 import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import type { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 import { NoSuchCommit, Repository } from "@kalfa/git/Repository";
 import type { TreeId } from "@kalfa/git/Tree";
 import { type Ledger, Revision } from "@kalfa/ledger";
@@ -17,6 +18,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Option,
   Redacted,
   Result,
   Schema,
@@ -30,9 +32,10 @@ import { buildsOf, values } from "./Builds.test-support.ts";
 import { world as changeWorld } from "./ChangeReads.test-support.ts";
 import { ReviewHost } from "./LocalHosts.ts";
 import { repository } from "./Merges.test-support.ts";
-import { agentOf } from "./ReviewRows.test-support.ts";
+import { agentOf, basis } from "./ReviewRows.test-support.ts";
 import type { Asked, Said } from "./ReviewRows.ts";
 import { type Reviewers, reviewing } from "./Reviews.ts";
+import type { Role } from "./RoleBriefs.ts";
 import { plan, project, request } from "./Tracker.test-support.ts";
 
 const BRANCH = "work/1";
@@ -132,6 +135,7 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
   });
 
   /** The script of a job, this one unless a law names another, asks a program of its own about a commit, `deliver` unless a law names another. */
+  const slots = new Map<string, number>();
   const follow = Effect.fnUntraced(function* (
     commit: CommitId,
     {
@@ -145,10 +149,18 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     } = {},
   ) {
     const { id } = by.owner;
-    const step = yield* s.writer(BRANCH, { step: { program, of: by.owner, slot: 4 }, args: null });
+    // The scripts of these jobs have four steps of their own.
+    const slot = slots.get(id) ?? 4;
+    slots.set(id, slot + 1);
+    const step = yield* s.writer(BRANCH, { step: { program, of: by.owner, slot }, args: null });
     const send = s.ask(step, id, id, [], { _tag: input, data: { commit } });
     yield* send.accepted;
-    return send;
+    const delivery = { project, repository, name: step.name, id: step.id, request: send.id };
+    return {
+      ...send,
+      /** It has told its end, or has none to tell: the last row that a delivery saves. */
+      over: s.append("os/deliveries", "left" + send.id, "left", { _tag: "left", ...delivery }),
+    };
   });
 
   // ---- where a life stops
@@ -188,7 +200,9 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
       Object.values(agents).map((agent) => [agent.name, agent]),
     ),
     /** The version of the reviewer's brief. */
-    brief: null as string | null,
+    brief: basis.brief,
+    /** The role whose brief this build cannot use. */
+    noBrief: undefined as Role | undefined,
     large: false,
     /** What the next turns say, or nothing yet. */
     says: (() => ({ _tag: "approved" })) as (commit: CommitId) => Said | undefined,
@@ -226,9 +240,11 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
         "find",
         Effect.suspend(() => {
           const agent = script.names.get(by.name);
-          return agent
-            ? Effect.succeed({ agent, brief: script.brief, origin: {} as never })
-            : Effect.fail({ _tag: "NoReviewer" } as const);
+          const { noBrief: role, brief } = script;
+          type No = Effect.Error<ReturnType<Reviewers["find"]>>;
+          if (!agent) return Effect.fail<No>({ _tag: "NoReviewer" });
+          if (role) return Effect.fail<No>({ _tag: "NoRoleBrief", role });
+          return Effect.succeed({ agent, brief, told: "", origin: {} as never });
         }),
       ),
     issue: (_request, _origin, { basis }) =>
@@ -463,6 +479,11 @@ export const worldOf = Effect.fnUntraced(function* (planned: boolean) {
     /** Merged by hand. The host looks at the branch first, as it does before each merge. */
     mergeByHand: (...at: Parameters<typeof s.mergeByHand>) =>
       Effect.andThen(codeHost.get(Read.Read.changeRequest(at[0])), s.mergeByHand(...at)),
+    /** Somebody puts the branch back on an older commit. */
+    putBack: Effect.fnUntraced(function* (from: CommitId, to: CommitId) {
+      const ref = Ref.toRef(Ref.BranchName.make(BRANCH));
+      yield* git.moveRef({ ref, from: Option.some(from), to });
+    }),
     /** The one process that writes this change. */
     writing: writer,
     /** Another program, or a person, writes the check. Without more it has no state and no words. */

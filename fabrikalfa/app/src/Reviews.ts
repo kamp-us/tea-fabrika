@@ -15,10 +15,10 @@ import { Repository } from "@kalfa/git/Repository";
 import type { Sender } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import {
-  answering,
   BranchHosts,
   type BranchSettings,
   ChangeHosts,
+  Deliveries,
   MayCheck,
   mayCheck,
   Pack,
@@ -26,8 +26,9 @@ import {
   QueueHosts,
   type SendFailed,
   sentTo,
+  type TurnRefused,
 } from "@kalfa/os";
-import type { ProjectHost } from "@kalfa/os/node";
+import type { PayingHost, ProjectHost } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -42,13 +43,17 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import type * as Digest from "effect/crypto/Digest";
 
+import { turnHosts } from "./AgentTurns.ts";
 import { authorsOf, commitsOf, recorded } from "./Authors.ts";
 import { look } from "./ChangeReads.ts";
 import { ReviewHost } from "./LocalHosts.ts";
 import type { buildPacks } from "./Packs.ts";
+import { deskOf } from "./Planning.ts";
 import { sameBrief } from "./Plans.ts";
 import { holdings, isWithin } from "./Reservations.ts";
+import { reviewerOn, type Reviewing } from "./Reviewer.ts";
 import {
   Asked,
   type Basis,
@@ -65,9 +70,11 @@ import {
   Sent,
   type Shown,
   unsent,
+  WORK,
 } from "./ReviewRows.ts";
-import { type Checked, history } from "./TicketHistory.ts";
-import type { tracker } from "./Tracker.ts";
+import { noBrief, type Role } from "./RoleBriefs.ts";
+import { type Checked, history, type TicketFailure } from "./TicketHistory.ts";
+import type { tracker as Tracker } from "./Tracker.ts";
 import { provenBuild } from "./Verdict.ts";
 
 type Input = Parameters<program.Review["Service"]["call"]>[0];
@@ -77,7 +84,7 @@ type Id = typeof Process.Id.Type;
 type Request = Parameters<ProjectHost["bind"]>;
 
 /** The agents' side cannot say now. It is asked again. */
-type Fault = AgentsUnavailable | AgentsRefused | SendFailed;
+type Fault = AgentsUnavailable | AgentsRefused | SendFailed | TicketFailure | TurnRefused;
 /** What the reviewer is asked about. */
 interface About {
   readonly job: Id;
@@ -87,41 +94,47 @@ interface About {
   readonly basis: Basis;
 }
 type Origin = Pick<Agent.Origin, "start" | "caller">;
+/** Nobody paid, and nobody will for this turn. */
+interface Refused {
+  readonly _tag: "Refused";
+  readonly why: "asker" | "payer" | "start" | "changed" | "ticket" | "cut";
+}
+/** A live agent, and what the role brief of this job tells it. */
+interface Reviewer {
+  readonly agent: typeof Sender.cases.agent.Type;
+  readonly origin: Origin;
+  /** The version of `told`. */
+  readonly brief: Basis["brief"];
+  readonly told: string;
+}
 /**
  * Who reviews, and how a turn is asked. A project without one has no `review`. Before `send` every call is free: only a prompt that left can
  * cost money, and the row `sent` is saved before it leaves.
  */
 export interface Reviewers {
-  /** The live agent behind a name, and the version of its brief: null while the project keeps none. */
+  /** Whom `--by` meant when it was typed, for the step's saved request. `job` holds the ticket. */
   readonly find: (
     by: Input["args"]["by"],
     job: Id,
+    request: Request,
   ) => Effect.Effect<
-    {
-      readonly agent: typeof Sender.cases.agent.Type;
-      readonly origin: Origin;
-      readonly brief: string | null;
-    },
-    Fault | { readonly _tag: "NoReviewer" }
+    Reviewer,
+    | Fault
+    | { readonly _tag: "NoReviewer" }
+    /** This build has no usable brief for one of the roles. */
+    | { readonly _tag: "NoRoleBrief"; readonly role: Role }
   >;
   /** Makes the turn for the step's saved request, and gives its reference. */
   readonly issue: (
     request: Request,
-    origin: Origin,
+    reviewer: Reviewer,
     about: About,
-  ) => Effect.Effect<{ readonly reference: string }, Fault | { readonly _tag: "TooLarge" }>;
-  /** Asks for the money's yes, for the step's own turn. It can be asked for again. */
-  readonly take: (
-    request: Request,
-    turn: Asked,
   ) => Effect.Effect<
-    void,
-    | Fault
-    | {
-        readonly _tag: "Refused";
-        readonly why: "asker" | "payer" | "start" | "changed" | "ticket" | "cut";
-      }
+    { readonly reference: string },
+    Fault | Refused | { readonly _tag: "TooLarge" }
   >;
+  /** Asks for the money's yes, for the step's own turn. It can be asked for again. */
+  readonly take: (request: Request, turn: Asked) => Effect.Effect<void, Fault | Refused>;
   /** Lets the prompt go. May cost money, and the same turn twice is one turn. */
   readonly send: (turn: Asked) => Effect.Effect<void, Fault>;
   /** Undefined: not known yet. */
@@ -129,9 +142,6 @@ export interface Reviewers {
 }
 
 interface Settled {
-  /** The project's one tracker. Its admission takes the rows of no other. */
-  readonly tracker: Pick<ReturnType<typeof tracker>, "reviews">;
-  readonly reviewers: Reviewers;
   /** The one repository whose changes this app publishes. */
   readonly repository: RepositoryPath.RepositoryPath;
   /** The reviewed rows that say which program may publish a verdict. */
@@ -142,6 +152,9 @@ interface Settled {
   readonly poll: Duration.Duration;
 }
 interface Options extends Settled {
+  /** The project's one tracker. Its admission takes the rows of no other. */
+  readonly tracker: Pick<ReturnType<typeof Tracker>, "reviews">;
+  readonly reviewers: Reviewers;
   readonly project: Checked["project"];
   readonly computer: Checked["computer"];
   /** The program that alone may write a change. */
@@ -184,8 +197,6 @@ class Covered extends Data.TaggedError("Covered")<{}> {}
 class Unknown extends Data.TaggedError("Unknown")<{ readonly what: string }> {}
 const unknown = (what: string) => Effect.fail(new Unknown({ what }));
 
-/** The kind of work that a job reserves to change a ticket's code. */
-const WORK = "land";
 const Message = Schema.TaggedStruct("check", { data: program.declaration.inputs.check });
 const readMessage = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
 const { ready, observe } = deliver.declaration.inputs;
@@ -257,25 +268,27 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       return { id, change, target: target.value };
     });
 
-    /** Whether this job already asked a `deliver` of its own about this commit. */
-    const isFollowed = (tx: Transaction, job: Id, commit: CommitId) =>
+    /** How the last `deliver` stands that this job itself asked about this commit. Undefined: it asked none. */
+    const followed = (tx: Transaction, job: Id, commit: CommitId) =>
       Result.gen(function* () {
-        for (const { to, id, refused } of sentTo(tx, follower).sent) {
+        for (const { to, id, refused } of sentTo(tx, follower).sent.toReversed()) {
           const mail = tx.get(InboxLedger.streamOf(to.name), EntryId.make(id));
           const isAbout = Option.exists(mail, ({ body }) =>
             Option.exists(readFollowed(body), ({ message }) => message.data.commit === commit),
           );
-          if (!refused && isAbout && (yield* isWithin(tx, job, to.id))) return true;
+          if (refused || !isAbout || !(yield* isWithin(tx, job, to.id))) continue;
+          const at = { project, name: to.name, id: to.id, request: EntryId.make(id) };
+          return (yield* Deliveries.over(tx, at)) ? "over" : "open";
         }
-        return false;
+        return undefined;
       });
     /** The end of a commit that another one covers. A job that follows nothing hears why, since nobody else tells it. */
     const covered = Effect.fnUntraced(function* (
       job: Id,
-      followed: CommitId,
+      about: CommitId,
       why: "newer" | "closed",
     ) {
-      if (yield* on((tx) => isFollowed(tx, job, followed))) return yield* new Covered();
+      if (yield* on((tx) => followed(tx, job, about))) return yield* new Covered();
       return yield* stuck(why);
     });
 
@@ -298,7 +311,10 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
       if (found._tag === "absent" || found._tag === "closed") return yield* stuck("closed");
       const { id, change, target } = yield* changeAt(ChangeRequest.ChangeNumber.make(found.change));
       // The job can hear of a merge from its `deliver` later than this look sees it.
-      if (found._tag === "merged") return yield* covered(job, change.newest, "closed");
+      if (found._tag === "merged")
+        return yield* (yield* on((tx) => followed(tx, job, commit))) === "over"
+          ? new Covered()
+          : covered(job, change.newest, "closed");
       if (change.newest !== commit) {
         // The host numbers no commit that a later one covered before it looked, and none in the middle of a push.
         const isOlder =
@@ -308,7 +324,11 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
             .pipe(Effect.catchTag("TooMany", () => stuck("large")))).some(
             (one) => one.id === commit,
           );
-        return yield* isOlder ? covered(job, commit, "newer") : stuck("closed");
+        if (!isOlder) return yield* stuck("closed");
+        // Until `deliver` has ended, the push can still be undone, and then `deliver` says nothing. So this looks again.
+        if ((yield* on((tx) => followed(tx, job, commit))) === "open")
+          return yield* unknown("a newer commit");
+        return yield* covered(job, commit, "newer");
       }
       return { number: id.number, branch: change.source.name, target };
     });
@@ -509,9 +529,14 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
     const begin = Effect.fnUntraced(function* ({ input, request, step, bound }: Asking) {
       const { by, reviewMaxAge } = input.args;
       const { reviewer, about, isStill } = yield* prepare(input, step, (job) =>
-        reviewers.find(by, job).pipe(Effect.catchTag("NoReviewer", () => stuck("agent"))),
+        reviewers.find(by, job, bound).pipe(
+          Effect.catchTags({
+            NoReviewer: () => stuck("agent"),
+            NoRoleBrief: ({ role }) => stuck(noBrief(role)),
+          }),
+        ),
       );
-      const { agent, origin } = reviewer;
+      const { agent } = reviewer;
       const { commit } = about.basis;
       for (;;) {
         const reviews = yield* all;
@@ -528,9 +553,12 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           if (standing === "waiting") return yield* unknown("verdict");
           if (standing === "stands") return yield* join(request, like);
         }
-        const { reference } = yield* reviewers
-          .issue(bound, origin, about)
-          .pipe(Effect.catchTag("TooLarge", () => stuck("large")));
+        const { reference } = yield* reviewers.issue(bound, reviewer, about).pipe(
+          Effect.catchTags({
+            TooLarge: () => stuck("large"),
+            Refused: ({ why }) => stuck(why),
+          }),
+        );
         const turn = Asked.make({ request, step, agent, reference, ...about });
         // Again here, for two that started together. The turn of this one has no row then, and is never sent.
         const saved = yield* on((tx) =>
@@ -669,10 +697,24 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
   });
 });
 
-/** Runs the `review` program for a project whose reviewer is given. The hosts it takes must outlive each runner opened on it. */
-export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* (
+/**
+ * Runs the `review` program for a project whose agents are given. `budget` is the project's `turns.budget`. The hosts it takes must outlive
+ * each runner opened on it.
+ */
+export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* <E>(
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  settled: Settled,
+  {
+    tracker,
+    agents,
+    refill,
+    briefs,
+    budget,
+    ...settled
+  }: Settled &
+    Reviewing<E> & {
+      readonly tracker: Pick<ReturnType<typeof Tracker>, "reviews" | "current">;
+      readonly budget: number;
+    },
 ) {
   const selected = yield* pack.inspect("/packs/fabrika", "review");
   const loaded = yield* pack.resolve(selected);
@@ -685,14 +727,31 @@ export const installReviews = Effect.fn("fabrikalfa.reviews.install")(function* 
   )
     return yield* new PackRefused({ reason: "mismatch" });
   const { project, computer } = selected.read;
-  const open = yield* reviewing({ ...settled, project, computer, writer, follower });
+  const hosts = yield* Effect.context<
+    Effect.Services<ReturnType<typeof reviewing>> | Digest.Digest
+  >();
   return {
     program: loaded.program,
     version: loaded.version,
-    services: ({ ledger, bind }: Pick<ProjectHost, "ledger" | "bind">) =>
-      open(
-        { ledger, bind, asker: answering(ledger, { project, place: computer }, loaded) },
-        loaded,
-      ),
+    services: Effect.fnUntraced(function* (host: PayingHost) {
+      const turns = host.turns(turnHosts(tracker, budget));
+      const desk = deskOf(host, loaded, { project, computer }, turns);
+      const reviewers = yield* reviewerOn(desk, loaded, project, {
+        tracker,
+        agents,
+        refill,
+        briefs,
+      });
+      const open = yield* reviewing({
+        ...settled,
+        tracker,
+        reviewers,
+        project,
+        computer,
+        writer,
+        follower,
+      });
+      return yield* open(desk, loaded);
+    }, Effect.provideContext(hosts)),
   };
 });

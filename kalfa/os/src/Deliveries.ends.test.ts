@@ -20,6 +20,7 @@ import {
   waiting,
   world,
 } from "./Deliveries.test-support.ts";
+import { Deliveries } from "./Deliveries.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
 type Site = Effect.Success<ReturnType<World["site"]>>;
@@ -66,6 +67,12 @@ const rowsOf = (w: World, { request }: Binding) =>
       .map(({ type }) => type),
   );
 
+/** What later readers of the rows are told: whether this one delivery has ended. */
+const isOver = (w: World, { project, name, id, request }: Binding) =>
+  w.ledger
+    .transaction((tx) => Deliveries.over(tx, { project, name, id, request }))
+    .pipe(Effect.flatMap(Effect.fromResult), Effect.orDie);
+
 const ends = ["replaced", "own", "conflict", "checks", "closed"] as const;
 type End = (typeof ends)[number];
 /** Makes what ends the delivery happen, and says how it must end, what the host shows from then on, and how a person undoes it. */
@@ -110,7 +117,7 @@ const upTo = (maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
 
 // Plants: tell the end before the entry is out; save no `leaving`; take the reply of a withdrawal for the end; look at the place no more once
-// `leaving` is saved; end a saved `landed` a second time.
+// `leaving` is saved; end a saved `landed` a second time; call a delivery over by its `leaving`, by its `left` alone, or by the end of another.
 it.effect.prop(
   "RP2 over its own entry, replaced, a conflict, a red check, a closed change and our own push each end once, whatever is killed or lost, and `landed` is said exactly when c1 merged",
   { ...draws, cut: upTo(30), step: upTo(30), lost: upTo(2) },
@@ -159,7 +166,9 @@ it.effect.prop(
             w.meet(over);
             const shown = yield* w.look(b);
             looks.push(shown._tag);
-            if (shown._tag !== "queued" && shown._tag !== "waiting") break;
+            const isEnd = shown._tag !== "queued" && shown._tag !== "waiting";
+            expect(yield* isOver(w, b), name).toBe(isEnd);
+            if (isEnd) break;
             // The place in the queue is still open: no end is said before it is known.
             expect([queued(at.c1), leaving(at.c1)], name).toContainEqual(shown);
             yield* w.merge;
@@ -174,6 +183,7 @@ it.effect.prop(
           const rows = yield* rowsOf(w, b);
           const tally = (type: string) => rows.filter((each) => each === type).length;
           expect([tally("landed"), tally("left")], name).toEqual(won ? [1, 0] : [0, 1]);
+          expect(yield* isOver(w, { ...b, request: EntryId.make("another") }), name).toBe(false);
           expect(tally("leaving"), name).toBeLessThanOrEqual(1);
           expect(tally("asked"), name).toBe(1);
           // What ended it is undone, and still nothing merges.

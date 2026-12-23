@@ -20,6 +20,7 @@ import {
   world,
   worldOf,
 } from "./Reviews.test-support.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
 
 const local = <A, E>(law: Effect.Effect<A, E, Effect.Services<typeof world>>) =>
   law.pipe(Effect.scoped, Effect.provide(NodeCrypto.layer));
@@ -39,6 +40,9 @@ const spent = (w: World) =>
     posted: w.posted.length,
     asked: rows.filter((tag) => tag === "asked").length,
   }));
+/** The same delivery with its end told. */
+const over = <E, R>(delivery: Effect.Effect<{ readonly over: Effect.Effect<unknown, E> }, E, R>) =>
+  Effect.flatMap(delivery, (each) => each.over);
 /** Asks in a life of its own, and gives the answer when there is one after a while. */
 const answered = Effect.fnUntraced(function* (
   w: World,
@@ -172,6 +176,7 @@ const checks = {
   change: ["closed", "merged", "a newer commit", "never on it"],
   build: ["never asked", "failed", "another job counts now", "runs"],
   agent: ["gone"],
+  brief: ["no planner brief", "no builder brief", "no reviewer brief"],
   authors: ["a builder", "a push without an edit"],
   right: ["no row", "another repository", "another right"],
   size: ["too large"],
@@ -191,6 +196,9 @@ const told: Readonly<Record<string, string | undefined>> = {
   "another job counts now": "build",
   runs: undefined,
   gone: "agent",
+  "no planner brief": "no_planner_brief",
+  "no builder brief": "no_builder_brief",
+  "no reviewer brief": "no_reviewer_brief",
   "a builder": "author",
   "a push without an edit": "unknown",
   "no row": "unpublished",
@@ -213,6 +221,7 @@ it.effect.prop(
       change: choose(checks.change),
       build: choose(checks.build),
       agent: choose(checks.agent),
+      brief: choose(checks.brief),
       authors: choose(checks.authors),
       right: choose(checks.right),
       size: choose(checks.size),
@@ -246,6 +255,14 @@ it.effect.prop(
         if (broken.change === "closed") yield* w.close(w.change());
         if (broken.change === "merged") yield* w.mergeByHand(w.change(), w.root);
         if (broken.agent === "gone") script.names.clear();
+        if (broken.brief !== fine)
+          script.noBrief = (
+            {
+              "no planner brief": "planner",
+              "no builder brief": "builder",
+              "no reviewer brief": "reviewer",
+            } as const
+          )[broken.brief];
         if (broken.authors === "a builder") yield* w.edit(agents.scout, w.ticket, w.root, "open");
         if (broken.right !== fine)
           script.relationships = {
@@ -377,7 +394,7 @@ it.effect.prop(
             script.jobs = script.jobs.map((job) => ({ ...job, counts: true }));
             break;
           case "another version of the reviewer's brief":
-            script.brief = "v2";
+            script.brief = versionOf("You review, with care.");
             break;
           case "another reviewer":
             by = "ranger";
@@ -459,7 +476,7 @@ const unclear = { _tag: "none", why: "unclear" } as const;
 const line = {
   cut: "No verdict. The reviewer's turn was cut off.",
   stopped: "No verdict. The reviewer stopped before it was done.",
-  unclear: "No verdict. The reviewer gave no clear verdict.",
+  unclear: "No verdict. The reviewer's answer was not in the asked form, so nothing was judged.",
 } as const;
 // Plants: take "not yet" for a failed turn; publish a turn that nobody paid for.
 it.effect.each([
@@ -468,6 +485,7 @@ it.effect.each([
   { what: "cut", says: { _tag: "none", why: "cut" } as const },
   { what: "stopped", says: { _tag: "none", why: "stopped" } as const },
   { what: "unclear", says: unclear },
+  { what: "another form", says: { ...unclear, began: "It looks good" } },
   { what: "a blank note", says: { _tag: "changes", notes: [" "] } as const },
   {
     what: "too many words",
@@ -501,7 +519,10 @@ it.effect.each([
         }
         const why = what === "cut" || what === "stopped" ? what : "unclear";
         expect(answer).toEqual(stuck(why));
-        expect(check?.summary).toBe(line[why]);
+        // How it began is on the check alone. The answer goes to the room, and names no more than the kind.
+        expect(check?.summary).toBe(
+          line[why] + (what === "another form" ? "\nIt began with: It looks good" : ""),
+        );
       }),
     ),
 );
@@ -644,42 +665,86 @@ it.effect("V12 vector: a commit that a forced push took off the branch is an old
   ),
 );
 
-/** Who asked about which commit before the review of c1, and whether its job hears the rest from there. By hand. */
-const followed: readonly (readonly [
+/**
+ * Who asked about which commit before the review of c1, and what comes of that review. By hand. `told`: the reason. `left`: nothing, since
+ * the job hears the rest from its `deliver`. `waits`: nothing yet.
+ */
+const asks: readonly (readonly [
   who: string,
-  follow: (w: World, c1: CommitId, c2: CommitId) => Effect.Effect<unknown, unknown>,
-  leaves: boolean,
+  ask: (w: World, c1: CommitId, c2: CommitId) => Effect.Effect<unknown, unknown>,
+  comes: "told" | "left" | "waits",
 ])[] = [
-  ["its job's `deliver`, to follow it", (w, c1) => w.follow(c1), true],
-  ["its job's `deliver`, to land it", (w, c1) => w.follow(c1, { input: "ready" }), true],
-  ["nobody", () => Effect.void, false],
-  ["its job's `deliver`, about the newer one alone", (w, _c1, c2) => w.follow(c2), false],
+  ["its job's `deliver`, to follow it", (w, c1) => over(w.follow(c1)), "left"],
+  ["its job's `deliver`, to land it", (w, c1) => over(w.follow(c1, { input: "ready" })), "left"],
+  ["its job's `deliver`, which has no end yet", (w, c1) => w.follow(c1), "waits"],
+  [
+    "its job's `deliver`, twice, and the second has no end yet",
+    (w, c1) => Effect.andThen(over(w.follow(c1)), w.follow(c1)),
+    "waits",
+  ],
+  ["nobody", () => Effect.void, "told"],
+  ["its job's `deliver`, about the newer one alone", (w, _c1, c2) => over(w.follow(c2)), "told"],
   [
     "the `deliver` of another job",
-    (w, c1) => Effect.flatMap(w.job(), (by) => w.follow(c1, { by })),
-    false,
+    (w, c1) => Effect.flatMap(w.job(), (by) => over(w.follow(c1, { by }))),
+    "told",
   ],
-  ["another program of its job", (w, c1) => w.follow(c1, { program: "/packs/fabrika/ci" }), false],
+  [
+    "another program of its job",
+    (w, c1) => over(w.follow(c1, { program: "/packs/fabrika/ci" })),
+    "told",
+  ],
   [
     "its job's `deliver`, which turned the message away",
     (w, c1) => Effect.flatMap(w.follow(c1), ({ turnedAway }) => turnedAway),
-    false,
+    "told",
   ],
 ];
-// Plants: leave every covered commit to `deliver`; leave none; take the sends of any job, of any program or about any commit; count a message
-// that was turned away.
-it.effect.each(followed)(
+// Plants: leave every covered commit to `deliver`; leave none; leave one before `deliver` has ended, or go by its first message; take the
+// sends of any job, of any program or about any commit; count a message that was turned away.
+it.effect.each(asks)(
   "V17 a commit that a newer one covers buys no turn, and only a job that follows it hears nothing from here. Asked before: %s",
-  ([, follow, leaves]) =>
+  ([, ask, comes]) =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
         const c1 = yield* w.build();
         const c2 = yield* w.build();
-        yield* follow(w, c1, c2);
-        expect(yield* answered(w, "r1", c1)).toEqual(leaves ? undefined : stuck("newer"));
-        expect(yield* kindsOf(w)).toEqual(leaves ? ["left"] : []);
+        yield* ask(w, c1, c2);
+        expect(yield* answered(w, "r1", c1)).toEqual(comes === "told" ? stuck("newer") : undefined);
+        expect(yield* kindsOf(w)).toEqual(comes === "left" ? ["left"] : []);
         expect(yield* spent(w)).toEqual({ paid: 0, turns: 0, posted: 0, asked: 0 });
+      }),
+    ),
+);
+
+// `deliver` never tells a push that was undone before it looked, so this is the only one who can. Plant: leave it to `deliver` at once.
+it.effect.each(["the same life", "another life"] as const)(
+  "V17 vector: a push that is undone before `deliver` tells of it lets the review go on in %s, with one turn and one answer",
+  (when) =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        const c2 = yield* w.build();
+        yield* w.follow(c1);
+        if (when === "another life") {
+          expect(yield* answered(w, "r1", c1)).toBeUndefined();
+          yield* w.putBack(c2, c1);
+          expect(yield* asked(w, "r1", c1)).toEqual(approved(c1));
+        } else
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const ask = yield* w.open();
+              const answer = yield* ask("r1", c1);
+              yield* settle;
+              expect(w.answers).toEqual([]);
+              yield* w.putBack(c2, c1);
+              expect(yield* inTime(answer)).toEqual(approved(c1));
+            }),
+          );
+        expect(w.paid).toEqual([c1]);
+        expect(w.answers).toHaveLength(1);
       }),
     ),
 );
@@ -693,7 +758,7 @@ it.effect.each(["the ticket changes", "the newer one is merged", "the change is 
         const w = yield* world;
         const c1 = yield* w.build();
         yield* w.build();
-        yield* w.follow(c1);
+        yield* over(w.follow(c1));
         expect(yield* answered(w, "r1", c1)).toBeUndefined();
         if (what === "the ticket changes") yield* w.move("words");
         else if (what === "the change is closed") yield* w.close(w.change());
@@ -704,36 +769,52 @@ it.effect.each(["the ticket changes", "the newer one is merged", "the change is 
     ),
 );
 
+/** By hand: whether the job hears of a merge of c2 from its own `deliver`, by what it asked there before. */
+const merges: readonly (readonly [
+  what: string,
+  ask: (w: World, c1: CommitId, c2: CommitId) => Effect.Effect<unknown, unknown>,
+  leaves: boolean,
+])[] = [
+  ["follows that one", (w, _c1, c2) => w.follow(c2, { input: "ready" }), true],
+  ["was told of that one", (w, c1) => over(w.follow(c1)), true],
+  ["follows the older one alone, and was told nothing", (w, c1) => w.follow(c1), false],
+  ["follows nothing", () => Effect.void, false],
+];
 // The job hears of a merge from `deliver`, and that can come later than this look. Plants: say `closed` for each merged change; for none.
-it.effect.each([true, false])(
-  "V17 vector: a merge that the job's `deliver` follows (%s) is told by that one, and any other ends the review of an older commit",
-  (isFollowed) =>
+it.effect.each(merges)(
+  "V17 vector: the newer commit was merged, and the review of the older one ends the job only when its `deliver` does not. The job %s",
+  ([, ask, leaves]) =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
         const c1 = yield* w.build();
         const c2 = yield* w.build();
-        yield* w.follow(isFollowed ? c2 : c1, { input: "ready" });
+        yield* ask(w, c1, c2);
         yield* w.mergeByHand(w.change(), w.root);
-        expect(yield* answered(w, "r1", c1)).toEqual(isFollowed ? undefined : stuck("closed"));
+        expect(yield* answered(w, "r1", c1)).toEqual(leaves ? undefined : stuck("closed"));
+        expect(w.paid).toEqual([]);
       }),
     ),
 );
 
 // Plants: keep the turn open; answer with the end of the turn.
 it.effect(
-  "V17 vector: a push between the save of a turn and its prompt ends that turn unpaid, and the request is left to `deliver`, also after a stop in between",
+  "V17 vector: a push between the save of a turn and its prompt ends that turn unpaid once `deliver` tells of it, and the request stays without an answer, also after a stop in between",
   () =>
     local(
       Effect.gen(function* () {
         const w = yield* world;
         const c1 = yield* w.build();
-        yield* w.follow(c1);
+        const delivery = yield* w.follow(c1);
         yield* lifeUntil(w, ["take", "before"], "r1", c1);
         yield* w.build();
         expect(yield* answered(w, "r1", c1)).toBeUndefined();
-        expect(yield* kindsOf(w)).toEqual(["asked", "failed", "left"]);
-        expect(yield* answered(w, "r1", c1)).toBeUndefined();
+        expect(yield* kindsOf(w)).toEqual(["asked"]);
+        yield* delivery.over;
+        for (const _life of [1, 2]) {
+          expect(yield* answered(w, "r1", c1)).toBeUndefined();
+          expect(yield* kindsOf(w)).toEqual(["asked", "failed", "left"]);
+        }
         expect(w.paid).toEqual([]);
       }),
     ),

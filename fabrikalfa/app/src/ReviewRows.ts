@@ -13,9 +13,12 @@ import { Process, Program } from "@kalfa/program";
 import { Duration, Equal, Option, Result, Schema } from "effect";
 
 import { sameBrief } from "./Plans.ts";
+import { Version } from "./RoleBriefs.ts";
 import { entriesOf, strict, type TicketFailure, unavailable, type View } from "./TicketHistory.ts";
 
 const Words = Program.NonBlankString;
+/** The kind of work that a job reserves to change a ticket's code. */
+export const WORK = "land";
 /** Everything a verdict was given on. The ticket's revision and the build are shown beside it, and a new one of either ends no verdict. */
 export const Basis = Schema.Struct({
   commit: CommitId,
@@ -28,8 +31,8 @@ export const Basis = Schema.Struct({
   build: Build.BuildId,
   /** How many commits of the change nobody here made. */
   outside: Schema.Natural,
-  /** The version of what the reviewer is told to do. Null equals only null: a project that keeps no version yet. */
-  brief: Schema.NullOr(Words),
+  /** The version of what the project tells every reviewer. A job keeps the one that its first step took. */
+  brief: Version,
 });
 export type Basis = typeof Basis.Type;
 
@@ -53,7 +56,7 @@ const sameBasis = (a: Basis, b: Basis) =>
 const failures: { readonly [K in typeof Why.Type]?: string } = {
   cut: "The reviewer's turn was cut off.",
   stopped: "The reviewer stopped before it was done.",
-  unclear: "The reviewer gave no clear verdict.",
+  unclear: "The reviewer's answer was not in the asked form, so nothing was judged.",
 };
 /** Every word that `review` has for the end of one without a verdict. */
 const { why: Why } = reviewed.success.cases.stuck.fields;
@@ -64,7 +67,14 @@ const Answer = Schema.TaggedUnion({
 const isAnswer = Schema.is(Answer);
 type Why = typeof Why.Type;
 /** How a turn ended, as the reviewer's side says it. */
-export type Said = typeof Answer.Type | { readonly _tag: "none"; readonly why: Why };
+export type Said =
+  | typeof Answer.Type
+  | {
+      readonly _tag: "none";
+      readonly why: Why;
+      /** How an answer in another form began. It is the agent's own text: it goes in this row and on the check, and never in a room. */
+      readonly began?: string;
+    };
 
 const Row = Schema.TaggedUnion({
   /** One turn to pay for, saved before anybody is asked for the money. */
@@ -90,7 +100,7 @@ const Row = Schema.TaggedUnion({
   sent: { request: EntryId },
   /** Under the request that bought the turn. */
   verdict: { request: EntryId, answer: Answer },
-  failed: { request: EntryId, why: Why },
+  failed: { request: EntryId, why: Why, began: Schema.optionalKey(Words) },
   /** The check `review` on the commit of a turn, as the code host showed it when it was looked at for this one. */
   looked: {
     request: EntryId,
@@ -119,7 +129,12 @@ const stream = (project: ProjectId) => prefix + project;
 const count = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
 /** The words on the check, from the saved row alone, so the same verdict is always the same text. */
 const textOf = ({ agent, basis }: Asked, said: Said) => {
-  if (said._tag === "none") return "No verdict. " + (failures[said.why] ?? "");
+  if (said._tag === "none")
+    return (
+      "No verdict. " +
+      (failures[said.why] ?? "") +
+      (said.began ? "\nIt began with: " + said.began : "")
+    );
   const { ticket, jobs, outside, commit } = basis;
   const { accepted, corrections } = ticket.plan;
   const by = " by " + agent.name + ", for " + agent.actsFor + ".";
@@ -176,7 +191,10 @@ export type SavedVerdict = InstanceType<typeof Saved>;
 /** The row of a turn's end. A verdict that no check can hold is no clear one. */
 export const endOf = (turn: Asked, said: Said): Ended => {
   const { request } = turn;
-  if (said._tag === "none") return Row.cases.failed.make({ request, why: said.why });
+  if (said._tag === "none") {
+    const { why, began } = said;
+    return Row.cases.failed.make({ request, why, ...(began && { began }) });
+  }
   return isAnswer(said) && Option.isSome(readSummary(textOf(turn, said)))
     ? Row.cases.verdict.make({ request, answer: said })
     : Row.cases.failed.make({ request, why: "unclear" });
@@ -221,6 +239,10 @@ export class Reviews {
     });
   }
 
+  /** Every turn, oldest first. */
+  get all(): readonly Asked[] {
+    return [...this.#turns.values()];
+  }
   /** The turn that answers a request: its own, else the one it joined last. */
   turnOf(request: string) {
     return this.#turns.get(request) ?? this.#turns.get(this.#joined.get(request) ?? "");
@@ -241,11 +263,11 @@ export class Reviews {
     const end = this.endOf(turn);
     if (!end) return;
     if (Row.guards.verdict(end)) return new Saved(turn, end.answer);
-    return isPaid(end) ? new Saved(turn, { _tag: "none", why: end.why }) : undefined;
+    return isPaid(end) ? new Saved(turn, { ...end, _tag: "none" }) : undefined;
   }
   /** The newest turn of this agent on the same basis that still runs or gave a verdict. */
   like(agent: AgentId, basis: Basis) {
-    return [...this.#turns.values()].findLast((turn) => {
+    return this.all.findLast((turn) => {
       const end = this.endOf(turn);
       return (
         turn.agent.id === agent && (!end || Row.guards.verdict(end)) && sameBasis(turn.basis, basis)

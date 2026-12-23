@@ -1,5 +1,5 @@
 // F2 of ticket 3847: the same script with the real programs on the real hosts. The build host, the queue process and the project are three
-// processes over one bare Git repository. Around the script stands a job that does what `land` will do. Only the reviewer is a stand-in.
+// processes over one bare Git repository. Around the script stands a job that does what `land` will do. Only the reviewer's agent is a stand-in.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
@@ -25,7 +25,7 @@ import { ChildProcess } from "effect/process";
 import { gitSettings } from "./Changes.test-support.ts";
 import { FILE, jobs, law, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { Place } from "./LocalHosts.ts";
-import { Life } from "./Reviews.process.test-support.ts";
+import { Life, turnId } from "./Reviews.process.test-support.ts";
 
 const BRANCH = "fabrikalfa/tea";
 const person = (id: number, name: string) =>
@@ -103,7 +103,7 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
           stop: "never",
           by: "scout",
           may: true,
-          two: false,
+          second: "never",
           finishes: true,
           ...how,
         }),
@@ -148,6 +148,8 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
   /** The ending of the job, once it came, and time after it for one call too many and for the last list. */
   const ending = comes("the ending", () => told().find(({ _tag }) => _tag === "ending")).pipe(
     Effect.tap(() => Effect.sleep("2 seconds")),
+    // What the agent's side would have refused, or could not have borne.
+    Effect.tap(() => Effect.sync(() => expect(lines("faults")).toEqual([]))),
   );
   const pushed = (n: number) =>
     Effect.map(
@@ -165,7 +167,16 @@ const whole = Effect.fnUntraced(function* (file = FILE) {
     return CommitId.make(s.git("rev-parse", "HEAD"));
   };
   /** The reviewer's answer to its turn of this number: yes. */
-  const approves = (turn: number) => put("says-turn-" + turn, JSON.stringify({ _tag: "approved" }));
+  const approves = (turn: number) =>
+    put(
+      "says-" + turnId(turn),
+      JSON.stringify({
+        how: "ended",
+        reason: "end_turn",
+        text: "# Verdict: approved",
+        whole: true,
+      }),
+    );
   const change = new ChangeRequest.ChangeRequestId({
     repository,
     number: ChangeRequest.ChangeNumber.make(1),

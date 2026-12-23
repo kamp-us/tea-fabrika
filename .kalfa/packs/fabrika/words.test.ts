@@ -204,7 +204,11 @@ const unplanned = [
   "The builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
   "The reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
-/** Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle, one of its fourth, and the line for `ticket` as approved later. */
+/**
+ * Why a review ended without a verdict. The words are the approved table of ticket 3842, with the three of its first amendment in the middle,
+ * one of its fourth, and the lines for `ticket`, `large` and `unclear` as approved later. The last three are the ones `edit` has for a bad
+ * role brief.
+ */
 const undecided = [
   "the reviewer worked on this ticket's code, so another agent has to review it",
   "could not tell who wrote this change",
@@ -214,15 +218,18 @@ const undecided = [
   "a newer commit is on this change",
   "this commit is not on an open change of this ticket",
   "this commit has no passing build",
-  "the change is too large to review",
+  "the change is too large, or has a file that cannot be read as text",
   "the person who asked may not use this agent here. Ask someone who may",
   "nobody pays for this agent here. Its owner is not in this project, or may not use this room",
   "the agent could not start. Look at its computer, then run review again",
   "the reviewer's turn was cut off",
   "the reviewer stopped before it was done",
-  "the reviewer gave no clear verdict",
+  "the reviewer's answer was not in the asked form, so nothing was judged",
   "the ticket, plan or required jobs changed during the review",
   "the verdict could not be published",
+  "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 ];
 const by = (account: string | null) =>
   canceled(
