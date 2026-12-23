@@ -13,18 +13,19 @@ a [limit](settings.md) fails with `TooMany`, `TooLarge`, `DiffTooLarge` or `File
 
 ## Read calls
 
-| Call                                 | Answers                   | Fails                                                                                    |
-| ------------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------- |
-| `readCommit(id)`                     | `Commit`                  | `NoSuchCommit`, `TooLarge`, `UnreadableCommit`                                           |
-| `readRefs(under)`                    | `ReadonlyArray<Ref>`      | `TooMany` (`refs`), `RefNotCommit`                                                       |
-| `walk({ include, exclude })`         | `ReadonlyArray<Commit>`   | `NoSuchCommit`, `TooMany` (`commits`), `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
-| `mergeBases(a, b)`                   | `ReadonlyArray<CommitId>` | `NoSuchCommit`, `TooMany`, `HistoryTooShort`                                             |
-| `isAncestor(ancestor, descendant)`   | `boolean`                 | `NoSuchCommit`, `HistoryTooShort`                                                        |
-| `patchId(from, to)`                  | `Option<PatchId>`         | `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge`                                      |
-| `rangePatchId({ upstream, commit })` | `Option<PatchId>`         | `UnclearBase`, `HistoryTooShort`, `NoSuchCommit`, `TooMany`, `DiffTooLarge`              |
-| `readFile(commit, path)`             | `Option<Uint8Array>`      | `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                               |
-| `readText(commit, path)`             | `Option<string>`          | `NotUtf8`, `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                    |
-| `diff(from, to)`                     | `Diff`                    | `NotUtf8`, `NotAFile`, `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge`               |
+| Call                                 | Answers                         | Fails                                                                                    |
+| ------------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `readCommit(id)`                     | `Commit`                        | `NoSuchCommit`, `TooLarge`, `UnreadableCommit`                                           |
+| `readRefs(under)`                    | `ReadonlyArray<Ref>`            | `TooMany` (`refs`), `RefNotCommit`                                                       |
+| `walk({ include, exclude })`         | `ReadonlyArray<Commit>`         | `NoSuchCommit`, `TooMany` (`commits`), `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
+| `mergeBases(a, b)`                   | `ReadonlyArray<CommitId>`       | `NoSuchCommit`, `TooMany`, `HistoryTooShort`                                             |
+| `isAncestor(ancestor, descendant)`   | `boolean`                       | `NoSuchCommit`, `HistoryTooShort`                                                        |
+| `patchId(from, to)`                  | `Option<PatchId>`               | `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge`                                      |
+| `rangePatchId({ upstream, commit })` | `Option<PatchId>`               | `UnclearBase`, `HistoryTooShort`, `NoSuchCommit`, `TooMany`, `DiffTooLarge`              |
+| `readFile(commit, path)`             | `Option<Uint8Array>`            | `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                               |
+| `readFiles(commit, paths)`           | `ReadonlyMap<Path, Uint8Array>` | `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                               |
+| `readText(commit, path)`             | `Option<string>`                | `NotUtf8`, `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                    |
+| `diff(from, to)`                     | `Diff`                          | `NotUtf8`, `NotAFile`, `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge`               |
 
 - `readRefs(under)` answers the ref `under` and every ref below `under/`, sorted by UTF-8 bytes, as git sorts. A ref that
   only shares text (`refs/heads/main-2`) is not below `refs/heads/main`. `[]` means there is none. A symbolic ref, or
@@ -43,6 +44,10 @@ a [limit](settings.md) fails with `TooMany`, `TooLarge`, `DiffTooLarge` or `File
 - `readFile(commit, path)` answers the file's bytes, kept exactly, as a copy the caller owns, or none when git proved no
   file is there: nothing at a part of the path, a name that only shares its start or end with a file, or a path below a
   file. An empty file is `Some` of no bytes. It reads no history.
+- `readFiles(commit, paths)` answers the bytes of the file at each path, by its path, as `readFile` answers for each
+  alone, in one call however many there are. A path that holds nothing is left out, and no paths answer an empty map.
+  Each answer is the caller's own bytes, also when two paths hold the same file. `limits.blob` holds each file, and
+  nothing holds their sum: all of them are in memory at once. One span and one time limit cover the call.
 - `readText` is `readFile` read as UTF-8 with no replacement: a byte that is not UTF-8 fails `NotUtf8` naming the path.
   A BOM, a CR and a NUL byte are text and are kept.
 - `diff(from, to)` answers every file the two commits differ in. See [values](values.md#a-diffs-lines) for its shape.
@@ -59,6 +64,8 @@ a [limit](settings.md) fails with `TooMany`, `TooLarge`, `DiffTooLarge` or `File
 - `readFile` and `readText`: the commit exists, then what the path holds. A folder, a link or a submodule at the path
   fails `NotAFile` naming the path, with `holds` saying which. A link or a submodule above the path fails `NotAFile`
   naming that part, never none. Last, the file holds at most `limits.blob` bytes (`FileTooLarge`).
+- `readFiles`: the same three checks, each for every path before the next one starts. `NotAFile` and `FileTooLarge` name
+  the first path by UTF-8 bytes that fails, so the order of `paths` never changes the answer.
 
 ## Write calls
 

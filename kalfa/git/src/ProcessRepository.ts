@@ -665,6 +665,57 @@ const calls = (
 
       return Option.some(content);
     }),
+    readFiles: Effect.fnUntraced(function* (commit, paths) {
+      yield* known(run, [commit]);
+
+      const sorted = [...new Set(paths)].toSorted(byBytes);
+      const { seen } = yield* descend(commit, sorted);
+
+      for (const path of sorted) {
+        yield* Effect.fromResult(Lookup.find(path, kindIn(seen)));
+      }
+
+      const files = sorted.flatMap((path) => {
+        const id = seen.get(path)?.id;
+
+        return id === undefined ? [] : [{ path, id }];
+      });
+
+      if (files.length === 0) {
+        return new Map();
+      }
+
+      // One content can be at many paths, and git is asked for it once.
+      const ids = [...new Set(files.map((file) => file.id))];
+      const sizes = yield* blobSizes(run, ids);
+      const large = files.find((file) => (sizes.get(file.id)?.size ?? 0) > limits.blob);
+
+      if (large !== undefined) {
+        return yield* new Repository.FileTooLarge({ path: large.path, most: limits.blob });
+      }
+
+      const output = yield* Effect.flatMap(run(["cat-file", "--batch"], lines(ids)), succeeded);
+      const read = yield* Effect.fromResult(Parse.blobs(output.stdout));
+
+      // Git must print each blob it was asked for in turn, with as many bytes as it said, and nothing else.
+      if (
+        read.length !== ids.length ||
+        !read.every(({ id, body }, at) => id === ids[at] && body.length === sizes.get(id)?.size)
+      ) {
+        return yield* unreadable(new Error("cat-file printed other blobs than it was asked for"));
+      }
+
+      const contents = new Map(read.map(({ id, body }) => [id, body]));
+
+      // Each path gets a copy of its own, so none keeps the whole output or another path's bytes.
+      return new Map(
+        files.flatMap(({ path, id }) => {
+          const body = contents.get(id);
+
+          return body === undefined ? [] : [[path, body.slice()] as const];
+        }),
+      );
+    }),
     diff: Effect.fnUntraced(function* (from, to) {
       const changed = yield* entries(from, to);
 

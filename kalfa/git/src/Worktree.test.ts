@@ -297,7 +297,7 @@ const LEAK = "leak-91b2";
 
 const url = Schema.decodeUnknownSync(Remote.Url)("/private/bundle/work");
 
-// Plant (W11): answer the fetch's own error; let git's stderr through; leave the tracer on under the check.
+// Plant (W11): answer the fetch's own error; let git's stderr through; leave the tracer on under the check; take a file that cannot be read for a name that is no name.
 it.effect(
   "W11 a refusal holds its reason alone and a failure of git holds no text: nothing git said, no path and no message of the agent is in an error or a span",
   () =>
@@ -329,6 +329,16 @@ it.effect(
           "bundle",
           { walk: traces(new Repository.UnreadableCommit({ id: tip, reason: "message" })) },
         ],
+        // The names were read, so what git could not read is a file: a failure of this side, that may pass.
+        [
+          "GitUnavailable",
+          { readFiles: traces(unavailable(new Repository.Unreadable({ cause: leaks }))) },
+        ],
+        [
+          "GitUnavailable",
+          { diff: traces(unavailable(new Repository.Exited({ code: 1, stderr: LEAK }))) },
+        ],
+        ["size", { readFiles: traces(new Repository.FileTooLarge({ path: path(LEAK), most: 1 })) }],
         [
           "GitUnavailable",
           { walk: traces(unavailable(new Repository.Exited({ code: 1, stderr: LEAK }))) },
