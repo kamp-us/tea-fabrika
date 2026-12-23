@@ -1,17 +1,17 @@
-/** Each job starts with Git's files, even if the preceding job rewrote every one. */
-import { CommitId } from "@kalfa/git/CommitId";
-import { Effect, Fiber, FileSystem, Predicate, Ref, Schema, Stream } from "effect";
-import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+/** Takes one claimed build from wherever it stands to its end. A build that a host before this one began stands where its file and its jobs' places say. */
+import type { Start } from "@kalfa/container";
+import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 
 import type { JobName } from "../Build.ts";
+import { type JobKey, JobRunner, type JobState, RunnerRefused } from "./JobRunner.ts";
 import type { HostOptions } from "./LocalBuildHost.ts";
-import { failure, type Request, type Store } from "./Store.ts";
+import type { Request, Store } from "./Store.ts";
 
 const isInsideCharacter = (byte: number | undefined) =>
   byte !== undefined && (byte & 0xc0) === 0x80;
 
 /** The last `bytes` bytes. A cut through a UTF-8 character, 4 bytes at most, drops what is left of it. */
-const lastOf = (output: Buffer, bytes: number) => {
+const lastOf = (output: Uint8Array, bytes: number) => {
   if (output.length <= bytes) return output;
   let start = output.length - bytes;
   const limit = start + 3;
@@ -19,111 +19,165 @@ const lastOf = (output: Buffer, bytes: number) => {
   return output.subarray(start);
 };
 
-/**
- * Reads both outputs to their end, whatever is kept, so a full pipe never blocks the job. The answer
- * gives the end of them: all of it, or what came in time. Output that failed to read has no log.
- */
-const keepLog = Effect.fnUntraced(function* (
-  child: ChildProcessSpawner.ChildProcessHandle,
-  { logBytes, logWait }: HostOptions,
+/** Ends once the build is over, or fails with the store. `leftover` says that a place was not taken away. */
+export const run = Effect.fn("ci.local.run")(function* (
+  options: HostOptions,
+  store: Store,
+  request: Request,
+  leftover: Effect.Effect<unknown>,
 ) {
-  // One byte more than is kept, so the end can tell a cut from a short output.
-  const kept = yield* Ref.make<Buffer | undefined>(Buffer.alloc(0));
-  const read = (output: typeof child.stdout) =>
-    output.pipe(
-      Stream.runForEach((chunk) =>
-        Ref.update(kept, (last) => last && Buffer.concat([last, chunk]).subarray(-logBytes - 1)),
-      ),
-      Effect.withSpan("ci.local.log"),
-      // Its span names the fault. The exit still stands.
-      Effect.catch(() => Ref.set(kept, undefined)),
+  const runner = yield* JobRunner;
+  const keyOf = (job: JobName): JobKey => ({ build: request.build, job });
+  const canceled = Effect.gen(function* () {
+    while (!(yield* store.canceling(request))) yield* Effect.sleep(options.poll);
+  });
+  /** Waits this long, or less when somebody cancels the build. */
+  const pause = (time: Duration.Duration) => Effect.raceFirst(canceled, Effect.sleep(time));
+  const remove = (job: JobName) =>
+    Effect.andThen(runner.remove(keyOf(job)), store.removed(keyOf(job)));
+  /** For a job of which nothing matters any more. */
+  const discard = (job: JobName) =>
+    remove(job).pipe(Effect.catchTag("RunnerRefused", () => leftover));
+
+  /** Nothing goes on by itself. Once the build is canceled it ends, but never while its `started` job may still run. */
+  const hold = Effect.fnUntraced(function* (started?: JobName) {
+    yield* canceled;
+    if (started)
+      yield* remove(started).pipe(
+        Effect.tapErrorTag("RunnerRefused", ({ reason }) =>
+          store.note(request, { _tag: "NoAnswer", job: started, reason }),
+        ),
+        Effect.retry({
+          while: (error) => error._tag === "RunnerRefused",
+          schedule: Schedule.spaced(options.retry),
+        }),
+      );
+    yield* store.stopped(request);
+  });
+
+  const unknown = (job: JobName) =>
+    Effect.andThen(
+      Effect.annotateCurrentSpan("error.type", "UnknownJob"),
+      store.note(request, { _tag: "NoCommand", job }),
     );
-  // Each output on its own, so a fault in one never stops the reading of the other.
-  const reading = yield* Effect.all([read(child.stdout), read(child.stderr)], {
-    concurrency: "unbounded",
-    discard: true,
-  }).pipe(Effect.forkScoped({ startImmediately: true }));
-  return Fiber.join(reading).pipe(
-    Effect.timeoutOption(logWait),
-    Effect.andThen(Ref.get(kept)),
-    Effect.map((last) => (last ? { log: lastOf(last, logBytes).toString("utf8") } : {})),
-  );
-});
 
-export const run = Effect.fn("ci.local.run")(
-  function* (options: HostOptions, path: string, store: Store, request: Request) {
-    const fs = yield* FileSystem.FileSystem;
-    const env = {
-      PATH: path,
-      LC_ALL: "C",
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_ATTR_NOSYSTEM: "1",
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_NO_REPLACE_OBJECTS: "1",
-    };
-    const git = Effect.fnUntraced(function* (
-      cwd: string,
-      args: ReadonlyArray<string>,
-      capture = false,
-    ) {
-      const child = yield* ChildProcess.make("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-        env,
-        cwd,
-        stdin: "ignore",
-        stdout: capture ? "pipe" : "ignore",
-        stderr: "ignore",
-      });
-      const output = capture ? yield* Stream.mkString(Stream.decodeText(child.stdout)) : "";
-      const status = yield* child.exitStatus;
-      if (!Predicate.isTagged(status, "Exited") || status.code !== 0)
-        return yield* failure("CheckoutFailed");
-      return output.trim();
-    }, Effect.scoped);
+  const end = Effect.fnUntraced(function* (
+    job: JobName,
+    { status, log }: Extract<JobState, { _tag: "Ended" }>,
+    stopped: boolean,
+  ) {
+    const text = log && Buffer.from(lastOf(log, options.logBytes)).toString("utf8");
+    yield* store.record(request, job, status, {
+      stopped,
+      ...(text === undefined ? {} : { log: text }),
+    });
+    yield* discard(job);
+  });
 
-    const job = Effect.fnUntraced(function* (name: JobName) {
-      const command = options.commands.get(name);
-      if (!command) return yield* failure("UnknownJob");
-      const cwd = yield* fs.makeTempDirectoryScoped();
-      yield* Effect.acquireRelease(
-        git(options.gitDirectory, ["worktree", "add", "--detach", "--", cwd, request.commit]),
-        () =>
-          git(options.gitDirectory, ["worktree", "remove", "--force", "--", cwd]).pipe(
-            Effect.catchTag("PlatformError", () => failure("CleanupFailed")),
-            Effect.ignore,
-          ),
-      );
-      const head = yield* git(cwd, ["rev-parse", "--verify", "HEAD"], true);
-      const actual = yield* Schema.decodeUnknownEffect(CommitId)(head).pipe(
-        Effect.catchTag("SchemaError", () => failure("InvalidHead")),
-      );
-      yield* store.verified(request, actual);
-      if (!(yield* store.beforeJob(request))) return false;
-      const [program, ...args] = command;
-      const child = yield* ChildProcess.make(program, args, {
-        cwd,
-        env,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const log = yield* keepLog(child, options);
-      const cancellation = Effect.gen(function* () {
-        while (!(yield* store.canceling(request))) yield* Effect.sleep(options.poll);
-      });
-      // A queued request alone says nothing about why this child exited.
-      const status = yield* Effect.raceFirst(child.exitStatus, cancellation);
-      if (status !== undefined) return yield* store.record(request, name, status, yield* log);
-      yield* child.kill();
-      const last = yield* child.exitStatus;
-      return yield* store.record(request, name, last, { ...(yield* log), stopped: true });
-    }, Effect.scoped);
-
-    if (!request.jobs.every((name) => options.commands.has(name)))
-      return yield* failure("UnknownJob");
-    for (const name of request.jobs) {
-      if (!(yield* store.beforeJob(request)) || !(yield* job(name))) break;
+  /** A place with the commit's own files, its start saved, or none when the build was canceled first. */
+  const begin = Effect.fnUntraced(function* (job: JobName) {
+    while (yield* store.beforeJob(request)) {
+      const made = yield* Effect.result(runner.prepare(keyOf(job), request.commit));
+      if (Result.isSuccess(made) && made.success.actual === request.commit) {
+        yield* store.verified(request, made.success.actual);
+        yield* store.launching(request, job, made.success.start);
+        return made.success.start;
+      }
+      // Not `discard`: the job stays one that never ran, and a place that is left here is taken away before the next.
+      if (Result.isSuccess(made)) yield* Effect.ignore(runner.remove(keyOf(job)));
+      const reason = Result.isFailure(made) ? made.failure.reason : "checkout";
+      yield* store.note(request, { _tag: "NotStarted", job, reason });
+      yield* pause(options.retry);
     }
-  },
-  Effect.catchTag("PlatformError", () => failure("ProcessFailed")),
-);
+    yield* discard(job);
+    return undefined;
+  });
+
+  /**
+   * From a saved start on the job may have run, so only its own place says what became of it. `stopping` says that a host before this one was
+   * about to ask it to end.
+   */
+  const follow = Effect.fnUntraced(function* (job: JobName, start: Start, stopping: boolean) {
+    const key = keyOf(job);
+    const command = options.commands.get(job);
+    /** What came of the last try to start it, as long as no look says that it runs. */
+    let tried: Option.Option<RunnerRefused> | undefined;
+    /** Since when no look was answered. */
+    let silent: number | undefined;
+    while (true) {
+      const asked = yield* Effect.result(runner.look(key, start));
+      if (Result.isFailure(asked)) {
+        const now = yield* Clock.currentTimeMillis;
+        silent ??= now;
+        // One refusal may be over in a moment, so only a silence as long as the wait for another try is said, or gives the result up.
+        if (now - silent >= Duration.toMillis(options.retry)) {
+          if (yield* store.canceling(request)) return yield* hold(job);
+          yield* store.note(request, { _tag: "NoAnswer", job, reason: asked.failure.reason });
+        }
+        yield* Effect.sleep(options.poll);
+        continue;
+      }
+      silent = undefined;
+      const state = asked.success;
+      if (state._tag === "Ended") return yield* end(job, state, stopping);
+      if (yield* store.canceling(request)) {
+        // Saved first: from here on the job may end because it was asked to, whoever reads how.
+        yield* store.stopping(key);
+        yield* Effect.ignore(runner.stop(key, start));
+        const last = Option.getOrUndefined(yield* Effect.option(runner.look(key, start)));
+        return yield* last?._tag === "Ended" ? end(job, last, true) : hold(job);
+      }
+      if (state._tag === "Gone") {
+        yield* store.note(request, { _tag: "ResultLost", job });
+        return yield* hold(job);
+      }
+      if (state._tag === "Idle") {
+        if (!command) {
+          yield* unknown(job);
+          return yield* hold(job);
+        }
+        if (!tried) {
+          tried = yield* runner
+            .run(key, start, { command, bytes: options.logBytes, wait: options.logWait })
+            .pipe(Effect.flip, Effect.option);
+          // It may have started, whatever this says.
+          continue;
+        }
+        const reason = Option.match(tried, {
+          onNone: () => "failed" as const,
+          onSome: (no) => no.reason,
+        });
+        yield* store.note(request, { _tag: "NotStarted", job, reason });
+        tried = undefined;
+        yield* pause(options.retry);
+        continue;
+      }
+      yield* store.note(request);
+      yield* Effect.sleep(options.poll);
+    }
+  });
+
+  while (true) {
+    const at = yield* store.standing(request);
+    if (!at) return;
+    if (at.killed) {
+      yield* store.note(request, { _tag: "Killed", ...at.killed });
+      return yield* hold();
+    }
+    const { job, launch } = at;
+    if (!launch) {
+      yield* store.note(request, { _tag: "ResultLost", job });
+      return yield* hold(job);
+    }
+    const missing = request.jobs
+      .slice(request.jobs.indexOf(job))
+      .find((name) => !options.commands.has(name));
+    if (launch.start === null && missing) {
+      yield* unknown(missing);
+      yield* hold();
+      return yield* discard(job);
+    }
+    const start = launch.start ?? (yield* begin(job));
+    if (start) yield* follow(job, start, launch.stopping);
+  }
+});

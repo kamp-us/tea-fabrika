@@ -185,6 +185,16 @@ The short lines a host pins to one job, each with a file, a line and a message. 
 or from the log tail when the host pins none.
 _Avoid_: annotations, problems, diagnostics
 
+**Job runner**:
+What gives each job of a local build a place of its own, starts it there, and says later how it ended. The installed one
+makes a container for each job.
+_Avoid_: executor, worker, agent
+
+**Build note**:
+Why a running build does not go on: a job could not start yet, has no command or was killed by a signal, or nobody can say
+how it stands or ended. A build that goes on has none, and it is never a verdict.
+_Avoid_: warning, reason, error
+
 **Log tail**:
 The last part of what one job printed, both outputs together, that the host keeps when the job ends. A
 name in code may say log alone, as `logs` and `ci.local.log-bytes` do, since the host keeps no whole one.

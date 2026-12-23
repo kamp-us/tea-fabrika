@@ -38,6 +38,7 @@ import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { command, request } from "./Pause.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
+import { installation } from "./Versions.ts";
 
 export const blank = {
   args: {},
@@ -102,6 +103,8 @@ interface Asks {
   readonly twice?: Effect.Effect<void> | "together";
   /** What the leaf's program writes around its request, in its tool when it asks in one. */
   readonly around?: (one: Effect.Effect<number>) => Effect.Effect<number>;
+  /** How old an answer the leaf takes at most: a fixed age, or what its argument `every` gave. */
+  readonly age?: NonNullable<Program.Operation["age"]>;
 }
 
 interface Options {
@@ -211,7 +214,8 @@ export const world = Effect.fnUntraced(function* (
   const over = new Set<string>();
   /** What each call answered its leaf, in order: the number of the call that reached a provider. */
   const answers: unknown[] = [];
-  const { way = "call", before = () => Effect.void, twice, around } = options.asks ?? {};
+  const { way = "call", before = () => Effect.void, twice, around, age } = options.asks ?? {};
+  const contract = age ? { ...watch, age } : watch;
   /** How each failed provider call ended for its leaf: the tag of its failure or defect. */
   const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
@@ -237,8 +241,9 @@ export const world = Effect.fnUntraced(function* (
   const asking = State.make("asking", { schema: Schema.Int, defaultValue: () => 0 });
   const push = Program.make("push", {
     ...blank,
+    args: age ? { every: Schema.optionalKey(Schema.Duration) } : {},
     inputs: { ...go, done: later.answer.annotate({ actions: [] }) },
-    needs: [{ service: Watch, contract: watch }] as const,
+    needs: [{ service: Watch, contract }] as const,
   });
   const asks = Effect.fnUntraced(function* (n: number, one: Effect.Effect<unknown, any, any>) {
     yield* before(n);
@@ -340,10 +345,13 @@ export const world = Effect.fnUntraced(function* (
   );
   /** The versions this host knows nothing about. */
   const unknown = new Set<string>();
+  // A real host knows the steps of its packs too.
+  const { candidates } = installation(plan.programs, plan.versions);
   const declarations = (program: string, at: string) =>
     unknown.has(at)
       ? undefined
-      : known.find(([name, , version]) => name === program && version === at)?.[1];
+      : (known.find(([name, , version]) => name === program && version === at)?.[1] ??
+        candidates(program, at)[0]?.declaration);
   /** The client a host has for one provider, as a stand-in: it records each call that reaches its provider, and answers its number. */
   const client = (
     to: { readonly name: string; readonly id: string },
@@ -501,7 +509,7 @@ export const world = Effect.fnUntraced(function* (
         uses.flatMap((use) => ("need" in use ? [use.need] : [])),
       ),
       // Last, so it wins: the contract object its author wrote, for a program of a test that needs the same service.
-      { service: Watch, contract: watch },
+      { service: Watch, contract },
     ],
     services: options.own
       ? Context.make(Watch, {

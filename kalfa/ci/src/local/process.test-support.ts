@@ -13,6 +13,7 @@ import { Duration, Effect, Layer } from "effect";
 
 import { buildFor, JobName, RequestId } from "../Build.ts";
 import { BuildHost } from "../BuildHost.ts";
+import { processRunner } from "./ProcessRunner.test-support.ts";
 
 if (import.meta.main) {
   const [role = "", root = "", sha = ""] = process.argv.slice(2);
@@ -57,14 +58,14 @@ if (import.meta.main) {
                 ...options,
                 logBytes: 1024,
                 logWait: Duration.seconds(1),
-                gitDirectory: `${root}/repo/.git`,
+                retry: Duration.seconds(30),
                 commands: new Map(
                   jobs.map((job) => [
                     job,
                     [process.execPath, import.meta.filename, job, root] as const,
                   ]),
                 ),
-              }),
+              }).pipe(Effect.provide(processRunner(`${root}/repo/.git`))),
               Effect.promise(() => wait("stop")),
             );
           } else {
