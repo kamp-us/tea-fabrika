@@ -20,7 +20,7 @@ import type { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import { latin1 } from "./internal/bytes.ts";
 import { unavailable, unreadable } from "./internal/command.ts";
-import { command, OPEN, SEED, stopped, TAKE } from "./internal/worktree.ts";
+import { command, OPEN, SEED, stopped, strayed, STRAYS, TAKE } from "./internal/worktree.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
@@ -165,6 +165,32 @@ export const take = Effect.fn("git.takeWorktree")(function* <E>(
   }
 
   return printed;
+});
+
+/**
+ * Whether the worktree's repository has a branch, a tag, a stash or any other ref under `refs` beside `work`, a second worktree or the repository of a submodule. A snapshot does not show them.
+ *
+ * **When to use**
+ *
+ * Use after `take` and `check`, before you delete a worktree, and once every other program in it has stopped: work made after the look is not seen.
+ *
+ * **Details**
+ *
+ * It runs no git and answers yes or no, with no name. A ref counts whatever commit it names, one of yours included. A submodule that was opened counts, with or without a commit of its own. A commit that only the log still names does not count: a deleted branch, or a reset. Nor does one that only a ref straight in `.git` names, such as `MERGE_AUTOSTASH`. It fails `Refused` with `worktree` when the refs are not plain files and folders in the worktree's own `.git`, or could not be read whole.
+ *
+ * @category combinators
+ */
+export const strays = Effect.fn("git.strayWorktree")(function* <E>(
+  read: Read<E>,
+  from: { readonly folder: string; readonly limit: Limit },
+): Effect.fn.Return<boolean, E | Refused> {
+  const printed = latin1(yield* read(command(STRAYS, from.folder), from.limit));
+
+  if (printed !== strayed.none && printed !== strayed.some) {
+    return yield* refused("worktree");
+  }
+
+  return printed === strayed.some;
 });
 
 type Git = Repository.Repository["Service"];

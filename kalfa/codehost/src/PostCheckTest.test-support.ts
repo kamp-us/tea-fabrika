@@ -1,14 +1,25 @@
+import { inspect, isDeepStrictEqual } from "node:util";
+
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { NoSuchCommit } from "@kalfa/git/Repository";
 import { Deferred, Effect, Fiber, type Layer, Option, Redacted, Result, type Tracer } from "effect";
 
 import * as Check from "./Check.ts";
-import { SEED, shown, traced, withMost, wordPart } from "./CodeHost.test-support.ts";
+import { between, SEED, shown, traced, withMost, wordPart } from "./CodeHost.test-support.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import * as Errors from "./Errors.ts";
-import { postCheckScene, row, states } from "./PostCheck.test-support.ts";
+import {
+  filled,
+  noted,
+  plainNoted,
+  postCheckScene,
+  row,
+  states,
+  summaryText,
+  WIDTHS,
+} from "./PostCheck.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { checksOf, plainChecks } from "./ReviewCheck.test-support.ts";
 import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
@@ -67,7 +78,7 @@ export interface PostCheckSubject<R> {
   readonly childSpans?: (path: PostCheckPath) => ReadonlyArray<ChildSpan>;
 }
 
-export const POST_CHECK_LAWS = ["PC1", "PC2", "PC3", "PC4", "PC5", "PC7"] as const;
+export const POST_CHECK_LAWS = ["PC1", "PC2", "PC3", "PC4", "PC5", "PC7", "PC9"] as const;
 
 /** A kind of trouble a subject can make its next posts meet. */
 type PostCheckTroubleKind = PostCheckTrouble["_tag"];
@@ -307,7 +318,13 @@ export const postCheckSuite = <R>(
               );
               if (failure === undefined)
                 expect(Result.getOrThrow(answer)).toEqual(new Check.Check(post));
-              else expect(Option.getOrUndefined(Result.getFailure(answer))).toEqual(failure);
+              else {
+                const failed = Option.getOrThrow(Result.getFailure(answer));
+                expect(failed).toEqual(failure);
+                // An error's text and its JSON are what a log shows.
+                for (const seen of [String(failed), JSON.stringify(failed), inspect(failed)])
+                  expect(seen).not.toContain(marker);
+              }
               const span = checkPostTrace(spans, subject.childSpans?.(path) ?? []);
               expect(Object.fromEntries(span.attributes)).toEqual({
                 "kalfa.codehost.repository": repository,
@@ -327,10 +344,11 @@ export const postCheckSuite = <R>(
                 }
               }
             });
+          const secret = (state: Check.CheckState) => noted(name, state, `notes on ${marker}`);
           for (const [index, state] of states.entries())
-            yield* record(index === 0 ? "create" : "update", head, row(name, state));
+            yield* record(index === 0 ? "create" : "update", head, secret(state));
           for (const commit of [elsewhere, absent])
-            yield* record("missing", commit, row(name, "Passed"), new NoSuchCommit({ id: commit }));
+            yield* record("missing", commit, secret("Passed"), new NoSuchCommit({ id: commit }));
           for (const { trouble, error } of canMake<{
             readonly trouble: PostCheckTrouble;
             readonly error: Errors.PostCheckError;
@@ -341,7 +359,7 @@ export const postCheckSuite = <R>(
             { trouble: unclear(true), error: ambiguous },
           ])) {
             yield* subject.trouble(Option.some(trouble));
-            yield* record("update", head, row(name, "Passed"), error);
+            yield* record("update", head, secret("Passed"), error);
           }
           yield* done("PC5");
         }).pipe(Effect.provide(subject.host(seed, withMost(5)))),
@@ -386,6 +404,51 @@ export const postCheckSuite = <R>(
             previous.push(...stored.filter((each) => each.name === key));
           }
           yield* done("PC7");
+        }).pipe(Effect.provide(subject.host(seed, withMost(5)))),
+      run,
+    );
+
+    // Plant: drop `summary` where the host stores a check; keep the old summary when a post has none; cut a long one.
+    it.effect.prop(
+      "PC9 a summary of 1 to 60,000 bytes reads back exactly as posted, a post without one leaves none, and a longer one is refused with nothing changed",
+      { ...draws, text: summaryText, wide: between(0, 3) },
+      ({ world: { repository, head, name, marker, seed }, text, wide }) =>
+        Effect.gen(function* () {
+          const width = WIDTHS[wide]!;
+          const shownAs = (key: Check.CheckName) =>
+            Effect.map(checksOf(repository, head), ({ checks }) =>
+              plainChecks(checks.filter((each) => each.name === key)),
+            );
+          const key = Check.CheckName.make(`${name}/noted`);
+          const whole = filled(`${marker} ${text}`, 60_000, width);
+          // Each pair of old and new: none, one byte, drawn text and the longest, each after each other.
+          const kinds = [undefined, "x", text, whole];
+          const steps = kinds.flatMap((from) => kinds.flatMap((to) => [from, to]));
+          for (const [index, summary] of steps.entries()) {
+            const state = states[index % states.length]!;
+            const post = noted(key, state, summary);
+            const expected = plainNoted(key, state, summary);
+            const answer = plainChecks([yield* Check.postCheck(repository, head, post)]);
+            expect(isDeepStrictEqual(answer, [expected]), `answer ${index}, ${width}`).toBe(true);
+            expect(isDeepStrictEqual(yield* shownAs(key), [expected]), `read ${index}`).toBe(true);
+          }
+
+          const before = yield* shownAs(key);
+          const long = filled(`${marker} ${text}`, 60_001, width);
+          let refused: unknown;
+          try {
+            Reflect.apply(Check.postCheck, undefined, [
+              repository,
+              head,
+              { name: key, state: "Passed", summary: long },
+            ]);
+          } catch (error) {
+            refused = error;
+          }
+          expect(refused, "60,001 bytes").toBeInstanceOf(Error);
+          expect(String(refused)).not.toContain(marker);
+          expect(isDeepStrictEqual(yield* shownAs(key), before)).toBe(true);
+          yield* done("PC9");
         }).pipe(Effect.provide(subject.host(seed, withMost(5)))),
       run,
     );
