@@ -39,33 +39,6 @@ const bindingsOf = (borrowed: readonly Lent[]) =>
         entry._tag === "process" ? entry.to.id : "sibling:" + entry.name,
       ]),
   );
-/** The line and, when a called script has it, the starts that lead to it. */
-type Lost = Pick<Fault, "range" | "related">;
-const undelivered = (lost: Lost) =>
-  Result.fail<Fault>({
-    code: "unsupported",
-    explanation: "This runner cannot deliver a borrowed connection.",
-    ...lost,
-  });
-/**
- * The first line on a lent process, in this script or in any script it calls. Borrowed publications need their own delivery
- * path. Never poll them as owned children or silently ignore an installed connection.
- */
-function findLent(paths: Plan["paths"], seen = new Set<Plan["paths"]>()): Lost | undefined {
-  // Two starts of one script share its lines.
-  if (seen.has(paths)) return;
-  seen.add(paths);
-  const { routes, slots } = paths;
-  const lent = (slot: number | undefined) => slot !== undefined && slot >= slots.length;
-  const own = routes.find(
-    (r) => lent(r.source) || lent(r.send?.slot) || lent(r.limit?.refill?.source),
-  );
-  if (own) return { range: own.range, related: [] };
-  for (const slot of slots) {
-    const found = slot.paths && findLent(slot.paths, seen);
-    if (found) return { ...found, related: [...found.related, slot.start.range] };
-  }
-}
 type Spec = {
   name: typeof Process.Name.Type;
   room: string;
@@ -233,7 +206,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (nested) yield* nested.fresh;
       }
     }).pipe(Effect.provideService(Tree, preparedTree));
-    const lentRoute = findLent(contract.paths);
     // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
     // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
     let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
@@ -241,9 +213,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const bindings = bindingsOf(borrowed);
       const roles = JSON.stringify([...bindings]);
       if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
-      return Result.flatMap(last.paths, () =>
-        lentRoute ? undelivered(lentRoute) : checkGiven(contract, args),
-      );
+      return Result.flatMap(last.paths, () => checkGiven(contract, args));
     };
     const validate = Effect.fnUntraced(function* (
       children: readonly Child[],
