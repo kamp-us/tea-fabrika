@@ -189,6 +189,8 @@ interface Box {
   readonly stays?: boolean | "from the start";
   /** Why it cannot be removed. */
   readonly trouble?: Refused;
+  /** When the tool finds neither a thing of ours nor the image, so an old container may be where it does not look. */
+  readonly unsure?: "at the start" | "at the end" | undefined;
   /** Why it cannot be made. */
   readonly refuses?: Refused | undefined;
 }
@@ -196,7 +198,7 @@ const failure = (detail: string) => new Refused({ reason: "failed", detail });
 /** One name on a computer, where an earlier run left its container. */
 const computer = (
   row: Harness,
-  { stays = false, trouble = failure("volume ended with 1: no"), refuses }: Box = {},
+  { stays = false, trouble = failure("volume ended with 1: no"), refuses, unsure }: Box = {},
 ) => {
   const { spawner, commands } = scripted(undefined, () => row);
   let there = true;
@@ -235,8 +237,10 @@ const computer = (
         expect(open, "removed while it is open").toBe(0);
         if (stays === "from the start" || (stays && removals > 0)) return trouble;
         removals++;
+        if (unsure === (removals === 1 ? "at the start" : "at the end"))
+          return Effect.succeed("unsure" as const);
         there = false;
-        return Effect.void;
+        return Effect.succeed("gone" as const);
       }),
     keep: () => Effect.die("nobody keeps a container"),
     kept: () => {
@@ -249,8 +253,14 @@ const computer = (
 const LOGIN = '{"claudeAiOauth":{"some":"login"}}';
 const start = (n: number, faults: Faults = {}, more: Partial<Given> & Box = {}) => {
   const harness = adapter(n, faults);
-  const { stays = false, trouble = failure("volume ended with 1: no"), refuses, ...given } = more;
-  const box = computer(harness.row, { stays, trouble, refuses });
+  const {
+    stays = false,
+    trouble = failure("volume ended with 1: no"),
+    refuses,
+    unsure,
+    ...given
+  } = more;
+  const box = computer(harness.row, { stays, trouble, refuses, unsure });
   const lines: string[] = [];
   const run = check({
     containers: box.containers,
@@ -558,6 +568,41 @@ it.effect.prop(
         expect(run.last()).toMatch(/^FAILED/);
         expect(run.said()).toContain("not known whether an earlier run left something");
         expect(run.said()).not.toContain("delete");
+      }
+    }),
+);
+
+it.effect.prop(
+  "R2 where the tool cannot tell whether the container is gone, the check never says that it is, and never passes",
+  { ...inputs, how: Schema.Literals(["passes", "dies", "refuses", "changes", "says no model"]) },
+  ({ n, at, how }) =>
+    Effect.gen(function* () {
+      const faults = how === "passes" ? {} : { at, how };
+      const ends = [];
+      for (const unsure of ["at the start", "at the end"] as const) {
+        const run = start(n, faults, { unsure });
+        expect(yield* run.run).toBe(false);
+        expect(run.last()).toMatch(/^FAILED: .* of 8 turns were taken$/);
+        expect(run.said()).toContain("not known");
+        expect(run.said()).toContain("may hold a login");
+        expect(run.said()).toContain("the container service runs over its usual data folder");
+        expect(run.said()).not.toMatch(/^PASSED|removed, with/m);
+        expect(run.said()).not.toContain("delete");
+        ends.push(run);
+      }
+      const [early, late] = ends;
+      // Nothing was made, and the image is what a person can do something about.
+      expect(early!.last()).toContain("image is not on this computer");
+      expect(early!.harness.prompts).toBe(0);
+      expect(early!.box.reads).toStrictEqual([]);
+      expect(early!.box.removals()).toBe(1);
+      // What went wrong before that is still said.
+      const usual = start(n, faults);
+      expect(yield* usual.run).toBe(how === "passes");
+      expect(late!.turns()).toStrictEqual(usual.turns());
+      if (how !== "passes") {
+        const why = usual.last()!.replace(/\. \d of 8.*$/, "");
+        expect(late!.last()).toContain(why);
       }
     }),
 );
