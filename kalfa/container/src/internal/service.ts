@@ -21,8 +21,10 @@ const FAILED =
   "The container service does not run and could not be started. Run: container system start";
 const away = (data: string) =>
   `The data folder of the container service is not there: ${data}. Connect its disk, or correct the setting containers.data.`;
-const stuck = (folder: string) =>
-  `The container service does not run, and its data folder has not answered: ${folder}. It is asked again.`;
+const stuck = (folder: string, more: string) =>
+  `The container service does not run, and its data folder has not answered: ${folder}. It is asked again. If this goes on, check the disk it is on${more}.`;
+/** A folder as a shell takes it, letter for letter. The build host prints JSON, which leaves single quotes as they are. */
+const quoted = (folder: string) => `'${folder.replaceAll("'", String.raw`'\''`)}'`;
 
 /** What the tool says where launchd knows no service. One that hangs says nothing, and one that crashed is back at once. */
 const absent = ({ code, stderr }: Ended) => code !== 0 && stderr.includes("Connection invalid");
@@ -85,7 +87,10 @@ export const service = ({
       : Option.some(false);
     // A disk of another computer may not answer. Each question to it holds a thread of this process, so few are asked.
     if (Option.isNone(there))
-      return yield* pauses(stuck(folder), "its data folder has not answered");
+      return yield* pauses(
+        stuck(folder, data === undefined ? "" : ", or correct containers.data"),
+        "its data folder has not answered",
+      );
     if (!there.value)
       return yield* stays(
         data === undefined ? NO_FOLDER : away(data),
@@ -94,7 +99,7 @@ export const service = ({
     const named = data === undefined ? [] : ["--app-root", data];
     /** A sentence that ends with the start to type, over the same folder as ours. */
     const typed = (sentence: string) =>
-      data === undefined ? sentence : `${sentence} --app-root "${data}"`;
+      data === undefined ? sentence : `${sentence} --app-root ${quoted(data)}`;
     const start = yield* Effect.result(
       run(["system", "start", "--disable-kernel-install", ...named]),
     );
