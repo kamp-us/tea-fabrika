@@ -436,7 +436,7 @@ export function fabsh(
   });
   /**
    * The start file's process for each role that this line leaves empty, or why the first one cannot be had. No name in the room matters here.
-   * A role that only a step's operation needs may stay empty: the project answers that step itself, or has no line for it.
+   * A role that only a step's operation needs may stay empty when the project answers that step itself.
    */
   const filling = Effect.fnUntraced(function* (
     read: Read,
@@ -457,12 +457,9 @@ export function fabsh(
       )
         continue;
       // No process can have such a name, so the start file has no line for it.
-      if (!isProcessName(role)) {
-        if (required)
-          return { filled, refusal: lacks({ name: role, why: "unknown-actor", role }, range) };
-        continue;
-      }
-      const found = yield* admission.rooms!.summonedAs(role, required);
+      if (!isProcessName(role))
+        return { filled, refusal: lacks({ name: role, why: "unknown-actor", role }, range) };
+      const found = yield* admission.rooms!.summonedAs(role, true);
       if (!found) continue;
       const room = "process" in found ? found.process.to.room : found.room;
       const taken = "lacking" in found && found.lacking.why === "name-taken";

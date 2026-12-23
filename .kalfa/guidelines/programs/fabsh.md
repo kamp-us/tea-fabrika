@@ -314,8 +314,8 @@ watch_request --request 42 as normal
   refused before anything starts and says why. If the process is not running, that is:
   `@config is not running, so this cannot start. Its line is in /etc/start.fab.` One that is down and will restart counts
   as running. It keeps running when the job ends.
-- A role that only a step's operation names is filled the same way, unless the project itself answers that step or the
-  start file has no such line.
+- A role that only a step's operation names is filled the same way, unless the project itself answers that step. With
+  neither, the line is refused and names the start line to add.
 - No process can have a name such as `Own`, so a role called that needs a `with`. Without one the line is refused:
   `No @Own here. Choose a process for it: with { Own: @name }.`
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
