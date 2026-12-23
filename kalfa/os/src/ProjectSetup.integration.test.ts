@@ -484,7 +484,7 @@ it("the words a person types and reads about a setup", () => {
       "main",
       "acme/shop",
       "6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195",
-      "/Users/ada/.kalfa-mini/.kalfa/repository.git",
+      "/srv/ada/.kalfa-mini/.kalfa/repository.git",
     ),
   }).toEqual({
     usage: "Use: " + run,
@@ -529,11 +529,11 @@ it("the words a person types and reads about a setup", () => {
     noRead:
       "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.",
     noBranch:
-      "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /Users/ada/.kalfa-mini/.kalfa/repository.git 6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195:refs/heads/main",
+      "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /srv/ada/.kalfa-mini/.kalfa/repository.git 6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195:refs/heads/main",
   });
   // A word with a space or a special character is quoted for the shell.
-  expect(lines.noBranch("it's", "acme/shop", "1f", "/Users/ada lovelace/repository.git")).toBe(
-    "The project has no branch it's yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify '--force-with-lease=it'\\''s:' '/Users/ada lovelace/repository.git' '1f:refs/heads/it'\\''s'",
+  expect(lines.noBranch("it's", "acme/shop", "1f", "/srv/ada lovelace/repository.git")).toBe(
+    "The project has no branch it's yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify '--force-with-lease=it'\\''s:' '/srv/ada lovelace/repository.git' '1f:refs/heads/it'\\''s'",
   );
 });
 
