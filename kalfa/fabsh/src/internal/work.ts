@@ -16,12 +16,16 @@ export interface Work extends Purse {
 // its start draws on what that left. A person's own script is checked up to three times in one start. So one whole check may
 // take about 300 ms, and on the slowest shape we know both parts together take that long to use up.
 //
-// The largest need we know in a project is `check_after_land` over the landing scripts in `ScriptFix.test.ts`, with every cap at
-// 20 or more: 129,830 steps for its file and 127,789 for its start, where a walk that counted every event took 716,686 and
-// 714,645. So the two together leave about three quarters of this part. With five more builder steps and two more callers above
-// it they take 242,443 and 240,394 as the caps are written, and with every cap at 20 or more they no longer fit. No proof that
-// gave a total took more than 267,915 in more than 140,000 drawn scripts, so its part is about 6 times that. The tests of this
-// limit are left out: they are made to come near it or reach it.
+// A caller of `land` over the programs of the pack, three of them still drafts, takes 102,294 steps for its file and 96,299
+// more for its start. The same kind of caller in `ScriptFix.test.ts` takes up to 129,830 and 127,789, with every cap at 20 or
+// more. That is the largest need we know, so file and start together use about a quarter of this part. A walk that counted every
+// event took 746,731 and 740,736 for the first, and 716,686 and 714,645 for the second, so neither could start. With five more
+// builder steps and two more callers the second takes 242,443 and 240,394. With every cap at 20 or more that no longer fits.
+//
+// In more than 140,000 drawn scripts no check without a fix took more than 45,720, and no search for a fix more than 254,918.
+// No proof that gave a total took more than 267,915, so its part is about 6 times that. The numbers of the drawn scripts were
+// counted with the walk before ticket 4632, so today they are at most that. The tests of this limit are left out: they are made
+// to come near it or reach it.
 //
 // They count steps and not time, and are no setting: a script passes or fails alike on every computer.
 export const allWork = (): Work => ({ left: 1_000_000, proof: 1_600_000 });

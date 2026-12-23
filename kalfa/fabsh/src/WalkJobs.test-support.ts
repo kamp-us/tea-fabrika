@@ -375,10 +375,6 @@ const special = [
   ["asked", asked],
   ["said", said],
   ["waits", waits],
-  ["meet", meet],
-  ["asked", asked],
-  ["said", said],
-  ["lent", lent],
 ] as const;
 /** The job of one seed. Half are mixed, and the special shapes share the rest. */
 export function jobOf(seed: number) {
@@ -386,3 +382,6 @@ export function jobOf(seed: number) {
     seed % 2 ? special[(seed >> 1) % special.length]! : (["mixed", mixed] as const);
   return { shape, job: draw(dice(77 + seed * 7919)) };
 }
+/** The same for a shape that takes no seed of the others. */
+export const lentOf = (seed: number) =>
+  ({ shape: "lent", job: lent(dice(77 + seed * 7919)) }) as const;

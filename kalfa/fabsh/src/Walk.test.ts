@@ -19,6 +19,7 @@ import {
   isJob,
   jobOf,
   lendsOneTwice,
+  lentOf,
   loops,
   scriptsOf,
   show,
@@ -75,6 +76,14 @@ const firstVisits: Walks = {
         if (!reached.has(at)) reached.set(at, traces.slice(0, 1));
     }
     return { reached, related };
+  },
+};
+// Here every word a script says could be its last.
+const anyWordLast: Walks = {
+  start: Before.start,
+  tracesFrom: (work, first, hops, certain, followAnswers) => {
+    const last = hops.map((hop) => ({ ...hop, spares: false }));
+    return before.tracesFrom(work, first, last, certain, followAnswers);
   },
 };
 
@@ -201,6 +210,11 @@ const floors = {
   "accepted and mixed, two roles for one step": 50,
   "accepted, a second visit decides": 100,
   "refused, a second visit decides": 100,
+  // Each special shape on its own, for what it is drawn for. Another shape must not hide that one has lost it.
+  "meet, a second visit decides": 60,
+  "asked, a second visit decides": 60,
+  "said, a second visit decides": 75,
+  "waits, a word before the last decides": 75,
   "fewer routes": 600,
   "a fix without a way, and one line twice": 50,
   "a script ends only through a called one": 600,
@@ -212,7 +226,7 @@ const floors = {
   "refused for its size by the old walk alone": 90,
   "a start with two roles apart": 500,
   "refused, a start with two roles on one process": 150,
-  "refused, a fix that only one process for two roles ends": 60,
+  "lent, a fix that only one process for two roles ends": 120,
   "refused, a start with its roles: first missing": 600,
   "refused, a start with its roles: last missing": 600,
   "refused, a start with its roles: none": 600,
@@ -220,8 +234,13 @@ const floors = {
 it("the shorter walk gives every job the answer it had, and leaves at least as much work", () => {
   const seen = new Map<string, number>();
   const count = (kind: string, is = true) => seen.set(kind, (seen.get(kind) ?? 0) + Number(is));
-  for (let seed = 0; seed < jobs; seed++) {
-    const { shape, job } = jobOf(seed);
+  const each = Array.from({ length: jobs }, (_, seed) => ({ seed, ...jobOf(seed) }));
+  // These come on top, so they take no draw from another shape.
+  const more = Array.from({ length: jobs / 8 }, (_, i) => ({
+    seed: jobs + i,
+    ...lentOf(jobs + i),
+  }));
+  for (const { seed, shape, job } of [...each, ...more]) {
     const why = `job ${seed}\n${show(job)}`;
     const old = check(job, { walks: before });
     // Only here may the two differ: the old walk ran out of work, so it had no full answer.
@@ -257,6 +276,13 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
         else expect(said(step), which).toBe(said(was));
       }
     }
+    const refuses = (way: string, code: string, two = false) =>
+      old.some((s) => s.way === way && s.fault?.code === code && (!two || s.job.roles.length > 1));
+    // It counts for its own kind alone, so it cannot hide that another shape has lost one.
+    if (shape === "lent") {
+      count("lent, a fix that only one process for two roles ends", refuses("shared", "fix", true));
+      continue;
+    }
     count("refused for its size by both", sizes.both);
     count("refused for its size by the old walk alone", sizes.old);
 
@@ -274,11 +300,16 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
       "a script named twice",
       files.some(({ met }) => met.repeated),
     );
-    count(
-      answer + ", a second visit decides",
+    const second =
       files.some(({ met }) => met.twice) &&
-        verdict(check(job, { walks: firstVisits, starts: false })) !== verdict(files),
-    );
+      verdict(check(job, { walks: firstVisits, starts: false })) !== verdict(files);
+    count(answer + ", a second visit decides", second);
+    count(shape + ", a second visit decides", second);
+    if (shape === "waits")
+      count(
+        "waits, a word before the last decides",
+        verdict(check(job, { walks: anyWordLast, starts: false })) !== verdict(files),
+      );
     const some = (way: string, is: (job: Job) => boolean) =>
       old.some((s) => s.way === way && !s.fault && is(s.job));
     count(
@@ -295,17 +326,11 @@ it("the shorter walk gives every job the answer it had, and leaves at least as m
       "a called script that never ends",
       some("file", ({ starts }) => starts.some((s) => isJob(s) && !ends(s))),
     );
-    const refuses = (way: string, code: string, two = false) =>
-      old.some((s) => s.way === way && s.fault?.code === code && (!two || s.job.roles.length > 1));
     count(
       "a start with two roles apart",
       some("apart", ({ roles }) => roles.length > 1),
     );
     count("refused, a start with two roles on one process", refuses("shared", "contract", true));
-    count(
-      "refused, a fix that only one process for two roles ends",
-      refuses("shared", "fix", true),
-    );
     for (const way of ["first missing", "last missing", "none"])
       count("refused, a start with its roles: " + way, refuses(way, "binding"));
     if (refused) continue;
