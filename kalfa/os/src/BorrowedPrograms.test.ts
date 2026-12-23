@@ -777,21 +777,29 @@ use @clock
 args --age = @clock.maxAge
 aged --age $age as r
 @r: passed -> heard`;
+/** Hears a running script and says the same. */
+const passing = `from ./tickets use relay
+use @source
+relay as r
+@source: heard -> @r.pass
+@r: passed -> heard`;
 
-// Plant: say of every held job that a version is missing.
+// Plants: say of every held job that a version is missing; or say it of one that waits for a job which waits for that process.
 it.effect.prop(
   "C10 property: a job that waits for a process whose saved record cannot be read here says that the process is held, and speaks of no version",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* world(draw, { timed, top });
+      const f = yield* world(draw, { timed, passing, top });
       const clock = yield* f.serve("clock", "urgent");
       yield* (yield* accepting(f))("clock", [
         { ...answer(30), program: "urgent", version: clock.version },
       ]);
       const mid = yield* f.start("timed with { clock: @clock } as mid", { clock });
       yield* f.child(mid.id, 0);
-      const job = yield* f.start("top with { source: @mid } as job", {});
+      const near = yield* f.start("passing with { source: @mid } as near", {});
+      yield* f.child(near.id, 0);
+      const job = yield* f.start("top with { source: @near } as job", {});
       yield* f.child(job.id, 0);
       yield* f.still;
       // An open reads those records only when a version is missing, here that of a process neither job has.
@@ -799,11 +807,10 @@ it.effect.prop(
       f.absent.add("noted");
       f.garbled.add(mid.id);
       yield* f.revive;
-      yield* staysHeld(
-        f,
-        job,
-        "This job waits: a process it was given is held. It goes on when that process does, or stop it.",
-      );
+      const says =
+        "This job waits: a process it was given is held. It goes on when that process does, or stop it.";
+      yield* staysHeld(f, job, says);
+      expect(yield* lines(f, near)).toEqual([says]);
       f.garbled.clear();
       yield* f.revive;
       yield* f.still;
