@@ -137,8 +137,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     ) {
       if (place.answer) return place.answer;
       if (place.repository !== repository) return refused("denied");
-      // No branch was given, and the job holds no ticket to name one after.
-      if (branch === undefined) return refused("edit");
+      if (branch === undefined) return refused("ticket");
       if (!Schema.is(Ref.BranchName)(branch)) return refused("host");
       const binding = {
         entry: loaded,

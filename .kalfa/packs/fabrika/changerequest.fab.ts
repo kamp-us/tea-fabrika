@@ -61,6 +61,8 @@ const Why = Schema.Literals([
   "stale",
   /** The commits are no verified edit that this sender may name. Every such edit gets this one answer. */
   "edit",
+  /** No branch was given, and the job holds no ticket to name one after. */
+  "ticket",
   /** The accepted edit is not in the repository any more. */
   "gone",
   /** The branch moved off this writer's own commit, and nobody has answered that yet. */
@@ -103,6 +105,7 @@ const reasons = {
   stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
+  ticket: "this job does not hold the ticket",
   gone: "the accepted edit can no longer be read",
   empty: "there is nothing to publish",
   path: "a file path is not allowed",
