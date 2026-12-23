@@ -3,7 +3,12 @@
 import {
   AdmissionRefused,
   type BadRow,
+  Entry,
+  EntryId,
+  type Failure,
+  Position,
   RemoteLedger,
+  Revision,
   StorageFailed,
   Unreachable,
 } from "@kalfa/ledger";
@@ -13,6 +18,7 @@ import {
   Context,
   DateTime,
   Effect,
+  Fiber,
   Option,
   Redacted,
   Stream,
@@ -58,6 +64,24 @@ export const passed = { job: "passed" } as const;
 
 const isRunning = HostBuild.guards.HostRunning;
 
+/** What becomes of one start: the milliseconds until it reaches the host, and whether the host's answer comes back. */
+export interface StartFate {
+  readonly reaches: number | "never";
+  readonly answers: boolean;
+}
+
+/** A row of one of CI's own types that does not decode. */
+const broken = Entry.make({
+  id: EntryId.make("broken"),
+  stream: STREAM,
+  revision: Revision.make(1),
+  position: Position.make(1),
+  arrivedAt: 0,
+  type: "Requested",
+  body: { nothing: true },
+  metadata: {},
+});
+
 export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
   Effect.gen(function* () {
     const commit = Arr.getUnsafe(commitsFrom(drawn.pool, 1), 0);
@@ -92,6 +116,14 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
       refuseNext: false,
       /** The next seat waits for this between CI's read and its save. */
       hold: Effect.void,
+      /** How many saves of a seat `hold` holds. */
+      holds: 1,
+      /** A held save is on record already: only its answer waits. */
+      kept: false,
+      /** What becomes of the next starts, in turn. */
+      nextStarts: [] as Array<StartFate>,
+      /** This many follows of the record fail with this error, or give a row CI cannot read. */
+      follows: { failures: 0, fault: undefined as Failure | undefined },
       /** The host never answers a start of this build. */
       silent: "",
       /** The host says of this build that it ended, though no change ever told so. */
@@ -135,9 +167,19 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
 
         if (args[2].type === "Seated") {
           tries += 1;
-          const { hold } = plan;
-          plan.hold = Effect.void;
+          const { hold, kept } = plan;
+          plan.holds -= 1;
+
+          if (plan.holds === 0) {
+            Object.assign(plan, { hold: Effect.void, holds: 1, kept: false });
+          }
+
+          const saved = kept ? yield* ledger.append(...args) : undefined;
           yield* hold;
+
+          if (saved !== undefined) {
+            return saved;
+          }
         }
 
         if (args[2].type !== plan.type || plan.failures === 0) {
@@ -168,6 +210,18 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
           ...ledger,
           append,
           read: (...args) => Stream.unwrap(Effect.as(slow, ledger.read(...args))),
+          follow: (...args) =>
+            Stream.suspend(() => {
+              if (plan.follows.failures === 0) {
+                return ledger.follow(...args);
+              }
+
+              plan.follows.failures -= 1;
+
+              return plan.follows.fault === undefined
+                ? Stream.concat(Stream.make(broken), Stream.never)
+                : Stream.fail(plan.follows.fault);
+            }),
         }),
       ),
       Context.add(
@@ -177,6 +231,16 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
           start: (...args) =>
             Effect.suspend(() => {
               starts.push(args[0]);
+              const fate = plan.nextStarts.shift();
+
+              if (fate !== undefined) {
+                // A start on its way reaches the host though its caller stopped.
+                return Effect.forkDetach(
+                  fate.reaches === "never"
+                    ? Effect.never
+                    : Effect.delay(host.start(...args), fate.reaches),
+                ).pipe(Effect.flatMap((sent) => (fate.answers ? Fiber.join(sent) : Effect.never)));
+              }
 
               if (args[0] === plan.lostStart) {
                 plan.lostStart = "";
@@ -209,6 +273,14 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
     );
 
     const logs = recording();
+    const copy = (hears: (all: typeof host.changes) => typeof host.changes) =>
+      copyOf(
+        values,
+        Context.add(world, BuildHost, {
+          ...Context.get(world, BuildHost),
+          changes: hears(host.changes),
+        }),
+      ).pipe(Effect.provide(logs.layer));
 
     return {
       plan,
@@ -220,7 +292,10 @@ export const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
       warnings: () => logs.lines.filter(({ level }) => level === "Warn").length,
       trouble: watched.trouble,
       changes: host.changes,
-      open: copyOf(values, world).pipe(Effect.provide(logs.layer)),
+      open: copy((all) => all),
+      /** A copy that hears the host's changes in its own way. */
+      openHearing: copy,
+      hostCalls: Effect.map(controls.calls, (all) => all.length),
       ask: (part: string, klass = "high") => request(ask(commit, klass), id(part)),
       /** Another writer keeps a fact on CI's stream. */
       keep: (fact: Fact) => {
@@ -270,7 +345,7 @@ export const ranIn = (changes: ReadonlyArray<HostBuild>) => {
   return { ran, most };
 };
 
-export const pass = (time: "999 millis" | "1 milli" | "1 second" | "30 seconds") =>
+export const pass = (time: "999 millis" | "1 milli" | "1 second" | "2 seconds" | "30 seconds") =>
   Effect.andThen(TestClock.adjust(time), quiet());
 
 /** Passes these minutes, half of one at a time. Two are more than the waits of five failed tries take together. */
