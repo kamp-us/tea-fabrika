@@ -879,7 +879,7 @@ it.effect.each(merges)(
     ),
 );
 
-// Plants: keep the turn open; save its end alone.
+// Plant: keep the turn open.
 it.effect(
   "V17 vector: a push between the save of a turn and its prompt ends that turn unpaid once `deliver` tells of it, and the request stays without an answer, also after a stop in between",
   () =>
@@ -899,6 +899,32 @@ it.effect(
           expect(yield* kindsOf(w)).toEqual(["asked", "failed", "left"]);
         }
         expect(w.paid).toEqual([]);
+      }),
+    ),
+);
+
+// Plant: save the end of the turn alone, and that nothing comes of the request a moment later.
+it.effect(
+  "V17 vector: wherever a life stops, a turn that ended for a push has no word for its job in the next life",
+  () =>
+    local(
+      Effect.gen(function* () {
+        const w = yield* world;
+        const c1 = yield* w.build();
+        yield* lifeUntil(w, ["take", "before"], "r1", c1);
+        yield* w.numbered;
+        const c2 = yield* w.build();
+        yield* ended(w, c1, replaced(c2, 2));
+        // Each life gets one call further than the one before, so one of them stops just after the end is saved.
+        let at = 0;
+        while ((yield* kindsOf(w)).length === 1) {
+          yield* w.stopAt(++at, "after");
+          expect(yield* answered(w, "r1", c1)).toBeUndefined();
+          w.goOn();
+        }
+        expect(at).toBeGreaterThan(1);
+        expect(yield* answered(w, "r1", c1)).toBeUndefined();
+        expect(yield* kindsOf(w)).toEqual(["asked", "failed", "left"]);
       }),
     ),
 );
