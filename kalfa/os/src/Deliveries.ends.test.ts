@@ -723,6 +723,7 @@ it.effect.prop(
       const scope = yield* Effect.scope;
       for (const who of ["observe", "ready"] as const) {
         let reachedCuts = 0;
+        let saw = 0;
         for (let cut = 0; reachedCuts === cut; cut += 1) {
           const w = yield* world(draw);
           const name = `${who}, before read ${cut}`;
@@ -747,12 +748,15 @@ it.effect.prop(
           });
           const first = yield* w.look(b);
           if (reachedCuts === cut) break;
-          expect(first, name).toEqual(leaving(at.c1));
+          // One that read the change before the push does not know of it yet.
+          expect([queued(at.c1), leaving(at.c1)], name).toContainEqual(first);
+          if (first._tag === "queued") saw += first.missing.length;
           yield* go;
           w.meet({});
           expect(yield* w.look(b), name).toEqual(landed(yield* headOf(w)));
         }
         expect(reachedCuts, `${who}: the reads of a look`).toBeGreaterThan(2);
+        expect(saw, `${who}: looks that saw the push`).toBeGreaterThan(0);
       }
     }),
   { arbitrary: { ...depth.arbitrary, runs: 1 } },
