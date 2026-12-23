@@ -169,6 +169,8 @@ it.effect.prop(
       const { reference } = (yield* w.issue(w.prompt)).data;
       storage.at.away = true;
       yield* w.route.to.retire(w.origin.start, "stop");
+      // The second try finds it away too, so nothing is saved until the clock moves.
+      yield* idle;
       storage.at.away = false;
       expect(yield* one.host.outcome(reference)).toEqual({ how: "refused" });
       yield* quiet;

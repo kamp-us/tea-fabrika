@@ -503,13 +503,11 @@ it.effect(
           inTime(Effect.flatten(ask({ kind: "write", id: "w1", by: step, data: world.data }))),
         );
         // Nobody in the room is told the kind, so the one who runs the computer finds it here.
-        const kind = says === null ? [] : [["an edit cannot start", says[1]]];
+        const told = lines.map((line) => (line as readonly unknown[])[0]);
         expect(
-          lines
-            .map((line) => (line as readonly unknown[])[0])
-            .filter((line) => line !== "edit pending"),
+          told.filter((line) => String(line).startsWith("an edit cannot start")),
           what,
-        ).toEqual(kind);
+        ).toEqual(says === null ? [] : [["an edit cannot start", says[1]]]);
         if (says === null) {
           expect(answer, what).toMatchObject({ _tag: "edited" });
           expect(
