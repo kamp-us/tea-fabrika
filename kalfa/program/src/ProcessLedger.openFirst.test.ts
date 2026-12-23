@@ -1,4 +1,4 @@
-// O1 to O10: what an open waits for. It waits until everything of a restored process's own was read and checked, and never for the world
+// O1 to O11: what an open waits for. It waits until everything of a restored process's own was read and checked, and never for the world
 // outside, so a step or an init that was cut goes on after the open. Every law runs on `@kalfa/ledger/memory`, and moves the clock only
 // where it says so: an open that waits for a host never ends here.
 import { inspect } from "node:util";
@@ -810,3 +810,48 @@ for (const what of ["state", "tool answer", "tool error"] as const)
     },
     depth,
   );
+
+// O11. Plant: tell every fault of a process that an open restored, however long ago its cut step ended.
+it.effect.prop(
+  "O11 property: a restored process whose cut step ended well is as any other that runs: a crash of a later step is no fault of the open, and nothing is reported",
+  {
+    wait: pick(waits.filter(({ host }) => host === "silent")),
+    guarded: both,
+    supervised: both,
+    restored: both,
+    whose: pick(["program", "host"]),
+  },
+  ({ wait, guarded, supervised, restored, whose }) => {
+    const { heard, reporter } = hearing();
+    return Effect.gen(function* () {
+      const d = desk(wait, supervised);
+      const w = yield* worldOf(d, guarded);
+      let life: Opened;
+      if (restored) {
+        yield* cut(w, d, wait);
+        life = yield* opens(w.open);
+        yield* waiting(life, d, wait);
+        yield* d.up;
+      } else {
+        yield* d.up;
+        life = yield* w.open;
+        yield* life.p.startChild({ name, program: d.program }, { id: "start" });
+      }
+      yield* untilEffect(life.p.whereis(name), Option.isSome, "it is ready");
+      yield* settle();
+      const steps = d.ended.length;
+      const dies = Effect.die(new TypeError("boom"));
+      let died = 0;
+      d.fate.death = Effect.andThen(
+        Effect.sync(() => died++),
+        whose === "program" ? dies : ProcessLedger.hostWork(dies),
+      );
+      yield* w.tell(name, "m2", 2);
+      yield* until(() => died === (supervised ? 2 : 1), "it dies for the last time");
+      yield* settle(1_000);
+      expect(d.ended).toHaveLength(steps);
+      expect(heard).toEqual([]);
+    }).pipe(run, Effect.scoped, Effect.provide(reporter));
+  },
+  depth,
+);
