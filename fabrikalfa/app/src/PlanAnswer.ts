@@ -25,7 +25,7 @@ interface Line {
   readonly code: boolean;
 }
 /** A fence may be indented by any depth, since a list indents it. */
-export function linesOf(text: string): Line[] {
+function linesOf(text: string): Line[] {
   const lines: Line[] = [];
   let at = 0;
   let fence = "";
@@ -146,7 +146,7 @@ function readQuestion(text: string, [, ...lines]: readonly Line[], end: number, 
   return question && names.size === choices.length ? { question, choices } : undefined;
 }
 
-export const bytes = (text: string) => new TextEncoder().encode(text).length;
+const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** A plan, or a question with a plan for each pick. `text` is what is published: it starts at `# Plan` and nothing is cut out of it. */
 type Answer =
