@@ -140,20 +140,27 @@ it.live.runIf(able)(
         .update(JSON.stringify([builds]))
         .digest("hex")
         .slice(0, 40);
-      const containers = Effect.map(by("list", "--all", "--format", "json"), (text) =>
-        Schema.decodeUnknownSync(Listed)(text).filter(
+      // Also those whose container is gone: a volume and a network may still be there.
+      const names = new Set<string>();
+      const containers = Effect.map(by("list", "--all", "--format", "json"), (text) => {
+        const found = Schema.decodeUnknownSync(Listed)(text).filter(
           ({ configuration }) => configuration.labels["kalfa.ci.builds"] === mark,
-        ),
-      );
+        );
+        for (const { id } of found) names.add(id);
+        return found;
+      });
       const left = (kind: "volume" | "network") =>
         Effect.map(by(kind, "list", "--format", "json"), (text) => text.includes(mark));
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
-          for (const { id } of yield* containers) {
-            yield* by("delete", "--force", id);
-            yield* by("volume", "delete", id);
-            yield* by("network", "delete", id);
-          }
+          yield* containers;
+          for (const id of names)
+            for (const args of [
+              ["delete", "--force"],
+              ["volume", "delete"],
+              ["network", "delete"],
+            ])
+              yield* Effect.ignoreCause(by(...args, id));
         }).pipe(Effect.ignoreCause),
       );
 
