@@ -514,7 +514,13 @@ export const world = Effect.fnUntraced(function* (
       return shape && shaped === "no use" ? { ...shape, uses: [] } : shape;
     },
     declarations,
-    needs: [{ service: Watch, contract: watch }],
+    needs: [
+      ...Array.from(shapes.values(), ({ uses }) => uses).flatMap((uses) =>
+        uses.flatMap((use) => ("need" in use ? [use.need] : [])),
+      ),
+      // Last, so it wins: the contract object its author wrote, for a program of a test that needs the same service.
+      { service: Watch, contract: watch },
+    ],
     services: options.own
       ? Context.make(Watch, {
           contract: watch,
@@ -633,6 +639,7 @@ export const world = Effect.fnUntraced(function* (
       up,
     );
   let count = 0;
+  const outside = yield* Effect.context<never>();
   /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
   const start = Effect.fnUntraced(function* (
     name: string,
@@ -655,8 +662,12 @@ export const world = Effect.fnUntraced(function* (
       yield* (
         registry
           .start(child, { ...installed.call, id: name + "-" + count++ })
-          // A start checks that its caller has what the program needs.
-          .pipe(Effect.provideContext(services))
+          // A start checks that its caller has what the program needs. The project starts it, also when a hook asks from inside a step.
+          .pipe(
+            Effect.updateContext((_caller: Context.Context<never>) =>
+              Context.merge(outside, services),
+            ),
+          )
       ),
     );
     return { name: Process.Name.make(name), room: at, id: answer.id!, computer };
