@@ -105,11 +105,10 @@ export const waitsFrom = (
         Object.entries(declaration.outputs).flatMap(([name, output]) => {
           const words = waitWordsOf(output);
           if (!words) return [];
-          const value = Schema.decodeUnknownSync(
-            Schema.toCodecJson(output),
-            strict,
-          )(own(outputs, name));
-          return Schema.decodeUnknownSync(Waits)(words(value));
+          const said = runsPlain(() =>
+            words(Schema.decodeUnknownSync(Schema.toCodecJson(output), strict)(own(outputs, name))),
+          );
+          return Schema.decodeUnknownSync(Waits)(said);
         }),
       ),
     ]),
