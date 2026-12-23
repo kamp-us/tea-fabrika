@@ -111,7 +111,7 @@ const outcome = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit) ? JSON.stringify(exit.value ?? null) : "failed";
 const common = { args: {}, events: {}, startup: { actions: [] }, needs: [] };
 
-/** The files of one pack. Only the first of `names` has the drawn needs and acts on its own. */
+/** The files of one pack. Only the first of `names` acts on its own, and it has the drawn needs unless `asks` names another. */
 const files = (
   seen: Seen,
   names: readonly string[],
@@ -120,6 +120,7 @@ const files = (
   apart = false,
   /** The programs that have another version in this build. */
   changed: readonly string[] = [],
+  asks = names[0],
 ) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
@@ -173,7 +174,7 @@ const files = (
       inputs: { work: Work.annotate({ actions: [] }) },
       outputs: { seen: Schema.Int },
       needs:
-        index === 0
+        name === asks
           ? [...mine]
           : apart
             ? mine.map((need) => ({ ...need, contract: { ...need.contract, version: "2" } }))
@@ -189,7 +190,8 @@ const files = (
             const scripts = Option.getOrUndefined(yield* Effect.serviceOption(ScriptHost));
             if (scripts) seen.scripts = scripts;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
-            if (index === 0 || apart) for (const need of mine) yield* (yield* need.service).call(n);
+            if (name === asks || apart)
+              for (const need of mine) yield* (yield* need.service).call(n);
           }),
       },
     };
@@ -223,6 +225,8 @@ export const lab = Effect.fnUntraced(function* (
   options: {
     readonly names: readonly string[];
     readonly needs?: readonly Need[];
+    /** The program that has those needs, when it is not the first one. */
+    readonly asks?: string;
     /** The roles the project itself answers. */
     readonly supplied?: readonly string[];
     readonly own?: Own;
@@ -238,7 +242,7 @@ export const lab = Effect.fnUntraced(function* (
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
   const mine = options.needs ?? [];
-  const made = files(seen, options.names, mine, options.own, options.apart);
+  const made = files(seen, options.names, mine, options.own, options.apart, [], options.asks);
   /** One build of this kalfa: its pack, and what it installs. */
   const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
     const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
@@ -309,7 +313,15 @@ export const lab = Effect.fnUntraced(function* (
     names: readonly string[],
     changed: readonly string[],
   ) {
-    const { files: made } = files(seen, names, mine, options.own, options.apart, changed);
+    const { files: made } = files(
+      seen,
+      names,
+      mine,
+      options.own,
+      options.apart,
+      changed,
+      options.asks,
+    );
     const { installation } = yield* built(made);
     return { installation, admitted: rules([...installation.programs, shared.program]) };
   });
