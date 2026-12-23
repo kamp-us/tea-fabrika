@@ -144,6 +144,11 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
   /** Lose this many of the project's next yeses on their way to the worker. */
   const lose = { yes: 0 };
   let heldYes = 0;
+  /** What happens after a turn is asked for and before its prompt is sent, and whether anyone may still use the agents. */
+  const between: { send: (worker: number) => Effect.Effect<unknown, unknown>; access: boolean } = {
+    send: () => Effect.void,
+    access: true,
+  };
 
   const life = Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
@@ -189,6 +194,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
                       reservation: order.version,
                       about: "brief 1",
                     });
+                    yield* between.send(order.worker);
                     return yield* send(order.worker, order.reference);
                   }).pipe(
                     Effect.catchCause((cause) => Effect.sync(() => refused.push(cause))),
@@ -309,7 +315,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
               senders: [caller],
               refuse: () => Effect.void,
             }),
-          mayUse: () => Effect.succeed(true),
+          mayUse: () => Effect.sync(() => between.access),
         },
       );
       mac = yield* make.pipe(Effect.provideContext(services));
@@ -368,7 +374,18 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         alternate,
         device,
       });
-      return { runner, ledger: host!.ledger, own: ledger, book, hands, turns: turns(hosts) };
+      return {
+        runner,
+        ledger: host!.ledger,
+        own: ledger,
+        book,
+        hands,
+        turns: turns(hosts),
+        outcome: mac.outcome,
+        /** Ends an agent for good, as its person does. */
+        dismiss: (worker: number) =>
+          calls.stop(workers[worker]!.agent.id).pipe(Effect.provideContext(services)),
+      };
     });
     const now = yield* opened.pipe(Scope.provide(scope));
     return { ...now, crash: Scope.close(scope, Exit.void) };
@@ -493,6 +510,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
     rowsOf,
     work,
     lose,
+    between,
     refused,
     heldYes: () => heldYes,
   };
@@ -656,3 +674,56 @@ it.live(
     ),
   60_000,
 );
+
+/** What takes a turn away after its prompt was issued and before it starts, with the state it was in. */
+const losses = {
+  "its access goes before it is delivered": "undelivered",
+  "its agent is stopped before it is delivered": "undelivered",
+  "its room closes while it waits": "queued",
+  "its job ends while it waits": "queued",
+  "its job ends while its budget is spent": "spent",
+} as const;
+// Plants: drop a prompt nobody may send without a word; wait for a saved reply alone; hold a queued turn by the turn before it alone.
+for (const [what, stood] of Object.entries(losses))
+  it.live(
+    "C4 a turn that can never start is refused for whoever waits for its end, also after a crash: " +
+      what,
+    () =>
+      run(
+        Effect.gen(function* () {
+          const w = yield* world(["scout", "forge"], 1);
+          let at = yield* w.life;
+          yield* at.hands.team.add;
+          const job = yield* w.start(at, "after");
+          let open: Wire | undefined;
+          if (stood !== "undelivered") {
+            const first = yield* w.ask(at, job);
+            open = yield* w.prompted();
+            if (stood === "spent") {
+              w.finish(open, 1.5);
+              yield* w.over(at, first);
+            }
+          }
+          if (stood === "undelivered") {
+            const { dismiss } = at;
+            w.between.send = what.startsWith("its agent")
+              ? dismiss
+              : () => Effect.sync(() => (w.between.access = false));
+          }
+          const lost = yield* w.ask(at, job, 1);
+          if (stood !== "undelivered") {
+            yield* w.wait(at, lost, stood === "spent" ? "spent" : "running");
+            expect(yield* at.outcome(lost)).toBeUndefined();
+            if (what.startsWith("its room")) yield* at.hands.team.close;
+            else yield* at.hands.close(job.target);
+          }
+          const ended = (life: typeof at) => w.soon("an end for the turn", life.outcome(lost));
+          expect(yield* ended(at)).toEqual({ how: "refused" });
+          yield* at.crash;
+          at = yield* w.life;
+          expect(yield* ended(at)).toEqual({ how: "refused" });
+          expect(w.sent()[1]).toBe(0);
+        }),
+      ),
+    60_000,
+  );

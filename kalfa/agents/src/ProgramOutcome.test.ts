@@ -7,7 +7,7 @@ import { HarnessFailed, NoSession } from "./index.ts";
 import { reasons } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { idle } from "./ProgramTurn.test-support.ts";
-import { quiet, world } from "./ProgramTurnStart.test-support.ts";
+import { away, quiet, world } from "./ProgramTurnStart.test-support.ts";
 
 const failed = new HarnessFailed({ operation: "start" });
 
@@ -155,6 +155,29 @@ for (const [when, outcome] of Object.entries(stops))
       }).pipe(Effect.provide(services)),
     runs,
   );
+
+// Plants: ask only the saved row whether an agent was stopped; save the stop once and give up.
+it.effect.prop(
+  "E3 a turn whose agent was stopped while the book was away ends too, at once and after a restart",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const storage = away(w.local, w.outage);
+      storage.at.away = false;
+      const one = yield* w.life({ book: storage.book });
+      const { reference } = (yield* w.issue(w.prompt)).data;
+      storage.at.away = true;
+      yield* w.route.to.retire(w.origin.start, "stop");
+      storage.at.away = false;
+      expect(yield* one.host.outcome(reference)).toEqual({ how: "refused" });
+      yield* quiet;
+      yield* one.crash;
+      const two = yield* w.life();
+      expect(yield* two.host.outcome(reference)).toEqual({ how: "refused" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 
 // Plant: answer a config's reply as the end of a turn.
 it.effect.prop(
