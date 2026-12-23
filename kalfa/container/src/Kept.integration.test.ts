@@ -41,7 +41,7 @@ const file = (name: string, path: string) =>
 
 let names = 0;
 /** One spec whose container, volume and network go when the case ends. */
-const place = Effect.gen(function* () {
+const place = Effect.fnUntraced(function* (more: Partial<Spec> = {}) {
   const containers = yield* make({ tool, stopWait: Duration.seconds(1) });
   const spec = Spec.make({
     name: `kalfa-kept-${process.pid}-${++names}`,
@@ -51,6 +51,7 @@ const place = Effect.gen(function* () {
     cpus: 1,
     memory: "256M",
     tmp: "16M",
+    ...more,
   });
   yield* Effect.addFinalizer(() => Effect.orDie(containers.remove(spec)));
   yield* containers.make(spec);
@@ -60,8 +61,9 @@ const nothing = () => Effect.void;
 /** A container that is kept, and its start. */
 const keep = Effect.fnUntraced(function* (
   ready: (guest: Guest) => Effect.Effect<unknown> = nothing,
+  more: Partial<Spec> = {},
 ) {
-  const at = yield* place;
+  const at = yield* place(more);
   const { start } = yield* at.containers.keep(at.spec, ready);
   return { ...at, start, ...at.containers.kept(at.spec, start) };
 });
@@ -547,21 +549,174 @@ for (const some of [kinds.slice(0, 3), kinds.slice(3)])
     }),
   );
 
-/** Each program of the second is smaller than the keeper, so by size alone the keeper would go first. */
+/**
+ * Every program of the second is smaller than the keeper, so by size alone the keeper would go first. The job starts
+ * small programs, the next one only when the last one has grown and stopped. Then one call asks for more than is left,
+ * for a file in `/tmp`, which is in memory and part of no program. So the job, the largest of its own, is the first to
+ * go. The file is already deleted, so its memory comes back once those who hold it open are gone. Many that grow at
+ * once, or a file that stays, leave the memory full after the job. What runs then can take most of a minute, since it
+ * reads its own program from the disk again and again.
+ */
+const HOLD = "x=$(/usr/bin/head -c 1000000 /dev/zero | /usr/bin/tr '\\0' x); echo; kill -STOP $$";
 const HUNGRY = {
   "takes all memory": ["/usr/bin/perl", "-e", 'push @all, "x" x 1e6 while 1'],
   "fills the memory with small programs": bash(
-    "while :; do /usr/bin/sleep 1000 & done 2> /dev/null",
+    `printf -v mine %2000000d 0
+    for (( n = 0; n < 100; n++ )); do read -r < <(exec /usr/bin/dash -c "$1"); done
+    exec 3<> /tmp/full && /usr/bin/rm /tmp/full
+    /usr/bin/fallocate -l 160M /dev/fd/3; echo "there was room"`,
+    HOLD,
   ),
 } as const;
 law("K4 a job that takes all memory is killed, and its keeper still says so", () =>
   each(Object.entries(HUNGRY), ([kind, command]) =>
     Effect.gen(function* () {
-      const { look, run: begin } = yield* keep();
+      const { look, run: begin } = yield* keep(nothing, { tmp: "200M" });
       yield* begin(Job.make({ command, bytes: 100 }));
       expect(told(yield* settled(look)), kind).toEqual({ ...signaled("SIGKILL"), log: "" });
     }),
   ),
+);
+
+/**
+ * A limit that a law uses up. Docker counts the agent's user over every container on the computer. So it is well below
+ * the limit of the containers beside it, and well above what all of those run at once.
+ */
+const Few = Schema.Int.check(Schema.isBetween({ minimum: 256, maximum: 512 }));
+/** How many processes and threads of the agent's user a container has. */
+const TASKS = 'print scalar grep { (stat $_)[4] == 1000 } glob "/proc/[0-9]*/task/[0-9]*"';
+
+law("K4 every program has the limit on processes that its spec gives, and cannot raise it", () =>
+  Effect.gen(function* () {
+    const drawn = yield* draw({ first: Few, second: Few }, runsFor({ fast: 3, full: 6 }));
+    yield* each(drawn, ({ first, second }) =>
+      Effect.gen(function* () {
+        const command = bash(`more=$(( $(ulimit -Hu) + 1 )); ulimit -Su; ulimit -Hu
+          ulimit -Hu $more 2> /dev/null && echo raised
+          /usr/bin/prlimit --pid $$ --nproc=$more:$more 2> /dev/null && echo raised
+          ulimit -Su; ulimit -Hu`);
+        const says = (processes: number) => `${processes}\n`.repeat(4);
+        const { spec, containers } = yield* place({ processes: first });
+        const { start, value } = yield* containers.keep(spec, (guest) =>
+          Effect.all([
+            guest.read(command, limit).pipe(Effect.map((out) => utf8.decode(out))),
+            guest.spawner.string(ChildProcess.make(command[0], command.slice(1))),
+          ]),
+        );
+        expect(value).toEqual([says(first), says(first)]);
+        // The number is the spec's, so a container that runs already takes another one, and keeps its start.
+        const { look, run: begin } = containers.kept({ ...spec, processes: second }, start);
+        yield* begin(Job.make({ command, bytes: 100 }));
+        expect(told(yield* settled(look))).toEqual({ ...exited(0), log: says(second) });
+      }),
+    );
+  }),
+);
+
+// Bash tries for 15 seconds more before it gives up, and the other container is asked for a start all that time.
+law(
+  "K4 a job that starts endless programs ends by itself, and another container still starts one",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const [drawn] = yield* draw({ processes: Few }, 1);
+        const { processes } = drawn!;
+        const [beside, { name, look, run: begin }] = yield* Effect.all(
+          [
+            Effect.flatMap(place(), ({ containers, spec }) => containers.open(spec)),
+            keep(nothing, { processes }),
+          ],
+          { concurrency: 2 },
+        );
+        const command = bash("while :; do /usr/bin/sleep 1000 & done");
+        yield* begin(Job.make({ command, bytes: 1000 }));
+        const state = yield* Effect.gen(function* () {
+          for (;;) {
+            const now = yield* look;
+            const said = yield* beside.read(["/usr/bin/bash", "-c", "echo here"], {
+              bytes: 100,
+              time: Duration.seconds(10),
+            });
+            expect(utf8.decode(said)).toBe("here\n");
+            if (now._tag !== "Running") return now;
+            yield* Effect.sleep("500 millis");
+          }
+        }).pipe(Effect.timeout("40 seconds"));
+        // Bash's own answer when it may start no more.
+        expect(state).toMatchObject({ _tag: "Ended", status: exited(254) });
+        expect(told(state)).toMatchObject({
+          log: expect.stringMatching(/fork: Resource temporarily unavailable\n$/),
+        });
+        // What it left still counts, and is not more than the limit.
+        const left = Number((yield* as(0, name, "/usr/bin/perl", "-e", TASKS)).out);
+        expect(left).toBeGreaterThan(0);
+        expect(left).toBeLessThanOrEqual(processes);
+      }),
+    ),
+);
+
+/** Uses up the limit, says so in a file and on its output, and then does what the case says. */
+const FULL = `$| = 1; my ($then) = @ARGV; $SIG{TERM} = "IGNORE" if $then eq "ignore";
+  while (defined(my $child = fork)) { if (!$child) { close STDOUT; close STDERR; sleep 1000; exit } }
+  print $!{EAGAIN} ? "full\\n" : "$!\\n"; open my $file, ">", "/tmp/full"; print $file "full\\n"; close $file;
+  exit $then if $then =~ /\\d/; sleep 1000 while 1`;
+/** One law for each, since in Docker they would use up each other's limit. */
+const FULL_ENDS = {
+  "ends by itself": "exits",
+  "is stopped": "wait",
+  "is stopped and does not listen": "ignore",
+} as const;
+for (const [kind, what] of Object.entries(FULL_ENDS))
+  law(`K4 a job that used up its limit and ${kind} is looked at, and its end is saved`, () =>
+    run(
+      Effect.gen(function* () {
+        const [drawn] = yield* draw({ code: Code, processes: Few }, 1);
+        const { code, processes } = drawn!;
+        const { name, look, stop, run: begin } = yield* keep(nothing, { processes });
+        const then = what === "exits" ? String(code) : what;
+        const command = ["/usr/bin/perl", "-MErrno", "-e", FULL, then] as const;
+        yield* begin(Job.make({ command, bytes: 100 }));
+        yield* Effect.gen(function* () {
+          while ((yield* as(0, name, "/usr/bin/cat", "/tmp/full")).out === "")
+            yield* Effect.sleep("50 millis");
+        }).pipe(Effect.timeout("20 seconds"));
+        if (what !== "exits") {
+          expect(told(yield* look)).toBe("Running");
+          yield* stop;
+        }
+        const end =
+          what === "exits" ? exited(code) : signaled(what === "wait" ? "SIGTERM" : "SIGKILL");
+        expect(told(yield* settled(look))).toEqual({ ...end, log: "full\n" });
+      }),
+    ),
+  );
+
+quick(
+  "K4 more processes than the machine itself allows start nothing, and the refusal says so",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const TooMany = Schema.Int.check(Schema.isBetween({ minimum: 10_000, maximum: 2 ** 22 }));
+        const [drawn] = yield* draw({ code: Code, opened: TooMany, begun: TooMany }, 1);
+        const { code, opened, begun } = drawn!;
+        const says = { reason: "failed", detail: expect.stringContaining("prlimit") };
+        const { containers, spec } = yield* place();
+        const other = { ...spec, processes: opened };
+        expect(yield* Effect.flip(containers.keep(other, nothing))).toMatchObject(says);
+
+        // A job may bring a number that no `open` has seen. It never began, so that is no end of its own.
+        const { start } = yield* containers.keep(spec, nothing);
+        const job = Job.make({ command: bash(`${COUNT}; exit ${code}`), bytes: 100 });
+        const wrong = containers.kept({ ...spec, processes: begun }, start);
+        expect(yield* Effect.flip(wrong.run(job))).toMatchObject(says);
+        const right = containers.kept(spec, start);
+        expect(told(yield* right.look)).toBe("Idle");
+        // Nor did it use up the start.
+        yield* right.run(job);
+        expect(told(yield* settled(right.look))).toEqual({ ...exited(code), log: "" });
+        expect(yield* file(spec.name, "/session/count")).toBe("ran\n");
+      }),
+    ),
 );
 
 quick("K4 a job ends though a child it left prints on and on", () =>
@@ -587,7 +742,7 @@ quick("K4 a job runs as every program of a guest does, but for its TMPDIR", () =
     Effect.gen(function* () {
       const command = bash(`umask; pwd; /usr/bin/id; ulimit -a; /usr/bin/env | /usr/bin/sort
         /usr/bin/grep -E "^(Uid|Gid|Groups|Umask|Sig[BIC]|Cap|NoNew|Seccomp)" /proc/self/status`);
-      const { spec, containers } = yield* place;
+      const { spec, containers } = yield* place();
       const { start, value } = yield* containers.keep(spec, (guest) => guest.read(command, limit));
       const { look, run: begin } = containers.kept(spec, start);
       yield* begin(Job.make({ command, bytes: limit.bytes }));

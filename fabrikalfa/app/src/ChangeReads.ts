@@ -316,7 +316,7 @@ const seen = Effect.fnUntraced(function* (
         Open: () =>
           Option.match(waiting, {
             onNone: () => at("open", newest),
-            onSome: (commit) => at("queued", commit),
+            onSome: ({ commit }) => at("queued", commit),
           }),
         // The commit it was merged from, never the merge itself.
         Merged: () =>

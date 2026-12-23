@@ -6,7 +6,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Answers, Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import type { prepareStartup } from "@kalfa/os/startup";
-import { ProgramVersion } from "@kalfa/os/version";
+import type { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Clock, Context, Duration, Effect, Layer, Schema, type Scope } from "effect";
@@ -25,6 +25,7 @@ import {
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
 import { nameScribe, type Scribe } from "./Published.test-support.ts";
+import { versionsFrom } from "./Tickets.test-support.ts";
 
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
 
@@ -177,7 +178,7 @@ export const stage = Effect.fnUntraced(function* <E, R>(
       const { name } = Program.binding(program);
       if (!known.has(name)) known.set(name, [program, version]);
     }
-  const versionOf = (name: string) => ProgramVersion.make(known.get(name)![1]);
+  const versionOf = versionsFrom(known.values());
 
   let isNamed = false;
   /** One life of the project, from here to the end of the scope. */

@@ -32,6 +32,7 @@ const containers = SettingGroup.make(
   Builds.size,
   Builds.cpus,
   Builds.memory,
+  Builds.processes,
   Builds.tmp,
   Builds.stopWait,
 );
