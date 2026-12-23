@@ -427,7 +427,7 @@ const over = Effect.fnUntraced(function* (world: World) {
   // The first thing a job sends is its prompt. A setting before it could cost the job its session.
   expect(world.issued[0]).toMatchObject({ kind: "prompt" });
 });
-// Plants: issue the prompt without `ask`; save the row with the holder's id in the place of the outermost job.
+// Plants: issue the prompt without `ask`; take the starting commit for the job that holds the ticket and not for the outermost one.
 it.effect(
   "E7 each private prompt has its session's commit saved before it, the one its edit will stand on, also after a stop at any point up to the paid turn",
   () =>
@@ -454,6 +454,7 @@ it.effect(
         expect(new Set(world.issued.map((each) => JSON.stringify(each)))).toEqual(
           new Set([JSON.stringify(wanted)]),
         );
+        expect(yield* world.pins).toMatchObject([{ job: world.outer, commit: asked!.parent }]);
         const session = yield* world.sessionOf(world.originOf(owner.id));
         expect(Option.getOrThrow(session)).toMatchObject({
           job: world.outer,

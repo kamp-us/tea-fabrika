@@ -6,7 +6,7 @@ import { Digest } from "effect/crypto";
 import { really } from "./EditsReal.test-support.ts";
 import { scene } from "./EditsRunner.test-support.ts";
 
-// Plants: read a write's request under the name of `verify`; find the outermost job by the reservation's holder.
+// Plants: read a write's request under the name of `verify`; write the form of a commit as a pattern in both program files.
 it.live(
   "E7 a typed job writes one edit and has it checked, also when the project's runner stops in the middle of the paid turn",
   () =>

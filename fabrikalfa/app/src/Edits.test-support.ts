@@ -643,6 +643,10 @@ export const buildingOn = Effect.fnUntraced(function* (real?: Real) {
     outer,
     files,
     ledger: db.ledger,
+    /** The starting commits that jobs took. */
+    pins: Stream.runCollect(db.ledger.read("session-files/" + project, Revision.make(0))).pipe(
+      Effect.map((all) => all.filter(({ type }) => type === "pinned").map(({ body }) => body)),
+    ),
     originOf,
     sessionOf,
     saveSession,
