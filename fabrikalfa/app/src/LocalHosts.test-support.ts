@@ -30,6 +30,12 @@ poll-interval = "20 millis"
 [codehost.rules.main]
 qualified = [12]
 needs = []
+[codehost.accounts]
+project = { id = 9, name = "robot" }
+people = [
+  { id = 12, name = "ada", member = "human:ada" },
+  { id = 13, name = "bea", member = "human:bea" },
+]
 `;
 
 /** A bare repository whose `main` holds one commit, and the project's file. */

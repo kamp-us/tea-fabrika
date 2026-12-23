@@ -5,8 +5,9 @@ import { Author, Check, HostAccount, RefRule, Review } from "@kalfa/codehost";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Path as File } from "@kalfa/git/Tree";
+import { HumanId } from "@kalfa/identity";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Arbitrary, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 import { checkHosts, readRows } from "./LocalSettings.ts";
 import {
@@ -43,6 +44,15 @@ const GOOD = {
     'tests = ["pnpm", "test"]',
   ],
   main: ["[codehost.rules.main]", "qualified = [12, 14]", "needs = []"],
+  accounts: [
+    "[codehost.accounts]",
+    'project = { id = 7, name = "kalfa" }',
+    "people = [",
+    ...[12, 13, 14, 16, 99].map(
+      (id) => `  { id = ${id}, name = "n${id}", member = "human:m${id}" },`,
+    ),
+    "]",
+  ],
 };
 const textOf = (parts: Partial<Record<keyof typeof GOOD | "more", readonly string[]>> = {}) =>
   Object.values({ ...GOOD, ...parts })
@@ -137,6 +147,7 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 20, full: 100 }) } },
 );
 
+const PROJECT = 'project = { id = 7, name = "kalfa" }';
 const faultOf = (text: string) =>
   Effect.map(Effect.exit(read(text)), (exit) => {
     const error = Option.getOrUndefined(Exit.findErrorOption(exit));
@@ -190,6 +201,39 @@ it.effect.each([
     says: ["codehost.rules"],
   },
   {
+    why: "no accounts",
+    parts: { accounts: [] },
+    tag: "SettingsError",
+    says: ["codehost.accounts"],
+  },
+  ...[
+    { why: "no account of the project's", line: "people = []" },
+    { why: "no people", line: PROJECT },
+    { why: "a person who is no member", line: `${PROJECT}\npeople = [{ id = 12, name = "ada" }]` },
+    {
+      why: "a member that is no human",
+      line: `${PROJECT}\npeople = [{ id = 12, name = "ada", member = "agent:ada" }]`,
+    },
+    {
+      why: "a member with a bad id",
+      line: `${PROJECT}\npeople = [{ id = 12, name = "ada", member = "human:a b" }]`,
+    },
+    {
+      why: "an account that is no number",
+      line: `${PROJECT}\npeople = [{ id = "ada", name = "ada", member = "human:ada" }]`,
+    },
+    {
+      why: "an account with no name to show",
+      line: `${PROJECT}\npeople = [{ id = 12, name = "", member = "human:ada" }]`,
+    },
+  ].map(({ why, line }) => ({
+    why,
+    parts: { accounts: ["[codehost.accounts]", line] },
+    tag: "SettingsError",
+    // What to write comes with the refusal.
+    says: ["codehost.accounts", "line 1", 'member = "human:'],
+  })),
+  {
     why: "a job without a command",
     parts: { commands: GOOD.commands.slice(0, 3) },
     tag: "HostsRefused",
@@ -201,13 +245,199 @@ it.effect.each([
     tag: "HostsRefused",
     says: ["no job: docs.", "[ci.jobs]", "or remove the command"],
   },
-] as const)("F2: a file with $why stops the start and says so", ({ parts, tag, says }) =>
+])("F2: a file with $why stops the start and says so", ({ parts, tag, says }) =>
   Effect.gen(function* () {
     expect(yield* faultOf(textOf()), "the good file").toBeUndefined();
     const fault = yield* faultOf(textOf(parts));
     expect(fault?.tag).toBe(tag);
     for (const word of says) expect(fault?.message).toContain(word);
   }),
+);
+
+const KEYS = {
+  jobs: "ci.jobs",
+  commands: "ci.local.commands",
+  main: "codehost.rules",
+  accounts: "codehost.accounts",
+} as const;
+const parts = Object.keys(KEYS) as (keyof typeof KEYS)[];
+// The reader says one missing key at a time, and this holds what a person who follows it gets: only keys that are missing, each once, and
+// then a file that reads. Plants: a refusal that names no key; a default for the accounts.
+it.effect.prop(
+  "R2: a file that lacks any of the jobs, commands, rules and accounts names one that it lacks, until each one is back",
+  { left: between(1, 2 ** parts.length - 1) },
+  ({ left }) =>
+    Effect.gen(function* () {
+      let lacks = parts.filter((_part, at) => (left >> at) % 2 === 1);
+      while (lacks.length > 0) {
+        const fault = yield* faultOf(textOf(Object.fromEntries(lacks.map((part) => [part, []]))));
+        expect(fault?.tag).toBe("SettingsError");
+        const named = parts.filter((part) => fault!.message.includes(KEYS[part]));
+        expect(named).toHaveLength(1);
+        expect(lacks).toContain(named[0]);
+        lacks = lacks.filter((part) => part !== named[0]);
+      }
+      expect(yield* faultOf(textOf())).toBeUndefined();
+    }),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 200 }) } },
+);
+
+/** The people a drawn table starts from, and the ids nobody in any table has. */
+const PEOPLE = [101, 102, 103, 104];
+const NOBODY = [301, 302];
+const BRANCHES = ["main", "release/1"];
+const drawnIds = Arbitrary.array(pick([...PEOPLE, 101, 102, 101, 102, 200, ...NOBODY]), {
+  minLength: 1,
+  maxLength: 3,
+});
+const drawnRule = Arbitrary.all({
+  // Most rules name people alone, or no drawn file would ever be a good one.
+  wild: pick([false, false, true]),
+  qualified: drawnIds,
+  needs: Arbitrary.array(
+    Arbitrary.all({
+      from: Arbitrary.all({ any: pick([true, false, false]), ids: drawnIds }),
+      /** How many approvals more than the people who can give one. */
+      over: pick([-2, -1, 0, 0, 0, 1]),
+      person: pick([true, false]),
+    }),
+    { maxLength: 2 },
+  ),
+});
+const drawnTable = {
+  people: between(1, PEOPLE.length),
+  twist: pick(["none", "none", "none", "none", "id", "project's id", "member"]),
+  rules: Arbitrary.array(drawnRule, { minLength: 1, maxLength: BRANCHES.length }),
+};
+
+/** The things that occur more than once. */
+const twice = <A>(all: ReadonlyArray<A>) => [
+  ...new Set(all.filter((each, at) => all.indexOf(each) !== at)),
+];
+// Plants: skip each of the five refusals; check `qualified` only; count a listed id twice; take the bot for a person; look at the rules
+// before the table; look at the first branch alone.
+it.effect.prop(
+  "R1: a file is refused unless its people can meet each rule, for the true cause, and a file that is taken gives each person's account",
+  drawnTable,
+  ({ people: size, twist, rules: drawn }) =>
+    Effect.gen(function* () {
+      const project = { id: 200, name: "kalfa" };
+      const people = PEOPLE.slice(0, size).map((id) => ({ id, name: "n" + id, member: "m" + id }));
+      const [first] = people;
+      if (twist === "id") people.push({ ...first!, name: "again", member: "again" });
+      if (twist === "project's id") people.push({ id: 200, name: "again", member: "again" });
+      if (twist === "member") people.push({ ...first!, id: 105 });
+      const listed = new Set(people.map(({ id }) => id));
+      const rules = drawn.map(({ wild, qualified, needs }, at) => {
+        // A tame rule names people of the table alone.
+        const known = (ids: ReadonlyArray<number>) =>
+          wild ? ids : ids.map((id) => (listed.has(id) ? id : 101));
+        return {
+          branch: BRANCHES[at]!,
+          qualified: known(qualified),
+          needs: needs.map(({ from, over, person }) => {
+            const ids = from.any ? ("any" as const) : known(from.ids);
+            const able = ids === "any" ? listed.size : new Set(ids).size;
+            return { from: ids, able, approvals: Math.max(0, able + over), person };
+          }),
+        };
+      });
+      const text = textOf({
+        accounts: [
+          "[codehost.accounts]",
+          `project = { id = ${project.id}, name = "${project.name}" }`,
+          `people = [${people
+            .map(
+              ({ id, name, member }) =>
+                `{ id = ${id}, name = "${name}", member = "human:${member}" }`,
+            )
+            .join(", ")}]`,
+        ],
+        main: rules.flatMap(({ branch, qualified, needs }) => [
+          `[codehost.rules."${branch}"]`,
+          `qualified = [${qualified.join(", ")}]`,
+          `needs = [${needs
+            .map(
+              ({ from, approvals, person }) =>
+                `{ paths = ["**"], approvals = ${approvals}, from = ${JSON.stringify(from)}, person = ${person} }`,
+            )
+            .join(", ")}]`,
+        ]),
+      });
+
+      // What is wrong with the drawn table, the first cause first. Any fault of the first cause that has one may be the one that is said.
+      const named = rules.flatMap(({ branch, qualified, needs }) =>
+        [...qualified, ...needs.flatMap(({ from }) => (from === "any" ? [] : from))].map(
+          (id) => [branch, id] as const,
+        ),
+      );
+      const causes = [
+        twice([project.id, ...people.map(({ id }) => id)]).map((id) => ["[codehost.accounts]", id]),
+        twice(people.map(({ member }) => member)).map((member) => [
+          "[codehost.accounts]",
+          "human:" + member,
+        ]),
+        named
+          .filter(([, id]) => !listed.has(id))
+          .map(([branch, id]) => [
+            "[codehost.rules]",
+            branch,
+            id,
+            id === project.id ? "the project's own" : "[codehost.accounts]",
+          ]),
+        rules.flatMap(({ branch, needs }) =>
+          needs
+            .filter(({ approvals, able }) => approvals > able)
+            .map(({ approvals, able }) => [
+              "[codehost.rules]",
+              branch,
+              `${approvals} approval`,
+              able,
+            ]),
+        ),
+      ];
+      const cause = causes.find((faults) => faults.length > 0);
+      const fault = yield* faultOf(text);
+      if (cause) {
+        expect(fault?.tag, text).toBe("HostsRefused");
+        const said = cause.filter((words) =>
+          words.every((word) => fault!.message.includes(`${word}`)),
+        );
+        expect(said, `${fault!.message}\n${text}`).not.toEqual([]);
+        return;
+      }
+      expect(fault, text).toBeUndefined();
+
+      const { accounts, rules: made } = yield* read(text);
+      expect({ ...accounts.project }).toEqual({ ...project, kind: "bot" });
+      expect(accounts.people.size).toBe(people.length);
+      for (const { id, name, member } of people)
+        expect({ ...accounts.people.get(HumanId.make(member)) }).toEqual({
+          id,
+          name,
+          kind: "person",
+        });
+      // With everybody's approval nothing is missing, so no change waits for good.
+      for (const rule of made.values())
+        expect(
+          RefRule.missing({
+            rule: Option.some(rule),
+            ci: [],
+            commit,
+            author: new Author.Account({ account: accounts.project }),
+            reviews: new Review.ReviewList({
+              reviews: [...accounts.people.values()].map(
+                (reviewer) => new Review.Approve({ reviewer, commit }),
+              ),
+            }),
+            checks: Check.CheckSet.from(
+              rule.checks.map((name) => new Check.Check({ name, state: "Passed" })),
+            ),
+            paths: Option.some([Schema.decodeUnknownSync(File)(".kalfa/kalfa.toml")]),
+          }),
+        ).toEqual([]);
+    }),
+  { arbitrary: { runs: runsFor({ fast: 200, full: 2000 }) } },
 );
 
 const fewer = new Map([[lint, ["pnpm", "lint"] as const]]);

@@ -127,6 +127,32 @@ it.live.each(["before", "after"] as const)(
     ),
 );
 
+// Plants: a fixed account in place of the file's, for both processes and then for the project alone.
+it.live(
+  "R1: a change is opened, and its merge commit written, by the account that the project's file lists",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { base, push, child, ready, bare } = yield* scene;
+        const commit = push("work/one", "one");
+        yield* child("builds");
+        yield* child("queue");
+        const hosts = yield* ready;
+        yield* checked(commit, "one").pipe(Effect.provideContext(hosts));
+        const id = yield* queued("work/one", commit).pipe(Effect.provideContext(hosts));
+        const { host } = Context.get(hosts, ChangeHosts);
+        const change = Option.getOrThrow(yield* host.get(Read.Read.changeRequest(id)));
+        expect(change.author).toMatchObject({ account: { id: 9, name: "robot", kind: "bot" } });
+        yield* until(
+          "the merge",
+          Effect.sync(() => bare("rev-parse", "main")),
+          (head) => head !== base,
+        );
+        expect(bare("log", "-1", "--format=%an", "main")).toBe("robot");
+      }),
+    ),
+);
+
 // The run of ticket 4314. Plants: order by the start of a build; tell the build host of a check only as it starts.
 it.live(
   "a check whose start fails while the build host's file is held never hides that a later check of the commit failed, over restarts of both processes",
