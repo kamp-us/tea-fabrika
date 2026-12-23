@@ -12,15 +12,17 @@ import * as Agent from "@kalfa/agents/program";
 import { image } from "@kalfa/agents/test/peer";
 import { type Containers, type Guest, Refused } from "@kalfa/container";
 import * as ci from "@kalfa/fabrika/ci";
-import { AgentId, AgentName, HumanId, Membership, Sender } from "@kalfa/identity";
+import { Repository } from "@kalfa/git/Repository";
+import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { listen } from "@kalfa/os/socket";
 import { ProgramVersion } from "@kalfa/os/version";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -41,21 +43,28 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
-import { agentsHost, Prompted, promptedAt } from "./AgentsHost.ts";
+import { agentsHost } from "./AgentsHost.ts";
 import { agentsProcess } from "./AgentsProcess.ts";
 import { serveAgents } from "./AgentsSocket.ts";
-import { computer, database, mounted, place, project, put, read } from "./CI.test-support.ts";
+import { computer, database, key, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
+import { sources } from "./SessionFiles.test-support.ts";
+import { TicketAdmission, tracker } from "./Tracker.ts";
 
 /** What a law tells one start of a process. */
 export const Order = Schema.fromJsonString(
   Schema.Struct({
     side: Schema.Literals(["project", "agents"]),
     /**
-     * This side stops answering in the middle of a hand-over: the project at the question who may, and the agents process at the
-     * call itself.
+     * This side stops answering in the middle of a hand-over: the project at the question who may, until a law lets it go on, and
+     * the agents process at the call itself.
      */
     hold: Schema.Boolean,
+    /**
+     * Who asks the agent: its owner, or a guest in a job of their own. The guest may use the agent's room or not. The right of one
+     * who may is gone before a second turn.
+     */
+    asker: Schema.Literals(["owner", "guest who may", "guest who may not"]),
     /**
      * The project kills itself this many milliseconds after it saved the answer for the agent, or inside the step in which the
      * agent takes it.
@@ -63,8 +72,8 @@ export const Order = Schema.fromJsonString(
     dies: Schema.NullOr(Schema.Union([Schema.Int, Schema.Literal("taking")])),
     /** The waits before each new start of the agent program, in milliseconds. */
     restarts: Schema.Array(Schema.Int),
-    /** How long the agent's step tries to reach the agents process, in milliseconds. */
-    patience: Schema.Int,
+    /** How long the agent's step tries to reach the agents process, in milliseconds. Null is the product's own time. */
+    patience: Schema.NullOr(Schema.Int),
   }),
 );
 /** The version of both programs. Every start installs the same ones. */
@@ -74,6 +83,8 @@ const agent = Sender.cases.agent.make({
   name: AgentName.make("scout"),
   actsFor: HumanId.make("member"),
 });
+
+const guest = HumanId.make("guest");
 
 const Told = Schema.Struct({
   _tag: Schema.Literal("told"),
@@ -215,7 +226,7 @@ const agentsSide = Effect.fnUntraced(function* (
 
 const projectSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, restarts, patience, dies }: typeof Order.Type,
+  { hold, restarts, patience, dies, asker }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   const file = join(folder, "project.db");
@@ -236,7 +247,7 @@ const projectSide = Effect.fnUntraced(function* (
   const program = Agent.supervise(ProcessLedger.restartAfter(restarts));
   let host: Node.PayingHost | undefined;
   const started = yield* Deferred.make<typeof Process.Id.Type>();
-  const asked = yield* Deferred.make<string>();
+  const asked = yield* Queue.unbounded<string>();
   const facts: Parameters<Node.PayingHost["turns"]>[0] = {
     current: () =>
       Result.succeed({
@@ -250,6 +261,8 @@ const projectSide = Effect.fnUntraced(function* (
       }),
     budget: () => Result.succeed(20),
   };
+  const tickets = tracker();
+  const code = yield* sources;
   const before = performance.now();
   const runner = yield* Node.openWith(
     {
@@ -261,6 +274,7 @@ const projectSide = Effect.fnUntraced(function* (
         [program, version],
       ]),
       senders: [caller],
+      admissions: [{ tag: TicketAdmission, admission: tickets.admission }],
     },
     (given) =>
       Effect.gen(function* () {
@@ -269,24 +283,20 @@ const projectSide = Effect.fnUntraced(function* (
         const { own } = paid;
         if (!own) return yield* Effect.die("more than one key");
         const listed = { ...given, turns: { ...paid, own } };
+        const files = tickets.files({ project, jobOf: given.jobOf });
         const { turns, issue } = yield* agentsHost({ folder, project }, listed, {
-          current: ({ origin }) =>
-            Effect.suspend(() => {
-              if (hold && existsSync(join(folder, "asked"))) {
+          files: {
+            ...files,
+            // The project reads this once it is asked who may under a prompt's name.
+            of: (session) =>
+              Effect.suspend(() => {
+                if (!hold || existsSync(join(folder, "free"))) return files.of(session);
                 put(join(folder, "held"), "");
                 return Effect.never;
-              }
-              return Effect.succeed({
-                origin,
-                senders: [caller],
-                owner: caller.actsFor,
-                payer: caller.actsFor,
-              });
-            }),
-          mayUse: () => Effect.succeed(true),
-          files: () => Effect.succeed(Option.none()),
+              }),
+          },
           version,
-          patience,
+          ...(patience === null ? {} : { patience }),
           failure,
           other: Effect.die("another build"),
         }).pipe(Effect.orDie);
@@ -302,28 +312,35 @@ const projectSide = Effect.fnUntraced(function* (
               start: yield* Deferred.await(started),
               work: {
                 agent: agent.id,
-                starter: caller.actsFor,
+                starter: asker === "owner" ? caller.actsFor : guest,
                 room: "public",
                 role: "scout",
                 job,
               },
               caller: "signed",
             };
-            const { reference } = yield* issue({
-              origin,
-              request: { _tag: "prompt", text: "work" },
-            });
-            const { stream, id: row } = promptedAt(project, reference);
-            const body = Schema.encodeSync(Prompted)({ _tag: "prompt", reference, ...origin });
-            yield* given.ledger.append(stream, row, { type: "prompt", body });
-            yield* paid.ask([named, version, id, { _tag: "check", data: { commit } }], {
+            const request = [named, version, id, { _tag: "check", data: { commit } }] as const;
+            const { reference } = yield* files
+              .ask(
+                [...request],
+                origin,
+                { _tag: "prompt", text: "work" },
+                { commit: code.commits[0], edits: false },
+                issue,
+              )
+              .pipe(
+                Effect.provideService(Ledger, given.ledger),
+                Effect.provideService(Repository, code.git),
+                Effect.provide(Digest.layerWebCrypto),
+              );
+            yield* paid.ask([...request], {
               reference,
-              agent: agent,
+              agent,
               work: "work",
               reservation: 1,
               about: "brief 1",
             });
-            yield* Deferred.succeed(asked, reference);
+            yield* Queue.offer(asked, reference);
           }).pipe(Effect.orDie);
         return Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(
           Context.add(ci.Check, { contract: ci.check, call: check }),
@@ -390,27 +407,77 @@ const projectSide = Effect.fnUntraced(function* (
       ),
     );
   yield* Deferred.succeed(started, summoned.id);
-  const hands = handsOn({
-    runner,
-    ledger: host.ledger,
-    pack,
-    name: "ci",
-    program: step,
-    version,
-    sender: caller,
-    alternate,
-    device,
-  });
-  const { to } = yield* hands.start("ci as after");
-  const commit = "1".repeat(40);
-  yield* hands.submit(to, "order", { _tag: "check", data: { commit } });
-  const reference = yield* Deferred.await(asked);
-  put(join(folder, "asked"), reference);
   const room = yield* home.room(agent.id);
-  yield* hands.submit({ name: summoned.name, id: summoned.id, computer: place, room }, reference, {
-    _tag: "prompt",
-    data: { reference },
+  const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+    Effect.provide(Identity.stamp),
+    Effect.provideService(Identity.Senders, Effect.succeed([caller])),
+  );
+  /** The agent's owner says whether the guest may use the agent. */
+  const right = (type: "Write" | "Delete") => {
+    const body = { object: "room:" + room, relation: "user", subject: "human:" + guest };
+    return host!.ledger.append(
+      Permissions.STREAM,
+      EntryId.make(crypto.randomUUID()),
+      stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
+    );
+  };
+  /** A second person in the project, who types with a key of their own. */
+  const invited = Effect.gen(function* () {
+    const [own, link, sheet, command] = [
+      yield* key("guest"),
+      yield* key("link"),
+      yield* key("guest-sheet"),
+      yield* key("guest-command"),
+    ];
+    const submit = (change: Change.Change, by = device) =>
+      Effect.flatMap(Signed.make(change, by), members.submit);
+    const brings = { _tag: "newHuman" } as const;
+    yield* submit(Change.Invited.make({ project, human: guest, invite: link.key, brings }));
+    yield* members.submit(
+      yield* Signed.accept({ project, kind: "human", sheet: sheet.key }, own, link),
+    );
+    yield* submit(Change.Granted.make({ project, key: own.key, kind: "human", invite: link.key }));
+    yield* submit(Change.Granted.make({ project, key: command.key, kind: "command" }), own);
+    return Sender.cases.command.make({ key: command.key, actsFor: guest });
   });
+  const handsOf = (sender: typeof caller) =>
+    handsOn({
+      runner,
+      ledger: host!.ledger,
+      pack,
+      name: "ci",
+      program: step,
+      version,
+      sender,
+      alternate,
+      device,
+    });
+  const owner = handsOf(caller);
+  const hands = asker === "owner" ? owner : handsOf(yield* invited);
+  if (asker === "guest who may") yield* right("Write");
+  const { to } = yield* hands.start("ci as after");
+  /** One turn: a step asks for it, and the project gives its prompt to the agent. */
+  const turn = Effect.fnUntraced(function* (digit: string) {
+    yield* hands.submit(to, "order-" + digit, {
+      _tag: "check",
+      data: { commit: digit.repeat(40) },
+    });
+    const reference = yield* Queue.take(asked);
+    yield* owner.submit(
+      { name: summoned.name, id: summoned.id, computer: place, room },
+      reference,
+      { _tag: "prompt", data: { reference } },
+    );
+  });
+  yield* turn("1");
+  if (asker !== "guest who may") return;
+  yield* Effect.sync(() => existsSync(join(folder, "again"))).pipe(
+    Effect.repeat({ until: (now) => now, schedule: Schedule.spaced("25 millis") }),
+    Effect.andThen(right("Delete")),
+    Effect.andThen(turn("2")),
+    Effect.andThen(Effect.sync(() => put(join(folder, "twice"), ""))),
+    Effect.forkScoped,
+  );
 });
 
 if (import.meta.main) {

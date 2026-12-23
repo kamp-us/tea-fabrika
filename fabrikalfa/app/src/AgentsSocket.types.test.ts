@@ -18,7 +18,6 @@ type Error<F extends (...args: never) => unknown> =
 it("type: the turns take the asking end as their project", () => {
   expectTypeOf<Pick<Project, "admit" | "changed" | "record">>().toExtend<Host["project"]>();
   expectTypeOf<Project["lookup"]>().toExtend<Host["lookup"]>();
-  expectTypeOf<Project["look"]>().toExtend<Host["look"]>();
   type Send = Parameters<Project["send"]>[0];
   expectTypeOf<Parameters<Host["send"]>>().toExtend<[Send["receipt"], Send["message"]]>();
 });
@@ -46,7 +45,7 @@ it("type: the project asks for what the agents process has", () => {
     [Retire["start"], Retire["how"]]
   >();
 });
-it("type: only five calls can say no, and waiting for a change cannot fail", () => {
+it("type: only four calls can say no, and waiting for a change cannot fail", () => {
   type No<F extends (...args: never) => unknown> = NoSession extends Error<F> ? true : false;
   expectTypeOf<{ [K in keyof Project]: No<Project[K]> }>().toEqualTypeOf<{
     admit: false;
@@ -56,7 +55,6 @@ it("type: only five calls can say no, and waiting for a change cannot fail", () 
     allowed: true;
     summoned: false;
     refuse: false;
-    look: true;
     files: false;
     send: false;
   }>();

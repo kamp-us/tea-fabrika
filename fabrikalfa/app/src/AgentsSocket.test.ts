@@ -327,7 +327,6 @@ const token = { tool: "agents.prompt", id: uuid };
 /** Every call that takes a prompt, a person, a room or a job, or answers with one. */
 const telling: ReadonlyArray<readonly [Call["name"], unknown]> = [
   ["lookup", { agent: "scout", delivery: "d1", reference: uuid, _tag: "prompt" }],
-  ["look", origin],
   ["files", { start: uuid, work }],
   [
     "send",

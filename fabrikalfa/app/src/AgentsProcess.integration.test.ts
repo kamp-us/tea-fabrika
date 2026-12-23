@@ -18,12 +18,13 @@ import { Order, ours, savedOn } from "./AgentsProcess.process.test-support.ts";
 import { database, put } from "./CI.test-support.ts";
 
 type Saved = Effect.Success<ReturnType<typeof savedOn>>;
-const usual: Omit<typeof Order.Type, "side"> = {
+const usual = {
   hold: false,
   dies: null,
   restarts: [1000, 1000, 1000, 1000, 1000],
   patience: 1000,
-};
+  asker: "owner",
+} satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
 const world = Effect.gen(function* () {
@@ -57,7 +58,7 @@ const world = Effect.gen(function* () {
   /** Starts one side, without waiting for it. */
   const start = Effect.fnUntraced(function* (
     side: (typeof Order.Type)["side"],
-    own: Partial<typeof usual> = {},
+    own: Partial<Omit<typeof Order.Type, "side">> = {},
   ) {
     const order = Schema.encodeSync(Order)({ ...usual, ...own, side });
     const child = yield* Effect.acquireRelease(
@@ -117,6 +118,13 @@ const world = Effect.gen(function* () {
     },
     /** The project was asked who may, in the middle of the agent's step. */
     handing: until("the hand-over", () => existsSync(at("held"))),
+    /** From now on the project says who may. */
+    free: Effect.sync(() => put(at("free"), "")),
+    /** The guest's right goes, and the guest asks again. */
+    again: Effect.andThen(
+      Effect.sync(() => put(at("again"), "")),
+      until("the second prompt", () => existsSync(at("twice"))),
+    ),
     /** Waits for something the project saved, while the project is open. */
     saves: (what: string, is: (saved: Saved) => boolean) =>
       until(what, () => {
@@ -293,3 +301,73 @@ for (const dies of ["taking", 0, 10, 100] as const)
       }).pipe(Effect.scoped),
     90_000,
   );
+
+it.live(
+  "T6 the agents process goes away during a hand-over and stays away longer than all restarts of the agent's step: once it is back the prompt runs, and nobody opened the project again",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const first = yield* w.open("agents");
+      const restarts = [100, 100];
+      const project = yield* w.open("project", { hold: true, restarts });
+      yield* w.handing;
+      yield* first.kill;
+      yield* w.free;
+      // Each life of the step tries for the whole patience, so all of them would be over by now, twice.
+      const all = (restarts.length + 1) * usual.patience + restarts.reduce((sum, ms) => sum + ms);
+      yield* Effect.sleep(2 * all);
+      const agents = yield* w.open("agents");
+      yield* w.prompted;
+      yield* w.answer;
+      yield* w.saves("the end", over);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(w.prompts()).toBe(1);
+      expect(yield* w.saved).toEqual(whole);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+it.live(
+  "T7 a guest who may use the agent gets a turn in their own job, and after its owner took that right away the next turn gives no prompt and costs nothing",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* w.answer;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project", { asker: "guest who may" });
+      yield* w.saves("the first turn", over);
+      expect(w.prompts()).toBe(1);
+      yield* w.again;
+      yield* w.saves("the second answer", ({ answers }) => answers.length > 1);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(w.prompts()).toBe(1);
+      const { told, answers } = yield* w.saved;
+      expect(told.filter((one) => one.startsWith("cost"))).toEqual(["cost " + DOLLARS]);
+      expect(answers).toEqual(["ended", "refused"]);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+it.live(
+  "T7 a guest whom the agent's owner did not let in gets no prompt, and it costs nothing",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      yield* w.answer;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project", { asker: "guest who may not" });
+      yield* w.saves("an answer", ({ answers }) => answers.length > 0);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(w.prompts()).toBe(0);
+      const { told, answers } = yield* w.saved;
+      expect(told.filter((one) => one.startsWith("cost"))).toEqual([]);
+      expect(answers).toEqual(["refused"]);
+    }).pipe(Effect.scoped),
+  90_000,
+);
