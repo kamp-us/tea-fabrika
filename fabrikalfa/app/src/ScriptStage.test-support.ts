@@ -238,7 +238,9 @@ export const stage = Effect.fnUntraced(function* <E, R>(
           packs: new Map([["fabrika", pack]]),
           script: ({ name }) =>
             Effect.succeed(
-              [...prepared].find(([path]) => path.endsWith("/" + name))![1].declaration,
+              // One that is prepared here and is a step of another is one program with that step.
+              Program.binding([...known].find(([path]) => path.endsWith("/" + name))![1][0])
+                .declaration,
             ),
         })
         .prompt("/public"),

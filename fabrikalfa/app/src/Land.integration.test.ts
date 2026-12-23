@@ -135,13 +135,15 @@ const player = (f: Desk) => {
         yield* passes(60);
         expect(yield* life.told(job)).toEqual([]);
       } else {
-        // A new request shows in memory. The job's journal grows with every beat and is slow to read, so only one look in ten reads it.
-        let looks = 0;
+        // A new request shows in memory. The job's journal grows with every beat and is slow to read. So where a request must come, only one look
+        // in a hundred reads it, for a job that ended in its place.
+        const often = then ? 100 : 10;
+        let looks = 1;
         yield* until(
           `an answer to ${who} ${what}`,
           Effect.suspend(() => {
             if (f.calls().length > before) return Effect.succeed(true);
-            if (looks++ % 10 > 0) return Effect.succeed(undefined);
+            if (looks++ % often > 0) return Effect.succeed(undefined);
             return Effect.map(life.told(job), (all) => all.length > 0 || undefined);
           }),
         );

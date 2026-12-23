@@ -9,7 +9,6 @@ import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import * as assign_ticket from "@kalfa/fabrika/tickets/assign_ticket";
 import * as read_ticket from "@kalfa/fabrika/tickets/read_ticket";
-import * as check_plan from "@kalfa/fabrika/work/check_plan";
 import * as check_push from "@kalfa/fabrika/work/check_push";
 import * as edit from "@kalfa/fabrika/work/edit";
 import * as plan_work from "@kalfa/fabrika/work/plan_work";
@@ -58,9 +57,8 @@ const parts = {
   review: { room: "", from: review.declaration, at: [2, 1] },
   deliver: { room: "", from: deliver.declaration, at: [2, 2] },
 } satisfies Record<string, Part>;
-/** `check_plan` is a step of `build` alone. The others are what `build_change` does after an edit, and each answers by itself. */
+/** What `build_change` does after an edit. Each answers by itself. */
 const beside: readonly Pick<Part, "room" | "from">[] = [
-  { room: "work/", from: check_plan.declaration },
   { room: "work/", from: verify.declaration },
   { room: "work/", from: push.declaration },
   { room: "", from: changerequest.declaration },
@@ -86,7 +84,6 @@ const scripts = [
   "work/plan.fab",
   "work/build_change.fab",
   "work/finish_change.fab",
-  "build.fab",
 ];
 
 /** `c1`, `c2` and so on are commits of the change, each newer than the one before. `m1` is the merge. */
@@ -115,7 +112,7 @@ const inWords = (program: string, input: string, body: unknown, args: unknown) =
   );
 };
 
-/** An edit of the builder that leaves these commits, oldest first, as `edit` says it. */
+/** An edit of the builder that leaves these commits, oldest first, as `edit` says it. A real one has the whole line of its job. */
 const editOf = (commits: readonly Commit[]) => ({
   made: 1,
   edit: {
@@ -315,7 +312,8 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
       for (const slot of way) program = yield* life.stepOf(program, slot);
       if (step === "builder" && event === "pushed") {
         const last = Number(nameOf(Schema.decodeUnknownSync(Body)(data).commit!).slice(1));
-        const line = Array.from({ length: last }, (_, n): Commit => `c${n + 1}`);
+        // The new commit, on the one before it if there is one. That is all the stand-ins read, and the scripts read these rows again and again.
+        const line: Commit[] = last > 1 ? [`c${last - 1}`, `c${last}`] : ["c1"];
         return yield* edits(life, program, line);
       }
       yield* life.send(program, "sent-" + ++sent, { _tag: "say_" + event, data });
