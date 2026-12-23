@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { read as parse, type Reply } from "@kalfa/fabsh";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Deferred, Effect, Result, Schema } from "effect";
+import { Arbitrary, Context, Deferred, Effect, Result, Schema } from "effect";
 
 import { connect } from "./Connection.ts";
 import { wire as saved } from "./Defaults.test-support.ts";
@@ -14,7 +14,7 @@ import { Script } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
-import { lab } from "./PromptBinding.test-support.ts";
+import { lab, watch, Watch } from "./PromptBinding.test-support.ts";
 import { decisions, facts, mailOf } from "./RoomFlow.test-support.ts";
 import { pinOf, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
@@ -27,6 +27,9 @@ const one = <const A extends readonly [string | boolean, ...Array<string | boole
   ...values: A
 ) => Arbitrary.schema(Schema.Literals(values));
 const fault = (explanation: string) => ({ _tag: "refused", fault: { explanation } });
+/** What a person reads when a script has a role that no process can be named after. */
+const unnamed = (role: string) =>
+  `No @${role} here. Choose a process for it: with { ${role}: @name }.`;
 const refused = (code: string) => ({ _tag: "refused", fault: { code } });
 /** A script whose own `use @own` its step needs. */
 const direct = "use @own\nfrom . use pull\ninputs go p.go\npull with { changes: @own } as p";
@@ -652,6 +655,45 @@ for (const which of [
     depth,
   );
 
+// Plants: ask only whether the project has the service, and not its parts; leave every role that no script names to the project.
+for (const which of ["serves it", "does not serve it", "does not run"] as const)
+  it.effect.prop(
+    `R15 property: a role that only a step's operation needs is not left to a project whose own service has a part nobody here knows, where the start file's process ${which}`,
+    { ...draws, called: one(true, false) },
+    ({ called, ...draw }) =>
+      Effect.gen(function* () {
+        const inner = "from . use pull\npull as p";
+        const own = { contract: watch, call: Effect.succeed<number> };
+        const f = yield* lab(
+          draw,
+          called ? { ...calls, called: { inner }, roles: [] } : { source: inner, roles: [] },
+          {
+            switches: true,
+            // Without the part, the project answers the step itself and nobody is asked.
+            services: Context.make(Watch, { ...own, ...(draw.order && { more: { ...own } }) }),
+          },
+        );
+        const { changes } = yield* summon(f, "first", {
+          changes: [which === "does not serve it" ? "other" : "listener"],
+        });
+        if (which === "does not run") yield* f.stop(changes!.to.name);
+        const p = yield* f.prompt({});
+        const line = p.line("named as job");
+        if (draw.order && which !== "serves it") {
+          const why =
+            which === "does not run"
+              ? words.down("changes")
+              : words.unserved("changes", called ? "i > p" : "p");
+          expect(yield* nothing(f, line)).toMatchObject(fault(why));
+          return;
+        }
+        status(yield* line, "accepted");
+        const to = { role: "changes", to: changes!.to, project: true };
+        expect((yield* f.accepted(1)).bindings).toEqual(draw.order ? [to] : []);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 // Plants: drop the reason on the way; send a new reason to a laptop that does not know it; look the role up on the laptop.
 for (const which of [
   "serving",
@@ -732,7 +774,7 @@ for (const which of [
           down: words.down("own"),
           hidden: plain,
           denied: plain,
-          "that cannot be, by its name": "No @Own here. Check the name and try again.",
+          "that cannot be, by its name": unnamed("Own"),
         }[which as "misfit"];
         expect(typed).toMatchObject({
           _tag: "refused",
@@ -748,6 +790,17 @@ for (const which of [
             ? { _tag: "launchRefused", lacking: { name: "Own", why: "unknown-actor" } }
             : older,
         );
+        // One that knows every reason but the newest hears of such a role what it heard before, and nothing it could not read.
+        if (which.startsWith("that"))
+          expect(
+            yield* link.exchange({
+              ...ask,
+              reasons: true,
+              waits: true,
+              names: true,
+              services: true,
+            }),
+          ).toEqual({ _tag: "launchRefused", lacking: { name: "Own", why: "unknown-actor" } });
         // The connection still answers.
         expect(yield* link.exchange({ ...ask, reasons: true, waits: true })).toEqual(older);
         expect(yield* read(f.ledger, "os/prepared")).toEqual([]);
@@ -912,10 +965,9 @@ it.effect.prop(
       );
       yield* summon(f, "first", { own: [], x: [] });
       const p = yield* f.prompt({});
-      const says = `No @${name} here. Check the name and try again.`;
       expect(yield* nothing(f, p.line("named as job"))).toMatchObject({
         _tag: "refused",
-        fault: { code: "unknown-actor", explanation: says },
+        fault: { code: "unknown-actor", explanation: unnamed(name) },
       });
       status(yield* p.line(`named with { ${name}: @x } as job`), "accepted");
       status(yield* p.line("push as step"), "accepted");

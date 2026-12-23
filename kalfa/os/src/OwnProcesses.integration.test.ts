@@ -968,7 +968,7 @@ it.effect.prop(
       // A process of its own that no line starts, and a name that no process can have.
       [
         ["own", "Add a summon line for @own"],
-        ["Own", "No @Own here"],
+        ["Own", "No @Own here. Choose a process for it: with { Own: @name }."],
       ] as const,
       ([role, words]) =>
         Effect.gen(function* () {
