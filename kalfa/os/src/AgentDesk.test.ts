@@ -1,0 +1,276 @@
+// Ticket 4387: what the project checks before a summon or a stop reaches its agents. The project's gateway is the real
+// one, over a Ledger with the rules of an installed project. Only the desk behind the checks is a stand-in.
+import { expect, it } from "@effect/vitest";
+import { type AgentId, Change, ProjectId, Signed, type Signer } from "@kalfa/identity";
+import { Revision } from "@kalfa/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Deferred, Effect, Fiber, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import { signedPair, standIn } from "./AgentDesk.test-support.ts";
+import { patience } from "./AgentDesk.ts";
+import { projectHost } from "./Gateway.ts";
+import { membership } from "./MiniMember.ts";
+import { laptop } from "./Project.test-support.ts";
+import { id } from "./Send.test-support.ts";
+import { interrupted, plainLedger } from "./SignedChange.test-support.ts";
+import { draws, fixture } from "./Tree.test-support.ts";
+
+const refused = { _tag: "agentRefused", reason: "refused" };
+const missing = { _tag: "agentRefused", reason: "missing" };
+const runs = { _tag: "agentRuns", takesTurns: false };
+const settings = { harness: "claude_code", model: "m" };
+
+/** A project with agents, and the laptops of its two people. */
+const house = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0]) {
+  const f = yield* fixture(draw);
+  const raw = yield* plainLedger(f);
+  const { calls, ledger } = interrupted(raw);
+  const host = yield* projectHost(ledger, { project: f.project, place: f.computer }, id(), []);
+  const desk = standIn();
+  yield* host.installAgents(desk.desk);
+  const members = yield* membership(raw);
+  const submit = (change: Change.Change, signer: typeof f.device) =>
+    Signed.make(change, signer).pipe(Effect.flatMap((signed) => members.submit(signed)));
+  const register = Effect.fnUntraced(function* (human: typeof f.member, device: typeof f.device) {
+    const { home } = yield* laptop(human);
+    const prepared = yield* home.prepare(f.project, human, device);
+    return { prepared, binding: yield* host.register(prepared), key: yield* home.signer(prepared) };
+  });
+  const mine = yield* register(f.member, f.other);
+  const theirs = yield* register(f.owner, f.device);
+  const kinds = Effect.map(
+    Stream.runCollect(raw.read("identity/membership", Revision.make(0))),
+    (rows) => rows.map(({ type }) => type),
+  );
+  const agents = Effect.map(members.view, (view) =>
+    view._tag === "Some" ? view.value.agentsFor(f.member).map((agent) => agent.id) : [],
+  );
+  const grant = Effect.fnUntraced(function* (kind: "human" | "command", signer: typeof f.device) {
+    const key = yield* f.key("granted");
+    yield* submit(Change.Granted.make({ project: f.project, kind, key: key.key }), signer);
+    return key;
+  });
+  return { f, calls, host, desk, submit, grant, mine, theirs, kinds, agents };
+});
+const part = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,8}$/u)));
+const by = [
+  "their own device",
+  "their own device",
+  "another person's device",
+  "a second device of theirs",
+  "a device that is out",
+  "the laptop's own key",
+  "the project's key",
+  "two devices",
+  "another name",
+  "another id",
+  "another project",
+  "another text",
+] as const;
+
+// Expected: only the first of the list gets through. Every other pair is signed as well as it can be.
+it.effect.prop(
+  "S2 a summon and a stop are taken only with both changes signed by the asking laptop's own device",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    by: Arbitrary.schema(Schema.Literals(by)),
+    op: Arbitrary.schema(Schema.Literals(["summon", "stop", "kill"])),
+  },
+  ({ draw, name, by, op }) =>
+    Effect.gen(function* () {
+      const { f, host, desk, submit, grant, mine, kinds, agents } = yield* house(draw);
+      const agent = "a-" + draw.word;
+      const { project } = f;
+      const good = yield* signedPair(project, agent, name, f.other);
+      if (op !== "summon") {
+        yield* host.exchange(mine.binding, { _tag: "summonAgent", ...good, ...settings });
+        expect(yield* agents).toEqual([agent]);
+      }
+      let signer: Signer<unknown, never> = f.other;
+      if (by === "another person's device") signer = f.device;
+      if (by === "a second device of theirs") signer = yield* grant("human", f.other);
+      if (by === "the project's key") signer = yield* grant("command", f.device);
+      if (by === "the laptop's own key") signer = mine.key;
+      if (by === "a device that is out") {
+        const out = yield* grant("human", f.other);
+        yield* submit(Change.Revoked.make({ project, key: out.key }), f.other);
+        signer = out;
+      }
+      const leaver = by === "two devices" ? yield* grant("human", f.other) : signer;
+      const given = yield* signedPair(
+        by === "another project" ? ProjectId.make(project + "x") : project,
+        by === "another id" ? agent + "x" : agent,
+        by === "another name" ? name + "x" : name,
+        signer,
+        leaver,
+      ).pipe(Effect.orDie);
+      const sent = {
+        id: good.id,
+        joined: given.joined + (by === "another text" ? " " : ""),
+        left: given.left,
+      };
+      const before = yield* kinds;
+      const calls = desk.calls.length;
+      const answer = yield* host.exchange(
+        mine.binding,
+        op === "summon"
+          ? { _tag: "summonAgent", ...sent, name: good.name, ...settings }
+          : { _tag: "stopAgent", ...sent, how: op },
+      );
+      if (by === "their own device") {
+        expect(answer).toEqual(op === "summon" ? runs : { _tag: "agentEnded" });
+        expect((yield* kinds).slice(before.length)).toEqual([op === "summon" ? "joined" : "left"]);
+        expect(desk.calls).toHaveLength(calls + 1);
+        return;
+      }
+      expect(answer).toEqual(refused);
+      expect(yield* kinds).toEqual(before);
+      expect(desk.calls).toHaveLength(calls);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 300 }) } },
+);
+
+it.effect.prop(
+  "S2 a laptop that is removed between the ask and the save adds nothing",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 12 }))),
+    which: Arbitrary.schema(Schema.Literals(["laptop", "device"])),
+    op: Arbitrary.schema(Schema.Literals(["summon", "stop"])),
+  },
+  ({ draw, name, at, which, op }) =>
+    Effect.gen(function* () {
+      const { f, calls, host, submit, grant, mine, kinds } = yield* house(draw);
+      const second = yield* grant("human", f.other);
+      const given = yield* signedPair(f.project, "a-" + draw.word, name, f.other);
+      const summon = { _tag: "summonAgent", ...given, ...settings } as const;
+      if (op === "stop") yield* host.exchange(mine.binding, summon);
+      const before = (yield* kinds).length;
+      const key = which === "laptop" ? mine.prepared.key : f.other.key;
+      let gone = false;
+      const start = calls.count;
+      calls.before = (n) =>
+        Effect.suspend(() => {
+          if (gone || n < start + at) return Effect.void;
+          gone = true;
+          return Effect.orDie(submit(Change.Revoked.make({ project: f.project, key }), second));
+        });
+      const { id, joined, left } = given;
+      const answer = yield* host.exchange(
+        mine.binding,
+        op === "summon" ? summon : { _tag: "stopAgent", id, joined, left, how: "stop" },
+      );
+      const added = (yield* kinds).slice(before);
+      const wanted = op === "summon" ? "joined" : "left";
+      // What is saved was saved before the removal, and only then the person hears that it is done.
+      if (["agentRuns", "agentEnded"].includes(answer._tag)) {
+        expect(added[0]).toBe(wanted);
+      } else {
+        expect(gone).toBe(true);
+        expect(added).toEqual(["revoked"]);
+      }
+      expect(added.indexOf("revoked") === 0 && added.includes(wanted)).toBe(false);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 300 }) } },
+);
+
+it.effect.prop(
+  "S2 another person's agent reads like one that is not there, and nobody else ends it",
+  {
+    draw: Arbitrary.all(draws),
+    name: part,
+    how: Arbitrary.schema(Schema.Literals(["stop", "kill"])),
+  },
+  ({ draw, name, how }) =>
+    Effect.gen(function* () {
+      const { f, host, desk, mine, theirs, agents } = yield* house(draw);
+      const summoned = yield* signedPair(f.project, "a-" + draw.word, name, f.other);
+      yield* host.exchange(mine.binding, { _tag: "summonAgent", ...summoned, ...settings });
+      const look = (binding: typeof mine.binding, at: string) =>
+        host.exchange(binding, { _tag: "agent", name: at as typeof summoned.name });
+      expect(yield* look(mine.binding, name)).toEqual({
+        _tag: "agentFound",
+        had: false,
+        agent: { id: summoned.id, settings },
+      });
+      expect(yield* look(theirs.binding, name)).toEqual(yield* look(theirs.binding, name + "x"));
+      const calls = desk.calls.length;
+      const end = Effect.fnUntraced(function* (agent: AgentId) {
+        const { id, joined, left } = yield* signedPair(f.project, agent, name, f.device);
+        return yield* host.exchange(theirs.binding, { _tag: "stopAgent", id, joined, left, how });
+      });
+      expect(yield* end(summoned.id)).toEqual(missing);
+      expect(yield* end((summoned.id + "x") as AgentId)).toEqual(missing);
+      expect(desk.calls).toHaveLength(calls);
+      expect(yield* agents).toEqual([summoned.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
+
+it.effect.prop(
+  "D1 one summon or stop runs at a time, and one that hangs holds the others up for a bounded time",
+  { draw: Arbitrary.all(draws), name: part, waiting: Arbitrary.schema(Schema.Literals([1, 2, 3])) },
+  ({ draw, name, waiting }) =>
+    Effect.gen(function* () {
+      const { f, host, desk, mine, theirs, kinds } = yield* house(draw);
+      const summon = Effect.fnUntraced(function* (n: number) {
+        const [who, device] = n ? [theirs, f.device] : [mine, f.other];
+        const given = yield* signedPair(f.project, "a-" + n, name + n, device);
+        return yield* host.exchange(who!.binding, {
+          _tag: "summonAgent",
+          ...given,
+          ...settings,
+        });
+      });
+      const entered = yield* Deferred.make<void>();
+      desk.hooks.before = Effect.andThen(Deferred.succeed(entered, undefined), Effect.never);
+      const hanging = yield* Effect.forkChild(summon(0));
+      yield* Deferred.await(entered);
+      desk.hooks.before = Effect.void;
+      const others = yield* Effect.forEach(
+        Array.from({ length: waiting }, (_, n) => n + 1),
+        (n) => Effect.forkChild(summon(n)),
+      );
+      yield* TestClock.adjust("1 second");
+      expect(desk.calls).toHaveLength(1);
+      yield* TestClock.adjust(patience);
+      expect(yield* Fiber.join(hanging)).toEqual({ _tag: "failed", reason: "unavailable" });
+      for (const other of others) expect(yield* Fiber.join(other)).toEqual(runs);
+      expect((yield* kinds).filter((kind) => kind === "joined")).toHaveLength(waiting);
+      // The one that hung can be asked for again.
+      expect(yield* summon(0)).toEqual(runs);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 6, full: 40 }) } },
+);
+
+it.effect.prop(
+  "D2 a connection that is cut leaves what runs to finish, and takes away what only waits",
+  { draw: Arbitrary.all(draws), name: part },
+  ({ draw, name }) =>
+    Effect.gen(function* () {
+      const { f, host, desk, mine, theirs, kinds } = yield* house(draw);
+      const first = yield* signedPair(f.project, "a-1", name, f.other);
+      const next = yield* signedPair(f.project, "a-2", name, f.device);
+      const entered = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+      desk.hooks.before = Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(go));
+      const ask = { _tag: "summonAgent", ...first, ...settings } as const;
+      const running = yield* Effect.forkChild(host.exchange(mine.binding, ask));
+      yield* Deferred.await(entered);
+      const waiting = yield* Effect.forkChild(
+        host.exchange(theirs.binding, { _tag: "summonAgent", ...next, ...settings }),
+      );
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.interrupt(running);
+      yield* Fiber.interrupt(waiting);
+      yield* Deferred.succeed(go, undefined);
+      // The next one waits for what still runs, so its answer comes after it.
+      expect(yield* host.exchange(mine.binding, ask)).toEqual(runs);
+      expect((yield* kinds).filter((kind) => kind === "joined")).toHaveLength(1);
+      expect(desk.calls.map(({ ask }) => ask.id)).toEqual([first.id, first.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
+);
