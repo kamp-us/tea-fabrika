@@ -207,6 +207,7 @@ export const runSupervised = (
               const segment = runLife(watch.parts, current, opened, feed, {
                 self: { name: hooks.name, pid },
                 ready,
+                entered: hooks.entered,
                 resume: hooks.resume,
                 broke: hooks.broke,
                 checkOwner: local !== undefined,

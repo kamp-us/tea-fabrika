@@ -8,13 +8,22 @@ import { AssignTicket } from "@kalfa/fabrika/tickets/assign_ticket";
 import { FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
 import { type plan, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
 import { RecordEvidence } from "@kalfa/fabrika/tickets/record_evidence";
+import { unassign, UnassignTicket } from "@kalfa/fabrika/tickets/unassign_ticket";
 import { VerifyLanding } from "@kalfa/fabrika/tickets/verify_landing";
 import { CheckPlan } from "@kalfa/fabrika/work/check_plan";
 import { Reserve } from "@kalfa/fabrika/work/reserve";
 import { CommitId } from "@kalfa/git/CommitId";
 import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, Unreachable } from "@kalfa/ledger";
+import {
+  child,
+  EntryId,
+  EntryName,
+  Ledger,
+  LedgerMiddleware,
+  RemoteLedger,
+  Unreachable,
+} from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import type { CompiledPack, loadPack } from "@kalfa/os/build";
@@ -37,10 +46,11 @@ import {
 import { ticketHosts } from "./Tickets.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
-/** The programs the ticket host answers, by the folder each is in. */
+/** The programs the ticket host answers, and `unassign_ticket`, which these laws answer themselves. Each has the folder it is in. */
 const folders = {
   file_ticket: "tickets",
   read_ticket: "tickets",
+  unassign_ticket: "tickets",
   assign_ticket: "tickets",
   verify_landing: "tickets",
   record_evidence: "tickets",
@@ -53,6 +63,7 @@ const folderOf = (name: Name) => "/packs/fabrika" + (name === "hold" ? "" : "/" 
 const services = {
   file_ticket: FileTicket,
   read_ticket: ReadTicket,
+  unassign_ticket: UnassignTicket,
   assign_ticket: AssignTicket,
   verify_landing: VerifyLanding,
   record_evidence: RecordEvidence,
@@ -296,6 +307,42 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
   }).pipe(Effect.provideService(Tree, tree), closed);
   const programOf = (name: Name) => programs.get(folderOf(name) + "/" + name)!;
 
+  /** What the app does not install yet: the tracker's own answer to one `unassign_ticket`, for B in the team's room. */
+  const unassigning = (ledger: Ledger["Service"]) =>
+    UnassignTicket.of({
+      contract: unassign,
+      call: ({ change }) => {
+        const senders = [people.b] as const;
+        const request = {
+          issuer: Process.Id.make(crypto.randomUUID()),
+          local: EntryId.make(crypto.randomUUID()),
+        };
+        const operation = "unassign_ticket" as const;
+        const scope = {
+          project,
+          computer: place,
+          room: "team",
+          recipient: Process.Id.make(crypto.randomUUID()),
+          writer: programOf(operation)[1],
+          sentAt: 1,
+          request,
+        };
+        const id = Program.DeliveryId.make(child(EntryName.make(request.issuer), request.local));
+        const metadata = {
+          identity: { _tag: "stamped", senders },
+          tickets: { ...scope, operation },
+        } as const;
+        return tracker()
+          .bind({ ...scope, senders, _tag: operation, change })
+          .pipe(
+            Effect.flatMap((bound) => bound.unassigning.call({ change, id, metadata })),
+            Effect.orDie,
+            Effect.provideService(Ledger, ledger),
+            Effect.provideService(SendDoor, SendDoor.bound(project, place, senders)),
+          );
+      },
+    });
+
   /** One life of the project, opened by one member, from here to the end of the scope. */
   const open = Effect.fnUntraced(function* (who: Who, between: Between = {}) {
     const senders = [people[who]] as const;
@@ -348,7 +395,13 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
           readBy(host.ledger),
           hosts.install(at, { ...host, ...between.host?.(host) }),
         ).pipe(
-          Effect.map((given) => Context.add(heard(given), Tree, tree)),
+          Effect.map((given) =>
+            Context.add(
+              heard(Context.add(given, UnassignTicket, unassigning(host.ledger))),
+              Tree,
+              tree,
+            ),
+          ),
           Effect.orDie,
         );
       },
@@ -494,6 +547,20 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
   const saved = closed(Effect.flatMap(Ledger, (ledger) => read(ledger, TRACKER)));
   /** Its saved reservations. */
   const reserved = closed(Effect.flatMap(Ledger, (ledger) => read(ledger, RESERVATIONS)));
+  /** Damages the closed file: a row of the tickets that no reader understands. It gives back what mends it. */
+  const damage = Effect.gen(function* () {
+    const id = EntryId.make(crypto.randomUUID());
+    yield* closed(
+      Effect.flatMap(Ledger, (ledger) =>
+        ledger.append(TRACKER, id, { type: "ticket", body: { damaged: true } }),
+      ),
+    );
+    return Effect.scoped(
+      Effect.map(database(file), (db) => {
+        db.prepare("DELETE FROM ledger_entries WHERE stream=? AND id=?").run(TRACKER, id);
+      }),
+    );
+  });
   /** Takes one right in a room away from B, as A who owns the room may do while the project is open. */
   const take = Effect.fnUntraced(function* (
     ledger: Ledger["Service"],
@@ -558,7 +625,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
     written("a", room, (own, origin) =>
       own.recordPlan(origin, { ticket, expected: 1, plan: made }),
     );
-  return { people, open, saved, reserved, take, change, planned };
+  return { people, open, saved, reserved, damage, take, change, planned };
 });
 
 /** A line holds no line break, and any other printable text can stand between its quotes. */

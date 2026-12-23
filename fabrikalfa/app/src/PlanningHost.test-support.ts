@@ -28,6 +28,7 @@ import { computer, database, mounted, place, project } from "./CI.test-support.t
 import type { buildPacks } from "./Packs.ts";
 import { installPlanning, NoPlanner, type Planners } from "./Planning.ts";
 import { nameScribe, publishedOn } from "./Published.test-support.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { sources, target } from "./SessionFiles.test-support.ts";
 import { repository, versionsFrom } from "./Tickets.test-support.ts";
 import { ticketHosts } from "./Tickets.ts";
@@ -142,7 +143,7 @@ export const planning = (
     planners,
     inputs: () =>
       Effect.succeed({ settings: "s1", harness: "claude", model: "opus", effort: "high" }),
-    role: () => Effect.succeed({ text: "You plan one ticket.", version: "role-1" }),
+    briefs,
     settings: { bytes: 400, part: 60, choices: 5, files: 5, poll: Duration.seconds(1) },
     budget: 20,
   }).pipe(Effect.provide(Digest.layerWebCrypto));

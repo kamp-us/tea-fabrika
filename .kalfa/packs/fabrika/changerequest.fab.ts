@@ -40,7 +40,7 @@ const Push = Schema.Struct({
   ...from,
   parent: Program.CommitId,
   /** Never empty. Its type is any list, so a caller may hand over one it made first. */
-  commits: named.check(Schema.isMinLength(1)),
+  commits: Program.CommitIds,
 });
 
 /** The request a publish carries, in the shape it was sent in. */
@@ -100,7 +100,7 @@ const reasons = {
   exists: "the branch already has a change request",
   none: "there is no change request yet",
   busy: "another publish is still running",
-  stale: "it builds on an older commit of the branch",
+  stale: "it does not build on the commit it should",
   moved: "the branch was moved, and nobody has answered that yet",
   edit: "this is not a verified edit of this job",
   gone: "the accepted edit can no longer be read",
