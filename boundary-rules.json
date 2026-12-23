@@ -119,6 +119,7 @@
         "fabrika-pack",
         "kalfa-agents",
         "kalfa-ci",
+        "kalfa-container",
         "kalfa-git",
         "kalfa-os",
         "kalfa-codehost",

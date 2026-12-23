@@ -108,6 +108,7 @@ export interface Given {
   /** Hears each line the asker is told. */
   readonly told?: (words: string) => void;
   readonly signIn?: SignIn;
+  readonly unpublished?: Mac.Sessions["unpublished"];
 }
 
 /** One more process of the project's side over this folder. */
@@ -198,6 +199,11 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         Effect.andThen(real.open(spec)),
         Effect.tap(() => here("after open")),
       ),
+    remove: (spec) =>
+      here("before remove").pipe(
+        Effect.andThen(real.remove(spec)),
+        Effect.tap(() => here("after remove")),
+      ),
   };
   const harness: Mac.Sessions["harnesses"][string]["harness"] = {
     start: Effect.fnUntraced(function* (folder) {
@@ -274,6 +280,10 @@ export const side = Effect.fnUntraced(function* (dir: string, given: Given) {
         here("in fill").pipe(
           Effect.andThen(given.fill?.(origin, home) ?? Effect.void),
           Effect.tap(() => here("after fill")),
+        ),
+      unpublished: (origin, home) =>
+        here("in the judge").pipe(
+          Effect.andThen(given.unpublished?.(origin, home) ?? Effect.succeed(undefined)),
         ),
       harnesses: {
         first: {
