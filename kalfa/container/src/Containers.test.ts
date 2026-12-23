@@ -796,6 +796,60 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  { state: "runs", stops: true },
+  { state: "is stopped", stops: true },
+  { state: "never started", stops: true },
+  { state: "is missing", stops: false },
+  { state: "is not ours", stops: false },
+])("R7 stop ends a container that runs, and changes nothing else: it $state", ({ state, stops }) =>
+  Effect.gen(function* () {
+    const w = world();
+    const [s, other] = [spec(), spec()];
+    const containers = yield* w.make();
+    for (const one of [s, other]) yield* containers.make(one);
+    if (state !== "never started") for (const one of [s, other]) w.restart(one.name);
+    if (state === "is stopped") yield* containers.stop(s);
+    if (state === "is missing") w.things.container.delete(s.name);
+    if (state === "is not ours")
+      w.things.container.set(s.name, {
+        ...w.things.container.get(s.name)!,
+        labels: { ...s.labels, "test.job": "8" },
+      });
+    const seen = () => KINDS.map((kind) => [...w.things[kind]].map(([name, { id }]) => [name, id]));
+    const before = seen();
+    w.calls.length = 0;
+    if (state === "is not ours")
+      expect((yield* refusal(containers.stop(s))).reason).toBe("foreign");
+    else yield* containers.stop(s);
+    expect(w.steps()).toEqual(["list container", ...(stops ? ["stop"] : [])]);
+    expect(seen()).toEqual(before);
+    expect(w.things.container.get(s.name)?.running ?? false).toBe(state === "is not ours");
+    expect(w.things.container.get(other.name)?.running).toBe(state !== "never started");
+  }),
+);
+
+it.effect("R7 stop waits for an open guest of that name, and does not end its container", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    const stopping = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* containers.open(s);
+        const asked = yield* Effect.forkDetach(containers.stop(s), { startImmediately: true });
+        for (let turn = 0; turn < 100; turn++) yield* Effect.yieldNow;
+        expect(asked.pollUnsafe()).toBeUndefined();
+        expect(w.things.container.get(s.name)?.running).toBe(true);
+        return asked;
+      }),
+    );
+    yield* Fiber.join(stopping);
+    expect(w.things.container.get(s.name)?.running).toBe(false);
+  }),
+);
+
 const OTHER = `sha256:${"cd".repeat(32)}`;
 /** What `image inspect` finds when a removal asks for today's image, and whether that is the image. */
 const IMAGES: ReadonlyArray<

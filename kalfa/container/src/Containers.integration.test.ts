@@ -516,6 +516,43 @@ law("C5 what someone else named is left alone, and a lost volume is told", () =>
   ),
 );
 
+law("R7 stop ends a container that runs, and changes nothing where there is nothing to end", () =>
+  run(
+    Effect.gen(function* () {
+      const { containers, spec, name } = yield* place;
+      const { containers: others, spec: other } = yield* place;
+      const state = (of: string) =>
+        Effect.map(
+          by("inspect", of),
+          ({ out }) => /"state"\s*:\s*"(running|stopped)"/.exec(out)?.[1] ?? "missing",
+        );
+      // Not there, and nothing is made for it.
+      yield* containers.stop(spec);
+      expect(yield* state(name)).toBe("missing");
+      expect((yield* by("volume", "list", "--format", "json")).out).not.toContain(name);
+      // Made, and never started.
+      yield* containers.make(spec);
+      yield* containers.stop(spec);
+      expect(yield* state(name)).toBe("stopped");
+      yield* others.make(other);
+      for (const one of [name, other.name]) expect((yield* by("start", one)).ok).toBe(true);
+      yield* root(name, "echo kept > /session/file");
+      yield* containers.stop(spec);
+      expect(yield* state(name)).toBe("stopped");
+      expect(yield* state(other.name)).toBe("running");
+      // Stopped already.
+      yield* containers.stop(spec);
+      expect(yield* state(name)).toBe("stopped");
+      yield* by("start", name);
+      expect((yield* root(name, "cat /session/file")).out).toBe("kept\n");
+      // The same name with other labels is not ours.
+      const foreign = { ...spec, labels: { ...spec.labels, "kalfa.test.job": "another" } };
+      expect(yield* reason(containers.stop(foreign))).toBe("foreign");
+      expect(yield* state(name)).toBe("running");
+    }),
+  ),
+);
+
 law("C7 a program outlives its caller's end, and never the guest's", () =>
   run(
     Effect.gen(function* () {

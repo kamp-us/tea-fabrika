@@ -13,8 +13,9 @@ it("type: C1 only open and keep give a guest, and only a guest starts a program"
   expectTypeOf<Effect.Success<ReturnType<Containers["remove"]>>>().toEqualTypeOf<
     "gone" | "unsure"
   >();
+  expectTypeOf<Containers["stop"]>().toEqualTypeOf<(spec: Spec) => Effect.Effect<void, Refused>>();
   expectTypeOf<keyof Containers>().toEqualTypeOf<
-    "find" | "keep" | "kept" | "make" | "open" | "remove"
+    "find" | "keep" | "kept" | "make" | "open" | "remove" | "stop"
   >();
   expectTypeOf<keyof typeof Container>().toEqualTypeOf<
     "HOME" | "Job" | "JobState" | "make" | "Refused" | "Spec" | "Start"
