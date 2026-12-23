@@ -1,6 +1,6 @@
 /**
  * The programs of a project on one computer, each with the hosts it needs from `projectHosts`: `changerequest` pushes and opens a change, `ci`
- * asks for its build, and `deliver` queues it and follows it to the merge.
+ * asks for its build, `deliver` queues it and follows it to the merge, and `read_change_request` finds the change a ticket has already.
  */
 import { Build, Settings } from "@kalfa/ci";
 import * as Builds from "@kalfa/ci/local";
@@ -11,6 +11,7 @@ import type { QueueingHost } from "@kalfa/os/node";
 import type { Program } from "@kalfa/program";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { installChangeReads } from "./ChangeReads.ts";
 import { installChanges } from "./Changes.ts";
 import { installCI, whyBytes } from "./CI.ts";
 import { installDelivery } from "./Delivery.ts";
@@ -28,7 +29,7 @@ const queueGroup = SettingGroup.make("kalfa", Changes.pollInterval);
 const duration = Schema.decodeSync(Schema.DurationFromString);
 
 /**
- * Installs the three programs for a runner to hold. The build host and the queue process must work by the project's file already, or this
+ * Installs the four programs for a runner to hold. The build host and the queue process must work by the project's file already, or this
  * fails and says which one to start. `relationships` are the reviewed rows that say which program may push and queue.
  * Its caller also gives the `AcceptedEdits` that says which edit a sender may publish.
  */
@@ -59,11 +60,12 @@ export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* 
     );
     const changes = yield* installChanges(pack, changing);
     const delivery = yield* installDelivery(pack, { ...changing, ci: paths });
-    const programs = [ci.program, changes.program, delivery.program] as const;
+    const reads = yield* installChangeReads(pack, changing);
+    const programs = [ci.program, changes.program, delivery.program, reads.program] as const;
     return {
       programs,
       versions: new Map<Program.Any, string>(
-        [ci, changes, delivery].map(({ program, version }) => [program, version]),
+        [ci, changes, delivery, reads].map(({ program, version }) => [program, version]),
       ),
       /** What the runner gives the programs. The hosts themselves stay in here. */
       services: Effect.fnUntraced(function* (host: QueueingHost) {
@@ -71,6 +73,7 @@ export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* 
           yield* ci.services(host),
           yield* changes.services(host),
           yield* delivery.services(host),
+          yield* reads.services(host),
         );
       }),
     };

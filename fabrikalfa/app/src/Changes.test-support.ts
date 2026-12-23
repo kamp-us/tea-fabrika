@@ -124,11 +124,12 @@ export const editsOf = (git: Repository["Service"], known: readonly Accepted[] =
     /** Commits that nobody accepted, by id. */
     unaccepted: (parent: CommitId, commits: Drawn) =>
       Effect.map(make(parent, commits), (made) => made.map(({ commit }) => commit)),
-    /** Makes the commits, saves them as this job's accepted edit, and gives the ids a request names. */
+    /** Makes the commits, saves them as this job's accepted edit, and gives the ids a request names. `from` is the parent it is saved with. */
     accept: Effect.fnUntraced(function* (
       { job, turn }: { readonly job: string; readonly turn: string },
       parent: CommitId,
       commits: Drawn,
+      from: CommitId = parent,
     ) {
       const [first, ...rest] = yield* make(parent, commits);
       if (first)
@@ -136,7 +137,7 @@ export const editsOf = (git: Repository["Service"], known: readonly Accepted[] =
           job,
           turn,
           edit: EntryId.make("edit" + all.length),
-          parent,
+          parent: from,
           commits: [first, ...rest],
         });
       return first ? [first, ...rest].map(({ commit }) => commit) : [];
