@@ -605,7 +605,7 @@ law("K4 every program has the limit on processes that its spec gives, and cannot
   }),
 );
 
-// Bash tries for 15 seconds more before it gives up, and the first starts are to be asked for all that time.
+// Bash tries for 15 seconds more before it gives up, and the other container is asked for a start all that time.
 law(
   "K4 a job that starts endless programs ends by itself, and another container still starts one",
   () =>
@@ -613,9 +613,13 @@ law(
       Effect.gen(function* () {
         const [drawn] = yield* draw({ processes: Few }, 1);
         const { processes } = drawn!;
-        const other = yield* place();
-        const beside = yield* other.containers.open(other.spec);
-        const { name, look, run: begin } = yield* keep(nothing, { processes });
+        const [beside, { name, look, run: begin }] = yield* Effect.all(
+          [
+            Effect.flatMap(place(), ({ containers, spec }) => containers.open(spec)),
+            keep(nothing, { processes }),
+          ],
+          { concurrency: 2 },
+        );
         const command = bash("while :; do /usr/bin/sleep 1000 & done");
         yield* begin(Job.make({ command, bytes: 1000 }));
         const state = yield* Effect.gen(function* () {
