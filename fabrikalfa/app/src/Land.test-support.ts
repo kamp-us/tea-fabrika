@@ -1,28 +1,35 @@
-// DRAFT from the plan step of ticket 3848, not product code. It shows that the plan holds. The build step rewrites it.
 import { fileURLToPath } from "node:url";
 
+// The decided `land` script on a real project file, with the real scripts under it and a start file that plays `@config`. A stand-in for each
+// program writes down every request it gets, and says an event when the law tells it to. So this shows nothing of what a build or a review does.
 import { source } from "@kalfa/fabrika";
 import * as ci from "@kalfa/fabrika/ci";
 import * as deliver from "@kalfa/fabrika/deliver";
 import * as review from "@kalfa/fabrika/review";
 import * as assign_ticket from "@kalfa/fabrika/tickets/assign_ticket";
 import * as read_ticket from "@kalfa/fabrika/tickets/read_ticket";
-import * as check_plan from "@kalfa/fabrika/work/check_plan";
 import * as plan_work from "@kalfa/fabrika/work/plan_work";
 import * as read_change_request from "@kalfa/fabrika/work/read_change_request";
 import * as reserve from "@kalfa/fabrika/work/reserve";
-import { assemble } from "@kalfa/os/build";
+import { Ledger } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
+import { type Answers, PackRefused, Script, SendDoor, Tree } from "@kalfa/os";
+import { assemble, type CompiledPack, loadPack } from "@kalfa/os/build";
+import * as Node from "@kalfa/os/node";
 import { prepareStartup } from "@kalfa/os/startup";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import * as config from "@kampus/etc/config";
-import { Context, Effect, FileSystem, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Schema } from "effect";
 
-import type { Target } from "./CI.test-support.ts";
-import { type Life, stage } from "./ScriptStage.test-support.ts";
+import { computer, database, mounted, place, project, type Target } from "./CI.test-support.ts";
+import { type Life, stage, standIn } from "./ScriptStage.test-support.ts";
 
-// The interface that ticket 3833 fixed.
+const ROOM = "/packs/fabrika";
+const SCRIPT = ROOM + "/land";
+const { brief, plan } = plan_work.declaration.events.ready.fields;
+/** The interface that ticket 3833 decided for `build_change`. The real script takes this one's place when it is on main. */
 const build_change = Program.make("build_change", {
   args: {
     ticket: Program.PositiveInt,
@@ -30,10 +37,7 @@ const build_change = Program.make("build_change", {
     reviewMaxAge: review.declaration.args.reviewMaxAge,
   },
   inputs: {
-    write: Schema.Struct({
-      brief: plan_work.declaration.events.ready.fields.brief,
-      plan: plan_work.declaration.events.ready.fields.plan,
-    }).annotate({ actions: [] }),
+    write: Schema.Struct({ brief, plan }).annotate({ actions: [] }),
     fix: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }),
   },
   events: {
@@ -44,63 +48,25 @@ const build_change = Program.make("build_change", {
   startup: { actions: [] },
   needs: [],
 });
-const real: Record<string, readonly [string, Program.Declaration, readonly number[]]> = {
-  lookup: ["tickets/read_ticket", read_ticket.declaration, [0, 0, 0]],
-  slot: ["work/reserve", reserve.declaration, [0, 0, 1]],
-  owner: ["tickets/assign_ticket", assign_ticket.declaration, [0, 1]],
-  change: ["work/read_change_request", read_change_request.declaration, [0, 2]],
-  planner: ["work/plan_work", plan_work.declaration, [0, 3, 0]],
-  check: ["work/check_plan", check_plan.declaration, []],
-  builder: ["work/build_change", build_change, [1]],
-  ci: ["ci", ci.declaration, [2, 0]],
-  review: ["review", review.declaration, [2, 1]],
-  deliver: ["deliver", deliver.declaration, [2, 2]],
-};
-const standIn = (
-  path: string,
-  from: Program.Declaration,
-  calls: Map<string, readonly [string, unknown]>,
-) => {
-  const { args, inputs, events } = from;
-  if (!args || !inputs || !events) console.error("MISSING", path, Object.keys(from));
-  const asks = Object.entries(inputs).filter(([name]) => !name.startsWith("@"));
-  const says = Object.entries(events).map(([name, data]) => ({
-    name,
-    input: "say_" + name,
-    data: (data as any).annotate({ actions: [] }),
-  }));
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  const declaration: Program.Declaration = Program.make(name, {
-    args,
-    inputs: {
-      ...Object.fromEntries(asks),
-      ...Object.fromEntries(says.map(({ input, data }) => [input, data])),
-    },
-    events,
-    outputs: {},
-    startup: { actions: [] },
-    needs: [],
-  } as any);
-  const implementation = Program.implement(declaration, {
-    inputs: {
-      ...Object.fromEntries(
-        asks.map(([input]) => [
-          input,
-          (body: unknown) =>
-            Effect.map(Program.Step, ({ id }) => void calls.set(id, [`${name}.${input}`, body])),
-        ]),
-      ),
-      ...Object.fromEntries(
-        says.map(({ name, input }) => [
-          input,
-          (data: unknown) => Program.emit(declaration, name, data),
-        ]),
-      ),
-    },
-    outputs: () => Effect.succeed({}),
-  } as any);
-  return { declaration, implementation };
-};
+
+interface Part {
+  readonly room: string;
+  readonly from: Program.Declaration;
+  /** The way from `land` down to it: which step of each script it is. */
+  readonly at: readonly number[];
+}
+const parts = {
+  lookup: { room: "tickets/", from: read_ticket.declaration, at: [0, 0, 0] },
+  slot: { room: "work/", from: reserve.declaration, at: [0, 0, 1] },
+  owner: { room: "tickets/", from: assign_ticket.declaration, at: [0, 1] },
+  change: { room: "work/", from: read_change_request.declaration, at: [0, 2] },
+  planner: { room: "work/", from: plan_work.declaration, at: [0, 3, 0] },
+  builder: { room: "work/", from: build_change, at: [1] },
+  ci: { room: "", from: ci.declaration, at: [2, 0] },
+  review: { room: "", from: review.declaration, at: [2, 1] },
+  deliver: { room: "", from: deliver.declaration, at: [2, 2] },
+} satisfies Record<string, Part>;
+export type Step = keyof typeof parts;
 const scripts = [
   "land.fab",
   "work/prepare_change.fab",
@@ -108,123 +74,189 @@ const scripts = [
   "work/plan.fab",
   "work/finish_change.fab",
 ];
+
+/** `c1`, `c2` and so on are commits of the change, each newer than the one before. `m1` is the merge. */
+export type Commit = `c${number}` | "m1";
+export const idOf = (commit: Commit) =>
+  (commit === "m1" ? "a" : "c") + commit.slice(1).padStart(39, "0");
+const nameOf = (id: string) => (id.startsWith("a") ? "m" : "c") + Number(id.slice(1));
+
+const Body = Schema.Struct({
+  commit: Schema.optionalKey(Schema.String),
+  notes: Schema.optionalKey(Schema.String),
+});
+const Given = Schema.Struct({ by: Schema.optionalKey(Program.ActorName) });
+/** One request in words: `review.check c1 by @scout`, or `build_change.fix by @forge: the notes`. */
+const inWords = (program: string, input: string, body: unknown, args: unknown) => {
+  const { commit, notes } = Schema.decodeUnknownSync(Body)(body);
+  const { by } = Schema.decodeUnknownSync(Given)(args ?? {});
+  return (
+    `${program}.${input}` +
+    (commit === undefined ? "" : " " + nameOf(commit)) +
+    (by ? " by @" + by.name : "") +
+    (notes === undefined ? "" : ": " + notes)
+  );
+};
+
 const age = ProgramVersion.make("c".repeat(64));
-export const desk = Effect.fnUntraced(function* (
-  file: string,
-  withConfig = true,
-  text?: string,
-  top = "land",
-  extra: Record<string, string> = {},
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const calls = new Map<string, readonly [string, unknown]>();
-  const pack0 = [
-    ...Object.values(real).map(([path, declaration], n) => {
-      const version = ProgramVersion.make((n + 1).toString(16).repeat(64));
-      return {
-        path: path + ".fab.ts",
-        version,
-        load: Effect.succeed({ ...standIn(path, declaration, calls), version }),
-      };
-    }),
-    ...(yield* Effect.forEach(scripts, (path) =>
-      Effect.map(
-        path === "land.fab" && text
-          ? Effect.succeed(new TextEncoder().encode(text))
-          : fs.readFile(fileURLToPath(new URL(path, source))),
-        (bytes) => ({ path, bytes }),
-      ),
-    )),
-  ];
-  for (const [path, words] of Object.entries(extra))
-    (pack0 as any[]).push({ path, bytes: new TextEncoder().encode(words) });
-  const pack = yield* assemble("fabrika", pack0 as any);
-  const own = [
+/** What a project's own `/etc/config` brings to its installation and to the scripts that borrow it. */
+const etc = {
+  changes: [
     { _tag: "added", parent: "etc", entry: { kind: "program", name: "config", id: age } },
-  ] as const;
-  const installation = yield* prepareStartup({
-    packs: [],
-    changes: own as any,
-    restart: ProcessLedger.restartAfter([0]),
-    direct: [
+  ] as const,
+  direct: [
+    {
+      room: "etc",
+      path: "/etc/config",
+      version: age,
+      load: Effect.succeed({ ...config, version: age }),
+    },
+  ],
+  actors: new Map([
+    [
+      "config",
       {
-        room: "etc",
-        path: "/etc/config",
+        declaration: config.declaration,
         version: age,
-        load: Effect.succeed({ ...config, version: age }),
+        room: "etc",
+        registration: "/etc/config",
       },
     ],
-  });
+  ]),
+  restart: ProcessLedger.restartAfter([0]),
+};
+const answers: Answers = [
+  {
+    program: "/etc/config",
+    operation: "reviewMaxAge",
+    version: age,
+    answer: { _tag: "Millis", value: 300_000 },
+    source: "project file",
+  },
+];
+
+export const desk = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  /** One entry for each request, by its id. A request that comes again after a restart is the same one, as it is for a real host. */
+  const calls = new Map<string, string>();
+  const pack = yield* assemble("fabrika", [
+    ...Object.values<Part>(parts).map(({ room, from }, n) => {
+      const version = ProgramVersion.make(String(n + 1).repeat(64));
+      const program = standIn(from, (id, input, body, args) =>
+        calls.set(id, inWords(from.name, input, body, args)),
+      );
+      const load = Effect.succeed({ ...program, version });
+      return { path: `${room}${from.name}.fab.ts`, version, load };
+    }),
+    ...(yield* Effect.forEach(scripts, (path) =>
+      Effect.map(fs.readFile(fileURLToPath(new URL(path, source))), (bytes) => ({ path, bytes })),
+    )),
+  ]);
   const { open } = yield* stage(
     file,
     pack,
-    ["/packs/fabrika/" + top],
+    [SCRIPT],
     () => Effect.succeed({ programs: new Map(), services: () => Effect.succeed(Context.empty()) }),
-    { room: "/packs/fabrika", line: "ci" },
-    withConfig
-      ? {
-          installation,
-          actors: new Map([
-            [
-              "config",
-              {
-                declaration: config.declaration,
-                version: age,
-                room: "etc",
-                registration: "/etc/config",
-              },
-            ],
-          ]) as any,
-          source: "from . use config\nsummon config as config",
-          answers: [
-            {
-              program: "/etc/config",
-              operation: "reviewMaxAge",
-              version: age,
-              answer: { _tag: "Millis", value: 300000 },
-              source: "project file",
-            },
-          ] as any,
-        }
-      : undefined,
+    { room: ROOM, line: "ci" },
+    {
+      installation: yield* prepareStartup({ ...etc, packs: [] }),
+      source: "from . use config\nsummon config as config",
+      answers,
+      actors: etc.actors,
+    },
   );
   let sent = 0;
-  const prefix = top === "check_after_land" ? [0] : [];
-  const paths: Record<string, number[]> =
-    top === "try_once"
-      ? { lookup: [0, 0, 0], slot: [0, 0, 1], check: [0, 1], builder: [0, 2], ci: [1] }
-      : { after: [1] };
+  let isNamed = false;
   return {
-    open,
-    calls: () =>
-      [...calls.values()].map(
-        ([name, body]: readonly [string, any]) =>
-          name +
-          (body.commit
-            ? " " + (body.commit[0] === "a" ? "m1" : "c" + body.commit[0])
-            : body.notes !== undefined
-              ? " " + body.notes
-              : ""),
-      ),
-    start: (life: Life, id = "start", as = "t7") =>
+    /** Opens the project. The first time it also names the builder and the reviewer, beside the stage's own `@scribe`. */
+    open: Effect.gen(function* () {
+      const life = yield* open;
+      if (!isNamed)
+        for (const name of ["forge", "scout"])
+          yield* life.start(ROOM + "/ci", "ci as " + name, name);
+      isNamed = true;
+      return life;
+    }),
+    /** Every request that a program got, in order. */
+    calls: () => [...calls.values()],
+    /** Types `land` for ticket 7, with another agent for each part. */
+    start: (life: Life, name = "t7") =>
       life.start(
-        "/packs/fabrika/" + top,
-        `${top} --ticket 7 ${top === "try_once" ? "" : "--planner @scribe "}--builder @scribe${top === "try_once" ? "" : " --reviewer @scribe"} as ${as}`,
-        id,
+        SCRIPT,
+        "land --ticket 7 --planner @scribe --builder @forge --reviewer @scout as " + name,
+        "start-" + name,
       ),
-    ask: (life: Life, job: typeof Target.Type, input: string, data: Schema.Json) =>
-      life.send(job, "sent-" + ++sent, { _tag: input, data }),
+    /** A second builder in the same project, which works on another ticket. */
+    otherBuilder: (life: Life) =>
+      life.start(
+        ROOM + "/work/build_change",
+        "build_change --ticket 8 --by @forge --reviewMaxAge 5min as other",
+        "other",
+      ),
+    /** A person's notes, for the running job. */
+    fix: (life: Life, job: typeof Target.Type, notes: string, id = "sent-" + ++sent) =>
+      life.send(job, id, { _tag: "fix", data: { notes } }),
+    /** One of its programs says an event. */
     say: Effect.fnUntraced(function* (
       life: Life,
       job: typeof Target.Type,
-      step: string,
+      step: Step,
       event: string,
       data: Schema.Json,
     ) {
-      let at = job;
-      for (const slot of paths[step] ?? [...prefix, ...real[step]![2]])
-        at = yield* life.stepOf(at, slot);
-      yield* life.send(at, "sent-" + ++sent, { _tag: "say_" + event, data });
+      let program = job;
+      for (const slot of parts[step].at) program = yield* life.stepOf(program, slot);
+      yield* life.send(program, "sent-" + ++sent, { _tag: "say_" + event, data });
     }),
+  };
+});
+
+/**
+ * An opened project with the real pack as it is without `build_change`, and its prompt. `build` is left out too, as it also needs that script.
+ * The installation prepares the scripts, and skips one that does not load.
+ */
+export const withoutBuilder = Effect.fnUntraced(function* (file: string, compiled: CompiledPack) {
+  const missing = ["work/build_change.fab", "build.fab"];
+  const files = compiled.files.filter(({ path }) => !missing.includes(path));
+  const pack = yield* loadPack({ ...compiled, files });
+  const { caller } = yield* mounted(file, pack, true);
+  const senders = [caller] as const;
+  const tree = Tree.layer({ project, computer: place, senders });
+  const installation = yield* Effect.gen(function* () {
+    const db = Sqlite.fromNodeSqlite(yield* database(file));
+    const context = yield* Layer.build(tree.pipe(Layer.provide(Sqlite.layer(db))));
+    return yield* prepareStartup({
+      ...etc,
+      packs: [pack],
+      script: ({ path }) => {
+        const at = path.lastIndexOf("/");
+        return Script.prepare(pack, path.slice(0, at), path.slice(at + 1), etc.actors).pipe(
+          Effect.provideContext(context),
+          Effect.mapError(() => new PackRefused({ reason: "missing" })),
+        );
+      },
+    });
+  }).pipe(Effect.scoped);
+  let reads: Context.Context<Tree> | undefined;
+  const runner = yield* Node.openWith(
+    { file, computer, programs: [], senders, startup: { installation, grants: () => true } },
+    ({ ledger }) =>
+      Effect.tap(Layer.build(tree.pipe(Layer.provide(Layer.succeed(Ledger, ledger)))), (context) =>
+        Effect.sync(() => void (reads = context)),
+      ),
+  );
+  const context = Context.add(reads!, SendDoor, SendDoor.bound(project, place, senders));
+  const prompt = yield* runner.fabsh({}).prompt("/public").pipe(Effect.provideContext(context));
+  let typed = 0;
+  return {
+    /** The room and the name of every program and script of the pack. */
+    names: files.map(({ path }) => {
+      const parts = `fabrika/${path.replace(/\.fab(\.ts)?$/u, "")}`.split("/");
+      return { room: "/packs/" + parts.slice(0, -1).join("/"), name: parts.at(-1)! };
+    }),
+    type: (line: string) =>
+      prompt
+        .line(line, Program.DeliveryId.make("line-" + ++typed))
+        .pipe(Effect.provideContext(context)),
   };
 });
