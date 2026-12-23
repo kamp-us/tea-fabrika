@@ -56,10 +56,6 @@ beforeAll(async () => {
   temp = await realpath(await mkdtemp(join(tmpdir(), "builds-")));
   const built = join(temp, "built");
   const [, script, , ...rest] = manifest.scripts["build:command"].split(" ");
-  if (process.env["KALFA_PRE"]) {
-    kalfa = join(temp, "copied");
-    await cp(process.env["KALFA_PRE"], kalfa, { recursive: true });
-    return;
   const { status, stderr } = spawnSync(process.execPath, [script!, built, ...rest], {
     cwd: join(import.meta.dirname, ".."),
     encoding: "utf8",
