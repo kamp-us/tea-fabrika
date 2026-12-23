@@ -799,3 +799,19 @@ it.live.each(LOCKS.flatMap((lock) => FAULTS.map((fault) => ({ ...lock, fault }))
       }),
     ),
 );
+
+// Plant: do not ask whether a file may be written.
+it.live.each(["builds", "changes"] as const)(
+  "a queue process whose account may not write the file of the %s stops and names it",
+  (file) =>
+    law(
+      Effect.gen(function* () {
+        const { place, readOnly } = yield* scene;
+        const path = place[file];
+        expect(yield* stopped(yield* readOnly(path)("queue"))).toEqual({
+          words: `This file of the project cannot be used: ${path}. Check that this account may write it and that nothing else was saved in its place. Then run this again.\n`,
+          code: 3,
+        });
+      }),
+    ),
+);

@@ -161,7 +161,7 @@ it("R2 a queue process says which table its file lacks, or that the build host r
   );
   await configure(home, FILE.replace("/usr/bin/true", "/usr/bin/false"));
   expect(await refusal(home, QUEUE)).toBe(
-    "The build host does not run the commands in .kalfa/kalfa.toml: lint differs. Restart the build host.",
+    "The build host does not run the commands in the project's kalfa.toml: lint differs. Restart the build host.",
   );
 }, 120_000);
 
