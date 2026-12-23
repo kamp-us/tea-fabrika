@@ -902,15 +902,18 @@ export function commands(
       );
       return yield* ledger
         .transaction((tx) =>
-          Result.map(authenticate(tx, door, computer, senders), (gate) =>
-            checked
+          Result.map(authenticate(tx, door, computer, senders), (gate) => {
+            // One reading of the tree and the endings serves every row of this transaction, and none is taken when no row needs it.
+            let jobs: ReturnType<NonNullable<typeof bound>["consequences"]> | undefined;
+            return checked
               .filter((row) => !row.to.room || Result.isSuccess(gate.check(row.to.room, "read")))
               .map((row) => {
                 if (!bound || !row.outcome || !row.to.id) return row;
-                const risks = bound.risks(tx, row.to.id);
+                jobs ??= bound.consequences(tx);
+                const risks = jobs.risks(row.to.id);
                 return risks.length ? { ...row, outcome: { ...row.outcome, risks } } : row;
-              }),
-          ),
+              });
+          }),
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
     },

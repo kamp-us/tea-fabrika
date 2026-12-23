@@ -229,7 +229,7 @@ it.effect.prop(
           authority,
         );
         yield* (yield* f.browser([f.host])).check(f.room, "read");
-        const risks = yield* f.ledger.transaction((tx) => host.risks(tx, to.id));
+        const risks = yield* f.ledger.transaction((tx) => host.consequences(tx).risks(to.id));
         expect(JSON.stringify(risks)).toContain(privateHead);
         expect(JSON.stringify(risks)).toContain("merged");
       }
