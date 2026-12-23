@@ -624,6 +624,7 @@ it.effect(
         const h = yield* hands(s, life, 1);
         const line = yield* s.commits(s.root, ["a", "b"]);
         const { why: known } = changerequest.declaration.events.refused.fields;
+        let earlier: Event | undefined;
         for (const why of known.literals) {
           s.hears({ refuse: why });
           yield* h.submit(yield* s.verified(life, h.job, line));
@@ -633,9 +634,11 @@ it.effect(
           });
           const said = yield* h.next("writer");
           expect(said, why).toMatchObject({ name: "refused", data: { why } });
-          // It is about another request, so it ends nothing.
+          // They are about other requests, so they end nothing. The writer did say the second one, of the push before.
           yield* h.report({ name: "refused", data: { request: "another", why } });
+          if (earlier) yield* h.report(earlier);
           yield* h.report(said);
+          earlier = said;
           expect(yield* h.next("receipts"), why).toEqual({ name: "stuck", data: { why } });
         }
         expect(yield* h.silent("receipts")).toBe(true);
