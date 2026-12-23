@@ -14,7 +14,15 @@ import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, QueueHosts, Script, SendDoor, Tree } from "@kalfa/os";
+import {
+  AcceptedEdits,
+  BranchHosts,
+  ChangeHosts,
+  QueueHosts,
+  Script,
+  SendDoor,
+  Tree,
+} from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
@@ -36,7 +44,7 @@ import { TestClock } from "effect/testing";
 
 import { become, queueAs } from "./ChangeReads.test-support.ts";
 import { installChangeReads } from "./ChangeReads.ts";
-import { gitSettings, repository, write } from "./Changes.test-support.ts";
+import { editsOf, gitSettings, repository, write } from "./Changes.test-support.ts";
 import { installChanges } from "./Changes.ts";
 import {
   computer,
@@ -155,7 +163,7 @@ const stage = Effect.fnUntraced(function* <E, R>(
         trusted = host;
         return Effect.andThen(
           readBy.pipe(Effect.provideService(Ledger, host.ledger)),
-          installed.services(host, versionOf),
+          Effect.map(installed.services(host, versionOf), Context.add(Tree, tree)),
         );
       },
     ).pipe(Effect.provideService(Tree, tree));
@@ -622,7 +630,10 @@ export const world = Effect.fnUntraced(function* (
   const opener = Context.get(local, CodeHost.OpenWriter);
   /** While one of these is closed a push has no end. `push`: nothing of it is at the code host. `opened`: all of it is, but no answer came. */
   const gates = { push: yield* Latch.make(true), opened: yield* Latch.make(true) };
+  /** What the first job had built and checked before it asks for its change. */
+  const edits = editsOf(git);
   const hosts = Context.make(QueueHosts, code.hosts).pipe(
+    Context.add(AcceptedEdits, edits.service),
     Context.add(
       BranchHosts,
       BranchHosts.local(
@@ -820,8 +831,8 @@ export const world = Effect.fnUntraced(function* (
   const works = Effect.fnUntraced(function* (
     life: Life,
     left: Left,
-    /** The row of its push that it is stopped after. */
-    after: "asked" | "settled" | "answered" = "answered",
+    /** The row of its push that it is stopped after. `decision` is saved last before the code host is asked, and the writer reads files before it. */
+    after: "decision" | "settled" | "answered" = "answered",
   ) {
     const job = yield* life.start(FIRST, "first as first_job", "first");
     const about = yield* ticketOf(life);
@@ -831,13 +842,15 @@ export const world = Effect.fnUntraced(function* (
       Effect.map(rowsOf(life.ledger, "reservations/" + project), ([row]) => row),
     );
     if (left !== "none") {
-      const commits = [{ message: "Add tea", edit: write("tea", "1") }];
-      const data = { job: job.id, turn: "1", base: s.base, commits };
+      const asker = { job: job.id, turn: "1" };
+      const tea = [{ message: "Add tea", edit: write("tea", "1") }];
+      const data = { ...asker, base: s.base, commits: yield* edits.accept(asker, s.base, tea) };
       yield* life.send(job, "propose", { _tag: "propose", data });
       yield* until(
         "the push",
-        Effect.map(rowsOf(life.ledger, "os/branch-outcomes"), (rows) =>
-          rows.find(({ type }) => type === after),
+        Effect.map(
+          rowsOf(life.ledger, after === "decision" ? "os/branch-writes" : "os/branch-outcomes"),
+          (rows) => rows.find(({ type }) => type === after),
         ),
       );
     }

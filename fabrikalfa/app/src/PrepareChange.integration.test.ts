@@ -377,7 +377,7 @@ for (const [left, ends] of Object.entries(stories))
 const waiting = Effect.fnUntraced(function* (
   f: Effect.Success<ReturnType<typeof world>>,
   gate: keyof typeof f.gates,
-  after: "asked" | "settled",
+  after: "decision" | "settled",
 ) {
   const life = yield* f.open;
   yield* f.file(life);
@@ -414,7 +414,7 @@ it.effect(
   () =>
     run(
       Effect.gen(function* () {
-        yield* waiting(yield* world(withFirst, BRANCH, PLAN), "push", "asked");
+        yield* waiting(yield* world(withFirst, BRANCH, PLAN), "push", "decision");
       }),
     ),
 );
