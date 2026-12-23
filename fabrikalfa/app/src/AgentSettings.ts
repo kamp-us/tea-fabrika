@@ -1,4 +1,5 @@
 /** What the agents process runs each agent session with. Only that process reads these rows, so a project without agents still starts. */
+import { command } from "@kalfa/agents/claude";
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Spec } from "@kalfa/container";
 import { Effect, Option, Schema } from "effect";
@@ -58,7 +59,7 @@ const AgentSettings = {
     Setting.files(["repo"]),
     Setting.fileOnly,
     Setting.withDescription(
-      'The programs an agent may run as, each by its name and its command inside the image, as claude_code = ["/opt/claude-agent-acp/0.109.1/node_modules/.bin/claude-agent-acp"]. Change it together with agents.image, which holds the programs.',
+      `The programs an agent may run as, each by its name and its command inside the image, as claude_code = ${JSON.stringify(command)}. Change it together with agents.image, which holds the programs.`,
     ),
   ),
 };
