@@ -157,14 +157,21 @@ it.effect.prop(
       const hidden = yield* p.line("task as job");
       expect(hidden).toMatchObject(refused("The computer cannot accept this line."));
       expect(JSON.stringify(hidden)).not.toContain("@own");
-      // The same answer as for a process that does not exist. Only its place in the line differs.
-      const missing = yield* p.line("task with { own: @ghost } as job");
-      const fault = (reply: typeof hidden) => {
-        if (reply._tag !== "refused") throw new Error("not refused");
-        const { range: _, ...said } = reply.fault;
-        return JSON.stringify(said);
-      };
-      expect(fault(hidden)).toBe(fault(missing));
+      // The person typed no name here, so the whole answer is the plain one, and it gives no name away.
+      if (hidden._tag !== "refused") throw new Error("not refused");
+      const { range: _, ...said } = hidden.fault;
+      expect(said).toEqual({
+        code: "unknown-actor",
+        explanation: "The computer cannot accept this line.",
+        related: [],
+      });
+      // A name they did type is told back to them.
+      expect(yield* p.line("task with { own: @ghost } as job")).toMatchObject({
+        fault: {
+          code: "unknown-actor",
+          explanation: "No @ghost here. Check the name and try again.",
+        },
+      });
       yield* f.grant(vault, "reader");
       yield* f.use(vault, "Delete");
       expect(yield* p.line("task as job")).toMatchObject(refused(words.taken("own")));

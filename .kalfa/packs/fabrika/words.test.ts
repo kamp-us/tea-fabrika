@@ -13,6 +13,7 @@ import * as assign from "./tickets/assign_ticket.fab.ts";
 import * as drop from "./tickets/drop_criterion.fab.ts";
 import * as file from "./tickets/file_ticket.fab.ts";
 import * as pending from "./tickets/pending_updates.fab.ts";
+import * as local from "./tickets/providers/local.fab.ts";
 import * as read from "./tickets/read_ticket.fab.ts";
 import * as evidence from "./tickets/record_evidence.fab.ts";
 import * as reopen from "./tickets/reopen_criterion.fab.ts";
@@ -20,8 +21,11 @@ import * as sync from "./tickets/sync_log.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
 import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
+import * as edit from "./work/edit.fab.ts";
 import * as work from "./work/plan_work.fab.ts";
+import * as reader from "./work/read_change_request.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
+import * as verify from "./work/verify.fab.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
 
@@ -107,6 +111,28 @@ const publish = {
   path: "a file path is not allowed",
   denied: "this program may not write that branch",
   host: "the code host refused it",
+} as const;
+/** The approved sentence for each way a builder's edit is not taken. */
+const stuck = {
+  cut: "the builder's turn was cut off",
+  stopped: "the builder stopped before it was done",
+  refused: "the turn was not allowed",
+  commits: "the builder left the wrong number of commits",
+  tests: "the first commit changes no test",
+  line: "the commits are not in one line on the accepted commit",
+  left: "there are changes that are in no commit",
+  mode: "an edit needs an executable file or a symlink",
+  path: "a file path is not allowed",
+  text: "a text file is not UTF-8",
+  message: "a commit has no message",
+  size: "the change is too large to read",
+  worktree: "the worktree could not be read",
+} as const;
+const unverified = {
+  other: "this is not an edit of this job",
+  changed: "the worktree changed after the edit",
+  moved: "the work moved to another job",
+  worktree: "the worktree could not be read",
 } as const;
 /** The words for each way a provider can leave a change owed. */
 const owed = {
@@ -244,10 +270,23 @@ const tables: Readonly<Record<string, Table>> = {
     rejected: ({ why }) =>
       failed("failed to reopen the criterion: " + because("reopen_criterion", why)),
   }),
+  "work/read_change_request": table(reader.declaration, {
+    absent: ({ brief }) => notice("no change request for ticket " + brief.ticket + " yet"),
+    open: ({ commit }) => notice("found an open change request at " + short(commit)),
+    queued: ({ commit }) => notice("found " + short(commit) + " in the merge queue"),
+    merged: ({ commit }) => notice("found " + short(commit) + " merged already"),
+    closed: () => notice("the change request was closed without a merge"),
+  }),
   "tickets/pending_updates": table(pending.declaration, {
     pending: () => "quiet",
     held: ({ ticket }) =>
       notice("ticket " + ticket + " waits for the provider it was first sent to"),
+  }),
+  // Quiet, since `sync_log` tells the room what became of a ticket.
+  "tickets/providers/local": table(local.declaration, {
+    synced: () => "quiet",
+    failed: () => "quiet",
+    answer: () => "quiet",
   }),
   "tickets/sync_log": table(sync.declaration, {
     confirmed: ({ ticket }) => notice("synced ticket " + ticket),
@@ -270,6 +309,15 @@ const tables: Readonly<Record<string, Table>> = {
     ready: ({ brief }) => notice("the plan for ticket " + brief.ticket + " fits"),
     blocked: ({ why }) =>
       failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
+  }),
+  "work/edit": table(edit.declaration, {
+    edited: ({ edit: { commits } }) =>
+      notice("edited: " + commits.length + (commits.length === 1 ? " commit" : " commits")),
+    stuck: ({ why }) => notice("stuck: " + stuck[why]),
+  }),
+  "work/verify": table(verify.declaration, {
+    verified: () => notice("verified the edit"),
+    failed: ({ why }) => failed("failed to verify: " + unverified[why]),
   }),
   "work/plan_work": table(work.declaration, {
     needs_plan: ({ brief }) => notice("ticket " + brief.ticket + " needs a plan"),
@@ -354,6 +402,8 @@ const watch = {
   most: 30,
   why: "free text",
 };
+const made = { commit, tree: commit };
+const edited = { ...asker, parent: commit, tree: commit };
 /** The closed lists, one case for each, and the examples of the table word for word. */
 const vectors: readonly (readonly [path: string, name: string, data: Schema.Json, Said])[] = [
   ["ci", "passed", { commit }, passed("passed 3f2a9c1")],
@@ -405,6 +455,20 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     canceled("canceled. The code host does not say who did it."),
   ],
   [
+    "work/read_change_request",
+    "open",
+    { commit },
+    notice("found an open change request at 3f2a9c1"),
+  ],
+  ["work/read_change_request", "queued", { commit }, notice("found 3f2a9c1 in the merge queue")],
+  ["work/read_change_request", "merged", { commit }, notice("found 3f2a9c1 merged already")],
+  [
+    "work/read_change_request",
+    "closed",
+    { why: "The change request was closed without a merge." },
+    notice("the change request was closed without a merge"),
+  ],
+  [
     "listener",
     "refused",
     { ...watch, reason: "interval" },
@@ -422,6 +486,26 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
     { ...watch, reason: "full" },
     failed("failed to watch: this listener already has 30 watches, the most it keeps"),
   ],
+  [
+    "work/edit",
+    "edited",
+    { edit: { ...edited, commits: [made, made] } },
+    notice("edited: 2 commits"),
+  ],
+  ["work/edit", "edited", { edit: { ...edited, commits: [made] } }, notice("edited: 1 commit")],
+  ...Object.entries(stuck).map(
+    ([why, words]) => ["work/edit", "stuck", { why }, notice("stuck: " + words)] as const,
+  ),
+  [
+    "work/verify",
+    "verified",
+    { check: "r2", edit: { ...edited, commits: [made] } },
+    notice("verified the edit"),
+  ],
+  ...Object.entries(unverified).map(
+    ([why, words]) =>
+      ["work/verify", "failed", { why }, failed("failed to verify: " + words)] as const,
+  ),
   ["tickets/sync_log", "confirmed", { ticket: 7, revision: 2 }, notice("synced ticket 7")],
   ...(
     [
@@ -515,6 +599,24 @@ it("W4 vector: each listed reason and each example of the table has its own line
     ).toEqual(line);
 });
 
+// Plant (P1): show `why` as free text, so any reason fits.
+it.prop(
+  "P1 a reason that is not in the list of edit or verify is no reason at all",
+  { drawn: Schema.String },
+  ({ drawn }) => {
+    const lists = [
+      [edit.declaration.events.stuck, stuck],
+      [verify.declaration.events.failed, unverified],
+    ] as const;
+    for (const [event, list] of lists) {
+      for (const why of [drawn, "", "constructor", ...Object.values(list)])
+        expect(Schema.is(event)({ why }), why).toBe(Object.hasOwn(list, why));
+      for (const why of Object.keys(list)) expect(Schema.is(event)({ why }), why).toBe(true);
+    }
+  },
+  depth,
+);
+
 /** Seven characters of it may show, since a commit's first seven do. Eight never may. */
 const secret = "PRIVATE-SENTINEL";
 const leaked = (words: unknown) => JSON.stringify(words).includes(secret.slice(0, 8));
@@ -571,10 +673,24 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/verify_landing": ["project", "kind", "source", "reference", "why"],
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
+  "work/read_change_request": [
+    "title",
+    "body",
+    "words",
+    "reference",
+    "reason",
+    "id",
+    "text",
+    "why",
+  ],
   "tickets/pending_updates": ["id", "provider", "address"],
+  "tickets/providers/local": ["id", "provider", "address", "value", "account"],
   "tickets/sync_log": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
+  // Their reasons are a closed list, so no `why` of theirs can hold a free text.
+  "work/edit": ["job", "turn", "request", "parent", "commit", "tree"],
+  "work/verify": ["job", "turn", "request", "parent", "commit", "tree", "check"],
   "work/plan_work": ["title", "body", "source", "inputs", "result", "text", "why"],
 };
 /** The free texts that may show: the account of whoever canceled, and a planner's question with its choices, which W7 limits. */

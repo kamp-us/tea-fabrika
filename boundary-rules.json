@@ -28,6 +28,7 @@
     },
     "kalfa-ci": {
       "imports": [
+        "kalfa-container",
         "kalfa-git",
         "kalfa-config",
         "kalfa-ledger",
@@ -50,7 +51,7 @@
       "pure": false
     },
     "kalfa-container": {
-      "imports": [],
+      "imports": ["kalfa-quality"],
       "pure": false
     },
     "kalfa-github": {
@@ -130,7 +131,7 @@
       "pure": false
     },
     "kalfa-agents": {
-      "imports": ["kalfa-identity", "kalfa-ledger", "kalfa-program"],
+      "imports": ["kalfa-container", "kalfa-identity", "kalfa-ledger", "kalfa-program"],
       "pure": false
     },
     "kalfa-kernel": {

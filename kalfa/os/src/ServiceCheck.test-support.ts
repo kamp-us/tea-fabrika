@@ -91,7 +91,7 @@ export const summon = Effect.fnUntraced(function* (
       bindings: [],
     };
     yield* save({ _tag: "requested", choice });
-    const service = yield* f.serve(name, kind, room, own);
+    const service = yield* f.serve(name, kind, room, undefined, own);
     const { pid, at } = yield* f.ledger.transaction((tx) => {
       const { life } = Result.getOrThrow(ProcessLedger.registration(tx, choice.name));
       const { pid } = life.started!;

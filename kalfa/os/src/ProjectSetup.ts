@@ -1,9 +1,13 @@
 /** Gives the project computer its start file and settings, and reads them back when it opens. */
 import { join } from "node:path";
 
-import { RepositoryPath } from "@kalfa/codehost";
-import type { SettingGroup } from "@kalfa/config";
+import { RefRuleSettings, RepositoryPath } from "@kalfa/codehost";
+import { SettingGroup } from "@kalfa/config";
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/process";
+import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
+import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import type { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import type { Process } from "@kalfa/program";
@@ -88,6 +92,26 @@ const placesOf = (folder: string) => {
 };
 const hash = (text: string) =>
   Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)));
+/** Setup asks Git for its version and for one ref name. It reads no commit and writes none. */
+const look: GitSettings = {
+  limits: {
+    commits: 1_000,
+    refs: 1_000,
+    bytes: 1_000_000,
+    files: 1_000,
+    diff: 1_000_000,
+    blob: 1_000_000,
+    time: "10 seconds",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
+/** Refuses a Git that is too old for the project, with the version it is and the one it needs. */
+const newEnoughGit = Git.check({ limits: look.limits }).pipe(
+  Effect.catchTag("GitTooOld", ({ found, needs }) => refuse(lines.oldGit(found, needs))()),
+);
 const newest = (ledger: Ledger["Service"]) =>
   ledger.read(stream, Revision.make(0)).pipe(
     Stream.runLast,
@@ -100,8 +124,8 @@ const newest = (ledger: Ledger["Service"]) =>
 /**
  * Copies `start.fab` and `kalfa.toml` from `home` into the project's folder, makes its Git repository, and saves which
  * repository it works on and which version of its settings was approved. It gives no right: the next open does. Nothing
- * is written before both files are read and checked and `tell` has the rooms. Run again, it finishes a setup that was
- * cut, or replaces the files.
+ * is written before Git's version is checked, both files are read and checked and `tell` has the rooms. Run again, it
+ * finishes a setup that was cut, or replaces the files.
  */
 export const configure = Effect.fn("os.project.configure")(
   function* (
@@ -111,6 +135,9 @@ export const configure = Effect.fn("os.project.configure")(
     approval: Approval,
     tell: (room: string) => Effect.Effect<void> = () => Effect.void,
   ) {
+    yield* newEnoughGit.pipe(
+      Effect.catchTag(["GitUnavailable", "TimedOut"], refuse(lines.gitNotRun)),
+    );
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const text = (file: string) =>
@@ -167,7 +194,10 @@ export const configure = Effect.fn("os.project.configure")(
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.notSaved)),
 );
 
-/** The project's finished setup, or none when nobody began one. A setup that was cut is refused. */
+/**
+ * The project's finished setup, or none when nobody began one. A setup that was cut is refused. So is a Git that is too
+ * old, since a person can change it after the setup.
+ */
 export const configured = Effect.fn("os.project.configured")(
   function* (folder: string, ledger: Ledger["Service"]) {
     const fs = yield* FileSystem.FileSystem;
@@ -175,6 +205,8 @@ export const configured = Effect.fn("os.project.configured")(
     const saved = yield* newest(ledger);
     if (!saved && !(yield* fs.exists(at.root))) return undefined;
     if (!saved?.revision) return yield* refuse(lines.unfinished)();
+    // Another trouble with Git is said by the step that needs it.
+    yield* newEnoughGit.pipe(Effect.catchTag(["GitUnavailable", "TimedOut"], () => Effect.void));
     const { revision } = saved;
     const other = refuse(lines.otherCopy(revision));
     if (!(yield* fs.exists(at.git))) return yield* other();
@@ -189,3 +221,34 @@ export const configured = Effect.fn("os.project.configured")(
   Effect.provide(Digest.layerWebCrypto),
   Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
 );
+
+const rules = SettingGroup.make("kalfa", RefRuleSettings.rules);
+
+/** The target branches that the project's file has a rule for and its Git repository does not hold. */
+export const missingBranches = Effect.fn("os.project.missingBranches")(function* ({
+  settings,
+  git,
+}: Pick<ProjectPlace, "settings" | "git">) {
+  const branches = yield* rules.pipe(
+    Effect.provide(SettingGroup.layer(rules, { version: "0.0.0", repo: settings })),
+    Effect.map((values) => Object.keys(values.rules).map((name) => Ref.BranchName.make(name))),
+    // Only a file with no rules names no branch. Any other fault is said with its place.
+    Effect.catchTag("SettingsError", (error) =>
+      error.reason === "missing" ? Effect.succeed([]) : Effect.fail(settingsRefused(error)),
+    ),
+  );
+  if (!branches.length) return branches;
+  return yield* Effect.gen(function* () {
+    const repository = yield* Repository;
+    return yield* Effect.filter(branches, (branch) => {
+      const ref = Ref.toRef(branch);
+      // Git also answers with the refs under the name, which are other branches.
+      return repository
+        .readRefs(ref)
+        .pipe(Effect.map((refs) => refs.every(({ name }) => name !== ref)));
+    });
+  }).pipe(
+    Effect.provide(Git.layer({ path: git, settings: look })),
+    Effect.mapError(refuse(lines.noRead)),
+  );
+});

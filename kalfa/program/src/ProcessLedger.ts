@@ -12,7 +12,14 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
+import {
+  EntryId,
+  Failure,
+  type Ledger,
+  RemoteLedger,
+  RevisionConflict,
+  TooBig,
+} from "@kalfa/ledger";
 import {
   Cause,
   Context,
@@ -27,7 +34,6 @@ import {
   Schema,
   Scope,
   Stream,
-  Tracer,
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
@@ -60,7 +66,7 @@ import {
   Place,
   type SendError,
 } from "./internal/schemas.ts";
-import { EndOwner, InTool, Recipient, SelfKey, selfIn, UseKey, Writer } from "./internal/self.ts";
+import { EndOwner, Recipient, selfIn, UseKey, Writer } from "./internal/self.ts";
 import type { Change } from "./internal/serviceChange.ts";
 import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
@@ -275,21 +281,7 @@ export const readRegistry: Effect.Effect<
 
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
-
-const ofStep = [SelfKey, Guard, InTool, Tracer.ParentSpan] as const;
-/**
- * Run a process call with `services` in place of all the caller has in reach. Only the step it is made in stays known: the call still acts
- * for whoever that step works for, and the step's guard still checks them. A child it starts gets `services` and nothing of the step.
- */
-export const callWith =
-  (services: Context.Context<never>) =>
-  <A, E, R>(call: Effect.Effect<A, E, R>) =>
-    Effect.updateContext(call, (caller: Context.Context<never>) =>
-      // The call's own type says what it needs. The host answers for `services` having it.
-      Context.makeUnsafe<R>(
-        Context.merge(Context.omit(...ofStep)(services), Context.pick(...ofStep)(caller)).mapUnsafe,
-      ),
-    );
+export { hostWork } from "./internal/hostWork.ts";
 
 /** Read a copy of the original delivery from the private step context. */
 export const currentDelivery = Effect.contextWith((context: Context.Context<never>) => {
@@ -425,6 +417,18 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.guard !== undefined,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
+    const { contextOf, opened } = options.installation ?? {};
+    const installation: Installation | undefined = options.installation && {
+      ...options.installation,
+      // The registry below makes the service, and only its processes ask for this.
+      ...(contextOf
+        ? { contextOf: (program) => Context.add(contextOf(program), Process, service) }
+        : {}),
+      // Code that is read from outside its process gets no `Process` of the runtime.
+      ...(opened
+        ? { opened: (given) => opened((program) => Context.omit(Process)(given(program))) }
+        : {}),
+    };
     const registry = yield* makeRegistry(
       options.place,
       {
@@ -441,9 +445,14 @@ export const recoverOn = <const P extends readonly Any[]>(
       ),
       installed,
       options.holdOnExhaustion,
-      options.installation,
+      installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      {
+        tooLarge: Schema.is(TooBig),
+        // A save that lost its race too often is in doubt as well.
+        failed: Schema.is(Schema.Union([Failure, RevisionConflict])),
+      },
       options.installation?.waiting.size
         ? (owner, join) => Effect.orDie(joinChildren(owner, join))
         : undefined,
@@ -469,7 +478,7 @@ export const recoverOn = <const P extends readonly Any[]>(
             Name.make(caller.name),
           );
         });
-    const service = sendFrom
+    const service: Process["Service"] = sendFrom
       ? serviceOver({ ...registry, verify: checked(true) }, registry.whereis, checked(false))
       : serviceOver(registry, registry.whereis, sendOn(ledger, settings));
     yield* registry.restore(saved).pipe(
@@ -582,7 +591,12 @@ export const prepared = Effect.fnUntraced(function* (
   const { parts } = runnableOf(program);
   if (parts.name !== name || parts.declaration !== declaration) return false;
   if (!parts.prepare) return parts.committed !== undefined;
+  const needs = declaration.needs.map(({ service }) => service);
   return Result.isSuccess(
-    yield* Effect.result(parts.prepare({ hasArgs: parts.args !== undefined, args })),
+    yield* parts.prepare({ hasArgs: parts.args !== undefined, args }).pipe(
+      Effect.result,
+      // The check runs the child's own code too. It sees the caller's providers of the child's needs, and nothing else of the caller.
+      Effect.updateContext(Context.pick(...needs) as (around: Context.Context<never>) => never),
+    ),
   );
 });

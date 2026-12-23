@@ -34,11 +34,15 @@ const direct = "use @own\nfrom . use pull\ninputs go p.go\npull with { changes: 
 const holds = "use @own\nfrom . use pull\ninputs go p.go\npull as p";
 /** The same through a script it calls. */
 const calls = { source: "from . use inner\ninner as i", called: { inner: direct } };
-/** What a refusal says, without its place in the line. */
-const said = (reply: Reply) => {
+/** What a refusal says, without its place in the line, and with the name a person typed there taken out. */
+const said = (reply: Reply, typed = "ghost") => {
   if (reply._tag !== "refused") throw new Error(JSON.stringify(reply));
-  const { range: _, ...rest } = reply.fault;
-  return rest;
+  const { range: _, expected, explanation, ...rest } = reply.fault;
+  return {
+    ...rest,
+    explanation: explanation.replaceAll("@" + typed, "@NAME"),
+    expected: expected === typed ? "NAME" : expected,
+  };
 };
 /** Run a line that must be refused, and see that it left nothing behind: no line for the room, and no start. */
 const nothing = Effect.fnUntraced(function* <E, R>(f: Lab, line: Effect.Effect<Reply, E, R>) {
@@ -173,7 +177,9 @@ for (const where of ["room", "file", "both"] as const)
         expect(yield* nothing(f, p.line(`task with { own: @${misfit} } as other`))).toMatchObject(
           fault(words.unserved("own", "other > p").replace("@own", "@" + misfit)),
         );
-        expect(said(yield* p.line("task with { own: @nobody } as other"))).toEqual(said(unknown));
+        expect(said(yield* p.line("task with { own: @nobody } as other"), "nobody")).toEqual(
+          said(unknown, "x"),
+        );
       }).pipe(Effect.scoped),
     depth,
   );
@@ -249,6 +255,12 @@ for (const rights of ["neither read nor use", "read", "use", "both"] as const)
         const filled = p.line("named as job");
         const typed = p.line("named with { own: @own } as job");
         const ghost = said(yield* p.line("named with { own: @ghost } as job"));
+        const plain = {
+          code: "unknown-actor",
+          explanation: "The computer cannot accept this line.",
+          related: [],
+          expected: undefined,
+        };
         const lines = draw.order ? [filled, typed] : [typed, filled];
         const may = rights === "use" || rights === "both";
         for (const [i, line] of lines.entries())
@@ -261,15 +273,19 @@ for (const rights of ["neither read nor use", "read", "use", "both"] as const)
             expect(yield* nothing(f, line)).toMatchObject(refused("denied"));
           else {
             const reply = yield* nothing(f, line);
-            expect(said(reply)).toEqual(ghost);
-            expect(JSON.stringify(reply)).not.toContain("@own");
+            if (line === typed) expect(said(reply, "own")).toEqual(ghost);
+            else {
+              // Nobody typed this name, so the plain answer gives none away.
+              expect(said(reply)).toEqual(plain);
+              expect(JSON.stringify(reply)).not.toContain("@own");
+            }
           }
         // The room settles its jobs first, so that only the lines below could write.
         if (may) yield* f.job(2);
         yield* f.stop(own!.to.name);
-        expect(said(yield* typed)).toEqual(ghost);
+        expect(said(yield* typed, "own")).toEqual(ghost);
         const reply = yield* filled;
-        if (rights === "neither read nor use") expect(said(reply)).toEqual(ghost);
+        if (rights === "neither read nor use") expect(said(reply)).toEqual(plain);
         else expect(reply).toMatchObject(fault(words.down("own")));
       }).pipe(Effect.scoped),
     depth,
@@ -637,8 +653,7 @@ for (const which of [
           down: words.down("own"),
           hidden: plain,
           denied: plain,
-          "that cannot be, by its name":
-            "No process can have the name Own. Supply it with a binding: with { Own: @name }.",
+          "that cannot be, by its name": "No @Own here. Check the name and try again.",
         }[which as "misfit"];
         expect(typed).toMatchObject({
           _tag: "refused",
@@ -699,10 +714,10 @@ for (const form of ["a binding", "an input", "a connection"] as const)
         f.held.starts = yield* Deferred.make<void>();
         status(yield* p.line("push as slow"), "accepted");
         status(yield* p.line("push as x"), "accepted");
-        expect(said(yield* nothing(f, of("x")))).toEqual(ghost);
+        expect(said(yield* nothing(f, of("x")), "x")).toEqual(ghost);
         const older = yield* prompt({ own: files["own"]! }, f.unchecked);
         status(yield* older.line(wrong), "accepted");
-        expect(said(yield* nothing(f, of("invalid")))).toEqual(ghost);
+        expect(said(yield* nothing(f, of("invalid")), "invalid")).toEqual(ghost);
         yield* Deferred.succeed(f.held.starts, undefined);
         const step = yield* f.job(3);
         const reply = yield* of("x");
@@ -718,7 +733,7 @@ for (const form of ["a binding", "an input", "a connection"] as const)
         status(yield* p.line("push as second"), "accepted");
         const aside = yield* p.line("push as set-aside");
         if (aside._tag !== "accepted") return yield* Effect.die(aside);
-        expect(said(yield* nothing(f, of("set-aside")))).toEqual(ghost);
+        expect(said(yield* nothing(f, of("set-aside")), "set-aside")).toEqual(ghost);
         yield* f.use(room, "Delete");
         yield* Deferred.succeed(f.held.starts, undefined);
         yield* f.appended("os/refusals", (row) => JSON.stringify(row.body).includes(aside.entry));
@@ -799,9 +814,9 @@ it.effect.prop(
   depth,
 );
 
-// Plants: make a process name of whatever is typed; answer in the plain words.
+// Plants: make a process name of whatever is typed; answer in the words that name nobody.
 it.effect.prop(
-  "R14 property: a name that no process can have is refused like any other unknown name, one that a room's step has is that step, and a role with one says how to supply it",
+  "R14 property: a name that no process can have is refused like any other unknown name, one that a room's step has is that step, and a role with one can be supplied by a binding",
   { ...draws, name: one("Own", "_own", "OWN_1") },
   ({ name, ...draw }) =>
     Effect.gen(function* () {
@@ -812,7 +827,7 @@ it.effect.prop(
       );
       yield* summon(f, "first", { own: [], x: [] });
       const p = yield* f.prompt({});
-      const says = `No process can have the name ${name}. Supply it with a binding: with { ${name}: @name }.`;
+      const says = `No @${name} here. Check the name and try again.`;
       expect(yield* nothing(f, p.line("named as job"))).toMatchObject({
         _tag: "refused",
         fault: { code: "unknown-actor", explanation: says },
@@ -825,10 +840,9 @@ it.effect.prop(
         (of: string) => `@${of} go`,
         (of: string) => `@step: ended -> @${of}.go`,
       ]) {
-        const typed = said(yield* nothing(f, p.line(line(name))));
+        const typed = said(yield* nothing(f, p.line(line(name))), name);
         expect(typed).toMatchObject({ code: "unknown-actor" });
         expect(typed).toEqual(said(yield* p.line(line("ghost"))));
-        expect(typed.explanation).not.toContain(name);
       }
       status(yield* p.line("push as " + name), "accepted");
       yield* f.job(3);
@@ -854,7 +868,7 @@ for (const form of ["an input", "a connection"] as const)
           p.line(form === "an input" ? `@${name} go` : `@${name}: told -> @step.go`);
         const ghost = yield* of("ghost");
         expect(ghost).toMatchObject(refused("unknown-actor"));
-        expect(said(yield* of("closed"))).toEqual(said(ghost));
+        expect(said(yield* of("closed"), "closed")).toEqual(said(ghost));
         if (form === "a connection") {
           expect(yield* nothing(f, of("own"))).toMatchObject(refused("unsupported"));
           return;

@@ -254,8 +254,57 @@ export const append = (
   return write(book.append(stream(session), updated(parent, index), { type: "updated", body }));
 };
 
+/** The parts of an update that decide what a turn's last message is. */
+const spoken = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literal("agent_message_chunk"),
+    content: Schema.Struct({ type: Schema.Literal("text"), text: Schema.NonEmptyString }),
+    /** All pieces of one message have the same id, if the harness gives ids. */
+    messageId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+);
+/** A file inside a message has words of its own, and they are not among the text. */
+const embedded = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literal("agent_message_chunk"),
+    content: Schema.Struct({ type: Schema.Literal("resource") }),
+  }),
+);
+const thought = Schema.is(Schema.Struct({ sessionUpdate: Schema.Literal("agent_thought_chunk") }));
+const called = Schema.is(Schema.Struct({ toolCallId: Schema.String }));
+/** Collect what the agent says after its last tool call. Two messages get a paragraph break
+ * between them, and the pieces of one join as they came. Ids tell messages apart. Where one is
+ * missing, a thought in between does. With neither, the pieces join: nobody can tell. */
+const listen = () => {
+  const calls = new Set<string>();
+  let text = "";
+  let id: string | undefined;
+  let paused = false;
+  let whole = true;
+  return (update: unknown) => {
+    if (thought(update)) paused = true;
+    else if (embedded(update)) whole = false;
+    else if (spoken(update)) {
+      const next = update.messageId ?? undefined;
+      const apart = id !== undefined && next !== undefined ? next !== id : paused;
+      text += (text && apart ? "\n\n" : "") + update.content.text;
+      id = next ?? id;
+      paused = false;
+      // A late word about an earlier call starts nothing, so it cuts nothing.
+    } else if (called(update) && !calls.has(update.toolCallId)) {
+      calls.add(update.toolCallId);
+      text = "";
+      id = undefined;
+      whole = true;
+    }
+    return { text, whole };
+  };
+};
 interface Turn {
   readonly claim: Claim;
+  /** What the agent said after its last tool call, from the updates the book holds. It is not
+   * whole when a file was part of it. */
+  last: { readonly text: string; readonly whole: boolean };
   end?: Ended;
   over?: Over["how"];
 }
@@ -273,7 +322,9 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
   const settings = new Map<string, typeof Configured.Type>();
   let initial: typeof Opened.Type | undefined;
   let session: Session | undefined;
-  let active: { turn: Turn; parent: EntryId; index: number } | undefined;
+  let active:
+    | { turn: Turn; parent: EntryId; index: number; listen: ReturnType<typeof listen> }
+    | undefined;
   let revision = Revision.make(0);
   for (const row of rows) {
     const body = yield* Schema.decodeUnknownEffect(Record)(row.body, {
@@ -324,7 +375,12 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
         row.id !== claimed(parent)
       )
         return yield* bad(row);
-      active = { parent, turn: { claim: body }, index: 0 };
+      active = {
+        parent,
+        turn: { claim: body, last: { text: "", whole: true } },
+        index: 0,
+        listen: listen(),
+      };
       turns.set(body.turn, active.turn);
       continue;
     }
@@ -335,6 +391,9 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
       const item = yield* Schema.decodeUnknownEffect(forFold)(body.item).pipe(Effect.mapError(bad));
       if (item.turn !== body.turn) return yield* bad(row);
       session = applyUpdate(session, item);
+      active.turn.last = active.listen(
+        item._tag === "permission_request" ? item.toolCall : "update" in item && item.update,
+      );
     } else if (Schema.is(Over)(body)) {
       if (row.id !== over(active.parent)) return yield* bad(row);
       active.turn.over = body.how;

@@ -12,6 +12,7 @@ import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import {
   packs,
+  type ProjectHosts,
   type ProjectPlace,
   type ProjectPrograms,
   ProjectRefused,
@@ -21,6 +22,7 @@ import { Program } from "@kalfa/program";
 import { Effect, Layer, Schema } from "effect";
 
 import { ciServices, whyBytes } from "./CI.ts";
+import { ticketHosts } from "./Tickets.ts";
 
 const group = SettingGroup.make(
   "kalfa",
@@ -52,16 +54,25 @@ const git: GitSettings = {
 };
 const refuse = (reason: string) => () => new ProjectRefused({ reason });
 
-export const programs: ProjectPrograms<ProjectPlace> = {
-  packs,
+/** One program of the Fabrika pack in this kalfa, by its path there. */
+const inPack = (path: string) => {
+  const file = packs
+    .find(({ name }) => name === "fabrika")
+    ?.files.find((one) => one.path === path + ".fab.ts");
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return file && "version" in file
+    ? Effect.succeed(file)
+    : Effect.fail(
+        new ProjectRefused({
+          reason: `The Fabrika pack in this kalfa has no ${name} program. Install a kalfa that has one.`,
+        }),
+      );
+};
+
+const ciHost: ProjectHosts<ProjectPlace> = {
+  admissions: [],
   install: Effect.fnUntraced(function* (place, host) {
-    const file = packs
-      .find(({ name }) => name === "fabrika")
-      ?.files.find(({ path }) => path === "ci.fab.ts");
-    if (!file || !("version" in file))
-      return yield* refuse(
-        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
-      )();
+    const file = yield* inPack("ci");
     const {
       lookEvery,
       whyBytes: why,
@@ -112,4 +123,9 @@ export const programs: ProjectPrograms<ProjectPlace> = {
     }).pipe(Effect.provideContext(builds));
     return yield* services(host);
   }, Effect.provide(NodeServices.layer)),
+};
+
+export const programs: ProjectPrograms<ProjectPlace> = {
+  packs,
+  hosts: [ciHost, ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version))],
 };

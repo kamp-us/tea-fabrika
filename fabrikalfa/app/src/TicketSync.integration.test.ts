@@ -2,7 +2,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as pending_updates from "@kalfa/fabrika/tickets/pending_updates";
-import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
+import { Ledger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -10,22 +10,12 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import {
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Result,
-  Schedule,
-  Schema,
-  Stream,
-} from "effect";
+import { Clock, Context, Duration, Effect, FileSystem, Layer, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { computer, database, mounted, place, project, read } from "./CI.test-support.ts";
+import { checkedBy, filer, until } from "./TicketSync.project.test-support.ts";
 import { tracker } from "./Tracker.ts";
 
 const look = Duration.millis(20);
@@ -58,14 +48,6 @@ const packed = assemble(
     { path: age + "/sync.fab", bytes: new TextEncoder().encode(script) },
   ]),
 );
-
-const until = <A, E, R>(what: string, found: Effect.Effect<A, E, R>, fits: (value: A) => boolean) =>
-  Effect.repeat(found, { until: fits, schedule: Schedule.spaced("20 millis") }).pipe(
-    Effect.timeoutOrElse({
-      duration: "20 seconds",
-      orElse: () => Effect.die(new Error("never came: " + what)),
-    }),
-  );
 
 const scene = Effect.gen(function* () {
   const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
@@ -101,23 +83,6 @@ const scene = Effect.gen(function* () {
     ),
   };
   let looks = 0;
-  /** The project's own Ledger, with Tracker's check on its rows. A project can't install that check yet (4206). */
-  const checked = (ledger: Ledger["Service"]) =>
-    Ledger.of({
-      ...ledger,
-      transaction: (step) =>
-        ledger.transaction((tx) => {
-          looks++;
-          return step({
-            ...tx,
-            append: (stream, id, entry) => {
-              const row = { stream, id, metadata: {}, ...entry };
-              Result.getOrThrow(host.admission.admit(row, tx));
-              return tx.append(stream, id, entry);
-            },
-          });
-        }),
-    });
   const updates = (ledger: Ledger["Service"]) =>
     Context.make(pending_updates.PendingUpdates, {
       contract: pending_updates.pending,
@@ -156,8 +121,8 @@ const scene = Effect.gen(function* () {
       ({ ledger }) =>
         Effect.sync(() => {
           holder = ledger;
-          opened = checked(ledger);
-          return updates(opened);
+          opened = checkedBy(host, ledger, () => void looks++);
+          return Context.add(updates(opened), Tree, tree);
         }),
     ).pipe(Effect.provideService(Tree, tree));
     yield* Effect.addFinalizer(() => Effect.sync(() => void (holder = undefined)));
@@ -202,43 +167,6 @@ const scene = Effect.gen(function* () {
         local: local(),
         choice: { _tag: "fresh" },
       });
-    const file1 = Effect.fnUntraced(function* (local: string) {
-      const request = { issuer: provider, local: EntryId.make(local) };
-      const scope = {
-        project,
-        computer: place,
-        room: "public",
-        recipient: provider,
-        writer: versions.old,
-        sentAt: 1,
-        request,
-      };
-      const args = { title: "Help link", body: "", criteria: ["code"] };
-      const live = Context.make(Ledger, ledger).pipe(
-        Context.add(
-          SendDoor,
-          SendDoor.of(() =>
-            Result.succeed({
-              project,
-              computer: place,
-              senders,
-              gate: { check: () => Result.void },
-            }),
-          ),
-        ),
-      );
-      const { filing } = yield* host
-        .bind({ ...scope, senders, _tag: "file_ticket", args })
-        .pipe(Effect.provideContext(live));
-      return yield* filing.call({
-        args,
-        id: Program.DeliveryId.make(child(EntryName.make(request.issuer), request.local)),
-        metadata: {
-          identity: { _tag: "stamped", senders },
-          tickets: { ...scope, operation: "file_ticket" },
-        },
-      });
-    });
     const offers = Effect.map(read(ledger, "tracker-sync/" + project), (rows) =>
       rows.map(({ body }) => Schema.decodeUnknownSync(Offer)(body)),
     );
@@ -261,7 +189,7 @@ const scene = Effect.gen(function* () {
       const all = yield* Effect.forEach(streams.flat(), (stream) => read(ledger, stream));
       return all.flat().length;
     });
-    return { start, hold, end, file: file1, offers, looked, facts, size };
+    return { start, hold, end, file: filer(host, ledger, senders), offers, looked, facts, size };
   });
   return { open };
 });

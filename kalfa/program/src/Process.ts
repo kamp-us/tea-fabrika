@@ -4,7 +4,8 @@
  * **Details**
  *
  * `Process.layerMemory` runs every child in one place, in memory: it keeps the registry of process names, each with its pid, place, program
- * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. Inside a step,
+ * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. On the Ledger, a
+ * host that installs programs can say what each one gets: a child then takes nothing from the call that started it. Inside a step,
  * `Process.startChild`, `Process.terminateChild`, `Process.whereis` and `Process.send` are tools the core declares, so a step run again gets
  * the answers its first run got and starts or sends nothing new. Outside a program the plain service takes an id from the caller, and a
  * repeat gets the first answer. Changing a send under the same id fails with SendConflict. A live process receives mail or, if restart is
@@ -16,6 +17,7 @@
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 
+import { hostWork } from "./internal/hostWork.ts";
 import { runnableOf } from "./internal/parts.ts";
 import {
   type CallOptions,
@@ -124,7 +126,7 @@ const traced =
       inTool
         ? Effect.andThen(Effect.annotateCurrentSpan(attributes), effect)
         : Effect.withSpan(effect, call, { attributes }),
-    );
+    ).pipe(hostWork);
 
 /** The attributes of a call on `name` by `caller`. */
 const attributesOf = (name: Name, caller: Caller | undefined) => ({

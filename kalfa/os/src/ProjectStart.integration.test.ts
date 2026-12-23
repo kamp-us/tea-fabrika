@@ -10,11 +10,12 @@ import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { SendDoor, Tree } from "./index.ts";
-import { delivery, fileOf, seed } from "./node.test-support.ts";
+import { copy, delivery, disk, fileOf, seed } from "./node.test-support.ts";
 import { bin, openWith } from "./node.ts";
 import { progress } from "./Progress.test-support.ts";
 import { depth, kinds, lab, placesOf } from "./ProjectStart.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { ScriptHost } from "./Send.ts";
 import { draws } from "./Tree.test-support.ts";
 
 const opens = Arbitrary.schema(Schema.Literals([1, 2, 3]));
@@ -204,6 +205,8 @@ it.live.prop(
       for (const person of [f.them, f.me]) yield* f.grant("packs", "user", person);
       const file = yield* fileOf;
       let ledger: Ledger["Service"];
+      // What a script sends with, as its host has it.
+      let scripts: ScriptHost["Service"];
       const open = (sender: typeof f.guest) =>
         openWith(
           {
@@ -215,7 +218,10 @@ it.live.prop(
           },
           (host) => {
             ledger = host.ledger;
-            return Effect.succeed(Context.empty());
+            return Effect.map(ScriptHost, (own) => {
+              scripts = own;
+              return Context.empty();
+            });
           },
         );
       yield* Effect.scoped(open(f.host));
@@ -259,7 +265,7 @@ it.live.prop(
       yield* Effect.gen(function* () {
         const { metadata } = yield* asked(f.host, 2);
         const forward = (key: string, n: number, from: typeof metadata) =>
-          f.seen.scripts!.dispatch(flow, {
+          scripts.dispatch(flow, {
             to: { ...to, computer: f.computer },
             local: delivery(key),
             message: { _tag: "work", data: { n } },
@@ -497,6 +503,74 @@ it.live.prop(
           ]);
         }
       }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// Plants: refuse the open for a start that is not allowed, or run it on the installed version.
+it.live.prop(
+  "L29 property: on the project host, a start that was cut says why it waits in a build with another version, the other line runs, and the earlier build goes on with it",
+  { ...draws, cut: Arbitrary.schema(Schema.Literals(["requested", "starting", "started"])) },
+  ({ cut, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { names: ["board", "ci"] });
+      const later = yield* f.another(["board", "ci"], ["ci"]);
+      const { sendDoor } = yield* f.bind([f.guest]);
+      const lines = ["summon ci as ci", "summon board as board"];
+      const host = (file: string, installation: typeof f.installation) =>
+        openWith(
+          {
+            file,
+            computer: { _tag: "project", project: f.project, place: f.computer },
+            senders: [f.guest],
+            programs: [],
+            startup: { installation, grants: () => true },
+          },
+          () => Effect.succeed(Context.empty()),
+        );
+      /** What each line is after one open of this file by this build. */
+      const opened = (file: string, installation: typeof f.installation, n: number) =>
+        host(file, installation).pipe(
+          Effect.flatMap((p) => p.startup!.deploySource(f.file("open" + n, lines).source)),
+          Effect.scoped,
+          Effect.provideService(SendDoor, sendDoor),
+        );
+      const whole = yield* fileOf;
+      yield* Effect.scoped(host(whole, f.installation));
+      yield* seed(whole, f.members);
+      yield* opened(whole, f.installation, 0);
+      const file = yield* fileOf;
+      const claims = yield* Effect.gen(function* () {
+        const source = yield* disk(whole);
+        const rows = yield* f.history(source);
+        const row = rows.find(
+          (row) =>
+            row.type === cut &&
+            (cut === "requested"
+              ? row.stream === "os/startup"
+              : row.stream === ProcessLedger.streamOf(Process.Name.make("ci"))),
+        )!;
+        yield* copy(source, yield* disk(file), row.position);
+        return rows.filter((r) => r.type === "starting" && r.position <= row.position).length;
+      }).pipe(Effect.scoped);
+      for (const n of [1, 2]) {
+        const [ci, board] = yield* opened(file, later.installation, n);
+        expect(ci).toMatchObject({
+          status: "waiting",
+          reason: expect.stringContaining("this kalfa has another version of it"),
+        });
+        expect(board!.status).toBe(n === 1 ? "started" : "running");
+      }
+      const [ci, board] = yield* opened(file, f.installation, 3);
+      expect(ci!.status).toMatch(/^(?:started|running)$/u);
+      expect(board!.status).toBe("running");
+      const rows = yield* Effect.scoped(
+        Effect.flatMap(disk(file), (ledger) =>
+          read(ledger, ProcessLedger.streamOf(Process.Name.make("ci"))),
+        ),
+      );
+      expect(rows.filter((row) => row.type === "starting")).toHaveLength(1);
+      expect(claims).toBe(cut === "requested" ? 0 : 1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );

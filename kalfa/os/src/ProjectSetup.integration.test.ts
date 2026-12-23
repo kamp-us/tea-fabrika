@@ -1,6 +1,7 @@
 // Ticket 4204: giving the project computer its start file and its settings. L8 and the setup's half of L6, over real
 // files and a real `git`, with a Ledger in memory. The expected answers come from the plan's rules, not from the code.
-import { execFileSync } from "node:child_process";
+// Ticket 4437: the missing target branches and the push that fills them, L1, L2, L4, L5 and the words of L6.
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { delimiter, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import * as Git from "@kalfa/git/process";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -27,7 +29,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { approve, commitOf } from "./AccessFile.test-support.ts";
 import { progress } from "./Progress.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
-import { configure, configured } from "./ProjectSetup.ts";
+import { configure, configured, missingBranches } from "./ProjectSetup.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 40 }) } };
 const part = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,8}$/u));
@@ -455,6 +457,182 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+/** The line a person reads on a Git that is too old, by the plan of ticket 4496. */
+const tooOld = (found: string) =>
+  `This computer has Git ${found}. The project needs Git 2.39 or newer. Install a newer Git, then run this again. To see which one is used, run: git version`;
+/** The line for a Git that cannot be run, by amendment 1 to that plan. */
+const noGitRuns =
+  "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version";
+const Version = Schema.Struct({
+  major: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+  minor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 })),
+  patch: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })),
+  form: Schema.Literals(["", " (Apple Git-145)", ".windows.1"]),
+});
+type Version = typeof Version.Type;
+const numbers = ({ major, minor, patch }: Version) => [major, minor, patch].join(".");
+const isOld = ({ major, minor }: Version) => major < 2 || (major === 2 && minor < 39);
+/** The drawn version, and the ones on both sides of 2.39. */
+const around = (drawn: Version): readonly Version[] => [
+  drawn,
+  { ...drawn, major: 2, minor: 38 },
+  { ...drawn, major: 2, minor: 39 },
+  { ...drawn, major: 2, minor: 100 },
+  { ...drawn, major: 10, minor: 0 },
+];
+/** A `git` of its own `PATH` that says it is another version, writes down each call, and is the real one for all else. */
+const fakeGit = Effect.fnUntraced(function* (home: string) {
+  const bin = join(home, "fake");
+  const said = join(bin, "said");
+  const calls = join(bin, "calls");
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  yield* Effect.promise(async () => {
+    await fs.mkdir(bin);
+    await fs.writeFile(
+      join(bin, "git"),
+      `#!/bin/sh\necho "$*" >> "${calls}"\nfor word in "$@"; do last=$word; done\nif [ "$last" = version ]; then cat "${said}"; exit 0; fi\nexec "${real}" "$@"\n`,
+      { mode: 0o700 },
+    );
+  });
+  const under = (path: string) =>
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: path } })));
+  return {
+    /** Runs `effect` with this git, and gives what it answered and each call it made. */
+    as: Effect.fnUntraced(function* <A, E, R>(version: Version, effect: Effect.Effect<A, E, R>) {
+      yield* Effect.promise(async () => {
+        await fs.writeFile(said, `git version ${numbers(version)}${version.form}\n`);
+        await fs.writeFile(calls, "");
+      });
+      const result = yield* Effect.result(effect).pipe(
+        under(bin + delimiter + process.env["PATH"]),
+      );
+      const text = yield* Effect.promise(() => fs.readFile(calls, "utf8"));
+      return { result, calls: text.split("\n").slice(0, -1) };
+    }),
+    /** With no git at all. */
+    none: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.result(effect).pipe(under(join(home, "nowhere"))),
+  };
+});
+const onlyTheVersion = [expect.stringMatching(/ version$/u)];
+
+// Plants: ask after the rooms are told; ask after `git init`; say the line for a new Git too.
+it.effect.prop(
+  "L29 property: on a Git older than 2.39 configure says which one it found and needs, asks nothing else, tells no room and changes nothing, whatever was set up before, and on a newer one it works as ever",
+  { files: Arbitrary.schema(Files), drawn: Arbitrary.schema(Version) },
+  Effect.fnUntraced(function* ({ files, drawn }) {
+    const first = { ...files, more: "rows" } as const;
+    const next = { ...first, text: first.text + "!" };
+    for (const before of ["nothing", "a setup", "a cut setup"] as const)
+      for (const good of [true, false])
+        yield* Effect.gen(function* () {
+          const f = yield* lab;
+          const git = yield* fakeGit(f.home);
+          yield* f.put(first);
+          if (before === "a setup") yield* f.set;
+          if (before === "a cut setup") {
+            const cut = stopping(4, false, f.ledger);
+            yield* Effect.exit(
+              Effect.flatMap(f.approval, (approved) =>
+                configure(f.home, f.folder, cut.ledger, approved),
+              ).pipe(Effect.provide(cut.layer)),
+            );
+            expect(cut.count.writes, "the setup was cut").toBeGreaterThan(4);
+          }
+          yield* f.put(next);
+          const approved = yield* f.approval;
+          if (!good) yield* Effect.promise(() => fs.rm(join(f.home, "start.fab")));
+          const told: string[] = [];
+          const setUp = configure(f.home, f.folder, f.ledger, approved, (room) =>
+            Effect.sync(() => void told.push(room)),
+          );
+          const old = yield* f.held;
+          const versions = around(drawn);
+          for (const version of versions.filter(isOld)) {
+            const place = `${before}, ${good ? "good" : "bad"} files, ${numbers(version)}`;
+            const { result, calls } = yield* git.as(version, setUp);
+            expect(reasonOf(result), place).toBe(tooOld(numbers(version)));
+            expect(calls, place).toEqual(onlyTheVersion);
+            expect(told, place).toEqual([]);
+            expect(yield* f.held, place).toEqual(old);
+          }
+          expect(reasonOf(yield* git.none(setUp)), "with no git").toBe(noGitRuns);
+          expect(told, "with no git").toEqual([]);
+          expect(yield* f.held, "with no git").toEqual(old);
+          for (const version of versions.filter((one) => !isOld(one))) {
+            const place = `${before}, ${good ? "good" : "bad"} files, ${numbers(version)}`;
+            told.length = 0;
+            const { result } = yield* git.as(version, setUp);
+            if (good) {
+              expect(Result.isSuccess(result) && result.success, place).toBe(
+                first.owner + "/" + first.name,
+              );
+              expect(told, place).toEqual([lines.openRoom("/public/a")]);
+              expect(yield* f.get, place).toEqual(shown(next, f.folder));
+            } else {
+              expect(reasonOf(result), place).toBe(lines.noFile("start.fab"));
+              expect(yield* f.held, place).toEqual(old);
+            }
+          }
+        }).pipe(Effect.scoped);
+  }, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plants: do not ask in `configured`; ask before it knows of a setup; refuse there when Git cannot be run.
+it.effect.prop(
+  "L30 property: a finished setup does not open on a Git older than 2.39 and says so, opens on a good one again, and with no setup Git is not asked",
+  { files: Arbitrary.schema(Files), drawn: Arbitrary.schema(Version) },
+  Effect.fnUntraced(
+    function* ({ files, drawn }) {
+      const f = yield* lab;
+      const git = yield* fakeGit(f.home);
+      for (const version of around(drawn)) {
+        const { result, calls } = yield* git.as(version, f.get);
+        expect(Result.isSuccess(result) && result.success, "no setup").toBeUndefined();
+        expect(calls, "no setup").toEqual([]);
+      }
+      yield* f.put(files);
+      yield* f.set;
+      const held = yield* f.held;
+      // An old Git, then a good one, over and over: nothing stays from the refusal.
+      for (const version of around(drawn)) {
+        const { result, calls } = yield* git.as(version, f.get);
+        if (isOld(version)) {
+          expect(reasonOf(result)).toBe(tooOld(numbers(version)));
+          expect(calls).toEqual(onlyTheVersion);
+        } else expect(Result.isSuccess(result) && result.success).toEqual(shown(files, f.folder));
+        expect(yield* f.held).toEqual(held);
+      }
+      // A Git that cannot be run is the next step's to say, as it was.
+      const none = yield* git.none(f.get);
+      expect(Result.isSuccess(none) && none.success).toEqual(shown(files, f.folder));
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+// Fixed: one number, in three lines a person reads. The line for a Git that cannot be run names the version that a refusal needs.
+it.effect("the version in the words is the one that Git's own check needs", () =>
+  Effect.gen(function* () {
+    const f = yield* lab;
+    const git = yield* fakeGit(f.home);
+    const { result } = yield* git.as(
+      { major: 2, minor: 38, patch: 1, form: "" },
+      Git.check({ limits: { bytes: 1_000, time: "10 seconds", kill: "5 seconds" } }),
+    );
+    const error = Result.isFailure(result) ? result.failure : undefined;
+    expect(error).toMatchObject({ _tag: "GitTooOld", found: "2.38.1" });
+    const { needs } = Schema.decodeUnknownSync(Schema.Struct({ needs: Schema.String }))(error);
+    expect(lines.noGit).toContain(`Install Git ${needs} or newer`);
+    expect(lines.noRead).toContain(`Git ${needs} or newer`);
+    expect(lines.gitNotRun).toContain(`needs Git ${needs} or newer`);
+    expect(tooOld("2.38.1")).toBe(lines.oldGit("2.38.1", needs));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 // Fixed: the exact words are the point, and there is one of each. The other laws take them from the file.
 it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
@@ -479,6 +657,13 @@ it("the words a person types and reads about a setup", () => {
     notNamed: lines.notNamed("/bin"),
     noPlace: lines.noPlace("/packs/a/b"),
     otherCopy: lines.otherCopy("1f"),
+    oldGit: lines.oldGit("2.38.1", "2.39"),
+    noBranch: lines.noBranch(
+      "main",
+      "acme/shop",
+      "6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195",
+      "/srv/ada/.kalfa-mini/.kalfa/repository.git",
+    ),
   }).toEqual({
     usage: "Use: " + run,
     noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
@@ -509,7 +694,11 @@ it("the words a person types and reads about a setup", () => {
     noKey:
       "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
     noGit:
-      "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
+      "The project's Git folder could not be made. Install Git 2.39 or newer and run this again.",
+    oldGit:
+      "This computer has Git 2.38.1. The project needs Git 2.39 or newer. Install a newer Git, then run this again. To see which one is used, run: git version",
+    gitNotRun:
+      "Git could not be run on this computer. The project needs Git 2.39 or newer. Install it, then run this again. To see if it runs, use: git version",
     notSaved: "The project's setup could not be saved. Run it again: " + run,
     unfinished: "The project's setup is not finished. Run: " + run,
     otherCopy:
@@ -519,7 +708,15 @@ it("the words a person types and reads about a setup", () => {
       "This kalfa holds no programs for the start file. Use the one that was built with them.",
     notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",
     notStarted: "The start file could not be started. Run kalfa project serve again.",
+    noRead:
+      "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.",
+    noBranch:
+      "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /srv/ada/.kalfa-mini/.kalfa/repository.git '6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195^0:refs/heads/main'",
   });
+  // A word with a space or a special character is quoted for the shell: `^` is one in zsh with extended globbing.
+  expect(lines.noBranch("it's", "acme/shop", "1f", "/srv/ada lovelace/repository.git")).toBe(
+    "The project has no branch it's yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify '--force-with-lease=it'\\''s:' '/srv/ada lovelace/repository.git' '1f^0:refs/heads/it'\\''s'",
+  );
 });
 
 it.effect.prop(
@@ -566,4 +763,263 @@ it.effect.prop(
     Effect.provide(NodeServices.layer),
   ),
   depth,
+);
+
+/** A real Git with no setting of the person's own. */
+const quiet = (home: string) => ({
+  PATH: process.env["PATH"],
+  HOME: home,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "a",
+  GIT_AUTHOR_EMAIL: "a@localhost",
+  GIT_COMMITTER_NAME: "a",
+  GIT_COMMITTER_EMAIL: "a@localhost",
+});
+const git = (at: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd: at, env: quiet(at), encoding: "utf8" }).trimEnd();
+const bare = (at: string) => {
+  execFileSync("git", ["init", "--quiet", "--bare", "--template=", at], { env: quiet(tmpdir()) });
+  return at;
+};
+const refsOf = (at: string) =>
+  git(at, "for-each-ref", "--format=%(objectname) %(refname)")
+    .split("\n")
+    .filter(Boolean)
+    .toSorted();
+
+/** Branch names a rule may have: a slash, quotes, a shell's own characters. None is a folder of another. */
+const names = ["main", "release/2.0", "it's", 'say"so', "a;$(b)", "ünite"] as const;
+const named = (name: string) => `[codehost.rules.${JSON.stringify(name)}]`;
+const rulesFor = (branches: readonly string[]) =>
+  branches.map((name) => `${named(name)}\nqualified = [1]\nneeds = []\n`).join("");
+/** Puts this text where a project's approved copy is, and looks for its missing branches. */
+const look = (f: Effect.Success<typeof lab>, settings: string, repository: string, path?: string) =>
+  Effect.promise(async () => {
+    await fs.mkdir(join(f.folder, ".kalfa"), { recursive: true });
+    await fs.writeFile(join(f.folder, ".kalfa", "kalfa.toml"), settings);
+  }).pipe(
+    Effect.andThen(missingBranches({ settings: f.folder, git: repository })),
+    // The person's own settings file is a scratch one, not this computer's.
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: { PATH: path ?? process.env["PATH"] ?? "", HOME: f.home },
+        }),
+      ),
+    ),
+  );
+
+/** What the repository holds beside a name: nothing, the branch, or one of its near misses. */
+const holding = {
+  nothing: undefined,
+  branch: (name: string) => `refs/heads/${name}`,
+  under: (name: string) => `refs/heads/${name}/x`,
+  tag: (name: string) => `refs/tags/${name}`,
+  deeper: (name: string) => `refs/heads/old/${name}`,
+};
+const Held = Schema.Struct({
+  ruled: Schema.Boolean,
+  holds: Schema.Literals(["nothing", "branch", "under", "tag", "deeper"]),
+});
+const Branches = Schema.Struct({
+  main: Held,
+  "release/2.0": Held,
+  "it's": Held,
+  'say"so': Held,
+  "a;$(b)": Held,
+  ünite: Held,
+});
+
+it.effect.prop(
+  "L1 property: the missing branches are those with a rule that the repository does not hold, whatever else it holds",
+  { branches: Arbitrary.schema(Branches) },
+  Effect.fnUntraced(
+    function* ({ branches }) {
+      const f = yield* lab;
+      const repository = bare(join(f.home, "repository.git"));
+      const tree = git(repository, "mktree");
+      const commit = git(repository, "commit-tree", tree, "-m", "one");
+      for (const name of names) {
+        const ref = holding[branches[name].holds]?.(name);
+        if (ref) git(repository, "update-ref", ref, commit);
+      }
+      const ruled = names.filter((name) => branches[name].ruled);
+      const missing = yield* look(f, rulesFor(ruled), repository);
+      expect([...missing].toSorted()).toEqual(
+        ruled.filter((name) => branches[name].holds !== "branch").toSorted(),
+      );
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+/** A person's clone with four commits, checked out past the approved one. */
+const cloneOf = async (at: string) => {
+  git(tmpdir(), "init", "--quiet", "--initial-branch=work", at);
+  const commit = async (text: string) => {
+    await fs.writeFile(join(at, "a.txt"), text);
+    git(at, "add", "a.txt");
+    git(at, "commit", "--quiet", "-m", text);
+    return git(at, "rev-parse", "HEAD");
+  };
+  const older = await commit("older");
+  const approved = await commit("approved");
+  const newer = await commit("newer");
+  git(at, "checkout", "--quiet", "--orphan", "other");
+  const unrelated = await commit("unrelated");
+  git(at, "checkout", "--quiet", "work");
+  return { at, older, approved, newer, unrelated };
+};
+/** Pastes the command of the printed line into a shell in the clone. */
+const paste = (clone: string, branch: string, approved: string, repository: string) => {
+  const [, command] = lines.noBranch(branch, "acme/shop", approved, repository).split(", run: ");
+  return spawnSync("sh", ["-c", command!], { cwd: clone, env: quiet(clone), encoding: "utf8" });
+};
+const Work = Schema.Struct({
+  branch: Schema.Literals(names),
+  staged: Schema.Boolean,
+  changed: Schema.Boolean,
+  added: Schema.Boolean,
+  elsewhere: Schema.Boolean,
+  hook: Schema.Boolean,
+  /** A tag and a branch of the clone whose name is the approved commit's own id, and what they point at. */
+  tagged: Schema.Boolean,
+  branched: Schema.Boolean,
+  lookalike: Schema.Literals(["older", "newer", "unrelated"]),
+});
+
+it.effect.prop(
+  "L2 property: the printed push, pasted, makes a missing branch at the approved commit and never changes one that is there",
+  { work: Arbitrary.schema(Work) },
+  Effect.fnUntraced(
+    function* ({ work }) {
+      const { branch, staged, changed, added, elsewhere, hook } = work;
+      const f = yield* lab;
+      yield* Effect.promise(async () => {
+        const clone = await cloneOf(join(f.home, "clone"));
+        if (elsewhere) git(clone.at, "checkout", "--quiet", "other");
+        if (staged) {
+          await fs.writeFile(join(clone.at, "staged.txt"), "staged");
+          git(clone.at, "add", "staged.txt");
+        }
+        if (changed) await fs.writeFile(join(clone.at, "a.txt"), "changed");
+        if (added) await fs.writeFile(join(clone.at, "new.txt"), "new");
+        if (hook) {
+          await fs.mkdir(join(clone.at, ".git", "hooks"), { recursive: true });
+          await fs.writeFile(join(clone.at, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", {
+            mode: 0o700,
+          });
+        }
+        const named = [...(work.tagged ? ["tags"] : []), ...(work.branched ? ["heads"] : [])];
+        for (const kind of named)
+          git(clone.at, "update-ref", `refs/${kind}/${clone.approved}`, clone[work.lookalike]);
+        for (const start of ["none", "approved", "older", "newer", "unrelated"] as const) {
+          const repository = bare(join(f.home, `${start} owner's home`, "repository.git"));
+          if (start !== "none")
+            git(
+              clone.at,
+              "push",
+              "--quiet",
+              "--no-verify",
+              repository,
+              `${clone[start]}^0:refs/heads/${branch}`,
+            );
+          const before = refsOf(repository);
+          const pushed = paste(clone.at, branch, clone.approved, repository);
+          const at = `${start}: ${pushed.stderr}`;
+          if (start === "none") {
+            expect(pushed.status, at).toBe(0);
+            expect(refsOf(repository), at).toEqual([`${clone.approved} refs/heads/${branch}`]);
+          } else {
+            if (start === "approved") {
+              expect(pushed.status, at).toBe(0);
+              expect(pushed.stderr, at).toContain("Everything up-to-date");
+            } else {
+              expect(pushed.status, at).not.toBe(0);
+              expect(pushed.stderr, at).toContain("stale info");
+            }
+            expect(refsOf(repository), at).toEqual(before);
+          }
+        }
+      });
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+// Ends git with TERM, so it runs in CI and never on a laptop (ticket 4435). Fixed: the two points where a push can be cut.
+const cuts = {
+  "pre-receive": "",
+  "reference-transaction": '[ "$1" = prepared ] || exit 0\n',
+};
+it.effect.skipIf(process.platform === "darwin" && !process.env["CI"])(
+  "L4 a push cut by TERM before the objects are kept or before the branch is made is finished by the next one",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab;
+      const clone = yield* Effect.promise(() => cloneOf(join(f.home, "clone")));
+      for (const [name, only] of Object.entries(cuts)) {
+        const repository = bare(join(f.home, name, "repository.git"));
+        const hook = join(repository, "hooks", name);
+        yield* Effect.promise(async () => {
+          await fs.mkdir(join(repository, "hooks"), { recursive: true });
+          // The hook's parent is the git that receives the push, and nothing else gets the signal.
+          await fs.writeFile(hook, `#!/bin/sh\n${only}: > "$0.ran"\nkill -TERM "$PPID"\n`, {
+            mode: 0o700,
+          });
+        });
+        const cut = paste(clone.at, "main", clone.approved, repository);
+        yield* Effect.promise(() => fs.access(hook + ".ran"));
+        expect(cut.status, cut.stderr).not.toBe(0);
+        expect(yield* look(f, rulesFor(["main"]), repository)).toEqual(["main"]);
+        yield* Effect.promise(() => fs.rm(hook));
+        const next = paste(clone.at, "main", clone.approved, repository);
+        expect(next.status, next.stderr).toBe(0);
+        expect(refsOf(repository)).toEqual([`${clone.approved} refs/heads/main`]);
+        expect(yield* look(f, rulesFor(["main"]), repository)).toEqual([]);
+        git(repository, "fsck", "--full", "--strict");
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { timeout: 60_000 },
+);
+
+// Fixed: one of each answer that is not a set of names.
+it.effect(
+  "L5 no rules means no look at Git, a rule with a mistake names its row, and a Git that cannot be read is refused",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab;
+      const nowhere = join(f.home, "nowhere");
+      expect(yield* look(f, "[ci.jobs]\nlint = { counts = true }\n", nowhere)).toEqual([]);
+      const reason = (settings: string, repository: string, path?: string) =>
+        Effect.map(Effect.flip(look(f, settings, repository, path)), (error) => error.reason);
+      const bad = rulesFor(["main"]) + named("next") + "\nqualified = []\nneeds = []\n";
+      const row = bad.split("\n").lastIndexOf("qualified = []") + 1;
+      expect(yield* reason(bad, nowhere)).toMatch(
+        new RegExp(`^kalfa\\.toml, line ${row}: .* Fix the file and run: kalfa `, "u"),
+      );
+      const rules = rulesFor(["main"]);
+      expect(yield* reason(rules, nowhere)).toBe(lines.noRead);
+      yield* Effect.promise(() => fs.mkdir(nowhere));
+      expect(yield* reason(rules, nowhere)).toBe(lines.noRead);
+      // A Git that is older than the one the project needs.
+      const old = join(f.home, "old");
+      yield* Effect.promise(async () => {
+        await fs.mkdir(old);
+        await fs.writeFile(join(old, "git"), "#!/bin/sh\necho 'git version 2.30.0'\n", {
+          mode: 0o700,
+        });
+      });
+      const repository = bare(join(f.home, "repository.git"));
+      expect(yield* reason(rules, repository, old + delimiter + process.env["PATH"])).toBe(
+        lines.noRead,
+      );
+      expect(yield* look(f, rules, repository)).toEqual(["main"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { timeout: 60_000 },
 );

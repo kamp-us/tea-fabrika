@@ -1,9 +1,10 @@
-import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
+import { Cause, Context, Effect, type Exit, identity, Option, Schema, Tracer } from "effect";
 
 import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
 import { type Declaration, isFinal } from "./declaration.ts";
 import { refusable, Refusable } from "./guard.ts";
+import { behind, hostWork } from "./hostWork.ts";
 import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey, UseKey } from "./self.ts";
@@ -110,6 +111,7 @@ export class StepBuffer {
 
         return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(
           Effect.orDie,
+          hostWork,
         );
       }),
     );
@@ -296,6 +298,15 @@ export const withoutStep = (context: Context.Context<never>): Context.Context<un
     )(context),
   );
 
+/**
+ * Runs this with these services and no others: the code of one program, called by another or by a host. What it leaves to clean up runs right
+ * after it, with the same services.
+ */
+export const runsWith =
+  (services: Context.Context<never>) =>
+  <A, E>(use: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.updateContext(Effect.scoped(use), (): Context.Context<never> => services);
+
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
 
@@ -370,8 +381,18 @@ export const runStep = (
   );
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
-  return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
-    Effect.flatMap((message) => refusable(Effect.suspend(() => body(message, given)))),
+  return Effect.andThen(spanOf, hostWork(Effect.orDie(read(input.message)))).pipe(
+    // Inside `refusable`, so the program's context holds the work that a refusal ends.
+    Effect.flatMap((message) =>
+      refusable(
+        Effect.contextWith((context: Context.Context<unknown>) =>
+          Effect.provideContext(
+            Effect.suspend(() => body(message, given)),
+            behind(context),
+          ),
+        ),
+      ),
+    ),
     Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes): Ended => {
@@ -417,6 +438,7 @@ export const emit = <D extends Declaration, K extends keyof D["events"] & string
   data: NoInfer<D["events"][K]["Type"]>,
 ): Effect.Effect<void, never, Step> => publish(declaration, name, data);
 
+/** Tells on what a step of this flow told. Its schema is that step's own code, so it runs with nothing of the flow. */
 export const republish = (
   declaration: Declaration,
   name: string,
@@ -443,12 +465,13 @@ const publish = (
         return yield* Effect.die(new Error("invalid publication"));
       const field = declaration.events[name]!;
       const codec = Schema.toCodecJson(field);
+      const apart = metadata === undefined ? identity : runsWith(Context.empty());
       const strict = { onExcessProperty: "error" } as const;
       const value = structuredClone(
-        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie),
+        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie, apart),
       );
       yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(Effect.orDie);
-      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie);
+      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie, apart);
       if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
       const final = isFinal(field);
       const event: Event = { _tag: final ? "ending" : "event", name, data: value };

@@ -4,6 +4,7 @@
 import { dirname } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
+import { processRunner } from "@kalfa/ci/test/local";
 import { Effect, Layer, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner as Process } from "effect/process";
 
@@ -45,7 +46,10 @@ if (import.meta.main) {
     process.setuid!(Number(account));
   }
   await Effect.runPromise(
-    (mode === "builds" ? buildHost(place) : queueProcess(place)).pipe(
+    (mode === "builds"
+      ? buildHost(place).pipe(Effect.provide(processRunner(place.git)))
+      : queueProcess(place)
+    ).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
           process.stderr.write(error.message + "\n");

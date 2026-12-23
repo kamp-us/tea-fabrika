@@ -1,17 +1,16 @@
 // The ticket programs on a real project file: the pack installed as the app installs it, the project host opened and closed as a computer
-// that stops and starts, and Tracker behind the host's own `bind`. Tracker keeps its tickets in a Ledger of its own, which outlives the host.
-import { file, FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
-import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
+// that stops and starts, and the ticket host as the app installs it. The tickets are in the project's own record.
+import { FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
+import { ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
 import { Reserve, reserve } from "@kalfa/fabrika/work/reserve";
-import { child, EntryId, EntryName, Ledger, Revision } from "@kalfa/ledger";
-import * as Memory from "@kalfa/ledger/memory";
+import { Ledger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
-import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Duration, Effect, Layer, Option, Result, Schema, Stream } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Duration, Effect, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -23,11 +22,9 @@ import {
   Target,
 } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
-import { TicketAdmission, tracker } from "./Tracker.ts";
+import { ticketHosts } from "./Tickets.ts";
 
 const tickets = "/packs/fabrika/tickets";
-/** What the runner is expected to send, written out here so that a changed shape fails at the host's own check of the saved request. */
-const start = { _tag: "@wake", data: {} } as const;
 
 export const scene = Effect.fnUntraced(function* (
   path: string,
@@ -37,14 +34,6 @@ export const scene = Effect.fnUntraced(function* (
 ) {
   const { caller } = yield* mounted(path, pack, true);
   const senders = [caller] as const;
-  const host = tracker();
-  const store = yield* Ledger.pipe(
-    Effect.provide(
-      Memory.layer(undefined, [TicketAdmission]).pipe(
-        Layer.provide(Layer.succeed(TicketAdmission, host.admission)),
-      ),
-    ),
-  );
   /**
    * The tree a script reads its sources from, over one Ledger. A prepared script keeps the tree it was prepared with, and the host alone
    * holds the file while it is open. So this is one tree, which reads through a connection of its own first and through the host's later.
@@ -77,73 +66,24 @@ export const scene = Effect.fnUntraced(function* (
   const installed = (name: string) =>
     [...versions].find(([program]) => Program.binding(program).name === name)!;
 
-  /** The original request of the step that asks, checked by the host, as Tracker binds it. */
-  const origin = Effect.fnUntraced(function* (
-    opened: Node.ProjectHost,
-    operation: "file_ticket" | "read_ticket",
-    id: Program.DeliveryId,
-  ) {
-    const registration = tickets + "/" + operation;
-    const writer = ProgramVersion.make(installed(registration)[1]);
-    const delivery = yield* ProcessLedger.currentDelivery;
-    if (!delivery) return yield* Effect.die("no delivery");
-    const { recipient, senders } = yield* opened.bind(registration, writer, id, start);
-    const row = yield* opened.ledger.transaction((tx) =>
-      Option.getOrThrow(tx.get(InboxLedger.streamOf(delivery.name), EntryId.make(id))),
-    );
-    const { send, to } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
-    const request = { issuer: send.issuer, local: EntryId.make(send.local) };
-    const scope = {
-      project,
-      computer: place,
-      room: to.room,
-      recipient,
-      writer,
-      sentAt: row.arrivedAt,
-      request,
-    };
-    const door = SendDoor.of(() =>
-      Result.succeed({ project, computer: place, senders, gate: { check: () => Result.void } }),
-    );
-    return {
-      bound: { ...scope, senders },
-      delivery: {
-        id: Program.DeliveryId.make(child(EntryName.make(request.issuer), request.local)),
-        metadata: { identity: { _tag: "stamped", senders }, tickets: { ...scope, operation } },
-      },
-      live: Layer.merge(Layer.succeed(Ledger, store), Layer.succeed(SendDoor, door)),
-    };
-  });
-  const services = (opened: Node.ProjectHost) =>
-    Context.make(
-      FileTicket,
-      FileTicket.of({
-        contract: file,
-        call: ({ args, id }) =>
-          Effect.gen(function* () {
-            const { bound, delivery, live } = yield* origin(opened, "file_ticket", id);
-            const { filing } = yield* host
-              .bind({ ...bound, _tag: "file_ticket", args })
-              .pipe(Effect.provide(live));
-            return yield* filing.call({ args, ...delivery });
-          }).pipe(Effect.orDie),
+  const hosts = ticketHosts((path) =>
+    Effect.succeed(ProgramVersion.make(installed("/packs/fabrika/" + path)[1])),
+  );
+  const services = Effect.fnUntraced(function* (opened: Node.PayingHost) {
+    const given = yield* hosts.install({ project, computer: place }, opened);
+    // SAFETY: these are the two services the host is for.
+    const own = given as Context.Context<FileTicket | ReadTicket>;
+    const reading = Context.get(own, ReadTicket);
+    return own.pipe(
+      Context.add(ReadTicket, {
+        ...reading,
+        call: (input) =>
+          refusal
+            ? Effect.succeed({ _tag: "failed", reason: refusal } as const)
+            : reading.call(input),
       }),
-    ).pipe(
-      Context.add(
-        ReadTicket,
-        ReadTicket.of({
-          contract: read,
-          call: ({ args, id }) =>
-            Effect.gen(function* () {
-              if (refusal) return { _tag: "failed", reason: refusal } as const;
-              const { bound, delivery, live } = yield* origin(opened, "read_ticket", id);
-              const { reading } = yield* host
-                .bind({ ...bound, _tag: "read_ticket", args })
-                .pipe(Effect.provide(live));
-              return yield* reading.call({ args, ...delivery });
-            }).pipe(Effect.orDie),
-        }),
-      ),
+      // A script takes its sources from what the host gives.
+      Context.add(Tree, tree),
       // How long it is asked is not this law's either.
       Context.add(Program.AskWait, Duration.seconds(1)),
       // Who gets the work is not this law's: a free slot is enough to see that the brief came through.
@@ -154,19 +94,26 @@ export const scene = Effect.fnUntraced(function* (
           call: ({ brief }) => Effect.succeed({ _tag: "held", brief }),
         }),
       ),
+      // The runner of `pickup` reads its files again.
+      Context.add(Tree, tree),
     );
+  });
 
+  /** The project's record while the host has the file open. */
+  let held: Ledger["Service"] | undefined;
   /** One life of the project host, from here to the end of the scope. */
   const open = Effect.gen(function* () {
     let trusted: Node.ProjectHost | undefined;
     const runner = yield* Node.openWith(
-      { file: path, computer, programs, versions, senders },
+      { file: path, computer, programs, versions, senders, admissions: hosts.admissions },
       (opened) => {
         trusted = opened;
-        return Effect.as(readBy(opened.ledger), services(opened));
+        return Effect.andThen(readBy(opened.ledger), services(opened)).pipe(Effect.orDie);
       },
     ).pipe(Effect.provideService(Tree, tree));
     const { ledger } = trusted!;
+    held = ledger;
+    yield* Effect.addFinalizer(() => Effect.sync(() => (held = undefined)));
     const door = SendDoor.bound(project, place, senders);
     const live = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, door), Effect.provideService(Tree, tree));
@@ -225,9 +172,16 @@ export const scene = Effect.fnUntraced(function* (
     });
     return { type, look, told, stepOf };
   });
-  const filed = Effect.map(
-    store.transaction((tx) => tx.head("tracker/" + project).revision),
-    Number,
+  const count = (ledger: Ledger["Service"]) =>
+    ledger.transaction((tx) => Number(tx.head("tracker/" + project).revision));
+  /** How many changes of tickets are saved. While the host is closed, a connection of its own counts them. */
+  const filed = Effect.suspend(() =>
+    held
+      ? count(held)
+      : Effect.gen(function* () {
+          const db = Sqlite.fromNodeSqlite(yield* database(path));
+          return yield* Effect.flatMap(Ledger, count).pipe(Effect.provide(Sqlite.layer(db)));
+        }).pipe(Effect.scoped),
   );
   return { open, filed };
 });

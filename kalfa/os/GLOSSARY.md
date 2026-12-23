@@ -79,6 +79,10 @@ _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person'
 The packs and the hosts they need, given to a project as one value.
 _Avoid_: registry, plugin list, catalog
 
+**Project hosts**:
+The hosts that answer some of a project's programs, with the admissions on what those hosts save.
+_Avoid_: plugin, provider (Tracker's), installer
+
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
@@ -121,7 +125,8 @@ _Avoid_: cached default, resolved config, snapshot
 
 **Refused age**:
 How a job ends, before any step, when a step asks for fresher answers than the **shortest interval** of the **process** that
-runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way.
+runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way: its
+**provider call** waits to the **recovery deadline** for a process that checks often enough.
 _Avoid_: stale start, timeout, expired
 
 **External installer**:
@@ -241,6 +246,7 @@ _Avoid_: edit, post, manage
 
 **Use**:
 The **access** to send an input to a process that carries the **room**, or to the agent whose settings room it is.
+Every member has it in `/etc` and `/packs`, where it reaches what the start file runs and brings no start of a job and no control of one.
 _Avoid_: execute, run, invoke
 
 **Owner**:
@@ -296,6 +302,7 @@ _Avoid_: timeout, lease, retry limit, freshness
 **Provider call**:
 A step's request to the process its script chose for that role. The process that gets it is saved before it leaves, with
 the request's input, and no other process ever gets it. While nobody can take it, it waits to the **recovery deadline**.
+A process that checks too rarely for the age the step asks for, or does not say how often it checks, cannot take it.
 _Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
 
 **Lost recipient**:

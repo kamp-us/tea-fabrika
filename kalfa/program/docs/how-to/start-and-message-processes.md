@@ -51,7 +51,9 @@ const boss = Program.make("boss").pipe(
 - `startChild` answers once the child is ready: `started`, `already_started`, `already_present`, or `not_started` when
   its init failed.
 - Pass `args` when the program declares them, and `shutdown`, how long `terminateChild` waits before a kill.
-- The child runs with the services of the call that started it.
+- The child runs with the services of the call that started it. When a host installs the programs on the Ledger, it can
+  say what each one gets instead: see
+  [What an installed program is given](../reference/ledger.md#what-an-installed-program-is-given).
 - `send` delivers after every earlier message from the same sender. It fails `NoProcess` for a name that is not
   running.
 - The message is checked when it arrives: one that does not fit the target's inputs is a defect there.

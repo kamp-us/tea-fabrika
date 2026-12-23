@@ -1,13 +1,24 @@
-import { performance } from "node:perf_hooks";
-
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Clock, Context, Deferred, Duration, Effect, Fiber, Result, Schema, Stream } from "effect";
+import {
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Result,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { blank, endedAs, served, type Way, world } from "./Bindings.test-support.ts";
+import { type Borrowed, childName } from "./Bindings.ts";
 import { read } from "./Send.test-support.ts";
+import { still } from "./Still.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
 type Options = NonNullable<Parameters<typeof world>[1]>;
@@ -75,17 +86,6 @@ export const fragile = (waits: readonly number[]) => {
 /** What a client says when the process it sends to is not up. */
 export const away = Effect.die({ _tag: "SendFailed", reason: "unavailable" });
 
-/**
- * Let everything that can run at this time run. The clock stands still. It ends once the event loop had nothing to do for six turns, so a
- * busy machine only makes it longer. The bound is for a test that keeps the loop busy itself.
- */
-export const still = Effect.promise(async () => {
-  for (let i = 0, quiet = 0; i < 300 && quiet < 6; i++) {
-    const before = performance.eventLoopUtilization();
-    await new Promise<void>((done) => setTimeout(done, 3));
-    quiet = performance.eventLoopUtilization(before).active < 0.5 ? quiet + 1 : 0;
-  }
-});
 /** Real time, for something that should have happened and did not. A passing run never waits for it. */
 const never = <A>(answer: A, millis = 10_000) =>
   Effect.promise(() => new Promise<A>((done) => setTimeout(() => done(answer), millis)));
@@ -135,6 +135,9 @@ export const scene = Effect.fnUntraced(function* (
     chosen = true,
     slot = kind === "own" ? 1 : 0,
     service,
+    given,
+    inside = false,
+    job: { args, lend } = {},
     ...options
   }: Options & {
     far?: boolean;
@@ -142,6 +145,15 @@ export const scene = Effect.fnUntraced(function* (
     chosen?: boolean;
     slot?: number;
     service?: Program.Any;
+    /** What the first provider is started with. */
+    given?: unknown;
+    /** The leaf is the first step of the called script in its slot. */
+    inside?: boolean;
+    /** The arguments of the job, and what it borrows beside its provider. */
+    job?: {
+      readonly args?: unknown;
+      readonly lend?: (f: World) => Effect.Effect<readonly Borrowed[], unknown, Scope.Scope>;
+    };
   } = {},
 ) {
   /** Run what the world does from the test, not from inside the body that asks: what a body starts is that body's own. */
@@ -182,16 +194,25 @@ export const scene = Effect.fnUntraced(function* (
   const svc =
     kind === "own"
       ? undefined
-      : yield* f.start("svc", service ?? true, place, service !== undefined);
-  const launch = f.launch(svc && chosen ? [{ _tag: "process", role: "changes", to: svc }] : []);
+      : yield* f.start("svc", service ?? true, place, service !== undefined, given);
+  const more = lend ? yield* lend(f) : [];
+  const launch = f.launch(
+    [...(svc && chosen ? [{ _tag: "process", role: "changes", to: svc } as const] : []), ...more],
+    undefined,
+    { args },
+  );
   const started = Effect.gen(function* () {
     job = yield* launch;
     return job;
   });
   let provider: { readonly name: typeof Process.Name.Type; readonly id: string } | undefined = svc;
+  let within: typeof Process.Id.Type | undefined;
   if (kind !== "init") {
     const made = yield* started;
-    yield* f.child(made.step(slot));
+    // A leaf that asks in its init is not there before it is answered.
+    const there = options.asks?.way !== "init";
+    if (inside) within = (yield* f.child(made.step(slot))).id!;
+    if (there) yield* f.child(within ? childName(within, 0) : made.step(slot));
     if (two) yield* f.child(made.step(1));
     if (!svc) provider = { name: made.step(0), id: (yield* f.child(made.step(0))).id! };
   }
@@ -215,7 +236,8 @@ export const scene = Effect.fnUntraced(function* (
     );
   });
   /** Another process takes the provider's name: it serves the leaf, or it does not. */
-  const come = (serves = true) => f.start("svc", serves, place);
+  const come = (serves: boolean | Program.Any = true, args?: unknown) =>
+    f.start("svc", serves, place, false, args);
   /** Pause or resume the job. */
   const hold = (action: "pause" | "resume") => Effect.suspend(() => f.hold(job!.to, action));
   /** Stop the job, as far as the saved row that says so. Its steps are told after that. */
@@ -240,7 +262,7 @@ export const scene = Effect.fnUntraced(function* (
     /** The first provider. */
     provider: provider!,
     job: () => job!,
-    leaf: (at = slot) => job!.step(at),
+    leaf: (at = slot) => (within ? childName(within, 0) : job!.step(at)),
     ask,
     leave,
     die,

@@ -11,11 +11,12 @@ import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Schema, Scope, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
-import { able, image, real, tool } from "./Image.test-support.ts";
+import { able, build, real, tool } from "./Image.test-support.ts";
 import { type Guest, make, type Refused, Spec } from "./index.ts";
 import { refused } from "./internal/rules.ts";
 
 const exec = promisify(execFile);
+const image = await build("kalfa-container-test:1");
 const GONE = "kalfa: the rules are gone, so no program was started";
 const law = it.live.runIf(able);
 /** The two laws that need what one of the tools alone does. */

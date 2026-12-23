@@ -4,7 +4,9 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Exit, Option, Schema, type Scope } from "effect";
 
+import { Writer } from "./Given.test-support.ts";
 import { waitFor } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { id as newId } from "./Send.test-support.ts";
 import type { Choice } from "./Start.ts";
 import {
@@ -78,7 +80,8 @@ const project = Effect.fnUntraced(function* (
     /** A provider's call never answers, so a program that asks in its init stays there. */
     hangs: false,
   };
-  let services: Context.Context<never> | undefined;
+  let checked: Parameters<StartupHost["Service"]["registry"]>[0]["checked"] | undefined;
+  const entryOf = (name: string) => entries.get("/packs/fabrika/" + name)!;
   const ownOf = (keys: ReadonlyArray<Part | "my_part">) => {
     const one = (who: string, contract: Program.Operation) => ({
       contract,
@@ -103,7 +106,7 @@ const project = Effect.fnUntraced(function* (
         }),
         ...(own && { services: Context.make(Watch, ownOf(own) as unknown as Watch["Service"]) }),
         registry: (given) => {
-          services = given.services;
+          checked = given.checked;
           return Effect.map(host.registry(given), (registry) => ({
             ...registry,
             start: (child, call) =>
@@ -139,12 +142,26 @@ const project = Effect.fnUntraced(function* (
       }),
     ),
   );
-  /** The service as a step of this process reads it. */
-  const watch = () =>
-    Context.get(services as Context.Context<never> as Context.Context<Watch>, Watch);
-  const as = <A, E>(who: typeof Process.Id.Type | undefined, call: Effect.Effect<A, E>) =>
-    Effect.exit(Effect.provideService(call, ProcessLedger.Recipient, who));
-  return { ...made, open, seen, state, watch, as };
+  /** The service as a step of this program reads it. */
+  const watch = (program = "sync_tickets") =>
+    Context.get(
+      checked!.get(entryOf(program).program) as Context.Context<never> as Context.Context<Watch>,
+      Watch,
+    );
+  /** A call in the name of a process that runs this program. */
+  const as = <A, E>(
+    who: typeof Process.Id.Type | undefined,
+    call: Effect.Effect<A, E>,
+    program = "sync_tickets",
+  ) => {
+    const { source, version } = entryOf(program);
+    return call.pipe(
+      Effect.provideService(ProcessLedger.Recipient, who),
+      Effect.provideService(Writer, { registration: source.registration, version }),
+      Effect.exit,
+    );
+  };
+  return { ...made, open, seen, state, entryOf, watch, as };
 });
 
 // SO1. Plants: leave the members out; give every process the member of the first one's provider; swap a member for `call`.
@@ -161,7 +178,7 @@ it.effect.prop(
       expect(reports.map((r) => r.status)).toEqual(["started", "started", "started", "started"]);
       const [first, second, tracker, copy] = reports.map((r) => r.actual!.id);
       const service = p.watch();
-      expect(service.contract).toBe(contract);
+      expect(service.contract).toBe(p.entryOf("sync_tickets").declaration.needs[0]!.contract);
       for (const key of all)
         expect(service[key]?.contract, key).toBe(offered.includes(key) ? parts[key] : undefined);
 
@@ -346,11 +363,12 @@ it.effect.prop(
         );
         p.state.cut = undefined;
         p.state.hangs = false;
-        // A lost grant still stops the open. Only a member does not.
+        // A lost grant holds the start too: the project opens, and its init does not run.
         p.denied.add("/packs/fabrika/sync_tickets");
-        expect((yield* Effect.scoped(Effect.flip(p.open))).reason).toBe("invalid");
-        p.denied.clear();
         p.seen.length = 0;
+        for (const _ of [1, 2]) yield* Effect.scoped(p.open);
+        expect(p.seen, "a start without its grant does not run").toEqual([]);
+        p.denied.clear();
         changed();
         const reports = yield* (yield* p.open).deploy(file("one", both));
         expect(reports.map((r) => r.status)).toEqual(["started", "started", "refused", "started"]);
@@ -495,15 +513,15 @@ it.effect.prop(
         file("one", "from /packs/fabrika use mirror\nsummon mirror as copy"),
       );
       expect(copy).toMatchObject({ status: "started" });
-      const service = p.watch();
+      const service = p.watch("mirror");
       const uses = [service, ...all.map((key) => service[key]!)];
       for (const who of [copy!.actual!.id, newId()])
         for (const use of uses)
-          expect(yield* p.as(who, use.call(turn))).toEqual(Exit.succeed(turn));
+          expect(yield* p.as(who, use.call(turn), "mirror")).toEqual(Exit.succeed(turn));
       yield* stop(started, p.root, copy!.actual!);
       p.seen.length = 0;
       for (const use of uses)
-        expect(Exit.isFailure(yield* p.as(copy!.actual!.id, use.call(1)))).toBe(true);
+        expect(Exit.isFailure(yield* p.as(copy!.actual!.id, use.call(1), "mirror"))).toBe(true);
       expect(p.seen).toEqual([]);
     }),
   ),
@@ -524,6 +542,53 @@ it.effect.prop(
       for (const use of [service, ...listed.map((key) => service[key]!)])
         expect(Exit.isSuccess(yield* p.as(newId(), use.call(turn)))).toBe(!extra);
       expect(p.seen).toHaveLength(extra ? 0 : listed.length + 1);
+    }),
+  ),
+  depth,
+);
+
+// SO9. Plant: leave the version out where a process that no line started is looked up.
+it.effect.prop(
+  "SO9 property: where two builds of one program list other members, a room's copy is answered as its own build lists them, and never as the other does",
+  some,
+  each(
+    () => [true, false],
+    Effect.fnUntraced(function* ({ id, turn }, older) {
+      // The other build lists none, so the project's service does not fit it. It stands before or after the one that lists them all.
+      const p = yield* project(id, undefined, all, (entries) => {
+        const entry = entries.get("/packs/fabrika/sync_tickets")!;
+        // Another program stands in for the other build, under the same registration.
+        const other = entries.get("/packs/fabrika/mirror")!;
+        const needs = other.declaration.needs.map(({ service, contract }) => ({
+          service,
+          contract,
+        }));
+        const bare: typeof other = {
+          ...other,
+          source: entry.source,
+          version: version(id + 2),
+          declaration: { ...other.declaration, needs },
+        };
+        const both: [string, typeof entry][] = [
+          ["/packs/other/sync_tickets", bare],
+          ["/packs/fabrika/sync_tickets", entry],
+        ];
+        const pairs = [...entries].filter(([, each]) => each !== entry && each !== other);
+        pairs.push(...(older ? both : both.reverse()));
+        return new Map(pairs);
+      });
+      yield* p.open;
+      const service = p.watch();
+      const { source, version: own } = p.entryOf("sync_tickets");
+      const as = <A, E>(build: string, call: Effect.Effect<A, E>) =>
+        call.pipe(
+          Effect.provideService(ProcessLedger.Recipient, newId()),
+          Effect.provideService(Writer, { registration: source.registration, version: build }),
+          Effect.exit,
+        );
+      for (const build of [own, version(id + 2)])
+        for (const use of [service, ...all.map((key) => service[key]!)])
+          expect(Exit.isSuccess(yield* as(build, use.call(turn)))).toBe(build === own);
     }),
   ),
   depth,

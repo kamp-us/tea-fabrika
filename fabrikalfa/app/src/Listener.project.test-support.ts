@@ -11,11 +11,18 @@ import * as listener from "@kalfa/fabrika/listener";
 import type { GitHub } from "@kalfa/github";
 import { Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { RemoteLedger, Revision, type StorageFailed } from "@kalfa/ledger";
+import {
+  EntryId,
+  LedgerMiddleware,
+  RemoteLedger,
+  Revision,
+  type StorageFailed,
+} from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { SendDoor, SendFailed, Tree } from "@kalfa/os";
+import { Door, SendDoor, SendFailed, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
-import { type Process, Program } from "@kalfa/program";
+import { ProgramVersion } from "@kalfa/os/version";
+import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
 
@@ -108,6 +115,13 @@ const Shown = Schema.Struct({
   ),
 });
 
+/** As much of a message to a process as the laws look at. */
+const Mail = Schema.Struct({
+  send: Schema.Struct({ issuer: Schema.String }),
+  senders: Schema.NonEmptyArray(Schema.Json),
+  message: Schema.Struct({ _tag: Schema.String }),
+});
+
 const Event = Schema.Struct({
   name: Schema.String,
   data: Schema.Struct({
@@ -163,6 +177,32 @@ export interface Given {
   readonly readWait?: typeof Setting.DurationText.Type;
   /** Runs before each of the provider's own reads of the Ledger, but the check of a delivery. */
   readonly reading?: Effect.Effect<void, StorageFailed>;
+}
+
+/** What a job is told to send, and to which process. */
+const Told = Schema.Struct({ to: Schema.String, message: Schema.Json });
+/** A job that sends what it is told, as a program of a pack would send to the listener. */
+const jobVersion = ProgramVersion.make("c".repeat(64));
+const relaying = Program.make("relay").pipe(
+  Program.inputs(Told, ({ to, message }) => Process.send(Process.Name.make(to), message)),
+);
+/** The same, sent by a step of the job: a child it starts under the name `step`. */
+const scripting = Program.make("script").pipe(
+  Program.inputs(
+    Schema.Struct({ ...Told.fields, step: Schema.String }),
+    Effect.fnUntraced(function* ({ step, ...told }) {
+      const name = Process.Name.make(step);
+      yield* Process.startChild({ name, program: relaying, version: jobVersion, room: "public" });
+      yield* Process.send(name, told);
+    }),
+  ),
+);
+const JOBS = { relay: relaying, script: scripting };
+
+/** A job the project's own person started. */
+export interface Job {
+  readonly name: typeof Process.Name.Type;
+  readonly id: typeof Process.Id.Type;
 }
 
 /** A project file with the pack in it, and a local code host that outlives every opening of it. */
@@ -240,8 +280,12 @@ export const scene = Effect.fnUntraced(function* (
       {
         file,
         computer,
-        programs: [program],
-        versions: new Map([[program, version]]),
+        programs: [program, relaying, scripting],
+        versions: new Map<Program.Any, string>([
+          [program, version],
+          [relaying, jobVersion],
+          [scripting, jobVersion],
+        ]),
         senders,
         authorityHome,
         ...(messageBytes === undefined ? {} : { messageBytes }),
@@ -283,7 +327,7 @@ export const scene = Effect.fnUntraced(function* (
           Effect.provideService(CodeHost.CodeHost, host.service),
           Effect.map((services) => {
             const real = Context.get(services, listener.Reader);
-            const { contract, origin, redeliver, readAll } = real;
+            const { contract, origin, redeliver, readAll, fromAsker } = real;
             reader = real;
             const call: typeof real.call = (input) =>
               Effect.suspend(() => {
@@ -298,6 +342,7 @@ export const scene = Effect.fnUntraced(function* (
               contract,
               call,
               ...(redeliver === undefined ? {} : { redeliver }),
+              ...(fromAsker === undefined ? {} : { fromAsker }),
               ...(readAll === undefined
                 ? {}
                 : {
@@ -527,6 +572,80 @@ export const scene = Effect.fnUntraced(function* (
 
     const { close, fall, rise } = livesOn(ledger, senders);
 
+    /** Starts a job under this name, as the project host does: it keeps its id over every later opening. */
+    const job = Effect.fnUntraced(function* (of: keyof typeof JOBS, name: string) {
+      const target = {
+        room: "public",
+        name: Process.Name.make(name),
+        id: Program.DeliveryId.make("job-" + name),
+      };
+      const answer = yield* runner
+        .start(target, { name: target.name, program: JOBS[of], version: jobVersion })
+        .pipe(
+          Effect.provideService(Door, {
+            check: () => Effect.succeed({ project, sender: caller, senders }),
+          }),
+        );
+      if (answer._tag !== "started" || !answer.id) return yield* Effect.die(answer);
+      return { name: target.name, id: answer.id } satisfies Job;
+    });
+    /** Tells a job what to send, as the project's own person. */
+    const tell = Effect.fnUntraced(
+      function* ({ name, id }: Job, delivery: string, told: Schema.Json) {
+        const receipt = yield* runner.submit(
+          { name, id, room: "public", computer: place },
+          Program.DeliveryId.make(delivery),
+          told,
+        );
+        if (receipt._tag !== "accepted") return yield* Effect.die(receipt);
+      },
+      Effect.provideService(SendDoor, door),
+    );
+    /**
+     * Puts a message of the older kind, which is not addressed, in a process's inbox under this person's name: a job told so then sends for
+     * them. Only the scene's own host Ledger writes such a row; a connected computer has no way to append one.
+     */
+    const tellAs = Effect.fnUntraced(function* (
+      who: Sender,
+      { name }: Job,
+      delivery: string,
+      told: Schema.Json,
+    ) {
+      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+        Effect.provide(Identity.stamp),
+        Effect.provideService(Identity.Senders, Effect.succeed([who] as const)),
+      );
+      yield* ledger.append(
+        InboxLedger.streamOf(name),
+        EntryId.make(delivery),
+        // (the Ledger takes such a row with a writer's role on it)
+        stamp({ type: "message", body: told, metadata: { writer: { _tag: "client" } } }),
+      );
+    });
+    /** Types one line at a prompt opened now, as the project's own person does. */
+    const line = Effect.fnUntraced(
+      function* (text: string) {
+        const prompt = yield* runner
+          .fabsh({ packs: new Map([["fabrika", pack]]) })
+          .prompt("/public");
+        const answer = yield* prompt.line(text);
+        if (answer._tag !== "accepted") return yield* Effect.die(answer);
+      },
+      Effect.provideService(SendDoor, door),
+    );
+    /** Every message sent to the listener, in the order it takes them, each with the id that names it and who sent it. */
+    const mail = Effect.fnUntraced(function* ({ target: { name } }: Started) {
+      const rows = yield* read(ledger, InboxLedger.streamOf(name));
+      return [...rows].flatMap((row) =>
+        Option.match(Schema.decodeUnknownOption(Mail)(row.body), {
+          onNone: () => [],
+          onSome: ({ send, senders, message }) => [
+            { entry: row.id, issuer: send.issuer, sender: senders[0], message },
+          ],
+        }),
+      );
+    });
+
     return {
       offers,
       asked,
@@ -548,6 +667,11 @@ export const scene = Effect.fnUntraced(function* (
       due,
       allDue,
       event,
+      job,
+      tell,
+      tellAs,
+      line,
+      mail,
       journal,
       hand,
       handAll,

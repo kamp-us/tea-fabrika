@@ -155,7 +155,7 @@ pnpm --dir fabrikalfa/app run build:command
 (cd fabrikalfa/app/dist/kalfa && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
 ```
 
-Copy `fabrikalfa/app/dist/kalfa` and check its digest as above. It needs no checkout, and one copy serves any number of projects. The project computer also needs Git 2.38 or newer.
+Copy `fabrikalfa/app/dist/kalfa` and check its digest as above. It needs no checkout, and one copy serves any number of projects. The project computer also needs Git 2.39 or newer: `kalfa project configure` and `kalfa project serve` refuse an older one, and say which one they found.
 
 Prepare the members first, with this same copy. Then put two files in the project computer's home folder, mode 600: `start.fab`, with the lines to start, and `kalfa.toml`, with the repository and the settings the programs need. For the pack's `ci`:
 
@@ -195,8 +195,28 @@ lint = { counts = true }
 `kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
 1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.
-2. Run `kalfa project serve`. It applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
-3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
+2. Bring the code. Run `kalfa project serve`. While the project has no code yet, it prints a line with state `missing` and a `git push`. Paste that push in a full clone on this computer.
+
+   It prints that line, for each branch the project does not have yet, only when `kalfa.toml` has a `[codehost.rules]` table for the branch, as in this smallest one, where `qualified` holds the account id of who reviews a change to CI:
+
+   ```toml
+   [codehost.rules.main]
+   qualified = [1]
+   needs = []
+   ```
+
+   The line is JSON, so if the push holds a backslash or a `"`, read it as JSON before you paste it: `\\` is `\` and `\"` is `"`.
+
+   The push copies the approved commit and its history, and makes the branch. Work you have not committed stays in your clone. Run it again at any time: `Everything up-to-date` means it is done. `stale info` means the project already has that branch at another commit, and nothing changed. A push that was cut is finished by running it again. After a crash Git may name a `.lock` file that is in the way: with no other `git` or `kalfa` running, delete that file and run it again. If the clone is shallow, run `git fetch --unshallow` first.
+
+   For a script, this is the same push, with the same `COMMIT` and your target branch, here `main`:
+
+   ```sh
+   git push --no-verify --force-with-lease=main: ~/.kalfa-mini/.kalfa/repository.git 'COMMIT^0:refs/heads/main'
+   ```
+
+3. `serve` applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
+4. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
 
 A prompt of the project knows these names. A typed `@ci` means the room's own step `ci`, else the process this file started. A script gets each role that its line's `with` leaves empty from the process of that name, while the person may use its room. A line whose process is not running, or is not the program the script needs, is refused with the reason, and nothing starts. `kalfa project serve` gives its prompts no scripts yet ([4156](https://github.com/kamp-us/tea-fabrika/issues/4156)).
 
@@ -216,6 +236,7 @@ The table `[access]` names every room under `/public` and every right in it.
 | `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                       |
 
 - A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
+- The project's own rooms, `/etc` and `/packs`, are not this file's. Every member may read them and use what the start file runs there. Nobody starts a job there from a room, or pauses, resumes, stops or kills one of those processes, whatever `controls` says.
 - The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.
 - An agent also needs its person in the list, by name or through a role. `serve` prints a line with state `idle` for an agent whose person is not there.
 - A person or agent who has not joined may be named. The right waits for that id. `serve` prints them in a line with state `waiting`.

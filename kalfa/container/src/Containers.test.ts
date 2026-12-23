@@ -455,15 +455,20 @@ it.effect("C3 the check's two lines are read apart, whatever the tool prints aro
     yield* containers.make(s);
     const guest = yield* containers.open(s);
     const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
-    const command = `exec: printf '${GONE.trim()}'\n`;
+    w.calls.length = 0;
+    yield* read;
+    // The check itself, as the tool was given it. It holds both of our lines.
+    const command = w.calls[0]!.args.find((arg) => arg.includes(GONE.trim()))!;
+    expect(command).toContain(THERE.trim());
     for (const [err, reason] of [
       // The program ran, and then said our line.
       [`half a line ${THERE}${GONE}`, "failed"],
-      [`${command}${THERE}${GONE}`, "failed"],
-      [`${command}half a line ${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\n${THERE}${GONE}`, "failed"],
+      [`exec: ${command}\nhalf a line ${THERE}${GONE}`, "failed"],
       // The check found no rules.
       [`a whole line\n${GONE}`, "rules"],
-      [`${command}${GONE}`, "rules"],
+      // It found none here either, but the tool said our "there" with the command, and that is no proof.
+      [`exec: ${command}\n${GONE}`, "failed"],
     ] as const) {
       w.breakAt((step) => (step === "program" ? { code: 97, by: "tool", err } : undefined));
       expect((yield* Effect.flip(read)).reason, err).toBe(reason);
@@ -985,6 +990,7 @@ it.effect.prop(
         { ...base, image: value },
         { ...base, memory: value },
         { ...base, size: value },
+        { ...base, tmp: value },
         { ...base, cpus },
       ]) {
         const w = world();
@@ -1018,7 +1024,8 @@ it.effect.prop(
             }
             if (before === "--volume") return expect(arg).toBe(`${s.name}:/session`);
             if (arg.startsWith("-")) return expect(FLAGS).toContain(arg);
-            if (arg.startsWith("/")) return expect(["/tmp", "/usr/bin/sleep"]).toContain(arg);
+            if (arg.startsWith("/"))
+              return expect(["/tmp:size=256M", "/usr/bin/sleep"]).toContain(arg);
           });
           expect(args.join(" ")).not.toContain(SECRET);
         }
@@ -1026,6 +1033,32 @@ it.effect.prop(
       }
     }),
 );
+const Size = Schema.Struct({
+  unit: Schema.Literals(["M", "G"]),
+  count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })),
+});
+it.effect.prop(
+  "C6 a spec takes a /tmp that is below the memory, and refuses any other before a command runs",
+  { tmp: Size, memory: Size, same: Schema.Boolean },
+  ({ tmp, memory, same }) =>
+    Effect.gen(function* () {
+      const mega = ({ unit, count }: typeof Size.Type) => (unit === "G" ? 1024 : 1) * count;
+      const text = ({ unit, count }: typeof Size.Type) => `${count}${unit}`;
+      const twice = same ? ({ unit: "M", count: mega(memory) } as const) : tmp;
+      const s = { ...spec(), tmp: text(twice), memory: text(memory) };
+      const fits = mega(twice) < mega(memory);
+      expect(Schema.is(Spec)(s)).toBe(fits);
+      const w = world();
+      const made = yield* Effect.exit((yield* w.make()).make(s));
+      expect(made._tag).toBe(fits ? "Success" : "Failure");
+      if (!fits) expect(w.calls).toEqual([]);
+    }),
+);
+it("C6 vector: 256M of /tmp, which a spec has unless it says other, needs more memory than that", () => {
+  const { tmp: _, ...rest } = spec();
+  expect(() => Spec.make({ ...rest, memory: "256M" })).toThrow();
+  expect(Spec.make({ ...rest, memory: "257M" }).tmp).toBe("256M");
+});
 const FLAGS = [
   "--all",
   "--force",

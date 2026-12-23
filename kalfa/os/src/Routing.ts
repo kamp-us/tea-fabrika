@@ -6,7 +6,7 @@ import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schem
 
 import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
-import { type Fabsh, lacks } from "./Fabsh.ts";
+import { type Fabsh, lacks, theProjects } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { oversize } from "./MessageSize.ts";
 import { pauses } from "./Pause.ts";
@@ -373,6 +373,7 @@ export function routing(settings: Settings) {
       _tag: "prepare",
       keep: true,
       reasons: true,
+      names: true,
       waits: true,
       services: true,
       prompt,
@@ -580,21 +581,27 @@ export function routing(settings: Settings) {
         explanation: "This request already has another line.",
       },
     });
-    const show = (value: Outcome): Reply => {
+    const show = (value: Outcome, line?: (typeof Remote.Type)["line"]): Reply => {
       if (value._tag === "failed" && value.reason === "unavailable") return { _tag: "pending" };
       if (value._tag === "lineRefused") {
         const { _tag, ...why } = value;
-        return why.code === "unknown-actor"
-          ? { ...missing, fault: { ...missing.fault, range: why.range } }
-          : { _tag: "refused", fault: { ...why, related: [] } };
+        const code = why.code === "unknown-actor" ? "NoProcess" : why.code;
+        return { _tag: "refused", fault: { ...why, code, related: [] } };
       }
       if (value._tag !== "controlReply") return fault;
       const answer = value.reply;
       if (answer._tag === "accepted") return { ...answer, stream: pauses };
       if (answer._tag !== "refused") return answer;
-      return answer.reason === "NoProcess"
-        ? missing
-        : { ...fault, fault: { ...fault.fault, code: answer.reason } };
+      if (answer.reason === "NoProcess") return missing;
+      const why = answer.reason === "denied" && line && theProjects(line, line.pin);
+      return {
+        ...fault,
+        fault: {
+          ...fault.fault,
+          code: answer.reason,
+          explanation: why || fault.fault.explanation,
+        },
+      };
     };
     const recovered = Effect.fnUntraced(function* (
       pin: (typeof Remote.Type)["line"]["pin"],
@@ -616,7 +623,7 @@ export function routing(settings: Settings) {
             Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
           );
         if (current._tag !== "controlReply") continue;
-        const reply = show(current);
+        const reply = show(current, item.line);
         replies.push({ item, reply });
       }
       return replies;
@@ -836,7 +843,7 @@ export function routing(settings: Settings) {
             if (ends) uncertain.add(line.id);
             const answer = yield* link.exchange(request);
             if (answer._tag !== "failed") uncertain.delete(line.id);
-            if (answer._tag !== "controlPrepared") return show(answer);
+            if (answer._tag !== "controlPrepared") return show(answer, request);
             if (
               answer.reference !==
               child(EntryName.make(prompt), keyOf({ issuer: root, local: line.id }))
@@ -921,7 +928,7 @@ export function routing(settings: Settings) {
                 reference: item.reference,
                 ...agent,
               });
-              const reply = show(answer);
+              const reply = show(answer, item.line);
               if (answer._tag !== "controlReply") return reply;
               answered = pausing(item.line);
               if (answered && reply._tag === "accepted")

@@ -18,8 +18,9 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import type { Opened } from "../Journal.ts";
 import { deliver as wrapped, type Metadata } from "../Step.ts";
-import { classifyExit } from "./exit.ts";
+import { classifyExit, isOwnFault } from "./exit.ts";
 import {
   type Answered,
   type Facts,
@@ -29,7 +30,10 @@ import {
   type Starting,
 } from "./facts.ts";
 import type { Feed } from "./feed.ts";
+import { goesOnWith, readsWith, runtimeOf, startsFrom } from "./given.ts";
 import { Guard, type GuardFor } from "./guard.ts";
+import type { SaveErrors } from "./hostWork.ts";
+import { isNewest } from "./journal.ts";
 import type { LocalRestarts, Next, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
@@ -60,7 +64,6 @@ import {
 import { EndOwner, type Hooks, Recipient, Writer } from "./self.ts";
 import { type Change, turn } from "./serviceChange.ts";
 import { type Arrival, land, traps } from "./signal.ts";
-import { withoutStep } from "./step.ts";
 import { runSupervised, waitsOf } from "./supervise.ts";
 
 /** Who calls: a process, by its name and its pid at the call, or the app when left out. */
@@ -375,8 +378,17 @@ export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 
 /** Hooks for a host that keeps several checked executables under a name. */
 export interface Installation {
-  /** A separately built executable can bind its own contracts under shared service keys. */
-  readonly providers?: ReadonlyMap<object, Context.Context<never>>;
+  /**
+   * Every service a process of this program holds beside the runtime's own parts. With it, a process inherits nothing from the call that
+   * started it: its first start, each restart, a reopen, another version of it and its arguments all use this one answer.
+   */
+  readonly contextOf?: (program: object) => Context.Context<never>;
+  /**
+   * Called once, before any process starts, with what each program's code runs with outside its process: the answer above, and the clock, the
+   * log and the like, but no `Process`, journal or supervisor. A service of the answer still does what it does. A host that shows a process keeps it, for `ProcessLedger.observation` to run
+   * the program's outputs with. It can be asked once the registry is open.
+   */
+  readonly opened?: (given: (program: object) => Context.Context<never>) => void;
   readonly resolve: (start: Starting) => object | undefined;
   readonly waiting: ReadonlySet<Id>;
   readonly accepts: (start: Starting, program: object) => boolean;
@@ -399,8 +411,8 @@ export const buildOf = (
 
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
- * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
- * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
+ * layer's scope, with the services of the call that started it but none of its step's, or with what its installation answers for its program,
+ * and reads its mailbox. A start answers once the child is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
  * send hands a message to a live name's mailbox, or a name owed a restart, wrapped as a delivery with no id, so the receiver mints its own.
  * Each life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every
  * pid whose `started` was sent, kept or not.
@@ -416,6 +428,7 @@ export const makeRegistry = (
   installation?: Installation,
   guardFor?: GuardFor,
   restarts?: LocalRestarts,
+  saves: SaveErrors = { tooLarge: () => false, failed: () => false },
   joinChildren?: (
     owner: Starting,
     join: (child: Starting) => Effect.Effect<void>,
@@ -423,6 +436,9 @@ export const makeRegistry = (
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
+    const runtime = runtimeOf(yield* Effect.context());
+    if (installation?.contextOf)
+      installation.opened?.((program) => readsWith(installation, runtime, program));
     const workers = exclusive ? yield* Scope.make() : undefined;
     const scope = workers ?? (yield* Effect.scope);
     let detaching = false;
@@ -748,6 +764,19 @@ export const makeRegistry = (
         const { next, spent } = saved?.registration ?? {};
         const owed = local?.remaining?.pending ?? next;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
+        // What is held once its restarts ran out gets its next life from its host or a member, and that starts at its saved end.
+        const held = keepOnExhaustion(registration, holdOnExhaustion);
+        // Before it is ready in a new open there is no end to start from. It stays as it is saved, with its jobs, for the next open. A service that
+        // never ran has nothing to keep, and its start is refused.
+        const kept = () =>
+          held &&
+          saved !== undefined &&
+          !ready &&
+          (registration.role === "flow" || first !== undefined);
+        let broke: Cause.Cause<unknown> | undefined;
+        // Its restarts ran out, and that is saved as its end.
+        let ownEnd = false;
+        let opened: Opened | undefined;
         // The job's end is decided. End a life that was admitted but never became ready, then wait
         // for the consumer of that decision to finish this start.
         const halt = Effect.fnUntraced(function* (pid?: Pid) {
@@ -774,6 +803,19 @@ export const makeRegistry = (
           return guard ? yield* guard.begin(pid, patient()) : true;
         });
         const hooks: Hooks = {
+          opened: (place) => {
+            opened = place;
+          },
+          broke: (cause) => {
+            broke = cause;
+          },
+          // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
+          spared: (cause) => {
+            // What was never ready has no end another life could start from, so it goes by the common rule.
+            const spared = exclusive && !(held && ready) && !isOwnFault(saves, broke, cause);
+            broke = undefined;
+            return spared;
+          },
           ...(local ? { local } : {}),
           ...(next ? { next: next.pid } : {}),
           ...(spent ? { spent } : {}),
@@ -798,6 +840,7 @@ export const makeRegistry = (
                   Effect.suspend(() => {
                     if (entry.closed) return Effect.interrupt;
                     entry.current = pid;
+                    broke = undefined;
                     pids.set(pid, { entry, links: new Set() });
                     return Effect.void;
                   }),
@@ -816,7 +859,11 @@ export const makeRegistry = (
             yield* stopReceiver;
             return next === "ended" ? yield* halt(pid) : true;
           }),
-          stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
+          stopping: (cause) =>
+            detaching ||
+            entry.closed ||
+            kept() ||
+            (saved !== undefined && !ready && !isOwnFault(saves, broke, cause)),
           resume: exclusive
             ? (revision) => {
                 cursor = revision;
@@ -904,6 +951,7 @@ export const makeRegistry = (
           decided: (pid, owed) =>
             locked(
               Effect.gen(function* () {
+                if (!owed) ownEnd = true;
                 const life = entry.life;
 
                 if (life._tag !== "down" || life.last !== pid) {
@@ -979,12 +1027,21 @@ export const makeRegistry = (
                   !entry.stopping &&
                   !entry.exhausted &&
                   Exit.isFailure(exit) &&
-                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause))))
+                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
+                  // Another host may have opened the journal since: what runs there is not ended here.
+                  (kept() ||
+                    (!ownEnd && !isOwnFault(saves, broke, exit.cause)) ||
+                    (opened !== undefined && !(yield* isNewest(opened))))))
             ) {
               entry.closed = true;
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
+              // The open goes on beside what is kept and is at fault itself, and its fault is reported.
+              if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause)) {
+                yield* ErrorReporter.report(exit.cause);
+                yield* Deferred.succeed(saved!.parked, undefined);
+              }
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
               if (!detaching)
@@ -1151,7 +1208,6 @@ export const makeRegistry = (
         }
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
-          Effect.provideContext(installation?.providers?.get(child.program) ?? Context.empty()),
           Effect.provideService(Recipient, id),
           Effect.provideService(EndOwner, (reason) =>
             Effect.suspend(() => {
@@ -1170,9 +1226,8 @@ export const makeRegistry = (
           ),
           Effect.onExit((exit) => settle(exit).pipe(Effect.provideService(Writer, entry.build))),
           Effect.provideService(Writer, entry.build),
-          // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
-          // reaches the child.
-          Effect.updateContext((caller: Context.Context<never>) => withoutStep(caller)),
+          // The fork takes this context whole, not merged onto the caller's, so none of the caller's step reaches the child.
+          Effect.updateContext(startsFrom(installation, runtime, child.program)),
           Effect.forkIn(scope),
         );
       });
@@ -1211,7 +1266,8 @@ export const makeRegistry = (
               const parts = runnableOf(child.program).parts;
               const saved = yield* Effect.exit(
                 snapshot(parts, child).pipe(
-                  Effect.updateContext((ctx: Context.Context<never>) => withoutStep(ctx)),
+                  Effect.scoped,
+                  Effect.updateContext(startsFrom(installation, runtime, child.program)),
                 ),
               );
               const id = Id.make(SecureRandom.uuidV4Unsafe());
@@ -1833,7 +1889,7 @@ export const makeRegistry = (
             waits,
             spentRetry,
             build,
-            installation?.providers?.get(request.program) ?? Context.empty(),
+            goesOnWith(installation, runtime, request.program),
             current,
             pid,
             parts,

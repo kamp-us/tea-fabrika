@@ -142,7 +142,13 @@ export function reader(
     if (typeof target !== "string" && !Equal.equals(value, target)) return yield* ended();
     return { read: value, entries, rooms };
   });
+  /** Whether these senders may start a job in the room. */
+  const run = Effect.fnUntraced(function* (room: string) {
+    const { gate } = yield* load;
+    return yield* Effect.fromResult(gate.run(room));
+  });
   return {
+    run,
     open: (path: string) =>
       typeof path === "string" ? list(path) : Effect.fail(new TreeRefused({ reason: "invalid" })),
     resume: (input: unknown) =>

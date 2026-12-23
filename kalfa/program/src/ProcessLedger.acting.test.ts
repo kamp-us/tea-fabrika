@@ -152,7 +152,8 @@ it.effect.prop(
             seen.push(["after", yield* who("a")]);
             if (!dies) return;
             dies = false;
-            return yield* Effect.die(new Error("cut"));
+            // The host's trouble, so the step runs again: a death of the program's own would end it.
+            return yield* ProcessLedger.hostWork(Effect.die(new Error("cut")));
           }),
         );
         const { open, tell } = yield* world([desk, kid]);
