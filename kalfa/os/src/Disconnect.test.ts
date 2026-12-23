@@ -241,6 +241,8 @@ it.effect.prop(
       const last = yield* t.wire(who, a, newer);
       const busy = yield* f.pause(flowTurns);
       const key = delivery("waits");
+      // Another line stands before it in the queue, so its connection is the newest once the room gets to this one.
+      yield* place(yield* f.type(who, "@a: failed -> @b.check"));
       yield* place(yield* f.type(who, "disconnect " + line, key));
       yield* busy.reached;
       yield* t.remove(last);
@@ -546,7 +548,10 @@ it.effect.prop(
       expect(why(yield* f.type("ada", "disconnect @a: said -> @b.note"))).toBe(unknown);
       // Removed and typed again while the room is slow. The old one is going, so it is not taken for the new one.
       yield* f.wire("ada", line);
-      const slow = yield* f.pause(flowTurns);
+      // Whether the room has not taken the line yet, or has it in hand and has saved nothing for it.
+      const slow = yield* f.pause(
+        draw.order ? flowTurns : (stream, type) => flowSaves(stream) && type === "applied",
+      );
       yield* place(yield* f.type("noor", "disconnect " + line));
       yield* slow.reached;
       expect(yield* f.type("ada", "disconnect")).toMatchObject({ _tag: "canceled", text: none });
