@@ -184,15 +184,16 @@ export const Lacking = Schema.Union([
     why: Schema.Literals(["no-line", "name-taken", "not-running"]),
   }),
   Schema.Struct({
-    name: Process.Name,
+    /** A role, so not always a name that a process can have. */
+    name: Schema.String,
     why: Schema.Literal("unfit"),
     says: Schema.NonEmptyString,
   }),
   Schema.Struct({
     name: Schema.String.check(Schema.makeFilter(isName)),
     why: Schema.Literal("unknown-actor"),
-    /** Set when a script calls it so, and nobody typed it. No process can have the name, so only a binding helps. */
-    role: Schema.optionalKey(Schema.String),
+    /** A script's role has the name, and nobody typed it. No process can have it, so only a binding helps. */
+    fromScript: Schema.optionalKey(Schema.Literal(true)),
   }),
   // Not a process: the program with this name needs a service that the project does not have, and `role` is what it calls it.
   Schema.Struct({ name: Schema.String, why: Schema.Literal("no-host"), role: Schema.String }),
@@ -209,9 +210,9 @@ export const sentence = (lacking: typeof Lacking.Type) => {
     case "unfit":
       return lacking.says;
     case "unknown-actor":
-      return lacking.role === undefined
-        ? `No @${name} here. Check the name and try again.`
-        : `No @${name} here. Choose a process for it: with { ${lacking.role}: @name }.`;
+      return lacking.fromScript
+        ? `No @${name} here. Choose a process for it: with { ${name}: @name }.`
+        : `No @${name} here. Check the name and try again.`;
     case "no-host":
       return `${name} needs ${JSON.stringify(lacking.role)}, and this project does not supply it.`;
   }
@@ -223,7 +224,8 @@ const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
     sentence(lacking) + (lacking.why === "no-host" ? " Nothing was started." : ""),
   ),
   expected: lacking.name,
-  ...("role" in lacking && lacking.role !== undefined ? { actor: lacking.role } : {}),
+  ...(lacking.why === "no-host" ? { actor: lacking.role } : {}),
+  ...(lacking.why === "unknown-actor" && lacking.fromScript ? { actor: lacking.name } : {}),
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
 export const lacks = (lacking: typeof Lacking.Type, range: Range) => ({
@@ -235,7 +237,7 @@ export const lackingOf = ({ code, expected, actor, explanation }: Fault) =>
     name: expected,
     why: code,
     says: explanation,
-    ...(actor === undefined ? {} : { role: actor }),
+    ...(actor === undefined ? {} : { role: actor, fromScript: true }),
   });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
@@ -450,8 +452,8 @@ export function fabsh(
   });
   /**
    * The start file's process for each role that this line leaves empty, or why the first one cannot be had. No name in the room matters here.
-   * A role that only a step's operation needs may stay empty when the project answers that step itself. Where no program serves a role's
-   * steps, neither a start line nor a binding can help, so the refusal says what the `script` needs.
+   * A role that only a step's operation needs is the project's own to answer when it has the service, as it is for a start file's line. Where
+   * no program serves a role's steps, neither a start line nor a binding can help, so the refusal says what the `script` needs.
    */
   const filling = Effect.fnUntraced(function* (
     read: Read,
@@ -467,16 +469,19 @@ export function fabsh(
     for (const role of new Set(open.map((use) => use.role))) {
       const own = open.filter((use) => use.role === role);
       const needs = own.filter((use) => "need" in use);
-      if (
+      const answer =
         needs.length === own.length &&
-        needs.every(({ need }) => admission.rooms!.answersItself(need))
-      )
-        continue;
+        admission.rooms!.answersItself(needs.map(({ need }) => need));
+      if (answer) {
+        if (!answer.says) continue;
+        return { filled, refusal: lacks({ name: role, why: "unfit", says: answer.says }, range) };
+      }
       const nobody = lacks({ name: script, why: "no-host", role }, range);
       // No process can have such a name, so the start file has no line for it.
       if (!isProcessName(role)) {
-        const unnamed = lacks({ name: role, why: "unknown-actor", role }, range);
-        return { filled, refusal: (yield* servable(needs)) ? unnamed : nobody };
+        const unnamed = lacks({ name: role, why: "unknown-actor", fromScript: true }, range);
+        // A role such as "own watch" cannot be typed in a binding either.
+        return { filled, refusal: isName(role) && (yield* servable(needs)) ? unnamed : nobody };
       }
       const found = yield* admission.rooms!.summonedAs(role, true);
       if (!found) continue;

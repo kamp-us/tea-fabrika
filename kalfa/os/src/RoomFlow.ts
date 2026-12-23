@@ -33,7 +33,7 @@ import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { type Checked, contextOf, known, type Supplies } from "./Given.ts";
 import type { mentionInstaller, Summons } from "./MentionAccess.ts";
-import { missingIn } from "./NeedParts.ts";
+import { missingIn, ownAnswer } from "./NeedParts.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
@@ -628,9 +628,8 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   let launch: StartRoom["Service"] | undefined;
-  /** Whether the project's own service answers this need of a step. */
-  const answersItself = (need: Program.Declaration["needs"][number]) =>
-    missingIn(services, { needs: [need] }) === undefined;
+  /** How the project's own services answer these needs of a step's role, if they do. */
+  const answersItself = (needs: Program.Declaration["needs"]) => ownAnswer({ services }, needs);
   /** The installed programs of which a process could serve all these uses. */
   const serving = (uses: readonly Traced[]) =>
     programs.flatMap((program) => {

@@ -10,7 +10,7 @@ import { maxAge } from "./Defaults.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { missingIn } from "./NeedParts.ts";
+import { ownAnswer } from "./NeedParts.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
@@ -260,8 +260,8 @@ export const lab = Effect.fnUntraced(function* (
       agent: (_, name) => Effect.sync(() => held.agents[name]),
       // `boundCalls` gives a step a service for every need, so the product would find one here even when the project itself has none.
       ...(bound && {
-        answersItself: (need: Program.Declaration["needs"][number]) =>
-          missingIn(base, { needs: [need] }) === undefined,
+        answersItself: (needs: Program.Declaration["needs"]) =>
+          ownAnswer({ services: base }, needs),
       }),
     };
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
