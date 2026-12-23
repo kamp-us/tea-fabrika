@@ -5,13 +5,13 @@ import { dirname } from "node:path";
 
 import { FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
 import { ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
+import { unassign, UnassignTicket } from "@kalfa/fabrika/tickets/unassign_ticket";
 import { CommitId } from "@kalfa/git/CommitId";
 import { AgentId, AgentName, Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, Tree } from "@kalfa/os";
-import type { ProjectHosts, ProjectPlace } from "@kalfa/os/command";
 import * as Node from "@kalfa/os/node";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -89,7 +89,6 @@ const joined = Effect.fnUntraced(function* (file: string) {
 
 export type Who = keyof Effect.Success<ReturnType<typeof joined>>["people"];
 type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
-type Place = Pick<ProjectPlace, "project" | "computer">;
 /** What a law puts between the project and the ticket host, and between a job and the ticket host. */
 export interface Between {
   readonly host?: (host: Node.ProjectHost) => Node.ProjectHost;
@@ -138,15 +137,53 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
   const programs = yield* Effect.all({
     file_ticket: Effect.flatMap(pack.inspect(tickets, "file_ticket"), pack.resolve),
     read_ticket: Effect.flatMap(pack.inspect(tickets, "read_ticket"), pack.resolve),
+    unassign_ticket: Effect.flatMap(pack.inspect(tickets, "unassign_ticket"), pack.resolve),
   }).pipe(Effect.provide(Tree.layer({ project, computer: place, senders: [people.a] })), closed);
   type Name = keyof typeof programs;
+
+  /** What the app does not install yet: the tracker's own answer to one `unassign_ticket`, for B in the team's room. */
+  const unassigning = (ledger: Ledger["Service"]) =>
+    UnassignTicket.of({
+      contract: unassign,
+      call: ({ change }) => {
+        const senders = [people.b] as const;
+        const request = {
+          issuer: Process.Id.make(crypto.randomUUID()),
+          local: EntryId.make(crypto.randomUUID()),
+        };
+        const operation = "unassign_ticket" as const;
+        const scope = {
+          project,
+          computer: place,
+          room: "team",
+          recipient: Process.Id.make(crypto.randomUUID()),
+          writer: programs[operation].version,
+          sentAt: 1,
+          request,
+        };
+        const id = Program.DeliveryId.make(child(EntryName.make(request.issuer), request.local));
+        const metadata = {
+          identity: { _tag: "stamped", senders },
+          tickets: { ...scope, operation },
+        } as const;
+        return tracker()
+          .bind({ ...scope, senders, _tag: operation, change })
+          .pipe(
+            Effect.flatMap((bound) => bound.unassigning.call({ change, id, metadata })),
+            Effect.orDie,
+            Effect.provideService(Ledger, ledger),
+            Effect.provideService(SendDoor, SendDoor.bound(project, place, senders)),
+          );
+      },
+    });
 
   /** One life of the project, opened by one member, from here to the end of the scope. */
   const open = Effect.fnUntraced(function* (who: Who, between: Between = {}) {
     const senders = [people[who]] as const;
     // A project that starts again has made its ticket host again.
-    const hosts: ProjectHosts<Place> = ticketHosts((path) =>
-      Effect.succeed(programs[path.slice("tickets/".length) as Name].version),
+    const hosts = ticketHosts(
+      (path) => Effect.succeed(programs[path.slice("tickets/".length) as Name].version),
+      tracker(),
     );
     /** What the ticket host answered each time a job asked it. */
     const answers: { readonly _tag: string; readonly reason?: string }[] = [];
@@ -179,6 +216,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
               const own = given as Context.Context<FileTicket | ReadTicket>;
               const filing = Context.get(own, FileTicket);
               const reading = Context.get(own, ReadTicket);
+              const taking = unassigning(host.ledger);
               return Context.make(FileTicket, {
                 ...filing,
                 call: (input) => heard(filing.call(input)),
@@ -186,6 +224,10 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
                 Context.add(ReadTicket, {
                   ...reading,
                   call: (input) => heard(reading.call(input)),
+                }),
+                Context.add(UnassignTicket, {
+                  ...taking,
+                  call: (input) => heard(taking.call(input)),
                 }),
               );
             }),
@@ -303,6 +345,15 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
       live,
       type,
       ended,
+      /** Sends one message to a job of a room. */
+      send: ({ name, id }: Job, room: string, message: Schema.Json) =>
+        live(
+          runner.submit(
+            { name, id, room, computer: place },
+            Program.DeliveryId.make(crypto.randomUUID()),
+            message,
+          ),
+        ),
       files,
       reads,
       shown,
@@ -313,6 +364,20 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
 
   /** The saved tickets of the closed project. */
   const saved = closed(Effect.flatMap(Ledger, (ledger) => read(ledger, TRACKER)));
+  /** Damages the closed file: a row of the tickets that no reader understands. It gives back what mends it. */
+  const damage = Effect.gen(function* () {
+    const id = EntryId.make(crypto.randomUUID());
+    yield* closed(
+      Effect.flatMap(Ledger, (ledger) =>
+        ledger.append(TRACKER, id, { type: "ticket", body: { damaged: true } }),
+      ),
+    );
+    return Effect.scoped(
+      Effect.map(database(file), (db) => {
+        db.prepare("DELETE FROM ledger_entries WHERE stream=? AND id=?").run(TRACKER, id);
+      }),
+    );
+  });
   /** Takes one right in a room away from B, as A who owns the room may do while the project is open. */
   const take = Effect.fnUntraced(function* (
     ledger: Ledger["Service"],
@@ -362,7 +427,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
         Effect.provideService(SendDoor, SendDoor.bound(project, place, senders)),
       );
   }, Effect.scoped);
-  return { people, open, saved, take, change };
+  return { people, open, saved, damage, take, change };
 });
 
 /** A line holds no line break, and any other printable text can stand between its quotes. */

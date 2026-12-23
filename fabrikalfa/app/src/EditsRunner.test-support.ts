@@ -28,6 +28,7 @@ import {
 import { type Closed, TESTS } from "./Edits.test-support.ts";
 import { type Builders, installEdits, NoBuilder, rulesOf } from "./Edits.ts";
 import { world } from "./EditsReal.test-support.ts";
+import { briefs } from "./RoleBriefs.test-support.ts";
 import { target } from "./SessionFiles.test-support.ts";
 import { memory, request, world as tickets } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
@@ -94,6 +95,8 @@ export const guards = Effect.map(memory, (store) => ({
       of: (...args: Parameters<typeof files.of>) => kept(files.of(...args)),
       ask: <A, E, R>(...args: Parameters<typeof files.ask<A, E, R>>) =>
         kept(files.ask<A, E, R>(...args)),
+      brief: (...args: Parameters<typeof files.brief>) => kept(files.brief(...args)),
+      briefOf: (...args: Parameters<typeof files.briefOf>) => kept(files.briefOf(...args)),
     };
   },
 }));
@@ -223,6 +226,7 @@ export const scene = Effect.gen(function* () {
           files: guarded,
         },
         target,
+        briefs,
         rules: rulesOf({ commits: 2, tests: TESTS }),
         limit: { bytes: 1_000_000, time: Duration.minutes(1), commits: 10 },
         tries: 3,
@@ -252,7 +256,7 @@ export const scene = Effect.gen(function* () {
       },
       (given) => {
         host = given;
-        return installed.services(given);
+        return Effect.map(installed.services(given), Context.add(Tree, tree));
       },
     ).pipe(Effect.provideService(Tree, tree));
     const { ledger } = host!;
@@ -272,22 +276,33 @@ export const scene = Effect.gen(function* () {
             script: () => Effect.succeed(job.declaration),
           })
           .prompt("/public");
-        const imported = yield* prompt.line("from /packs/fabrika use build");
-        if (imported._tag !== "local") return yield* Effect.die(imported);
-        const line = yield* prompt.line("build --ticket 1 --by @worker as job");
-        if (line._tag !== "accepted") return yield* Effect.die(line);
-        const sent = (yield* runner.find()).find(
-          ({ decision }) => decision._tag === "accepted" && decision.entry === line.entry,
-        )!;
-        const step = yield* Effect.repeat(runner.step(sent.send), { until: (value) => !!value });
-        if (step?.result._tag !== "started") return yield* Effect.die("not started");
-        const { to } = step.result;
+        /** Types a line that starts a process, and waits until it has started. */
+        const started = Effect.fnUntraced(function* (text: string) {
+          const line = yield* prompt.line(text);
+          if (line._tag !== "accepted") return yield* Effect.die(line);
+          const sent = (yield* runner.find()).find(
+            ({ decision }) => decision._tag === "accepted" && decision.entry === line.entry,
+          )!;
+          const step = yield* Effect.repeat(runner.step(sent.send), { until: (value) => !!value });
+          if (step?.result._tag !== "started") return yield* Effect.die("not started");
+          return { to: step.result.to, by: step.to.id };
+        });
+        for (const use of [
+          "from /packs/fabrika/work use verify",
+          "from /packs/fabrika use build",
+        ]) {
+          const imported = yield* prompt.line(use);
+          if (imported._tag !== "local") return yield* Effect.die(imported);
+        }
+        // `--by @worker` must name somebody in the room. `builders` knows its worker by that name alone, so any program will do.
+        yield* started("verify as worker");
+        const { to, by } = yield* started("build --ticket 1 --by @worker as job");
         holder = to;
         yield* runner.submit(to, Program.DeliveryId.make("write"), {
           _tag: "write",
           data: { brief, plan: brief.plan! },
         });
-        return Target.make({ name: to.name, id: to.id, owner: step.to.id });
+        return Target.make({ name: to.name, id: to.id, owner: by });
       }).pipe(live),
       /** What the job published, once there is an event. */
       end: (job: typeof Target.Type) =>

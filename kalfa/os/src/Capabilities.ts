@@ -1,3 +1,4 @@
+import { type OperationUse, tooRare } from "@kalfa/fabsh";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -12,8 +13,10 @@ import {
   CALLS,
   childName,
   type Declarations,
+  freshEnough,
   ownerOf,
   resolve,
+  savedAge,
   type Shape,
 } from "./Bindings.ts";
 import { type guardFor, wake } from "./Execution.ts";
@@ -116,11 +119,11 @@ const chosenFor = (tx: Transaction, host: CallHost, { parent, process }: Startin
   if (!launch || !shape) return "unread";
   const slot = shape.steps.findIndex((_, i) => childName(runner.id, i) === process);
   const use = shape.uses.find(
-    ({ path, ...rest }) =>
-      path.length === 1 &&
-      path[0]!.slot === slot &&
-      "need" in rest &&
-      rest.need.service.key === key,
+    (use): use is OperationUse =>
+      use.path.length === 1 &&
+      use.path[0]!.slot === slot &&
+      "need" in use &&
+      use.need.service.key === key,
   );
   if (!use) return "unread";
   const { choice, role } = use;
@@ -136,6 +139,21 @@ const chosenFor = (tx: Transaction, host: CallHost, { parent, process }: Startin
     use,
     entry: { _tag: "sibling", role, name, version: ProgramVersion.make(version) } as const,
   };
+};
+
+/** Why a process that checks this often at most is too slow for a step, or none. An age that was given and cannot be read is never met. */
+const tooSlow = (
+  host: CallHost,
+  { program, version, args }: Starting,
+  use: OperationUse,
+  shortest: Duration.Duration | undefined,
+) => {
+  const declaration = version === undefined ? undefined : host.declarations(program, version);
+  const age = savedAge(use.need.contract, declaration, args);
+  if (Result.isFailure(age)) return tooRare(use, undefined);
+  return age.success === undefined || freshEnough(age.success, shortest)
+    ? undefined
+    : tooRare(use, age.success, shortest);
 };
 
 /** One request of a running body, and where it is kept. */
@@ -155,16 +173,17 @@ type Look =
       readonly to: To;
       readonly provider: Program.Provider<Program.Operation>;
     }
-  | { readonly _tag: "waiting"; readonly deadline: number }
+  /** `slow`: a process is there, and why it cannot answer as often as the step asks. */
+  | { readonly _tag: "waiting"; readonly deadline: number; readonly slow?: string }
   | { readonly _tag: "held"; readonly wake: Effect.Effect<void> }
   /** This sender may not, and nothing was saved: only this input is dropped. */
   | { readonly _tag: "denied" }
   | { readonly _tag: "over" }
-  | { readonly _tag: "ends"; readonly reason: Reason };
+  | { readonly _tag: "ends"; readonly reason: Reason; readonly slow?: string };
 
 /**
- * One look for one request, in one transaction: whether the job may go on, who the call is for, whether its sender may reach that one, and
- * what is saved about it all. A send is saved here, before the call leaves, so no crash can give it to another process.
+ * One look for one request, in one transaction: whether the job may go on, who the call is for, whether its sender may reach that one, whether
+ * that one checks as often as the step asks, and what is saved about it all. A send is saved here, before the call leaves, so no crash can give it to another process.
  */
 function look(tx: Transaction, host: CallHost, request: Request, now: number, wait: number): Look {
   const { job, delivery, init, metadata } = request.acting;
@@ -182,6 +201,7 @@ function look(tx: Transaction, host: CallHost, request: Request, now: number, wa
   const { sent, open, save } = history;
 
   let to: To | undefined;
+  let shortest: Duration.Duration | undefined;
   if (sent) {
     // The one that was sent for keeps the call. No replacement gets it.
     const standing = standingOf(
@@ -194,7 +214,7 @@ function look(tx: Transaction, host: CallHost, request: Request, now: number, wa
     const { use, entry } = found;
     const resolved = resolve(tx, entry, use, ownerOf(entry), host.declarations);
     if (resolved._tag === "refused") return { _tag: "ends", reason: BindingRefused };
-    if (resolved._tag === "ready") to = resolved.to;
+    if (resolved._tag === "ready") ({ to, shortest } = resolved);
   }
 
   const here = host.guard.allowed(tx, job, metadata);
@@ -203,19 +223,26 @@ function look(tx: Transaction, host: CallHost, request: Request, now: number, wa
   if (!there && !init && !sent && !open) return { _tag: "denied" };
   if (open && now >= open.deadline) return { _tag: "ends", reason: BindingExpired };
 
-  if (to && there) {
-    const provider = host.supply(to, request.contract);
+  // Only now, so a sender without access reads no interval and starts no wait. A call that was sent keeps its process.
+  const slow = to && there && !sent ? tooSlow(host, start, found.use, shortest) : undefined;
+  const target = there && slow === undefined ? to : undefined;
+  if (target) {
+    const provider = host.supply(target, request.contract);
     if (provider?.contract === request.contract) {
       const { call, contract, input } = request;
       const { operation, version } = contract;
       const sender = metadata.identity ?? null;
-      if (!sent) save({ _tag: "sent", to, job, delivery, call, operation, version, input, sender });
+      if (!sent)
+        save({ _tag: "sent", to: target, job, delivery, call, operation, version, input, sender });
       else met(history);
-      return { _tag: "sent", to, provider };
+      return { _tag: "sent", to: target, provider };
     }
   }
-  const deadline = missed(tx, request, history, to !== undefined && there, now, wait);
-  return now >= deadline ? { _tag: "ends", reason: BindingExpired } : { _tag: "waiting", deadline };
+  const deadline = missed(tx, request, history, target !== undefined, now, wait);
+  const why = slow === undefined ? {} : { slow };
+  return now >= deadline
+    ? { _tag: "ends", reason: BindingExpired, ...why }
+    : { _tag: "waiting", deadline, ...why };
 }
 
 /**
@@ -308,6 +335,7 @@ export function boundCalls(host: CallHost): Context.Context<never> {
         ),
       );
       let regular: number | undefined;
+      let told: string | undefined;
       for (;;) {
         const seen = yield* looks;
         if (seen._tag === "own") return yield* direct(input);
@@ -315,6 +343,10 @@ export function boundCalls(host: CallHost): Context.Context<never> {
         // From here on the step may take long. A host that opens must not wait for it.
         yield* ProcessLedger.parked;
         if (seen._tag === "over") return yield* host.end();
+        if (seen._tag === "waiting" || seen._tag === "ends") {
+          if (seen.slow !== undefined && seen.slow !== told) yield* Effect.logWarning(seen.slow);
+          told = seen.slow;
+        }
         if (seen._tag === "ends") return yield* host.end(seen.reason);
         if (seen._tag === "held") {
           regular = undefined;

@@ -6,10 +6,7 @@
 import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
-// A full commit id, as git prints it. The pack depends on the program package alone, so the form is written here.
-const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
-  identifier: "commit",
-});
+const Commit = Program.CommitId;
 const CommitBody = Schema.Struct({ commit: Commit });
 const Names = Schema.Array(Schema.String);
 
@@ -156,8 +153,11 @@ export class Follow extends Program.Service<Follow, Program.Provider<typeof foll
 export const declaration = Program.make("deliver", {
   args: {},
   inputs: {
-    ready: CommitBody.annotate({ actions: ["ready"] }),
-    observe: CommitBody.annotate({ actions: ["observe"] }),
+    ready: CommitBody.annotate({ actions: ["ready"], description: "Queue this commit for merge." }),
+    observe: CommitBody.annotate({
+      actions: ["observe"],
+      description: "Watch this commit's merge.",
+    }),
     "@followed": followed.answer.annotate({ actions: [] }),
   },
   events,

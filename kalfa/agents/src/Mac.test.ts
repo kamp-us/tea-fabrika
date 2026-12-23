@@ -1,18 +1,19 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { AgentId, ProjectId, IdentityUnavailable, Membership } from "@kalfa/identity";
+import { Refused } from "@kalfa/container";
+import { AgentId, IdentityUnavailable, Membership } from "@kalfa/identity";
 import { IdReused, Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Option, Result, Tracer, Exit, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { TestClock } from "effect/testing";
 
 import { SessionId, TurnId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { makeHistory } from "./ledger.ts";
-import { diskFor, fixture, modes, roots } from "./Mac.test-support.ts";
+import { fixture, homeOf } from "./Mac.test-support.ts";
 import { guard } from "./mac/guard.ts";
-import { inspectWith } from "./mac/worker.ts";
 import { handshake, hold, layer, options, peer, reports } from "./Peer.test-support.ts";
 import { inputs, runs, second, services } from "./Program.test-support.ts";
 import { checkWork, Turns } from "./program.ts";
@@ -32,11 +33,11 @@ it.effect.prop(
         ];
         for (const text of texts)
           expect(yield* f.finish(j.work, text)).toMatchObject({ outcome: "ended" });
-        expect(j.p.started).toEqual([j.place.folder.path]);
+        expect(j.p.started).toEqual([j.home.folder]);
         expect(j.p.calls[1]).toMatchObject({
           method: "session/new",
           params: {
-            cwd: j.place.folder.path,
+            cwd: j.home.folder,
             mcpServers: options(draw.n + f.jobs.findIndex((k) => k.work.role === j.work.role))
               .servers,
           },
@@ -54,7 +55,7 @@ it.effect.prop(
       );
       for (const j of f.jobs) {
         const opened = rows.find(
-          (r) => r.type === "opened" && Object(r.body).session.folder === j.place.folder.path,
+          (r) => r.type === "opened" && Object(r.body).session.folder === j.home.folder,
         );
         expect(
           rows
@@ -65,9 +66,16 @@ it.effect.prop(
       yield* f.stop(draw.id).pipe(Effect.provideService(Turns, f.provider));
       const agent = different(draw.id);
       const fresh = yield* f.summon(agent);
-      for (const origin of [f.origin, { ...f.origin, start: fresh.id, work: { ...f.work, agent } }])
-        yield* Effect.flip(f.host.issue(origin, f.prompt));
+      const asked = f.box.calls.length;
+      yield* Effect.flip(f.host.issue(f.origin, f.prompt));
+      expect(f.box.calls).toHaveLength(asked);
       expect(f.p.started).toHaveLength(1);
+      // The next agent under this name is another worker, so it gets a home of its own.
+      const next = { ...f.origin, start: fresh.id };
+      expect(yield* f.finish({ ...f.work, agent }, f.prompt.text, next)).toMatchObject({
+        outcome: "ended",
+      });
+      expect(new Set(f.box.made).size).toBe(f.jobs.length + 1);
     }).pipe(Effect.provide(services)),
   runs,
 );
@@ -78,7 +86,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* fixture(draw);
-      const { origin, work, place, p, other, human } = f;
+      const { origin, work, p, other, human } = f;
       const auth = f.current(origin);
       const fail = Effect.gen(function* () {
         const before = f.refusals.length;
@@ -102,9 +110,6 @@ it.effect.prop(
         { senders: [{ ...f.senders[0]!, actsFor: other }] },
         { owner: other },
         { payer: other },
-        { place: { ...place, owner: other } },
-        { place: { ...place, project: ProjectId.make("other") } },
-        { place: { ...place, harness: "other" } },
       ]) {
         f.change.current = () => ({ ...auth, ...patch });
         yield* fail;
@@ -119,6 +124,7 @@ it.effect.prop(
       yield* until(() => f.errors.length > 0);
       expect(f.clients).toHaveLength(0);
       expect(p.started).toEqual([]);
+      expect(f.box.calls).toEqual([]);
       f.grants.delivery = true;
       f.errors.length = 0;
       const receipt = yield* f.finish();
@@ -162,7 +168,7 @@ it.effect.prop(
           } else wire.reject(-32000);
           yield* until(() => f.errors.length > 0 || f.replies.length > 0);
           expect(f.refusals).toContain("access");
-          expect(f.jobs.flatMap((j) => j.p.started)).toEqual([f.place.folder.path]);
+          expect(f.jobs.flatMap((j) => j.p.started)).toEqual([f.job.home.folder]);
           expect(f.p.calls).toHaveLength(2);
           expect(f.replies.every((r) => r.outcome === "refused")).toBe(true);
         }).pipe(Effect.provide(services));
@@ -172,171 +178,30 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "M4 only a separated worker can start",
+  "session home S3 access that goes before a start asks for no container, and one that goes meanwhile starts no harness",
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* fixture(draw);
-      const { job, origin, prompt, place } = f;
-      const other = f.jobs[1]!;
-      const fail = Effect.gen(function* () {
-        const before = f.refusals.length;
-        yield* Effect.flip(f.host.issue(origin, prompt));
-        expect(f.refusals.slice(before)).toEqual(["separation"]);
-      });
-      for (const patch of [
-        { uid: place.uid },
-        { setup: place.setup },
-        { home: { ...other.place.home, inode: place.home.inode } },
-        { folder: { ...other.place.folder, path: place.folder.path } },
-      ]) {
-        const sibling = { ...other.place, ...patch };
-        const rows = [
-          job.row,
-          {
-            ...other.row,
-            place: sibling,
-            inspect: () => Effect.succeed({ place: sibling, clean: true }),
-          },
-        ];
-        const changed = yield* f.connect(f.local, { ...f.workers, rows });
-        expect(yield* Effect.flip(changed.issue(origin, prompt))).toMatchObject({
-          _tag: "NoSession",
-        });
-      }
-      const { disk, config } = job;
-      const good = { ...disk };
-      for (const patch of [
-        { uid: () => 0, euid: () => 0 },
-        { uid: () => place.uid + 1 },
-        { euid: () => place.uid + 1 },
-        { realpath: () => Promise.resolve("/alias") },
-      ]) {
-        Object.assign(disk, patch);
-        yield* fail;
-        Object.assign(disk, good);
-      }
-      for (const patch of [
-        { login: null },
-        { login: f.other },
-        { clean: false },
-        ...["memory", "tools", "approval", "goal", "hook", "payer", "git"].map((name) => ({
-          inherited: [name],
-        })),
-        ...[
-          { setup: "changed" },
-          { uid: 0 },
-          { home: place.folder },
-          { folder: place.home },
-          { objects: other.place.objects },
-        ].map((x) => ({ place: { ...place, ...x } })),
-      ]) {
-        const before = { ...config };
-        Object.assign(config, patch);
-        yield* fail;
-        Object.assign(config, before);
-      }
-      for (const root of [place.folder, place.objects, place.home]) {
-        const value = job.stats.get(root.path)!;
-        for (const patch of [
-          { mode: 0o755n },
-          { uid: 0n },
-          { dev: 2n },
-          { ino: 987654n },
-          { isDirectory: () => false },
-        ]) {
-          const before = { ...value };
-          Object.assign(value, patch);
-          yield* fail;
-          Object.assign(value, before);
-        }
-        let reads = 0;
-        disk.stat = (path) =>
-          path === root.path && ++reads > 1
-            ? Promise.resolve({ ...value, ino: 0n })
-            : good.stat(path);
-        yield* fail;
-        disk.stat = good.stat;
-      }
-      const git = place.folder.path + "/.git";
-      for (const path of [
-        git + "/commondir",
-        git + "/objects/info/alternates",
-        git + "/objects/info/http-alternates",
-      ]) {
-        job.stats.set(path, job.stats.get(git)!);
-        yield* fail;
-        job.stats.delete(path);
-      }
-      job.stats.get(git)!.isDirectory = () => false;
-      yield* fail;
-      job.stats.get(git)!.isDirectory = () => true;
-      for (const [worker, sibling] of [
-        [job, other],
-        [other, job],
-      ] as const) {
-        const probe = worker.disk.access;
-        for (const { path } of [
-          roots.service,
-          roots.book,
-          sibling.place.folder,
-          { path: sibling.place.folder.path + "/.git" },
-          sibling.place.objects,
-          sibling.place.home,
-        ]) {
-          for (const bad of [...modes, "EIO", "ENOENT"]) {
-            worker.disk.access = (p, m) =>
-              p === path && typeof bad === "string"
-                ? Promise.reject(Object.assign(new Error(), { code: bad }))
-                : p === path && m === bad
-                  ? Promise.resolve()
-                  : probe(p, m);
-            yield* fail;
-          }
-          worker.disk.access = probe;
-        }
-      }
-      expect(f.p.started).toEqual([]);
-      expect(f.clients).toHaveLength(0);
-      const ref = yield* f.finish();
-      expect(ref?.outcome).toBe("ended");
-      for (const { path } of [
-        roots.service,
-        roots.book,
-        other.place.folder,
-        other.place.objects,
-        other.place.home,
-      ])
-        for (const mode of modes) expect(job.probes).toContainEqual([path, mode]);
-      disk.access = () => Promise.resolve();
-      yield* Effect.flip(f.host.state(ref!.reference));
-      expect(f.p.calls).toHaveLength(3);
-    }).pipe(Effect.provide(services)),
-  runs,
-);
-
-it.effect.prop(
-  "M4 recheck the selected worker at launch",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const reason of ["separation", "access"]) {
+      for (const at of ["before", "while it opens", "at the sign-in"] as const) {
         yield* Effect.gen(function* () {
           const f = yield* fixture(draw);
-          let inspections = 0;
-          f.job.after.inspect = () => {
-            if (!f.clients.length) return;
-            inspections++;
-            if (reason === "separation" && inspections === 1)
-              f.job.disk.access = () => Promise.resolve();
-            if (reason === "access" && inspections === 2)
-              f.change.current = (o) => ({ ...f.current(o), payer: f.other });
-          };
+          const lose = Effect.sync(() => {
+            f.change.current = (o) => ({ ...f.current(o), payer: f.other });
+          });
+          // The turn is allowed to open, and its launch asks again.
+          let opens = 0;
+          f.change.before = (action) =>
+            action === "open" && ++opens === 2 && at === "before" ? lose : Effect.void;
+          f.parts.at = (moment) =>
+            at === "while it opens" && moment === "before open" ? lose : Effect.void;
+          f.parts.signIn = () => (at === "at the sign-in" ? lose : Effect.void);
           yield* f.send();
           yield* until(() => f.errors.length > 0 || f.replies.length > 0);
-          expect(inspections).toBeGreaterThan(0);
-          expect(f.p.started).toHaveLength(0);
-          expect(f.refusals).toContain(reason);
+          expect(opens).toBeGreaterThan(1);
+          expect(f.box.count("open")).toBe(at === "before" ? 0 : 1);
+          expect(f.box.running(f.job.home.name)).toBe(false);
+          expect(f.entered).toEqual([]);
+          expect(f.refusals).toEqual(["access"]);
         }).pipe(Effect.provide(services));
       }
     }),
@@ -344,39 +209,35 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "M5 one allocation survives races, restart and changed evidence",
+  "M5 each job gets one home through races, a restart and changed evidence",
   inputs,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* fixture(draw);
-      const { origin, work, prompt, place, local } = f;
+      const { origin, work, prompt, local } = f;
       const cold = yield* f.connect();
+      const jobs = [work.job, work.job + "/next"].map((job) => ({
+        ...origin,
+        work: { ...work, job },
+      }));
+      // Two jobs at once, each asked for by two processes.
       const outcomes = yield* Effect.all(
-        [f.host, cold].map((host, i) =>
-          Effect.result(host.issue({ ...origin, work: { ...work, job: work.job + i } }, prompt)),
-        ),
+        [f.host, cold].flatMap((host) => jobs.map((job) => Effect.result(host.issue(job, prompt)))),
         { concurrency: "unbounded" },
       );
-      expect(outcomes.filter(Result.isSuccess)).toHaveLength(1);
-      const winner = {
-        ...origin,
-        work: { ...work, job: work.job + outcomes.findIndex(Result.isSuccess) },
-      };
-      yield* cold.issue(winner, prompt);
-      expect((yield* all(local)).filter((r) => r.type === "allocated")).toHaveLength(1);
-      yield* Effect.flip(cold.issue({ ...winner, caller: "wrong" }, prompt));
+      expect(outcomes.every(Result.isSuccess)).toBe(true);
+      const allocated = (yield* all(local)).filter((r) => r.type === "allocated");
+      expect(allocated.map((r) => r.id).sort()).toEqual(
+        jobs.map((job) => homeOf(job).digest).sort(),
+      );
+      const [first] = jobs;
+      yield* Effect.flip(cold.issue({ ...first!, caller: "wrong" }, prompt));
       f.grants.permissions = { _tag: "allow" };
-      yield* Effect.flip(cold.issue(winner, prompt));
+      yield* Effect.flip(cold.issue(first!, prompt));
       f.grants.permissions = { _tag: "reject" };
-      for (const patch of [
-        { setup: "other" },
-        { home: place.folder },
-        { folder: place.home },
-        { objects: place.home },
-      ]) {
-        f.change.current = (o) => ({ ...f.current(o), place: { ...place, ...patch } });
-        yield* Effect.flip(cold.issue(winner, prompt));
-      }
+      yield* cold.issue(first!, prompt);
+      expect((yield* all(local)).filter((r) => r.type === "allocated")).toEqual(allocated);
+      expect(f.box.calls).toEqual([]);
     }).pipe(Effect.provide(services)),
   runs,
 );
@@ -397,7 +258,7 @@ it.effect.prop(
       expect(f.replies[1]).toEqual(original);
       const rows = yield* all(local);
       yield* f.host.provider.retire(origin.start, "kill");
-      expect(f.p.released).toEqual([f.place.folder.path]);
+      expect(f.p.released).toEqual([f.job.home.folder]);
       const opened = rows.find((r) => r.type === "opened")!;
       const id = SessionId.make(opened.stream.slice("session/".length));
       for (const corrupt of [true, false]) {
@@ -428,12 +289,14 @@ it.effect.prop(
         {},
         "reject",
       ]);
-      const pool = { ...f.workers, rows: [{ ...f.job.row, harness: next.row }, f.jobs[1]!.row] };
-      const secured = yield* guard(local, f.callbacks, pool);
+      const secured = yield* guard(local, f.callbacks, {
+        ...f.sessions,
+        harnesses: { first: { harness: next.row } },
+      });
       const history = (o: typeof origin) =>
         makeHistory(
           local,
-          checkWork((r) => secured.callbacks.authorize(o, r.operation)),
+          checkWork((r) => secured.callbacks.authorize({ ...o, reference: null }, r.operation)),
         );
       yield* Effect.gen(function* () {
         const servers = options(draw.n);
@@ -508,10 +371,8 @@ it.effect.prop(
       const id = rows.find((r) => r.type === "opened")!.stream.slice("session/".length);
       for (const value of [
         marker,
-        f.place.setup,
-        f.place.home.path,
-        f.place.objects.path,
-        f.place.folder.path,
+        f.job.home.digest,
+        f.job.home.name,
         f.p.remote,
         id,
         f.origin.caller,
@@ -549,76 +410,11 @@ it.effect.prop(
       yield* until(() => f.errors.length > 0 || f.replies.length > 0);
       expect(f.inbox.get(f.other)).toEqual(["access"]);
       expect(f.inbox.get(f.human)).toEqual([]);
-      second.disk.access = () => Promise.resolve();
-      yield* Effect.flip(f.host.issue(other, f.prompt));
-      expect(f.inbox.get(f.human)).toEqual(["separation"]);
+      f.parts.at = () => Effect.fail(new Refused({ reason: "missing", detail: "gone" }));
+      yield* f.send(second.work);
+      yield* until(() => f.inbox.get(f.human)!.length > 0);
+      expect(f.inbox.get(f.human)).toEqual([expect.stringContaining("container tool")]);
       expect(f.inbox.get(f.other)).toEqual(["access"]);
-    }).pipe(Effect.provide(services)),
-  runs,
-);
-
-it.effect.prop(
-  "M4 a linked worktree uses one private bare object store",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* fixture(draw);
-      const bare = "/bare-" + draw.n;
-      const place = { ...f.place, objects: { ...f.place.objects, path: bare + "/objects" } };
-      const { disk, stats, config, files, entries } = diskFor(place);
-      const checkout = place.folder.path + "/.git";
-      const admin = bare + "/worktrees/draft";
-      const root = stats.get(checkout)!;
-      entries.push("draft");
-      files.set(checkout, "gitdir: " + admin + "\n");
-      files.set(admin + "/commondir", "../..\n");
-      files.set(admin + "/gitdir", checkout + "\n");
-      files.set(bare + "/config", "[core]\n\tbare = true\n");
-      let inode = 1000000n;
-      for (const path of [bare, bare + "/worktrees", admin])
-        stats.set(path, { ...root, ino: inode++ });
-      for (const path of files.keys())
-        stats.set(path, { ...root, ino: inode++, isFile: () => true, isDirectory: () => false });
-      f.change.current = (o) => ({ ...f.current(o), place });
-      const host = yield* f.connect(f.local, {
-        ...f.workers,
-        rows: [
-          { ...f.job.row, place, inspect: (excluded) => inspectWith(disk, config, excluded) },
-          f.jobs[1]!.row,
-        ],
-      });
-      const issue = host.issue(f.origin, f.prompt);
-      expect(yield* Effect.isSuccess(issue)).toBe(true);
-      const sibling = f.jobs[1]!.disk;
-      const probe = sibling.access;
-      sibling.access = (path, mode) => (path === bare ? Promise.resolve() : probe(path, mode));
-      expect(yield* Effect.isSuccess(issue)).toBe(false);
-      sibling.access = probe;
-      entries.push("other");
-      yield* Effect.flip(issue);
-      entries.pop();
-      for (const [path, value] of [
-        [checkout, "gitdir: /elsewhere"],
-        [admin + "/commondir", "../../../other"],
-        [admin + "/gitdir", "/other/.git"],
-        [bare + "/config", "[core]\nbare = false"],
-        [bare + "/config", "[core]\nbare = true\n[include]\npath = shared"],
-      ] as const) {
-        const good = files.get(path)!;
-        files.set(path, value);
-        yield* Effect.flip(issue);
-        files.set(path, good);
-      }
-      for (const path of [bare, admin, checkout, place.objects.path]) {
-        const saved = stats.get(path)!;
-        stats.set(path, { ...saved, uid: 0n });
-        yield* Effect.flip(issue);
-        stats.set(path, saved);
-      }
-      stats.set(place.objects.path + "/info/alternates", root);
-      yield* Effect.flip(issue);
-      stats.delete(place.objects.path + "/info/alternates");
-      yield* issue;
     }).pipe(Effect.provide(services)),
   runs,
 );
@@ -632,12 +428,9 @@ it.effect.prop(
       const { origin, prompt, local } = f;
       yield* Effect.flip(f.host.issue(origin, { _tag: "config" }));
       expect(yield* all(local)).toEqual([]);
-      f.job.after.inspect = () => {
-        f.change.current = (o) => ({ ...f.current(o), payer: f.other });
-      };
+      f.change.current = (o) => ({ ...f.current(o), payer: f.other });
       yield* Effect.flip(f.host.issue(origin, prompt));
       expect(yield* all(local)).toEqual([]);
-      f.job.after.inspect = () => {};
       f.change.current = f.current;
       const broken = yield* f.connect(
         Ledger.of({
@@ -657,9 +450,7 @@ it.effect.prop(
       yield* Effect.flip(broken.issue(origin, prompt));
       expect(yield* all(local)).toEqual([]);
       const cold = yield* f.connect();
-      const other = { ...origin, work: { ...f.work, job: "new-" + draw.n } };
-      yield* cold.issue(other, prompt);
-      yield* Effect.flip(f.host.issue(origin, prompt));
+      yield* cold.issue(origin, prompt);
       expect((yield* all(local)).map((row) => row.type).sort()).toEqual(["allocated", "issued"]);
     }).pipe(Effect.provide(services)),
   runs,
@@ -717,48 +508,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "M4 only Git object stores require a private parent",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* fixture(draw);
-      const parent = "/shared-" + draw.n;
-      const privatePath = parent + "/objects";
-      const probe = f.job.disk.access;
-      f.job.disk.access = (path, mode) => (path === parent ? Promise.resolve() : probe(path, mode));
-      for (const kind of ["service", "book", "folder", "home"] as const) {
-        f.job.probes.length = 0;
-        const sibling = f.jobs[1]!;
-        const folder =
-          kind === "folder" ? { ...sibling.place.folder, path: privatePath } : sibling.place.folder;
-        const place = {
-          ...sibling.place,
-          folder,
-          objects: { ...sibling.place.objects, path: folder.path + "/.git/objects" },
-          home: kind === "home" ? { ...sibling.place.home, path: privatePath } : sibling.place.home,
-        };
-        const { disk, config } = diskFor(place);
-        const storage =
-          kind === "service" || kind === "book"
-            ? { ...roots, [kind]: { ...roots[kind], path: privatePath } }
-            : roots;
-        const host = yield* f.connect(f.local, {
-          ...f.workers,
-          storage: Effect.succeed(storage),
-          rows: [
-            f.job.row,
-            { ...sibling.row, place, inspect: (excluded) => inspectWith(disk, config, excluded) },
-          ],
-        });
-        expect(yield* Effect.isSuccess(host.issue(f.origin, f.prompt)), kind).toBe(true);
-        for (const mode of modes) expect(f.job.probes).toContainEqual([privatePath, mode]);
-      }
-    }).pipe(Effect.provide(services)),
-  runs,
-);
-
-it.effect.prop(
-  "M5 the Mac provider reopens only the original isolated worker",
+  "M5 the Mac provider reopens only the original job's session, in its own home",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -772,19 +522,23 @@ it.effect.prop(
         { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
         {},
       ]);
-      const pool = { ...f.workers, rows: [{ ...f.job.row, harness: next.row }, f.jobs[1]!.row] };
-      const cold = yield* f.connect(f.local, pool);
+      const cold = yield* f.connect(f.local, { harnesses: { first: { harness: next.row } } });
       const reopen = cold.reopen(f.origin, ref);
-      const original = f.job.disk.access;
-      f.job.disk.access = () => Promise.resolve();
+      f.parts.at = () => Effect.fail(new Refused({ reason: "reachable", detail: "open" }));
       yield* Effect.flip(reopen);
-      f.job.disk.access = original;
+      expect(f.refusals).toEqual([expect.stringContaining("did not pass")]);
+      f.parts.at = () => Effect.void;
+      yield* TestClock.adjust("1 minute");
+      const asked = f.box.calls.length;
+      yield* Effect.flip(cold.reopen({ ...f.origin, caller: "wrong" }, ref));
+      yield* Effect.flip(cold.reopen({ ...f.origin, work: f.jobs[1]!.work }, ref));
       f.change.current = (o) => ({ ...f.current(o), payer: f.other });
       yield* Effect.flip(reopen);
       f.change.current = f.current;
+      expect(f.box.calls).toHaveLength(asked);
       expect(next.started).toEqual([]);
       expect(yield* Effect.isSuccess(reopen)).toBe(true);
-      expect(next.started).toEqual([f.place.folder.path]);
+      expect(next.started).toEqual([f.job.home.folder]);
       expect(next.calls.map((c) => c.method)).toEqual(["initialize", "session/resume"]);
       expect(next.calls[1]?.params).toMatchObject({ sessionId: f.p.remote });
       expect((yield* cold.state(ref))._tag).toBe("idle");

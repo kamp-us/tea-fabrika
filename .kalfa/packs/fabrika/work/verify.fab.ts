@@ -7,8 +7,8 @@ const Edit = Schema.Struct({
   job: Words,
   turn: Words,
   request: Words,
-  parent: Words,
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
+  parent: Program.CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
   tree: Words,
 });
 /** Each way an edit is not verified, with its sentence for the room. */
@@ -67,7 +67,10 @@ export class Check extends Program.Service<Check, Program.Provider<typeof check>
 export const declaration = Program.make("verify", {
   args: {},
   inputs: {
-    check: Schema.Struct({ edit: Edit }).annotate({ actions: ["check"] }),
+    check: Schema.Struct({ edit: Edit }).annotate({
+      actions: ["check"],
+      description: "Check that a builder's edit is still the same.",
+    }),
     "@verified": verified.answer.annotate({ actions: [] }),
   },
   events,

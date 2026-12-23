@@ -94,7 +94,7 @@ _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Ag
 **Question**:
 What a **flow** asks a person or a permitted agent to answer through a public **input**, such as what to fix
 after review. In a **script**, `-> ? -> @step.input` names the step input that sets the fields the answer needs,
-even after `then`. A **restart offer** is one too: its line `@tracker restart` answers the question, and is an ordinary
+even after `then`. Its id stays the same after a restart, and each event that asks makes a new one. A **restart offer** is one too: its line `@tracker restart` answers the question, and is an ordinary
 message when none waits.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
@@ -205,8 +205,9 @@ with the merged commit (Source control).
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-`ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit` are the seven words no **program** can take as
-its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `disconnect` and `exit` are the eight words no **program** can take
+as its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`disconnect` is the one that changes that flow.
 _Avoid_: builtin, command, keyword
 
 **Process control**:
@@ -214,6 +215,10 @@ A **fabsh word** that acts on a named **process**, as in `pause @t7`, `resume @t
 `pause @nightly` holds new work in the **schedule** and its **children**, while the **typed input** `@nightly pause`
 holds only future starts.
 _Avoid_: typed input, step
+
+**Disconnect**:
+To remove a connection, an **edge** a person typed at a **prompt**, so it sends nothing more.
+_Avoid_: stop, delete, unlink, unsubscribe
 
 **Summon**:
 Starting a process and handing it to the root program, so it outlives the flow that summoned it. `stop` or `kill`

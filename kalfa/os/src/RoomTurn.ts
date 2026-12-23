@@ -30,8 +30,10 @@ import {
   targetsOf,
 } from "./Connections.ts";
 import type { Edge } from "./ConnectionWords.ts";
+import { leaving } from "./Disconnect.ts";
 import { registration } from "./Pause.ts";
 import {
+  aliasOf,
   Current,
   local,
   type Occurrence,
@@ -139,11 +141,12 @@ function unproved(tx: Transaction, { start }: End): Word[] {
 /**
  * The oldest event a live connection of this room has not taken, and what the room still owes: a review that waits for earlier results, and
  * sends whose recipient was not there. It only reads the Ledger. A step it cannot read now holds the connections that name it, and no
- * others.
+ * others. A turn gives its own message, and then no connection that a waiting `disconnect` names takes anything more.
  */
 export const oldest = Effect.fnUntraced(function* (
   room: Room,
   flow: To,
+  turnOf?: Program.DeliveryId,
 ): Effect.fn.Return<Found, Failure | Refusal> {
   // Nothing may read with `tx` once its transaction is over: each read is taken here, and only worked out below.
   const seen = yield* room.ledger.transaction((tx) => {
@@ -160,7 +163,8 @@ export const oldest = Effect.fnUntraced(function* (
     const reads = [...sources].flatMap((id) => {
       const { found, to } = ends.get(id) ?? {};
       if (!found || !to) return [];
-      const source = { ...found, name: to.name, id, owner: flow.id };
+      const given = room.executable.given(found.program);
+      const source = { ...found, name: to.name, id, owner: flow.id, given };
       return [{ id, read: ProcessLedger.publications(tx, source) }];
     });
     const own = [connectionsOf(flow.id), members, grants, tree, journalOf(original)];
@@ -169,7 +173,8 @@ export const oldest = Effect.fnUntraced(function* (
       ...(sources.has(to.id) ? [journalOf(start)] : []),
     ]);
     const streams = [...new Set([...own, ...theirs])];
-    return { live, ends, reads, streams, state: savedOf(tx, original, program) };
+    const off = turnOf ? leaving(tx, flow, turnOf) : undefined;
+    return { live, off, ends, reads, streams, state: savedOf(tx, original, program) };
   });
   const { live, ends, streams } = seen;
   const read = yield* seen.state;
@@ -194,8 +199,9 @@ export const oldest = Effect.fnUntraced(function* (
     settled &&
     endsOf(edge).every(({ id }) => ends.get(id)?.found) &&
     heard(edge).every(({ id }) => views.has(id));
-  const ready = live.filter(whole);
-  const held = live.filter((item) => !ready.includes(item));
+  const staying = live.filter(({ number }) => !seen.off?.has(number));
+  const ready = staying.filter(whole);
+  const held = staying.filter((item) => !ready.includes(item));
   // What is past a connection's own place is worked out above, so no source has one here.
   const next = oldestUnhandled(
     [...views.values()].flat().filter((event) => ready.some((item) => takes(item, wordOf(event)))),
@@ -279,7 +285,7 @@ const together = (senders: readonly Sender[], more: Array.NonEmptyReadonlyArray<
   return { identity: { _tag: "stamped", senders: [...senders, ...rest] } };
 };
 /** Take at most one event. Everything it starts is on the journal before anything is sent, so a turn run again sends the same. */
-const decide = (room: Room, flow: To) =>
+const decide = (room: Room, flow: To, delivery: Program.DeliveryId) =>
   Tool.make("room-look", {
     parameters: Schema.Struct({}),
     success: Decided,
@@ -291,7 +297,7 @@ const decide = (room: Room, flow: To) =>
         event,
         taken,
         review,
-      } = yield* oldest(room, flow).pipe(Effect.orDie);
+      } = yield* oldest(room, flow, delivery).pipe(Effect.orDie);
       const state: Saved = { ...found, actions: [] };
       if (review) {
         const reviews = state.reviews.filter(({ action }) => action.local !== review.local);
@@ -329,16 +335,21 @@ const decide = (room: Room, flow: To) =>
       const counts = fresh.map((one) => state.counts.find((c) => c.line === one.line) ?? one);
       const senders = Option.getOrUndefined(stamp(event.metadata.identity))?.senders;
       const over = ProcessLedger.Event.guards.ended(event.event);
+      const steps = [...ends.values()].map(({ to }) => to);
       const { next } = yield* pick(
         flow.id,
-        { ...state, counts, children: [...ends.values()].map(({ to }) => to) },
+        { ...state, counts, children: steps },
         {
           routes,
-          slots: [...ends.values()].map(({ found }) => ({ declaration: found!.declaration })),
+          slots: [...ends.values()].map(({ found, to }) => ({
+            declaration: found!.declaration,
+            start: { program: { text: aliasOf(to.name) } },
+          })),
           questions: [],
         },
         event,
         ids.indexOf(event.source),
+        steps,
         ({ line }) => together((!over && senders) || [], contributors.get(line)!),
         ({ line }) => line,
       );
@@ -400,7 +411,7 @@ export const look = Effect.fnUntraced(function* (room: Room, { offer, setAside }
     })
     .pipe(Effect.orDie);
   const prior = yield* Current;
-  const decision = yield* Effect.result(decide(room, flow)({}));
+  const decision = yield* Effect.result(decide(room, flow, delivery.id)({}));
   // Whoever asks may lose use during this turn. It is set aside then, so the host can ask again in another name.
   if (Result.isFailure(decision))
     return lostAccess(decision.failure)

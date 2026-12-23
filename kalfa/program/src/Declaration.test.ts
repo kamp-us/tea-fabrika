@@ -542,6 +542,61 @@ it.prop(
   check,
 );
 
+const hex = Schema.Literals([..."0123456789abcdef"]);
+// Plants: take a short id; take capitals; leave out the end of the pattern; drop the identifier.
+it.prop(
+  "D9 a commit id is 40 lowercase hex digits with nothing around them, and is shown as commit",
+  { digits: Schema.Array(hex).check(Schema.isMinLength(40), Schema.isMaxLength(40)) },
+  ({ digits }) => {
+    expectTypeOf<typeof Program.CommitId.Type>().toEqualTypeOf<string>();
+    const id = digits.join("");
+    const is = Schema.is(Program.CommitId);
+    expect(is(id)).toBe(true);
+    const wrong = [
+      id.slice(1),
+      id + "0",
+      " " + id,
+      id + "\n",
+      "g" + id.slice(1),
+      "A" + id.slice(1),
+    ];
+    for (const value of [...wrong, "", 1, null, undefined])
+      expect(is(value), String(value)).toBe(false);
+    const { args } = success(
+      Program.inspect(
+        Program.make("sample", {
+          args: { commit: Program.CommitId },
+          inputs: {},
+          events: {},
+          outputs: {},
+          startup: { actions: [] },
+          needs: [],
+        }),
+      ),
+    );
+    expect(args).toEqual({ commit: { type: "commit" } });
+  },
+  check,
+);
+
+// Plants: take an empty list; take any text as an item; want a non-empty list by its type.
+it.prop(
+  "D9 a list of commit ids holds at least one, and nothing but full ids, and its type is any list",
+  {
+    ids: Schema.Array(Schema.Array(hex).check(Schema.isMinLength(40), Schema.isMaxLength(40))),
+    at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })),
+  },
+  ({ ids: drawn, at }) => {
+    expectTypeOf<typeof Program.CommitIds.Type>().toEqualTypeOf<ReadonlyArray<string>>();
+    const ids = drawn.map((digits) => digits.join(""));
+    const is = Schema.is(Program.CommitIds);
+    expect(is(ids)).toBe(ids.length > 0);
+    for (const wrong of ["", "a".repeat(39), "g".repeat(40), 1, null])
+      expect(is([...ids.slice(0, at), wrong, ...ids.slice(at)]), String(wrong)).toBe(false);
+  },
+  check,
+);
+
 it.prop(
   "D9 an actor's name fits only as a record that holds a non-empty name, with the whole process it means or none, and is shown as ActorName",
   { name: Schema.String, to: Schema.Array(Schema.String).check(Schema.isMinLength(4)) },

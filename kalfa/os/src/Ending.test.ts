@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing";
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
 import { signals } from "./Control.test-support.ts";
 import { ends } from "./EndingRestart.test-support.ts";
+import { none as nothing } from "./Given.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -331,7 +332,7 @@ it.effect.prop(
         );
         const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
         return rooms
-          .recover(p.sendFrom, p.scripts)
+          .recover(p.sendFrom, p.scripts, nothing)
           .pipe(
             Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
             Effect.provideService(RemoteLedger, f.runner),
@@ -345,7 +346,12 @@ it.effect.prop(
         return to;
       }).pipe(Effect.scoped);
       const resumed = yield* open([owner]);
-      expect(Option.isSome(yield* resumed.whereis(to.name))).toBe(true);
+      // The open does not wait for its cut step, which may end after it.
+      const found = yield* Effect.repeat(
+        Effect.andThen(Effect.yieldNow, resumed.whereis(to.name)),
+        { until: Option.isSome },
+      );
+      expect(Option.isSome(found)).toBe(true);
       expect(Option.isNone(yield* resumed.whereis(nameOf("c")))).toBe(true);
       const ask = job(to, draw.order ? "stop" : "kill", id());
       expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ending");
@@ -420,7 +426,7 @@ it.effect.prop(
               );
               const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
               const registry = yield* rooms
-                .recover(p.sendFrom, p.scripts)
+                .recover(p.sendFrom, p.scripts, nothing)
                 .pipe(
                   Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
                   Effect.provideService(RemoteLedger, f.runner),

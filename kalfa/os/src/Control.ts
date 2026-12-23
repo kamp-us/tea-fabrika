@@ -7,7 +7,15 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { consequences, submitJob, prepareJob, bindJob, type Binding } from "./Confirmation.ts";
+import { answerKind, type Asking } from "./Answer.ts";
+import {
+  consequences,
+  submitJob,
+  prepareJob,
+  bindJob,
+  settle,
+  type Binding,
+} from "./Confirmation.ts";
 import {
   admission,
   buildOf,
@@ -231,8 +239,12 @@ export const controls = Effect.fnUntraced(function* (
     root: Claim["issuer"],
     input: Parameters<typeof prepareJob>[4],
   ) => prepareJob(ledger, host, issuer, root, input);
+  const answer = <Placed extends Result.Result<unknown, unknown>>(
+    ask: Omit<Asking<Placed>, "host">,
+  ) => settle(ask.tx, host, answerKind({ ...ask, host }));
   const after = (tx: Transaction, prefix?: Prefix) => consequences(tx, host, prefix);
   return {
+    answer,
     consequences: after,
     risks: (tx: Transaction, id: Claim["issuer"]) => after(tx).risks(id),
     bind,

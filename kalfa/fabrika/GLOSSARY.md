@@ -17,6 +17,11 @@ _Avoid_: chunk, page, section
 Text added after a plan's last **Part**. The later one counts.
 _Avoid_: edit, amendment, patch
 
+**Verdict**:
+What an agent answered after it read one commit: approved, or changes with notes. An answer that is not clearly one of
+them is no verdict.
+_Avoid_: review (that is a person's), approval
+
 **Reservation**:
 The exclusive right of one job to hold a kind of work on a ticket until that job ends.
 _Avoid_: assignment, lease
@@ -28,6 +33,17 @@ _Avoid_: assignee, pid, helper
 **Change writer**:
 The one lasting process that may move one change request's branch. Every job asks it to publish.
 _Avoid_: branch owner, commit writer (codehost's service), pusher
+
+**Take over**:
+A **Change writer** claims a branch that a person pushed. It does so only when no process has claimed the branch, it is
+at the exact commit the request names, and it has no change request. From then on this process is the branch's one
+writer, and a later push by hand is found as a move.
+_Avoid_: adopt, import
+
+**Outside patch set**:
+A patch set that no request of the change's writer made. While the change is open the project looks for them, and wakes
+the writer, which tells each one once.
+_Avoid_: foreign push, manual push, unknown push
 
 **Publish**:
 One accepted request carried to its last commit and, the first time, to an open change request.

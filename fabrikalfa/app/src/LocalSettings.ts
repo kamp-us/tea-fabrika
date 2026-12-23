@@ -10,8 +10,15 @@ import { BranchSettings, ciPaths, TurnSettings } from "@kalfa/os";
 import { Array as Arr, Effect, Equal, Option, Schema } from "effect";
 
 const file = ".kalfa/kalfa.toml";
-/** These files say what a merge needs and who has which power, so a change to one needs what a change to CI does. */
-export const powers = [file, "fabrikalfa/app/.fabrikalfa/**"] as const;
+/**
+ * These files say what a merge needs, who has which power and what each agent of a job is told to be, so a change to one needs what a change to
+ * CI does. With an agent's approval alone, a builder could change what its own reviewer is told.
+ */
+export const powers = [
+  file,
+  "fabrikalfa/app/.fabrikalfa/**",
+  ".kalfa/packs/fabrika/role-briefs/**",
+] as const;
 
 /** The local hosts do not say the same as the project's file, or the file does not agree with itself. */
 class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefused", {
@@ -133,14 +140,19 @@ const checkReviews = Effect.fnUntraced(function* (
 });
 
 /**
- * Reads the project's file in this folder. A job without a command, a command without a job, and a rule that the listed people can never
- * meet are refused.
+ * Reads the project's file in this folder. A job without a command, a command without a job, a job named `review`, and a rule that the
+ * listed people can never meet are refused.
  */
 export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
   const values = yield* group.pipe(
     Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: folder })),
   );
   const jobs = values.jobs.map(({ name }) => name);
+  // The queue copies each job's result into the check of its name, and one name has one check.
+  if (jobs.some((name) => name.toLowerCase() === "review"))
+    return yield* refuse(
+      `A job cannot be named review. That name belongs to the reviewer's verdict. Rename the job under [ci.jobs] in ${file}.`,
+    );
   const commands: Commands = new Map(
     Object.entries(values.commands).map(([name, words]) => [Build.JobName.make(name), words]),
   );

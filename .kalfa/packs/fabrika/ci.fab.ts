@@ -1,10 +1,7 @@
 import { Program, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
-// A full commit id, as git prints it. The pack depends on the program package alone, so the form is written here.
-const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate({
-  identifier: "commit",
-});
+const Commit = Program.CommitId;
 // Null means the host could not say who canceled.
 const Account = Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" });
 const CommitBody = Schema.Struct({ commit: Commit });
@@ -107,8 +104,11 @@ export class Check extends Program.Service<Check, Program.Provider<typeof check>
 export const declaration = Program.make("ci", {
   args: {},
   inputs: {
-    observe: CommitBody.annotate({ actions: ["observe"] }),
-    check: CommitBody.annotate({ actions: ["check"] }),
+    observe: CommitBody.annotate({
+      actions: ["observe"],
+      description: "Watch this commit's checks.",
+    }),
+    check: CommitBody.annotate({ actions: ["check"], description: "Read this commit's checks." }),
     "@observed": observed.answer.annotate({ actions: [] }),
     "@checked": checked.answer.annotate({ actions: [] }),
   },

@@ -236,12 +236,17 @@ export const descriptions = Effect.fnUntraced(function* (
       const checked = yield* Effect.result(inspect(options, view, path, loaded.success, name));
       if (Result.isFailure(checked)) continue;
       const entry = checked.success;
+      // Offer no script that a line could not start here.
+      const known =
+        entry.inspection?._tag === "script" &&
+        options.script &&
+        Result.isSuccess(yield* Effect.result(options.script(entry.inspection)));
       const description =
         "inspection" in entry
           ? Match.valueTags(entry.inspection, {
               native: ({ description }) => (description.name === name ? description : undefined),
               script: ({ reading }) =>
-                !options.script || reading.faults.length
+                !known || reading.faults.length
                   ? undefined
                   : {
                       args: Object.fromEntries(

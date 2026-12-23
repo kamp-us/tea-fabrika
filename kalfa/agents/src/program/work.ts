@@ -9,7 +9,7 @@ import { NoSession, RequestId, SessionId, StopReason, TurnId } from "../values.t
 import { Work } from "./agent.ts";
 import { HandOff, Prompt } from "./turn.ts";
 
-const Request = Schema.TaggedUnion({
+export const PrivateRequest = Schema.TaggedUnion({
   prompt: {
     text: Schema.String,
     script: Schema.optionalKey(
@@ -24,10 +24,16 @@ const Request = Schema.TaggedUnion({
   answer: { turn: TurnId, request: RequestId, reply: Schema.Literals(["allow", "reject"]) },
   cancel: { turn: TurnId },
 });
-export type PrivateRequest = typeof Request.Type;
-const Origin = Schema.Struct({ start: Process.Id, work: Work, caller: Schema.NonEmptyString });
+export type PrivateRequest = typeof PrivateRequest.Type;
+export const Origin = Schema.Struct({
+  start: Process.Id,
+  work: Work,
+  caller: Schema.NonEmptyString,
+});
 export type Origin = typeof Origin.Type;
-const Issued = Schema.Struct({ ...Origin.fields, request: Request });
+/** One private request, by where it came from and what it was issued under. Null only while it is being issued. */
+export type Requested = Origin & { readonly reference: string | null };
+const Issued = Schema.Struct({ ...Origin.fields, request: PrivateRequest });
 const Link = Schema.Struct({
   traceId: Schema.String,
   spanId: Schema.String,
@@ -63,7 +69,7 @@ export const key = ({
   work: { starter, room, agent, role, job },
 }: Pick<Origin, "start" | "work">) => JSON.stringify([start, starter, room, agent, role, job]);
 const strict = { onExcessProperty: "error" } as const;
-const stream = (start: Origin["start"]) => "agents/queue/" + start;
+const stream = (start: Origin["start"] | "") => "agents/queue/" + start;
 const requests = "agents/issued";
 const same = Schema.toEquivalence(Binding);
 const Session = Schema.Struct({ session: SessionId, work: Work });
@@ -117,9 +123,14 @@ export const store = (book: Ledger["Service"]) => {
     if (!Schema.is(HandOff.fields.reference)(reference)) return yield* new NoSession();
     const saved = yield* get(requests, EntryId.make(reference), "issued", Issued);
     if (!saved) return yield* new NoSession();
-    return saved;
+    return { ...saved, reference };
   });
 
+  /** Every start that a request ever came in for. */
+  const starts = Stream.runCollect(book.streams(stream(""))).pipe(
+    Effect.mapError(unavailable),
+    Effect.flatMap(Effect.forEach((name) => decode(Process.Id, name.slice(stream("").length)))),
+  );
   const admissions = Effect.fnUntraced(function* (start: Origin["start"]) {
     const name = stream(start);
     const rows = yield* book
@@ -264,6 +275,7 @@ export const store = (book: Ledger["Service"]) => {
     issue,
     issued,
     admitted,
+    starts,
     admissions,
     admit,
     bindControl,

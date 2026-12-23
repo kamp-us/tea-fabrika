@@ -10,14 +10,16 @@ import {
 } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import * as changerequest from "@kalfa/fabrika/changerequest";
-import type { CommitId } from "@kalfa/git/CommitId";
+import * as Commit from "@kalfa/git/Commit";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import { Path, TreeId } from "@kalfa/git/Tree";
 import type { Sender } from "@kalfa/identity";
-import { Ledger, Revision, StorageFailed } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
+import { AcceptedEdits, BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
@@ -65,6 +67,113 @@ export const packWith = (others: readonly Parameters<typeof assemble>[1][number]
 export const pack = packWith();
 type Pack = Effect.Success<typeof pack>;
 
+/** One accepted edit, with the job and turn that may name it. */
+const Accepted = Schema.Struct({
+  job: Schema.String,
+  turn: Schema.String,
+  edit: EntryId,
+  parent: CommitId,
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: CommitId, tree: TreeId })),
+});
+type Accepted = typeof Accepted.Type;
+/** The accepted edits as text, for a later process to start from. */
+export const Edits = Schema.fromJsonString(Schema.Array(Accepted));
+
+/**
+ * What a build and its check leave behind: commits in the repository, saved as the edit of one job and turn. Whoever sends the request may
+ * name it, since the laws of `Publications` say who may, and a member sends each request here.
+ */
+export const editsOf = (git: Repository["Service"], known: readonly Accepted[] = []) => {
+  const all = [...known];
+  const service = AcceptedEdits.of({
+    find: (_tx, { job, turn, commits }) =>
+      Result.succeed(
+        Option.fromUndefinedOr(
+          all.findLast(
+            (each) =>
+              each.job === job &&
+              each.turn === turn &&
+              commits.every((id) => each.commits.some(({ commit }) => commit === id)),
+          ),
+        ),
+      ),
+  });
+  /** Makes the drawn commits on `parent` and gives their ids. */
+  const make = Effect.fnUntraced(function* (parent: CommitId, commits: Drawn) {
+    const made: { readonly commit: CommitId; readonly tree: TreeId }[] = [];
+    for (const { message, edit } of commits) {
+      const on = made.at(-1)?.commit ?? parent;
+      const tree = yield* git.editTree(
+        on,
+        new Map(
+          Object.entries(edit).map(([path, text]) => [
+            Path.make(path),
+            text === "absent" ? text : Result.getOrThrow(Base64.decode(text)),
+          ]),
+        ),
+      );
+      const { id } = yield* git.writeCommit({ tree, parents: [on], author: builder, message });
+      made.push({ commit: id, tree });
+    }
+    return made;
+  }, Effect.orDie);
+  return {
+    service,
+    /** The accepted edits so far. */
+    all: (): readonly Accepted[] => all,
+    /** Commits that nobody accepted, by id. */
+    unaccepted: (parent: CommitId, commits: Drawn) =>
+      Effect.map(make(parent, commits), (made) => made.map(({ commit }) => commit)),
+    /** Makes the commits, saves them as this job's accepted edit, and gives the ids a request names. `from` is the parent it is saved with. */
+    accept: Effect.fnUntraced(function* (
+      { job, turn }: { readonly job: string; readonly turn: string },
+      parent: CommitId,
+      commits: Drawn,
+      from: CommitId = parent,
+    ) {
+      const [first, ...rest] = yield* make(parent, commits);
+      if (first)
+        all.push({
+          job,
+          turn,
+          edit: EntryId.make("edit" + all.length),
+          parent: from,
+          commits: [first, ...rest],
+        });
+      return first ? [first, ...rest].map(({ commit }) => commit) : [];
+    }),
+  };
+};
+/**
+ * Saves the newest accepted edit as `edit` and `verify` save one, for a project whose own `find` reads the rows. That real rows look like
+ * these is what N12 in `AcceptedEdits.integration.test.ts` shows. No ticket is asked about here, so the row of the request is left out.
+ */
+export const saveNewest = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  { all }: ReturnType<typeof editsOf>,
+) {
+  const { job, turn, edit, parent, commits } = all().at(-1)!;
+  const { tree } = commits.at(-1)!;
+  const rows = {
+    accepted: { request: edit, edit: { job, turn, request: edit, parent, commits, tree } },
+    verified: { request: EntryId.make("check-" + edit), edit },
+  };
+  for (const [type, row] of Object.entries(rows))
+    yield* ledger.append("edits/" + project, child(EntryName.make(type), row.request), {
+      type,
+      body: { _tag: type, ...row },
+    });
+});
+const builder = new Commit.Signature({
+  name: "builder",
+  email: "builder@local.invalid",
+  at: { seconds: 1_700_000_000, offset: "+0000" },
+});
+type Drawn = readonly {
+  readonly message: string;
+  readonly edit: Readonly<Record<string, string>>;
+}[];
+
 /** What the host does around a call: a law makes it fail, or stops the process just after it. */
 interface Meets {
   readonly read: Effect.Effect<void, Errors.HostUnavailable>;
@@ -79,7 +188,9 @@ export const changeHost = Effect.fnUntraced(function* (
   git: Repository["Service"],
   db: Local.Database,
   meets: Meets,
+  known: readonly Accepted[] = [],
 ) {
+  const edits = editsOf(git, known);
   const local = yield* Layer.build(
     Local.layer({
       database: db,
@@ -113,6 +224,7 @@ export const changeHost = Effect.fnUntraced(function* (
         ),
       }),
     ),
+    Context.add(AcceptedEdits, edits.service),
   );
   /** Every change request of a branch, each with its patch sets, as the host itself holds them. */
   const changesOf = Effect.fnUntraced(function* (branch: string) {
@@ -144,7 +256,7 @@ export const changeHost = Effect.fnUntraced(function* (
     }
     return found;
   });
-  return { context, changesOf, historyOf };
+  return { context, changesOf, historyOf, edits };
 });
 
 /** One use of the publish tool as the program hands it over, with the host's own binding for its process. A law that asks for
@@ -188,7 +300,7 @@ export const prepare = Effect.fnUntraced(function* (
   installed: Pack,
   initial: boolean,
   poll: Duration.Duration,
-  hosts: Context.Context<BranchHosts | ChangeHosts>,
+  hosts: Context.Context<BranchHosts | ChangeHosts | AcceptedEdits>,
   given?: SetUp,
 ) {
   const { caller, alternate, device } = given
@@ -230,11 +342,17 @@ export const prepare = Effect.fnUntraced(function* (
     {
       handed,
       answering,
+      asking,
+      admissions = [],
       as,
       beside = { programs: [], versions: new Map() },
     }: {
       /** Runs just before the installer sends an answer, when its publish is over. */
       readonly answering?: Effect.Effect<void>;
+      /** Runs when a woken writer asks what others pushed, before it hears it. */
+      readonly asking?: Effect.Effect<void>;
+      /** More rules on what the project saves. One that refuses a row holds the runner right before it, since it tries again. */
+      readonly admissions?: Parameters<typeof Node.openWith>[0]["admissions"];
       readonly handed?: (
         use: Handed,
         call: (input: Handed["input"]) => Effect.Effect<void>,
@@ -250,6 +368,7 @@ export const prepare = Effect.fnUntraced(function* (
     let outcome: Context.Service.Shape<typeof changerequest.Outcome> | undefined;
     const ports: string[] = [];
     let looks = 0;
+    let histories = 0;
     let broken: Broken | undefined;
     let early = false;
     /** The installer's Ledger, with each of its reads counted, and one of them out of order while a law says so. */
@@ -262,6 +381,7 @@ export const prepare = Effect.fnUntraced(function* (
             step({
               ...tx,
               read: (...args) => {
+                if (args[0].startsWith("journal/")) histories++;
                 const page = tx.read(...args);
                 if (!early) return page;
                 return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
@@ -291,6 +411,7 @@ export const prepare = Effect.fnUntraced(function* (
         programs: [program, ...beside.programs],
         versions: new Map<Program.Any, string>([[program, version], ...beside.versions]),
         senders,
+        admissions,
         authority: given ? { ...authority, verify: given.verify } : authority,
         ...(given ? { access: given.access } : {}),
       },
@@ -314,20 +435,26 @@ export const prepare = Effect.fnUntraced(function* (
           ports.push(...provided.mapUnsafe.keys());
           const real = Context.get(provided, changerequest.Publish);
           outcome = Context.get(provided, changerequest.Outcome);
-          return Context.add(provided, changerequest.Publish, {
-            ...real,
-            call: Effect.fnUntraced(function* (input) {
-              if (!handed) return yield* real.call(input);
-              const message = yield* Schema.decodeUnknownEffect(Schema.Json)(input.message);
-              const bound = yield* host.bind(
-                "/packs/fabrika/changerequest",
-                version,
-                input.id,
-                message,
-              );
-              yield* handed({ input, recipient: bound.recipient, bound }, real.call);
-            }, Effect.orDie),
-          });
+          const found = Context.get(provided, changerequest.Outside);
+          return Context.add(provided, changerequest.Outside, {
+            ...found,
+            call: (input) => Effect.andThen(asking ?? Effect.void, found.call(input)),
+          }).pipe(
+            Context.add(changerequest.Publish, {
+              ...real,
+              call: Effect.fnUntraced(function* (input) {
+                if (!handed) return yield* real.call(input);
+                const message = yield* Schema.decodeUnknownEffect(Schema.Json)(input.message);
+                const bound = yield* host.bind(
+                  "/packs/fabrika/changerequest",
+                  version,
+                  input.id,
+                  message,
+                );
+                yield* handed({ input, recipient: bound.recipient, bound }, real.call);
+              }, Effect.orDie),
+            }),
+          );
         });
       },
     );
@@ -380,6 +507,15 @@ export const prepare = Effect.fnUntraced(function* (
         confirmation: "confirmed",
       });
     });
+    const answersTo = ({ name }: typeof Target.Type) =>
+      Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
+        rows.flatMap(({ body }) => {
+          const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
+          return Option.toArray(Option.flatMap(mail, ({ message }) => readAnswer(message))).map(
+            ({ data }) => data.result.value,
+          );
+        }),
+      );
     return {
       ...hands,
       begin,
@@ -390,15 +526,18 @@ export const prepare = Effect.fnUntraced(function* (
           .call({ request: Program.DeliveryId.make(request) })
           .pipe(Effect.provideService(ProcessLedger.Recipient, id)),
       /** Each answer its inbox holds, as the host sent it. */
-      answersTo: ({ name }: typeof Target.Type) =>
-        Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
-          rows.flatMap(({ body }) => {
-            const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
-            return Option.toArray(Option.flatMap(mail, ({ message }) => readAnswer(message))).map(
-              ({ data }) => data.result.value,
-            );
-          }),
-        ),
+      answersTo,
+      /** Whether a room shows this process at work, and not as idle: a message of it is not over, or a question of it is open. */
+      isBusy: Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
+        const { read } = yield* ledger.transaction((tx) => {
+          const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+          const owner = holder?.parent?.id;
+          const source = { name, id, version, program, ...(owner ? { owner } : {}) };
+          return { read: ProcessLedger.observation(tx, source, undefined, "history") };
+        });
+        const { handoff, busy } = Option.getOrThrow(yield* read);
+        return handoff || busy.size > 0;
+      }),
       start,
       /** Starts one process of any program in the pack. */
       startOther: hands.start,
@@ -407,6 +546,8 @@ export const prepare = Effect.fnUntraced(function* (
       ledger,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
+      /** How often it read a page of a process's whole record. */
+      histories: () => histories,
       /** The installer reads its processes as they were before their life was saved as started, until it is told that they are. */
       starting: (still = true) => {
         early = still;
@@ -440,7 +581,7 @@ export const commits = commitsOf("tea", [["a"], ["a", "b"], ["c"]]).map((commit)
   ...commit,
   message: commit.message + "\n\nWhy it changed.\n",
 }));
-export const propose = (base: string) => ({
+export const propose = (base: string, ids: readonly string[]) => ({
   _tag: "propose",
-  data: { ...asker, base, title: "Tea", description: "", commits },
+  data: { ...asker, base, title: "Tea", description: "", commits: ids },
 });

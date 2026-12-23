@@ -6,11 +6,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./claude": "./src/claude.ts",
     "./ledger": "./src/ledger.ts",
     "./mac": "./src/mac.ts",
     "./memory": "./src/memory.ts",
     "./program": "./src/program.ts",
     "./test": "./src/Test.ts",
+    "./test/home": "./src/Mac.process.test-support.ts",
     "./test/peer": "./src/Share.test-support.ts",
     "./package.json": "./package.json"
   },
@@ -21,11 +23,13 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "catalog:",
+    "@kalfa/container": "workspace:^",
     "@kalfa/identity": "workspace:^",
     "@kalfa/ledger": "workspace:^",
     "@kalfa/program": "workspace:^"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "catalog:",
     "@types/node": "catalog:",

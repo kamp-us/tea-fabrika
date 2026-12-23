@@ -74,7 +74,7 @@ const brief = Schema.Struct({
 
 /**
  * One accepted edit of a job: which paid turn made it, and the exact commits it left in the project's own repository. A commit and a tree are
- * full ids, as git prints them. Their form is not written here: a script could not join this to a program with a copy of that check.
+ * full ids, as git prints them. A commit has the shared check, since a script could not join this to a program with a copy of it.
  */
 export const Edit = Schema.Struct({
   /** The job that holds the ticket. */
@@ -84,9 +84,9 @@ export const Edit = Schema.Struct({
   /** The request that asked for the edit. */
   request: Words,
   /** The accepted commit the edit stands on. */
-  parent: Words,
+  parent: Program.CommitId,
   /** Oldest first. */
-  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Words, tree: Words })),
+  commits: Schema.NonEmptyArray(Schema.Struct({ commit: Program.CommitId, tree: Words })),
   /** All the worktree held: the last commit's tree. */
   tree: Words,
 });
@@ -107,6 +107,12 @@ const reasons = {
   message: "a commit has no message",
   size: "the change is too large to read",
   worktree: "the worktree could not be read",
+  no_planner_brief:
+    "the planner's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/planner.md, build kalfa again, restart the project, then start this job again.",
+  no_builder_brief:
+    "the builder's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/builder.md, build kalfa again, restart the project, then start this job again.",
+  no_reviewer_brief:
+    "the reviewer's brief is missing, empty or not plain text (UTF-8), so nothing was started or paid. Fix .kalfa/packs/fabrika/role-briefs/reviewer.md, build kalfa again, restart the project, then start this job again.",
 } as const;
 export const Why = Schema.Literals([
   "cut",
@@ -122,6 +128,9 @@ export const Why = Schema.Literals([
   "message",
   "size",
   "worktree",
+  "no_planner_brief",
+  "no_builder_brief",
+  "no_reviewer_brief",
 ]);
 const events = {
   edited: Program.say(Schema.Struct({ edit: Edit }), ({ edit: { commits } }) => ({
@@ -176,7 +185,11 @@ export class Write extends Program.Service<Write, Program.Provider<typeof write>
 export const declaration = Program.make("edit", {
   args,
   inputs: {
-    write: Work.annotate({ actions: ["write"] }),
+    // `turn`, since a builder is paid for each one. A question that leads here names who pays.
+    write: Work.annotate({
+      actions: ["turn", "write"],
+      description: "Pay a builder to write the change.",
+    }),
     "@edited": edited.answer.annotate({ actions: [] }),
   },
   events,

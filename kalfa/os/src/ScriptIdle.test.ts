@@ -12,14 +12,12 @@ import { native } from "./Pack.test-support.ts";
 import { review, saves, send, setup } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
+import { still } from "./Still.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const pace = Duration.toMillis(recheck);
-const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
-/** A moment of real time. */
-const real = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
-const round = Effect.andThen(TestClock.adjust(recheck), settle);
+const round = Effect.andThen(TestClock.adjust(recheck), still);
 const rounds = (count: number) => Effect.repeat(round, { times: count - 1 });
 /** How many rows each stream of the whole Ledger holds. */
 const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
@@ -28,12 +26,12 @@ const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
     all[name] = (yield* read(ledger, name)).length;
   return all;
 });
-/** The sizes once nothing was saved for three rounds. The host signs in real time, so a round of the test clock may end before its work does. */
-const still = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+/** The sizes once nothing was saved for three rounds. */
+const atRest = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
   let last = yield* sizes(ledger);
   let same = 0;
   for (let tries = 0; same < 3 && tries < 60; tries++) {
-    yield* Effect.andThen(round, real);
+    yield* round;
     const now = yield* sizes(ledger);
     same = Equal.equals(now, last) ? same + 1 : 0;
     last = now;
@@ -61,7 +59,7 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* setup({ id: 1, word: 1, order: true }, [send, review]);
       yield* rounds(5);
-      const before = yield* still(f.ledger);
+      const before = yield* atRest(f.ledger);
       // Compare in parts, so a look that saves is told soon.
       for (let part = 0; part < 20; part++) {
         yield* rounds(50);
@@ -118,7 +116,7 @@ for (const gap of ["event", "before", "after", "send"] as const)
       Effect.gen(function* () {
         const f = yield* setup(draw, [send]);
         const value = "c" + draw.word;
-        yield* settle;
+        yield* still;
         // The event is saved, the wake-up is saved, the turn is saved, or its send is about to leave.
         if (gap === "send") f.controls.dispatch = 0;
         else if (gap !== "event") f.controls.hold = gap;
@@ -153,7 +151,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* setup(draw, [send]);
-      yield* settle;
+      yield* still;
       const [start] = yield* read(f.ledger, "inbox/" + f.to.name);
       const news = {
         streams: Effect.succeed(["test/news"]),
@@ -170,7 +168,7 @@ it.effect.prop(
         ).scripts.watch(f.to, start!.metadata, news);
       yield* Effect.all([host(), host()], { concurrency: 2 });
       yield* rounds(4);
-      yield* still(f.ledger);
+      yield* atRest(f.ledger);
       const { mail, sends } = yield* wakeUps(f.ledger, f.to);
       expect(mail.map((row) => row.id)).toEqual(["news"]);
       expect(sends).toHaveLength(1);
@@ -247,7 +245,7 @@ const talk = Effect.fnUntraced(function* (
       computer: f.computer,
     })),
   );
-  yield* settle;
+  yield* still;
   /** One step says a word, told by the host's owner. */
   const says = Effect.fnUntraced(function* (slot: 0 | 1, word: string) {
     const to = steps[slot]!;
@@ -259,9 +257,8 @@ const talk = Effect.fnUntraced(function* (
   });
   /** Let time pass until this many words are kept, and then a while, in which none may come twice. */
   const heard = Effect.fnUntraced(function* (count: number) {
-    for (let tries = 0; kept.length < count && tries < 60; tries++)
-      yield* Effect.andThen(round, real);
-    yield* still(f.ledger);
+    for (let tries = 0; kept.length < count && tries < 60; tries++) yield* round;
+    yield* atRest(f.ledger);
   });
   return {
     ...f,
@@ -360,7 +357,7 @@ for (const [at, check] of [
             yield* f.up;
           }
           yield* rounds(3);
-          const lost = yield* still(f.ledger);
+          const lost = yield* atRest(f.ledger);
           yield* rounds(20);
           expect(yield* sizes(f.ledger), at).toEqual(lost);
           const told = [...f.kept];
@@ -395,20 +392,20 @@ for (const when of ["before", "during"] as const)
         yield* round;
         yield* f.blocked(f.on.to);
         if (when === "during") yield* f.says(1, "late");
-        yield* settle;
-        const before = yield* still(f.ledger);
+        yield* still;
+        const before = yield* atRest(f.ledger);
         yield* rounds(15);
         expect(yield* sizes(f.ledger)).toEqual(before);
         const told = yield* wakeUps(f.ledger, f.on.to);
         yield* f.service();
         // Its own check finds the service, not a look of its host.
         yield* rounds(3);
-        yield* still(f.ledger);
+        yield* atRest(f.ledger);
         expect(yield* wakeUps(f.ledger, f.on.to)).toEqual(told);
         yield* TestClock.adjust(check);
         yield* f.heard(["first", "late"].length);
         expect(f.kept).toEqual(["first", "late"]);
-        const after = yield* still(f.ledger);
+        const after = yield* atRest(f.ledger);
         yield* rounds(15);
         expect(yield* sizes(f.ledger)).toEqual(after);
         yield* f.says(0, "next");
@@ -430,7 +427,7 @@ for (const closed of [true, false] as const)
     (draw) =>
       Effect.gen(function* () {
         const f = yield* setup(draw, [send]);
-        yield* settle;
+        yield* still;
         f.controls.hold = "after";
         f.controls.rewrite = (body) => {
           const { writes, timers } = Schema.decodeUnknownSync(Earlier)(body.record.msg.value);
@@ -461,7 +458,7 @@ for (const closed of [true, false] as const)
         yield* f.received(2);
         expect(f.ordinary).toEqual(["c1", "c2"]);
         expect(saves(yield* f.rows).at(-1)!.state).not.toHaveProperty("timer");
-        const before = yield* still(f.ledger);
+        const before = yield* atRest(f.ledger);
         yield* rounds(20);
         expect(yield* sizes(f.ledger)).toEqual(before);
         yield* f.publish(0, "next", "c3");
@@ -487,7 +484,7 @@ it.effect.prop(
       const words = events.map((_, i) => "w" + i);
       for (const [i, slot] of events.entries()) yield* f.says(slot, words[i]!);
       yield* f.hold(f.on.to, "pause");
-      const before = yield* still(f.ledger);
+      const before = yield* atRest(f.ledger);
       yield* rounds(10);
       expect(yield* sizes(f.ledger)).toEqual(before);
       expect((yield* wakeUps(f.ledger, f.on.to)).mail).toEqual([]);
@@ -514,7 +511,7 @@ for (const action of ["stop", "kill"] as const)
         const told = yield* wakeUps(f.ledger, f.on.to);
         yield* Effect.raceFirst(f.released(f.on.to.name), Effect.forever(round));
         yield* rounds(3);
-        const before = yield* still(f.ledger);
+        const before = yield* atRest(f.ledger);
         yield* rounds(30);
         expect(yield* sizes(f.ledger)).toEqual(before);
         // Not even a refused one.
@@ -536,7 +533,7 @@ it.effect.prop(
       yield* f.heard(1);
       broken = true;
       yield* f.says(1, "two");
-      yield* still(f.ledger);
+      yield* atRest(f.ledger);
       expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
       expect(f.kept).toEqual(["one"]);
     }).pipe(Effect.scoped),
@@ -557,7 +554,7 @@ it.effect.prop(
       shut = true;
       yield* f.up;
       yield* f.says(1, "two");
-      const before = yield* still(f.ledger);
+      const before = yield* atRest(f.ledger);
       yield* rounds(20);
       expect(yield* sizes(f.ledger)).toEqual(before);
       expect((yield* wakeUps(f.ledger, f.on.to)).sends).toHaveLength(1);

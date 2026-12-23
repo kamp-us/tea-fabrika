@@ -6,9 +6,10 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
+import { digest } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. `BranchWrites` reads it by attempt alone, so these rows share it. */
@@ -25,7 +26,21 @@ export const Answer = Schema.TaggedUnion({
   },
   /** `head` is where our last confirmed commit left the branch. */
   refused: {
-    why: Schema.Literals(["exists", "empty", "path", "denied", "host"]),
+    why: Schema.Literals([
+      "exists",
+      "empty",
+      "path",
+      "denied",
+      "host",
+      /** Not a verified edit that this sender may name. Every such edit gets this one answer. */
+      "edit",
+      /** The accepted edit can no longer be read. */
+      "gone",
+      /** The branch does not hold the files the edit was made on. */
+      "stale",
+      /** A commit needs a file mode that an edit cannot carry. */
+      "mode",
+    ]),
     head: Schema.NullOr(CommitId),
   },
   moved: {
@@ -59,11 +74,17 @@ export const Row = Schema.TaggedUnion({
     turn: words,
     senders: Schema.Array(Reader),
     target: Ref.BranchName,
+    /** The change's title, with the one the first commit gives when the request names none. Null for a push, which opens no change. */
     title: Schema.NullOr(Schema.String),
     /** Whether the first commit makes the branch or goes on top of it. */
     branchIs: Schema.Literals(["new", "held"]),
     parent: CommitId,
-    commits: Schema.Array(Schema.Struct({ tree: TreeId, message: Schema.String })),
+    /** The accepted edit it publishes. Null only for a propose that names no commits. */
+    edit: Schema.NullOr(EntryId),
+    /** Each commit it names, with what the branch must hold once it is made there. */
+    commits: Schema.Array(
+      Schema.Struct({ accepted: CommitId, tree: TreeId, message: Schema.String }),
+    ),
   },
   /** One try to open the change request, saved before it is sent. */
   opening: { ...publish, try: positive, program: words, head: CommitId, target: Ref.BranchName },
@@ -86,6 +107,32 @@ const isTag = Schema.is(
 export const keyOf = (tag: Tag, owner: EntryId, ...at: readonly number[]) =>
   child(EntryName.make([tag, ...at].join("-")), owner);
 
+/** What the rows and the tries of one request are named after. */
+export const ownerOfRequest = ({
+  project,
+  name,
+  id,
+  request,
+}: Pick<Place, "project" | "name" | "id"> & { readonly request: EntryId }) =>
+  Effect.map(digest([project, name, id, request]), (hex) => EntryId.make(hex));
+
+/** The id of one try to make a step's commit. `BranchWrites` saves it before anything is sent. */
+export const attemptOf = (owner: EntryId, step: number, count: number) =>
+  child(EntryName.make(["commit", step, count].join("-")), owner);
+/** Tries are numbered from 1 with no gap. */
+export const nextTry = (
+  tx: Pick<Transaction, "get">,
+  from: string,
+  key: (count: number) => EntryId,
+) => {
+  let count = 1;
+  while (Option.isSome(tx.get(from, key(count)))) count++;
+  return count;
+};
+/** The count of the next try to make a step's commit. */
+export const nextCommit = (tx: Pick<Transaction, "get">, owner: EntryId, step: number) =>
+  nextTry(tx, "os/branch-writes", (count) => attemptOf(owner, step, count));
+
 export const append = (tx: Transaction, key: EntryId, row: Row) =>
   tx.append(stream, key, { type: row._tag, body: row });
 
@@ -107,6 +154,18 @@ const rowsOf = (tx: View) =>
   });
 
 const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
+
+/** The process that sent this request, as the writer's inbox holds it. None when the inbox has no such request for this process. */
+export const issuerOf = (
+  tx: Transaction,
+  at: Pick<Place, "name" | "id"> & { readonly request: EntryId },
+) =>
+  Result.gen(function* () {
+    const saved = tx.get(InboxLedger.streamOf(at.name), at.request);
+    if (Option.isNone(saved)) return Option.none<typeof Process.Id.Type>();
+    const { to, send } = yield* readMail(saved.value.body);
+    return to.id === at.id ? Option.some(send.issuer) : Option.none();
+  });
 
 /** Who asked for a publish: the job its request names, which is only the sender's word, and the process that sent it, which the project saved. */
 interface From {
@@ -199,6 +258,29 @@ export const pushedTo = (
       if (pushed) pushes.push({ ...from, commit: pushed.commit });
     }
     return { pushes, first };
+  });
+
+/** Each request of one writer that its branch was written for, oldest first, with the commits it made there. No answer means it is still on its way. */
+export const requestsOn = (
+  view: View,
+  at: Pick<Place, "project" | "repository" | "branch" | "id">,
+) =>
+  Result.map(rowsOf(view), (all) => {
+    const requests = new Map<
+      EntryId,
+      { readonly asked: Asked; readonly landed: CommitId[]; answer?: Answer }
+    >();
+    for (const row of all) {
+      if (Row.guards.claimed(row) || row.project !== at.project) continue;
+      if (row.repository !== at.repository || row.branch !== at.branch || row.id !== at.id)
+        continue;
+      if (Row.guards.asked(row)) requests.set(row.request, { asked: row, landed: [] });
+      const one = requests.get(row.request);
+      if (!one) continue;
+      if (Row.guards.settled(row)) one.landed.push(row.commit);
+      if (Row.guards.answered(row)) one.answer = row.answer;
+    }
+    return [...requests.values()];
   });
 
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */

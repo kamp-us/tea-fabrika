@@ -16,6 +16,7 @@ import {
 } from "effect";
 
 import { RoomPublication } from "./ExportRows.ts";
+import { none, bare } from "./Given.test-support.ts";
 import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -150,6 +151,7 @@ export const programFor = Effect.fnUntraced(function* (
           };
           const words = spoken[data.commit];
           if (words) yield* runtime.Program.emit(declaration, "published", words);
+          if (data.commit === "later") yield* runtime.Process.startTimer(0);
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
@@ -157,6 +159,14 @@ export const programFor = Effect.fnUntraced(function* (
               else yield* runtime.Program.emit(declaration, "told", one);
         }),
     },
+    // What it was asked to say `later`: an answer that no message gives.
+    timeout: (_, { args }) =>
+      runtime.Program.emit(declaration, "published", {
+        _tag: "answer",
+        at: args.ticket,
+        question: "q1",
+        text: "Yes",
+      }),
   });
   const bound = Result.getOrThrow(
     runtime.Program.bind({ declaration, implementation }, { name: registration }),
@@ -243,7 +253,7 @@ const install = Effect.fnUntraced(function* <
     });
     const caller = yield* connect(chain);
     const registry = yield* rooms
-      .recover(caller.p.sendFrom, caller.p.scripts)
+      .recover(caller.p.sendFrom, caller.p.scripts, none)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
@@ -355,8 +365,9 @@ export const builds = (
     missing: other({ programs: [], versions: new Map() }),
     waiting: {
       ...rooms,
-      executable: (start: ProcessLedger.Starting) =>
+      executable: bare((start: ProcessLedger.Starting) =>
         start.id === job ? undefined : rooms.executable(start),
+      ),
     },
     "room updated": other({ flow: { ...shared, version: version(1) } }),
   };

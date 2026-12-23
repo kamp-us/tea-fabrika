@@ -4,6 +4,7 @@ import type { Program } from "@kalfa/program";
 import { Context, Effect, Result } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { bare } from "./Given.test-support.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { access, proof } from "./Read.ts";
 import { inspection } from "./Requests.ts";
@@ -76,10 +77,15 @@ it.effect.prop(
       ) {
         const asked: unknown[] = [];
         const known = installation(programs, versions);
-        const inspect = inspection(source, { project, place }, chain, (start) => {
-          asked.push(start.version);
-          return known.executable(start);
-        });
+        const inspect = inspection(
+          source,
+          { project, place },
+          chain,
+          bare((start: Parameters<typeof known.executable>[0]) => {
+            asked.push(start.version);
+            return known.executable(start);
+          }),
+        );
         const answer = yield* inspect({ read: pin }).pipe(
           Effect.provideService(SendDoor, door),
           Effect.result,

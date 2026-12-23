@@ -1,5 +1,4 @@
 /** The programs this project's computer has, with the hosts they need: the Fabrika pack, and what its `ci` asks for. */
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
@@ -8,9 +7,10 @@ import * as Local from "@kalfa/ci/local";
 import { Setting, SettingGroup } from "@kalfa/config";
 import type * as ci from "@kalfa/fabrika/ci";
 import * as Git from "@kalfa/git/process";
-import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { TurnSettings } from "@kalfa/os";
 import {
+  config,
   packs,
   type ProjectHosts,
   type ProjectPlace,
@@ -19,10 +19,15 @@ import {
   settingsRefused,
 } from "@kalfa/os/command";
 import { Program } from "@kalfa/program";
+import { answers } from "@kampus/etc/settings";
 import { Effect, Layer, Schema } from "effect";
 
+import { turnHosts } from "./AgentTurns.ts";
 import { ciServices, whyBytes } from "./CI.ts";
+import { gitSettings } from "./LocalGit.ts";
+import { buildsOf } from "./LocalHosts.ts";
 import { ticketHosts } from "./Tickets.ts";
+import { tracker } from "./Tracker.ts";
 
 const group = SettingGroup.make(
   "kalfa",
@@ -36,22 +41,6 @@ const group = SettingGroup.make(
     Setting.withDescription("How often a waiting check looks again."),
   ),
 );
-// `ci` only asks whether a commit is here. It walks no history and writes no commit.
-const git: GitSettings = {
-  limits: {
-    commits: 1_000,
-    refs: 1_000,
-    bytes: 1_000_000,
-    files: 1_000,
-    diff: 1_000_000,
-    blob: 1_000_000,
-    time: "10 seconds",
-    remote: "10 minutes",
-    kill: "5 seconds",
-    stale: "1 day",
-  },
-  committer: { name: "kalfa", email: "kalfa@localhost" },
-};
 const refuse = (reason: string) => () => new ProjectRefused({ reason });
 
 /** One program of the Fabrika pack in this kalfa, by its path there. */
@@ -84,7 +73,7 @@ const ciHost: ProjectHosts<ProjectPlace> = {
     const database = yield* Effect.acquireRelease(
       // The build host, a process of its own, writes to this file too.
       Effect.try({
-        try: () => new DatabaseSync(join(place.settings, "builds.db"), { timeout: 5_000 }),
+        try: () => new DatabaseSync(buildsOf(place.settings), { timeout: 5_000 }),
         catch: refuse(
           "The project's builds could not be opened. Stop any other kalfa and run this again.",
         ),
@@ -94,7 +83,7 @@ const ciHost: ProjectHosts<ProjectPlace> = {
     const poll = Schema.decodeSync(Schema.DurationFromString)(lookEvery);
     const builds = yield* Layer.build(
       Local.layer({ database: fromNodeSqlite(database), poll }).pipe(
-        Layer.provide(Git.layer({ path: place.git, settings: git })),
+        Layer.provide(Git.layer({ path: place.git, settings: gitSettings })),
       ),
     ).pipe(
       Effect.mapError(
@@ -125,7 +114,30 @@ const ciHost: ProjectHosts<ProjectPlace> = {
   }, Effect.provide(NodeServices.layer)),
 };
 
+const paying = SettingGroup.make("kalfa", TurnSettings.budget);
+const tickets = tracker();
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
-  hosts: [ciHost, ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version))],
+  // Only the kalfa of a build holds the project's config.
+  ...(config && {
+    config: {
+      file: config,
+      answers: (place, version) =>
+        answers({ repo: place.settings, version }).pipe(
+          Effect.mapError(settingsRefused),
+          Effect.provide(NodeServices.layer),
+        ),
+    },
+  }),
+  hosts: [
+    ciHost,
+    ticketHosts((path) => Effect.map(inPack(path), ({ version }) => version), tickets),
+  ],
+  turns: (place) =>
+    paying.pipe(
+      Effect.provide(SettingGroup.layer(paying, { version: "0.0.0", repo: place.settings })),
+      Effect.mapError(settingsRefused),
+      Effect.map(({ budget }) => turnHosts(tickets, budget)),
+      Effect.provide(NodeServices.layer),
+    ),
 };

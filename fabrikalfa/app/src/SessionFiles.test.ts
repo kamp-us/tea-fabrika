@@ -6,105 +6,28 @@ import type { Origin } from "@kalfa/agents/program";
 import { Errors, RepositoryPath } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import {
-  GitUnavailable,
-  NotStarted,
-  Repository,
-  TooLarge,
-  UnreadableCommit,
-} from "@kalfa/git/Repository";
-import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
+import { GitUnavailable, NotStarted, TooLarge, UnreadableCommit } from "@kalfa/git/Repository";
+import { AgentId, HumanId } from "@kalfa/identity";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { BranchHosts } from "@kalfa/os";
-import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Deferred, Effect, Option, Redacted, Schema, Stream, Tracer } from "effect";
-import { Digest } from "effect/crypto";
 
-import { nowhere, sources, target } from "./SessionFiles.test-support.ts";
-import { memory, project, wrap } from "./Tracker.test-support.ts";
+import { versionOf } from "./RoleBriefs.test-support.ts";
+import {
+  id,
+  nowhere,
+  origin,
+  other,
+  prompt,
+  step,
+  target,
+  world,
+} from "./SessionFiles.test-support.ts";
+import { project, wrap } from "./Tracker.test-support.ts";
 import { tracker } from "./Tracker.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } };
-const id = (n: number) => Process.Id.make("00000000-0000-4000-8000-" + String(n).padStart(12, "0"));
-const other = ProjectId.make("other");
-type Step = Parameters<Parameters<ReturnType<typeof tracker>["files"]>[0]["jobOf"]>[0];
-/** One saved request of a step. The project alone knows which job it is for. */
-const step = (n: number): Step => [
-  Program.make("plan", {
-    args: {},
-    inputs: {},
-    events: {},
-    outputs: {},
-    startup: { actions: [] },
-    needs: [],
-  }).name,
-  "a".repeat(64),
-  Program.DeliveryId.make("ask-" + n),
-  {},
-];
-const prompt = { _tag: "prompt", text: "work" } as const;
-
-const world = Effect.gen(function* () {
-  const store = yield* memory;
-  const source = yield* sources;
-  const provide = <A, E>(
-    run: Effect.Effect<A, E, Ledger | Repository | BranchHosts | Digest.Digest>,
-    branches: BranchHosts["Service"] = source.branches,
-    ledger = store.ledger,
-    git = source.git,
-  ) =>
-    run.pipe(
-      Effect.provideService(Ledger, ledger),
-      Effect.provideService(Repository, git),
-      Effect.provideService(BranchHosts, branches),
-      Effect.provide(Digest.layerWebCrypto),
-    );
-  /** The job behind each request, as the project's saved starts say. */
-  const jobs = new Map<string, typeof Process.Id.Type>();
-  const at = (where = project, host = store.host) =>
-    host.files({
-      project: where,
-      jobOf: ([, , request]) =>
-        Effect.suspend(() => {
-          const job = jobs.get(request);
-          return job ? Effect.succeed(job) : Effect.die("no such request");
-        }),
-    });
-  const rowsOf = (where = project) =>
-    Stream.runCollect(store.ledger.read("session-files/" + where, Revision.make(0)));
-  /** Every private prompt that came to exist, with what was saved for its session by then. */
-  const issued: { origin: Origin; saved: unknown }[] = [];
-  const issue = (origin: Origin) =>
-    Effect.gen(function* () {
-      const saved = yield* at().of(origin);
-      issued.push({ origin, saved: Option.getOrUndefined(saved) });
-      return { reference: "turn-" + issued.length };
-    });
-  const ask = (
-    origin: Origin,
-    commit: CommitId,
-    { n = 1, edits = true, job = id(1) } = {},
-    ...given: Parameters<typeof provide> extends [unknown, ...infer Rest] ? Rest : never
-  ) => {
-    jobs.set("ask-" + n, job);
-    return provide(at().ask(step(n), origin, prompt, { commit, edits }, issue), ...given);
-  };
-  return { ...source, store, provide, at, rowsOf, issued, ask, jobs };
-}).pipe(Effect.provide(Digest.layerWebCrypto));
-
-const origin: Origin = {
-  start: id(50),
-  work: {
-    starter: HumanId.make("ada"),
-    room: "team",
-    agent: AgentId.make("scout"),
-    role: "reviewer",
-    job: "t7",
-  },
-  caller: "signed",
-};
 const reason = <A, R>(run: Effect.Effect<A, { readonly reason: unknown }, R>) =>
   Effect.map(Effect.flip(run), (failure) => failure.reason);
 const down = new Errors.HostUnavailable({ cause: Redacted.make("down") });
@@ -220,7 +143,7 @@ it.effect.prop(
         const w = yield* world;
         const [commit] = w.commits;
         const ask = (to: CommitId, more = {}) => w.ask(origin, to, { edits, ...more });
-        const files = { job: id(1), commit, edits };
+        const files = { job: id(1), commit, edits, roleBrief: null };
         expect(yield* ask(commit)).toEqual({ reference: "turn-1" });
         const { start, work } = origin;
         const row = { _tag: "session", start, work, ...files };
@@ -249,6 +172,7 @@ it.effect.prop(
               job: id(2),
               commit: w.commits[pick],
               edits,
+              roleBrief: null,
             }),
           );
         }
@@ -287,7 +211,7 @@ it.effect("F2 the project finds the job, whatever the session calls its own", ()
       expect(Option.getOrThrow(yield* w.at().of(claims).pipe(w.provide)).job).toBe(id(3));
       // A step whose job cannot be found asks for nothing.
       w.jobs.clear();
-      const files = { commit: w.commits[0], edits: false };
+      const files = { commit: w.commits[0], edits: false, roleBrief: null };
       const asked: unknown[] = [];
       const run = w.at().ask(step(7), origin, prompt, files, () =>
         Effect.sync(() => {
@@ -375,7 +299,7 @@ it.effect("F2 a trace tells nothing of a session, whatever its prompt's issue en
       };
       const text = "private-prompt";
       const failure = { _tag: "IssueFailed", text, origin: secret };
-      const files = { commit: w.commits[0], edits: false };
+      const files = { commit: w.commits[0], edits: false, roleBrief: null };
       w.jobs.set("ask-1", id(1));
       const ask = <A, E>(issue: Effect.Effect<A, E>) =>
         w
@@ -414,7 +338,8 @@ it.effect("F2 only this part writes the rows, and it writes them only under its 
       const { start, work } = origin;
       const bodies = [
         { _tag: "pinned", job: id(1), ...target, commit: forged },
-        { _tag: "session", job: id(1), start, work, commit: forged, edits: false },
+        { _tag: "session", job: id(1), start, work, commit: forged, edits: false, roleBrief: null },
+        { _tag: "role-brief", version: versionOf("forged"), text: "forged" },
       ];
       for (const [n, body] of bodies.entries())
         for (const key of [EntryId.make("pinned:" + id(1)), EntryId.make("forged-" + n)]) {

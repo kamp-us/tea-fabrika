@@ -758,11 +758,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               remember();
               return undefined;
             },
-            canceled: (said) => {
+            canceled: ({ id: said, text }) => {
               remember();
-              // A repeated cancel is answered again.
-              mentions.delete(said.id);
-              show({ ...said, _tag: "request", project, room, at, reader });
+              for (const [n, line] of text.split("\n").entries()) {
+                const id = n ? JSON.stringify([said, n]) : said;
+                // A repeated cancel is answered again.
+                mentions.delete(id);
+                show({ id, text: line, _tag: "request", project, room, at, reader });
+              }
               return undefined;
             },
             pending: ({ request }) => {
@@ -998,8 +1001,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             event._tag === "enter" && !("offset" in edit.focus)
               ? read(edit.text, "prompt").nodes[0]
               : undefined;
-          const waited = node?._tag === "input" ? answer() : undefined;
-          const confirming = (node?._tag === "control" && node.yes) || !!waited;
+          // A question in one row is a restart, which its line answers here. A script's question is shown here and answered by `exec`.
+          const waited = node?._tag === "input" && answer()?.tail !== undefined;
+          const confirming = (node?._tag === "control" && node.yes) || waited;
           if (confirming && checked) {
             // A synchronous authorization at Enter supersedes any observation
             // that began before this answer.

@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing";
 import { agentRooms } from "./AgentRoom.ts";
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
+import { bare } from "./Given.test-support.ts";
 import { mentionRows } from "./MentionRows.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
@@ -266,7 +267,7 @@ it.effect.prop(
         yield* f.start("p" + i, "public", registration);
       const { request } = yield* f.post("@slow @ready @p0 @p1 @p2 @p3" + draw.text);
       yield* slow.down;
-      const unavailable = { ...f.rooms, executable: () => undefined };
+      const unavailable = { ...f.rooms, executable: bare(() => undefined) };
       expect(yield* f.settle(request, f.ledger, unavailable)).toEqual(
         request.mentions.map(() => waiting),
       );

@@ -1,7 +1,7 @@
 import {
   Cause,
   Clock,
-  Context,
+  type Context,
   DateTime,
   Duration,
   Effect,
@@ -92,6 +92,27 @@ const defectClass = (cause: Cause.Cause<unknown>): string =>
   classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
+ * Runs a stream with exactly the context `f` makes, and closes its scope with that too. `Stream.updateContext` would add it to the one around
+ * the stream.
+ */
+const within =
+  (f: Replacement["goesOnWith"]) =>
+  (
+    stream: Stream.Stream<Labelled, unknown, unknown>,
+  ): Stream.Stream<Labelled, unknown, unknown> => {
+    // The stream's own type says it needs what it needs, and `f` cannot name it.
+    const inside = Effect.updateContext(
+      f as (life: Context.Context<never>) => Context.Context<unknown>,
+    ) as <A, E>(effect: Effect.Effect<A, E, unknown>) => Effect.Effect<A, E, unknown>;
+    const pulled = Effect.gen(function* () {
+      const scope = yield* Scope.fork(yield* Effect.scope);
+      const pull = yield* Stream.toPull(stream).pipe(Scope.provide(scope));
+      return Effect.onError(pull, (cause) => Scope.close(scope, Pull.doneExitFromCause(cause)));
+    });
+    return Stream.fromPull(Effect.map(inside(pulled), inside));
+  };
+
+/**
  * One supervised process, as a stream: it opens one journal under its journal key and pumps its input into one feed, then lives one life
  * after another on them, each with a new pid. A life that ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
@@ -117,7 +138,7 @@ export const runSupervised = (
       let pending = local?.remaining?.pending?.decision;
       const scope = yield* Effect.scope;
       let writer = yield* Writer;
-      let providers = Context.empty();
+      let goesOnWith: Replacement["goesOnWith"] = (life) => life;
       let opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       hooks.opened?.(opened);
       if (pending && local) yield* local.resume(pending);
@@ -186,6 +207,7 @@ export const runSupervised = (
               const segment = runLife(watch.parts, current, opened, feed, {
                 self: { name: hooks.name, pid },
                 ready,
+                entered: hooks.entered,
                 resume: hooks.resume,
                 broke: hooks.broke,
                 checkOwner: local !== undefined,
@@ -195,11 +217,7 @@ export const runSupervised = (
                 replace: (next) => {
                   replacement = next;
                 },
-              }).pipe(
-                Stream.provideService(Writer, writer),
-                Stream.provideContext(providers),
-                Stream.scoped,
-              );
+              }).pipe(Stream.provideService(Writer, writer), within(goesOnWith), Stream.scoped);
               // Close the old tea scope before opening the same journal under the next writer.
               return Stream.concat(
                 segment,
@@ -209,7 +227,7 @@ export const runSupervised = (
                     const next = replacement;
                     reopening = true;
                     writer = next.build;
-                    providers = next.providers;
+                    goesOnWith = next.goesOnWith;
                     restore = next.restore;
                     restarts = 0;
                     own = false;

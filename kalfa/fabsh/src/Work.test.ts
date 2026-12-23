@@ -396,8 +396,8 @@ it("each loop of the check draws on the work: these scripts take exactly these s
     full: inspect(full()).spent,
   }).toEqual({
     looped: [3114, 84, 1769, 149],
-    asking: [2077, 97, 1684, 165],
-    caller: [9087, 7992, 7096, 8484],
+    asking: [2073, 97, 1680, 165],
+    caller: [9085, 7992, 7094, 8484],
     finals: [3234, 354, 1487, 357],
     loose: 754,
     full: 1110,

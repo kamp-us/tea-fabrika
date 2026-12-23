@@ -73,7 +73,8 @@ const commit = CommitId.make("a".repeat(40));
 const account = (id: number, kind: "person" | "bot") =>
   new HostAccount.HostAccount({ id: HostAccount.AccountId.make(id), name: "n" + id, kind });
 
-// Plants: leave out the project file's own path; take the file's needs in place of the CI one; count a job that does not count.
+// A11 of ticket 4442 too: an agent's approval alone changes no role brief.
+// Plants: leave out the project file's own path; leave out the role briefs; take the file's needs in place of the CI one; count a job that does not count.
 it.effect.prop(
   "F1: a branch's rule asks for the jobs that count and a listed person's review of every CI path, then what the file adds",
   {
@@ -82,6 +83,8 @@ it.effect.prop(
     qualified: between(1, 3),
     path: pick([
       ".kalfa/kalfa.toml",
+      ".kalfa/packs/fabrika/role-briefs/planner.md",
+      ".kalfa/packs/fabrika/README.md",
       "fabrikalfa/app/.fabrikalfa/fabrikalfa.toml",
       ".github/workflows/check.yaml",
       "infra/a/b.ts",
@@ -133,7 +136,7 @@ it.effect.prop(
           paths: Option.some([Schema.decodeUnknownSync(File)(path)]),
         }).length > 0;
       const isCi =
-        !["docs/a.md", "src/kalfa.toml"].includes(path) &&
+        !["docs/a.md", "src/kalfa.toml", ".kalfa/packs/fabrika/README.md"].includes(path) &&
         (path !== "infra/a/b.ts" || ci.length > 0);
       if (isCi) {
         expect(lacks(), path + " with no review").toBe(true);
@@ -262,6 +265,45 @@ it.effect.each([
     expect(fault?.tag).toBe(tag);
     for (const word of says) expect(fault?.message).toContain(word);
   }),
+);
+
+// V2 of ticket 3842. Plants: remove the check; compare the name as it is written; look only at the jobs that count.
+it.effect.prop(
+  "V2 no CI job may be named review, in any letter case, whether it counts or not and wherever it stands, and any other name may",
+  {
+    upper: between(0, 63),
+    counts: Schema.Boolean,
+    place: between(0, 3),
+    around: pick(["s", "er", "-1", ".a", "_"]),
+    before: Schema.Boolean,
+  },
+  ({ upper, counts, place, around, before }) =>
+    Effect.gen(function* () {
+      const name = [..."review"]
+        .map((letter, n) => ((upper >> n) & 1 ? letter.toUpperCase() : letter))
+        .join("");
+      const having = (job: string) => {
+        const jobs = GOOD.jobs.slice(1);
+        return textOf({
+          jobs: [
+            GOOD.jobs[0]!,
+            ...jobs.slice(0, place),
+            `"${job}" = { counts = ${counts} }`,
+            ...jobs.slice(place),
+          ],
+          commands: [...GOOD.commands, `"${job}" = ["pnpm", "review"]`],
+        });
+      };
+      expect(yield* faultOf(having(name)), name).toEqual({
+        tag: "HostsRefused",
+        message:
+          "A job cannot be named review. That name belongs to the reviewer's verdict. Rename the job under [ci.jobs] in .kalfa/kalfa.toml.",
+      });
+      const other = before ? "a" + around + name : name + around;
+      expect(yield* faultOf(having(other)), other).toBeUndefined();
+      expect([...(yield* read(having(other))).commands.keys()]).toContain(other);
+    }),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
 );
 
 const KEYS = {
