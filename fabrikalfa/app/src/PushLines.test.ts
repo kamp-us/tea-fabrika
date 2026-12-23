@@ -42,24 +42,11 @@ ${lines.join("\n")}
 const { inputs, events } = changerequest.declaration;
 /** Who asked, and the account, as ticket 3838 gives them: null for a push that no request of this writer made. */
 const { job, turn, request, account, ...receipt } = events.pushed.fields;
-/** The writer as this repo has it, with one part in the shape that another ticket gives it. */
-const writers = {
-  "one list of commits for all (ticket 3833, part 0)": events.pushed,
-  "who asked, by itself (ticket 3838)": Schema.Struct({
-    ...receipt,
-    asker: Schema.NullOr(Schema.Struct({ job, turn, request })),
-    account: Schema.NullOr(account),
-  }),
-};
+/** A writer with this repo's own requests, and a `pushed` in the shape that another ticket gives it. */
 const writer = (pushed: Schema.Codec<object, object>) => {
   const declaration = Program.make("changerequest", {
     args: changerequest.declaration.args,
-    inputs: {
-      propose: inputs.propose,
-      push: Schema.Struct({ ...inputs.push.fields, commits: Program.CommitIds }).annotate({
-        actions: ["push"],
-      }),
-    },
+    inputs: { propose: inputs.propose, push: inputs.push },
     outputs: {},
     events: { refused: events.refused, moved: events.moved, pushed },
     startup: { actions: [] },
@@ -71,18 +58,28 @@ const writer = (pushed: Schema.Codec<object, object>) => {
     implementation: Program.implement(declaration, { inputs: { propose: nothing, push: nothing } }),
   };
 };
+const writers = {
+  "the pack's own writer": changerequest,
+  "a writer that says who asked by itself (ticket 3838)": writer(
+    Schema.Struct({
+      ...receipt,
+      asker: Schema.NullOr(Schema.Struct({ job, turn, request })),
+      account: Schema.NullOr(account),
+    }),
+  ),
+};
 
 // Plants (C1): give a field of `check_push` its own copy of a check; read who asked from the event. Plant (P1): let `push` make its own list.
 it.effect.each(Object.entries(writers))(
-  "C1 a script takes every line between the three programs, for a writer with %s",
-  ([, pushed]) =>
+  "C1 a script takes every line between the three programs, for %s",
+  ([, program]) =>
     Effect.gen(function* () {
       const native = (name: string, digit: string, module: object) => {
         const version = ProgramVersion.make(digit.repeat(64));
         return { path: name + ".fab.ts", version, load: Effect.succeed({ ...module, version }) };
       };
       const pack = yield* assemble("fabrika", [
-        native("changerequest", "1", writer(pushed as Schema.Codec<object, object>)),
+        native("changerequest", "1", program),
         native("work/push", "2", push),
         native("work/check_push", "3", check),
         { path: "lines.fab", bytes: new TextEncoder().encode(source) },

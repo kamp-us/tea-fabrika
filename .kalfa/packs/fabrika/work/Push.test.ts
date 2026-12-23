@@ -84,6 +84,7 @@ it("P1 and C1 every part with a check that goes between the programs is the very
   for (const [what, from, to] of [
     ["verified", verify.declaration.events.verified, push.declaration.inputs.submit],
     ["propose", push.declaration.events.propose, inputs.propose],
+    ["push", push.declaration.events.push, inputs.push],
     ["pushed", events.pushed, check.declaration.inputs.pushed],
     ["refused", events.refused, check.declaration.inputs.refused],
     ["moved", events.moved, check.declaration.inputs.moved],
@@ -95,7 +96,6 @@ it("P1 and C1 every part with a check that goes between the programs is the very
           expect(part === theirs.get(name)![at], what + " " + name).toBe(true),
         );
   }
-  // The writer takes this very list once part 0 of ticket 3833 is in.
   expect(push.declaration.events.push.fields.commits).toBe(Program.CommitIds);
 });
 
