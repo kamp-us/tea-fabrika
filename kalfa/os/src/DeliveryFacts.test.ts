@@ -108,6 +108,8 @@ it.effect.prop(
       for (const [name, rows, told] of table) {
         const { to } = yield* f.job();
         const d = delivery(f, to);
+        // It finds its change before it does anything else.
+        yield* d.found;
         const saved = [];
         for (const row of rows(d)) saved.push(yield* row);
         const { facts } = yield* f.ask(to);
@@ -148,6 +150,7 @@ it.effect.prop(
         yield* made.asked();
         yield* made.answered(1, "QueueEntry", true);
         const d = delivery(f, to);
+        yield* d.found;
         const entry = how === "by hand" ? "hand" : made.own;
         yield* d.saw(1, entry);
         const { name: process, id: over } = maker.to;
@@ -170,6 +173,15 @@ it.effect.prop(
 );
 
 const moves = ["ask", "accept", "refuse", "refuse alone", "see", "leave", "end", "look"] as const;
+type Move = (typeof moves)[number];
+// Asking again is what a delivery does most, and it is where a fact could change for ever.
+const move = Arbitrary.schema(Schema.Literals(["ask", "ask", "ask", ...moves]));
+/** The ways through that a draw may miss. */
+const paths: readonly (readonly Move[])[] = [
+  ["ask", "ask", "refuse alone", "ask", "accept", "ask", "look", "leave", "accept", "end"],
+  ["see", "see", "leave", "look", "end"],
+  ["ask", "refuse", "see", "ask", "end"],
+];
 const rank = (state: unknown) =>
   ["unknown", "queued", "withdrawing"].indexOf(String(state ?? "")) + 1;
 
@@ -178,82 +190,78 @@ it.effect.prop(
   "DW3 over every history a delivery only moves forward: a look that learns nothing changes no fact, and only a refusal takes one back",
   {
     ...draws,
-    drawn: Arbitrary.array(
-      Arbitrary.schema(Schema.Struct({ move: Schema.Literals(moves), own: Schema.Boolean })),
-      { minLength: 6, maxLength: 24 },
-    ),
+    drawn: Arbitrary.array(Arbitrary.array(move, { minLength: 6, maxLength: 20 }), {
+      minLength: 2,
+      maxLength: 4,
+    }),
+    byUs: Arbitrary.schema(Schema.Boolean),
   },
-  ({ drawn, ...draw }) =>
+  ({ drawn, byUs, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* desk(draw);
-      const { to } = yield* f.job();
-      const d = delivery(f, to);
       const other = yield* f.job();
-      yield* d.found;
-      let tries = 0;
-      const open = new Set<number>();
-      let [seen, queued, leaving, over] = [0, false, false, false];
-      let before: unknown;
-      /** How often the fact changed, and the most that what happened allows. */
-      let [changes, most] = [0, 0];
-      for (const { move, own } of drawn) {
-        let isRefusal = false;
-        const last = Math.max(0, ...open);
-        const isOpen = !leaving && !over;
-        // It asks for itself only while nothing else waits, and an entry it followed ends it when that one is gone.
-        if (move === "ask" && isOpen && seen === 0) {
-          yield* d.asked(++tries);
-          // A try behind one with no answer, or behind an entry, tells nothing new.
-          if (open.size === 0 && !queued) most++;
-          open.add(tries);
-        } else if (move === "accept" && last > 0) {
-          yield* d.answered(last, "QueueEntry", true);
-          if (!queued && !leaving && !over) most++;
-          queued = true;
-          open.clear();
-        } else if ((move === "refuse" || move === "refuse alone") && last > 0) {
-          yield* d.answered(
-            last,
-            move === "refuse" ? "NotReady" : "HostRefused",
-            move === "refuse",
-          );
-          if (move === "refuse") open.clear();
-          else open.delete(last);
-          isRefusal = open.size === 0;
-          if (isRefusal) most++;
-        } else if (move === "see" && !queued && !over) {
-          yield* d.saw(++seen, "x" + seen);
-          most++;
-        } else if (move === "leave" && isOpen) {
-          yield* d.leaving(own ? replaced : { _tag: "stopped" }, tries > 0 ? [d.own] : []);
-          leaving = true;
-          most++;
-        } else if (move === "end" && !over) {
-          yield* leaving && own ? d.left : d.landed(commitOf("a1"));
-          over = true;
-          most++;
-        } else {
-          // A look that learns nothing saves nothing, and what other jobs save is none of its business.
-          const theirs = delivery(f, other.to);
-          yield* theirs.asked();
-          yield* theirs.answered(1, "QueueEntry", true);
+      for (const history of [...paths, ...drawn]) {
+        const { to } = yield* f.job();
+        const d = delivery(f, to);
+        yield* d.found;
+        let tries = 0;
+        const open = new Set<number>();
+        let [seen, queued, leaving, over] = [0, false, false, false];
+        let before: Effect.Success<ReturnType<typeof f.ask>>["facts"][number] | undefined;
+        for (const [at, next] of history.entries()) {
+          const name = history.slice(0, at + 1).join(", ");
+          let isRefusal = false;
+          /** Whether this row says something new of the entry that the delivery follows. */
+          let isNews = false;
+          const last = Math.max(0, ...open);
+          const isOpen = !leaving && !over;
+          // It asks for itself only while nothing else waits, and an entry it followed ends it when that one is gone.
+          if (next === "ask" && isOpen && seen === 0) {
+            yield* d.asked(++tries);
+            isNews = open.size === 0 && !queued;
+            open.add(tries);
+          } else if (next === "accept" && last > 0) {
+            yield* d.answered(last, "QueueEntry", true);
+            isNews = !queued && isOpen;
+            queued = true;
+            open.clear();
+          } else if ((next === "refuse" || next === "refuse alone") && last > 0) {
+            const isAll = next === "refuse";
+            yield* d.answered(last, isAll ? "NotReady" : "HostRefused", isAll);
+            if (isAll) open.clear();
+            else open.delete(last);
+            isRefusal = open.size === 0 && !queued && isOpen;
+            isNews = isRefusal;
+          } else if (next === "see" && !queued && !over) {
+            yield* d.saw(++seen, "x" + seen);
+            isNews = open.size === 0 && !(leaving && tries > 0);
+          } else if (next === "leave" && isOpen) {
+            yield* d.leaving(byUs ? { _tag: "stopped" } : replaced, tries > 0 ? [d.own] : []);
+            leaving = true;
+            isNews = tries > 0;
+          } else if (next === "end" && !over) {
+            yield* leaving ? d.left : d.landed(commitOf("a1"));
+            over = true;
+            isNews = true;
+          } else {
+            // A look that learns nothing saves nothing, and what other jobs save is none of its business.
+            const theirs = delivery(f, other.to);
+            yield* theirs.asked();
+            yield* theirs.answered(1, "QueueEntry", true);
+          }
+          const [now, ...more] = (yield* f.ask(to)).facts;
+          expect(more, name).toEqual([]);
+          if (!isNews) expect(now, name).toEqual(before);
+          const own = leaving && tries > 0 ? 3 : queued ? 2 : open.size > 0 ? 1 : 0;
+          expect(rank(now?.["state"]), name).toBe(over ? 0 : own || (seen > 0 ? 2 : 0));
+          if (!over && !isRefusal)
+            expect(rank(now?.["state"]), name).toBeGreaterThanOrEqual(rank(before?.["state"]));
+          before = now;
         }
-        const [now, ...more] = (yield* f.ask(to)).facts;
-        expect(more).toEqual([]);
-        if (JSON.stringify(now) !== JSON.stringify(before)) changes++;
-        const told = leaving && tries > 0 ? 3 : queued ? 2 : open.size > 0 ? 1 : 0;
-        expect(rank(now?.["state"])).toBe(over ? 0 : told || (seen > 0 ? 2 : 0));
-        if (!over && !isRefusal) {
-          expect(rank(now?.["state"])).toBeGreaterThanOrEqual(
-            rank((before as { state?: string } | undefined)?.state),
-          );
-        }
-        before = now;
+        // The first yes meets the older questions of this very test, and asks again. The next one ends the job.
+        yield* f.yes(to);
+        expect((yield* f.yes(to)).reply._tag).toBe("ending");
       }
-      expect(changes).toBeLessThanOrEqual(most);
-      // So a yes that nothing came before is taken.
-      yield* f.ask(to);
-      expect((yield* f.yes(to)).reply._tag).toBe("ending");
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
 );
