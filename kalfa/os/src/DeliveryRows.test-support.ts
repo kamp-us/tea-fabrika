@@ -97,6 +97,7 @@ export const desk = Effect.fnUntraced(function* (
     outsideOf(body, { onExcessProperty: "ignore" }).outside.filter(({ _tag }) => _tag === "queue");
   return {
     ...f,
+    nameOf,
     by,
     driver,
     send,

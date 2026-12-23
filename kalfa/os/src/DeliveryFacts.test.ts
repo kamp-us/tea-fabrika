@@ -77,9 +77,17 @@ const table: readonly Case[] = [
     ["withdrawing", 2, "own"],
   ],
   [
-    "on its way out, and its late answer",
+    "on its way out, and the host says that it is out",
     (d) => [d.asked(), d.leaving(replaced, [d.own]), d.answered(1, "EntryWithdrawn", true)],
-    ["withdrawing", 2, "own"],
+    null,
+  ],
+  [
+    "on its way out after another's entry beat it, which may still merge",
+    (d) => [
+      ...[d.asked(), d.saw(1, "x"), d.answered(1, "AlreadyQueued", true)],
+      d.leaving(replaced, [d.own]),
+    ],
+    ["withdrawing", 4, "own"],
   ],
   [
     "it ends, and another's entry stays",
@@ -230,11 +238,11 @@ it.effect.prop(
             yield* d.answered(last, isAll ? "NotReady" : "HostRefused", isAll);
             if (isAll) open.clear();
             else open.delete(last);
-            isRefusal = open.size === 0 && !queued && isOpen;
+            isRefusal = open.size === 0 && !queued && !over;
             isNews = isRefusal;
           } else if (next === "see" && !queued && !over) {
             yield* d.saw(++seen, "x" + seen);
-            isNews = open.size === 0 && !(leaving && tries > 0);
+            isNews = open.size === 0 && (!(leaving && tries > 0) || seen === 1);
           } else if (next === "leave" && isOpen) {
             yield* d.leaving(byUs ? { _tag: "stopped" } : replaced, tries > 0 ? [d.own] : []);
             leaving = true;
@@ -252,7 +260,8 @@ it.effect.prop(
           const [now, ...more] = (yield* f.ask(to)).facts;
           expect(more, name).toEqual([]);
           if (!isNews) expect(now, name).toEqual(before);
-          const own = leaving && tries > 0 ? 3 : queued ? 2 : open.size > 0 ? 1 : 0;
+          const isDead = tries > 0 && !queued && open.size === 0 && seen === 0;
+          const own = leaving && tries > 0 && !isDead ? 3 : queued ? 2 : open.size > 0 ? 1 : 0;
           expect(rank(now?.["state"]), name).toBe(over ? 0 : own || (seen > 0 ? 2 : 0));
           if (!over && !isRefusal)
             expect(rank(now?.["state"]), name).toBeGreaterThanOrEqual(rank(before?.["state"]));
