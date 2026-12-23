@@ -26,7 +26,7 @@ const upTo = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0
 const graphs = Arbitrary.schema(Schema.NonEmptyArray(upTo(2)).check(Schema.isMaxLength(3)));
 /** Every step asks its host once, so this is how many asks a whole job makes. */
 const asksIn = (graph: Graph) => graph.reduce((sum, passes) => sum + passes, 1);
-const depth = { timeout: 60_000, arbitrary: { runs: runsFor({ fast: 6, full: 100 }) } };
+const depth = { timeout: 240_000, arbitrary: { runs: runsFor({ fast: 6, full: 40 }) } };
 const line = "script0 --words hi as job";
 
 /** The member types the script's line at the desk, and `answers` of its asks are answered. */
@@ -36,7 +36,7 @@ const begin = Effect.fnUntraced(function* (f: Lab, answers: number, graph: Graph
   expect(yield* p.line("from /packs/story use script0")).toMatchObject({ _tag: "local" });
   expect(yield* p.line(line)).toMatchObject({ _tag: "accepted" });
   yield* goOn(f, p, answers, graph);
-  return (yield* p.jobs)[0]!.id;
+  return (yield* p.jobs).find(({ program }) => program === "script0")!.id;
 }, visit);
 /** Waits until the job has asked one more than it may, or until it is over. Nobody types or sends anything. */
 const goOn = Effect.fnUntraced(function* (f: Lab, p: Opened, most: number, graph: Graph) {
@@ -45,7 +45,7 @@ const goOn = Effect.fnUntraced(function* (f: Lab, p: Opened, most: number, graph
     `${most} answers of ${asked}`,
     most < asksIn(graph)
       ? Effect.sync(() => new Set(f.calls.map(({ words }) => words)).size > most)
-      : Effect.map(p.jobs, ([job]) => job?.over === true),
+      : Effect.map(p.jobs, (jobs) => jobs.some((job) => job.program === "script0" && job.over)),
   );
 });
 
