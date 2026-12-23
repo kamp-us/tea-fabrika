@@ -1,6 +1,7 @@
 // Ticket 4204: giving the project computer its start file and its settings. L8 and the setup's half of L6, over real
 // files and a real `git`, with a Ledger in memory. The expected answers come from the plan's rules, not from the code.
-import { execFileSync } from "node:child_process";
+// Ticket 4437: the missing target branches and the push that fills them, L1, L2, L4, L5 and the words of L6.
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { approve, commitOf } from "./AccessFile.test-support.ts";
 import { progress } from "./Progress.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
-import { configure, configured } from "./ProjectSetup.ts";
+import { configure, configured, missingBranches } from "./ProjectSetup.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 40 }) } };
 const part = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,8}$/u));
@@ -613,7 +614,7 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
-// Fixed: one number, in two lines a person reads. The line for a Git that cannot be run names the version that a refusal needs.
+// Fixed: one number, in three lines a person reads. The line for a Git that cannot be run names the version that a refusal needs.
 it.effect("the version in the words is the one that Git's own check needs", () =>
   Effect.gen(function* () {
     const f = yield* lab;
@@ -626,6 +627,7 @@ it.effect("the version in the words is the one that Git's own check needs", () =
     expect(error).toMatchObject({ _tag: "GitTooOld", found: "2.38.1" });
     const { needs } = Schema.decodeUnknownSync(Schema.Struct({ needs: Schema.String }))(error);
     expect(lines.noGit).toContain(`Install Git ${needs} or newer`);
+    expect(lines.noRead).toContain(`Git ${needs} or newer`);
     expect(lines.gitNotRun).toContain(`needs Git ${needs} or newer`);
     expect(tooOld("2.38.1")).toBe(lines.oldGit("2.38.1", needs));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -656,6 +658,12 @@ it("the words a person types and reads about a setup", () => {
     noPlace: lines.noPlace("/packs/a/b"),
     otherCopy: lines.otherCopy("1f"),
     oldGit: lines.oldGit("2.38.1", "2.39"),
+    noBranch: lines.noBranch(
+      "main",
+      "acme/shop",
+      "6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195",
+      "/srv/ada/.kalfa-mini/.kalfa/repository.git",
+    ),
   }).toEqual({
     usage: "Use: " + run,
     noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
@@ -700,7 +708,15 @@ it("the words a person types and reads about a setup", () => {
       "This kalfa holds no programs for the start file. Use the one that was built with them.",
     notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",
     notStarted: "The start file could not be started. Run kalfa project serve again.",
+    noRead:
+      "The project's Git folder could not be read. Check that Git 2.39 or newer is installed and run this again.",
+    noBranch:
+      "The project has no branch main yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify --force-with-lease=main: /srv/ada/.kalfa-mini/.kalfa/repository.git '6e8e4cc8ee18d4a2d8187677e4df2f5ae18ca195^0:refs/heads/main'",
   });
+  // A word with a space or a special character is quoted for the shell: `^` is one in zsh with extended globbing.
+  expect(lines.noBranch("it's", "acme/shop", "1f", "/srv/ada lovelace/repository.git")).toBe(
+    "The project has no branch it's yet, so no job can start from it or merge into it. In a full clone of acme/shop on this computer, run: git push --no-verify '--force-with-lease=it'\\''s:' '/srv/ada lovelace/repository.git' '1f^0:refs/heads/it'\\''s'",
+  );
 });
 
 it.effect.prop(
@@ -747,4 +763,263 @@ it.effect.prop(
     Effect.provide(NodeServices.layer),
   ),
   depth,
+);
+
+/** A real Git with no setting of the person's own. */
+const quiet = (home: string) => ({
+  PATH: process.env["PATH"],
+  HOME: home,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "a",
+  GIT_AUTHOR_EMAIL: "a@localhost",
+  GIT_COMMITTER_NAME: "a",
+  GIT_COMMITTER_EMAIL: "a@localhost",
+});
+const git = (at: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd: at, env: quiet(at), encoding: "utf8" }).trimEnd();
+const bare = (at: string) => {
+  execFileSync("git", ["init", "--quiet", "--bare", "--template=", at], { env: quiet(tmpdir()) });
+  return at;
+};
+const refsOf = (at: string) =>
+  git(at, "for-each-ref", "--format=%(objectname) %(refname)")
+    .split("\n")
+    .filter(Boolean)
+    .toSorted();
+
+/** Branch names a rule may have: a slash, quotes, a shell's own characters. None is a folder of another. */
+const names = ["main", "release/2.0", "it's", 'say"so', "a;$(b)", "ünite"] as const;
+const named = (name: string) => `[codehost.rules.${JSON.stringify(name)}]`;
+const rulesFor = (branches: readonly string[]) =>
+  branches.map((name) => `${named(name)}\nqualified = [1]\nneeds = []\n`).join("");
+/** Puts this text where a project's approved copy is, and looks for its missing branches. */
+const look = (f: Effect.Success<typeof lab>, settings: string, repository: string, path?: string) =>
+  Effect.promise(async () => {
+    await fs.mkdir(join(f.folder, ".kalfa"), { recursive: true });
+    await fs.writeFile(join(f.folder, ".kalfa", "kalfa.toml"), settings);
+  }).pipe(
+    Effect.andThen(missingBranches({ settings: f.folder, git: repository })),
+    // The person's own settings file is a scratch one, not this computer's.
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: { PATH: path ?? process.env["PATH"] ?? "", HOME: f.home },
+        }),
+      ),
+    ),
+  );
+
+/** What the repository holds beside a name: nothing, the branch, or one of its near misses. */
+const holding = {
+  nothing: undefined,
+  branch: (name: string) => `refs/heads/${name}`,
+  under: (name: string) => `refs/heads/${name}/x`,
+  tag: (name: string) => `refs/tags/${name}`,
+  deeper: (name: string) => `refs/heads/old/${name}`,
+};
+const Held = Schema.Struct({
+  ruled: Schema.Boolean,
+  holds: Schema.Literals(["nothing", "branch", "under", "tag", "deeper"]),
+});
+const Branches = Schema.Struct({
+  main: Held,
+  "release/2.0": Held,
+  "it's": Held,
+  'say"so': Held,
+  "a;$(b)": Held,
+  ünite: Held,
+});
+
+it.effect.prop(
+  "L1 property: the missing branches are those with a rule that the repository does not hold, whatever else it holds",
+  { branches: Arbitrary.schema(Branches) },
+  Effect.fnUntraced(
+    function* ({ branches }) {
+      const f = yield* lab;
+      const repository = bare(join(f.home, "repository.git"));
+      const tree = git(repository, "mktree");
+      const commit = git(repository, "commit-tree", tree, "-m", "one");
+      for (const name of names) {
+        const ref = holding[branches[name].holds]?.(name);
+        if (ref) git(repository, "update-ref", ref, commit);
+      }
+      const ruled = names.filter((name) => branches[name].ruled);
+      const missing = yield* look(f, rulesFor(ruled), repository);
+      expect([...missing].toSorted()).toEqual(
+        ruled.filter((name) => branches[name].holds !== "branch").toSorted(),
+      );
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+/** A person's clone with four commits, checked out past the approved one. */
+const cloneOf = async (at: string) => {
+  git(tmpdir(), "init", "--quiet", "--initial-branch=work", at);
+  const commit = async (text: string) => {
+    await fs.writeFile(join(at, "a.txt"), text);
+    git(at, "add", "a.txt");
+    git(at, "commit", "--quiet", "-m", text);
+    return git(at, "rev-parse", "HEAD");
+  };
+  const older = await commit("older");
+  const approved = await commit("approved");
+  const newer = await commit("newer");
+  git(at, "checkout", "--quiet", "--orphan", "other");
+  const unrelated = await commit("unrelated");
+  git(at, "checkout", "--quiet", "work");
+  return { at, older, approved, newer, unrelated };
+};
+/** Pastes the command of the printed line into a shell in the clone. */
+const paste = (clone: string, branch: string, approved: string, repository: string) => {
+  const [, command] = lines.noBranch(branch, "acme/shop", approved, repository).split(", run: ");
+  return spawnSync("sh", ["-c", command!], { cwd: clone, env: quiet(clone), encoding: "utf8" });
+};
+const Work = Schema.Struct({
+  branch: Schema.Literals(names),
+  staged: Schema.Boolean,
+  changed: Schema.Boolean,
+  added: Schema.Boolean,
+  elsewhere: Schema.Boolean,
+  hook: Schema.Boolean,
+  /** A tag and a branch of the clone whose name is the approved commit's own id, and what they point at. */
+  tagged: Schema.Boolean,
+  branched: Schema.Boolean,
+  lookalike: Schema.Literals(["older", "newer", "unrelated"]),
+});
+
+it.effect.prop(
+  "L2 property: the printed push, pasted, makes a missing branch at the approved commit and never changes one that is there",
+  { work: Arbitrary.schema(Work) },
+  Effect.fnUntraced(
+    function* ({ work }) {
+      const { branch, staged, changed, added, elsewhere, hook } = work;
+      const f = yield* lab;
+      yield* Effect.promise(async () => {
+        const clone = await cloneOf(join(f.home, "clone"));
+        if (elsewhere) git(clone.at, "checkout", "--quiet", "other");
+        if (staged) {
+          await fs.writeFile(join(clone.at, "staged.txt"), "staged");
+          git(clone.at, "add", "staged.txt");
+        }
+        if (changed) await fs.writeFile(join(clone.at, "a.txt"), "changed");
+        if (added) await fs.writeFile(join(clone.at, "new.txt"), "new");
+        if (hook) {
+          await fs.mkdir(join(clone.at, ".git", "hooks"), { recursive: true });
+          await fs.writeFile(join(clone.at, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", {
+            mode: 0o700,
+          });
+        }
+        const named = [...(work.tagged ? ["tags"] : []), ...(work.branched ? ["heads"] : [])];
+        for (const kind of named)
+          git(clone.at, "update-ref", `refs/${kind}/${clone.approved}`, clone[work.lookalike]);
+        for (const start of ["none", "approved", "older", "newer", "unrelated"] as const) {
+          const repository = bare(join(f.home, `${start} owner's home`, "repository.git"));
+          if (start !== "none")
+            git(
+              clone.at,
+              "push",
+              "--quiet",
+              "--no-verify",
+              repository,
+              `${clone[start]}^0:refs/heads/${branch}`,
+            );
+          const before = refsOf(repository);
+          const pushed = paste(clone.at, branch, clone.approved, repository);
+          const at = `${start}: ${pushed.stderr}`;
+          if (start === "none") {
+            expect(pushed.status, at).toBe(0);
+            expect(refsOf(repository), at).toEqual([`${clone.approved} refs/heads/${branch}`]);
+          } else {
+            if (start === "approved") {
+              expect(pushed.status, at).toBe(0);
+              expect(pushed.stderr, at).toContain("Everything up-to-date");
+            } else {
+              expect(pushed.status, at).not.toBe(0);
+              expect(pushed.stderr, at).toContain("stale info");
+            }
+            expect(refsOf(repository), at).toEqual(before);
+          }
+        }
+      });
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+// Ends git with TERM, so it runs in CI and never on a laptop (ticket 4435). Fixed: the two points where a push can be cut.
+const cuts = {
+  "pre-receive": "",
+  "reference-transaction": '[ "$1" = prepared ] || exit 0\n',
+};
+it.effect.skipIf(process.platform === "darwin" && !process.env["CI"])(
+  "L4 a push cut by TERM before the objects are kept or before the branch is made is finished by the next one",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab;
+      const clone = yield* Effect.promise(() => cloneOf(join(f.home, "clone")));
+      for (const [name, only] of Object.entries(cuts)) {
+        const repository = bare(join(f.home, name, "repository.git"));
+        const hook = join(repository, "hooks", name);
+        yield* Effect.promise(async () => {
+          await fs.mkdir(join(repository, "hooks"), { recursive: true });
+          // The hook's parent is the git that receives the push, and nothing else gets the signal.
+          await fs.writeFile(hook, `#!/bin/sh\n${only}: > "$0.ran"\nkill -TERM "$PPID"\n`, {
+            mode: 0o700,
+          });
+        });
+        const cut = paste(clone.at, "main", clone.approved, repository);
+        yield* Effect.promise(() => fs.access(hook + ".ran"));
+        expect(cut.status, cut.stderr).not.toBe(0);
+        expect(yield* look(f, rulesFor(["main"]), repository)).toEqual(["main"]);
+        yield* Effect.promise(() => fs.rm(hook));
+        const next = paste(clone.at, "main", clone.approved, repository);
+        expect(next.status, next.stderr).toBe(0);
+        expect(refsOf(repository)).toEqual([`${clone.approved} refs/heads/main`]);
+        expect(yield* look(f, rulesFor(["main"]), repository)).toEqual([]);
+        git(repository, "fsck", "--full", "--strict");
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { timeout: 60_000 },
+);
+
+// Fixed: one of each answer that is not a set of names.
+it.effect(
+  "L5 no rules means no look at Git, a rule with a mistake names its row, and a Git that cannot be read is refused",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* lab;
+      const nowhere = join(f.home, "nowhere");
+      expect(yield* look(f, "[ci.jobs]\nlint = { counts = true }\n", nowhere)).toEqual([]);
+      const reason = (settings: string, repository: string, path?: string) =>
+        Effect.map(Effect.flip(look(f, settings, repository, path)), (error) => error.reason);
+      const bad = rulesFor(["main"]) + named("next") + "\nqualified = []\nneeds = []\n";
+      const row = bad.split("\n").lastIndexOf("qualified = []") + 1;
+      expect(yield* reason(bad, nowhere)).toMatch(
+        new RegExp(`^kalfa\\.toml, line ${row}: .* Fix the file and run: kalfa `, "u"),
+      );
+      const rules = rulesFor(["main"]);
+      expect(yield* reason(rules, nowhere)).toBe(lines.noRead);
+      yield* Effect.promise(() => fs.mkdir(nowhere));
+      expect(yield* reason(rules, nowhere)).toBe(lines.noRead);
+      // A Git that is older than the one the project needs.
+      const old = join(f.home, "old");
+      yield* Effect.promise(async () => {
+        await fs.mkdir(old);
+        await fs.writeFile(join(old, "git"), "#!/bin/sh\necho 'git version 2.30.0'\n", {
+          mode: 0o700,
+        });
+      });
+      const repository = bare(join(f.home, "repository.git"));
+      expect(yield* reason(rules, repository, old + delimiter + process.env["PATH"])).toBe(
+        lines.noRead,
+      );
+      expect(yield* look(f, rules, repository)).toEqual(["main"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { timeout: 60_000 },
 );

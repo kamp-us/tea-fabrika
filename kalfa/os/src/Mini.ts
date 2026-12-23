@@ -67,7 +67,13 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
-import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
+import {
+  configure,
+  configured,
+  missingBranches,
+  type ProjectPlace,
+  settingsRefused,
+} from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { removing } from "./RemovalCommand.ts";
 import { restartLine } from "./RestartPrompt.ts";
@@ -145,6 +151,11 @@ const prepared = Effect.fnUntraced(function* (
   for (const row of access.idle) yield* say("idle", { ...row });
   if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
   for (const program of access.outdated) yield* say("outdated", { program });
+  for (const branch of yield* missingBranches(place).pipe(Effect.provide(NodeServices.layer)))
+    yield* say("missing", {
+      branch,
+      say: lines.noBranch(branch, place.repository, approved.revision, place.git),
+    });
   return {
     place: { ...place, project: computer.project, computer: computer.place },
     prepared: loaded,
@@ -157,7 +168,7 @@ const serve = Effect.fnUntraced(function* (
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
-  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  const { gateway, records: ledger, startup } = yield* host(computer, sender, folder, start);
   if (setup && startup)
     for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {

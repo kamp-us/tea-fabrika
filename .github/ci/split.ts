@@ -1,8 +1,9 @@
 // The plan job's split of turbo's test tasks over parallel test jobs (ticket 3552).
 // Turbo's own dry run says which tasks a change reaches and what each depends on, so the list of tasks is never kept
 // by hand: a new package lands in a job the day it appears. Each task that misses the cache weighs 1 and a cache hit
-// weighs nothing (ticket 3663: no task time was ever kept, so every task weighed the same guess). The heaviest unit goes
-// first, each to the job with the least so far. A dry run it cannot read, or an id the shell could misread, refuses the
+// weighs nothing (ticket 3663: no task time was ever kept, so every task weighed the same guess). A task turbo keeps no
+// result of, as an integration task, weighs a full job: it runs whole every time, and beside a slow plain task it ran out
+// of the job's time (ticket 4359). The heaviest unit goes first, each to the job with the least so far. A dry run it cannot read, or an id the shell could misread, refuses the
 // split, so the plan job fails and no test job runs on nothing.
 //
 //   node .github/ci/split.ts --dry <dry.json> --most <jobs> --per-job <tasks> [--ignore-cache]
@@ -25,6 +26,7 @@ const Dry = Schema.Struct({
       command: Schema.String,
       dependencies: Schema.Array(Schema.String),
       cache: Schema.Struct({ status: Schema.Literals(["HIT", "MISS"]) }),
+      resolvedTaskDefinition: Schema.Struct({ cache: Schema.Boolean }),
     }),
   ),
 });
@@ -36,7 +38,7 @@ export type Settings = {
   readonly ignoreCache: boolean;
 };
 
-/** One test job's work: the ids it passes to `turbo run`, and how many of them miss the cache. */
+/** One test job's work: the ids it passes to `turbo run`, and what those that miss the cache weigh together. */
 export type TestJob = {
   readonly job: number;
   readonly tasks: readonly string[];
@@ -112,9 +114,16 @@ export const split = (dry: unknown, settings: Settings): Split => {
     pieces.set(find(id), [...(pieces.get(find(id)) ?? []), id]);
   }
 
-  /** A task weighs 1, or nothing when it is a cache hit the run honors. */
-  const weight = (id: string): number =>
-    byId.get(id)?.cache.status === "HIT" && !settings.ignoreCache ? 0 : 1;
+  /** A task weighs 1, nothing when it is a cache hit the run honors, or a full job when turbo keeps no result of it. */
+  const weight = (id: string): number => {
+    const task = byId.get(id);
+
+    if (task?.cache.status === "HIT" && !settings.ignoreCache) {
+      return 0;
+    }
+
+    return task?.resolvedTaskDefinition.cache === false ? settings.perJob : 1;
+  };
 
   const units = [...pieces.values()]
     .map((ids) => ({
@@ -190,7 +199,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const table = [
       "### Test jobs",
       "",
-      "| job | uncached tasks | tasks |",
+      "| job | weight | tasks |",
       "| --- | --- | --- |",
       ...result.jobs.map((job) => `| ${job.job} | ${job.weight} | ${job.tasks.join(" ")} |`),
       "",

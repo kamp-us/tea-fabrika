@@ -165,13 +165,18 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
     current = rooms;
     const p = commands(runner, computer, senders, programs, owner, raw, rooms);
     const pause = options.pause;
-    const scripts = ScriptHost.of({
-      ...p.scripts,
-      dispatch: (issuer, action) =>
-        pause && Schema.is(Schema.TaggedStruct("repair", {}))(action.message)
-          ? Deferred.succeed(pause, undefined).pipe(Effect.asVoid)
-          : p.scripts.dispatch(issuer, action),
-    });
+    const { offer, attend } = p.scripts;
+    const scripts = {
+      offer,
+      attend,
+      ...ScriptHost.of({
+        ...p.scripts,
+        dispatch: (issuer, action) =>
+          pause && Schema.is(Schema.TaggedStruct("repair", {}))(action.message)
+            ? Deferred.succeed(pause, undefined).pipe(Effect.asVoid)
+            : p.scripts.dispatch(issuer, action),
+      }),
+    };
     const registry = yield* rooms
       .recover(p.sendFrom, scripts)
       .pipe(
