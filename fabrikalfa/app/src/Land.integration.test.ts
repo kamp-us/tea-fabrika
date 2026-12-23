@@ -101,7 +101,8 @@ const approved = (commit: Commit): Beat => [
 ];
 const conflicts: Beat = [["deliver", "failed", { why: "conflict" }], fixes("conflict")];
 const conflictsAgain: Beat = [["deliver", "failed", { why: "conflict" }]];
-const lands: Beat = [["deliver", "landed", about("m1")]];
+const landed: Happens = ["deliver", "landed", about("m1")];
+const lands: Beat = [landed];
 /** A new commit that passes, up to its review. */
 const checked = (commit: Commit) => [isPushed(commit), passed(commit)];
 /** Three commits in a row that fail in CI, each with its fix. */
@@ -153,20 +154,26 @@ const player = (f: Desk) => {
   const rests = Effect.fnUntraced(function* (life: Life, job: Job, told: readonly object[]) {
     yield* passes(25);
     expect(f.calls()).toEqual(expected);
-    expect(yield* life.told(job)).toMatchObject(told);
-    expect(yield* life.told(job)).toHaveLength(told.length);
+    expect(yield* life.told(job)).toEqual(told);
   });
   return { play, rests, expected };
 };
-const onDesk = <A, E, R>(law: (f: Desk) => Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-    return yield* law(yield* desk(dir + "/project.db"));
-  });
+/** Runs a law on a project where a person types this script. */
+const onDeskOf =
+  (script: Land.Typed) =>
+  <A, E, R>(law: (f: Desk) => Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      return yield* law(yield* desk(dir + "/project.db", script));
+    });
+const onDesk = onDeskOf("land");
 /** Plays one row on a new job. With `reopens`, the project is closed and opened again after every beat. */
-const plays = ({ beats, told }: Row, { reopens }: { readonly reopens: boolean }) =>
+const plays = (
+  { beats, told }: Row,
+  { reopens, script = "land" }: { readonly reopens: boolean; readonly script?: Land.Typed },
+) =>
   run(
-    onDesk((f) =>
+    onDeskOf(script)((f) =>
       Effect.gen(function* () {
         const { play, rests } = player(f);
         let job: Job | undefined;
@@ -228,6 +235,22 @@ const resumes: readonly Row[] = [
 ];
 for (const row of resumes)
   it.effect(`L1 scenario: ${row.what}`, () => plays(row, { reopens: false }));
+
+// Plants: `--reviewMaxAge 1min` in the line of `land` that starts its builder, and in the one that brings its reviewer.
+it.effect(
+  "L1 scenario: its builder and its reviewer get the review age that `@config` answers",
+  () =>
+    run(
+      onDesk((f) =>
+        Effect.gen(function* () {
+          const life = yield* f.open;
+          const job = yield* f.start(life);
+          yield* player(f).play(life, job, [...written, ...checked("c1")]);
+          expect(f.reviewAges).toEqual({ build_change: 5, review: 5 });
+        }),
+      ),
+    ),
+);
 
 for (const { what, beats } of [
   { what: "L1 scenario: a reader that cannot tell", beats: pickedUp },
@@ -467,6 +490,46 @@ it.effect(
     ),
 );
 
+// The project's own `check_after_land`, over the same steps. Every row expects the whole list of requests, so `c1` is checked once in all and
+// the last request is the check of `m1`. Plants, which the checker takes: `@job: done` to `@after.observe` or `done!`; `@after: failed` to `done!`.
+const landsThenChecks: readonly Beat[] = [
+  ...written,
+  ...checked("c1"),
+  approved("c1"),
+  [landed, "ci.check m1"],
+];
+const lastChecks: readonly Row[] = [
+  {
+    what: "a merge that passes its last check is done",
+    beats: [...landsThenChecks, [["after", "passed", about("m1")]]],
+    told: done,
+  },
+  {
+    what: "a merge that fails its last check stops it",
+    beats: [...landsThenChecks, [["after", "failed", { why: FAILURE }]]],
+    told: stopped,
+  },
+  {
+    what: "a canceled last check stops it",
+    beats: [...landsThenChecks, [["after", "canceled", { account: null }]]],
+    told: stopped,
+  },
+  {
+    what: "a last check that never ran stops it",
+    beats: [...landsThenChecks, [["after", "unchecked", about("m1")]]],
+    told: stopped,
+  },
+  {
+    what: "a `land` that stopped gets no last check",
+    beats: [...pickedUp, [["change", "closed", { why: "closed without a merge" }]]],
+    told: stopped,
+  },
+];
+for (const row of lastChecks)
+  it.effect(`L5 scenario: ${row.what}`, () =>
+    plays(row, { reopens: false, script: "check_after_land" }),
+  );
+
 it.effect("L6 scenario: `land` again after the merge only follows it", () =>
   run(
     onDesk((f) =>
@@ -599,12 +662,18 @@ for (const row of oldCommits)
     plays(row, { reopens: false }),
   );
 
-// The real pack, as it is between this ticket and the one that brings `build_change`. Plant: put a `build_change` script in its place.
+// The real pack, as it is between this ticket and the one that brings `build_change`. Plants: put a `build_change` script in its place;
+// give `land` an argument that nobody knows.
 it.effect("L8 scenario: without `build_change`, only `land` is unavailable", () =>
   run(
     Effect.gen(function* () {
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      const { names, type } = yield* withoutBuilder(dir + "/project.db", inject("pack"));
+      // With a builder beside it the same text loads, so a builder is all that it misses below.
+      yield* desk(dir + "/whole.db");
+      const { names, type, unloaded } = yield* withoutBuilder(dir + "/project.db", inject("pack"));
+      expect(unloaded).toMatchObject({
+        "/packs/fabrika/land": { _tag: "PackRefused", reason: "missing" },
+      });
       const unavailable = {
         _tag: "refused",
         fault: { explanation: "This program is unavailable." },
