@@ -50,13 +50,16 @@ const sameBasis = (a: Basis, b: Basis) =>
   sameInputs(a, b);
 
 /** The line on the check of each turn that somebody may have paid for and that gave no verdict. One without a line cost nothing and leaves none. */
-const failures: { readonly [K in typeof Why.Type]?: string } = {
+const failures: { readonly [K in Unread]?: string } = {
   cut: "The reviewer's turn was cut off.",
   stopped: "The reviewer stopped before it was done.",
   unclear: "The reviewer gave no clear verdict.",
 };
 /** Every word that `review` has for the end of one without a verdict. */
 const { why: Why } = reviewed.success.cases.stuck.fields;
+/** The same, and the one end that is not stuck: a newer commit came before the turn was sent. */
+const Unread = Schema.Literals([...Why.literals, "outdated"]);
+export type Unread = typeof Unread.Type;
 const Answer = Schema.TaggedUnion({
   approved: {},
   changes: { notes: Schema.NonEmptyArray(Words) },
@@ -65,6 +68,8 @@ const isAnswer = Schema.is(Answer);
 type Why = typeof Why.Type;
 /** How a turn ended, as the reviewer's side says it. */
 export type Said = typeof Answer.Type | { readonly _tag: "none"; readonly why: Why };
+/** The same as it is saved, where the host's own word for an end counts too. */
+type Kept = Said | { readonly _tag: "none"; readonly why: Unread };
 
 const Row = Schema.TaggedUnion({
   /** One turn to pay for, saved before anybody is asked for the money. */
@@ -88,7 +93,7 @@ const Row = Schema.TaggedUnion({
   sent: { request: EntryId },
   /** Under the request that bought the turn. */
   verdict: { request: EntryId, answer: Answer },
-  failed: { request: EntryId, why: Why },
+  failed: { request: EntryId, why: Unread },
   /** The check `review` on the commit of a turn, as the code host showed it when it was looked at for this one. */
   looked: {
     request: EntryId,
@@ -102,7 +107,7 @@ type Row = typeof Row.Type;
 export const { asked: Asked, joined: Joined, sent: Sent } = Row.cases;
 export type Asked = typeof Asked.Type;
 /** The end of a turn that never left, for a reason of the host's own. */
-export const unsent = ({ request }: Asked, why: Why) => Row.cases.failed.make({ request, why });
+export const unsent = ({ request }: Asked, why: Unread) => Row.cases.failed.make({ request, why });
 export type Ended = typeof Row.cases.verdict.Type | typeof Row.cases.failed.Type;
 /** Whether a turn has a verdict, or was paid for, or may have been. */
 export const isPaid = (end: Ended) => Row.guards.verdict(end) || failures[end.why] !== undefined;
@@ -116,7 +121,7 @@ const stream = (project: ProjectId) => prefix + project;
 
 const count = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
 /** The words on the check, from the saved row alone, so the same verdict is always the same text. */
-const textOf = ({ agent, basis }: Asked, said: Said) => {
+const textOf = ({ agent, basis }: Asked, said: Kept) => {
   if (said._tag === "none") return "No verdict. " + (failures[said.why] ?? "");
   const { ticket, jobs, outside, commit } = basis;
   const { accepted, corrections } = ticket.plan;
@@ -154,7 +159,7 @@ const readSummary = Schema.decodeUnknownOption(Check.CheckSummary);
 class Saved {
   readonly commit: CommitId;
   readonly #check: { readonly state: Check.CheckState; readonly summary: Check.CheckSummary };
-  constructor(turn: Asked, said: Said) {
+  constructor(turn: Asked, said: Kept) {
     this.commit = turn.basis.commit;
     this.#check = {
       state: said._tag === "approved" ? "Passed" : "Failed",

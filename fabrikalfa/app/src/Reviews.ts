@@ -61,6 +61,7 @@ import {
   sameJobs,
   Sent,
   type Shown,
+  type Unread,
   unsent,
 } from "./ReviewRows.ts";
 import { type Checked, history } from "./TicketHistory.ts";
@@ -69,7 +70,6 @@ import { provenBuild } from "./Verdict.ts";
 
 type Input = Parameters<program.Review["Service"]["call"]>[0];
 type Answer = typeof program.reviewed.success.Type;
-type Why = Extract<Answer, { readonly _tag: "stuck" }>["why"];
 type Id = typeof Process.Id.Type;
 type Request = Parameters<ProjectHost["bind"]>;
 
@@ -171,8 +171,8 @@ interface Installed {
 }
 
 /** The review ends here, before any turn. */
-class Stuck extends Data.TaggedError("Stuck")<{ readonly why: Why }> {}
-const stuck = (why: Why) => Effect.fail(new Stuck({ why }));
+class Stuck extends Data.TaggedError("Stuck")<{ readonly why: Unread }> {}
+const stuck = (why: Unread) => Effect.fail(new Stuck({ why }));
 /** Nobody can say yet. It is looked at again. */
 class Unknown extends Data.TaggedError("Unknown")<{ readonly what: string }> {}
 const unknown = (what: string) => Effect.fail(new Unknown({ what }));
@@ -261,7 +261,7 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
             .pipe(Effect.catchTag("TooMany", () => stuck("large")))).some(
             (one) => one.id === commit,
           );
-        return yield* stuck(isOlder ? "newer" : "closed");
+        return yield* stuck(isOlder ? "outdated" : "closed");
       }
       return { number: id.number, branch: change.source.name, target };
     });
@@ -539,7 +539,12 @@ export const reviewing = Effect.fnUntraced(function* (options: Options) {
           turn = undefined;
         }
       },
-      Effect.catchTag("Stuck", ({ why }) => Effect.succeed({ _tag: "stuck", why } as const)),
+      (work, { input: { commit } }) =>
+        Effect.catchTag(work, "Stuck", ({ why }) =>
+          Effect.succeed<Answer>(
+            why === "outdated" ? { _tag: "outdated", commit } : { _tag: "stuck", why },
+          ),
+        ),
     );
 
     const scope = yield* Effect.scope;
