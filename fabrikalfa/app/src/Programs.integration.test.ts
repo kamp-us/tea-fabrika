@@ -15,7 +15,6 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { inject } from "vitest";
 
-import manifest from "../package.json" with { type: "json" };
 import { leftOut } from "./LeftOut.test-support.ts";
 
 const Report = Schema.fromJsonString(
