@@ -288,13 +288,20 @@ export const makeWith = (
       remove: Effect.fn("container.remove")(function* (input) {
         const spec = yield* checked(input);
         const { name } = spec;
-        yield* Effect.gen(function* () {
+        return yield* Effect.gen(function* () {
           const container = yield* look("container", spec);
           const volume = yield* look("volume", spec);
           const network = yield* look("network", spec);
+          // Any trouble with the image is an answer here and no refusal, so that whoever only wants it gone can go on.
+          if (!container && !volume && !network)
+            return yield* approved(spec.image).pipe(
+              Effect.as("gone" as const),
+              Effect.orElseSucceed(() => "unsure" as const),
+            );
           if (container) yield* ran(["delete", "--force", name]);
           if (volume) yield* ran(["volume", "delete", name]);
           if (network) yield* ran(["network", "delete", name]);
+          return "gone" as const;
         }).pipe(Semaphore.withPermit(lock(name)));
       }),
     };

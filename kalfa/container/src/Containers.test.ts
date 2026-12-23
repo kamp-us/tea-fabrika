@@ -796,6 +796,55 @@ it.effect(
     }),
 );
 
+const OTHER = `sha256:${"cd".repeat(32)}`;
+/** What `image inspect` finds when a removal asks for today's image, and whether that is the image. */
+const IMAGES: ReadonlyArray<
+  readonly [name: string, today: string, reply: (usual: () => Reply) => Reply, there: boolean]
+> = [
+  ["there", DIGEST, (usual) => usual(), true],
+  // The three were made with the old image, and that one is not here any more.
+  ["built anew", OTHER, (usual) => ({ code: 0, out: out(usual()).replace(DIGEST, OTHER) }), true],
+  ["gone", DIGEST, () => ({ code: 1 }), false],
+  ["of another digest", OTHER, (usual) => usual(), false],
+  ["no JSON", DIGEST, () => ({ code: 0, out: "image" }), false],
+  ["never told", DIGEST, () => "hang", false],
+];
+const SETS = [0, 1, 2, 3, 4, 5, 6, 7].map((set) => KINDS.filter((_, at) => set & (1 << at)));
+it.effect.each(
+  SETS.flatMap((left) =>
+    IMAGES.map(([image, today, reply, there]) => ({
+      left,
+      name: left.join(", ") || "nothing",
+      image,
+      today,
+      reply,
+      there,
+    })),
+  ),
+)(
+  "C5 remove is unsure only where it finds none of the three and not the image: $name left, the image $image",
+  ({ left, today, reply, there }) =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = spec();
+      const containers = yield* w.make();
+      yield* containers.make(s);
+      for (const kind of KINDS) if (!left.includes(kind)) w.things[kind].delete(s.name);
+      w.breakAt((step, usual) => (step === "image" ? reply(usual) : undefined));
+      const remove = inTime(containers.remove({ ...s, image: `test/agent:1@${today}` }));
+      w.calls.length = 0;
+      expect(yield* remove).toBe(left.length > 0 || there ? "gone" : "unsure");
+      // What was there says that this is the right folder, so nobody asks for the image.
+      expect(w.steps().slice(3)).toEqual(
+        left.length > 0 ? left.map((kind) => `delete ${kind}`) : ["image"],
+      );
+      for (const kind of KINDS) expect(w.things[kind].size, kind).toBe(0);
+      // Now nothing is left, whatever was there before.
+      expect(yield* remove).toBe(there ? "gone" : "unsure");
+      expect(w.children()).toBe(0);
+    }),
+);
+
 const LABELS = {
   key: Schema.Union([
     Schema.Literals(["job", "a.b/c-d", "a_b", "a..b", "a.-b", "a-", "-a", "a=b", "", "A"]),

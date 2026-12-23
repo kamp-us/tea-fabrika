@@ -146,6 +146,12 @@ export class AlreadyQueued extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("AlreadyQueued", { entry: QueueEntry, ...fields }) {}
 
+/** The entry this request asked for was taken out of the queue, so the request makes none. Another one may queue the change request again. */
+export class EntryWithdrawn extends Schema.TaggedError<
+  EntryWithdrawn,
+  { readonly brand: unique symbol }
+>()("EntryWithdrawn", { entry: QueueEntry, ...fields }) {}
+
 export type OpenError = WriteError | AlreadyOpen | NoSuchBranch;
 export type CloseError = WriteError | NoSuchChangeRequest | ChangeRequestEnded;
 export type PostCheckError = WriteError | NoSuchCommit;
@@ -153,8 +159,10 @@ export type QueueError =
   | WriteError
   | NotReady
   | AlreadyQueued
+  | EntryWithdrawn
   | NoSuchChangeRequest
   | ChangeRequestEnded;
+export type WithdrawError = WriteError | NoSuchChangeRequest;
 
 /**
  * The host's access grant is not the one asked: it opens another repository, less than was asked, more than the host gives for the ask, or it is

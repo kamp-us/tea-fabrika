@@ -247,6 +247,10 @@ export interface Containers {
   ) => Effect.Effect<{ readonly start: Start; readonly value: A }, Refused | E, R>;
   /** The job of a start that `keep` gave, in this process or in one before it. */
   readonly kept: (spec: Spec, start: Start) => Kept;
-  /** Removes the container, then the volume with its files, then the network. It can run again after a crash. */
-  readonly remove: (spec: Spec) => Effect.Effect<void, Refused>;
+  /**
+   * Removes the container, then the volume with its files, then the network. It can run again after a crash. `unsure` when
+   * there was nothing to remove and the spec's image is not there either: the service may run over another data folder, and
+   * the files may still be in the right one.
+   */
+  readonly remove: (spec: Spec) => Effect.Effect<"gone" | "unsure", Refused>;
 }

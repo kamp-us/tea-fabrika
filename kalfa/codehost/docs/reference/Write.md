@@ -18,6 +18,7 @@ The constructors, frozen:
 | `closeNote(id, note: Comment.Text)`                    | `Write<"closeNote">`    | `CodeHost.CloseNoteWriter`    |
 | `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">`    | `CodeHost.PostCheckWriter`    |
 | `queue({ request, change, expected, terms })`          | `Write<"queue">`        | `CodeHost.QueueWriter`        |
+| `withdraw({ request, change, commit, entry })`         | `Write<"withdraw">`     | `CodeHost.WithdrawWriter`     |
 
 A write holds its own copy of its ask, read once through the kind's Schema, so an ask the Schema refuses throws. It is
 frozen when made. A commit write copies each byte array of its changes, and hands each adapter call a fresh
@@ -30,7 +31,7 @@ copy, so neither the caller nor an adapter can change what a later call asks. It
 | `answered(answer)` | The span attributes of an answer.                     |
 
 None of the three holds a path, a message, comment text, a check name, a check summary or file content, nor a queue
-ask's request or terms.
+ask's request or terms, nor a withdrawal's requests or the account that took an entry out.
 
 ## The kinds
 
@@ -45,7 +46,8 @@ Every write can fail `WriteError`: `HostUnavailable`, `HostRefused` or `WriteMay
 | `"close"`        | `ChangeRequest.Closed`                      | `NoSuchChangeRequest`, `ChangeRequestEnded`                                                         |
 | `"closeNote"`    | `Comment.Posted`                            | `NoSuchChangeRequest`, `HostUnreadable`                                                             |
 | `"postCheck"`    | `Check.Check`                               | `NoSuchCommit`                                                                                      |
-| `"queue"`        | `ChangeRequest.QueueEntry`                  | `NotReady`, `AlreadyQueued`, `NoSuchChangeRequest`, `ChangeRequestEnded`                            |
+| `"queue"`        | `ChangeRequest.QueueEntry`                  | `NotReady`, `AlreadyQueued`, `EntryWithdrawn`, `NoSuchChangeRequest`, `ChangeRequestEnded`          |
+| `"withdraw"`     | `ChangeRequest.Withdrawal`                  | `NoSuchChangeRequest`                                                                               |
 
 The types: `Write.Name` is the kinds; `Write.Answer<K>` and `Write.Failure<K>` give a kind's answer and its own
 failures; `Write.Writer<K>` is `{ write: (write: Write<K>) => Effect<Answer<K>, Failure<K> | WriteError> }`.
@@ -97,6 +99,25 @@ A queue ask is `{ request, change, expected, terms }`: put this change request i
   `NotReady` or an `AlreadyQueued` is judged anew and may be queued, so a caller must not read an earlier no as the
   answer to a later send.
 - An answer says the change request waits, not that it merged.
+- The same `request` after its entry was taken out is `EntryWithdrawn`, never a success. Another `request` can queue the
+  change request again.
+
+## The withdraw rule
+
+A withdraw ask is `{ request, change, commit, entry }`: take out the entry that the queue ask `entry` made for this
+change request at this commit. `request` is the caller's own id of this ask.
+
+| Answer            | Means                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Out { account }` | The entry is out and never merges. `account` is who took it out, or none when the host does not say.                                       |
+| `Merged { as }`   | Too late: the target branch holds the merge `as`.                                                                                          |
+| `Pending`         | Its merge is on its way and may still land. The host noted the ask and settles it later. Send the same ask again to learn which it became. |
+
+- **An entry the host does not know yet is kept as taken out.** So a queue ask whose reply was lost, and that arrives
+  later, makes no entry.
+- An `entry` that belongs to another change request or commit is `HostRefused` `denied`. No other entry changes.
+- The first ask counts: a later one answers the account that first took the entry out.
+- `WriteMayHaveApplied` means the ask was noted and the host could not say what came of it.
 
 ## `ChangeRequests`
 
