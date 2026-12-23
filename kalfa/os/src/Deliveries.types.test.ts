@@ -57,6 +57,14 @@ it("P3a type: only the host of an installer that queues has `queue`, and it need
   expectTypeOf<Effect.Services<Look>>().toEqualTypeOf<Ledger | QueueHosts>();
 });
 
+// Plants: let a round fail; hand it on without the Ledger it runs on.
+it("P3a type: a round over the ended jobs needs `QueueHosts` and nothing else, and never fails", () => {
+  expectTypeOf<QueueingHost["settleEnded"]>().toEqualTypeOf<
+    Effect.Effect<void, never, QueueHosts>
+  >();
+  expectTypeOf<PublishingHost>().not.toHaveProperty("settleEnded");
+});
+
 // Plant: add `stopped` and `over` to `End`.
 it("type: a look says what became of a delivery whose job goes on, and never the two ends that only the saved rows know", () => {
   expectTypeOf<Look["_tag"]>().toEqualTypeOf<
