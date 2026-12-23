@@ -224,9 +224,9 @@ for (const [at, name] of names.entries())
         expect(yield* f.rows).toHaveLength(answered + lost);
         const waits = `@t7 ${input} waits for an answer.`;
         const heard = yield* noor.told;
-        expect(heard.filter((t) => t === waits + " Nothing was sent.")).toHaveLength(
-          refused.person + lost,
-        );
+        expect(
+          heard.filter((t) => t === waits + " Press Tab to answer it. Nothing was sent."),
+        ).toHaveLength(refused.person + lost);
         expect((yield* helper.told).filter((t) => t === waits + " Nothing was sent.")).toHaveLength(
           refused.agent,
         );
@@ -250,7 +250,7 @@ it.effect.prop(
       yield* f.close;
       const prompt = yield* ada.prompt;
       for (const { id } of order)
-        expect((yield* prompt.submit({ source: line, question: id }))._tag).toBe("accepted");
+        expect((yield* prompt.submit({ source: line, question: id, kind: "script" }))._tag).toBe("accepted");
       yield* f.reopen;
       yield* f.quiet;
       const open = (yield* f.states(to)).map(({ state }) =>

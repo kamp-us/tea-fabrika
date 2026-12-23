@@ -371,6 +371,11 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       verdicts.push(verdict);
       return verdict;
     },
+    look: (ask) => {
+      const verdict = installed.look(ask);
+      verdicts.push(verdict);
+      return verdict;
+    },
   });
   const as = Effect.fnUntraced(function* (
     chain: Array.NonEmptyReadonlyArray<Sender>,
@@ -420,7 +425,13 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       return yield* Effect.die("not asked: " + JSON.stringify(reply));
     });
     const answer = Effect.fnUntraced(function* (line: string, question: string) {
-      return yield* (yield* run(client.prompt(at))).submit({ source: line, question });
+      const prompt = yield* run(client.prompt(at));
+      return yield* prompt.submit({ source: line, question, kind: "script" });
+    });
+    /** Read what waits at a line, as the prompt does before it answers. */
+    const look = Effect.fnUntraced(function* (line: string, question?: string) {
+      const prompt = yield* run(client.prompt(at));
+      return yield* prompt.look({ source: line, ...(question ? { question } : {}) });
     });
     return {
       p,
@@ -428,6 +439,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       ask,
       question,
       answer,
+      look,
       client,
       prompt: run(client.prompt(at)),
       exec: (line: string) => run(client.exec(at, line)),
@@ -448,17 +460,11 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
             ...(question ? { question } : {}),
           } as const;
           const place = () => Result.succeed({ _tag: "refused", reason: "invalid" } as const);
-          const issuer = to.id;
+          const ask = { tx, root: f.root, executable, request };
           return {
-            verdict: installed.answer({
-              tx,
-              root: f.root,
-              executable,
-              issuer,
-              look,
-              place,
-              request,
-            }),
+            verdict: look
+              ? installed.look(ask)
+              : installed.answer({ ...ask, issuer: to.id, place }),
           };
         }),
       submit: (to: To, key: string, message: Schema.Json) =>

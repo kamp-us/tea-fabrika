@@ -23,9 +23,6 @@ it.effect.prop(
       yield* f.setup("vault");
       const { ada, noor, to } = f;
       const helper = yield* f.as([f.agent]);
-      const look = Effect.flatMap(ada.prompt, (prompt) =>
-        prompt.submit({ source: fix, look: true }),
-      );
       /** The one verdict of this line, and what its person read. */
       const last = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) {
         const before = f.verdicts.length;
@@ -52,11 +49,10 @@ it.effect.prop(
         expect(reply).toEqual({ _tag: "confirmationRequired", question });
         expect(question.details.at(-1)).toBe(words);
       });
-      yield* refuses(
-        look,
-        { _tag: "notWaiting", line },
-        "@t7 fix is not waiting for an answer now. Open the prompt again to send to it.",
-      );
+      expect(yield* last(ada.look(fix))).toEqual({
+        verdict: { _tag: "refused", reason: "question", why: { _tag: "notWaiting", line } },
+        reply: { _tag: "over", why: "@t7 fix is not waiting for an answer now." },
+      });
       yield* f.report(to, 1, "failed", "c4");
       const free = yield* last(ada.ask(fix));
       expect(free.verdict).toEqual(free.reply);
@@ -96,7 +92,7 @@ it.effect.prop(
       yield* refuses(
         ada.ask(fix),
         { _tag: "severalOpen", line, count: 2 },
-        "2 questions take @t7 fix.",
+        "2 questions take @t7 fix. Press Tab to choose one.",
       );
       expect((yield* noor.answer(fix, id))._tag).toBe("accepted");
       yield* refuses(

@@ -1168,11 +1168,48 @@ it.effect.prop(
         yield* s.until("denied");
         yield* s.show({ invalidate: true });
         yield* s.until("other cost");
-        yield* s.send(back, key("up"), type("r"), enter);
+        yield* s.send(back, key("up"), type("r"));
+        // Its own question is on the screen again, where it still waits. Only then can an Enter answer it.
+        yield* s.until(live ? "original cost" : "> ");
+        yield* s.send(enter);
         yield* s.end;
         yield* Fiber.join(s.fiber);
         expect(answers).toEqual(live ? [original.id, original.id] : [original.id]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 an answer reused and sent in one burst goes nowhere, since its question was not on the screen yet",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const line = action + " @" + name + " --yes";
+      const original = { id: "original", line, details: ["original cost"] } as const;
+      const other = { id: "other", line, details: ["other cost"] } as const;
+      const answers: (string | undefined)[] = [];
+      const s = yield* open(
+        (_source, _id, question) =>
+          Effect.sync(() => {
+            answers.push(question);
+            const range = { start: 0, end: 0 };
+            const fault = { code: "refused", range, related: [], explanation: "denied" };
+            return { _tag: "refused", fault } as const;
+          }),
+        { size: large },
+        undefined,
+        Effect.sync(() => (answers.length ? [other, original] : [original])),
+      );
+      yield* s.send(key("tab"), type(" "), enter);
+      yield* s.until("denied");
+      yield* s.show({ invalidate: true });
+      yield* s.until("other cost");
+      yield* s.send(back, key("up"), type("r"), enter);
+      yield* s.until("original cost");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(answers).toEqual([original.id]);
     }).pipe(Effect.scoped),
   depth,
 );
