@@ -82,6 +82,9 @@ Two programs can share the same field check by using `Program.PositiveInt` for a
 than zero or `Program.NonBlankString` for text containing a non-whitespace character. Both keep the
 supplied value unchanged.
 
+Use `Program.ActorName` for an argument that takes a name with `@` in fabsh. `--by @scribe` gives
+`{ name: "scribe" }`, and plain `scribe` is refused.
+
 Use `Program.retryWhile(() => provider.call(request), isPending)` only when the provider can replay
 the same request safely. Keep the original delivery id. The interruptible wait uses exponential
 backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
@@ -90,6 +93,19 @@ none of the supervisor's restarts. A stopped process recovers its unfinished ste
 A program that answers once should use `Program.ask(() => provider.call(request))` instead. It asks an unavailable provider
 again for a minute. A refusal then ends the program on purpose. Whoever follows it learns that it ended. Only
 the sender learns why. See [`ask`](./docs/reference/Program.md#ask).
+
+A host can bind a service to one running process and save which one a call was sent to. What holds for your calls then:
+
+- **Ask inside a tool's `execute` when you try again.** All tries of one tool use are one request with one saved
+  recipient. A plain call in `retryWhile` is a new request, and a new saved row, at each try.
+- **Asking twice asks twice.** Two tool uses, or two plain calls, with the same input each get an answer. Two calls with
+  the same input inside one tool use count as one request.
+- **Both carry the step's one delivery id.** So a provider that keeps its receipt by that id does the work once.
+- **A request that left keeps its recipient,** also when a crash runs the step again. If that process ended for good, the
+  host ends the job. It never sends the request to a replacement.
+- **A refusal is not yours to handle.** When the sender may not make a call, the host refuses the whole step. A catch or a
+  retry around the call does not see it. The step closes, keeps none of its writes, and the process takes its next input.
+  One limit: work that waits, in a region that cannot be interrupted, for something only a refused child would do never closes.
 
 ## Install
 

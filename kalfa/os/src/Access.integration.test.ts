@@ -360,8 +360,8 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
-/** The controls that a laptop cannot ask for yet: 4188 brings them. */
-const notFromLaptops: readonly (typeof actions)[number][] = ["pause", "resume"];
+/** What a control that is allowed answers. A pause and a resume end nothing, so they take no `--yes`. */
+const allowed = { pause: "accepted", resume: "accepted", stop: "ending", kill: "ending" } as const;
 // F2 draws the same four controls on the host itself.
 it.live.prop(
   "F9 property: a member at a laptop may control a job only where the file lets them",
@@ -426,24 +426,20 @@ it.live.prop(
             path,
             prompt: Process.Id.make(crypto.randomUUID()),
             local: delivery("c-" + name),
-            source: `${action} @${name}${notFromLaptops.includes(action) ? "" : " --yes"}`,
+            source: `${action} @${name}${allowed[action] === "ending" ? " --yes" : ""}`,
             entry: "prompt",
           });
           const last =
             reply._tag === "controlPrepared"
               ? yield* link.exchange({ _tag: "decideControl", reference: reply.reference })
               : reply;
-          expect(last, `${path} ${action}`).toMatchObject(
-            notFromLaptops.includes(action)
-              ? { _tag: "failed" }
-              : {
-                  _tag: "controlReply",
-                  reply:
-                    given[action] === turned
-                      ? { _tag: "refused", reason: "denied" }
-                      : { _tag: "ending" },
-                },
-          );
+          expect(last, `${path} ${action}`).toMatchObject({
+            _tag: "controlReply",
+            reply:
+              given[action] === turned
+                ? { _tag: "refused", reason: "denied" }
+                : { _tag: allowed[action] },
+          });
         }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },

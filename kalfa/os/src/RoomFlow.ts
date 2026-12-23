@@ -362,6 +362,19 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.mapError((cause) => failure("unavailable", cause)),
         Effect.catchDefect(unavailable),
       );
+  /** The job of this room that a start file or the host started under this name. */
+  const named = Effect.fnUntraced(function* (room: string, name: typeof Process.Name.Type) {
+    const to = yield* ledger
+      .transaction((tx) => {
+        const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+        return holder?.room === room ? { name, id: holder.id, computer: place, room } : undefined;
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
+    return to && (yield* publicActor(to)) ? to : undefined;
+  });
   /** The installed program that a start names, or none when this project cannot make the start. Admission and the room both ask here. */
   const startable = ({ alias, start, selections }: typeof Input.cases.start.Type) => {
     const { program } = start;
@@ -586,6 +599,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     canStart: (input: typeof Input.cases.start.Type) => startable(input) !== undefined,
     current,
     local,
+    named,
     publicActor,
     unsupplied,
     resolve,
@@ -608,6 +622,7 @@ export type Rooms = Pick<
   | "current"
   | "resolve"
   | "local"
+  | "named"
   | "publicActor"
   | "unsupplied"
   | "matches"

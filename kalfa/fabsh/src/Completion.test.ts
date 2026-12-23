@@ -3,7 +3,7 @@ import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
 
-import { ActorName, ProgramSelection, read, Step } from "./index.ts";
+import { ProgramSelection, read, Step } from "./index.ts";
 import {
   declare,
   from,
@@ -60,7 +60,7 @@ const visible = (actors: string[] = [], field = "ticket") => ({
       "land",
       success(
         Program.inspect(
-          declare("land", { [field]: Schema.Int, by: ActorName, note: Schema.String }),
+          declare("land", { [field]: Schema.Int, by: Program.ActorName, note: Schema.String }),
         ),
       ),
     ],
