@@ -2,13 +2,15 @@
 // MacApart.test.ts, and the project that knows the posts is a stand-in.
 import { expect, it } from "@effect/vitest";
 import { Refused } from "@kalfa/container";
-import { Effect, Schema } from "effect";
+import { Program } from "@kalfa/program";
+import { Effect, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { normal } from "./Ledger.test-support.ts";
 import { minute } from "./MacApart.test-support.ts";
 import { type Call, fixed, type Mentioned, mentions, speak } from "./MacMention.test-support.ts";
-import { inputs, runs, services } from "./Program.test-support.ts";
+import { inputs, program, runs, services } from "./Program.test-support.ts";
+import { Decision, type TurnOperation, Turns } from "./program.ts";
 import { all, reach } from "./ProgramTurn.test-support.ts";
 import { rest } from "./ProgramTurnStart.test-support.ts";
 
@@ -171,10 +173,8 @@ it.effect.prop(
       yield* reach("the prompt", () => f.job.wires.length > 0);
       old.end();
       // Nobody can say that the old container stopped.
-      f.parts.at = (moment) =>
-        moment === "before open"
-          ? new Refused({ reason: "failed", detail: "no answer" })
-          : Effect.void;
+      const away = new Refused({ reason: "failed", detail: "no answer" });
+      f.parts.at = (moment) => (moment === "before open" ? away : Effect.void);
       yield* next(f);
       const held = yield* f.mention("held");
       yield* minute;
@@ -183,10 +183,17 @@ it.effect.prop(
       expect(f.answers(held)).toEqual([]);
       expect(f.opened()).toEqual(["session/new"]);
       expect(f.prompts()).toBe(1);
-      f.harness.prompt = (wire) => speak(wire, "I heard you");
-      f.parts.at = () => Effect.void;
+      const before: string[][] = [];
+      f.harness.prompt = (wire) => {
+        before.push([...new Set(f.answers(cut))]);
+        speak(wire, "I heard you");
+      };
+      // The first turn's look fails once more, and then a container opens for whoever asks.
+      let left = 1;
+      f.parts.at = (moment) => (moment === "before open" && left-- > 0 ? away : Effect.void);
       yield* minute;
       yield* minute;
+      expect(before).toEqual([["stuck"]]);
       expect(new Set(f.answers(cut))).toEqual(new Set(["stuck"]));
       expect(f.answers(held)).toEqual(["ended"]);
       expect(f.opened()).toEqual(["session/new", "session/resume"]);
@@ -371,6 +378,12 @@ it.effect.prop(
       const { host } = yield* f.life();
       const reference = f.write("words");
       f.origins.set(reference, f.origin);
+      // Its text comes first in the prompt, so that a post never begins one. And nothing but a mention is issued like one.
+      const blank = host.mention(reference, f.origin, " \n");
+      const nameless = host.mention("mention-" + draw.n, f.origin, fixed);
+      const plain = host.issue(f.origin, { _tag: "prompt", text: fixed, mention: true });
+      for (const no of [blank, nameless, plain])
+        expect(yield* Effect.flip(Effect.asVoid(no))).toMatchObject({ _tag: "NoSession" });
       yield* host.mention(reference, f.origin, fixed);
       // The fixed text of a newer build is another one.
       yield* host.mention(reference, f.origin, fixed + draw.n);
@@ -387,6 +400,100 @@ it.effect.prop(
       yield* minute;
       expect(f.answers(reference)).toEqual(["ended"]);
       expect(f.texts()).toEqual([fixed + "\n\nwords"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "Q1 the turn of a mention has the mail's own id, and mail under another kind of id starts nothing",
+  { ...inputs, named: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      const id = draw.named ? SecureRandom.uuidV4Unsafe() : "mail-" + draw.n;
+      const { message, delivery } = {
+        message: f.letter(f.write("words")),
+        delivery: Program.DeliveryId.make(id),
+      };
+      const calls: TurnOperation[] = [];
+      const turns = Turns.of({
+        ...f.provider,
+        call: (input) => Effect.sync(() => calls.push(input) > 0),
+      });
+      const over = yield* Stream.make(Program.deliver(message, { id: delivery })).pipe(
+        program({ ...f.request, human: f.human, agent: draw.id }),
+        Stream.runDrain,
+        Effect.provideService(Turns, turns),
+        Effect.forkChild,
+      );
+      yield* minute;
+      // Mail that starts nothing is over, and is not tried for ever.
+      expect(over.pollUnsafe()?._tag).toBe("Success");
+      expect(calls.map(({ _tag, reference, delivery }) => [_tag, reference, delivery])).toEqual(
+        draw.named
+          ? [
+              ["mention", id, id],
+              ["prompt", id, id],
+            ]
+          : [],
+      );
+      expect(calls[0]).toEqual(
+        draw.named
+          ? { _tag: "mention", agent: draw.id, delivery, reference: id, ...message.data }
+          : undefined,
+      );
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "Q4 a project that cannot give the words is never asked to pay, and no prompt is sent",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw, undefined, false);
+      f.harness.prompt = (wire) => speak(wire, "I heard you");
+      const reference = yield* f.mention("words");
+      yield* minute;
+      expect(f.answers(reference)).toEqual(["refused"]);
+      expect(f.paid.asks).toEqual([]);
+      expect(f.prompts()).toBe(0);
+    }).pipe(Effect.provide(services)),
+  few,
+);
+
+it.effect.prop(
+  "Q4 the words are asked for after the yes and before the claim, and never while the project says wait",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      const old = yield* f.life();
+      f.harness.prompt = (wire) => speak(wire, "I heard you");
+      const { decide } = f.paid.parts;
+      const after = Schema.decodeUnknownSync(Decision)({
+        _tag: "wait",
+        after: { pauses: 0, turns: 0, budgets: 0 },
+      });
+      f.paid.parts.decide = () => Effect.succeed(after);
+      const claims: number[] = [];
+      f.at.hook = (what) =>
+        what === "words"
+          ? Effect.map(all(f.local), (rows) => {
+              claims.push(rows.filter(({ type }) => type === "claimed").length);
+            }).pipe(Effect.orDie)
+          : Effect.void;
+      const reference = yield* f.mention("words");
+      yield* minute;
+      expect(f.paid.asks).toHaveLength(1);
+      expect(f.project.map(({ what }) => what)).toEqual(["ask"]);
+      f.paid.parts.decide = decide;
+      // The next process asks the project again.
+      old.end();
+      yield* next(f);
+      expect(new Set(f.answers(reference))).toEqual(new Set(["ended"]));
+      expect(claims).toEqual([0, 0]);
+      expect(f.project.filter(({ what }) => what === "words")).toHaveLength(1);
     }).pipe(Effect.provide(services)),
   runs,
 );

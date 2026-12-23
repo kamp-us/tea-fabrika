@@ -11,7 +11,7 @@ import { normal } from "./Ledger.test-support.ts";
 import { unavailable } from "./ledger/history.ts";
 import { apart } from "./MacApart.test-support.ts";
 import type { Wire } from "./Peer.test-support.ts";
-import type { Answer, Mentions, Origin } from "./program.ts";
+import type { Answer, Origin } from "./program.ts";
 
 type World = Effect.Success<ReturnType<typeof apart>>;
 /** The project's three calls. */
@@ -29,6 +29,8 @@ export const speak = (wire: Wire, text: string, end: Parameters<Wire["respond"]>
 export const mentions = Effect.fnUntraced(function* (
   draw: Parameters<typeof apart>[0],
   script?: Parameters<typeof apart>[1],
+  /** Whether this project can give the words of a post. */
+  gives = true,
 ) {
   const posts = new Map<string, { readonly words: string; readonly origin: Origin }>();
   const removed = new Set<string>();
@@ -65,33 +67,33 @@ export const mentions = Effect.fnUntraced(function* (
     if (at.lost?.(what, post)) return yield* away;
     return answer === "no" ? yield* new NoSession() : answer;
   });
-  const project: Mentions & { readonly words: NonNullable<Parameters<typeof apart>[2]>["words"] } =
-    {
-      ask: ({ reference, post: { local } }) => {
-        const id = local.slice("post-".length);
-        if (!ids.has(id)) ids.set(id, reference);
-        return call("ask", reference, (post) => {
-          const before = asked.get(reference);
-          if (before) return { ...before, text: at.text };
-          const saved = posts.get(post);
-          if (!saved || removed.has(post)) return "no";
-          const row = { origin: saved.origin, text: at.text };
-          asked.set(reference, row);
-          world.f!.origins.set(reference, saved.origin);
-          return row;
-        });
-      },
-      words: ({ reference }) =>
-        call("words", reference, (post) =>
-          removed.has(post) ? "no" : (posts.get(post)?.words ?? "no"),
-        ),
-      answer: (reference, answer) =>
-        call("answer", reference, (post) => {
-          if (!answered.has(post)) answered.set(post, answer);
-        }),
-      failure: (cause) => Effect.sync(() => void failures.push(cause)),
-    };
-  const f = yield* apart(draw, script, project);
+  const project = {
+    ask: ({ reference, post: { local } }) => {
+      const id = local.slice("post-".length);
+      if (!ids.has(id)) ids.set(id, reference);
+      return call("ask", reference, (post) => {
+        const before = asked.get(reference);
+        if (before) return { ...before, text: at.text };
+        const saved = posts.get(post);
+        if (!saved || removed.has(post)) return "no";
+        const row = { origin: saved.origin, text: at.text };
+        asked.set(reference, row);
+        world.f!.origins.set(reference, saved.origin);
+        return row;
+      });
+    },
+    words: ({ reference }) =>
+      call("words", reference, (post) =>
+        removed.has(post) ? "no" : (posts.get(post)?.words ?? "no"),
+      ),
+    answer: (reference, answer) =>
+      call("answer", reference, (post) => {
+        if (!answered.has(post)) answered.set(post, answer);
+      }),
+    failure: (cause) => Effect.sync(() => void failures.push(cause)),
+  } satisfies NonNullable<Parameters<typeof apart>[2]>;
+  const { words: _, ...silent } = project;
+  const f = yield* apart(draw, script, gives ? project : silent);
   world.f = f;
   /** Saves a post that names the agent. Its mail is not sent yet. */
   const write = (words: string, work = f.work) => {
@@ -100,7 +102,7 @@ export const mentions = Effect.fnUntraced(function* (
     return post;
   };
   /** The mail of a post, as `Mentions.ts` of `@kalfa/os` sends it: under the mention's id, and without the words. */
-  const mail = (post: string) => {
+  const letter = (post: string) => {
     const { words, origin } = posts.get(post)!;
     const data = {
       project: f.request.project,
@@ -108,8 +110,9 @@ export const mentions = Effect.fnUntraced(function* (
       post: { issuer: f.origin.start, local: Program.DeliveryId.make("post-" + post) },
       content: createHash("sha256").update(words).digest("hex"),
     };
-    return f.process.send(f.address, { _tag: "mention", data }, { id: post });
+    return { _tag: "mention" as const, data };
   };
+  const mail = (post: string) => f.process.send(f.address, letter(post), { id: post });
   const mention = (words: string, work = f.work) => {
     const post = write(words, work);
     return Effect.as(mail(post), post);
@@ -140,6 +143,7 @@ export const mentions = Effect.fnUntraced(function* (
     failures,
     project: calls,
     write,
+    letter,
     mail,
     mention,
     texts,
