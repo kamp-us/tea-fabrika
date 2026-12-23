@@ -7,6 +7,10 @@ export const configure = "project configure";
 export const files = { start: "start.fab", settings: "kalfa.toml" } as const;
 export const usage = `kalfa ${configure} ${files.start} ${files.settings} <commit> <sha256>`;
 
+/** A word as a shell takes it: quoted when it holds a space or a special character. */
+const quoted = (word: string) =>
+  /^[\w./:=@%+,-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+
 /** The project's file by the name a person gave it. The person's own keeps its folder. */
 const named = (problem: string) =>
   problem.replaceAll(/(?<!~\/)\.kalfa\/kalfa\.toml/gu, files.settings);
@@ -64,6 +68,18 @@ export const lines = {
     "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
   noGit:
     "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
+  noRead:
+    "The project's Git folder could not be read. Check that Git 2.38 or newer is installed and run this again.",
+  /**
+   * The push that makes a target branch, filled in. It never moves a branch that is there. `^0` makes Git read the
+   * commit id as an id: a tag or a branch of that name would else be pushed in its place.
+   */
+  noBranch: (branch: string, repository: string, commit: string, git: string) => {
+    const push = [`--force-with-lease=${branch}:`, git, `${commit}^0:refs/heads/${branch}`]
+      .map(quoted)
+      .join(" ");
+    return `The project has no branch ${branch} yet, so no job can start from it or merge into it. In a full clone of ${repository} on this computer, run: git push --no-verify ${push}`;
+  },
   notSaved: `The project's setup could not be saved. Run it again: ${usage}`,
   unfinished: `The project's setup is not finished. Run: ${usage}`,
   /** Beside a finished setup. A cut one and a copy changed by hand look the same. */

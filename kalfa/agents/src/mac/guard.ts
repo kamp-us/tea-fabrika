@@ -1,10 +1,10 @@
 import { type HumanId, Membership, Sender } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import { Ledger, Unreachable } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { Effect, Equal, Option, Schema } from "effect";
+import { Effect, Equal, Option, Redacted, Schema } from "effect";
 
 import { Agents } from "../Agents.ts";
-import { unavailable } from "../ledger/history.ts";
+import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
 import { original } from "../program/receipts.ts";
@@ -17,6 +17,8 @@ type Host<D extends Program.Declaration, S> = Parameters<typeof makeTurns<D, S>>
 type Action = Parameters<Host<Program.Declaration, unknown>["authorize"]>[1];
 type Unstarted = Parameters<Host<Program.Declaration, unknown>["authorize"]>[2];
 type Read<A> = Effect.Effect<A, NoSession>;
+/** NoSession is a no for good. Trouble that can pass has a type of its own. */
+type Asked<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
 interface Worker {
   readonly place: Place;
   readonly inspect: (excluded: Excluded) => Read<{ place: Place; clean: boolean }>;
@@ -29,7 +31,7 @@ export interface Workers {
   readonly current: (
     origin: Origin,
     action: Action,
-  ) => Read<{
+  ) => Asked<{
     /** Bound by the receiver to this authenticated asker's private channel. */
     refuse: Refuse;
     origin: Origin;
@@ -38,7 +40,7 @@ export interface Workers {
     payer: HumanId;
     place: Place;
   }>;
-  readonly mayUse: (sender: Sender, origin: Origin) => Effect.Effect<boolean>;
+  readonly mayUse: (sender: Sender, origin: Origin) => Effect.Effect<boolean, AgentsUnavailable>;
   /** Recheck both service directories. Include every retained worker below. */
   readonly storage: Read<Storage>;
   readonly rows: readonly Worker[];
@@ -47,6 +49,8 @@ type Authority = Effect.Success<ReturnType<Workers["current"]>>;
 const same = Schema.toEquivalence(Work);
 const matches = Schema.toEquivalence(Place);
 const deny = () => new NoSession();
+/** It may be there at the next look. */
+const away = (what: string) => unavailable(new Unreachable({ cause: Redacted.make(what) }));
 /** The Mac's own folders and accounts did not pass. That says nothing about who may, and it can pass
  * later. Nothing starts until it does. */
 class Unready extends Schema.TaggedError<Unready>()("Unready", {}) {}
@@ -90,11 +94,13 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       heard.set(name, why);
       return refuse({ _tag: why });
     });
+  /** Who may, by the rows of everybody who has a say. It tells nobody. */
   const access = Effect.fnUntraced(function* (
     origin: Origin,
-    action: Action,
     auth: Authority,
-    prompt: Unstarted,
+    /** What to say while the agent's process is not up, if that matters. */
+    down: NoSession | AgentsUnavailable | undefined,
+    ask: Asked<typeof Work.Type>,
   ) {
     const { work, start, caller } = origin;
     const { place, senders } = auth;
@@ -114,9 +120,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     const view = yield* members.view;
     if (
       Option.isNone(view) ||
-      Option.isNone(live) ||
-      live.value.program !== "agent" ||
-      live.value.id !== start ||
+      (Option.isSome(live) && (live.value.program !== "agent" || live.value.id !== start)) ||
       started.id !== start ||
       view.value.id !== request.project ||
       place.project !== request.project ||
@@ -143,10 +147,19 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       if (!current || !Option.contains(current, sender) || !(yield* workers.mayUse(sender, origin)))
         return yield* deny();
     }
-    const allowed = yield* host.authorize(origin, action, prompt);
+    const allowed = yield* ask;
     if (!Schema.is(Work)(allowed) || !same(allowed, work)) return yield* deny();
+    // Last, since every no above is final.
+    if (Option.isNone(live) && down) return yield* down;
     return auth;
   });
+  const may = (...input: Parameters<typeof access>) =>
+    access(...input).pipe(
+      Effect.catchTags({
+        SummonRefused: deny,
+        IdentityUnavailable: (e) => unavailable(e.reason),
+      }),
+    );
   const separate = Effect.fnUntraced(function* (origin: Origin, place: Place) {
     const input = host.open(origin);
     const roots = yield* workers.storage;
@@ -180,14 +193,30 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   });
   const current = Effect.fnUntraced(function* (origin: Origin, action: Action, prompt: Unstarted) {
     const auth = yield* workers.current(origin, action);
-    return yield* access(origin, action, auth, prompt).pipe(
-      Effect.catchTags({
-        SummonRefused: deny,
-        IdentityUnavailable: (e) => unavailable(e.reason),
-      }),
+    // A step that runs again after a restart hands its prompt over before its process is up. It
+    // would never be up if that stopped the step.
+    const starting = prompt === "starting" ? away("the agent's process") : deny();
+    const down = prompt === "queued" ? undefined : starting;
+    return yield* may(origin, auth, down, host.authorize(origin, action, prompt)).pipe(
       Effect.tapErrorTag("NoSession", () => tell(origin, auth.refuse, "access", prompt)),
     );
   });
+  const look = Effect.fnUntraced(
+    function* (origin: Origin) {
+      const down = away("the agent's process");
+      const allowed = Effect.flatMap(workers.current(origin, "state"), (auth) =>
+        may(origin, auth, down, host.look(origin)),
+      );
+      const { place } = yield* allowed;
+      yield* separate(origin, place).pipe(Effect.mapError(() => away("the folder check")));
+      // The folders take a while, and access can go away in that time.
+      yield* allowed;
+      return origin.work;
+    },
+    // A read asks the book to keep nothing, so there is nothing to refuse.
+    Effect.catchTag("AgentsRefused", Effect.die),
+    hidden,
+  );
   const inspected = Effect.fnUntraced(function* (
     origin: Origin,
     action: Action,
@@ -264,6 +293,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
         Effect.mapError(deny),
       ),
     authorize,
+    look,
     open: (origin) => {
       const input = ready.get(key(origin))!;
       const { caller } = input;

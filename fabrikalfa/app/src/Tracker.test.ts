@@ -76,6 +76,7 @@ it.effect.prop(
               brief: {
                 ticket: i + 1,
                 revision: 1,
+                author: { _tag: "human", id: "author" },
                 status: "triage",
                 title,
                 body: text,

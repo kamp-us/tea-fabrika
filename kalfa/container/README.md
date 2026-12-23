@@ -37,14 +37,50 @@ end and say the same, so use `read` where running it twice would do harm.
 | `make(spec)`   | Makes the network, the volume and the container that are missing.                                       |
 | `open(spec)`   | Gives a guest. It never makes a volume: use it alone, without `make`, when there must be files already. |
 | `remove(spec)` | Deletes the container, then the volume with its files, then the network. Run it again after a crash.    |
+| `keep`, `kept` | Leave a container running for one job that outlives this process. See [below](#keep-a-job).             |
 
-In one process these wait for each other on one name, and an open guest holds its name until its scope closes. So do not
-open one name twice in one scope. Two processes do not wait. The later open stops the earlier one's guest, and when the
+In one process these wait for each other on one name, and an open guest holds its name until its scope closes. A `keep`
+holds it until `ready` ends, and `kept` never waits. So do not open one name twice in one scope. Two processes do not wait. The later open stops the earlier one's guest, and when the
 earlier guest's scope closes, that stops the later one's container.
 
 A label marks what is yours, so it has to come back from the tool as you gave it. A value is printable ASCII without `=`
 and is not empty. A key has up to 63 lowercase letters, digits and dashes, in parts with dots between them, and does not
 start with `com.apple.container.`. A spec with any other label is refused with `failed` before a command runs.
+
+### Keep a job
+
+An `open` ends with this process, and a job may have to go on without it. `keep` opens the container, lets `ready` fill
+it and leaves it running. `kept` then starts the one job of that start and tells how it ended, also from another process
+that has only the spec and the saved start.
+
+```ts
+const { start } = yield * containers.keep(spec, (guest) => fill(guest)); // stops it again if `fill` fails
+// Save `start` here. It is plain text, and `Container.Start` reads it back.
+const job = containers.kept(spec, start);
+yield * job.run(Container.Job.make({ command: ["bash", "-c", "make check"], bytes: 8192 }));
+const state = yield * job.look; // Idle, Running, Ended with its exit or signal and the end of its log, or Gone
+yield * job.stop; // asks the job to end, and kills it after the `stopWait` setting, 5 seconds
+```
+
+- **One start takes one job.** Of many `run`s at once one passes, and a second is refused, also after the job ended.
+- **A refused `run` may have started the job,** when the tool was too slow to tell. So `look` before you try again. While
+  a `run` may still be on its way, `Idle` says only that nothing has started yet.
+- **`Gone` is for good.** The container was stopped, restarted or removed, or the [keeper](./GLOSSARY.md) died before
+  the job ended. In that last case the job itself may still run: `stop` does not reach it, and `remove` does. A tool that
+  does not answer is a refusal and never `Gone`: ask again.
+- **The job cannot reach its result.** That is in a folder of root's in `/tmp`, which goes when the container stops. A
+  program that `ready` left can stand in the way of a job, and `run` is then refused. It cannot fake one.
+- **The job runs as every guest's program does,** with `TMPDIR` on the volume. `/tmp` is in memory and has the size `tmp`
+  in the spec, 256M. A spec whose `tmp` is not below its `memory` is refused, and well below is better. The kept end of
+  the log is in there too, and `run` is refused when it has no room.
+- **Out of memory,** Linux ends the job before the keeper, so that is `SIGKILL`. A job can undo this for itself, and may
+  then end as `Gone`.
+- **A child that the job leaves** may hold its output open. The log is then read for the job's `wait` more, 1 second. The
+  child runs on until the container stops.
+- **`stop` signals every program of the agent's user,** not the job alone. A job cannot escape it by ignoring it or by
+  freezing the others. A child that ignores it may run on once the job has ended.
+- **125, 126 and 127 may come from before the job:** its folder was not there, or its program did not start. The log says
+  so.
 
 ### How long a call takes
 
@@ -56,6 +92,8 @@ killed. A started container's first program is tried again until it runs, for th
 - **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
   makes the container twice: 15 minutes if each takes just under its time. The tries of the first program count as one,
   since they share one limit. `make` runs at most 8, and `remove` 6.
+- **A kept job.** `look` runs 3 commands, `run` 2 and `stop` 3, where the last may take `stopWait` longer. `keep` takes as
+  long as an open, one command and `ready` itself.
 - **Waiting for a name has no limit.** It ends when the guest that holds it ends.
 
 ## The image
@@ -123,6 +161,8 @@ them for the refused call alone.
   `/session` is kept. Everything else is read-only, `/run` too, since root's programs ask a socket there who a user is.
   Each open looks for any other file or folder and refuses with `rights` if there is one. It does not look in `/proc`, or
   at character devices such as `/dev/null`.
+- **`/dev/shm` is in memory as well, and the package gives it no size.** A program that fills it takes that from the
+  container's `memory`, also after it ended.
 - **What a program leaves in `/session` does not stop the next open.** If it took its own right to write there, the open
   gives that back and leaves the files alone. A full volume opens too, and the next program can delete something.
 - **Ending a program's caller does not end the program.** It may run on inside until the guest's scope closes, which
@@ -135,15 +175,17 @@ them for the refused call alone.
 
 ## Tests
 
-The plain tests run a scripted command. They prove order, refusals and arguments. The integration file runs the
+The plain tests run a scripted command. They prove order, refusals and arguments. The integration files run the
 package's own code in a real Linux container, through a stand-in that turns the tool's arguments into Docker's. That says
-nothing about Apple's tool. On a Mac, run the same file with the real one. 12 laws pass there and 1 is skipped, whose
-title says that it is for the stand-in alone:
+nothing about Apple's tool. On a Mac, run the same files with the real one:
 
 ```sh
 KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.config.ts
 ```
 
+- **What ran on a Mac:** `Containers.integration.test.ts`. 12 laws pass there and 1 is skipped, whose title says that it
+  is for the stand-in alone. The laws of a kept job, in `Kept.integration.test.ts`, have not
+  run there yet.
 - **For the stand-in alone:** a network taken from under a stopped container. Docker allows that and Apple's tool refuses
   it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
   made anew.

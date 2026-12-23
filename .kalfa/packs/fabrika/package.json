@@ -13,6 +13,7 @@
     "./tickets/assign_ticket": "./tickets/assign_ticket.fab.ts",
     "./tickets/unassign_ticket": "./tickets/unassign_ticket.fab.ts",
     "./work/check_plan": "./work/check_plan.fab.ts",
+    "./work/read_change_request": "./work/read_change_request.fab.ts",
     "./work/plan_work": "./work/plan_work.fab.ts",
     "./work/reserve": "./work/reserve.fab.ts",
     "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",

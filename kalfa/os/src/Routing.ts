@@ -373,6 +373,7 @@ export function routing(settings: Settings) {
       _tag: "prepare",
       keep: true,
       reasons: true,
+      names: true,
       waits: true,
       prompt,
       pin,
@@ -583,9 +584,8 @@ export function routing(settings: Settings) {
       if (value._tag === "failed" && value.reason === "unavailable") return { _tag: "pending" };
       if (value._tag === "lineRefused") {
         const { _tag, ...why } = value;
-        return why.code === "unknown-actor"
-          ? { ...missing, fault: { ...missing.fault, range: why.range } }
-          : { _tag: "refused", fault: { ...why, related: [] } };
+        const code = why.code === "unknown-actor" ? "NoProcess" : why.code;
+        return { _tag: "refused", fault: { ...why, code, related: [] } };
       }
       if (value._tag !== "controlReply") return fault;
       const answer = value.reply;

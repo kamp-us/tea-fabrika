@@ -17,6 +17,7 @@ _Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local Git
 **Host account**:
 A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
 when their ids are. It holds its account kind when the host said one. Identity says which human or agent is behind it.
+On a local host, the project's own file lists the accounts: the project's own, and one for each member who may review.
 _Avoid_: user, account, login, app, installation
 
 **Account kind**:
@@ -85,6 +86,11 @@ The long-running program that keeps one repository's watches. For each watch it 
 answer, or its hash and outline when it is large, and the last successful check, and gives the first answer and then
 each change. A program asks it to watch; it never writes to the host.
 _Avoid_: poller, webhook receiver, codehost process, subscriber service
+
+**Asker** (watch):
+Who may cancel a watch: the job that asked for it, a script and all its steps being one job, or, when no job sent the
+request, the person or agent who did. A **joint read** groups by less than this: two jobs of one person share it.
+_Avoid_: owner, requester, subscriber
 
 **Known answer**:
 A watch's last answer, too large to save whole, kept as its hash and an outline: the same answer with its long texts

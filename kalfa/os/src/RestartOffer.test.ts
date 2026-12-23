@@ -136,9 +136,15 @@ it.effect.prop(
         const stopped = yield* Deferred.make<void>();
         hook.act = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(stopped));
         const ran = f.ran.length;
+        const ended = yield* f.count("ended");
         hook.left = moment;
         yield* f.approve(f.people.member, "r1");
-        yield* until(Deferred.isDone(reached));
+        // The approved life dies on the same message and rests. A moment after that never comes by itself, so the stop comes at rest.
+        const came = yield* Effect.raceFirst(
+          Effect.as(Deferred.await(reached), true),
+          Effect.as(Effect.andThen(f.reaches("ended", ended + 1), quiet), false),
+        );
+        if (moment < 2) expect(came, "at " + moment).toBe(true);
         yield* f.end();
         const admitted = (yield* f.lives).length - before.length;
         // The first look is after the stop, and the second one is the admission itself.
@@ -186,9 +192,10 @@ it.effect.prop(
           "another request": ["r1", "r2"],
         };
         const swap = changes[fault];
-        const drop = (key: Parameters<typeof Change.Revoked.make>[0]["key"], signer = f.device) =>
-          f.h.submit(Change.Revoked.make({ project: f.project, key }), signer);
-        if (fault === "access ended") yield* drop(f.h.mine.prepared.key, f.other);
+        // The member's own device signs both: a project lets nobody else remove a person's passkey.
+        const drop = (key: Parameters<typeof Change.Revoked.make>[0]["key"]) =>
+          f.h.submit(Change.Revoked.make({ project: f.project, key }), f.other);
+        if (fault === "access ended") yield* drop(f.h.mine.prepared.key);
         if (fault === "the passkey was removed") yield* drop(f.people.member.key.key);
         const stranger = passkey();
         const { answer } = yield* f.press(
