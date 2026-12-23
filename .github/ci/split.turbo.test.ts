@@ -50,6 +50,7 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
   }
 });
 
+// Why the merge queue plans none: .kalfa/decisions/0000-the-merge-queue-runs-only-the-plain-tests.md.
 it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
   // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
   // from the unlabeled command; or give it to the labeled one; or add a third planning command that
