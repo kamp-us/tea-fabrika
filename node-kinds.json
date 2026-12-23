@@ -24,6 +24,10 @@
     "vitest-calls-this-global-setup-by-export-name": {
       "files": "src/InstalledFolder.test-support.ts",
       "exports": ["setup"]
+    },
+    "kalfa-build-loads-a-packs-programs-by-export-name": {
+      "files": "src/fixtures/sample/broken.fab.ts",
+      "exports": ["declaration", "implementation"]
     }
   },
   "testSupportFilePatterns": {
