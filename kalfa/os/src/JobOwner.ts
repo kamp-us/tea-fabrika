@@ -15,6 +15,9 @@ import { stamp } from "./Send.ts";
 import { rows } from "./TreeLedger.ts";
 import { projectOf } from "./Writers.ts";
 
+/** The saved starts cannot say who started the outermost job. */
+export class Unowned extends Error {}
+
 /** The room whose own flow this process is, if it is one. */
 function roomOf(tx: Transaction, at: Pick<Binding, "name" | "id">, computer: Scope["computer"]) {
   const { holder } = registration(tx, at);
@@ -32,12 +35,12 @@ export function ownerOf(
   const seen = new Set<string>();
   let current = { name: step.name, id: step.id };
   for (;;) {
-    if (seen.has(current.id)) throw new Error("cyclic process owner");
+    if (seen.has(current.id)) throw new Unowned("cyclic process owner");
     seen.add(current.id);
     const { holder, claimed, starts, effective } = registration(tx, current);
     const parent = holder?.parent;
     if (!holder || holder.id !== current.id || holder.place !== computer || !parent?.id)
-      throw new Error("missing process owner");
+      throw new Unowned("missing process owner");
     const above = { name: Process.Name.make(parent.process), id: parent.id };
     if (above.id === root) {
       const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(current.name))).find(
@@ -51,16 +54,17 @@ export function ownerOf(
         !Equal.equals(row.body, first) ||
         !Equal.equals(effective(first), holder)
       )
-        throw new Error("missing start");
+        throw new Unowned("missing start");
       if (projectOf(row.metadata)._tag === "Some") return { job: current.id, person: null };
       const chain = stamp(row.metadata.identity);
-      if (chain._tag === "None") throw new Error("missing starter");
+      if (chain._tag === "None") throw new Unowned("missing starter");
       return { job: current.id, person: chain.value.senders[0].actsFor };
     }
     const room = roomOf(tx, above, computer);
     if (room) {
-      const starter = Result.getOrThrow(roomStarter(tx, room, current));
-      return { job: current.id, person: starter.actsFor };
+      const starter = roomStarter(tx, room, current);
+      if (Result.isFailure(starter)) throw new Unowned("missing starter");
+      return { job: current.id, person: starter.success.actsFor };
     }
     current = above;
   }
