@@ -554,7 +554,7 @@ export const stage = Effect.fnUntraced(function* (file: string, pack: Pack) {
         const facts = yield* Effect.forEach(names, (name) => read(ledger, name));
         const jobs = facts.flat().flatMap(({ body }) => {
           const start = Schema.decodeUnknownOption(ProcessLedger.Starting)(body);
-          return start._tag === "Some" && start.value.program === `${tickets}/${program}`
+          return start._tag === "Some" && start.value.program === `${folderOf(program)}/${program}`
             ? [start.value.process]
             : [];
         });
