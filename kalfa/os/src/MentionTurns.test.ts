@@ -467,6 +467,166 @@ it.effect.prop(
   slow,
 );
 
+/** A line as somebody reads it who may use the agent and not read its room. */
+const unnamed = (line: string) => line.replace("@scout", "Mention 1");
+const held: readonly (readonly [string, Step, string])[] = [
+  ["the budget holds it", () => Effect.void, heldLine],
+  [
+    "an earlier one is not finished",
+    (f, turn) =>
+      Effect.gen(function* () {
+        f.money.budget = 30;
+        yield* f.admit(turn.mine);
+        const next = yield* f.ask("next", undefined, [f.host]);
+        yield* f.admit(next.mine);
+      }).pipe(Effect.scoped),
+    "@scout received. It answers your earlier message first.",
+  ],
+  ["the agent was stopped", (f) => f.scout.exit, unpaidLine],
+];
+// Plants: give somebody who may not read the agent's room no state; give them the whole entry.
+it.effect.prop(
+  "Q8 somebody who may use an agent but not read its room reads the same states of their own mention, and nothing that names the agent or its room",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      /** Noor's last mention, as she reads it now, and as she reads it when she may also read the agent's room. */
+      const reads = Effect.fnUntraced(function* (f: Talk, line: string | undefined, how: string) {
+        const { rows } = yield* (yield* f.reader([f.host])).pull("history", f.shared.path);
+        expect(linesOf(rows).slice(-1), how).toEqual(line ? [unnamed(line)] : []);
+        const entries = rows.flatMap((row) => (row._tag === "posted" ? (row.mentions ?? []) : []));
+        for (const entry of entries)
+          expect(
+            Object.keys(entry).filter((key) => !["send", "state", "turn"].includes(key)),
+          ).toEqual([]);
+        const old = yield* (yield* f.reader([f.host])).pull("history", f.shared.path, false);
+        expect(JSON.stringify(old)).not.toContain('"turn"');
+        yield* f.grant(f.home.room, "reader", f.me, "Write", f.guest);
+        expect((yield* lines(f, [f.host])).slice(-1), how).toEqual(line ? [line] : []);
+        yield* f.grant(f.home.room, "reader", f.me, "Delete", f.guest);
+      });
+      const f = yield* talk(draw);
+      const turn = yield* f.ask("hi" + draw.text, f.shared, [f.host]);
+      for (const [point, go, line] of trace) {
+        yield* go(f, turn);
+        yield* reads(f, line[0], point);
+      }
+      for (const [how, go, line] of failures) {
+        const f = yield* talk(draw);
+        const turn = yield* f.ask("hi" + draw.text, f.shared, [f.host]);
+        yield* f.admit(turn.mine);
+        yield* go(f, turn);
+        yield* reads(f, line, how);
+      }
+      for (const [how, go, line] of held) {
+        const f = yield* talk(draw);
+        f.money.budget = 0;
+        const turn = yield* f.ask("hi" + draw.text, f.shared, [f.host]);
+        yield* go(f, turn);
+        yield* reads(f, line, how);
+      }
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+const withheldLine =
+  "@scout cannot show its answer, because you may no longer use this agent. It may have cost money.";
+// Plants: call a turn whose answer is kept back working; keep saying so once the right is back; say it of a turn that was cut.
+it.effect.prop(
+  "Q8 a person who loses the use of an agent while its turn runs reads that its answer is not shown and may have cost money, and gets the answer once when their use is back",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      for (const named of [false, true])
+        for (const from of ["agent", "shared"] as const) {
+          const f = yield* talk(draw);
+          const line = named ? withheldLine : unnamed(withheldLine);
+          const working = named ? "@scout is working" : "Mention 1 is working";
+          if (named) yield* f.grant(f.home.room, "reader", f.me, "Write", f.guest);
+          const [room, by] = from === "agent" ? [f.home.room, f.guest] : [f.shared.room, f.host];
+          const use = (type: "Write" | "Delete") => f.grant(room, "user", f.me, type, by);
+          const reads = () => lines(f, [f.host]);
+          const turn = yield* f.ask("hi" + draw.text, f.shared, [f.host]);
+          yield* f.admit(turn.mine);
+          yield* use("Delete");
+          expect(yield* reads()).toEqual([line]);
+          yield* f.end(turn.mine);
+          yield* f.cost(turn.mine, 1);
+          expect(yield* reads()).toEqual([line]);
+          yield* use("Write");
+          expect(yield* reads()).toEqual([working]);
+          for (const words of ["there", "again"]) yield* f.answer(turn.held.reference, words);
+          expect(yield* reads()).toEqual([]);
+          const { rows } = yield* (yield* f.reader([f.host])).pull("history", f.shared.path);
+          expect(said(rows)).toEqual(["there"]);
+          // An answer that is there stays, and a turn that was cut has none to keep back.
+          const cut = yield* f.ask("then" + draw.text, f.shared, [f.host]);
+          yield* f.admit(cut.mine);
+          yield* use("Delete");
+          yield* f.end(cut.mine, "stuck");
+          expect(yield* reads()).toEqual([named ? cutLine : unnamed(cutLine)]);
+        }
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plants: leave a mention without a turn as received; say it of any process; say it when the turns cannot be read; ask by the name alone.
+it.effect.prop(
+  "Q8 a mention whose agent was stopped before its step ran could not start, also once another one has its name, and one whose agent may come back still waits",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw);
+      const other = yield* f.start("other");
+      const { request } = yield* f.say("and @other" + draw.text);
+      yield* f.settle(request);
+      const both = (line: string) => [line, "@other received"];
+      expect(yield* lines(f)).toEqual(both("@scout received"));
+      yield* f.scout.down;
+      expect(yield* lines(f)).toEqual(both("@scout received"));
+      yield* f.scout.exit;
+      yield* other.exit;
+      expect(yield* lines(f)).toEqual(both(unpaidLine));
+      // Nobody can tell now whether a turn was paid.
+      const { mentions } = request;
+      const { target, send } = mentions[0]!;
+      if (target._tag !== "found") return expect.fail("no agent");
+      const told = f
+        .broken("os/turns")
+        .transaction((tx) => ({ said: f.turns.states(tx)(send, target.to) }));
+      expect((yield* told).said).toBeUndefined();
+      yield* f.again;
+      expect(yield* lines(f)).toEqual(both(unpaidLine));
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plant: ask by the name alone, in the request and in the look.
+it.effect.prop(
+  "Q1 an agent that is started again under a name that was free gets nothing of the old one's mentions, and turns of its own",
+  inputs,
+  (draw: Draw) =>
+    Effect.gen(function* () {
+      const f = yield* talk(draw);
+      const asked = yield* f.ask("one" + draw.text);
+      const quiet = yield* f.say("two" + draw.text);
+      yield* f.settle(quiet.request);
+      const mail = yield* f.heldOf(quiet);
+      yield* f.scout.exit;
+      const next = yield* f.again;
+      const before = yield* f.decided;
+      expect(yield* Effect.flip(f.on(f.calls.ask(mail)))).toMatchObject(refused("denied"));
+      expect(yield* f.decided).toEqual(before);
+      expect(yield* f.admit(asked.mine)).toEqual(no("ended"));
+      const turn = yield* f.ask("three" + draw.text);
+      expect(turn.origin.start).toBe(next.to.id);
+      expect(turn.origin.start).not.toBe(asked.origin.start);
+      expect(yield* f.admit(turn.mine)).toEqual(yes);
+      expect(yield* lines(f)).toEqual([unpaidLine, unpaidLine, "@scout is working"]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
 // Plants: today's filter, which gives a prompt that has not joined its own person's posts alone; give it every agent's post.
 it.effect.prop(
   "Q8 an answer comes to the one who asked before they join, and to anybody else only after",
@@ -759,6 +919,8 @@ it.effect.prop(
       const before = yield* f.decided;
       expect(yield* Effect.flip(f.answer(held.reference, "x"))).toMatchObject(refused("changed"));
       expect(yield* f.decided).toEqual(before);
+      // That no is final, so the line does not wait for more.
+      expect(yield* lines(f)).toEqual([cutLine]);
     }).pipe(Effect.scoped),
   slow,
 );

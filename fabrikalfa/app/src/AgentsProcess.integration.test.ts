@@ -26,6 +26,7 @@ const usual = {
   until: null,
   mention: false,
   lacks: false,
+  broken: false,
 } satisfies Omit<typeof Order.Type, "side">;
 
 /** One project's folder, and the processes that a law starts in it. */
@@ -157,6 +158,11 @@ const world = Effect.gen(function* () {
     ).pipe(Effect.map(() => Number(text("stopped")))),
     /** The right is gone, and the project answers who may. */
     judged: until("the answer who may", () => existsSync(at("free"))),
+    /** What the project asked each life of the agent, but for its prompts. */
+    calls: () => text("calls").split("\n").filter(Boolean),
+    /** The agent's owner takes back the right of whoever asked, and gives it again. */
+    deny: Effect.sync(() => put(at("deny"), "")),
+    allow: Effect.sync(() => put(at("allow"), "")),
     /** Whoever asked asks for a second turn. */
     again: Effect.sync(() => put(at("again"), "")),
     /** Waits for something the project saved, while the project is open. */
@@ -326,6 +332,103 @@ for (const [what, cut] of Object.entries(cuts))
       }).pipe(Effect.scoped),
     90_000,
   );
+
+for (const cut of [false, true])
+  it.live(
+    "Q1 a second mention after both processes went away and came back" +
+      (cut ? ", and after a first turn that was cut" : "") +
+      ", gets one answer of its own in the same session",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world;
+        const first = { mention: true };
+        const one = cut
+          ? [["command", MENTIONS, "cut"]]
+          : [
+              ["command", MENTIONS, "answered"],
+              ["agent", SAYS],
+            ];
+        let agents = yield* w.open("agents");
+        let project = yield* w.open("project", first);
+        yield* w.prompted;
+        if (cut) {
+          yield* agents.kill;
+          agents = yield* w.open("agents");
+        }
+        yield* w.answer;
+        yield* w.until("the first end", () => JSON.stringify(w.room()) === JSON.stringify(one));
+        yield* looks;
+        yield* project.kill;
+        yield* agents.kill;
+        agents = yield* w.open("agents");
+        project = yield* w.open("project", first);
+        yield* w.again;
+        const both = JSON.stringify([...one, ["command", MENTIONS, "answered"], ["agent", SAYS]]);
+        yield* w.until("the second answer", () => JSON.stringify(w.room()) === both);
+        yield* looks;
+        yield* project.kill;
+        yield* agents.kill;
+        expect(JSON.stringify(w.room())).toBe(both);
+        expect(w.prompts()).toBe(2);
+        // The second life goes on with the talk of the first.
+        expect(w.calls().filter((call) => call === "session/new")).toHaveLength(1);
+        const { told } = yield* w.saved;
+        expect(told.filter((one) => one.startsWith("cost"))).toHaveLength(2);
+        expect(told.filter((one) => one === "ended")).toHaveLength(cut ? 1 : 2);
+      }).pipe(Effect.scoped),
+    90_000,
+  );
+
+it.live(
+  "Q1 a mention whose agent fails to start says that it could not start, with no prompt and no cost",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents", { broken: true });
+      const project = yield* w.open("project", { mention: true });
+      const line = JSON.stringify([["command", MENTIONS, "unstarted"]]);
+      yield* w.until("the line of the mention", () => JSON.stringify(w.room()) === line);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(JSON.stringify(w.room())).toBe(line);
+      expect(w.prompts()).toBe(0);
+      expect((yield* w.saved).told).toEqual(["refused"]);
+    }).pipe(Effect.scoped),
+  90_000,
+);
+
+it.live(
+  "Q1 a person who loses the use of somebody's agent while it answers reads that the answer is not shown, and gets it once when that right is back",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const agents = yield* w.open("agents");
+      const project = yield* w.open("project", { mention: true, until: 2 });
+      const line = (turn: string) => {
+        const [[, , entry] = []] = w.room();
+        return entry === turn || Object(entry).turn === turn;
+      };
+      yield* w.prompted;
+      yield* w.until("the line of a turn that runs", () => line("working"));
+      yield* w.deny;
+      yield* w.until("the line of an answer kept back", () => line("withheld"));
+      yield* w.answer;
+      yield* looks;
+      expect(line("withheld")).toBe(true);
+      expect(w.room()).toHaveLength(1);
+      yield* w.allow;
+      yield* w.until("the answer", () => w.room().length > 1);
+      yield* looks;
+      yield* project.kill;
+      yield* agents.kill;
+      expect(line("answered")).toBe(true);
+      expect(w.room().slice(1)).toEqual([["agent", SAYS]]);
+      expect(w.prompts()).toBe(1);
+      expect(yield* w.saved).toEqual(whole);
+    }).pipe(Effect.scoped),
+  90_000,
+);
 
 it.live(
   "Q1 a mention whose agent this computer cannot run says that it could not start, with no prompt and no cost",

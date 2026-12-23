@@ -251,7 +251,7 @@ const stepOf = (drawn: { readonly input: unknown }, mention: typeof Mentioned.Ty
 const never = () => Effect.die("not asked");
 
 it.effect.prop(
-  "H8 a mention's turn is asked for before the project is open: its session and whose prompt it is are saved before the agents process hears of it, trouble that passes is asked again, and a no is final",
+  "H8 a mention's turn is asked for before the project is open: its session and whose prompt it is are saved before the agents process hears of it, trouble that passes is asked again, and a no is final and saved as a turn that never starts",
   {
     given: every.issue,
     mention: mentioned,
@@ -308,6 +308,9 @@ it.effect.prop(
         { _tag: "prompt", reference, ...origin },
       ];
       expect(heard).toEqual(refused ? [] : [row, row]);
+      // Else its line would wait again once the right it lacked is back.
+      const unstarted = [expect.objectContaining({ _tag: "refused", reference })];
+      expect(w.recorded).toEqual(refused ? unstarted : []);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   { arbitrary: { runs: 8 } },
 );
@@ -344,7 +347,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "H9 what the agent said last goes from the agents process to the project's rows, and a no of either is final",
+  "H9 what the agent said last goes from the agents process to the project's rows, and a no of either is final: one of the agents process is saved as an answer with no words",
   {
     given: every.issue,
     mention: mentioned,
@@ -389,9 +392,51 @@ it.effect.prop(
       const step = yield* Effect.forkChild(w.turns.call(replies));
       for (let i = 200; i > 0 && !step.pollUnsafe(); i--) yield* pass(1);
       expect(step.pollUnsafe()).toEqual(Exit.succeed(no === "nobody"));
-      expect(saved).toEqual(no === "nobody" ? [[reference, answer]] : []);
+      // The project says itself that its own no is final. It cannot know of the other one.
+      const none = expect.objectContaining({ text: "" });
+      const kept = { nobody: [[reference, answer]], "the agents process": [[reference, none]] };
+      expect(saved).toEqual(no === "the project" ? [] : kept[no]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   { arbitrary: { runs: 8 } },
+);
+
+it.effect.prop(
+  "H12 a turn whose answer the agents process will never give is saved as one with no words, so its line does not wait for it",
+  { given: every.issue, mention: mentioned },
+  ({ given, mention }) =>
+    Effect.gen(function* () {
+      const { reference, replies } = stepOf(given, mention);
+      const saved: unknown[] = [];
+      let trouble = 1;
+      const w = yield* world({
+        mentions: {
+          answer: (...one) =>
+            Effect.suspend(() => {
+              if (trouble-- > 0) return Effect.fail(new TurnRefused({ reason: "unavailable" }));
+              saved.push(one);
+              return Effect.void;
+            }),
+        },
+      });
+      yield* serveAgents(
+        {
+          call: never,
+          retire: never,
+          issue: never,
+          mention: never,
+          reply: () => Effect.fail(new NoSession()),
+          resume: never,
+        },
+        () => Effect.void,
+      ).pipe(
+        Effect.provideServiceEffect(SocketServer.SocketServer, listen(w.folder, sockets.agents)),
+      );
+      const step = yield* Effect.forkChild(w.turns.call(replies));
+      for (let i = 200; i > 0 && !step.pollUnsafe(); i--) yield* pass(1);
+      expect(step.pollUnsafe()).toEqual(Exit.succeed(false));
+      expect(saved).toEqual([[reference, expect.objectContaining({ text: "", whole: false })]]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  few,
 );
 
 it.live.prop(

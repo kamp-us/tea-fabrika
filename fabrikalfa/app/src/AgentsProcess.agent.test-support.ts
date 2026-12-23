@@ -25,7 +25,10 @@ if (import.meta.main) {
         protocolVersion: 1,
         agentCapabilities: { sessionCapabilities: { resume: {} } },
       });
-    if (method !== "session/prompt") return answer({ sessionId: "stand-in" });
+    if (method !== "session/prompt") {
+      appendFileSync(folder + "/calls", method + "\n");
+      return answer({ sessionId: "stand-in" });
+    }
     appendFileSync(folder + "/prompts", process.pid + "\n");
     appendFileSync(folder + "/texts", JSON.stringify(params.prompt) + "\n");
     const cost = { amount: DOLLARS * ++prompts, currency: "USD" };

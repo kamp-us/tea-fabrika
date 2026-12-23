@@ -82,6 +82,8 @@ export const Order = Schema.fromJsonString(
     mention: Schema.Boolean,
     /** The settings of the agents process do not name the harness that the agent was summoned with. */
     lacks: Schema.Boolean,
+    /** The harness is there and cannot start. */
+    broken: Schema.Boolean,
   }),
 );
 /** The post that asks the agent. */
@@ -201,7 +203,7 @@ const kinds = (cause: Cause.Cause<unknown>) =>
 
 const agentsSide = Effect.fnUntraced(function* (
   folder: string,
-  { hold, lacks }: typeof Order.Type,
+  { hold, lacks, broken }: typeof Order.Type,
   failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>,
 ) {
   if (hold)
@@ -226,6 +228,7 @@ const agentsSide = Effect.fnUntraced(function* (
       [lacks ? "another" : "first"]: {
         harness: {
           start: Effect.fnUntraced(function* () {
+            if (broken) return yield* new HarnessFailed({ operation: "start" });
             const lines = yield* Queue.unbounded<Uint8Array>();
             const child = yield* ChildProcess.make(process.execPath, [entry, folder], {
               stdin: Stream.fromQueue(lines),
@@ -463,6 +466,13 @@ const projectSide = Effect.fnUntraced(function* (
       Effect.forever,
       Effect.forkScoped,
     );
+  /** The person who asks names the agent in a post. The same `local` again is the same post. */
+  const mentions = (local: string) =>
+    Effect.gen(function* () {
+      const posts = runner.posts!;
+      yield* posts.submit(yield* posts.open(path), Program.DeliveryId.make(local), MENTIONS);
+    }).pipe(Effect.provideService(SendDoor, door));
+  if (mention) yield* waitFor("again").pipe(Effect.andThen(mentions("again")), Effect.forkScoped);
   if (!first) return;
   if (typeof dies === "number") {
     const name = InboxLedger.streamOf(processOf(agent.actsFor));
@@ -574,12 +584,13 @@ const projectSide = Effect.fnUntraced(function* (
       for (const where of until === null ? [room] : [room, shared])
         yield* right("Write", relation, "agent:" + agent.id, where);
     if (until !== null) yield* right("Write");
-    const posts = runner.posts!;
-    yield* posts.open(path).pipe(
-      Effect.flatMap((pin) =>
-        posts.submit(pin, Program.DeliveryId.make(crypto.randomUUID()), MENTIONS),
-      ),
-      Effect.provideService(SendDoor, door),
+    yield* mentions("first");
+    // The agent's owner takes the right away, and gives it back.
+    yield* waitFor("deny").pipe(
+      Effect.andThen(right("Delete")),
+      Effect.andThen(waitFor("allow")),
+      Effect.andThen(right("Write")),
+      Effect.forkScoped,
     );
     return;
   }

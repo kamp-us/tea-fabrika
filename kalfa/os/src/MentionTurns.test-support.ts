@@ -49,13 +49,19 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
   const shared = yield* share("team");
   const elsewhere = yield* share("elsewhere");
   const home = { room: own, path: "/users/" + agent.actsFor + "/agents/" + agent.name };
-  const scout = yield* f.start(agent.actsFor + "/" + agent.name, own, f.good.registration, false, {
-    _tag: "agent",
-    agent,
-    room: RoomId.make(own),
-    requires: [],
+  /** Starts Scout's process. It can be started again once the first one released its name. */
+  const launch = Effect.gen(function* () {
+    const started = yield* f.start(
+      agent.actsFor + "/" + agent.name,
+      own,
+      f.good.registration,
+      false,
+      { _tag: "agent", agent, room: RoomId.make(own), requires: [] },
+    );
+    f.targets.set("scout", started.binding);
+    return started;
   });
-  f.targets.set("scout", scout.binding);
+  const scout = yield* launch;
   /** The project's own setting. The tests move it by hand. */
   const money: { budget: number | undefined; fail?: unknown } = { budget: 30 };
   const place: Place = {
@@ -196,6 +202,7 @@ export const talk = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[
     shared,
     elsewhere,
     scout,
+    again: launch,
     money,
     place,
     scope,
