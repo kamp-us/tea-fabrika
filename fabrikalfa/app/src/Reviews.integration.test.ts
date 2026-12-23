@@ -81,7 +81,7 @@ const starting = Effect.fnUntraced(function* (first: Omit<typeof Life.Type, "fir
 const calm = { stop: "never", by: "scout", may: true } as const;
 
 // Plants: save the request after the send; take a new reference after a restart.
-for (const stop of ["send", "sent", "verdict", "looked"] as const)
+for (const stop of ["take", "send", "sent", "verdict", "looked"] as const)
   it.live(
     `V10 a project that dies at "${stop}" comes back to the same request: one paid turn, one check, one answer`,
     () =>

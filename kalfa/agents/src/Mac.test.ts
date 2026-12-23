@@ -296,7 +296,7 @@ it.effect.prop(
       const history = (o: typeof origin) =>
         makeHistory(
           local,
-          checkWork((r) => secured.callbacks.authorize(o, r.operation)),
+          checkWork((r) => secured.callbacks.authorize({ ...o, reference: null }, r.operation)),
         );
       yield* Effect.gen(function* () {
         const servers = options(draw.n);

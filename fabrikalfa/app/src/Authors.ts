@@ -28,7 +28,7 @@ interface Subject {
  * What the project's own rows say of these commits. `waiting`: a push to the branch has no answer yet. `unknown`: we pushed a commit that no
  * accepted edit holds. `outside` counts the commits that nobody here made.
  */
-const recorded = (
+export const recorded = (
   view: View,
   { project, repository, branch, ticket }: Subject,
   commits: readonly { readonly id: CommitId; readonly tree: string }[],
@@ -63,17 +63,18 @@ const recorded = (
     return { _tag: "known", agents, outside } as const;
   });
 
+type Git = Pick<Repository["Service"], "walk">;
+/** The commits of a change up to one commit. */
+export const commitsOf = (git: Git, { commit, target }: Pick<Subject, "commit" | "target">) =>
+  git.walk({ include: [commit], exclude: [target] });
 /** Finds the authors of a change up to one commit. A read that fails is a failure, never a change without an author. */
 export const authorsOf = Effect.fnUntraced(
   function* (
-    {
-      git,
-      ledger,
-    }: { readonly git: Pick<Repository["Service"], "walk">; readonly ledger: Ledger["Service"] },
+    { git, ledger }: { readonly git: Git; readonly ledger: Ledger["Service"] },
     subject: Subject,
   ) {
     // First, so every push that made one of these commits is on record by the time the rows are read.
-    const commits = yield* git.walk({ include: [subject.commit], exclude: [subject.target] });
+    const commits = yield* commitsOf(git, subject);
     const { found } = yield* ledger.transaction((tx) => ({
       found: recorded(tx, subject, commits),
     }));

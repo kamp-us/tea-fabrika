@@ -5,6 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { world } from "./BorrowedLines.test-support.ts";
 import {
   at,
   delayed,
@@ -958,4 +959,46 @@ it.effect.prop(
       });
     }).pipe(Effect.scoped),
   depth,
+);
+
+// B16. Plant: compare every send with the script's own steps, and the whole job cannot be followed.
+it.effect.prop(
+  "B16 property: a follow of a script with a line on a borrowed process shows the script's own steps, and says nothing of the process, its room or its words",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {
+        mixed: `from ./tickets use relay, sync_log
+use @provider
+relay as r
+sync_log as log
+@r: passed -> @log.confirm
+@r: passed -> @provider.synced
+@provider: synced -> @log.record_failure`,
+      });
+      const there = "there" + draw.id;
+      yield* f.add("public", there, there, "own");
+      yield* f.grant(there, "user", f.them);
+      const provider = yield* f.serve("board", "provider", there);
+      const job = yield* f.start("mixed with { provider: @board } as job", { board: provider });
+      const [r, log] = [yield* f.child(job.id, 0), yield* f.child(job.id, 1)];
+      const { follow } = yield* f.as(f.guest);
+      const { open, next } = requests(job);
+      const first = picture(yield* follow(open));
+      expect(first.steps.map((step) => step.id)).toEqual([job.id, r.id, log.id]);
+      yield* f.tell(r, "pass", 1);
+      yield* f.still;
+      expect(yield* f.inbox(log, job)).toEqual([
+        ["confirm", 1],
+        ["record_failure", 1],
+      ]);
+      const now = picture(yield* follow(next(first.through)));
+      const routes = now.changes.filter((change) => change._tag === "route");
+      expect(routes.length).toBeGreaterThan(0);
+      for (const route of routes)
+        expect(route).toMatchObject({ source: r.id, destination: log.id });
+      const words = JSON.stringify([first, now]);
+      for (const hidden of [provider.to.id, "board", there]) expect(words).not.toContain(hidden);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 240_000 },
 );

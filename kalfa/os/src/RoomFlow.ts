@@ -5,6 +5,7 @@ import {
   type Placed,
   type Refusal,
   RemoteLedger,
+  Revision,
   RevisionConflict,
   type Transaction,
 } from "@kalfa/ledger";
@@ -25,19 +26,15 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import {
-  BindingRecheck,
-  BindingWait,
-  type Borrowed,
-  isProviderFor,
-  KnownPrograms,
-} from "./Bindings.ts";
-import { connect, foresee, outside, type Room } from "./Connections.ts";
+import { BindingRecheck, BindingWait, type Borrowed, KnownPrograms } from "./Bindings.ts";
+import { connect, foresee, linesOf, outside, type Room } from "./Connections.ts";
+import { choose, disconnect, type Typed } from "./Disconnect.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
-import { type Checked, contextOf, knownOf, type Supplies } from "./Given.ts";
+import { type Checked, contextOf, known, type Supplies } from "./Given.ts";
 import type { mentionInstaller, Summons } from "./MentionAccess.ts";
+import { missingIn } from "./NeedParts.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
@@ -251,6 +248,8 @@ const summoning = (ledger: Ledger["Service"], summon: Summons): Ledger["Service"
     ),
 });
 
+/** One of the programs this project has installed. */
+type Candidate = ReturnType<ReturnType<typeof installation>["candidates"]>[number];
 const isSelections = Schema.is(Schema.Array(Selected));
 /** Whether a step can take this name: the name of its process is made from it. */
 const canName = (alias: string) =>
@@ -497,6 +496,11 @@ export function roomHost<P extends readonly Program.Any[]>(
       );
     return to && (yield* publicActor(to)) ? to : undefined;
   });
+  /** What this project has for its programs. Nothing is known of it before `recover`, so until then a program with a need lacks it. */
+  let services: Context.Context<never> = Context.empty();
+  /** The first role that this program needs and the project does not supply. A script asks its caller, and its own check says what for. */
+  const hostless = ({ script, declaration }: Candidate) =>
+    script || !declaration ? undefined : missingIn(services, declaration);
   /** The installed program that a start names, or none when this project cannot make the start. Admission and the room both ask here. */
   const startable = ({ alias, start, selections }: typeof Input.cases.start.Type) => {
     const { program } = start;
@@ -505,7 +509,9 @@ export function roomHost<P extends readonly Program.Any[]>(
     const { registration } = program.source;
     const choice = chosen.find((item) => item.registration === registration)?.choice;
     const found = installed.select(registration, program.version, choice);
-    return found?.declaration?.name === program.name && installed.complete(found.program)
+    return found?.declaration?.name === program.name &&
+      installed.complete(found.program) &&
+      !hostless(found)
       ? { ...found, declaration: found.declaration }
       : undefined;
   };
@@ -524,6 +530,18 @@ export function roomHost<P extends readonly Program.Any[]>(
     Effect.mapError((cause) => failure("unavailable", cause)),
     Effect.catchDefect(unavailable),
   );
+  /** Which connection a typed line would remove, or what is connected here. It only reads. Nothing while the room's flow is not ready. */
+  const disconnecting = Effect.fnUntraced(
+    function* (room: string, typed?: Typed) {
+      return yield* ledger.transaction((tx) => {
+        const flow = choice(tx, room);
+        if (flow && !(typed ? flow.ready : flow.to)) return;
+        return choose(tx, wiring, flow?.to, typed);
+      });
+    },
+    Effect.mapError((cause) => failure("unavailable", cause)),
+    Effect.catchDefect(unavailable),
+  );
   const steps = (scripts: Rooming): FlowSteps["Service"] =>
     Effect.fnUntraced(function* (input, step) {
       if (Input.guards.look(input)) {
@@ -537,6 +555,13 @@ export function roomHost<P extends readonly Program.Any[]>(
       const senders = yield* deliveryOf(ledger, route, step, input, options.computer).pipe(
         Effect.orDie,
       );
+      if (Input.guards.disconnect(input)) {
+        const { runner } = yield* Effect.scoped(stamped(raw, senders));
+        const connection = Revision.make(input.connection);
+        const entry = EntryId.make(step.id);
+        yield* disconnect(runner, { ...route, entry, contributors: senders, connection });
+        return;
+      }
       if (Input.guards.edge(input)) {
         const { _tag, ...edge } = input;
         const entry = EntryId.make(step.id);
@@ -623,10 +648,9 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   let launch: StartRoom["Service"] | undefined;
-  let known = Context.empty();
   /** Whether the project's own service answers this need of a step. */
   const answersItself = (need: Program.Declaration["needs"][number]) =>
-    isProviderFor(Context.getOrUndefined(known, need.service), need);
+    missingIn(services, { needs: [need] }) === undefined;
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: Rooming,
@@ -639,7 +663,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       readonly checked: Checked;
     },
   ) {
-    known = knownOf(supplies);
+    services = known(supplies);
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
     if (!startup) yield* installed.load(ledger);
     const summon = options.mentions?.summons(options.computer, installed, root);
@@ -783,6 +807,8 @@ export function roomHost<P extends readonly Program.Any[]>(
     matches,
     step,
     unwired,
+    linesOf: linesOf(wiring),
+    disconnecting,
     last,
     canStart: (input: typeof Input.cases.start.Type) => startable(input) !== undefined,
     current,
@@ -793,6 +819,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     claimed,
     summonedAs,
     answersItself,
+    hostless,
     resolve,
     recover,
     availability,
@@ -812,6 +839,8 @@ export type Rooms = Pick<
   | "canStart"
   | "current"
   | "unwired"
+  | "linesOf"
+  | "disconnecting"
   | "last"
   | "resolve"
   | "local"
@@ -821,6 +850,7 @@ export type Rooms = Pick<
   | "claimed"
   | "summonedAs"
   | "answersItself"
+  | "hostless"
   | "matches"
   | "step"
 >;

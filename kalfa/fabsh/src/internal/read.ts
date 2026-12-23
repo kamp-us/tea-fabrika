@@ -26,8 +26,14 @@ import { fault, locate } from "./location.ts";
 import { normalize } from "./normalize.ts";
 import { scan } from "./scan.ts";
 
+const does = {
+  pause: "holds a job",
+  resume: "lets a paused job go on",
+  stop: "ends a job",
+  kill: "ends a job at once",
+} as const;
 const controls = ["pause", "resume", "stop", "kill"] as const;
-export const words = ["ps", "summon", ...controls, "exit"] as const;
+export const words = ["ps", "summon", ...controls, "disconnect", "exit"] as const;
 const declarations = ["args", "inputs", "outputs"] as const;
 const reserved = new Set<string>(["from", "use", ...words, ...declarations]);
 const roomPath = /^(?:\/|~\/|\.\.?\/)|^\.{1,2}$/u;
@@ -64,7 +70,7 @@ export function parse(
       continue;
     }
     try {
-      const node = line(cursor, entry);
+      const node = line(cursor, entry, source);
       if (!cursor.lineEnd()) {
         const duplicate = isEdge(node) && node.cap !== undefined && cursor.at("then");
         cursor.reject(
@@ -195,7 +201,7 @@ export function hint(source: string, entry: Entry, cursor: number, handle?: Sour
   return { range };
 }
 
-function line(cursor: Cursor, entry: Entry): Line {
+function line(cursor: Cursor, entry: Entry, source: string): Line {
   const first = cursor.peek();
   const done = () => cursor.span(first.range);
   if (first.kind === "post") {
@@ -224,6 +230,17 @@ function line(cursor: Cursor, entry: Entry): Line {
       return { _tag: "cancel", request: cursor.name("", { expected: "request" }), range: done() };
     }
     const actor = cursor.name("@", { expected: "actor" });
+    if (entry !== "script" && cursor.at(":")) {
+      const { range } = edge(cursor, entry, actor);
+      const connection = source.slice(range.start, range.end);
+      throw new Refused(
+        fault(
+          "connection",
+          `${action} ${does[action]}. To remove a connection: disconnect ${connection}`,
+          range,
+        ),
+      );
+    }
     const yes = action === "stop" || action === "kill" ? cursor.eat("--yes") : undefined;
     return {
       _tag: "control",
@@ -232,6 +249,24 @@ function line(cursor: Cursor, entry: Entry): Line {
       ...(yes === undefined ? {} : { yes: { text: yes.text, range: yes.range } }),
       range: done(),
     };
+  }
+  if (cursor.at("disconnect")) {
+    if (entry === "script") cursor.reject("prompt-only", "Type disconnect at a room's prompt.");
+    cursor.take({ expected: "disconnect" });
+    if (cursor.lineEnd()) {
+      cursor.offer({ expected: "actor" });
+      return { _tag: "disconnect", range: done() };
+    }
+    const other = () =>
+      cursor.reject(
+        "connection",
+        "disconnect takes a connection, such as disconnect @ci: passed -> @reviewer.check",
+        { expected: "actor" },
+      );
+    if (!isActor(cursor.peek().text)) other();
+    const actor = cursor.name("@", { expected: "actor" });
+    if (!cursor.at(":")) other();
+    return { _tag: "disconnect", edge: edge(cursor, entry, actor), range: done() };
   }
   for (const action of ["ps", "exit"] as const) {
     if (cursor.eat(action)) return { _tag: "word", action, range: done() };
@@ -457,7 +492,7 @@ function cap(cursor: Cursor, entry: Entry, start: Range): Cap {
 
 function addressed(cursor: Cursor, entry: Entry): Line {
   const actor = cursor.name("@", { expected: "actor" });
-  if (!cursor.eat(":")) {
+  if (!cursor.at(":")) {
     const input = cursor.name("", { expected: "input", actor: actor.text });
     return {
       _tag: "input",
@@ -467,6 +502,11 @@ function addressed(cursor: Cursor, entry: Entry): Line {
       range: cursor.span(actor.range),
     };
   }
+  return edge(cursor, entry, actor);
+}
+
+function edge(cursor: Cursor, entry: Entry, actor: Text): Extract<Line, { _tag: "edge" }> {
+  cursor.want(":");
   const from = fromEvent(cursor, actor);
   cursor.want("->");
   const to = target(cursor);

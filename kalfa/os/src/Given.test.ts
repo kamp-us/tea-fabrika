@@ -27,6 +27,7 @@ import { TestClock } from "effect/testing";
 
 import { KnownPrograms } from "./Bindings.ts";
 import { connectionsOf } from "./Connections.ts";
+import { contextOf } from "./Given.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
 import { bin } from "./InspectHost.ts";
@@ -1057,3 +1058,25 @@ it.effect.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+// Plant: swap the two in `known`.
+it("pinned: a program gets the host's own service, also when the installer returned one for the same need", () => {
+  const { service, contract } = offered[0]!;
+  const supplied = (n: number) =>
+    Context.make(service, { contract, call: () => Effect.succeed(n) });
+  const declaration = Program.make("asks", {
+    args: {},
+    inputs: {},
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [{ service, contract }],
+  });
+  const implementation = Program.implement(declaration, { inputs: {} });
+  const program = Result.getOrThrow(
+    Program.bind({ declaration, implementation }, { name: "/bin/asks" }),
+  );
+  const [installer, host] = [supplied(1), supplied(2)] as unknown as Context.Context<never>[];
+  const given = contextOf({ installer: installer!, host: host! }, Context.empty())(program);
+  expect(Context.getOption(given, service)).toEqual(Context.getOption(host!, service));
+});

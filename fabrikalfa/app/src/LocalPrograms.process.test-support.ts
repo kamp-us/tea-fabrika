@@ -16,7 +16,7 @@ import { AcceptedEdits, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import type { Program } from "@kalfa/program";
+import { Program } from "@kalfa/program";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
@@ -45,6 +45,9 @@ export const Seen = Schema.fromJsonString(
     shown: Schema.Json,
     /** Every service this project's runner was given for its programs. */
     ports: Schema.Array(Schema.String),
+    /** The names of the programs it installed, and of those that have a version. */
+    programs: Schema.Array(Schema.String),
+    versions: Schema.Array(Schema.String),
     /** What became of the line that `ci` alone may say. */
     forged: Schema.optionalKey(Schema.String),
   }),
@@ -96,32 +99,40 @@ const run = Effect.fnUntraced(function* (
     Repository,
   );
   const edits = editsOf(git);
-  const { programs, versions, services } = yield* localPrograms(
-    pack,
-    place,
-    [
-      {
-        subject: "program:fabrika/changerequest",
-        relation: "pusher",
-        object: `branches:${repository}/fabrikalfa/**`,
-      },
-      { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
-    ],
-    unreviewed,
-  ).pipe(Effect.provide(tree), Effect.provideService(AcceptedEdits, edits.service));
+  const relationships = [
+    {
+      subject: "program:fabrika/changerequest",
+      relation: "pusher",
+      object: `branches:${repository}/fabrikalfa/**`,
+    },
+    { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
+  ] as const;
   let ledger: Node.ProjectHost["ledger"] | undefined;
   let ports: string[] = [];
-  const runner = yield* Node.openWith(
-    { file, computer, programs, versions, senders: [caller] },
-    (host) => {
+  const options = { file, computer, senders: [caller] } as const;
+  const keeping =
+    <A, E, R>(services: (host: Node.PayingHost) => Effect.Effect<Context.Context<A>, E, R>) =>
+    (host: Node.PayingHost) => {
       ledger = host.ledger;
       return Effect.tap(services(host), (given) =>
         Effect.sync(() => {
           ports = [...given.mapUnsafe.keys()].toSorted();
         }),
       );
-    },
-  );
+    };
+  // The project that comes back has no reviewer.
+  const { programs, versions, runner } = yield* Effect.gen(function* () {
+    if (mode === "back") {
+      const four = yield* localPrograms(pack, place, relationships, undefined);
+      const runner = yield* Node.openWith({ ...options, ...four }, keeping(four.services));
+      return { ...four, runner };
+    }
+    const five = yield* localPrograms(pack, place, relationships, unreviewed);
+    const runner = yield* Node.openWith({ ...options, ...five }, keeping(five.services));
+    return { ...five, runner };
+  }).pipe(Effect.provide(tree), Effect.provideService(AcceptedEdits, edits.service));
+  const namesOf = (all: Iterable<Program.Any>) =>
+    [...all].map((one) => Program.binding(one).name).toSorted();
   const held = ledger ?? (yield* Effect.die("installer missing"));
   const byName = { ci: programs[0], changerequest: programs[1], deliver: programs[2] } as const;
   const hands = (name: keyof typeof byName) => {
@@ -153,8 +164,18 @@ const run = Effect.fnUntraced(function* (
           Effect.flatMap(lander.view(target), (seen) => Effect.die(JSON.stringify(seen?.outputs))),
       }),
     );
-  const tell = Effect.fnUntraced(function* (seen: Omit<typeof Seen.Type, "ports">) {
-    put(inside(mode + ".json"), Schema.encodeSync(Seen)({ ...seen, ports }));
+  const tell = Effect.fnUntraced(function* (
+    seen: Omit<typeof Seen.Type, "ports" | "programs" | "versions">,
+  ) {
+    put(
+      inside(mode + ".json"),
+      Schema.encodeSync(Seen)({
+        ...seen,
+        ports,
+        programs: namesOf(programs),
+        versions: namesOf(versions.keys()),
+      }),
+    );
     return yield* Effect.never;
   });
   if (mode === "back") {
@@ -164,7 +185,7 @@ const run = Effect.fnUntraced(function* (
     yield* Effect.sleep("1 second");
     const events = yield* eventsOf("deliver", target);
     const shown = (yield* lander.view(target))?.outputs ?? null;
-    return yield* tell({ built: null, events, shown } as Omit<typeof Seen.Type, "ports">);
+    return yield* tell({ built: null, events, shown } as Parameters<typeof tell>[0]);
   }
 
   const writer = hands("changerequest");
@@ -244,7 +265,7 @@ const run = Effect.fnUntraced(function* (
     events: null,
     shown: JSON.parse(shown),
     ...(forged === undefined ? {} : { forged }),
-  } as Omit<typeof Seen.Type, "ports">);
+  } as Parameters<typeof tell>[0]);
 });
 
 if (import.meta.main) {

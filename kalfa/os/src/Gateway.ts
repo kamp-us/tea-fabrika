@@ -486,11 +486,12 @@ export const projectHost = Effect.fnUntraced(function* (
           (node._tag !== "imports" &&
             node._tag !== "start" &&
             node._tag !== "input" &&
-            node._tag !== "edge")
+            node._tag !== "edge" &&
+            node._tag !== "disconnect")
         )
           return yield* failure("invalid");
-        // An import and a start name a program. An input and a connection name jobs, which only this project looks up.
-        const jobs = node._tag === "input" || node._tag === "edge";
+        // An import and a start name a program. An input, a connection and `disconnect` name jobs, which only this project looks up.
+        const jobs = ["input", "edge", "disconnect"].includes(node._tag);
         const names =
           node._tag === "imports"
             ? node.names.map((n) => n.text)
@@ -521,7 +522,9 @@ export const projectHost = Effect.fnUntraced(function* (
           const known = (why: string) =>
             why === "unknown-actor"
               ? op.names
-              : op.services || why === "no-line" || why === "name-taken";
+              : why === "no-host"
+                ? op.hosts
+                : op.services || why === "no-line" || why === "name-taken";
           if (op.reasons && Option.isSome(lacking) && known(lacking.value.why))
             return { _tag: "launchRefused", lacking: lacking.value };
           if (op.waits)
@@ -543,6 +546,7 @@ export const projectHost = Effect.fnUntraced(function* (
         }
         if (result._tag !== "dispatch") {
           if (result._tag === "local" || result._tag === "confirmationRequired") return result;
+          if (jobs && result._tag === "canceled") return { _tag: "lineTold", text: result.text };
           return result._tag === "pending" ? { _tag: "pending" } : yield* failure("invalid");
         }
         const { source, ...checked } = yield* Schema.decodeUnknownEffect(

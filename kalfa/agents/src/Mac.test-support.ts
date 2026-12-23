@@ -157,12 +157,15 @@ export const put = (home: Mac.SessionHome, name: string, text: string) =>
 export const said = <E>(home: Mac.SessionHome<E>, ...args: readonly [string, ...string[]]) =>
   home.read(args, small).pipe(Effect.map((bytes) => new TextDecoder().decode(bytes)));
 
+/** Puts the two halves of the check in one place, as `Mac.make` does, or in two. */
+export type Install = typeof Mac.make<ReturnType<typeof target>, string>;
 export const fixture = Effect.fnUntraced(function* (
   draw: Draw,
   script?: Parameters<typeof peer>[1],
   count = 2,
   requester: "window" | "computer" = "window",
   opened?: { name: string; input: string },
+  install: Install = Mac.make,
 ) {
   const session = yield* setup(draw);
   const { request, human, other, process, address, members } = session;
@@ -235,12 +238,15 @@ export const fixture = Effect.fnUntraced(function* (
     /** Runs as the harness starts. */
     harness: Effect.Effect<void>;
     at: Parameters<typeof box.process>[0];
+    /** The approved image in the settings of the next process. */
+    image: string;
   } = {
     fill: () => Effect.void,
     signIn: () => Effect.void,
     unpublished: () => Effect.succeed(undefined),
     harness: Effect.void,
     at: () => Effect.void,
+    image,
   };
   const origins = new Map<string, Origin>();
   const replies: Reply[] = [],
@@ -334,7 +340,7 @@ export const fixture = Effect.fnUntraced(function* (
           ),
         gone,
       ),
-      spec: { image, size: "1G" },
+      spec: { image: parts.image, size: "1G" },
       harnesses: {
         first: {
           harness: {
@@ -389,7 +395,7 @@ export const fixture = Effect.fnUntraced(function* (
     host = callbacks,
   ) =>
     // Without a change these sessions themselves, so that a law can break one of their calls.
-    Mac.make(book, host, using ? { ...sessions, ...using } : sessions).pipe(
+    install(book, host, using ? { ...sessions, ...using } : sessions).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
   const host = yield* connect();

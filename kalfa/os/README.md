@@ -224,6 +224,24 @@ A prompt of the project knows these names. A typed `@ci` means the room's own st
 
 A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
 
+## Start a program from a room
+
+A member can also start a program of the project's pack by its name, from a room where they may start jobs. A room cannot start the pack's scripts yet. The room's `from` line comes first, once per prompt:
+
+```text
+from /packs/fabrika/tickets use file_ticket
+file_ticket --title "Help link" --body "Link to support" --criteria "[\"Keyboard access\"]" as filing
+```
+
+The job runs on the project computer and says what it did in the room, so everyone who reads the room sees it, also after the prompt was closed or the project was started again.
+
+| What you read                                                                         | What it means                                                                                                                                                |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `deliver needs "codehost", and this project does not supply it. Nothing was started.` | The pack has the program, and this `kalfa` has no host for what it needs. Build a `kalfa` that has the host.                                                 |
+| `The project could not accept this line.`                                             | One of four things, and it does not say which: there is no such name, you may not start jobs in this room, an argument is mistyped, or the name is a script. |
+
+A laptop on an older `kalfa` reads the second line for a missing host too. Update the project computer first, then the laptops.
+
 ## Name the rooms and who may use them
 
 The table `[access]` names every room under `/public` and every right in it.

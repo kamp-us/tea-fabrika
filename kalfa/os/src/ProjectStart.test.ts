@@ -704,7 +704,13 @@ it.effect.prop(
     });
     const p = yield* f.open([f.host]);
     for (const [n, name] of (first ? ["ci", "board"] : ["board", "ci"]).entries()) {
-      const copy = yield* p.job(name, "copy-" + name);
+      const { program, version } = f.installation.entries.get("/packs/sample/" + name)!;
+      const child = { name: nameOf("copy-" + name), program, version, room: "public" };
+      const caller = { name: "root", pid: Process.Pid.make("root") };
+      const by = { id: child.name, root: f.root, caller };
+      const answer = yield* p.registry.start(child as never, by);
+      if (answer._tag !== "started") return yield* Effect.die(answer);
+      const copy = { ...child, id: answer.id! };
       expect((yield* p.work(copy, n))._tag).toBe("accepted");
       yield* Effect.repeat(TestClock.adjust(1), {
         until: () => f.seen.work.some((work) => work.process === copy.id),

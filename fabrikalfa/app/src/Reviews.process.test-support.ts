@@ -49,7 +49,7 @@ import { plan, request } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
 /** Where a life ends: before the prompt is sent, right after it, or once a row of this kind is saved. `never` works until it is told to stop. */
-const Stop = Schema.Literals(["send", "sent", "verdict", "looked", "never"]);
+const Stop = Schema.Literals(["take", "send", "sent", "verdict", "looked", "never"]);
 const Living = Schema.Struct({
   /** The first life files the ticket and starts the job. A later one only comes back. */
   first: Schema.Boolean,
@@ -110,11 +110,12 @@ const packed = (repository: string, by: string) =>
     { path: "job.fab", bytes: new TextEncoder().encode(job(repository, by)) },
   ]);
 /** For a process whose laws are about other programs. Nobody may ask it for a review. */
-export const unreviewed: Parameters<typeof localPrograms>[3] = {
+export const unreviewed: NonNullable<Parameters<typeof localPrograms>[3]> = {
   tracker: tracker(),
   reviewers: {
     find: () => Effect.fail({ _tag: "NoReviewer" }),
     issue: () => Effect.die("no reviewer"),
+    take: () => Effect.die("no reviewer"),
     send: () => Effect.die("no reviewer"),
     said: () => Effect.die("no reviewer"),
   },
@@ -172,6 +173,7 @@ const run = Effect.fnUntraced(function* (
           reference: `turn-${readFileSync(inside("issued"), "utf8").split("\n").length - 1}`,
         };
       }),
+    take: () => (stop === "take" ? crash : Effect.void),
     send: ({ reference, basis }) =>
       Effect.gen(function* () {
         if (stop === "send") return yield* crash;
@@ -182,7 +184,7 @@ const run = Effect.fnUntraced(function* (
         if (stop === "sent") return yield* crash;
         return undefined;
       }),
-    said: (reference) =>
+    said: ({ reference }) =>
       Effect.sync(() =>
         has(reference) && has("says-" + reference)
           ? (JSON.parse(readFileSync(inside("says-" + reference), "utf8")) as Said)

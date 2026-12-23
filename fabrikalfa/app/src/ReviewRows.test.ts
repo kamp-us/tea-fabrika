@@ -88,6 +88,21 @@ const shownAs = (what: "ours" | "down" | keyof typeof others, end: End): Shown =
   return (typeof other === "function" ? other(end) : other) as Shown;
 };
 const maxAge = Duration.seconds(100);
+/** Why a turn ends that nobody paid for: the reviewer's side refused it, or a check of the host's own failed before it was sent. */
+const unpaid = [
+  "asker",
+  "payer",
+  "start",
+  "author",
+  "unknown",
+  "build",
+  "large",
+  "newer",
+  "closed",
+  "unpublished",
+  "changed",
+  "ticket",
+] as const;
 const literals = <const A extends string>(all: readonly A[]) => Schema.Literals(all as [A, ...A[]]);
 
 // Plants: leave corrections out; leave the reviewer's brief out; compare names; skip the host's check; take a failed turn for a verdict; look
@@ -116,7 +131,7 @@ it.effect.prop(
         yield* w.save(asked);
         if (end === "open" || !shown) return;
         yield* w.save(endOf(asked, ends[end]));
-        if (isShown) yield* w.save(lookedAt(asked.basis.commit, Option.some(shown), 0));
+        if (isShown) yield* w.save(lookedAt(asked, Option.some(shown), 0));
       });
       if (earlier && end !== "open") yield* finish(turn("old"), true);
       const first = turn("first");
@@ -141,7 +156,7 @@ it.effect.prop(
   { arbitrary: { seed: 3842, runs: runsFor({ fast: 300, full: 4000 }) } },
 );
 
-// Plants: end a verdict by its own age; take a look at the edge of the age for too old; believe the last look when the host answers.
+// Plants: go by the turn's own looks alone; end a verdict by its own age; take a look at the edge of the age for too old; believe the last look when the host answers.
 it.effect.prop(
   "V9 only the last look has an age: while the host answers no age counts, and while it is down a look that is too old says nothing",
   {
@@ -151,19 +166,22 @@ it.effect.prop(
     host: Schema.Literals(["ours", "gone", "down"]),
     /** What the last look saw. */
     last: Schema.Literals(["ours", "gone"]),
+    /** Whether that look was for another turn on the same commit. */
+    others: Schema.Boolean,
   },
-  ({ verdict, look, host, last }) =>
+  ({ verdict, look, host, last, others }) =>
     Effect.gen(function* () {
       const w = yield* world;
       const asked = turn("first");
       const now = 10_000_000;
       yield* w.save(asked);
       yield* w.save(endOf(asked, ends.approved));
-      const { commit } = basis;
       const ours = Option.some(texts.approved);
-      yield* w.save(lookedAt(commit, ours, now - verdict - 200_000));
+      yield* w.save(lookedAt(asked, ours, now - verdict - 200_000));
       const at = now - 100_000 - look;
-      yield* w.save(lookedAt(commit, last === "ours" ? ours : Option.none(), at));
+      const other = turn("other", { agent: agentOf("other") });
+      yield* w.save(other);
+      yield* w.save(lookedAt(others ? other : asked, last === "ours" ? ours : Option.none(), at));
       const reviews = yield* w.read;
       const inTime = look <= 0;
       expect(reviews.standing(asked, shownAs(host, "approved"), now, maxAge)).toBe(
@@ -180,21 +198,63 @@ it.effect.prop(
 );
 
 it.effect(
-  "V9 vector: a look is saved when it shows something new, or once half of the age is over",
+  "V9 vector: a look is saved when it is the turn's first, when it shows something new, or once half of the age is over",
   () =>
     Effect.gen(function* () {
       const w = yield* world;
-      const { commit } = basis;
+      const [first, second] = [turn("first"), turn("second")];
+      const elsewhere = turn("elsewhere", { basis: { ...basis, commit: commitOf("2") } });
+      for (const one of [first, second, elsewhere]) {
+        yield* w.save(one);
+        yield* w.save(endOf(one, ends.approved));
+      }
       const ours = Option.some(texts.approved);
-      const news = (shown: Exclude<Shown, "down">, at: number) =>
-        Effect.map(w.read, (reviews) => reviews.isNews(lookedAt(commit, shown, at), maxAge));
+      const news = (shown: Exclude<Shown, "down">, at: number, of = first) =>
+        Effect.map(w.read, (reviews) => reviews.isNews(lookedAt(of, shown, at), maxAge));
       expect(yield* news(ours, 0)).toBe(true);
-      yield* w.save(lookedAt(commit, ours, 0));
-      yield* w.save(lookedAt(commitOf("2"), Option.none(), 0));
+      yield* w.save(lookedAt(first, ours, 0));
+      yield* w.save(lookedAt(elsewhere, Option.none(), 0));
       expect(yield* news(ours, 50_000)).toBe(false);
       expect(yield* news(ours, 50_001)).toBe(true);
       expect(yield* news(Option.none(), 1)).toBe(true);
+      // The first turn's look says nothing of an equal verdict of another turn.
+      expect(yield* news(ours, 1, second)).toBe(true);
+      yield* w.save(lookedAt(second, Option.none(), 1));
+      expect(yield* news(ours, 2)).toBe(true);
+      const reviews = yield* w.read;
+      expect(reviews.wasShown(first)).toBe(true);
+      expect(reviews.wasShown(second)).toBe(false);
     }),
+);
+
+// Plants: go by the last look alone; go by the looks of another turn; take one look that shows another check for a verdict that is out.
+it.effect.prop(
+  "V17 rows: a verdict is out once a look of its own turn showed it, or showed another check than the turn's look before it",
+  {
+    looks: Schema.Array(
+      Schema.Struct({
+        of: Schema.Literals(["first", "second"]),
+        shows: Schema.Literals(["ours", "gone", "another text"]),
+      }),
+    ).check(Schema.isMaxLength(5)),
+  },
+  ({ looks }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      const turns = { first: turn("first"), second: turn("second") };
+      for (const one of Object.values(turns)) {
+        yield* w.save(one);
+        yield* w.save(endOf(one, ends.approved));
+      }
+      for (const { of, shows } of looks)
+        yield* w.save(lookedAt(turns[of], shownAs(shows, "approved") as Exclude<Shown, "down">, 0));
+      const reviews = yield* w.read;
+      for (const of of ["first", "second"] as const) {
+        const own = looks.filter((look) => look.of === of).map(({ shows }) => shows);
+        expect(reviews.wasShown(turns[of])).toBe(own.includes("ours") || new Set(own).size > 1);
+      }
+    }),
+  { arbitrary: { seed: 3842, runs: runsFor({ fast: 100, full: 1000 }) } },
 );
 
 it.effect(
@@ -215,6 +275,11 @@ it.effect(
       expect(reviews.turnOf("second")).toEqual(first);
       expect(reviews.turnOf("third")).toEqual(turn("third"));
       expect(reviews.turnOf("fourth")).toBeUndefined();
+      // Nobody paid for the turn that it joined, so it joins another.
+      const other = turn("other");
+      yield* w.save(other);
+      yield* w.save(Joined.make({ request: turn("second").request, to: other.request }));
+      expect((yield* w.read).turnOf("second")).toEqual(other);
       expect(reviews.endOf(first)).toMatchObject({ _tag: "verdict", answer: { _tag: "approved" } });
       yield* w.save(endOf(turn("lost"), ends.approved));
       expect(yield* Effect.isFailure(w.read)).toBe(true);
@@ -231,7 +296,7 @@ it("V11 rows: each end has its text, and a verdict that no check can hold is no 
   expect(of({ _tag: "changes", notes: ["a".repeat(59_000)] })).toBe("changes");
   expect(of({ _tag: "changes", notes: ["a".repeat(60_000)] })).toBe("unclear");
   expect(of({ _tag: "changes", notes: ["\ud800"] })).toBe("unclear");
-  for (const why of ["asker", "payer", "start", "cut", "stopped", "unclear"] as const)
+  for (const why of [...unpaid, "cut", "stopped", "unclear"] as const)
     expect(of({ _tag: "none", why })).toBe(why);
 });
 
@@ -269,7 +334,6 @@ it.effect(
           state: "Failed",
           summary: lines[why],
         });
-      for (const why of ["asker", "payer", "start"] as const)
-        expect(yield* of(why, { _tag: "none", why }, {})).toBeUndefined();
+      for (const why of unpaid) expect(yield* of(why, { _tag: "none", why }, {})).toBeUndefined();
     }),
 );
