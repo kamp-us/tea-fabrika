@@ -56,10 +56,43 @@ interface Heard {
   readonly age: number;
   readonly at: "init" | "timer";
 }
+const asks = "args --reviewMaxAge = @config.reviewMaxAge";
+/** Scripts with a step of their own, beside `land`: one that only names `@config`, and four that bring another script. */
+const more = {
+  plain: ["use @config", "from . use job", "job --age 5sec as b"],
+  // Both ask `@config` for the age.
+  calls: [
+    "use @config",
+    "from . use job, land",
+    asks,
+    "job --age $reviewMaxAge as b",
+    "land --reviewMaxAge $reviewMaxAge as c",
+  ],
+  // Only the caller asks.
+  hands: [
+    "use @config",
+    "from . use job, plain",
+    asks,
+    "job --age $reviewMaxAge as b",
+    "plain as c",
+  ],
+  // Only the called script asks.
+  leaves: [
+    "use @config",
+    "from . use job, land",
+    "job --age 5sec as b",
+    "land --reviewMaxAge 5sec as c",
+  ],
+  // It names a script that it never calls.
+  holds: ["use @config", "from . use job, land", "job --age 5sec as b"],
+};
 /** One pack with a script that leaves its age to `@config`, and the step that gets it. */
 const programsOf = (heard: Heard[], own = true): ProjectPrograms<ProjectPlace> => {
   const job = Program.make("job", { ...blank, args: { age: Schema.Duration } });
   const other = Program.make("other", blank);
+  const fixed = Program.make("fixed", { ...blank, provides: [config.reviewMaxAge] });
+  const most = { ...config.reviewMaxAge, operation: "most" };
+  const limits = Program.make("limits", { ...blank, provides: [most] });
   // It tells its age again and again, also after a reopen, which runs no init a second time.
   const note = Effect.fnUntraced(function* (at: Heard["at"], age: Duration.Duration) {
     heard.push({
@@ -86,6 +119,21 @@ const programsOf = (heard: Heard[], own = true): ProjectPrograms<ProjectPlace> =
       declaration: other,
       implementation: Program.implement(other, { inputs: {} }),
     }),
+    // A second program that answers what `@config` answers.
+    native("fixed", {
+      declaration: fixed,
+      implementation: Program.implement(fixed, { inputs: {} }),
+    }),
+    // A script that asks another role than `@config`, and the program that would answer it.
+    native("limits", {
+      declaration: limits,
+      implementation: Program.implement(limits, { inputs: {} }),
+    }),
+    script(
+      "limited",
+      "use @quota\nfrom . use job\nargs --most = @quota.most\njob --age $most as b",
+    ),
+    ...Object.entries(more).map(([name, lines]) => script(name, lines.join("\n"))),
     // For an app without a config of its own: a program that offers the same answer, which nobody ever accepted.
     ...(own ? [] : [native("config", { ...config }, configVersion)]),
   ];
@@ -537,6 +585,24 @@ it.live.prop(
   depth,
 );
 
+// C16. Plant: look only for a program that has the project's own answers.
+it.live(
+  "C16: a line that nobody supplies a role for is refused by that role, whichever program would answer it",
+  () =>
+    Effect.gen(function* () {
+      for (const own of [true, false]) {
+        const f = yield* lab({ id: 0, word: 0, order: false }, programsOf([], own));
+        yield* byHand(f);
+        const line = "summon limited as new";
+        const project = joined(f, `from /packs/sample use limited\n${line}`);
+        expect(told(yield* project.pipe(inside(f), Effect.scoped))).toEqual([
+          [line, "refused", nobody.replaceAll("config", "quota")],
+        ]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth.timeout,
+);
+
 /** The start file's lines before and after a person changes it, while `old` runs, and what a person reads of the others. */
 const changes = [
   {
@@ -652,4 +718,134 @@ it.live.prop(
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
+);
+
+/** A job of one of the pack's scripts. A line says the age when no accepted answer can fill it. */
+const jobOf = (script: string, name: string, age: number | undefined, bound = "") =>
+  `summon ${script}${age !== undefined && /land|calls|hands/u.test(script) ? ` --reviewMaxAge ${age}sec` : ""}${bound} as ${name}`;
+const everyScript = (own: boolean, ...lines: readonly string[]) =>
+  [
+    `from ${own ? "." : "/packs/sample"} use config`,
+    `from /packs/sample use other, fixed, land, ${Object.keys(more).join(", ")}`,
+    ...lines,
+  ].join("\n");
+const urgent = "summon fixed as urgent";
+/** Opens the project with these lines, and says what a person reads. The jobs in `steps` must be at work meanwhile. */
+const working = Effect.fnUntraced(function* (
+  f: Lab,
+  own: boolean,
+  heard: Heard[],
+  steps: ReadonlyMap<string, string>,
+  lines: readonly string[],
+) {
+  return yield* Effect.gen(function* () {
+    const project = yield* joined(f, everyScript(own, ...lines));
+    heard.length = 0;
+    const quiet = () =>
+      [...steps].flatMap(([name, step]) =>
+        heard.filter((one) => one.step === step).length > 1 ? [] : [name],
+      );
+    yield* Effect.repeat(Effect.sleep(20), { until: () => quiet().length === 0 }).pipe(
+      Effect.timeoutOption("10 seconds"),
+    );
+    return { quiet: quiet(), told: project.reports.map(({ line, status }) => [line, status]) };
+  }).pipe(inside(f), Effect.scoped);
+});
+/** Opens a new project with these lines, and wakes each job. The answer is the step of each. */
+const begun = Effect.fnUntraced(function* (
+  f: Lab,
+  own: boolean,
+  heard: Heard[],
+  lines: readonly string[],
+  jobs: readonly string[],
+) {
+  const steps = new Map<string, string>();
+  yield* Effect.gen(function* () {
+    const project = yield* joined(f, everyScript(own, ...lines));
+    expect(project.reports.map(({ line, status }) => [line, status])).toEqual(
+      lines.map((line) => [line, "started"]),
+    );
+    for (const job of jobs) {
+      yield* project.wake(job);
+      yield* steady(heard, steps.size + 1);
+      steps.set(job, began(heard)[steps.size]!.step);
+    }
+  }).pipe(inside(f), Effect.scoped);
+  return steps;
+});
+const scripts = Arbitrary.schema(
+  Schema.Literals(["land", "plain", "calls", "hands", "leaves", "holds"]),
+);
+
+// C14. Plant: let the program that one job chose count for every script.
+it.live.prop(
+  "C14 property: a role that one job chose for itself means the same as before for every other job and every new line",
+  {
+    ...draws,
+    ...values,
+    own: Arbitrary.schema(Schema.Boolean),
+    one: scripts,
+    two: scripts,
+    later: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ first, given, own, one, two, later, second: _second, ...draw }) =>
+    Effect.gen(function* () {
+      // Two jobs of one script that only names the role, in both orders, and then the drawn scripts.
+      const cases = [
+        ["plain", "plain", true],
+        ["plain", "plain", false],
+        [one, two, later],
+      ] as const;
+      for (const [one, two, later] of cases) {
+        const heard: Heard[] = [];
+        const f = yield* lab(draw, programsOf(heard, own));
+        yield* byHand(f);
+        yield* f.set(first);
+        const age = own ? undefined : given;
+        const normal = jobOf(one, "normal", age);
+        const chosen = jobOf(two, "t8", given, " with { config: @urgent }");
+        const lines = [named, urgent, ...(later ? [normal, chosen] : [chosen, normal])];
+        const steps = yield* begun(f, own, heard, lines, ["normal", "t8"]);
+        const running = lines.map((line) => [line, "running"]);
+        expect(yield* working(f, own, heard, steps, lines)).toEqual({ quiet: [], told: running });
+        const fresh = [jobOf(one, "new", age), jobOf(two, "newer", age)];
+        expect(yield* working(f, own, heard, steps, [...lines, ...fresh])).toEqual({
+          quiet: [],
+          told: [...running, ...fresh.map((line) => [line, "started"])],
+        });
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 120_000 },
+);
+
+// C15. Plants: forget what a running job chose; leave out a called script that does not load by itself; ask that a script and its caller
+// mean one program.
+it.live.prop(
+  "C15 property: jobs that each chose another program for a role stay at work when the project gives the role's name to a program that cannot answer, also when their scripts bring other scripts",
+  { ...draws, ...values, own: Arbitrary.schema(Schema.Boolean), one: scripts, two: scripts },
+  ({ first, given, own, one, two, second: _second, ...draw }) =>
+    Effect.gen(function* () {
+      const heard: Heard[] = [];
+      const f = yield* lab(draw, programsOf(heard, own));
+      yield* byHand(f);
+      yield* f.set(first);
+      const jobs = [
+        jobOf(one, "old", own ? undefined : given, bound),
+        jobOf(two, "t8", given, " with { config: @urgent }"),
+      ];
+      const steps = yield* begun(f, own, heard, [renamed, urgent, ...jobs], ["old", "t8"]);
+      const running = [urgent, ...jobs].map((line) => [line, "running"]);
+      expect(yield* working(f, own, heard, steps, [taken, urgent, ...jobs])).toEqual({
+        quiet: [],
+        told: [[taken, "started"], ...running, [renamed, "removed"]],
+      });
+      // A new line gets the program that has the name now, also when a running job's script calls the same script for another one.
+      const back = [renamed, taken, urgent, ...jobs];
+      const fresh = jobOf("plain", "new", undefined);
+      expect(yield* working(f, own, heard, steps, [...back, fresh])).toEqual({
+        quiet: [],
+        told: [[renamed, "running"], [taken, "running"], ...running, [fresh, "started"]],
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 120_000 },
 );
