@@ -1431,7 +1431,7 @@ it.effect.prop(
   depth,
 );
 
-for (const bad of ["base", "branch", "target", "repository"] as const)
+for (const bad of ["unknown base", "branch", "target", "repository"] as const)
   it.effect.prop(
     `A1 a request the host cannot hold is refused once under its asker, not left waiting, and writes nothing (${bad})`,
     {
@@ -1453,13 +1453,19 @@ for (const bad of ["base", "branch", "target", "repository"] as const)
         const asker = { job, turn: "turn" };
         const data = {
           ...asker,
-          base: bad === "base" ? job : f.root,
+          base: bad === "unknown base" ? "d".repeat(40) : f.root,
           title: "title",
           description: "",
           commits: yield* f.edits.accept(asker, f.root, commitsOf("first", first)),
         };
         expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
-        const why = bad === "repository" ? "denied" : "host";
+        // The edit was not made on the unknown base, and that is all the host has to know.
+        const why = {
+          "unknown base": "stale",
+          repository: "denied",
+          branch: "host",
+          target: "host",
+        }[bad];
         expect(yield* app.events(target, 1)).toEqual([
           {
             event: {
@@ -1478,6 +1484,36 @@ for (const bad of ["base", "branch", "target", "repository"] as const)
       ),
     { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 3, full: 6 }) } },
   );
+
+it.effect.prop(
+  "A1 a request the program cannot hold is refused when it is sent, and then no event leaves and nothing is written (base)",
+  { first: chain, job: Arbitrary.schema(word) },
+  ({ first, job }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const app = yield* f.open("caller");
+      const { to, target } = yield* app.start("one", "fabrikalfa/" + job);
+      const asker = { job, turn: "turn" };
+      const commits = yield* f.edits.accept(asker, f.root, commitsOf("first", first));
+      const data = { ...asker, title: "title", description: "", commits };
+      const sent = yield* app.submit(to, "d1", { _tag: "propose", data: { ...data, base: job } });
+      expect(sent).toEqual({ _tag: "refused", reason: "invalid" });
+      yield* Effect.sleep(Duration.times(poll, 8));
+      expect(yield* app.events(target, 0)).toEqual([]);
+      expect(f.writes()).toBe(0);
+      // The process is as it was: the same request on a real base is published, and that is the only thing it ever tells.
+      const good = { _tag: "propose", data: { ...data, base: f.root } };
+      expect((yield* app.submit(to, "d2", good))._tag).toBe("accepted");
+      expect((yield* app.events(target, 1)).map(({ event }) => event)).toMatchObject([
+        { name: "pushed", data: { ...asker, request: "d2" } },
+      ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 3, full: 6 }) } },
+);
 
 it.live(
   "A3 scenario: killed after the branch, after a later commit and after the open, a publish still makes one change with one patch set",

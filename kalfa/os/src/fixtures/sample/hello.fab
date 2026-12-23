@@ -1,2 +1,2 @@
-# A script of the pack, which nothing here runs.
+// A script of the pack, which nothing here runs.
 from . use worker
