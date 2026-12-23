@@ -185,10 +185,32 @@ export const agentsHost = Effect.fnUntraced(function* (
     Effect.as(Effect.sleep(patience), away),
     Effect.as(host.opened, Effect.never),
   ).pipe(Effect.flatten);
+  /** Ends once this agent is told to end. Its step would use up all the time it has for that, waiting for nobody. */
+  const ending = Effect.fnUntraced(function* ({ agent }: Pick<Agent.TurnOperation, "agent">) {
+    const summoned = yield* side.summoned({ agent });
+    if (Option.isNone(summoned)) return yield* Effect.never;
+    const { name, id } = summoned.value.started;
+    const stream = ProcessLedger.streamOf(name);
+    for (;;) {
+      const { holder, life, revision } = yield* read((tx) =>
+        Result.map(ProcessLedger.registration(tx, name, id), ({ holder, life }) => ({
+          holder,
+          life,
+          revision: tx.head(stream).revision,
+        })),
+      );
+      if (holder?.id !== id || life.closing || life.stopping) return;
+      yield* unread(ledger.wait(stream, revision));
+    }
+  }, Effect.retry(Schedule.spaced("1 second")));
   return {
     turns: Agent.Turns.of({
       contract: Agent.operation,
-      call: (operation) => Effect.orDie(reach(ask.call(operation), whileOpening)),
+      call: (operation) =>
+        Effect.raceFirst(
+          Effect.orDie(reach(ask.call(operation), whileOpening)),
+          Effect.andThen(Effect.orDie(ending(operation)), Effect.interrupt),
+        ),
       retire: (start, how) => Effect.ignore(reach(ask.retire({ start, how }))),
     }),
     /** Gives a prompt its name, which nobody hears before the project saved whose prompt it is. */
