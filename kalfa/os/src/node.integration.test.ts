@@ -55,6 +55,7 @@ const edit = (file: string, sql: string) =>
     Effect.scoped,
   );
 
+// Plants: refuse the open for a job without a version whose program is not here; call that job unreadable; do not hold it.
 it.effect.prop(
   "R2 one file belongs to one computer and stays locked through handoff",
   draws,
@@ -116,7 +117,29 @@ it.effect.prop(
           open({ ...options, file: other, computer: { ...personal, owner: HumanId.make("else") } }),
         )).reason,
       ).toBe("computer");
-      yield* Effect.flip(open({ ...options, programs: [] }));
+      // Without its program the job waits, and the file opens. Nothing is saved for it, so a message is refused and not lost.
+      const saved = read(file).pipe(
+        Effect.map((db) =>
+          db
+            .prepare("SELECT * FROM ledger_entries WHERE stream LIKE ? ORDER BY position")
+            .all(`%/${target.name}%`),
+        ),
+        Effect.scoped,
+      );
+      const before = yield* saved;
+      expect(before.length).toBeGreaterThan(0);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open({ ...options, programs: [] });
+          expect(p.unreadable).toEqual([]);
+          expect(yield* p.whereis(target.name)).toEqual(Option.none());
+          const to = { name: target.name, id: original.id };
+          expect((yield* Effect.flip(p.send(to, delivery("meanwhile"), draw.id))).reason).toBe(
+            "unavailable",
+          );
+        }),
+      );
+      expect(yield* saved).toEqual(before);
       expect(calls).toHaveLength(1);
       yield* Effect.scoped(
         Effect.gen(function* () {
