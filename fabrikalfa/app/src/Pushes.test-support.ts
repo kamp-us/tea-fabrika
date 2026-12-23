@@ -313,6 +313,8 @@ export const scene = Effect.gen(function* () {
   const logs: string[] = [];
   let made = 0;
 
+  /** The message whose saved sender is another one than its command says, for the hosts of both steps. */
+  let strange: string | undefined;
   /** How much later than its step a law lets the host hear of an edit, in milliseconds, or that the host never hears of it. */
   let late: (request: string) => number | "never" = () => 0;
 
@@ -390,6 +392,21 @@ export const scene = Effect.gen(function* () {
               let saved = false;
               const watched = (tx: Transaction): Transaction => ({
                 ...tx,
+                get: (stream, id) =>
+                  Option.map(tx.get(stream, id), (entry) =>
+                    id === strange && stream.startsWith("inbox/")
+                      ? {
+                          ...entry,
+                          metadata: {
+                            ...entry.metadata,
+                            identity: {
+                              _tag: "stamped",
+                              senders: [{ ...alternate, actsFor: "stranger" }],
+                            },
+                          },
+                        }
+                      : entry,
+                  ),
                 head: (stream) => {
                   if (broken === "dies" && stream.startsWith("pushes/")) throw new Error("private");
                   return tx.head(stream);
@@ -684,6 +701,10 @@ export const scene = Effect.gen(function* () {
       const body = { send, to, entry, revision, reason: "denied" };
       yield* ledger.append("os/refusals", key, { type: "refused", body });
     }),
+    /** One message is not the saved request any more: it names another sender. */
+    mangles: (id: string) => {
+      strange = id;
+    },
     /** From now on the host hears of each edit this much later than its step, so its looks for them come in the order a law wants. */
     lets: (how: typeof late) => {
       late = how;

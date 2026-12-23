@@ -346,72 +346,73 @@ const orders3 = [
   [2, 1, 0],
 ] as const;
 // Plants (P2): let whichever looks first go; go by the newest; keep the order in memory.
-it.effect.each(["behind a push that still runs", "all at once", "after a restart"] as const)(
-  "P2 edits that wait go out one by one in the order they came, whatever order the host looks in: %s",
-  (how) =>
+it.effect.each(
+  (["behind a push that still runs", "all at once", "after a restart"] as const).flatMap((how) =>
+    orders3.map((order) => [how, order] as const),
+  ),
+)(
+  "P2 edits that wait go out one by one in the order they came, whatever order the host looks in: %s, %j",
+  ([how, order]) =>
     law((s) =>
       Effect.gen(function* () {
-        for (const [n, order] of orders3.entries()) {
-          const what = JSON.stringify(order);
-          const line = yield* s.commits(s.root, ["a", "b", "c", "d"]);
-          const turns = new Map<string, number>();
-          s.lets((edit) => turns.get(edit) ?? 0);
-          const sent: string[] = [];
-          const asked: string[] = [];
-          let job: Job | undefined;
-          const first = Effect.fnUntraced(function* (life: Life) {
-            const own = (job = yield* life.start("wired", n + 1));
-            if (how !== "all at once") yield* s.hold;
-            // All at once, the first one is as late as any of the others.
-            const late = how === "all at once" ? [order[1], ...order] : [0, ...order];
-            for (const [k, { commit }] of line.entries()) {
-              const made = yield* s.verified(life, own, line.slice(0, k + 1));
-              if (how === "after a restart") asked.push(made.edit.request);
-              else turns.set(made.edit.request, late[k]! * 400);
-              sent.push(made.edit.turn);
-              yield* life.send(own, `submit-${n}-${commit}`, {
-                _tag: "submit",
-                data: { edit: made.edit as unknown as Schema.JsonObject, check: made.check },
-              });
-              if (k === 0 && how !== "all at once") yield* s.held;
-            }
-          });
-          const rest = Effect.fnUntraced(function* (life: Life) {
-            const publisher = yield* life.step(job!.to.id, "publisher");
-            const receipts = yield* life.step(job!.to.id, "receipts");
-            const told = (yield* publisher.told(4)).map((event) => eventOf(event));
-            expect(told, what).toMatchObject(
-              line.map(({ commit }, k) => ({
-                name: k ? "push" : "propose",
-                data: { turn: sent[k], commits: [commit] },
-              })),
-            );
-            const ends = (yield* receipts.told(4)).map((event) => eventOf(event));
-            expect(
-              ends.map(({ name }) => name),
-              what,
-            ).toEqual(Array(4).fill("pushed"));
-            const branch = yield* s.historyOf(job!.branch, s.root);
-            expect(
-              branch.map(({ id }) => id),
-              what,
-            ).toEqual(ends.map(({ data }) => data["commit"]));
-          });
-          if (how === "after a restart") {
-            yield* living(s.life, (life) => Effect.andThen(first(life), quiet));
-            yield* s.release;
-            for (const [k, request] of asked.slice(1).entries())
-              turns.set(request, order[k]! * 400);
-            yield* living(s.life, rest);
-          } else
-            yield* living(s.life, (life) =>
-              Effect.gen(function* () {
-                yield* first(life);
-                if (how !== "all at once") yield* Effect.andThen(quiet, s.release);
-                yield* rest(life);
-              }),
-            );
-        }
+        const what = JSON.stringify(order);
+        const line = yield* s.commits(s.root, ["a", "b", "c", "d"]);
+        const turns = new Map<string, number>();
+        s.lets((edit) => turns.get(edit) ?? 0);
+        const sent: string[] = [];
+        const asked: string[] = [];
+        let job: Job | undefined;
+        const first = Effect.fnUntraced(function* (life: Life) {
+          const own = (job = yield* life.start("wired", 1));
+          if (how !== "all at once") yield* s.hold;
+          // All at once, the first one is as late as any of the others.
+          const late = how === "all at once" ? [order[1], ...order] : [0, ...order];
+          for (const k of line.keys()) {
+            const made = yield* s.verified(life, own, line.slice(0, k + 1));
+            if (how === "after a restart") asked.push(made.edit.request);
+            else turns.set(made.edit.request, late[k]! * 400);
+            sent.push(made.edit.turn);
+            yield* life.send(own, `submit-${k}`, {
+              _tag: "submit",
+              data: { edit: made.edit as unknown as Schema.JsonObject, check: made.check },
+            });
+            if (k === 0 && how !== "all at once") yield* s.held;
+          }
+        });
+        const rest = Effect.fnUntraced(function* (life: Life) {
+          const publisher = yield* life.step(job!.to.id, "publisher");
+          const receipts = yield* life.step(job!.to.id, "receipts");
+          const told = (yield* publisher.told(4)).map((event) => eventOf(event));
+          expect(told, what).toMatchObject(
+            line.map(({ commit }, k) => ({
+              name: k ? "push" : "propose",
+              data: { turn: sent[k], commits: [commit] },
+            })),
+          );
+          const ends = (yield* receipts.told(4)).map((event) => eventOf(event));
+          expect(
+            ends.map(({ name }) => name),
+            what,
+          ).toEqual(Array(4).fill("pushed"));
+          const branch = yield* s.historyOf(job!.branch, s.root);
+          expect(
+            branch.map(({ id }) => id),
+            what,
+          ).toEqual(ends.map(({ data }) => data["commit"]));
+        });
+        if (how === "after a restart") {
+          yield* living(s.life, (life) => Effect.andThen(first(life), quiet));
+          yield* s.release;
+          for (const [k, request] of asked.slice(1).entries()) turns.set(request, order[k]! * 400);
+          yield* living(s.life, rest);
+        } else
+          yield* living(s.life, (life) =>
+            Effect.gen(function* () {
+              yield* first(life);
+              if (how !== "all at once") yield* Effect.andThen(quiet, s.release);
+              yield* rest(life);
+            }),
+          );
       }),
     ),
   60_000,
@@ -473,6 +474,7 @@ it.effect.each([
   "its sender may not use the project any more",
   "its step set it aside",
   "it is another job's",
+  "it is not the saved request any more",
 ] as const)("P2 an older edit that will never go holds no newer one back: %s", (how) =>
   law((s) =>
     Effect.gen(function* () {
@@ -488,7 +490,8 @@ it.effect.each([
           yield* s.held;
           const older = yield* upTo((other ?? h).job, 2);
           if (how !== "its sender may not use the project any more") {
-            s.lets((edit) => (edit === older.edit.request ? "never" : 0));
+            if (how !== "it is not the saved request any more")
+              s.lets((edit) => (edit === older.edit.request ? "never" : 0));
             yield* (other ?? h).submit(older);
             yield* quiet;
           }
@@ -497,6 +500,7 @@ it.effect.each([
         }),
       );
       if (how === "its step set it aside") yield* s.setAside(last);
+      if (how === "it is not the saved request any more") s.mangles(last);
       if (how === "its sender may not use the project any more")
         yield* living(s.another, (life) =>
           Effect.gen(function* () {
@@ -978,6 +982,61 @@ it.effect(
           "answered",
         ]);
         expect(checked).toEqual({ name: "stuck", data: { why: "moved" } });
+        // Only our own row of that end says so now, and it keeps the next one back all the same.
+        yield* h.submit(yield* s.verified(life, h.job, line));
+        expect(yield* h.next("publisher")).toEqual({ name: "stuck", data: { why: "moved" } });
+      }),
+    ),
+);
+
+// Plant (R2): let two pushes with the same words share one send.
+it.effect("R2 the same edit again after a refusal is a push of its own, and is checked", () =>
+  law((s) =>
+    Effect.gen(function* () {
+      const life = yield* s.life;
+      const h = yield* hands(s, life, 1);
+      const made = yield* s.verified(life, h.job, yield* s.commits(s.root, ["a"]));
+      s.takes(0);
+      const first = yield* whole(h, made);
+      expect(first.checked).toEqual({ name: "stuck", data: { why: "host" } });
+      s.takes(9);
+      const again = yield* whole(h, made);
+      expect(again.asked).toEqual(first.asked);
+      const { commit } = again.said.data;
+      expect(again.checked).toEqual({ name: "pushed", data: { commit } });
+    }),
+  ),
+);
+
+// Plant (P2): wait for a push that its writer set aside.
+it.effect(
+  "P2 a push whose request the writer set aside, as when its sender lost access before it was taken, holds no later one back",
+  () =>
+    law((s) =>
+      Effect.gen(function* () {
+        const line = yield* s.commits(s.root, ["a", "b"]);
+        s.hears("wait");
+        const [h, request] = yield* living(s.life, (life) =>
+          Effect.gen(function* () {
+            const h = yield* hands(s, life, 1);
+            yield* h.submit(yield* s.verified(life, h.job, line.slice(0, 1)));
+            yield* h.next("publisher");
+            yield* quiet;
+            return [h, (yield* s.inbox(life, h.steps.writer.name)).at(-1)!] as const;
+          }),
+        );
+        yield* s.setAside(request);
+        yield* living(s.life, (life) =>
+          Effect.gen(function* () {
+            const now = yield* hands(s, life, 1, h);
+            const newer = yield* s.verified(life, h.job, line);
+            yield* now.submit(newer);
+            expect(yield* now.next("publisher")).toMatchObject({
+              name: "propose",
+              data: { turn: newer.edit.turn, base: s.root },
+            });
+          }),
+        );
       }),
     ),
 );
