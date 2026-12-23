@@ -520,7 +520,8 @@ export const projectHost = Effect.fnUntraced(function* (
           if (
             op.reasons &&
             Option.isSome(lacking) &&
-            (op.names || lacking.value.why !== "unknown-actor")
+            (op.names || lacking.value.why !== "unknown-actor") &&
+            (op.hosts || lacking.value.why !== "no-host")
           )
             return { _tag: "launchRefused", lacking: lacking.value };
           if (op.waits)

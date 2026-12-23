@@ -153,10 +153,10 @@ it.effect.prop(
       source,
       choices: [{ room: root, name, origin: { start: 0, end: name.length } }],
     });
-    // Each kind of laptop: before there were reasons, with reasons, with launches that wait, and with names.
+    // Each kind of laptop: before there were reasons, with reasons, with launches that wait, and one of today.
     const reasons = { reasons: true } as const;
     const waits = { ...reasons, waits: true } as const;
-    for (const knows of [{}, reasons, waits, { ...waits, names: true } as const]) {
+    for (const knows of [{}, reasons, waits, { ...waits, names: true, hosts: true } as const]) {
       const said = yield* Effect.forEach(names, (name) =>
         live.exchange({ _tag: "prepare", pin, prompt: id(), path, line: launch(name), ...knows }),
       );

@@ -201,14 +201,15 @@ const faultFor = (lacking: typeof Lacking.Type, range: Range): Fault => ({
     sentence(lacking) + (lacking.why === "no-host" ? " Nothing was started." : ""),
   ),
   expected: lacking.name,
+  ...(lacking.why === "no-host" ? { actor: lacking.role } : {}),
 });
 /** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
 export const lacks = (lacking: typeof Lacking.Type, range: Range): Reply => ({
   _tag: "refused",
   fault: faultFor(lacking, range),
 });
-export const lackingOf = ({ code, expected }: Fault) =>
-  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code });
+export const lackingOf = ({ code, expected, actor }: Fault) =>
+  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code, role: actor });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,

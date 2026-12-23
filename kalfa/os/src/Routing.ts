@@ -374,6 +374,7 @@ export function routing(settings: Settings) {
       keep: true,
       reasons: true,
       names: true,
+      hosts: true,
       waits: true,
       prompt,
       pin,
