@@ -1,0 +1,8 @@
+from . use needy
+
+args    --words
+outputs done { words }
+
+needy --words $words as inner
+
+@inner: done -> done!

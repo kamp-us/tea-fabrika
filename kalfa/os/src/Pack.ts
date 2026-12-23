@@ -1,5 +1,5 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
-import type { Reading } from "@kalfa/fabsh";
+import type { Fault, Reading } from "@kalfa/fabsh";
 import { Entry, RoomId } from "@kalfa/kernel";
 import type { Program } from "@kalfa/program";
 import { Effect, Equal, Redacted, type Result, Schema } from "effect";
@@ -26,6 +26,18 @@ const Selection = Schema.Struct({
 });
 type Script = { readonly _tag: "script"; readonly reading: Reading };
 type Native = { readonly _tag: "native"; readonly description: Program.Description };
+/** Why a script could not be read: the line of its first fault in the reader's own words, or bytes that are no text. */
+export type Unread =
+  | { readonly _tag: "fault"; readonly line: number; readonly problem: string }
+  | { readonly _tag: "text" };
+/** It holds no reading, so nobody can check or run what was read of it. */
+type Unreadable = { readonly _tag: "unreadable"; readonly why: Unread };
+export const faultIn = (source: string, { range, explanation }: Fault) =>
+  ({
+    _tag: "fault",
+    line: source.slice(0, range.start).split("\n").length,
+    problem: explanation,
+  }) satisfies Unread;
 export type Inspection = typeof Selection.Type & (Script | Native);
 
 export interface Loaded {
@@ -54,7 +66,7 @@ function matches<D extends Program.Declaration, S extends Program.Setup<D>>(
 export const Pack = { matches };
 
 export type Checked = { readonly path: string; readonly version: ProgramVersion } & (
-  | { readonly detail: Script; readonly load?: never }
+  | { readonly detail: Script | Unreadable; readonly load?: never }
   | { readonly detail: Native; readonly load: Effect.Effect<Loaded, PackRefused> }
 );
 
@@ -76,6 +88,8 @@ export function mount(
     const found = direct(listing, name);
     if (!found || found.path !== path + "/" + name)
       return yield* new PackRefused({ reason: "missing" });
+    const { detail } = found;
+    if (detail._tag === "unreadable") return yield* new PackRefused({ reason: "invalid" });
     const { read } = listing;
     return {
       kind: "program",
@@ -83,7 +97,7 @@ export function mount(
       name,
       read,
       version: found.version,
-      ...structuredClone(found.detail),
+      ...structuredClone(detail),
     } satisfies Inspection;
   });
   const imports = Effect.fn("os.pack.imports")(function* (

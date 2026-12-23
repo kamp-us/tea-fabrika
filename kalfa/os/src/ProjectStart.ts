@@ -13,7 +13,7 @@ import { guardFor, type Starts } from "./Execution.ts";
 import { type Checked, namedBy } from "./Given.ts";
 import { gives, memberOf, misfit, optionalOf, ownAnswer } from "./NeedParts.ts";
 import { type Provider, serving, suppliedIn } from "./Needs.ts";
-import { type Absent, down, lost } from "./ProjectLines.ts";
+import { type Absent, atPrompt, down, lost } from "./ProjectLines.ts";
 import { runsWith } from "./RunsWith.ts";
 import { contractOf } from "./Script.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
@@ -399,7 +399,9 @@ function choose(
       return operation === "deploy" || allowed(tx, host, known)
         ? known
         : barred(tx, host, saved, reviewed, known);
-    if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
+    const { plan: script, declaration } = host.installation.entries.get(def.program)!;
+    if (script && host.installation.onlyAtPrompt) return refused(name, atPrompt(def.program));
+    if (onlyStarts(declaration))
       return refused(
         name,
         "This program works for the person who starts it. Nobody stands behind a line here.",
