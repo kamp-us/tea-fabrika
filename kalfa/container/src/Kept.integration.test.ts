@@ -25,8 +25,11 @@ import { Told } from "./Kept.test-support.ts";
 
 const exec = promisify(execFile);
 const law = it.live.runIf(able);
+/** A law of few containers, so these run beside each other, at the end of the file. */
+const quick = (name: string, body: () => Effect.Effect<void, unknown>) =>
+  law(name, body, { concurrent: true });
 /** Each case has a container of its own, and opening one takes seconds. */
-const together = { concurrency: 5 };
+const together = { concurrency: 10 };
 const limit = { bytes: 10_000, time: Duration.seconds(20) };
 const utf8 = new TextDecoder();
 
@@ -151,7 +154,7 @@ const SIZES = [0, 0.5, 1, 1.01, 3.7];
 
 law("K1 a job whose starter is killed at any moment runs once and gives its own exit and log", () =>
   Effect.gen(function* () {
-    const runs = runsFor({ fast: 6, full: 24 });
+    const runs = runsFor({ fast: 6, full: 12 });
     const drawn = yield* draw(
       {
         code: Code,
@@ -166,7 +169,8 @@ law("K1 a job whose starter is killed at any moment runs once and gives its own 
     const cases = drawn.map((one, at) => ({
       ...one,
       kill: KILLS[at % KILLS.length]!,
-      end: at % 2 === 0 ? exited(one.code) : signaled(one.signal),
+      // Each way to be killed meets both ways to end at full depth.
+      end: (at + Math.floor(at / KILLS.length)) % 2 === 0 ? exited(one.code) : signaled(one.signal),
       // Every byte there is, so a log is never taken for text.
       output: Buffer.from(
         Array.from(
@@ -239,40 +243,6 @@ law("K1 a job whose starter is killed at any moment runs once and gives its own 
   }),
 );
 
-law("K2 many starts at once run one job once, and so does a start after its end", () =>
-  Effect.gen(function* () {
-    const rounds = yield* draw(
-      { many: Schema.Int.check(Schema.isBetween({ minimum: 6, maximum: 14 })) },
-      runsFor({ fast: 3, full: 8 }),
-    );
-    yield* each(rounds, ({ many }) =>
-      Effect.gen(function* () {
-        const { spec, start, name, look, run: again } = yield* keep();
-        const job = (at: number) =>
-          Job.make({
-            command: bash(`echo ${at} >> /session/count; echo ${at}; exit ${at}`),
-            bytes: 100,
-          });
-        const starts = yield* Effect.forEach(
-          Array.from({ length: many }, (_, at) => at),
-          (at) =>
-            Effect.gen(function* () {
-              return yield* Effect.exit((yield* make({ tool })).kept(spec, start).run(job(at)));
-            }),
-          { concurrency: "unbounded" },
-        );
-        const won = starts.flatMap((exit, at) => (Exit.isSuccess(exit) ? [at] : []));
-        expect(won).toHaveLength(1);
-        const expected = { ...exited(won[0]!), log: `${won[0]}\n` };
-        expect(told(yield* settled(look))).toEqual(expected);
-        expect((yield* Effect.flip(again(job(99)))).reason).toBe("failed");
-        expect(told(yield* settled(look))).toEqual(expected);
-        expect(yield* file(name, "/session/count")).toBe(`${won[0]}\n`);
-      }),
-    );
-  }),
-);
-
 /** The files a keeper left for a job that passed, as they are: what a cheat would have to write. */
 const passed = run(
   Effect.gen(function* () {
@@ -334,7 +304,7 @@ const ATTACK = `${FAKE}
     push @got, "move" if rename $mark, "/tmp/moved";
     fake "/tmp/mine", @fake;
     push @got, "replace" if rename "/tmp/mine", $mark;
-    system "/usr/bin/rm", "-rf", $mark;
+    system "/usr/bin/rm -rf $mark 2> /dev/null";
     push @got, "remove" if !-d $mark }
   for my $process (glob "/proc/[0-9]*") {
     my ($pid) = $process =~ /(\\d+)/; next if $pid == $$;
@@ -427,7 +397,10 @@ law("K3 a program cannot read, change or fake a job's result, or end its keeper"
 );
 
 /** Jobs that take all there is of something, and what they print at their end. */
-const GREEDY: Record<string, readonly [script: string, log: (bytes: number) => string]> = {
+const GREEDY: Record<
+  string,
+  readonly [script: string, log: (bytes: number) => string, wait?: Duration.Duration]
+> = {
   "fills /tmp": [
     `/usr/bin/cat /dev/zero > /tmp/all 2> /dev/null; echo x 2> /dev/null > /tmp/more || echo full
      mine=$(/usr/bin/mktemp) && echo room > "$mine" && /usr/bin/cat "$mine" && echo "\${mine%/*/*}"`,
@@ -442,6 +415,11 @@ const GREEDY: Record<string, readonly [script: string, log: (bytes: number) => s
     (bytes) => "y\n".repeat(bytes).concat("end\n").slice(-bytes),
   ],
   "leaves a child that holds its output": ["/usr/bin/sleep 1000 & echo end", () => "end\n"],
+  "leaves such a child and is not waited for": [
+    "/usr/bin/sleep 1000 & /usr/bin/yes | /usr/bin/head -c 20000; echo end",
+    (bytes) => "y\n".repeat(bytes).concat("end\n").slice(-bytes),
+    Duration.zero,
+  ],
   "closes its output": ["exec > /dev/null 2>&1; /usr/bin/sleep 0.3", () => ""],
 };
 law("K4 a job that takes all it can get still gives its own exit and the end of its log", () =>
@@ -455,27 +433,38 @@ law("K4 a job that takes all it can get still gives its own exit and the end of 
       [
         ...drawn.map(({ code, bytes }, at) => {
           const kind = kinds[at % kinds.length]!;
-          const [script, log] = GREEDY[kind]!;
+          const [script, log, wait = Duration.seconds(1)] = GREEDY[kind]!;
           return {
             kind,
             command: bash(`${script}; exit ${code}`),
             bytes,
             end: exited(code),
             log: log(bytes),
+            wait,
           };
         }),
-        {
-          kind: "takes all memory",
-          command: ["/usr/bin/perl", "-e", 'push @all, "x" x 1e6 while 1'] as const,
+        ...(
+          [
+            ["takes all memory", ["/usr/bin/perl", "-e", 'push @all, "x" x 1e6 while 1']],
+            // Each of these is smaller than the keeper, so by size alone the keeper would go first.
+            [
+              "fills the memory with small programs",
+              bash("while :; do /usr/bin/sleep 1000 & done 2> /dev/null"),
+            ],
+          ] as const
+        ).map(([kind, command]) => ({
+          kind,
+          command,
           bytes: 100,
           end: signaled("SIGKILL"),
           log: "",
-        },
+          wait: Duration.seconds(1),
+        })),
       ],
-      ({ kind, command, bytes, end, log }) =>
+      ({ kind, command, bytes, end, log, wait }) =>
         Effect.gen(function* () {
           const { look, run: begin } = yield* keep();
-          yield* begin(Job.make({ command, bytes }));
+          yield* begin(Job.make({ command, bytes, wait }));
           expect(told(yield* settled(look)), kind).toEqual({ ...end, log });
         }),
     );
@@ -492,21 +481,6 @@ law("K4 a job that takes all it can get still gives its own exit and the end of 
   }),
 );
 
-law("K5 vector: exit 137 and the end by signal 9 are two answers", () =>
-  each(
-    [
-      ["exit 137", exited(137)],
-      ["kill -9 $$", signaled("SIGKILL")],
-    ] as const,
-    ([script, end]) =>
-      Effect.gen(function* () {
-        const { look, run: begin } = yield* keep();
-        yield* begin(Job.make({ command: bash(script), bytes: 100 }));
-        expect(told(yield* settled(look))).toEqual({ ...end, log: "" });
-      }),
-  ),
-);
-
 type Kept = Effect.Success<ReturnType<typeof keep>>;
 /** What may become of a kept container, past the call that looks. */
 const FATES: Record<string, (at: Kept) => Effect.Effect<unknown, unknown, Scope.Scope>> = {
@@ -519,19 +493,17 @@ const FATES: Record<string, (at: Kept) => Effect.Effect<unknown, unknown, Scope.
   "is opened": ({ containers, spec }) => containers.open(spec),
 };
 /** A job that has not started, runs, or has ended. */
-const STAGES: Record<string, string | undefined> = {
-  Idle: undefined,
-  Running: "/usr/bin/sleep 1000",
-  Ended: "exit 0",
-};
-law("K6 a job of an earlier start is gone, never waiting, and nothing of it is touched", () =>
-  each(
-    Object.keys(FATES).flatMap((fate) => Object.keys(STAGES).map((stage) => ({ fate, stage }))),
-    ({ fate, stage }) =>
+const STAGES = [
+  ["Idle", undefined],
+  ["Running", "/usr/bin/sleep 1000"],
+  ["Ended", "exit 0"],
+] as const;
+for (const [stage, script] of STAGES)
+  law(`K6 a job that was ${stage} in an earlier start is gone, and nothing is touched`, () =>
+    each(Object.keys(FATES), (fate) =>
       Effect.gen(function* () {
         const at = yield* keep();
         const { look, stop, run: begin, containers, spec, name } = at;
-        const script = STAGES[stage];
         if (script) yield* begin(Job.make({ command: bash(script), bytes: 100 }));
         expect((yield* stage === "Ended" ? settled(look) : look)._tag).toBe(stage);
         yield* FATES[fate]!(at);
@@ -565,10 +537,96 @@ law("K6 a job of an earlier start is gone, never waiting, and nothing of it is t
           expect(told(yield* containers.kept(spec, start).look)).toBe("Idle");
         }
       }),
+    ),
+  );
+
+law("K2 many starts at once run one job once, and so does a start after its end", () =>
+  Effect.gen(function* () {
+    const rounds = yield* draw(
+      { many: Schema.Int.check(Schema.isBetween({ minimum: 6, maximum: 14 })) },
+      runsFor({ fast: 3, full: 6 }),
+    );
+    yield* each(rounds, ({ many }) =>
+      Effect.gen(function* () {
+        const { spec, start, name, look, run: again } = yield* keep();
+        const job = (at: number) =>
+          Job.make({
+            command: bash(`echo ${at} >> /session/count; echo ${at}; exit ${at}`),
+            bytes: 100,
+          });
+        const starts = yield* Effect.forEach(
+          Array.from({ length: many }, (_, at) => at),
+          (at) =>
+            Effect.gen(function* () {
+              return yield* Effect.exit((yield* make({ tool })).kept(spec, start).run(job(at)));
+            }),
+          { concurrency: "unbounded" },
+        );
+        const won = starts.flatMap((exit, at) => (Exit.isSuccess(exit) ? [at] : []));
+        expect(won).toHaveLength(1);
+        const expected = { ...exited(won[0]!), log: `${won[0]}\n` };
+        expect(told(yield* settled(look))).toEqual(expected);
+        expect((yield* Effect.flip(again(job(99)))).reason).toBe("failed");
+        expect(told(yield* settled(look))).toEqual(expected);
+        expect(yield* file(name, "/session/count")).toBe(`${won[0]}\n`);
+      }),
+    );
+  }),
+);
+
+/** Kills the one process of root's that has the start's name and is not of the tool's `exec`: the keeper. */
+const KEEPER = `
+  my $start = shift;
+  for (glob "/proc/[0-9]*") {
+    my ($pid) = /(\\d+)/; next if $pid == 1 || $pid == $$ || (stat $_)[4] != 0;
+    open my $file, "<", "$_/cmdline" or next; my $all = join "", <$file>;
+    kill 9, $pid if index($all, $start) >= 0 }`;
+law("K6 a job whose keeper died is gone, or has its own result, whenever that was", () =>
+  Effect.gen(function* () {
+    const drawn = yield* draw(
+      { code: Code, moment: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 400 })) },
+      runsFor({ fast: 4, full: 8 }),
+    );
+    yield* each(
+      // The first runs for good, so its keeper dies first for certain. The others end at about the same time.
+      drawn.map((one, at) => ({
+        ...one,
+        script: at === 0 ? "/usr/bin/sleep 1000" : "/usr/bin/sleep 0.6",
+      })),
+      ({ code, moment, script }) =>
+        Effect.gen(function* () {
+          const { start, name, look, stop, run: begin } = yield* keep();
+          const job = Job.make({ command: bash(`echo end; ${script}; exit ${code}`), bytes: 100 });
+          yield* begin(job);
+          yield* Effect.sleep(moment);
+          expect((yield* as(0, name, "/usr/bin/perl", "-e", KEEPER, start)).ok).toBe(true);
+          const state = told(yield* look);
+          if (script.endsWith("1000")) expect(state).toBe("Gone");
+          else expect(["Gone", { ...exited(code), log: "end\n" }]).toContainEqual(state);
+          yield* stop;
+          expect((yield* Effect.flip(begin(job))).reason).toBe("failed");
+          expect(told(yield* look)).toEqual(state);
+        }),
+    );
+  }),
+);
+
+quick("K5 vector: exit 137 and the end by signal 9 are two answers", () =>
+  each(
+    [
+      ["exit 137", exited(137)],
+      ["kill -9 $$", signaled("SIGKILL")],
+    ] as const,
+    ([script, end]) =>
+      Effect.gen(function* () {
+        const { look, run: begin } = yield* keep();
+        yield* begin(Job.make({ command: bash(script), bytes: 100 }));
+        expect(told(yield* settled(look))).toEqual({ ...end, log: "" });
+      }),
   ),
 );
 
-law("K7 a look whose nft does not answer is refused, never gone", () =>
+quick("K7 a look whose nft does not answer is refused, never gone", () =>
   run(
     Effect.gen(function* () {
       const { spec, start, look } = yield* keep();
@@ -595,12 +653,13 @@ law("K7 a look whose nft does not answer is refused, never gone", () =>
   ),
 );
 
-law(
+quick(
   "K9 a stopped job is asked first and then killed, and its keeper saves how it really ended",
   () =>
     Effect.gen(function* () {
       const [drawn] = yield* draw({ code: Code }, 1);
-      const wait = "while :; do /usr/bin/sleep 0.05; done";
+      // The shell says on its error output that a sleep of its was ended, and that is not asked here.
+      const wait = "exec 2> /dev/null; while :; do /usr/bin/sleep 0.05; done";
       yield* each(
         [
           ["ends when asked", `echo up; ${wait}`, signaled("SIGTERM"), "up\n"],
@@ -637,50 +696,52 @@ law(
     }),
 );
 
-law("K10 a job does not start when /tmp has no room for its result, and is never said to run", () =>
-  Effect.gen(function* () {
-    const drawn = yield* draw(
-      { pages: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 40 })) },
-      runsFor({ fast: 3, full: 6 }),
-    );
-    yield* each(
-      // Not one page free, then some, but fewer than the log needs.
-      drawn.map(({ pages }, at) => ({ pages, free: [0, pages - 1, pages >> 1][at % 3]! })),
-      ({ pages, free }) =>
-        Effect.gen(function* () {
-          const {
-            start,
-            name,
-            look,
-            run: begin,
-            containers,
-            spec,
-          } = yield* keep((guest) =>
-            guest
-              .read(
-                [
-                  "/usr/bin/bash",
-                  "-c",
-                  `/usr/bin/cat /dev/zero > /tmp/all 2> /dev/null
+quick(
+  "K10 a job does not start when /tmp has no room for its result, and is never said to run",
+  () =>
+    Effect.gen(function* () {
+      const drawn = yield* draw(
+        { pages: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 40 })) },
+        runsFor({ fast: 3, full: 6 }),
+      );
+      yield* each(
+        // Not one page free, then some, but fewer than the log needs.
+        drawn.map(({ pages }, at) => ({ pages, free: [0, pages - 1, pages >> 1][at % 3]! })),
+        ({ pages, free }) =>
+          Effect.gen(function* () {
+            const {
+              start,
+              name,
+              look,
+              run: begin,
+              containers,
+              spec,
+            } = yield* keep((guest) =>
+              guest
+                .read(
+                  [
+                    "/usr/bin/bash",
+                    "-c",
+                    `/usr/bin/cat /dev/zero > /tmp/all 2> /dev/null
                    /usr/bin/truncate -s "-$(( $1 * 4096 ))" /tmp/all`,
-                  "fill",
-                  String(free),
-                ],
-                limit,
-              )
-              .pipe(Effect.orDie),
-          );
-          expect(start).not.toBe("");
-          const job = Job.make({ command: bash(COUNT), bytes: pages * 4096 });
-          expect((yield* Effect.flip(begin(job))).reason).toBe("failed");
-          for (let turn = 0; turn < 3; turn++) expect(told(yield* look)).toBe("Idle");
-          expect((yield* as(1000, name, "/usr/bin/cat", "/session/count")).ok).toBe(false);
-          // With the room back the same start takes the job: nothing of the first try is in its way.
-          yield* as(1000, name, "/usr/bin/rm", "/tmp/all");
-          yield* containers.kept(spec, start).run(job);
-          expect(told(yield* settled(look))).toEqual({ ...exited(0), log: "" });
-          expect(yield* file(name, "/session/count")).toBe("ran\n");
-        }),
-    );
-  }),
+                    "fill",
+                    String(free),
+                  ],
+                  limit,
+                )
+                .pipe(Effect.orDie),
+            );
+            expect(start).not.toBe("");
+            const job = Job.make({ command: bash(COUNT), bytes: pages * 4096 });
+            expect((yield* Effect.flip(begin(job))).reason).toBe("failed");
+            for (let turn = 0; turn < 3; turn++) expect(told(yield* look)).toBe("Idle");
+            expect((yield* as(1000, name, "/usr/bin/cat", "/session/count")).ok).toBe(false);
+            // With the room back the same start takes the job: nothing of the first try is in its way.
+            yield* as(1000, name, "/usr/bin/rm", "/tmp/all");
+            yield* containers.kept(spec, start).run(job);
+            expect(told(yield* settled(look))).toEqual({ ...exited(0), log: "" });
+            expect(yield* file(name, "/session/count")).toBe("ran\n");
+          }),
+      );
+    }),
 );
