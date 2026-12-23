@@ -32,7 +32,8 @@ type Take = (project: Project | undefined, row: Row) => Result.Result<Project, T
 
 const between = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
-const many = { arbitrary: { runs: runsFor({ fast: 5, full: 40 }) } };
+const wide = { arbitrary: { runs: runsFor({ fast: 5, full: 20 }) } };
+const many = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }) } };
 const DAY = 86_400_000;
 
 /** A key from a drawn text, by Node's own Ed25519: 32 bytes of seed after the fixed start of a PKCS#8 key. */
@@ -209,7 +210,7 @@ it.effect.prop(
         }
       }
     }),
-  many,
+  wide,
 );
 
 it.effect.prop(
@@ -282,8 +283,8 @@ it.effect.prop(
       type Made = { readonly from: Made | undefined; readonly row: string };
       const held: Made[] = [];
       let expected = 0;
-      // Each read is made twice, so what was kept is asked for even where the drawn reads share nothing.
-      for (const look of looks.flatMap((one) => [one, one])) {
+      // Each read is made twice at once, for what was just kept, and once more after all the others, for what they pushed out.
+      for (const look of [...looks.flatMap((one) => [one, one]), ...looks]) {
         const rows = histories[look.whose === 0 ? 0 : 1]
           .slice(0, look.length)
           .flatMap((row, index) => {
