@@ -305,9 +305,9 @@ data = "/Volumes/One Disk/containers"
 - **It is about a computer and no project,** so the project's `kalfa.toml` may not hold it, and `serve builds` refuses one that does. The variable `KALFA_CONTAINERS_DATA` sets it too. The path starts at `/`.
 - **It is used only to start a service that is down.** One that runs stays over its folder. The build host reads the setting at its start, so start it again after a change.
 
-**`The image in ci.local.image is not on this computer`.** If you built it before, do not build it again yet: the service may run from another data folder. Look at `paths.appRoot` first, and go back to [the right folder](../container/README.md#the-container-service) if it is another one. Build the image only if the folder is right.
+**`The image in ci.local.image is not in the container service`.** If you built it before, do not build it again yet: the service may run from another data folder. Look at `paths.appRoot` first, and go back to [the right folder](../container/README.md#the-container-service) if it is another one. Build the image only if the folder is right.
 
-**`A start was asked for and has not answered yet`.** The build host looks again by itself, and jobs go on once the service is there. If it still is not after a few minutes, run `container system start` in a terminal, with `--app-root "<your data folder>"` after it if you set one. That shows what the tool says.
+**`A start was asked for and has not answered yet`.** The build host looks again by itself, and jobs go on once the service is there. If it still is not after a few minutes, run the command at the end of the line in a terminal. It names your data folder if you set one, and shows what the tool says.
 
 **`Do not build the image yet`.** The host started a job, and now finds neither its container nor its image. Most likely the container service runs from another data folder, and the job still goes on in the old one.
 
