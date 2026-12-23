@@ -298,6 +298,48 @@ it("the installed project starts its program once, and a second project runs fro
     reason: unreadable.room,
   });
   await fourth.stop();
+  // The same room, whose record reads now, has a message for a version that is not here, and one row of what was here does not read.
+  const message = {
+    to: {
+      name: "rooms/7075626c6963",
+      id: broken["rooms/7075626c6963"],
+      computer: "earlier",
+      room: "public",
+    },
+    send: { issuer: randomUUID(), local: "earlier" },
+    senders: [{}],
+    message: {
+      _tag: "start",
+      start: {
+        program: {
+          name: "earlier",
+          version: "0".repeat(64),
+          source: { room: "sample", registration: "/packs/sample/earlier" },
+        },
+        args: {},
+        bindings: [],
+      },
+      selections: [],
+    },
+  };
+  const later = new DatabaseSync(join(home, ".kalfa-mini", "history.db"));
+  later.exec(`UPDATE ledger_entries SET body = json_set(json_remove(body, '$.args', '$.waits'), '$.role', 'flow')
+    WHERE stream = 'processes/rooms/7075626c6963' AND type = 'starting'`);
+  later.exec("UPDATE ledger_entries SET body = 'null' WHERE stream = 'os/code' AND revision = 1");
+  later
+    .prepare(`INSERT INTO ledger_entries
+      SELECT position + 1, 'inbox/rooms/7075626c6963', 1, 'earlier', arrived_at, 'addressed', ?, metadata
+      FROM ledger_entries ORDER BY position DESC LIMIT 1`)
+    .run(JSON.stringify(message));
+  later.close();
+  const fifth = run(home, ...serve);
+  const told = await fifth.upTo("ready");
+  expect(told.slice(3)).toEqual([
+    expect.objectContaining({ name: "loose", reason: unreadable.job }),
+    { state: "room", path: "/public", status: "waiting", reason: unreadable.history },
+    { state: "ready", role: computer },
+  ]);
+  await fifth.stop();
 
   const other = await paired("two");
   await give(other, { "start.fab": start("own"), "kalfa.toml": settings("sample/two") });

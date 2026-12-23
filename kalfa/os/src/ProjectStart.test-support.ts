@@ -367,11 +367,11 @@ export const lab = Effect.fnUntraced(function* (
       );
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
-      const line = Effect.fnUntraced(function* (text: string, key: string) {
+      const line = Effect.fnUntraced(function* (text: string, key: string, path = "/public") {
         const packs = new Map([["sample", installed.packs[0]!]]);
         const script = ({ name }: { readonly name: string }) =>
           Effect.succeed(installed.entries.get(packed + name)!.declaration);
-        const prompt = yield* p.fabsh({ packs, script }).prompt("/public").pipe(allow);
+        const prompt = yield* p.fabsh({ packs, script }).prompt(path).pipe(allow);
         // Each import reads who may do what again, so only the programs this line names are imported.
         const names = [...options.names, ...(options.script ? [options.script] : [])];
         for (const name of names.filter((name) => text.split(" ").includes(name)))
@@ -453,8 +453,8 @@ export const lab = Effect.fnUntraced(function* (
         caller: { name: "root", pid: Process.Pid.make("caller") },
       });
     /** One started room job of the program, by the name the line gave it. */
-    const job = Effect.fnUntraced(function* (program: string, alias: string) {
-      const reply = yield* caller.line(program + " as " + alias, alias);
+    const job = Effect.fnUntraced(function* (program: string, alias: string, path?: string) {
+      const reply = yield* caller.line(program + " as " + alias, alias, path);
       if (reply._tag !== "accepted") return yield* Effect.die(reply);
       // Found on the Ledger: the caller's own look goes through every line of the project each time.
       const sent = (yield* read(source))

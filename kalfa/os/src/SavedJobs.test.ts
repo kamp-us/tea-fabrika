@@ -1,6 +1,6 @@
 // The laws of ticket 4298 for saved jobs: a record that only one job needs holds that job, and the project opens.
 import { expect, it } from "@effect/vitest";
-import { BadRow, type Entry, type Ledger } from "@kalfa/ledger";
+import { BadRow, EntryId, type Entry, type Ledger } from "@kalfa/ledger";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Record, Redacted, Schema, Stream } from "effect";
@@ -308,6 +308,11 @@ for (const was of ["once here", "never here"])
                 for (const name of ["good", "more"])
                   expect(["started", "running"], kind).toContain(reports.get(nameOf(name))?.status);
                 expect(p.rooms.installed.unreadable()).toEqual([]);
+                // Told unless a row that reads still says that the version was here.
+                const known = was === "once here" && id !== own.id && edit;
+                expect(p.rooms.installed.unproven(), kind).toMatchObject(
+                  known ? [] : [{ room: "public", what: "history" }],
+                );
                 yield* Effect.repeat(turn, { times: 5 });
               }),
             );
@@ -317,7 +322,8 @@ for (const was of ["once here", "never here"])
       const settled = was === "never here" ? ["refused"] : [];
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* f.open([f.guest], ledger, false, gone);
+          const p = yield* f.open([f.guest], ledger, false, gone);
+          expect(p.rooms.installed.unproven()).toEqual([]);
           yield* Effect.repeat(turn, { times: 5 });
           yield* until(ledger, settled.length);
         }),
@@ -337,7 +343,8 @@ for (const was of ["once here", "never here"])
       };
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* f.open([f.guest], back);
+          const p = yield* f.open([f.guest], back);
+          expect(p.rooms.installed.unproven()).toEqual([]);
           yield* until(last, 1);
         }),
       );
@@ -346,6 +353,122 @@ for (const was of ["once here", "never here"])
     }, Effect.scoped),
     each,
   );
+
+// What `serve` says of such a room, sentence by sentence. Plants: hold the room and not the jobs under it; hold every room; tell it for each message; tell it of a room with a message that does not read.
+it.effect.prop(
+  "SJ6 property: a room that waits so takes no new message and its jobs wait, a job in another room and the start file's work, and with the kalfa of that message all of it goes on, though the row still does not read",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    // The project's owner may use the room of the start file's job too.
+    const f = yield* lab(draw, { names: ["board", "ci"], limited: true });
+    yield* f.add("public", "other", "other");
+    const base = yield* f.cut(f.members);
+    const lines = ["summon board as good"];
+    const other = "/public/other";
+    const jobs = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const p = yield* f.open([f.host], base);
+        yield* p.deploy(f.file("one", lines));
+        const here = yield* p.job("board", "here");
+        const there = yield* p.job("board", "there", other);
+        yield* p.job("ci", "late");
+        return { here, there };
+      }),
+    );
+    const all = yield* f.history(base);
+    const mail = all.filter((row) => row.stream.startsWith("inbox/rooms/")).at(-1)!;
+    const accepted = all.find((row) => row.stream === "os/sends" && row.position > mail.position)!;
+    // The version was never here for a kalfa that reads these rows, so the room waits for this reason alone.
+    const cut = f.cut(base, accepted.position, undefined, (row: Entry) =>
+      row.stream === "os/code" && (row.body as Body)["registration"] === "/packs/sample/ci"
+        ? null
+        : row.body,
+    );
+    const [ledger, twice] = [yield* cut, yield* cut];
+    const answers = Effect.map(read(ledger, "os/steps"), (rows) => rows.length);
+    const turn = Effect.andThen(
+      TestClock.adjust(recheck),
+      Effect.repeat(Effect.yieldNow, { times: 100 }),
+    );
+    const works = (n: number, id: string) => () =>
+      f.seen.work.some((done) => done.n === n && done.process === id);
+    const until = Effect.fnUntraced(function* (done: () => boolean) {
+      for (let left = 50; left > 0 && !done(); left--) yield* turn;
+      expect(done()).toBe(true);
+    });
+    const count = yield* answers;
+    const kept = yield* read(ledger, mail.stream);
+    // Without the program, and with another version of it.
+    const builds = [
+      (yield* f.another(["board"], [])).installation,
+      (yield* f.another(["board", "ci"], ["ci"])).installation,
+    ];
+    // Two such messages are one reason. With a message that does not read, the old version would not free the room, so only that is told.
+    const { body, metadata, type } = mail;
+    const { send, ...rest } = body as { readonly send: Body };
+    const again = { ...rest, send: { ...send, local: "again" } };
+    yield* twice.append(mail.stream, EntryId.make("again"), { type, body: again, metadata });
+    const broken: Ledger["Service"] = {
+      ...twice,
+      read: (...args) =>
+        Stream.map(twice.read(...args), (row) => ({
+          ...row,
+          body: row.id === "again" ? { ...again, message: { _tag: "none" } } : row.body,
+        })),
+    };
+    for (const [log, what] of [
+      [twice, "history"],
+      [broken, "message"],
+    ] as const)
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { installed } = (yield* f.open([f.host], log, false, builds[0])).rooms;
+          expect([...installed.unreadable(), ...installed.unproven()]).toMatchObject([
+            { room: "public", what },
+          ]);
+        }),
+      );
+    for (const [n, build] of [...builds, undefined].entries())
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open([f.host], ledger, false, build);
+          const good = statuses(yield* p.deploy(f.file("open" + n, lines))).get(nameOf("good"));
+          expect(good).toMatchObject({ status: "running" });
+          expect(p.rooms.installed.unproven()).toMatchObject(
+            build ? [{ room: "public", what: "history" }] : [],
+          );
+          expect((yield* p.work(good!.actual!, 10 + n))._tag).toBe("accepted");
+          expect((yield* p.work(jobs.there, 20 + n))._tag).toBe("accepted");
+          yield* until(works(10 + n, good!.actual!.id));
+          yield* until(works(20 + n, jobs.there.id));
+          yield* p.job("board", "there" + n, other);
+          const [message, line] = [
+            yield* p.work(jobs.here, 30 + n),
+            yield* p.line("board as new" + n, "new" + n),
+          ];
+          expect([message._tag, line._tag]).toEqual(
+            build ? ["pending", "pending"] : ["accepted", "accepted"],
+          );
+          if (build) {
+            yield* Effect.repeat(turn, { times: 5 });
+            expect(works(30 + n, jobs.here.id)()).toBe(false);
+            expect(yield* read(ledger, mail.stream)).toEqual(kept);
+            expect(yield* answers).toBe(count + n + 1);
+            return;
+          }
+          yield* until(works(30 + n, jobs.here.id));
+          // The message that waited, the new one, and one in the other room at each open.
+          for (let left = 50; left > 0 && (yield* answers) < count + n + 3; left--) yield* turn;
+          const results = (yield* read(ledger, "os/steps")).map(
+            (row) => (row.body as Body)["result"],
+          );
+          expect(results).toHaveLength(count + n + 3);
+          for (const result of results) expect(result).toMatchObject({ _tag: "started" });
+        }),
+      );
+  }, Effect.scoped),
+  each,
+);
 
 // Plant: answer a line as soon as one version it names is here.
 it.effect.prop(
