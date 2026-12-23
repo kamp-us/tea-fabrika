@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { installed, mount, type PackRefused } from "./Pack.ts";
+import { type Inspection, installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -176,6 +176,14 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
+/** The declaration of the very script that the project's start file runs, by its room, name and version. */
+export const scriptOf = ({ entries }: Installation, { room, name, version }: Inspection) =>
+  Array.from(entries.values()).find(
+    (entry) =>
+      entry.plan?.declaration.name === name &&
+      entry.source.room === room &&
+      entry.version === version,
+  )?.declaration;
 export const File = Schema.Struct({
   request: EntryId,
   deploy: Schema.NonEmptyString,
