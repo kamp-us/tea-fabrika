@@ -6,11 +6,13 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
+import { lend } from "./Bindings.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
+import { type Checked, namedBy } from "./Given.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
+import { runsWith } from "./RunsWith.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
@@ -22,7 +24,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { File, type Installation, isNative, review } from "./StartFile.ts";
+import { File, isNative, review } from "./StartFile.ts";
 import {
   book,
   endedByPerson,
@@ -105,7 +107,6 @@ function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room"
   return entry && entry.source.room === c.room && entry;
 }
 type Members = Readonly<Record<string, Program.Operation>>;
-type Needs = ReadonlyArray<{ readonly need: Need; readonly installed: boolean }>;
 /** Everything a program could find on a provider beside its contract and its call, on its class too. */
 function membersOf(value: object) {
   const found = new Set<PropertyKey>();
@@ -315,21 +316,19 @@ function recover(tx: Transaction, host: Host) {
 }
 
 // A service key used by two invocations must not confer the other invocation's grants.
-function capabilities(host: Host) {
+function capabilities(host: Host): Checked {
   let context = Context.empty();
   // Programs may share a key and still differ in the contract or the members they list. No one of them speaks for the others.
-  const shared = new Map<string, Array<{ readonly need: Need; readonly installed: boolean }>>();
+  const shared = new Map<string, Array<Need>>();
   for (const entry of entriesOf(host))
     for (const need of entry.declaration.needs)
-      shared.set(need.service.key, [
-        ...(shared.get(need.service.key) ?? []),
-        { need, installed: isInstalled(host, entry) },
-      ]);
-  const checked = (contract: Program.Operation, members: Members, needs: Needs) => {
+      shared.set(need.service.key, [...(shared.get(need.service.key) ?? []), need]);
+  const checked = (service: string, contract: Program.Operation, members: Members) => {
     // The operation and each optional member go through this one look, at every use.
     const through = (key?: string) =>
       Effect.fnUntraced(function* (input: unknown) {
         const id = yield* ProcessLedger.Recipient;
+        const build = yield* ProcessLedger.writerBuild;
         const provider = yield* transaction(host.ledger, (tx) => {
           const saved = book(tx, host);
           const choices = [
@@ -350,23 +349,32 @@ function capabilities(host: Host) {
             return member;
           };
           if (!current) {
-            // Another process of this project, such as a room's copy, uses the project's service. A process the
-            // start file ever started never does, also when its line is stopped or replaced.
+            // Another process of this project, such as a room's copy, uses the project's service as its own program declares it. A
+            // process the start file ever started never does, also when its line is stopped or replaced.
             const started = Array.from(saved.starts.values()).some((start) => start.id === id);
-            const found = needs.find(({ need, installed }) => {
-              const own = supplied(host, need);
-              return (
-                own &&
-                !misfit(host, need, own, installed) &&
-                (key === undefined || need.optional?.[key])
-              );
-            });
-            if (id === undefined || started || !found) throw fail("invalid")();
-            return partOf(supplied(host, found.need)!, found.need);
+            const entry = entriesOf(host).find(
+              (e) =>
+                Predicate.hasProperty(build, "registration") &&
+                Predicate.hasProperty(build, "version") &&
+                e.source.registration === build.registration &&
+                e.version === build.version,
+            );
+            const need = entry?.declaration.needs.find((n) => n.service.key === service);
+            const own = need && supplied(host, need);
+            if (
+              id === undefined ||
+              started ||
+              !entry ||
+              !own ||
+              misfit(host, need, own, isInstalled(host, entry)) ||
+              (key !== undefined && !need.optional?.[key])
+            )
+              throw fail("invalid")();
+            return partOf(own, need);
           }
           if (!allowed(tx, host, current)) throw fail("invalid")();
           const need = entryOf(host, current)?.declaration.needs.find(
-            (n) => n.service.key === needs[0]!.need.service.key,
+            (n) => n.service.key === service,
           );
           if (!need) throw fail("invalid")();
           const provider = providerOf(host, current, need);
@@ -384,45 +392,35 @@ function capabilities(host: Host) {
     };
   };
   for (const needs of shared.values()) {
-    const { service } = needs[0]!.need;
-    const own = needs.flatMap(({ need }) => supplied(host, need) ?? [])[0];
+    const { service } = needs[0]!;
+    const own = needs.flatMap((need) => supplied(host, need) ?? [])[0];
     const contract = host.contracts.get(service.key) ?? own?.contract;
     if (!contract) continue;
-    const members = Object.assign({}, ...needs.map(({ need }) => optionalOf(host, need)));
-    context = Context.add(context, service, checked(contract, members, needs));
+    const members = Object.assign({}, ...needs.map((need) => optionalOf(host, need)));
+    context = Context.add(context, service, checked(service.key, contract, members));
   }
   const providers = new Map<object, Context.Context<never>>();
   for (const entry of entriesOf(host)) {
     // Every build owns its declaration objects. Supply that build's exact
     // contracts, with the same checked dispatch through its saved binding.
     // A script hands its needs to its steps, so it keeps the host's contracts: they check those.
-    let local = Context.empty();
+    let local = entry.plan ? namedBy(entry.program, context) : Context.empty();
     if (!entry.plan)
       for (const need of entry.declaration.needs) {
         const { service, contract, optional = {} } = need;
         if (!Context.getOrUndefined(context, service)) continue;
         const offered = optionalOf(host, need);
         const listed = Object.entries(optional).filter(([key]) => Object.hasOwn(offered, key));
-        const own = [{ need, installed: isInstalled(host, entry) }];
-        local = Context.add(local, service, checked(contract, Object.fromEntries(listed), own));
+        local = Context.add(
+          local,
+          service,
+          checked(service.key, contract, Object.fromEntries(listed)),
+        );
       }
     providers.set(entry.program, local);
   }
-  return { services: context, providers };
+  return providers;
 }
-/** Every installed program's declaration by its exact version, so a script can check what a process it uses serves. */
-const declarationsOf = ({
-  programs,
-  versions,
-}: Pick<Installation, "programs" | "versions">): Declarations => {
-  const known = new Map(
-    programs.map((program) => {
-      const { name, declaration } = Program.binding(program);
-      return [JSON.stringify([name, versions.get(program)]), declaration];
-    }),
-  );
-  return (program, version) => known.get(JSON.stringify([program, version]));
-};
 type Missing = Extract<Decision, { _tag: "refused" | "pending" }>;
 type Outcome = Start | Missing | { readonly dispatch: Choice };
 function choose(
@@ -683,15 +681,13 @@ export const openStartup = Effect.fnUntraced(function* (build: {
   // startup stream must not let recovery accept an otherwise orphaned selection.
   const changed = yield* catalog.load(ledger, confirmed.held).pipe(Effect.mapError(history));
   for (const name of changed) if (!confirmed.names.has(name)) return yield* history();
-  const { services, providers } = capabilities(host);
-  const configured = { ...catalog, providers };
   const registry = yield* host
     .registry({
       runner: ledger,
       programs,
       versions,
-      installation: configured,
-      services: Context.add(services, KnownPrograms, declarationsOf({ programs, versions })),
+      installation: catalog,
+      checked: capabilities(host),
       // Run only by a host that uses it: a host with a guard of its own indexes the saved steps under its own stamp.
       guard: reopened(ledger).pipe(
         Effect.map((saved) =>
@@ -722,7 +718,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
             args: yield* Schema.decodeUnknownEffect(
               Schema.toCodecJson(Schema.Struct(entry.declaration.args)),
               strict,
-            )(choice.args).pipe(Effect.mapError(history)),
+            )(choice.args).pipe(
+              Effect.mapError(history),
+              runsWith(catalog.executable.given(entry.program)),
+            ),
           };
     const child: ProcessLedger.ChildSpec<Program.Any> = {
       name,

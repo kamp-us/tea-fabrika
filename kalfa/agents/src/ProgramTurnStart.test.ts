@@ -253,6 +253,16 @@ for (const kind of ["a crash before the claim", "no session", "a no"] as const) 
         expect(new Set(w.paid.asks.map((a) => a.attempt)).size).toBe(started ? 2 : 1);
         yield* w.shows(reference);
         expect(w.paid.shown(reference).ends).toEqual([started ? "end_turn" : "refused"]);
+        if (kind === "no session") {
+          // It had its session, so the next prompt cannot start on it after a restart.
+          yield* first.crash;
+          const second = yield* w.life();
+          yield* second.again;
+          const next = yield* w.send({ ...w.prompt, text: "again" });
+          yield* idle;
+          expect(w.told(next)).toEqual(["refused"]);
+          expect(w.prompts()).toEqual([]);
+        }
       }).pipe(Effect.provide(services)),
     runs,
   );

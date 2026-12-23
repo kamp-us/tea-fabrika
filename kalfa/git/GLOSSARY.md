@@ -216,7 +216,7 @@ access grant. The program picks it by name.
 _Avoid_: provider, backend, plugin
 
 **Leftover fetch folder**:
-A `kalfa-fetch-*` folder that a fetch made in the git directory and never removed, because its process was killed hard. A layer that opens removes one older than `limits.stale`.
+A `kalfa-fetch-*` folder that a fetch, or a merge on Git before 2.40, made in the git directory and never removed, because its process was killed hard. A layer that opens removes one older than `limits.stale`.
 _Avoid_: orphan, garbage, temp dir, stale folder
 
 **Stow**:
