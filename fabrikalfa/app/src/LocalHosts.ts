@@ -148,6 +148,9 @@ export const hasBuildHost = (place: Pick<Place, "builds">) =>
       return isBusy(error);
     }
   });
+/** Makes this process the one agents process of the project, until its scope closes: two would stop each other's containers. */
+export const holdAgents = ({ settings }: Pick<Place, "settings">) =>
+  onlyOne(join(settings, "agents.db.host"), "agents process", "agents process");
 /** What the project's file says of its build host, without where a job runs. */
 export const buildOptions = Effect.fnUntraced(function* (place: Pick<Place, "settings">) {
   const { commands } = yield* readRows(place.settings);

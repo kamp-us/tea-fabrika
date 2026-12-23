@@ -44,7 +44,7 @@ import { SocketServer } from "effect/socket";
 
 import { sockets } from "./AgentsCalls.ts";
 import { agentsHost } from "./AgentsHost.ts";
-import { agentsProcess } from "./AgentsProcess.ts";
+import { type AgentsLocal, agentsProcess } from "./AgentsProcess.ts";
 import { serveAgents } from "./AgentsSocket.ts";
 import { computer, database, key, mounted, place, project, put, read } from "./CI.test-support.ts";
 import { handsOn } from "./Runner.test-support.ts";
@@ -205,10 +205,10 @@ const agentsSide = Effect.fnUntraced(function* (
       failure,
     ).pipe(Effect.provideServiceEffect(SocketServer.SocketServer, listen(folder, sockets.agents)));
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const local: Mac.Local = {
+  const local: AgentsLocal = {
     containers: containers(folder, spawner),
     spec: { image },
-    fill: () => Effect.void,
+    fill: () => () => Effect.void,
     unpublished: () => Effect.succeed("unread"),
     harnesses: {
       first: {

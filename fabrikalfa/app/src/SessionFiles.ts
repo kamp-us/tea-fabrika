@@ -43,6 +43,7 @@ export const Session = Schema.TaggedStruct("session", {
   work: Agent.Work,
   ...Files,
 });
+export type Session = typeof Session.Type;
 /** Which session a prompt is for, by the prompt's reference. */
 const Prompted = Schema.TaggedStruct("prompt", {
   reference: Agent.Reply.fields.reference,

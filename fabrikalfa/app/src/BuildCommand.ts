@@ -37,7 +37,7 @@ const containers = SettingGroup.make(
   Builds.stopWait,
 );
 /** What a part of the host logs is a line like the others. An error in a log is for no person. */
-const sayingLogs = (line: Line) =>
+export const sayingLogs = (line: Line) =>
   Logger.layer([
     Logger.make(({ message }) => {
       const [say, ...more] = Array.isArray(message) ? message : [message];

@@ -93,19 +93,33 @@ const serve = <R extends Rpc.AnyWithProps>(
   return served as Effect.Effect<void, never, Scope.Scope | SocketServer.SocketServer>;
 };
 
-/** `other` runs once when the other end turns out to be another build, and again only after it was this one in between. */
+/**
+ * `other` runs once when the other end turns out to be another build, and again only after it was this one in between. `away` runs once
+ * when nobody is at the other end, and then `other` is news again too.
+ */
 const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
   group: RpcGroup.RpcGroup<R>,
   other: Effect.Effect<void>,
+  away: Effect.Effect<void> = Effect.void,
 ) {
   const opened = yield* Queue.sliding<void>(1);
+  let told = false;
+  let missed = 0;
   // It is the same computer, so trying often costs little.
   const protocol = yield* RpcClient.makeProtocolSocket({
     retryPolicy: Schedule.spaced("250 millis"),
   }).pipe(
     Effect.provideService(RpcClient.ConnectionHooks, {
-      onConnect: Effect.asVoid(Queue.offer(opened, undefined)),
-      onDisconnect: Effect.void,
+      onConnect: Effect.suspend(() => {
+        missed = 0;
+        return Effect.asVoid(Queue.offer(opened, undefined));
+      }),
+      // It runs after each try too. A first one can be a cut connection that is back at once.
+      onDisconnect: Effect.suspend(() => {
+        if (++missed !== 2) return Effect.void;
+        told = false;
+        return away;
+      }),
     }),
     Effect.provide(lines),
   );
@@ -113,7 +127,6 @@ const connect = Effect.fnUntraced(function* <R extends Rpc.Any>(
     Effect.provideService(RpcClient.Protocol, protocol),
   );
   const send: (name: string, input?: unknown) => Effect.Effect<unknown, unknown> = client as any;
-  let told = false;
   yield* Queue.take(opened).pipe(
     Effect.andThen(send("build")),
     Effect.flatMap((build) => {
@@ -156,8 +169,8 @@ export const serveAgents = (
 
 export const askAgents = (other: Effect.Effect<void>) => connect(AgentsCalls, other);
 /** `changed` answers once something changed, however long the project is away. */
-export const askProject = (other: Effect.Effect<void>) =>
-  Effect.map(connect(ProjectCalls, other), ({ changed, ...asks }) => ({
+export const askProject = (other: Effect.Effect<void>, away?: Effect.Effect<void>) =>
+  Effect.map(connect(ProjectCalls, other, away), ({ changed, ...asks }) => ({
     ...asks,
     changed: (after: Parameters<typeof changed>[0]) =>
       changed(after).pipe(Effect.retry(Schedule.spaced("1 second")), Effect.orDie),
