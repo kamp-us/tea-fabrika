@@ -27,6 +27,7 @@ import { approve } from "./AccessFile.test-support.ts";
 import { saver } from "./AccessSetup.ts";
 import { signedPair, standIn } from "./AgentDesk.test-support.ts";
 import { settings } from "./HostSettings.ts";
+import { implementation as interpreter } from "./InterpreterBuild.ts";
 import { membership } from "./MiniMember.ts";
 import { host } from "./MiniReceiver.ts";
 import { loopback, scratch, seed } from "./node.test-support.ts";
@@ -130,6 +131,12 @@ it.live.prop(
       };
       const prepared = yield* prepare<ProjectPlace>(programs, {
         restart: ProcessLedger.restartAfter([10]),
+        // This pack has no script, so nothing runs with it.
+        scripts: {
+          interpreter: { version: version(8), implementation: interpreter },
+          project: f.project,
+          computer: f.computer,
+        },
       });
       const access = yield* setUp({
         file,
