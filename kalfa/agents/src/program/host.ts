@@ -1,6 +1,6 @@
 import { type AgentId, Sender } from "@kalfa/identity";
 import { Ledger, Revision } from "@kalfa/ledger";
-import { Program, Tool } from "@kalfa/program";
+import { type Process, Program, Tool } from "@kalfa/program";
 import * as ProgramMcp from "@kalfa/program/mcp";
 import {
   Cause,
@@ -42,12 +42,20 @@ import {
   TurnId,
 } from "../values.ts";
 import { account, type Spent } from "./account.ts";
-import { checkWork, seat, whereis, Work } from "./agent.ts";
+import {
+  type Args,
+  checkWork,
+  type Receipt,
+  seat,
+  type SummonRefused,
+  whereis,
+  Work,
+} from "./agent.ts";
 import * as Attempts from "./attempts.ts";
 import { original } from "./receipts.ts";
 import * as Reports from "./reports.ts";
 import { operation, Prompt, Turns, type TurnOperation } from "./turn.ts";
-import { type Binding, key, type Origin, Reply, store } from "./work.ts";
+import { type Binding, key, type Origin, Reply, type Requested, store } from "./work.ts";
 
 type Action = Parameters<Check>[0]["operation"] | "state" | "accept" | "deliver";
 type Delivery = {
@@ -73,7 +81,7 @@ export type Decision = typeof Decision.Type;
  * the full check, and can be asked for again. */
 export type Unstarted = "queued" | "starting";
 interface Host<D extends Program.Declaration, S> {
-  readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
+  readonly contributors?: (origin: Requested) => Required<readonly Sender[]>;
   /** Authenticate the original delivery, including on an empty wake. A prompt it does not know is
    * not refused, since anybody could have handed it over. Lost access is for authorize to say. */
   readonly lookup: (input: Delivery) => Required<Delivery & Origin>;
@@ -99,14 +107,14 @@ interface Host<D extends Program.Declaration, S> {
    * refuses an unstarted prompt for good, so say it only when it may not run. Die for a check that
    * can pass later: the prompt waits, and nothing starts. */
   readonly authorize: (
-    origin: Origin,
+    origin: Requested,
     action: Action,
     prompt?: Unstarted,
   ) => Effect.Effect<typeof Work.Type, NoSession>;
   /** Who may read an answer, asked by somebody who only looks, as often as once a second. So it
    * tells nobody anything. NoSession is final. AgentsUnavailable is trouble that can pass. */
-  readonly look: (origin: Origin) => Required<typeof Work.Type>;
-  readonly open: (origin: Origin) => Pick<Open, "folder" | "permissions"> & {
+  readonly look: (origin: Requested) => Required<typeof Work.Type>;
+  readonly open: (origin: Requested) => Pick<Open, "folder" | "permissions"> & {
     readonly declaration: D;
     readonly caller: Parameters<typeof ProgramMcp.server<D, S>>[1];
   };
@@ -117,6 +125,21 @@ interface Host<D extends Program.Declaration, S> {
   readonly send: (receipt: Reply, message: Message) => Required<boolean>;
   /** Receives failures privately, including defects in a detached worker. */
   readonly failure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
+}
+/** What the turns ask about a summoned agent. `R` is what the second question needs of whoever reopens a session. */
+export interface Summons<R> {
+  /** The start that was saved for it, if it still answers. */
+  readonly original: (
+    agent: AgentId,
+  ) => Effect.Effect<
+    { readonly request: typeof Args.Type; readonly started: typeof Receipt.Type },
+    SummonRefused | AgentsUnavailable | AgentsRefused
+  >;
+  /** Whether that start of it runs now. */
+  readonly runs: (
+    request: typeof Args.Type,
+    start: Origin["start"],
+  ) => Effect.Effect<boolean, AgentsUnavailable, R>;
 }
 interface Live {
   readonly scope: Scope.Closeable;
@@ -181,6 +204,20 @@ const persist = <A>(save: Effect.Effect<A, AgentsUnavailable | AgentsRefused>) =
     }),
   );
 
+/** The project's own rows, read where the project is. A session is reopened by the live registry of whoever asks. */
+export const summonsHere = Effect.fnUntraced(function* (book: Ledger["Service"]) {
+  const shared = yield* Ledger;
+  if (shared === book) return yield* new NoSession();
+  return {
+    original: (agent) => original(agent).pipe(Effect.provideService(Ledger, shared)),
+    runs: ({ human, name }, start) =>
+      Effect.map(
+        whereis(human, "@" + name),
+        Option.exists(({ id }) => id === start),
+      ),
+  } satisfies Summons<Process>;
+});
+
 /** Install one provider per owning host. Its scope outlives a Program step or
  * restart. Only the host can issue a private request or deliver its receipt.
  * Supply a dedicated Agents service and a different book from the shared Ledger. */
@@ -188,9 +225,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   book: Ledger["Service"],
   host: Host<D, S>,
 ) {
+  return yield* turnsOver(book, host, yield* summonsHere(book));
+});
+
+/** The same, with nothing read from the project but through `summons`, so it can run in a process of its own. */
+export const turnsOver = Effect.fnUntraced(function* <D extends Program.Declaration, S, R>(
+  book: Ledger["Service"],
+  host: Host<D, S>,
+  summons: Summons<R>,
+) {
   const owner = yield* Scope.Scope;
-  const shared = yield* Ledger;
-  if (shared === book) return yield* new NoSession();
   const agents = yield* Agents;
   const log = store(book);
   const own = Attempts.store(book, yield* Clock.currentTimeMillis);
@@ -267,7 +311,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     hidden,
   );
   const guarded = Effect.fnUntraced(function* <E>(
-    origin: Origin,
+    origin: Requested,
     ask: Effect.Effect<typeof Work.Type, E>,
   ) {
     if (retired.has(origin.start)) return yield* new NoSession();
@@ -275,8 +319,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!Schema.is(Work)(work) || !same(work, origin.work)) return yield* new NoSession();
     return work;
   });
-  type May = (origin: Origin, action: Action, as?: Unstarted) => Required<typeof Work.Type>;
-  const verify = (origin: Origin, action: Action, as?: Unstarted) =>
+  type May = (origin: Requested, action: Action, as?: Unstarted) => Required<typeof Work.Type>;
+  const verify = (origin: Requested, action: Action, as?: Unstarted) =>
     guarded(origin, host.authorize(origin, action, as));
   const look: May = (origin) => guarded(origin, host.look(origin));
   /** The request this delivery was issued for. It does not say who may run it now. */
@@ -297,7 +341,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       saved.request._tag !== _tag
     )
       return yield* new NoSession();
-    const { started, request } = yield* original(agent).pipe(Effect.provideService(Ledger, shared));
+    const { started, request } = yield* summons.original(agent);
     if (started.id !== saved.start) return yield* new NoSession();
     return { saved, request };
   });
@@ -313,7 +357,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     return request;
   });
-  const history = (origin: Origin, scope: Scope.Closeable, as?: Unstarted) =>
+  const history = (origin: Requested, scope: Scope.Closeable, as?: Unstarted) =>
     makeHistory(
       book,
       checkWork((r) => verify(origin, r.operation, as)),
@@ -711,8 +755,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     yield* verify(b, "reopen");
     const saved = yield* read(book, id);
     yield* outstanding(b, id);
-    const current = yield* whereis(args.human, "@" + args.name);
-    if (!Option.exists(current, (entry) => entry.id === b.start)) return yield* new NoSession();
+    if (!(yield* summons.runs(args, b.start))) return yield* new NoSession();
     const options = host.open(b);
     if (
       retired.has(b.start) ||

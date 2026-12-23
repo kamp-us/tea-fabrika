@@ -1,46 +1,40 @@
 import { Refused } from "@kalfa/container";
-import { type HumanId, Membership, Sender } from "@kalfa/identity";
-import { Ledger, Unreachable } from "@kalfa/ledger";
-import { Process, type Program } from "@kalfa/program";
-import { Cause, Effect, Equal, Option, Redacted, Schema } from "effect";
+import type { HumanId } from "@kalfa/identity";
+import { type Ledger, Unreachable } from "@kalfa/ledger";
+import type { Program } from "@kalfa/program";
+import { Cause, Effect, Equal, Redacted, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { Agents } from "../Agents.ts";
 import { type AgentsUnavailable, unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
-import { original } from "../program/receipts.ts";
-import { key, type Origin, type PreparedIssue } from "../program/work.ts";
+import { key, type Origin, type PreparedIssue, type Requested } from "../program/work.ts";
 import { type Harness, HarnessFailed, NoSession } from "../values.ts";
 import { bind, digestOf } from "./binding.ts";
 import { folderOf, type Homes, makeHomes, type SessionHome } from "./homes.ts";
-import { words } from "./words.ts";
+import {
+  access,
+  type Allowed,
+  type Ask,
+  type Asked,
+  type MayUse,
+  type People,
+  type ProjectSide,
+} from "./project.ts";
+import { type Sentence, words } from "./words.ts";
 
 type Turns<D extends Program.Declaration, S> = Parameters<typeof makeTurns<D, S>>[1];
 /** What `makeTurns` needs, without the two answers a session home gives: its folder, and whether a session's work ended. */
 export type Host<D extends Program.Declaration, S> = Omit<Turns<D, S>, "exited" | "open"> & {
-  readonly open: (origin: Origin) => Omit<ReturnType<Turns<D, S>["open"]>, "folder">;
+  readonly open: (origin: Requested) => Omit<ReturnType<Turns<D, S>["open"]>, "folder">;
 };
 type Action = Parameters<Turns<Program.Declaration, unknown>["authorize"]>[1];
 type Unstarted = Parameters<Turns<Program.Declaration, unknown>["authorize"]>[2];
-/** NoSession is a no for good. Trouble that can pass has a type of its own. */
-type Asked<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
-type Why = { readonly _tag: "access" } | { readonly _tag: "separation"; readonly why: string };
-type Refuse = (reason: Why) => Effect.Effect<void>;
-export interface Sessions extends Homes {
-  /** Read the signed receiver's request and contributors independently of the proposal. */
-  readonly current: (
-    origin: Origin,
-    action: Action,
-  ) => Asked<{
-    /** Bound by the receiver to this authenticated asker's private channel. `why` is a whole sentence for that person. */
-    refuse: Refuse;
-    origin: Origin;
-    senders: readonly Sender[];
-    owner: HumanId;
-    payer: HumanId;
-  }>;
-  readonly mayUse: (sender: Sender, origin: Origin) => Effect.Effect<boolean, AgentsUnavailable>;
+type Why = { readonly _tag: "access" } | { readonly _tag: "separation"; readonly why: Sentence };
+type Refuse<E = never> = (reason: Why) => Effect.Effect<void, E>;
+/** What this computer gives a session: its container, its files and its harness. */
+export interface Local extends Homes {
   /** By the name a summon gives. A harness runs in the home, so it can set no environment variable for its program. */
   readonly harnesses: Readonly<
     Record<
@@ -60,8 +54,27 @@ export interface Sessions extends Homes {
     >
   >;
 }
-type Authority = Effect.Success<ReturnType<Sessions["current"]>>;
+export interface Sessions extends Local {
+  /** Read the signed receiver's request and contributors independently of the proposal. */
+  readonly current: (
+    origin: Origin,
+    action: Action,
+  ) => Asked<
+    People & {
+      /** Bound by the receiver to this authenticated asker's private channel. `why` is a whole sentence for that person. */
+      readonly refuse: Refuse;
+    }
+  >;
+  readonly mayUse: MayUse;
+}
+/** Asks the project about one request. A failure of the outer answer has nobody to tell. The inner one is told through `refuse`. */
+type Authority<E> = (ask: Ask) => Asked<{
+  readonly refuse: Refuse<E>;
+  readonly allowed: Asked<Allowed>;
+}>;
 const same = Schema.toEquivalence(Work);
+/** The request without what it was issued under. */
+const plain = ({ start, work, caller }: Origin): Origin => ({ start, work, caller });
 const deny = () => new NoSession();
 /** It may be there at the next look. */
 const away = (what: string) => unavailable(new Unreachable({ cause: Redacted.make(what) }));
@@ -75,126 +88,111 @@ const later =
       ),
     );
 const hidden = Effect.withTracerEnabled(false);
+/** The check, with the project in this process. */
 export const guard = Effect.fnUntraced(function* <D extends Program.Declaration, S>(
   book: Ledger["Service"],
   host: Host<D, S>,
   sessions: Sessions,
 ) {
-  const members = yield* Membership;
-  const registry = yield* Process;
-  const shared = yield* Ledger;
-  const harnesses = new Map(Object.entries(sessions.harnesses));
-  const homes = makeHomes(book, sessions);
+  const may = yield* access((...asked) => sessions.mayUse(...asked));
+  return guardOver(book, host, sessions, ({ origin, action }) =>
+    Effect.map(sessions.current(origin, action), ({ refuse, ...people }) => ({
+      refuse,
+      allowed: may(origin, people),
+    })),
+  );
+});
+/** The check, with the project in another process. That one knows by itself whom it refused, so it is told only what it cannot
+ * know: why this computer started no container. */
+export const guardApart = <D extends Program.Declaration, S>(
+  book: Ledger["Service"],
+  host: Host<D, S>,
+  local: Local,
+  project: Pick<ProjectSide, "allowed" | "refuse">,
+) =>
+  guardOver(book, host, local, (ask) =>
+    Effect.succeed({
+      refuse: (reason: Why) =>
+        reason._tag === "separation" && ask.reference !== null
+          ? project.refuse({ reference: ask.reference, why: reason.why })
+          : Effect.void,
+      allowed: project.allowed(ask),
+    }),
+  );
+const guardOver = <D extends Program.Declaration, S, E>(
+  book: Ledger["Service"],
+  host: Host<D, S>,
+  local: Local,
+  ask: Authority<E>,
+) => {
+  const harnesses = new Map(Object.entries(local.harnesses));
+  const homes = makeHomes(book, local);
   const ready = new Map<string, ReturnType<Turns<D, S>["open"]>>();
   const launches = new Map<
     string,
-    { origin: Origin; action: "open" | "reopen"; prompt: Unstarted; refuse: Refuse }
+    { origin: Requested; action: "open" | "reopen"; prompt: Unstarted; refuse: Refuse<E> }
   >();
   /** What each job's person has heard. A prompt that waits is asked for every few seconds, and does not say the same again
    * until the check has passed. */
   const heard = new Map<string, Set<string>>();
-  const tell = (origin: Origin, refuse: Refuse, reason: Why, prompt: Unstarted) =>
+  const tell = (origin: Origin, refuse: Refuse<E>, reason: Why, prompt: Unstarted) =>
     Effect.suspend(() => {
       const name = key(origin);
       const said = heard.get(name) ?? new Set();
       const words = reason._tag === "access" ? "access" : reason.why;
       if (prompt && said.has(words)) return Effect.void;
       heard.set(name, said.add(words));
-      return refuse(reason);
+      // One that did not arrive was not heard, so the next look says it again.
+      return refuse(reason).pipe(
+        Effect.catch((error) => {
+          said.delete(words);
+          return host.failure(Cause.fail(error));
+        }),
+      );
     });
-  /** Who may, by the rows of everybody who has a say. It tells nobody. */
-  const access = Effect.fnUntraced(function* (
-    origin: Origin,
-    auth: Authority,
+  /** Who may, and that this computer still has the harness and the work. It tells nobody. */
+  const may = Effect.fnUntraced(function* (
+    { work }: Origin,
+    people: Asked<Allowed>,
     /** What to say while the agent's process is not up, if that matters. */
     down: NoSession | AgentsUnavailable | undefined,
-    ask: Asked<typeof Work.Type>,
+    here: Asked<typeof Work.Type>,
   ) {
-    const { work, start, caller } = origin;
-    const { senders } = auth;
-    if (
-      !Schema.is(Work)(work) ||
-      !Schema.is(Work)(auth.origin.work) ||
-      !same(work, auth.origin.work) ||
-      start !== auth.origin.start ||
-      caller !== auth.origin.caller ||
-      senders.at(-1)?.actsFor !== work.starter
-    )
-      return yield* deny();
-    const { request, started } = yield* original(work.agent).pipe(
-      Effect.provideService(Ledger, shared),
-    );
-    const live = yield* registry.whereis(started.name);
-    const view = yield* members.view;
-    if (
-      Option.isNone(view) ||
-      (Option.isSome(live) && (live.value.program !== "agent" || live.value.id !== start)) ||
-      started.id !== start ||
-      view.value.id !== request.project ||
-      request.human !== auth.owner ||
-      auth.owner !== auth.payer ||
-      !harnesses.has(request.harness)
-    )
-      return yield* deny();
-    const project = view.value;
-    const agent = project.agent(request.human, request.name);
-    if (
-      !Option.exists(
-        agent,
-        (a) => Sender.guards.agent(a) && a.key === undefined && a.id === work.agent,
-      )
-    )
-      return yield* deny();
-    for (const sender of senders) {
-      const current =
-        sender.key !== undefined
-          ? project.sender(sender.key)
-          : Sender.guards.agent(sender) && project.agent(sender.actsFor, sender.name);
-      if (
-        !current ||
-        !Option.contains(current, sender) ||
-        !(yield* sessions.mayUse(sender, origin))
-      )
-        return yield* deny();
-    }
-    const allowed = yield* ask;
-    if (!Schema.is(Work)(allowed) || !same(allowed, work)) return yield* deny();
+    const allowed = yield* people;
+    if (!harnesses.has(allowed.harness)) return yield* deny();
+    const current = yield* here;
+    if (!Schema.is(Work)(current) || !same(current, work)) return yield* deny();
     // Last, since every no above is final.
-    if (Option.isNone(live) && down) return yield* down;
-    return { ...auth, project: project.id, harness: request.harness };
+    if (!allowed.up && down) return yield* down;
+    return allowed;
   });
-  const may = (...input: Parameters<typeof access>) =>
-    access(...input).pipe(
-      Effect.catchTags({
-        SummonRefused: deny,
-        IdentityUnavailable: (e) => unavailable(e.reason),
-      }),
-    );
-  const current = Effect.fnUntraced(function* (origin: Origin, action: Action, prompt: Unstarted) {
-    const auth = yield* sessions.current(origin, action);
+  const current = Effect.fnUntraced(function* (
+    origin: Requested,
+    action: Action,
+    prompt: Unstarted,
+  ) {
+    const { reference } = origin;
+    const { refuse, allowed } = yield* ask({ origin: plain(origin), reference, action });
     // A step that runs again after a restart hands its prompt over before its process is up. It
     // would never be up if that stopped the step.
     const starting = prompt === "starting" ? away("the agent's process") : deny();
     const down = prompt === "queued" ? undefined : starting;
-    return yield* may(origin, auth, down, host.authorize(origin, action, prompt)).pipe(
-      Effect.tapErrorTag("NoSession", () => tell(origin, auth.refuse, { _tag: "access" }, prompt)),
+    const auth = yield* may(origin, allowed, down, host.authorize(origin, action, prompt)).pipe(
+      Effect.tapErrorTag("NoSession", () => tell(origin, refuse, { _tag: "access" }, prompt)),
       Effect.tap(() => Effect.sync(() => heard.get(key(origin))?.delete("access"))),
     );
+    return { ...auth, refuse };
   });
   /** A look starts nothing, so it asks who may and leaves the job's container alone. */
-  const look = Effect.fnUntraced(
-    function* (origin: Origin) {
-      const auth = yield* sessions.current(origin, "state");
-      yield* may(origin, auth, away("the agent's process"), host.look(origin));
-      return origin.work;
-    },
-    // A read asks the book to keep nothing, so there is nothing to refuse.
-    Effect.catchTag("AgentsRefused", Effect.die),
-    hidden,
-  );
+  const look = Effect.fnUntraced(function* (origin: Requested) {
+    const { reference } = origin;
+    const { allowed } = yield* ask({ origin: plain(origin), reference, action: "state" });
+    yield* may(origin, allowed, away("the agent's process"), host.look(origin));
+    return origin.work;
+  }, hidden);
   /** Who may, and whose home it is. It reads the book alone, so it holds while no container can start. */
   const allowed = Effect.fnUntraced(function* (
-    origin: Origin,
+    origin: Requested,
     action: Action,
     prompt?: Unstarted,
     issue?: PreparedIssue,
@@ -222,10 +220,10 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     if (action === "accept" || action === "reopen") ready.set(key(origin), { ...input, folder });
     return { ...auth, folder };
   }, hidden);
-  const verify = (origin: Origin, action: Action, issue?: PreparedIssue) =>
+  const verify = (origin: Requested, action: Action, issue?: PreparedIssue) =>
     allowed(origin, action, undefined, issue);
   const authorize = Effect.fnUntraced(function* (
-    origin: Origin,
+    origin: Requested,
     action: Action,
     prompt?: Unstarted,
   ) {
@@ -242,15 +240,8 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       ),
       Effect.mapError(deny),
     );
-    if (action === "open" || action === "reopen") {
-      const { start, work, caller } = origin;
-      launches.set(folder, {
-        origin: { start, work, caller },
-        action,
-        prompt,
-        refuse,
-      });
-    }
+    if (action === "open" || action === "reopen")
+      launches.set(folder, { origin, action, prompt, refuse });
     return origin.work;
   }, hidden);
   const callbacks: Turns<D, S> = {
@@ -283,7 +274,12 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   // sign-out can arrive after another asker has already opened a session.
   const signedOut = (folder: string) => {
     const entry = launches.get(folder);
-    return () => (entry ? entry.refuse({ _tag: "access" }) : Effect.void);
+    return () =>
+      entry
+        ? entry
+            .refuse({ _tag: "access" })
+            .pipe(Effect.catch((error) => host.failure(Cause.fail(error))))
+        : Effect.void;
   };
   const protect = (agents: Agents["Service"]) =>
     Agents.of({
@@ -306,10 +302,11 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     }: NonNullable<ReturnType<typeof launches.get>>) {
       const { owner, project, harness: summoned } = yield* allowed(origin, action, prompt);
       if (summoned !== name) return yield* deny();
+      const who = plain(origin);
       const guest = yield* homes
-        .start(origin, project, (home) =>
+        .start(who, project, (home) =>
           signIn
-            ? Effect.suspend(() => signIn(home, { origin, owner })).pipe(
+            ? Effect.suspend(() => signIn(home, { origin: who, owner })).pipe(
                 Effect.catchTag("ContainerRefused", ({ reason, rebuild }) =>
                   Effect.fail(
                     new Refused({
@@ -360,5 +357,11 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       ),
     };
   }
-  return { callbacks, rows, verify, protect, home: homes.home };
-});
+  return {
+    callbacks,
+    rows,
+    verify: (...asked: Parameters<typeof verify>) => Effect.asVoid(verify(...asked)),
+    protect,
+    home: homes.home,
+  };
+};

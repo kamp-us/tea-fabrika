@@ -31,6 +31,8 @@ export const Origin = Schema.Struct({
   caller: Schema.NonEmptyString,
 });
 export type Origin = typeof Origin.Type;
+/** One private request, by where it came from and what it was issued under. Null only while it is being issued. */
+export type Requested = Origin & { readonly reference: string | null };
 const Issued = Schema.Struct({ ...Origin.fields, request: PrivateRequest });
 const Link = Schema.Struct({
   traceId: Schema.String,
@@ -121,7 +123,7 @@ export const store = (book: Ledger["Service"]) => {
     if (!Schema.is(HandOff.fields.reference)(reference)) return yield* new NoSession();
     const saved = yield* get(requests, EntryId.make(reference), "issued", Issued);
     if (!saved) return yield* new NoSession();
-    return saved;
+    return { ...saved, reference };
   });
 
   const admissions = Effect.fnUntraced(function* (start: Origin["start"]) {

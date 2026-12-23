@@ -1,10 +1,11 @@
 /** What a person reads when a container is refused. The refusal's own detail goes to the private log alone. */
 import type { Refused } from "@kalfa/container";
+import { Schema } from "effect";
 
 const untested =
   "The agent did not start: the test that keeps agents apart did not pass. It tries again by itself.";
 
-export const words: Readonly<Record<Refused["reason"], string>> = {
+export const words = {
   missing:
     "The agent did not start: this computer cannot run the container tool that keeps agents apart. It tries again by itself.",
   image:
@@ -19,4 +20,7 @@ export const words: Readonly<Record<Refused["reason"], string>> = {
   reachable: untested,
   failed:
     "The agent did not start: the container tool gave no usable answer. It tries again by itself.",
-};
+} as const satisfies Readonly<Record<Refused["reason"], string>>;
+/** One of the sentences above, so nothing else can reach a person through it. */
+export const Sentence = Schema.Literals([...new Set(Object.values(words))]);
+export type Sentence = typeof Sentence.Type;
