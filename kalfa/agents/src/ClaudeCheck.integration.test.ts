@@ -15,7 +15,7 @@ import { able, tool } from "@kalfa/container/test/image";
 import { Effect, Schedule } from "effect";
 
 import type { Script } from "./ClaudeAgent.test-support.ts";
-import { check, NAME, TURNS } from "./ClaudeCheck.test-support.ts";
+import { check, NAME, TURNS } from "./ClaudeCheck.run.test-support.ts";
 import { buildClaude } from "./ClaudeImage.test-support.ts";
 import { Agents } from "./index.ts";
 import * as Test from "./Test.ts";

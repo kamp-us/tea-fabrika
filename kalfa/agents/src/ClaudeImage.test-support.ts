@@ -27,13 +27,25 @@ const scripted = async (agent: string) => {
   return root;
 };
 
+/** Which of the two builds failed: our own image, or Claude's over it. The cause holds what the tool said. */
+export class NotBuilt extends Error {
+  readonly step: "base" | "claude";
+  constructor(step: "base" | "claude", cause: unknown) {
+    super(`the image was not built: ${step}`, { cause });
+    this.step = step;
+  }
+}
+const step = (name: NotBuilt["step"]) => (cause: unknown) => {
+  throw new NotBuilt(name, cause);
+};
+
 /**
  * The image under this name, as `name@digest`, over a base of its own from the container package. With `agent`, a file
  * of ours stands in for the adapter, and nothing is asked of npm.
  */
 export const buildClaude = async (tag: string, agent?: string) => {
   const base = tag.replace(":", "-base:");
-  if ((await build(base)) === "") return "";
+  if ((await build(base).catch(step("base"))) === "") return "";
   const from = agent === undefined ? folder : await scripted(agent);
   try {
     await exec(
@@ -49,7 +61,7 @@ export const buildClaude = async (tag: string, agent?: string) => {
         from,
       ],
       { maxBuffer: 64 * 1024 * 1024 },
-    );
+    ).catch(step("claude"));
   } finally {
     if (from !== folder) await rm(from, { recursive: true });
   }

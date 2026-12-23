@@ -7,7 +7,7 @@ import { Deferred, Effect, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { scripted } from "./Claude.test-support.ts";
-import { check, EFFORT, type Given, MODEL, NAME, TURNS } from "./ClaudeCheck.test-support.ts";
+import { check, EFFORT, type Given, MODEL, NAME, TURNS } from "./ClaudeCheck.run.test-support.ts";
 import { Agents, type Harness } from "./index.ts";
 import * as Memory from "./memory.ts";
 import { draw } from "./Peer.test-support.ts";
