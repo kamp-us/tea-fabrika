@@ -50,8 +50,8 @@ const settings = SettingGroup.make("kalfa", ...all, ...GitHubSettings.all);
 
 const root = `${import.meta.dirname}/../../..`;
 
-const milliseconds = (text: string) =>
-  Effect.map(Schema.decodeEffect(Schema.DurationFromString)(text), Duration.toMillis);
+const duration = Schema.decodeEffect(Schema.DurationFromString);
+const milliseconds = (text: string) => Effect.map(duration(text), Duration.toMillis);
 
 /** `gh`'s own login, held in memory only. */
 const token = Effect.gen(function* () {
@@ -125,7 +125,7 @@ const deliver = Effect.fnUntraced(function* (
   }
 
   const path = yield* Path.Path;
-  const { folder, repository } = yield* settings;
+  const { folder, repository, keep, shortestGap } = yield* settings;
   const home = yield* Config.String("HOME");
   const file = path.join(folder.replace(/^~(?=\/)/u, home), "delivery.json");
 
@@ -145,8 +145,26 @@ const deliver = Effect.fnUntraced(function* (
 
   const found = answer(now, window);
   if (!found.window.covered) {
+    const { from, to } = found.window;
+    const clock = yield* DateTime.now;
+    const kept = DateTime.subtractDuration(clock, yield* duration(keep));
+    // A read goes back to the days that are kept, and on to the present. More than that it cannot give.
+    const wouldHelp =
+      !asked.refresh &&
+      (DateTime.isGreaterThan(now.from, DateTime.max(from, kept)) ||
+        (DateTime.isGreaterThan(to, now.at) &&
+          DateTime.isLessThanOrEqualTo(
+            DateTime.addDuration(now.at, yield* duration(shortestGap)),
+            clock,
+          )));
     yield* Console.error(
-      `The file holds ${DateTime.formatIso(now.from)} to ${DateTime.formatIso(now.at)}, not the whole window. Add --refresh to read the rest.`,
+      [
+        `The file holds ${DateTime.formatIso(now.from)} to ${DateTime.formatIso(now.at)}, not the whole window.`,
+        ...(wouldHelp ? ["Add --refresh to read more."] : []),
+        ...(DateTime.isLessThan(from, kept)
+          ? [`Merges older than ${keep} are not kept (measure.keep).`]
+          : []),
+      ].join(" "),
     );
   }
   yield* Console.log(

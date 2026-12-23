@@ -4,9 +4,10 @@
  * **Details**
  *
  * The first piece is the open pull requests and every merge since the last read, less an hour, since GitHub's search can
- * lag. Each later piece is one older day, newest first, and is read only when the window reaches past what is saved. So
- * the file always covers one stretch with no hole. After more than a week with no read, it starts again from the newest
- * day: the gap could cost more than one read may spend.
+ * lag. When that is more than a day, the days in between come before it, oldest first. They are kept beside the answer's
+ * own merges until the first piece joins them, so a read that stops early loses nothing. Each later piece is one older
+ * day, newest first, and is read only when the window reaches past what is saved. So the file always covers one stretch
+ * with no hole. After more than a week with nothing read, it starts again from the newest day.
  */
 import { DateTime, Effect, Option, Result } from "effect";
 
@@ -54,7 +55,7 @@ interface Reading<E, R> {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** A gap longer than this may cost more than one read may spend, so it is not read as one piece. */
+/** After a gap longer than this the newest day is worth more than the days in between, so it starts again. */
 const LONGEST_GAP = 7 * DAY;
 
 /** GitHub fails a larger page of merged pull requests with all their jobs. */
@@ -190,17 +191,12 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
     merged: Merged,
     required: ReadonlyArray<string>,
   ) {
-    const { checked, events } = merged;
+    const { checked, answers } = merged;
     const seenFrom = checked._tag === "Known" ? checked.value.seenFrom : Option.none();
     const needed =
-      events._tag === "Known" &&
+      answers._tag === "Known" &&
       Option.exists(seenFrom, (seen) =>
-        events.value.some(
-          (event) =>
-            event._tag === "Answered" &&
-            event.says === "merge-ready" &&
-            millis(event.at) < millis(seen),
-        ),
+        answers.value.some(({ at, says }) => says === "merge-ready" && millis(at) < millis(seen)),
       );
     if (!needed) {
       return merged;
@@ -251,10 +247,29 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
       .filter(({ mergedAt }) => millis(mergedAt) >= from)
       .toSorted((a, b) => millis(a.mergedAt) - millis(b.mergedAt) || a.number - b.number);
 
+  /** Where the merges that are saved end, with what was read ahead. */
+  const reached = ({ at: readAt, ahead }: Snapshot) =>
+    millis(Option.match(ahead, { onNone: () => readAt, onSome: ({ to }) => to }));
+
+  /** The next day after what is saved, kept beside it. */
+  const next = Effect.fnUntraced(function* (base: Snapshot, required: ReadonlyArray<string>) {
+    const start = reached(base) - HOUR;
+    const fresh = yield* merges(start, start + DAY, required);
+    const before = Option.match(base.ahead, { onNone: () => [], onSome: ({ merged }) => merged });
+    return {
+      ...base,
+      ahead: Option.some({
+        to: DateTime.makeUnsafe(start + DAY),
+        merged: joined(before, fresh, millis(base.at) - HOUR),
+      }),
+    } satisfies Snapshot;
+  });
+
   /** What stands now, and every merge since the last read. */
-  const newest = Effect.gen(function* () {
-    const base = Option.filter(last, (each) => now - millis(each.at) <= LONGEST_GAP);
-    const required = yield* requiredChecks(repository);
+  const newest = Effect.fnUntraced(function* (
+    base: Option.Option<Snapshot>,
+    required: ReadonlyArray<string>,
+  ) {
     const list = all("moves", (page) => openPage(repository, page));
     let open = yield* list;
     if (open.some(({ conflict }) => conflict._tag === "Unknown")) {
@@ -268,7 +283,7 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
     });
     const start = Option.match(base, {
       onNone: () => from,
-      onSome: (each) => Math.max(from, millis(each.at) - HOUR),
+      onSome: (each) => Math.max(from, reached(each) - HOUR),
     });
     const fresh = yield* merges(start, now, required);
     return {
@@ -280,12 +295,19 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
       from: DateTime.makeUnsafe(from),
       required,
       merged: joined(
-        Option.match(base, { onNone: () => [], onSome: ({ merged }) => merged }),
+        Option.match(base, {
+          onNone: () => [],
+          onSome: ({ merged, ahead }) => [
+            ...merged,
+            ...Option.match(ahead, { onNone: () => [], onSome: (each) => each.merged }),
+          ],
+        }),
         fresh,
         from,
       ),
       // One that opened while this read ran is in the next.
       open: open.filter(({ openedAt }) => millis(openedAt) < now),
+      ahead: Option.none(),
     } satisfies Snapshot;
   });
 
@@ -320,15 +342,31 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
   );
   let failure = Result.isFailure(ready) ? ready.failure : undefined;
 
+  // What the first piece builds on. Days between it and now are read ahead first.
+  let base = Option.filter(last, (each) => now - reached(each) <= LONGEST_GAP);
+  let required: ReadonlyArray<string> | undefined;
+
   while (failure === undefined && (current === undefined || millis(current.from) > oldest)) {
-    const piece: Result.Result<Snapshot, Refused> = yield* Effect.result(
-      current === undefined ? newest : older(current),
-    );
+    const step: Effect.Effect<Snapshot, Refused, GitHubService> =
+      current === undefined
+        ? Effect.gen(function* () {
+            required ??= yield* requiredChecks(repository);
+            return Option.isSome(base) && now - reached(base.value) > DAY - HOUR
+              ? yield* next(base.value, required)
+              : yield* newest(base, required);
+          })
+        : older(current);
+    const piece = yield* Effect.result(step);
     if (Result.isFailure(piece)) {
       failure = piece.failure;
     } else {
-      current = { ...piece.success, tries: tried(null) };
-      yield* save(current);
+      const whole: Snapshot = { ...piece.success, tries: tried(null) };
+      yield* save(whole);
+      if (Option.isSome(whole.ahead)) {
+        base = Option.some(whole);
+      } else {
+        current = whole;
+      }
     }
   }
 
@@ -336,7 +374,7 @@ export const read = Effect.fn("measure.read")(function* <E, R>(
     return current;
   }
 
-  const kept = current ?? Option.getOrUndefined(last);
+  const kept = current ?? Option.getOrUndefined(Option.orElse(base, () => last));
   const tries = tried(failure?.why ?? null);
   const stopped: Saved =
     kept === undefined

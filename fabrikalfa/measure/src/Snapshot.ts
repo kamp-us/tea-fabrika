@@ -21,7 +21,10 @@ export type Known<A> =
 export const known = <A>(value: A): Known<A> => ({ _tag: "Known", value });
 export const unknown = (reason: string): Known<never> => ({ _tag: "Unknown", reason });
 
-/** A member's comment that starts with `merge-ready` or `changes: <n>`. `commit` is the one it says it read. */
+/**
+ * A member's comment that says `merge-ready` or `changes: <n>`. `commit` is the one it says it read, or null when its
+ * text leaves a doubt.
+ */
 export const Answered = Schema.TaggedStruct("Answered", {
   at: Time,
   says: Schema.Literals(["merge-ready", "changes"]),
@@ -34,13 +37,12 @@ export type Answered = typeof Answered.Type;
 export const Ending = Schema.Literals(["merged", "failed-checks", "conflict", "by-hand", "other"]);
 export type Ending = typeof Ending.Type;
 
-/** What moves a pull request from one part of its life to the next. */
-export const Event = Schema.Union([
-  Answered,
+/** A pull request entered the merge queue, or left it. */
+export const QueueEvent = Schema.Union([
   Schema.TaggedStruct("Queued", { at: Time }),
   Schema.TaggedStruct("Left", { at: Time, reason: Ending }),
 ]);
-export type Event = typeof Event.Type;
+export type QueueEvent = typeof QueueEvent.Type;
 
 /** A ticket that a pull request has a closing link to. */
 export const Ticket = Schema.Struct({
@@ -87,7 +89,8 @@ export const Merged = Schema.Struct({
   url: Schema.String,
   openedAt: Time,
   mergedAt: Time,
-  events: Known(Schema.Array(Event)),
+  answers: Known(Schema.Array(Answered)),
+  queue: Known(Schema.Array(QueueEvent)),
   checked: Known(Checked),
   closes: Known(Schema.Array(Ticket)),
   build: Known(Build),
@@ -137,7 +140,12 @@ const head = {
   tries: Schema.Array(Try),
 };
 
-/** `open` is as it stood at `at`. `merged` is every merge at or after `from` and before `at`, with no hole. */
+/**
+ * `open` is as it stood at `at`. `merged` is every merge at or after `from` and before `at`, with no hole.
+ *
+ * `ahead` is what reads that stopped early have of the time after `at`: every merge from an hour before it to `to`. No
+ * answer uses it. The next read goes on from it.
+ */
 export const Snapshot = Schema.TaggedStruct("Snapshot", {
   ...head,
   at: Time,
@@ -146,6 +154,7 @@ export const Snapshot = Schema.TaggedStruct("Snapshot", {
   required: Schema.Array(Schema.String),
   merged: Schema.Array(Merged),
   open: Schema.Array(Open),
+  ahead: Schema.OptionFromNullOr(Schema.Struct({ to: Time, merged: Schema.Array(Merged) })),
 });
 export type Snapshot = typeof Snapshot.Type;
 

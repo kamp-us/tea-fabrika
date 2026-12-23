@@ -5,8 +5,6 @@
   "description": "How this repo's work moves: one read of GitHub into one saved file, and pure functions that answer from it. `pnpm measure delivery --json` prints the answer.",
   "type": "module",
   "exports": {
-    "./Delivery": "./src/Delivery.ts",
-    "./Window": "./src/Window.ts",
     "./package.json": "./package.json"
   },
   "scripts": {

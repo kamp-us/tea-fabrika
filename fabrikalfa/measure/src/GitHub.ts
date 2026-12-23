@@ -1,21 +1,22 @@
 /**
  * The only file that knows GitHub's words: the four requests, and how each answer becomes what `Snapshot.ts` saves.
- * Comment texts are read here, in memory, for their first words and the commit they name, and go no further.
+ * Comment texts are held here in memory only, for `ReviewAnswer.ts` to read, and go no further.
  */
 import * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Option, Schema } from "effect";
 
 import { type JobGraph, waitedOn } from "./Jobs.ts";
+import { readAnswer } from "./ReviewAnswer.ts";
 import {
   type Answered,
   type Check,
   type Checked,
   type Ending,
-  type Event,
   type Known,
   known,
   type Merged,
   type Open,
+  type QueueEvent,
   Time,
   unknown,
 } from "./Snapshot.ts";
@@ -419,18 +420,7 @@ const whole = <A>({
   readonly nodes: ReadonlyArray<A>;
 }) => nodes.length >= totalCount;
 
-const ANSWER = /^[`*]*(merge-ready|changes:\s*\d+)/u;
-const AT_HEAD = /\bhead\W{1,20}([0-9a-f]{7,40})\b/iu;
-const FIRST_COMMIT = /\b(?=\d*[a-f])[0-9a-f]{7,40}\b/u;
-
-/**
- * The commit a review answer says it read: the one right after the word "head", else the first text that looks like a
- * commit. Digits alone count only after "head", since a comment's own number looks the same.
- */
-const commitOf = (body: string): Option.Option<string> =>
-  Option.fromNullishOr(AT_HEAD.exec(body)?.[1] ?? FIRST_COMMIT.exec(body)?.[0]);
-
-/** The review answers among the comments. This is the only place that sees a comment's text. */
+/** The review answers among the comments. */
 const answersOf = (comments: {
   readonly totalCount: number;
   readonly nodes: ReadonlyArray<typeof Comment.Type>;
@@ -438,18 +428,14 @@ const answersOf = (comments: {
   whole(comments)
     ? known(
         comments.nodes.flatMap(({ authorAssociation, body, createdAt, url }) => {
-          const words = ANSWER.exec(body)?.[1];
           const member = authorAssociation === "MEMBER" || authorAssociation === "OWNER";
-          return member && words !== undefined
-            ? [
-                {
-                  _tag: "Answered" as const,
-                  at: createdAt,
-                  says: words === "merge-ready" ? ("merge-ready" as const) : ("changes" as const),
-                  commit: commitOf(body),
-                  url,
-                },
-              ]
+          return member
+            ? Option.toArray(readAnswer(body)).map((said) => ({
+                _tag: "Answered" as const,
+                at: createdAt,
+                url,
+                ...said,
+              }))
             : [];
         }),
       )
@@ -552,23 +538,16 @@ const ENDINGS: Readonly<Record<string, Ending>> = {
   manual: "by-hand",
 };
 
-const eventsOf = ({ comments, timelineItems }: MergedNode): Merged["events"] => {
-  const answers = answersOf(comments);
-  if (answers._tag === "Unknown") {
-    return answers;
-  }
-  if (timelineItems.nodes.length < timelineItems.filteredCount) {
-    return unknown("GitHub cut the list of queue events short");
-  }
-  return known([
-    ...answers.value,
-    ...timelineItems.nodes.map((node): Event =>
-      node.__typename === "AddedToMergeQueueEvent"
-        ? { _tag: "Queued", at: node.createdAt }
-        : { _tag: "Left", at: node.createdAt, reason: ENDINGS[node.reason ?? ""] ?? "other" },
-    ),
-  ]);
-};
+const queueOf = ({ timelineItems: { filteredCount, nodes } }: MergedNode): Merged["queue"] =>
+  nodes.length < filteredCount
+    ? unknown("GitHub cut the list of queue events short")
+    : known(
+        nodes.map((node): QueueEvent =>
+          node.__typename === "AddedToMergeQueueEvent"
+            ? { _tag: "Queued", at: node.createdAt }
+            : { _tag: "Left", at: node.createdAt, reason: ENDINGS[node.reason ?? ""] ?? "other" },
+        ),
+      );
 
 type Ran = Checked["ran"];
 
@@ -615,7 +594,7 @@ const checkedOf = (
  */
 export const commitsPage = Effect.fnUntraced(function* (
   repository: string,
-  { number, mergedAt }: Merged,
+  { number, mergedAt }: Pick<Merged, "number" | "mergedAt">,
   required: ReadonlyArray<string>,
   before: Option.Option<string>,
 ): Effect.fn.Return<Page<Known<Ran>>, Refused, GitHub.GitHub> {
@@ -643,7 +622,11 @@ const buildOf = ({ mergeCommit }: MergedNode, graph: Known<JobGraph>): Merged["b
   if (graph._tag === "Unknown") {
     return graph;
   }
-  const suites = (mergeCommit?.checkSuites?.nodes ?? []).flatMap(({ workflowRun, checkRuns }) =>
+  const builds = mergeCommit?.checkSuites ?? { totalCount: 0, nodes: [] };
+  if (!whole(builds)) {
+    return unknown("GitHub cut the list of builds short");
+  }
+  const suites = builds.nodes.flatMap(({ workflowRun, checkRuns }) =>
     workflowRun !== null &&
     checkRuns !== null &&
     workflowRun.event === "merge_group" &&
@@ -707,7 +690,8 @@ export const mergedPage = Effect.fnUntraced(function* (
     url: node.url,
     openedAt: node.createdAt,
     mergedAt: node.mergedAt,
-    events: eventsOf(node),
+    answers: answersOf(node.comments),
+    queue: queueOf(node),
     checked: checkedOf(node, required),
     closes: whole(node.closingIssuesReferences)
       ? known(
