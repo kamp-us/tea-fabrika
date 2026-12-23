@@ -1,5 +1,3 @@
-import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
-
 /**
  * Processes: a running program under a process name, with a new pid for each life, started, ended, found and sent to through one service.
  *
@@ -16,6 +14,8 @@ import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
  * ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here checks who
  * may start, end, send to, link, signal or watch a process: a guard pipes onto the call.
  */
+import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
+
 import { hostWork } from "./internal/hostWork.ts";
 import { runnableOf } from "./internal/parts.ts";
 import {
