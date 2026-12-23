@@ -1,6 +1,7 @@
 /**
  * What a job's agent sessions start with: the commit and the role briefs that a whole job took, what one session was asked for with, and each
- * commit it was moved to since. All their rows are in one stream of the project's history, and only the tracker's guard lets them in.
+ * commit it was moved to since. Beside them is which session each prompt is for. All their rows are in one stream of the project's history,
+ * and only the tracker's guard lets them in.
  */
 import * as Agent from "@kalfa/agents/program";
 import { RepositoryPath } from "@kalfa/codehost";
@@ -36,12 +37,18 @@ const Taken = Schema.TaggedStruct("role-briefs", {
   reviewer: Version,
 });
 /** One session, by every part of what names its home, and the outermost job it works for. */
-const Session = Schema.TaggedStruct("session", {
+export const Session = Schema.TaggedStruct("session", {
   job: Process.Id,
   start: Process.Id,
   work: Agent.Work,
   ...Files,
 });
+/** Which session a prompt is for, by the prompt's reference. */
+const Prompted = Schema.TaggedStruct("prompt", {
+  reference: Agent.Reply.fields.reference,
+  ...Agent.Origin.fields,
+});
+type Prompted = typeof Prompted.Type;
 type Named = Pick<Agent.Origin, "start" | "work">;
 /** A turn, by its reference, and the commit that the session's folder held from before its prompt was sent. */
 const Turn = { commit: CommitId, turn: Schema.NonEmptyString };
@@ -54,6 +61,7 @@ type Append = (
 /** The first name of the stream. Its rows pass the tracker's admission alone. */
 export const prefix = "session-files/";
 const pinnedId = (job: typeof Process.Id.Type) => EntryId.make("pinned:" + job);
+const promptId = (reference: string) => EntryId.make("prompt:" + reference);
 const takenId = (job: typeof Process.Id.Type) => EntryId.make("role-briefs:" + job);
 const briefId = (version: Version) => EntryId.make("role-brief:" + version);
 const versionOf = (text: string) =>
@@ -143,6 +151,7 @@ export const sessionFiles = (append: Append) => {
         Effect.mapError((cause) => (Schema.is(TicketFailure)(cause) ? cause : unavailable(cause))),
       );
     });
+    const prompts = rowsOf(Prompted, ({ reference }) => reference);
     const taken = rowsOf(Taken, ({ job }) => job);
     const texts = rowsOf(Brief, ({ version }) => version);
 
@@ -331,6 +340,17 @@ export const sessionFiles = (append: Append) => {
       },
       Effect.withTracerEnabled(false),
     );
-    return { pin, ask, of, move, brief, briefOf };
+    /** Saves whose prompt this is, once it was issued and before its paid turn is asked for. */
+    const prompt = Effect.fnUntraced(function* (of: Omit<Prompted, "_tag">) {
+      const row = Prompted.make(of);
+      const kept = yield* step((tx) => prompts.first(tx, promptId(row.reference), row));
+      if (!Equal.equals(kept, row)) return yield* no("denied", "this prompt is another session's");
+    }, Effect.withTracerEnabled(false));
+    /** Whose prompt this is, or nothing when nobody issued it here. */
+    const prompted = (reference: string) =>
+      step((tx) => prompts.read(tx, promptId(reference), reference)).pipe(
+        Effect.withTracerEnabled(false),
+      );
+    return { pin, ask, of, move, prompt, prompted, brief, briefOf };
   };
 };

@@ -1,6 +1,15 @@
 import { type HumanId, type Project, ProjectId, type Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Access, browse, Detail, Entry, RoomDoor, RoomId, TreeRefused } from "@kalfa/kernel";
+import {
+  Access,
+  browse,
+  Detail,
+  type Directory,
+  Entry,
+  RoomDoor,
+  RoomId,
+  TreeRefused,
+} from "@kalfa/kernel";
 import { type Ledger, Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Array, Effect, Equal, Result, Schema } from "effect";
@@ -74,6 +83,13 @@ export function access(
     };
   });
 }
+
+/** The own room of this person's agent of this name, or nothing while there is none. */
+export const agentRoom = (view: Directory, human: HumanId, name: string) =>
+  ["users", human, "agents", name].reduce<string | undefined>(
+    (at, step, index) => (index === 0 ? step : at && view.rooms.get(at)?.entries.get(step)?.id),
+    undefined,
+  );
 
 export function proof(
   {

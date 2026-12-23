@@ -28,6 +28,7 @@
     "./inspect": "./src/Inspect.ts",
     "./startup": "./src/startup.ts",
     "./node": "./src/node.ts",
+    "./socket": "./src/PrivateSocket.ts",
     "./version": "./src/version.ts",
     "./package.json": "./package.json"
   },
@@ -63,6 +64,10 @@
       "./node": {
         "types": "./src/node.ts",
         "default": "./dist/host/node.js"
+      },
+      "./socket": {
+        "types": "./src/PrivateSocket.ts",
+        "default": "./dist/host/PrivateSocket.js"
       },
       "./version": {
         "types": "./src/version.ts",

@@ -23,6 +23,8 @@ export const powers = [
 /** The local hosts do not say the same as the project's file, or the file does not agree with itself. */
 class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefused", {
   message: Schema.String,
+  /** The fault is in the project's file, so a person mends it there. */
+  inFile: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 export const refuse = (message: string) => new HostsRefused({ message });
 
@@ -139,11 +141,7 @@ const checkReviews = Effect.fnUntraced(function* (
   }
 });
 
-/**
- * Reads the project's file in this folder. A job without a command, a command without a job, a job named `review`, and a rule that the
- * listed people can never meet are refused.
- */
-export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
+const rowsOf = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: string) {
   const values = yield* group.pipe(
     Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: folder })),
   );
@@ -182,6 +180,16 @@ export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: st
   yield* checkReviews(rules, accounts);
   return { required, commands, rules, accounts, budget: values.budget } satisfies ProjectRows;
 });
+/**
+ * Reads the project's file in this folder. A job without a command, a command without a job, a job named `review`, and a rule that the
+ * listed people can never meet are refused.
+ */
+export const readRows = (folder: string) =>
+  rowsOf(folder).pipe(
+    Effect.catchTag("HostsRefused", ({ message }) =>
+      Effect.fail(new HostsRefused({ message, inFile: true })),
+    ),
+  );
 
 /** Stops on a build host that runs something else than the file says, and names the jobs it is about. */
 export const checkCommands = Effect.fnUntraced(function* (
@@ -193,7 +201,7 @@ export const checkCommands = Effect.fnUntraced(function* (
   );
   if (names.length > 0)
     return yield* refuse(
-      `The build host does not run the commands in ${file}: ${names.join(", ")} ${names.length > 1 ? "differ" : "differs"}. Restart the build host.`,
+      `The build host does not run the commands in the project's kalfa.toml: ${names.join(", ")} ${names.length > 1 ? "differ" : "differs"}. Restart the build host.`,
     );
 });
 

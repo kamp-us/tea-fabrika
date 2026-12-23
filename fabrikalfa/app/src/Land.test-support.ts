@@ -24,12 +24,12 @@ import * as config from "@kampus/etc/config";
 import { Context, Duration, Effect, FileSystem, Layer, Schema } from "effect";
 
 import { computer, database, mounted, place, project, type Target } from "./CI.test-support.ts";
-import { type Life, stage, standIn } from "./ScriptStage.test-support.ts";
+import { type Life, stage, standIn, type StartFile } from "./ScriptStage.test-support.ts";
 
 const ROOM = "/packs/fabrika";
 const { brief, plan } = plan_work.declaration.events.ready.fields;
-/** The interface that ticket 3833 decided for `build_change`. The real script takes this one's place when it is on main. */
-const build_change = Program.make("build_change", {
+/** The interface that ticket 3833 decided for `build_change`, as a stand-in. Law B1 of that ticket holds the real script to it. */
+export const build_change = Program.make("build_change", {
   args: {
     ticket: Program.PositiveInt,
     by: Program.ActorName,
@@ -149,6 +149,19 @@ const answers: Answers = [
   },
 ];
 
+/** The project programs that a script may borrow here. */
+export const borrowed = etc.actors;
+/** A start file with nothing but `@config`. */
+export const configured = Effect.map(
+  prepareStartup({ ...etc, packs: [] }),
+  (installation): StartFile => ({
+    installation,
+    source: "from . use config\nsummon config as config",
+    answers,
+    actors: etc.actors,
+  }),
+);
+
 /** One project where a person types `land`, or the project's own `check_after_land` over it. */
 export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "land") {
   const { land, after }: Ways = typed[script];
@@ -196,12 +209,7 @@ export const desk = Effect.fnUntraced(function* (file: string, script: Typed = "
         services: () => Effect.succeed(Context.empty()),
       }),
     { room: ROOM, line: "ci" },
-    {
-      installation: yield* prepareStartup({ ...etc, packs: [] }),
-      source: "from . use config\nsummon config as config",
-      answers,
-      actors: etc.actors,
-    },
+    yield* configured,
   );
   let sent = 0;
   let isNamed = false;
