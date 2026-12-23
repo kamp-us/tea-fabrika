@@ -1670,7 +1670,7 @@ it.live(
           ],
           [
             "empty folders",
-            `${TWO} mkdir -p .git/refs/heads/side/deep .git/refs/remotes .git/worktrees`,
+            `${TWO} mkdir -p .git/refs/heads/side/deep .git/refs/remotes .git/worktrees .git/modules`,
           ],
           [
             "a line that peels the packed work",
@@ -1697,9 +1697,9 @@ const REFS: ReadonlyArray<Beside> = [
   ["a remote ref", "git update-ref refs/remotes/origin/main HEAD"],
 ];
 
-// Plant (W14b): leave out the packed refs; look at `refs/heads` alone; leave out `worktrees`; look for plain files alone; take any packed ref whose name starts or ends like `work` for it; pass over every line that starts with `#`.
+// Plant (W14b): leave out the packed refs; look at `refs/heads` alone; leave out `worktrees`, or `modules`; look for plain files alone; take any packed ref whose name starts or ends like `work` for it; pass over every line that starts with `#`.
 it.live(
-  "W14b anything beside `work` is a stray and no snapshot shows it: a branch, a tag, a stash or any other ref, loose or packed, and a second worktree on no branch",
+  "W14b anything beside `work` is a stray and no snapshot shows it: a branch, a tag, a stash or any other ref, loose or packed, a second worktree on no branch, and the repository of a submodule",
   () =>
     really(
       besides(
@@ -1734,6 +1734,12 @@ it.live(
           ],
           ["a second worktree on no branch", `${TWO} git worktree add -q --detach "$ROOT/second"`],
           ["what is left of a second worktree", `${TWO} mkdir -p .git/worktrees/second`],
+          // The commit is in the submodule's own repository alone, which no ref of the worktree names.
+          [
+            "a commit in a submodule that is gone from the files",
+            `${TWO} git init -q "$ROOT/m"; (cd "$ROOT/m"; echo s > s; git add s; git commit -q -m s); git -c protocol.file.allow=always submodule --quiet add "$ROOT/m" mod; (cd mod; echo t > s; git commit -q -a -m own); git reset -q --hard; rm -rf mod; tail -n 1 .git/modules/mod/logs/HEAD | grep -q own`,
+          ],
+          ["what is left of a submodule", `${TWO} mkdir -p .git/modules/mod`],
         ],
         "strays",
       ),
@@ -1741,7 +1747,7 @@ it.live(
   LONG,
 );
 
-// Plant (W14c): do not look for `commondir`, or for `reftable`; drop the check that `refs`, `refs/heads`, `packed-refs` or `worktrees` is no link, one at a time; do not look for a closed folder.
+// Plant (W14c): do not look for `commondir`, or for `reftable`; drop the check that `refs`, `refs/heads`, `packed-refs`, `worktrees` or `modules` is no link, one at a time; do not look for a closed folder.
 // No git here can make a repository with a reftable, so a folder of that name stands for one.
 it.live(
   "W14c a worktree whose refs may be somewhere else, or cannot be read, is refused and never said to have none",
@@ -1756,9 +1762,9 @@ it.live(
             ],
             ["a commondir that leads nowhere", `${TWO} ln -s nowhere .git/commondir`],
             ["a folder named reftable", `${TWO} mkdir .git/reftable`],
-            ...["refs", "refs/heads", "packed-refs", "worktrees"].map((name): Beside => [
+            ...["refs", "refs/heads", "packed-refs", "worktrees", "modules"].map((name): Beside => [
               `a link in the place of ${name}`,
-              `${TWO} git pack-refs --all; mkdir .git/worktrees; mv .git/${name} "$ROOT/moved"; ln -s "$ROOT/moved" .git/${name}`,
+              `${TWO} git pack-refs --all; mkdir .git/worktrees .git/modules; mv .git/${name} "$ROOT/moved"; ln -s "$ROOT/moved" .git/${name}`,
             ]),
             [
               "a link in the place of .git",
@@ -1767,12 +1773,14 @@ it.live(
             ["no refs", `${TWO} rm -rf .git/refs`],
             ["a pipe in the place of packed-refs", `${TWO} mkfifo .git/packed-refs`],
             ["a file in the place of worktrees", `${TWO} echo w > .git/worktrees`],
+            ["a file in the place of modules", `${TWO} echo m > .git/modules`],
             // Root may read a closed folder, so the script looks at its mode.
             [
               "a closed folder of refs",
               `${TWO} git branch side/deep; chmod 300 .git/refs/heads/side`,
             ],
             ["closed worktrees", `${TWO} mkdir .git/worktrees; chmod 300 .git/worktrees`],
+            ["closed modules", `${TWO} mkdir .git/modules; chmod 300 .git/modules`],
           ],
           "refused worktree",
         );
