@@ -636,6 +636,18 @@ it.effect("CF3 a question that changed says which keys to press for the line tha
   }),
 );
 
+it.effect("CF3 an answer that was sent takes its old notice with it", () =>
+  Effect.gen(function* () {
+    // The answer gets no reply, and its line comes back to the same question.
+    const { sent, last } = yield* play(list("cost", "enter", "drop", "enter", "enter"), {
+      more: false,
+    });
+    expect(sent.map(({ question }) => question)).toEqual(["q1.2-true-0"]);
+    expect(last).toContain("$2v");
+    expect(last).not.toContain("This changed.");
+  }),
+);
+
 it.effect("CF3 a second Enter on a stop that is on its way never says that nothing was sent", () =>
   Effect.gen(function* () {
     const { sent, text } = yield* play(

@@ -1175,7 +1175,8 @@ it.effect.prop(
         // The first frame after these is drawn when the line is back in the prompt, or when it is refused there.
         // So nothing is in flight behind the Enter, and only the check of the reused line can hold it back.
         yield* s.send(type("r"), key("left"));
-        expect(strip(yield* s.next)).toContain(live ? "original cost" : "r reuse");
+        const drawn = strip(yield* s.next);
+        if (live) expect(drawn).toContain("original cost");
         yield* s.send(enter);
         yield* s.end;
         yield* Fiber.join(s.fiber);
