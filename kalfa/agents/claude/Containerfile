@@ -17,8 +17,8 @@ COPY --from=node /libraries/ /usr/local/lib/
 COPY --from=node /usr/local/bin/node /usr/local/bin/
 COPY --from=node /opt/claude-agent-acp/0.109.1 /opt/claude-agent-acp/0.109.1
 RUN ldconfig && node --version
-# In Manual, Claude asks before it acts. Only then do a session's `ask` and `reject` mean anything. This is a second
-# layer that nothing counts on: Claude decides when it asks, and the container is the fence.
+# Manual, whatever the session's own settings say: Claude asks more often, and still decides when. This is a second layer
+# that nothing counts on. The container is the fence.
 RUN mkdir -p /etc/claude-code \
   && printf '%s' '{"permissions":{"defaultMode":"default"}}' > /etc/claude-code/managed-settings.json \
   && chmod 644 /etc/claude-code/managed-settings.json

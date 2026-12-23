@@ -2,28 +2,33 @@
  * The live check of the Claude Code row: the shared suite, once, against the real harness in a container of its own. It takes
  * a login and eight turns, so a person starts it, and no test does with a real one. Run as a program:
  *
- *   <the login, as one JSON text> | KALFA_CONTAINER_TOOL=container pnpm --filter @kalfa/agents check:claude
+ *   <the login, as one JSON text> | KALFA_CONTAINER_TOOL=container node kalfa/agents/src/ClaudeCheck.test-support.ts
  *
- * The login is what Claude Code keeps in `.credentials.json`, or in the keychain on a Mac. Without one the check has to end
- * as signed out, with no turn taken, so that is the free try to do first. An image that is already built, as
- * `name@sha256:...`, may follow the command.
+ * from the root of the checkout. Node is started directly: a package manager around it ends it at the third Ctrl-C, and the
+ * container stays. The login is what Claude Code keeps in `.credentials.json`, or in the keychain on a Mac. Without one the
+ * check has to end as signed out, with no turn taken, so that is the free try to do first. An image that is already built,
+ * as `name@sha256:...`, may follow the command.
  *
- * What it prints may be shown to anyone. It never holds a prompt, an answer, an error's message, the login or a word of the
- * account.
+ * What it prints may be shown to anyone. It never holds a prompt, an answer, an error's message, a word of the container
+ * tool, the login or a word of the account, and no full path of this computer.
  */
 import { homedir } from "node:os";
+import { basename } from "node:path";
 import { text } from "node:stream/consumers";
+import { fileURLToPath } from "node:url";
 
 import { NodeServices } from "@effect/platform-node";
-import { type Containers, type Guest, HOME, make, type Refused, Spec } from "@kalfa/container";
+import { type Containers, type Guest, HOME, make, Refused, Spec } from "@kalfa/container";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   Result,
   Schema,
@@ -60,6 +65,8 @@ const subject: Test.Subject = {
 };
 /** How long a session may take to open, before any turn. */
 const FIRST = Duration.minutes(2);
+/** How long a login has to last. It cannot be renewed in the container, and the adapter does not look at its end. */
+const LASTS = Duration.minutes(30);
 
 /** A word of the harness, if it is short and plain enough to be a name. Anything else is not repeated. */
 const plain = (word: unknown) =>
@@ -311,7 +318,9 @@ const watch = (row: Harness, say: (line: string) => void) => {
     turns,
     over: Deferred.await(over),
     stop,
+    /** No answer is waited for any more. What follows is our own end, and not the harness's. */
     finish: () => {
+      if (!turns.every((turn) => turn.answered)) stop("a turn did not end");
       for (const turn of turns) write(turn, "not ended");
     },
     now: () => ({ why, version, mode, models, refused }),
@@ -319,6 +328,17 @@ const watch = (row: Harness, say: (line: string) => void) => {
 };
 type Watched = ReturnType<typeof watch>;
 
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+/** A path of this computer has its owner's name in it. */
+const safe = (line: string) => line.replaceAll(ROOT, "").replaceAll(homedir(), "~");
+/** What went wrong with the container, without a word of its tool: only which step it was and how it ended. */
+const troubleOf = ({ message, detail }: Refused) => {
+  const [step] =
+    /^(?:[a-z]+|a guest's program) ended with -?\d+|^[a-z]+: (?:took too long|printed too much|ended without an answer)$|^[a-z' ]+$/.exec(
+      detail,
+    ) ?? [];
+  return message.slice(0, -` (${detail})`.length) + (step === undefined ? "" : ` (${step})`);
+};
 /** The kind of a failure, without a word of what it says. */
 const kindOf = (error: unknown): string => {
   if (Schema.is(HarnessFailed)(error)) return `HarnessFailed at "${error.operation}"`;
@@ -336,7 +356,7 @@ const placesOf = (defect: unknown) =>
         .split("\n")
         .filter((line) => /^\s+at .*:\d+:\d+\)?$/.test(line))
         .slice(0, 5)
-        .map((line) => "  " + line.trim())
+        .map((line) => "  " + safe(line.trim()))
     : [];
 
 const small = { bytes: 1000, time: Duration.seconds(30) };
@@ -398,23 +418,49 @@ export interface Given {
   readonly suite?: typeof Test.suite;
 }
 
-const isLogin = (login: string) =>
-  Option.isSome(
-    Schema.decodeOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(login),
-  );
+/** What Claude Code keeps, where only `claudeAiOauth` is its own sign-in. The rest is for other servers. */
+const Login = Schema.fromJsonString(
+  Schema.Struct({
+    claudeAiOauth: Schema.StructWithRest(
+      // In milliseconds since 1970. Without it nobody knows when the login ends.
+      Schema.Struct({ expiresAt: Schema.optionalKey(Schema.NullOr(Schema.Number)) }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  }),
+);
+/**
+ * The part of a login that a turn needs. The refresh token stays outside: a sign-in renewed in the container would go with
+ * its volume, and the one of this computer might stop working. It answers why there is none, if so.
+ */
+const loginFor = Effect.fnUntraced(function* (given: string) {
+  const login = Option.getOrUndefined(Schema.decodeOption(Login)(given));
+  if (!login) return { no: "the login is not the JSON text that Claude Code keeps" };
+  const { refreshToken: _, ...claudeAiOauth } = login.claudeAiOauth;
+  const { expiresAt } = claudeAiOauth;
+  const now = yield* Clock.currentTimeMillis;
+  if (typeof expiresAt === "number" && expiresAt - now < Duration.toMillis(LASTS))
+    return {
+      no: `the login has ended, or ends in less than ${Duration.toMinutes(LASTS)} minutes. Use Claude Code once on this computer, and take the login again`,
+    };
+  return { login: JSON.stringify({ claudeAiOauth }) };
+});
+
+/** How a person removes what a run left. */
+const byHand = ["delete --force", "volume delete", "network delete"].map(
+  (kind) => `  container ${kind} ${NAME}`,
+);
 
 /** One run. It answers whether all of it passed, and has said why where it did not. It leaves no container. */
 export const check = ({ containers, image, login: given, say, suite = Test.suite }: Given) => {
-  const login = given?.trim() || undefined;
   const watched = watch(Claude.row(), say);
   const { turns } = watched;
   const count = () => `${turns.length} of ${TURNS} turns were taken`;
   const spec = Schema.is(Spec.fields.image)(image)
     ? Spec.make({ name: NAME, labels: { "kalfa.check": "claude" }, image })
     : undefined;
-  const refused = (error: Refused) => `the container did not start: ${error.message}`;
+  const refused = (error: Refused) => `the container did not start: ${troubleOf(error)}`;
 
-  const inside = Effect.fnUntraced(function* (guest: Guest) {
+  const inside = Effect.fnUntraced(function* (guest: Guest, login: string | undefined) {
     if (login !== undefined) yield* bash(guest, SIGN_IN, login);
     yield* bash(guest, "mkdir work");
     const [program] = Claude.command;
@@ -434,6 +480,7 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
         Effect.exit,
         Effect.raceFirst(Effect.as(watched.over, undefined)),
       );
+      watched.finish();
       if (!outcome || Exit.isSuccess(outcome)) {
         if (outcome) say("laws: all passed");
         return;
@@ -455,13 +502,11 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
         ),
       ),
     );
-    watched.finish();
     const { why } = watched.now();
     if (why !== undefined) return why;
     if (law !== undefined) return law;
     const silent = turns.find(({ model }) => model === undefined);
     if (silent) return `turn ${silent.number} did not say which model answered`;
-    if (!turns.every((turn) => turn.answered)) return "a turn did not end";
     return turns.length === TURNS ? undefined : "the suite took too few turns";
   });
 
@@ -471,20 +516,22 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
       say("FAILED: the image has to be given as name@sha256:... Nothing was started");
       return false;
     }
-    if (login !== undefined && !isLogin(login)) {
-      say("FAILED: the login is not one JSON object. Nothing was started");
+    const { login, no } = given?.trim() ? yield* loginFor(given) : {};
+    if (no !== undefined) {
+      say(`FAILED: ${no}. Nothing was started. ${count()}`);
       return false;
     }
     say(`image: ${image}`);
-    say(`login: ${login === undefined ? "none" : "given"}`);
+    say(`login: ${login === undefined ? "none" : "given, without its refresh token"}`);
     let why: string | undefined = "it was interrupted";
     let stays = false;
     /** Its container, its volume with the login, and its network. */
     const remove = containers.remove(spec).pipe(
       Effect.retry({ times: 2 }),
       Effect.andThen(containers.find(spec.labels)),
+      Effect.mapError(troubleOf),
       Effect.flatMap((left) =>
-        left.length === 0 ? Effect.void : Effect.fail({ message: "it is still there" }),
+        left.length === 0 ? Effect.void : Effect.fail("it is still there"),
       ),
     );
     const last = Effect.sync(() => {
@@ -499,7 +546,9 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
       containers.remove(spec),
       () =>
         containers.make(spec).pipe(
-          Effect.andThen(Effect.scoped(Effect.flatMap(containers.open(spec), inside))),
+          Effect.andThen(
+            Effect.scoped(Effect.flatMap(containers.open(spec), (guest) => inside(guest, login))),
+          ),
           Effect.catchTag("ContainerRefused", (error) => Effect.succeed(refused(error))),
           Effect.tapDefect((defect) =>
             Effect.sync(() => {
@@ -517,12 +566,11 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
         remove.pipe(
           Effect.match({
             onSuccess: () => say("container: removed, with its volume and its network"),
-            onFailure: ({ message }) => {
+            onFailure: (trouble) => {
               stays = true;
-              say(`container: NOT removed: ${message}`);
-              say("  its volume holds the login. Run the check again, or remove it by hand:");
-              for (const kind of [`delete --force`, `volume delete`, `network delete`])
-                say(`  container ${kind} ${NAME}`);
+              say(`container: NOT removed: ${trouble}`);
+              say("  its volume may hold a login. Run the check again, or remove it by hand:");
+              byHand.forEach(say);
             },
           }),
           Effect.andThen(Effect.sync(watched.finish)),
@@ -530,9 +578,12 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
         ),
     ).pipe(
       Effect.catchTag("ContainerRefused", (error) =>
-        Effect.sync(() =>
-          say(`FAILED: what an earlier run left is not removed: ${error.message}. ${count()}`),
-        ),
+        Effect.sync(() => {
+          say("container: what an earlier run left is NOT removed, and it may hold a login");
+          say("  Run the check again, or remove it by hand:");
+          byHand.forEach(say);
+          say(`FAILED: what an earlier run left is not removed: ${troubleOf(error)} ${count()}`);
+        }),
       ),
       Effect.catchDefect(() => Effect.void),
     );
@@ -541,8 +592,14 @@ export const check = ({ containers, image, login: given, say, suite = Test.suite
 };
 
 if (import.meta.main) {
-  // A path of this computer has its owner's name in it.
-  const say = (line: string) => console.log(line.replaceAll(homedir(), "~"));
+  const say = (line: string) => console.log(safe(line));
+  // Instead of Effect's own logger, which prints a cause with the tool's words and full paths.
+  const passedOver = Logger.make(({ cause }) => {
+    const error = Cause.squash(cause);
+    say(
+      `container: passed over: ${Schema.is(Refused)(error) ? troubleOf(error) : "a line of the log"}`,
+    );
+  });
   // Whoever reads this may be gone, and the container still has to go.
   process.stdout.on("error", () => {});
   const main = Effect.gen(function* () {
@@ -563,18 +620,26 @@ if (import.meta.main) {
       say("FAILED: no container tool. Name one with KALFA_CONTAINER_TOOL=container");
       return false;
     }
-    say(real ? `tool: ${tool}` : "tool: Docker, through a stand-in. This says nothing of Apple's");
+    say(
+      real
+        ? `tool: ${basename(tool)}`
+        : "tool: Docker, through a stand-in. This says nothing of Apple's",
+    );
     let image = process.argv[2];
     if (image === undefined) {
       say("image: building it. The first time takes some minutes");
       const { buildClaude } = yield* Effect.promise(() => import("./ClaudeImage.test-support.ts"));
       const built = yield* Effect.tryPromise({
         try: () => buildClaude(`${NAME}:1`),
+        // The command that failed, and not what it said.
         catch: (cause) =>
-          cause instanceof Error && "stderr" in cause ? String(cause.stderr) : String(cause),
+          cause instanceof Error && "cmd" in cause ? String(cause.cmd) : undefined,
       }).pipe(Effect.result);
       if (Result.isFailure(built)) {
-        for (const line of built.failure.trim().split("\n").slice(-20)) say("  " + line);
+        if (built.failure !== undefined) {
+          say("image: this failed. Run it by hand from the root of the checkout to see why:");
+          say("  " + built.failure);
+        }
         say(`FAILED: the image was not built. 0 of ${TURNS} turns were taken`);
         return false;
       }
@@ -582,7 +647,9 @@ if (import.meta.main) {
     }
     return yield* check({ containers: yield* make({ tool }), image, login, say });
   });
-  const running = Effect.runFork(main.pipe(Effect.provide(NodeServices.layer)));
+  const running = Effect.runFork(
+    main.pipe(Effect.provide([NodeServices.layer, Logger.layer([passedOver])])),
+  );
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => {
       say("stopping: the container is removed first");
