@@ -59,7 +59,7 @@ export const activate = (
  * project's own reading of its start history checks every row. Each service comes back as `serve` answers it.
  */
 export const summon = Effect.fnUntraced(function* (
-  f: Lab,
+  f: Pick<Lab, "ledger" | "project" | "root" | "computer" | "kindOf" | "serve">,
   request: string,
   services: Readonly<Record<string, readonly [kind?: Parameters<Lab["serve"]>[1], room?: string]>>,
   answers?: Answers,

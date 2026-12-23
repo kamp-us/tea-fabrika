@@ -261,6 +261,13 @@ const routes = Effect.fnUntraced(function* (
           : script.contract.inputs.get(trigger._tag === "input" ? trigger.input : "");
       const action = target && branch.branch !== "refill" ? choice.sends[sent++] : undefined;
       if (target && branch.branch !== "refill" && !action) return yield* unavailable();
+      // A process the script's caller gave it is no part of this picture. It may be in a room this reader may not see.
+      if (action && target && target.slot >= children.length) {
+        const role = script.contract.paths.roles[target.slot - children.length];
+        if (!role || children.some((child) => child.id === action.to.id))
+          return yield* unavailable();
+        continue;
+      }
       const destination = action && all.get(action.to.id);
       if (action && target && !Equal.equals(action.to, children[target.slot]))
         return yield* unavailable();
