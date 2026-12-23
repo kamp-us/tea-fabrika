@@ -1,7 +1,7 @@
 # `@kalfa/codehost/local`
 
 A code host kept on one computer. Its branches and patch sets are refs in Git repositories, reached through
-`@kalfa/git`'s `Repository`, and its change requests, reviews, checks, ref rules and queue entries are rows in one SQLite file. It keeps nothing
+`@kalfa/git`'s `Repository`, and its change requests, reviews, review requests, checks, ref rules and queue entries are rows in one SQLite file. It keeps nothing
 in memory, so a process that opens the same files sees the same host, and a restart is a reopen.
 
 ```ts
@@ -17,26 +17,27 @@ const host = Local.layer({
 
 ## Exports
 
-| Export           | Is                                                                                                                                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layer(options)` | `Layer<CodeHost \| CommitWriter \| OpenWriter \| PostCheckWriter \| QueueWriter \| PatchSets \| Queue \| RefRules \| Reviews, HostUnavailable \| HostUnreadable>`.                             |
-| `Database`       | A synchronous SQLite the app owns: `run(query, params)` and `transaction(body)`. `@kalfa/ledger/sqlite`'s `fromNodeSqlite` fits it.                                                            |
-| `Options`        | `database`, `repositories` (each `Repository` by its path), `writer` (the account every write is made as) and `settings`: the core's values and `pollInterval`.                                |
-| `pollInterval`   | The setting `codehost.local.poll-interval`: how long a watch waits before it reads again. Duration text, `1 second` unless set.                                                                |
-| `PatchSet`       | One patch set: its `number` and its `commit`.                                                                                                                                                  |
-| `PatchSetNumber` | Schema for a patch set's number: a whole number above 0.                                                                                                                                       |
-| `PatchSets`      | The service whose `read(id)` answers a change request's patch sets, oldest first, or none when the host has no such change request.                                                            |
-| `Queue`          | The service of [the queue](#the-queue): `read(id)`, `merged(id)` and `merge(repository)`, the stand-in for the host's own merge.                                                               |
-| `RefRules`       | The service whose `read(repository, target)` answers a target branch's [`RefRule`](values.md#refrule), or none, and whose `set(repository, target, rule)` puts one in place of the one before. |
-| `Reviews`        | The service whose `add(id, review)` adds a person's review at one of the change request's patch set commits, and whose `dismiss(id, reviewer)` takes back all of an account's answers.         |
+| Export           | Is                                                                                                                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `layer(options)` | `Layer<CodeHost \| CommitWriter \| OpenWriter \| PostCheckWriter \| QueueWriter \| PatchSets \| Queue \| RefRules \| Reviews, HostUnavailable \| HostUnreadable>`.                                                                                                                         |
+| `Database`       | A synchronous SQLite the app owns: `run(query, params)` and `transaction(body)`. `@kalfa/ledger/sqlite`'s `fromNodeSqlite` fits it.                                                                                                                                                        |
+| `Options`        | `database`, `repositories` (each `Repository` by its path), `writer` (the account every write is made as) and `settings`: the core's values and `pollInterval`.                                                                                                                            |
+| `pollInterval`   | The setting `codehost.local.poll-interval`: how long a watch waits before it reads again. Duration text, `1 second` unless set.                                                                                                                                                            |
+| `PatchSet`       | One patch set: its `number` and its `commit`.                                                                                                                                                                                                                                              |
+| `PatchSetNumber` | Schema for a patch set's number: a whole number above 0.                                                                                                                                                                                                                                   |
+| `PatchSets`      | The service whose `read(id)` answers a change request's patch sets, oldest first, or none when the host has no such change request.                                                                                                                                                        |
+| `Queue`          | The service of [the queue](#the-queue): `read(id)`, `merged(id)` and `merge(repository)`, the stand-in for the host's own merge.                                                                                                                                                           |
+| `RefRules`       | The service whose `read(repository, target)` answers a target branch's [`RefRule`](values.md#refrule), or none, and whose `set(repository, target, rule)` puts one in place of the one before.                                                                                             |
+| `Reviews`        | The service whose `add(id, review, request)` adds a person's review at one of the change request's patch set commits, once for each `request`, whose `saved(request)` answers what a request asked for, or none, and whose `dismiss(id, reviewer)` takes back all of an account's answers. |
 
 `Reviews`, `RefRules.set` and `Queue.merge` trust their caller: they stand in for the host's own page and its own merge.
 Never give them to a program.
 
 The layer gives no `CloseWriter` and no `CommentWriter`, so a program that closes or comments does not compile over it.
 It fails `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local
-host's tables. A file from before the queue holds the first three alone: it gains the other two as it opens, and keeps
-its rows. An app may keep tables of its own in the same file.
+host's tables. A file from before the queue holds the first three alone, and one from before review requests holds all
+but `review_requests`: each gains what it lacks as it opens, and keeps its rows. A host from before review requests still
+opens a file that has them. An app may keep tables of its own in the same file.
 
 ## Where it keeps what
 
@@ -47,6 +48,9 @@ its rows. An app may keep tables of its own in the same file.
 | A change request, without `newest`    | `changes(repository, number, row)`, the row Effect Schema JSON holding its id.                  |
 | A review                              | `reviews(position, repository, number, row)`, the row holding its change request's id.          |
 | A check, one of each name on a commit | `checks(position, repository, revision, name, row)`, the row holding its repository and commit. |
+
+A request to add a review is a row of `review_requests(request, row)`, the row holding the request, its change request
+and its review. It is written with the review, and `Reviews.dismiss` leaves it.
 
 A target branch's rule is a row of `ref_rules(repository, branch, row)`, and a queue entry one of
 `queue_entries(position, request, repository, number, row)`, with the terms its ask came with. A merged entry stays.
@@ -73,7 +77,17 @@ above 0, a gap in the set numbers, and a set whose commit the repository lacks.
 - **Posting a check** needs the commit in that repository (`NoSuchCommit`) and replaces the check of that name on it, its
   summary too.
 - **`Reviews.add`** needs the change request (`NoSuchChangeRequest`), live (`ChangeRequestEnded`), and the review's
-  commit one of its patch sets' (`HostRefused` `missing`).
+  commit one of its patch sets' (`HostRefused` `missing`). It adds one review for one `request`, a name the caller gives
+  one ask, across every change request:
+  - The same ask under its request again succeeds and adds nothing, whatever became of the review or the change request
+    since. So a retry after a lost reply is safe, and a late one never brings back an answer that was taken back.
+  - Another ask under a saved request is `HostRefused` `denied`: another change request, answer, commit or account, or
+    the same account with another `kind`. A new `name` alone changes nothing.
+  - Under a new request, an account whose newest answer on the change request already says the same saves the request and
+    adds no second review.
+  - A refused ask is not saved, so the same one sent again is judged anew.
+- **`Reviews.saved`** answers the change request and the review a request asked for, or none when it was never saved. It
+  says that the ask was saved, not that the review still stands: `Reviews.dismiss` changes no answer of it.
 - **`Reviews.dismiss`** takes back every answer the account gave on the change request, on every commit, so an older
   approval cannot count again. It needs the change request live, and is `HostRefused` `missing` when the account gave
   no answer there.
