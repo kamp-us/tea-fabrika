@@ -189,7 +189,32 @@ const scene = Effect.gen(function* () {
       const all = yield* Effect.forEach(streams.flat(), (stream) => read(ledger, stream));
       return all.flat().length;
     });
-    return { start, hold, end, file: filer(host, ledger, senders), offers, looked, facts, size };
+    /** Each change the script itself passed on, and in whose name. */
+    const passed = ({ name, id }: To) =>
+      Effect.map(read(ledger, "journal/" + name + "#" + id), (rows) =>
+        rows.flatMap(({ body }) =>
+          Schema.is(Passed)(body)
+            ? body.record.msg.value.events.map(({ event, metadata }) => ({
+                event: event.name,
+                ticket: event.data.update.ticket,
+                revision: event.data.update.revision,
+                identity: metadata.identity,
+              }))
+            : [],
+        ),
+      );
+    return {
+      start,
+      hold,
+      end,
+      file: filer(host, ledger, senders),
+      offers,
+      looked,
+      facts,
+      size,
+      passed,
+      senders,
+    };
   });
   return { open };
 });
@@ -197,6 +222,26 @@ const Offer = Schema.Struct({
   _tag: Schema.Literal("offered"),
   update: Schema.Struct({ ticket: Schema.Int, revision: Schema.Int }),
   step: Schema.Struct({ process: Process.Id, writer: ProgramVersion }),
+});
+/** A script saves the asker beside an event it passes on. */
+const Passed = Schema.Struct({
+  record: Schema.Struct({
+    msg: Schema.Struct({
+      value: Schema.Struct({
+        events: Schema.Array(
+          Schema.Struct({
+            event: Schema.Struct({
+              name: Schema.String,
+              data: Schema.Struct({
+                update: Schema.Struct({ ticket: Schema.Int, revision: Schema.Int }),
+              }),
+            }),
+            metadata: Schema.Struct({ identity: Schema.Json }),
+          }),
+        ),
+      }),
+    }),
+  }),
 });
 const run = <A, E>(
   effect: Effect.Effect<A, E, Effect.Services<typeof scene> | import("effect").Scope.Scope>,
@@ -229,6 +274,42 @@ it.effect(
         yield* until("the offer", app.offers, (all) => all.length > 0);
         yield* app.looked;
         expect(yield* app.offers).toMatchObject([{ update: { ticket: 1, revision: 1 } }]);
+      }),
+    ),
+  60_000,
+);
+
+// I1. Plant: give a timer's event no asker. Then the script waits for good.
+it.effect(
+  "I1 scenario: a script passes on each change its step says on a timer once, in the name of whoever started the script, also after its host opens again",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { open } = yield* scene;
+        const change = (ticket: number, senders: readonly unknown[]) => ({
+          event: "pending",
+          ticket,
+          revision: 1,
+          identity: { _tag: "stamped", senders },
+        });
+        const to = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* open;
+            const to = yield* app.start("old");
+            yield* app.file("one");
+            yield* until("the first change", app.passed(to), (all) => all.length > 0);
+            yield* app.looked;
+            expect(yield* app.passed(to)).toEqual([change(1, app.senders)]);
+            return to;
+          }),
+        );
+        const app = yield* open;
+        yield* app.looked;
+        expect(yield* app.passed(to)).toEqual([change(1, app.senders)]);
+        yield* app.file("two");
+        yield* until("the second change", app.passed(to), (all) => all.length > 1);
+        yield* app.looked;
+        expect(yield* app.passed(to)).toEqual([change(1, app.senders), change(2, app.senders)]);
       }),
     ),
   60_000,

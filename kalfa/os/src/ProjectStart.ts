@@ -1,4 +1,3 @@
-import { cannotAnswer, serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -6,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { lend } from "./Bindings.ts";
+import { cannotFill, isProviderFor, lend } from "./Bindings.ts";
 import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
@@ -46,26 +45,19 @@ const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
 type Need = Program.Declaration["needs"][number];
 type Provider = Program.Provider<Program.Operation>;
-/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
-const serving = (value: unknown, { contract }: Need): value is Provider =>
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function" &&
-  Predicate.hasProperty(value, "contract") &&
-  Object.entries(contract).every(
-    ([field, wanted]) =>
-      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
-  );
 /** The project's own service for a need. */
 const supplied = ({ services }: Host, need: Need) => {
   const own = services && Context.getOrUndefined(services, need.service);
-  return serving(own, need) ? own : undefined;
+  return isProviderFor(own, need) ? own : undefined;
 };
 /** Who answers a need: the process the line chose, or the project. One never stands in for the other. */
 const providerOf = (host: Host, choice: Choice, need: Need) => {
   const { role } = need.contract;
   if (!choice.bindings.some((bound) => bound.role === role)) return supplied(host, need);
   const provider = host.supply(choice, need.contract);
-  return provider?.contract === need.contract && serving(provider, need) ? provider : undefined;
+  return provider?.contract === need.contract && isProviderFor(provider, need)
+    ? provider
+    : undefined;
 };
 const missing = (name: Name) =>
   refused(
@@ -490,7 +482,12 @@ function choose(
       const { role, chosen: named } = need;
       if (!named) {
         const own = declared.filter(({ contract }) => contract.role === role);
-        if (own.length && own.every((item) => supplied(host, item))) continue;
+        // The project answers a step's need. A role that the script itself names is a process, which only a line starts. One that a
+        // caller filled with a step of its own asks nobody.
+        const byName = plan?.uses.some(
+          (use) => !("need" in use) && use.role === role && use.choice._tag === "outstanding",
+        );
+        if (!byName && own.length && own.every((item) => supplied(host, item))) continue;
         const there = definitions.has(need.name) || downOf(tx, host, saved, reviewed, need.name);
         if (!there || visiting.has(need.name))
           return refused(
@@ -506,38 +503,14 @@ function choose(
       }
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
-      const actor = plan?.actors.get(need.role);
-      const differs =
-        actor &&
-        (actor.registration !== target.program
-          ? "program"
-          : actor.room !== target.room
-            ? "room"
-            : actor.version !== target.version && "version");
-      // A script's own role means the project's program, unless the line's `with` chose another one.
-      if (differs && !need.chosen)
-        return refused(
-          name,
-          `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
-        );
+      const { program: registration, version, room } = target;
+      const declaration = entryOf(host, target)?.declaration;
+      const found = { registration, version, room, declaration };
+      // Every operation a nested step needs of this role, before anything starts.
+      const wrong = plan && cannotFill(plan, need.role, need.name, found, need.chosen);
+      if (wrong) return refused(name, wrong);
       // Saved also when both are the same now: the project may name another one before the script first runs.
       if (need.chosen && plan) chosen.push(need.role);
-      // Every operation a nested step needs of this role, before anything starts.
-      const { program: registration, version } = target;
-      const declaration = entryOf(host, target)?.declaration;
-      for (const use of plan?.uses ?? []) {
-        // The project's own program was checked with the script.
-        if (differs && "defaults" in use && use.role === need.role)
-          for (const asked of use.defaults ?? []) {
-            const why = cannotAnswer(asked, need.name, declaration);
-            if (why) return refused(name, why);
-          }
-        if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
-          continue;
-        const served = serves(use, { declaration, registration, version });
-        if (Result.isFailure(served))
-          return refused(name, unserved(use, need.name, served.failure));
-      }
       const none =
         plan &&
         unaccepted(tx, plan.uses, Object(def.args), need.role, need.name, {

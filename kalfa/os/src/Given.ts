@@ -29,13 +29,17 @@ const needsOf = (program: Program.Any): Program.Declaration["needs"] => [
 export const namedBy = (program: Program.Any, services: Services): Services =>
   Context.pick(...needsOf(program).map(({ service }) => service))(services) as Services;
 
+/** Every service of this host that a declaration may name. The installer's own comes first. */
+export const knownOf = ({ installer, host }: Supplies): Services => Context.merge(host, installer);
+
 /** Each program's whole context beside the runtime's parts. `runner` is what only a script's runner holds. */
 export const contextOf = (
-  { installer, host }: Supplies,
+  supplies: Supplies,
   runner: Services,
   checked: Checked = new Map(),
 ): Answer => {
-  const known = Context.merge(host, installer);
+  const { installer, host } = supplies;
+  const known = knownOf(supplies);
   // A script's runner reads its launch's rooms again with the project tree the installer gave.
   const tree = Context.pick(Tree)(installer) as Services;
   const own = Context.merge(installer, Context.pick(Program.Follow)(host) as Services);
