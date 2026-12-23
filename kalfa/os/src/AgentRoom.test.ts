@@ -427,6 +427,16 @@ it.effect.prop(
         yield* no("a right that its person took", room, relation, ref(next));
       }
 
+      // She may also take a right from the agent before anybody gave it.
+      for (const [n, relation] of lent.entries()) {
+        const { room: at } = yield* left(ada, "early" + n);
+        const agent = yield* f.summon(ada, "early" + n);
+        yield* f.grant(at, relation, ref(agent), "Delete", ada.sender);
+        yield* no("a right that its person took in advance", at, relation, ref(agent));
+        yield* f.room(agent.id);
+        expect(yield* f.may([agent], at)).toEqual(actions.map((_, i) => i !== n));
+      }
+
       // Ada gave up one right in each of these rooms. Her agent gets the two others.
       for (const [n, relation] of lent.entries()) {
         const { room: at } = yield* left(ada, "lost" + n);

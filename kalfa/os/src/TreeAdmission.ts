@@ -105,7 +105,8 @@ function allowed(
     // otherwise that person could keep the role's owner from changing it.
     if (!lender || (person !== undefined && !lender.has(caller))) return false;
   }
-  // The installer may seed an explicit policy only until the First owner closes setup. After that it has only `welcomes`.
+  // The installer may seed an explicit policy only until the First owner closes setup. After that it has only `welcomes`, but in
+  // the rooms of the project's first person, whom its key acts for.
   return owner === undefined
     ? installer
     : owner.has(caller) && allows(view, grants, caller, room, action);
@@ -114,7 +115,8 @@ function allowed(
 /**
  * The one thing the project's own key may still save in a room that has its owner: that a summoned agent may read, write and
  * use the room at `/users/<its person>/agents/<its name>`. Its person's own key signed the join, and that person has to own
- * the room and have the same right. Each grant is saved once for each agent, so one that its person took away stays away.
+ * the room and have the same right. Each grant is saved once for each agent, so one that its person took away stays away. In the
+ * rooms of the project's first person the rule above lets the key in as well, and there `AgentRoom.ts` alone keeps it away.
  */
 function welcomes(
   { view, grants }: { readonly view: Directory; readonly grants: Grants },
